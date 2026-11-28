@@ -62,7 +62,7 @@ fn reserved(key: &str) -> ApiResult<()> {
 
     if key.starts_with("email.") {
         return Err(ApiError::bad_request(
-            "the system email channel is set with PUT /api/v1/server/system-email (Settings → Server)",
+            "the system email is set with PUT /api/v1/server/system-email (Settings → System email)",
         ));
     }
 
@@ -88,6 +88,8 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> A
         .filter(|(k, _)| !k.starts_with("packages.auto_patch_by."))
         // The control-plane key state (sealed) and agents' pins (D-167).
         .filter(|(k, _)| !k.starts_with(crate::agent_keys::SETTING_PREFIX))
+        // The system email settings carry the sealed SMTP password.
+        .filter(|(k, _)| !k.starts_with("email."))
         .map(|(k, v)| json!({ "key": k, "value": v }))
         .collect();
 

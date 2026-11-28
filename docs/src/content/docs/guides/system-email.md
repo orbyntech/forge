@@ -1,61 +1,90 @@
 ---
 title: Set up system email
-description: Choose the email channel Forge sends account mail through, such as password reset links, and send a test message.
+description: Set the SMTP server Forge sends account mail through, such as password reset links, from the console or the command line, and send a test message.
 sidebar:
   order: 3.2
 ---
 
-This guide picks the email channel Forge uses for mail to people about their
-own account: password reset links and "your password was changed" notices.
-Until you set one, the sign-in page does not offer password reset by email.
+This guide sets the SMTP server Forge uses for mail to people about their own
+account: password reset links and "your password was changed" notices. Until
+you set one, the sign-in page does not offer password reset by email. Alerts
+are separate: they use their own [email channels](/docs/guides/email-alerts/).
 
-Email settings in Forge live on notification channels of kind `email` (SMTP
-server, port, TLS mode, sender, and a sealed password). The system email is a
-pointer to one of them, so you set up SMTP once and use it for alerts and
-account mail alike. Forge uses the channel's SMTP server, **From** address and
-subject prefix. It does not use the channel's recipients: account mail goes
-to the person's own address.
+Forge only sends mail, so it needs an SMTP server (your mail server, or a
+provider's SMTP relay). It never reads a mailbox, so there is no IMAP setting.
 
 ## Before you begin
 
-- You are a platform administrator (`system.update` on the platform) with an
-  MFA-verified session, or MFA is turned off for the server.
-- An email channel exists. To create one, follow
-  [Send alerts by email](/docs/guides/email-alerts/#create-the-channel). A
-  channel you only use for account mail can have yourself as its recipient.
+- **Console or `forge` CLI:** you are a platform administrator
+  (`system.update` on the platform) with an MFA-verified session, or MFA is
+  turned off for the server.
+- **Server host:** `forge-server system-email` needs a shell as the user that
+  owns the data directory (`forge` on Linux) or an elevated PowerShell
+  (Windows). Use it when nobody can sign in.
+- The SMTP server's host name, port, encryption, a user name and password if
+  it needs them, and the sender address it accepts.
 - Reset links point at the server's public address, never at the address a
   request came in on (that one the client controls). Pin one under
   **Settings → Public address**, set `public_url` in `forge.toml`, or sign in
   once as an administrator on the address people use. See
   [Publish Forge on a domain](/docs/guides/publish-forge-on-a-domain/).
-- People who should reset their own password need an email address on their
+- People who reset their own password need an email address on their
   account (**Profile**).
 
-## Choose the channel
+## Set the SMTP server
+
+In the console:
 
 1. Open **Administration → Settings** and find **System email**.
-2. In **Email channel**, pick the channel. Channels that are turned off are
-   marked **(off)**.
-3. Click **Save**. The badge shows **ready**.
+2. Fill in **SMTP server**, **Port** (empty uses 587 for STARTTLS, 465 for
+   TLS, 25 for none) and **Encryption**.
+3. If the server needs a login, fill in **User name** and **Password**. The
+   password is sealed with the server's key and never shown again. To keep
+   it when you change other fields, leave **Password** empty; it is kept only
+   for the same server, port, encryption and user.
+4. Fill in **From**, for example `Forge <forge@example.com>`, and optionally
+   a **Subject prefix**.
+5. Click **Save**. The badge shows **ready**.
 
-From the command line (the id is in `forge alerts channels list`):
+With the `forge` CLI (the password comes from stdin, never a flag):
 
 ```sh
-forge settings system-email set <channel-id>
+printf '%s' "$SMTP_PASSWORD" | forge settings system-email set \
+  --host smtp.example.com --tls starttls --username forge \
+  --password-stdin --from 'Forge <forge@example.com>' --yes
 ```
 
-Forge records `server.system_email.update` in the audit log.
+On the server host, Linux:
+
+```sh
+printf '%s\n' "$SMTP_PASSWORD" | sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml \
+  system-email set --host smtp.example.com --username forge --password-stdin --from 'Forge <forge@example.com>'
+```
+
+On the server host, Windows (PowerShell as Administrator):
+
+```powershell
+$env:SMTP_PASSWORD | & "C:\Program Files\Orbyn Forge\forge-server.exe" --config "C:\ProgramData\Orbyn Forge\forge.toml" system-email set --host smtp.example.com --username forge --password-stdin --from "Forge <forge@example.com>"
+```
+
+A running server uses the new settings at once. Forge records
+`server.system_email.update` in the audit log (never the password).
+
+The same checks as an email channel apply: `--tls none` only where
+`[alerts]` allows unencrypted targets, never with a user name, and an SMTP
+host on an internal address only where `[alerts]` allows private targets.
+See [Use an unencrypted relay](/docs/guides/email-alerts/#use-an-unencrypted-relay).
 
 ## Send a test
 
 1. Under **System email**, click **Send test email to me**.
 2. Check your mailbox for **[TEST] System email from Orbyn Forge**.
 
-From the command line, to your own address or another one:
+From the command line:
 
 ```sh
-forge settings system-email test
 forge settings system-email test --to <address>
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml system-email test --to <address>
 ```
 
 The answer says whether the SMTP server took the message, and its reply code
@@ -63,33 +92,31 @@ or the failure class. Forge records `server.system_email.test`.
 
 ## Verify
 
-- `forge settings system-email get` shows `ready` and the channel.
-- Signed out, the sign-in page's **Forgot password?** opens a form that asks
-  for a username or email. `GET /api/capabilities` lists
-  `auth.password_reset` as enabled.
+- `forge settings system-email get` shows `ready` and the server.
+- Signed out, the sign-in page's **Forgot password?** asks for a username or
+  email. `GET /api/capabilities` lists `auth.password_reset` as enabled.
 
 ## Stop account mail
 
 Click **Stop account mail** under **System email**, or run
-`forge settings system-email clear`. Forge sends no account mail and the
-sign-in page tells people to ask an administrator. Turning the channel off or
-deleting it has the same effect, and the badge shows **channel off** or
-**channel missing**.
+`forge settings system-email clear` (or `forge-server system-email clear` on
+the host). Forge forgets the settings, sends no account mail, and the sign-in
+page tells people to ask an administrator.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The test answers `blocked_target` | The SMTP host resolves to an internal address, or the channel uses `tls: none`, and `[alerts]` does not allow that | See [Use an unencrypted relay](/docs/guides/email-alerts/#use-an-unencrypted-relay) |
-| The test answers `smtp_reply` with a 5xx code | The SMTP server refused the sender or the recipient | Check the channel's **From** address and that the server relays to that domain |
-| The test answers `secret` | The channel has a user name but its password cannot be opened | Edit the channel and type the SMTP password again |
+| Saving answers `smtp_host: … not allowed` or `tls: none sends mail unencrypted` | The host is on an internal address, or encryption is off, and `[alerts]` does not allow that | Use a public SMTP host with STARTTLS or TLS, or see [Use an unencrypted relay](/docs/guides/email-alerts/#use-an-unencrypted-relay) |
+| Saving answers `password: required …` | A new user name, or the host, port or encryption changed | Type the password again |
+| The test answers `smtp_reply` with a 5xx code | The SMTP server refused the login, the sender or the recipient | Check the user name, password and **From** address |
+| The test answers `tls` | The server does not offer STARTTLS, or its certificate does not match the host name | Use the host name on the certificate, or **TLS (implicit)** on port 465 |
+| The test answers `connect` or `timeout` | The server cannot reach the SMTP host or port | Check the host, port and outbound firewall |
 | The badge says **ready** but **Forgot password?** says the server does not send reset emails | The server knows no public address | Pin one under **Settings → Public address** |
-| `409 not_configured` when you test | No channel is chosen, or it is off or deleted | Choose an email channel that is turned on |
 
 ## Next steps
 
 - [Recover account access](/docs/guides/recover-access/): what people see
   when they reset a password, and the server-side reset for administrators.
-- [Send alerts by email](/docs/guides/email-alerts/): the channel's SMTP
-  settings.
+- [forge-server system-email](/docs/reference/cli/forge-server/#forge-server-system-email)
 - [REST API](/docs/reference/rest-api/#system-email): the endpoints.

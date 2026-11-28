@@ -148,7 +148,7 @@ pub struct Services {
     /// Alarm notifications: channels, policies and delivery (D-110), and
     /// silences (`notifier.silences`, D-112).
     pub notifier: forge_alerts::notify::Notifier,
-    /// The email channel Forge sends account mail through (#57).
+    /// The SMTP server Forge sends account mail through (#57).
     pub system_email: crate::system_email::SystemEmail,
     /// Forgot-password links by email (#57).
     pub password_recovery: crate::password_recovery::PasswordRecovery,
@@ -748,7 +748,8 @@ impl Services {
                 resolver: Arc::new(store.clone()),
             },
         };
-        let system_email = crate::system_email::SystemEmail::new(Arc::new(store.clone()), notifier.clone());
+        let system_email =
+            crate::system_email::SystemEmail::new(Arc::new(store.clone()), envelope.clone(), notifier.clone());
         let signed_out = broadcast::channel(64).0;
         let password_recovery = crate::password_recovery::PasswordRecovery::new(
             identity.clone(),

@@ -7,8 +7,8 @@
 //! * `PUT /api/v1/server/allowed-hosts` — sets the hosts the console answers
 //!   on (D-167).
 //! * `DELETE /api/v1/server/allowed-hosts` — back to `*` (any host).
-//! * `PUT /api/v1/server/system-email` — chooses the email channel Forge
-//!   sends account mail through (#57).
+//! * `PUT /api/v1/server/system-email` — sets the SMTP server Forge sends
+//!   account mail through (#57).
 //! * `DELETE /api/v1/server/system-email` — clears it (no account mail).
 //! * `POST /api/v1/server/system-email/test` — sends a test message.
 //!
@@ -33,7 +33,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use crate::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
-    AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailView,
+    AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView,
 };
 
 /// Audit action of a public address change.
@@ -105,7 +105,7 @@ pub struct ConfigView {
 pub struct ServerSettings {
     pub public_address: PublicAddressView,
     pub allowed_hosts: AllowedHostsView,
-    /// The system email channel (#57).
+    /// The system email SMTP settings (#57).
     pub system_email: SystemEmailView,
     pub config: ConfigView,
 }
@@ -247,44 +247,38 @@ pub async fn delete_allowed_hosts(State(state): State<AppState>, caller: Caller)
     Ok(Json(view))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SystemEmailRequest {
-    /// An email notification channel, in any workspace.
-    pub channel_id: String,
-}
-
 pub async fn put_system_email(
     State(state): State<AppState>,
     caller: Caller,
-    Json(req): Json<SystemEmailRequest>,
+    Json(req): Json<SystemEmailInput>,
 ) -> ApiResult<Json<SystemEmailView>> {
     let platform = guard(&caller, AUDIT_SYSTEM_EMAIL_UPDATE).await?;
+    let from = state.system_email.view().await?.smtp_host;
 
-    let Ok(id) = req.channel_id.trim().parse::<forge_core::ChannelId>() else {
-        caller.audit_denied(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, "not a channel id").await;
-        return Err(ApiError::bad_request("channel_id: not a channel id"));
-    };
-
-    let from = state.system_email.view().await?.channel_id;
-
-    if let Err(e) = state.system_email.set(Some(id), state.clock.now()).await {
+    if let Err(e) = state.system_email.set(&req, state.clock.now()).await {
         caller.audit_denied(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, &e.to_string()).await;
         return Err(e.into());
     }
 
     let view = state.system_email.view().await?;
-    caller.audit(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, json!({ "from": from, "to": view.channel_id })).await;
+    let details = json!({
+        "smtp_host": { "from": from, "to": view.smtp_host },
+        "smtp_port": view.smtp_port,
+        "tls": view.tls,
+        "username_set": view.username.is_some(),
+        "password_changed": req.password.is_some(),
+    });
+    caller.audit(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, details).await;
 
     Ok(Json(view))
 }
 
 pub async fn delete_system_email(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
     let platform = guard(&caller, AUDIT_SYSTEM_EMAIL_CLEAR).await?;
-    let from = state.system_email.view().await?.channel_id;
-    state.system_email.set(None, state.clock.now()).await?;
+    let from = state.system_email.view().await?.smtp_host;
+    state.system_email.clear().await?;
     let view = state.system_email.view().await?;
-    caller.audit(AUDIT_SYSTEM_EMAIL_CLEAR, &platform, None, json!({ "from": from })).await;
+    caller.audit(AUDIT_SYSTEM_EMAIL_CLEAR, &platform, None, json!({ "smtp_host": from })).await;
 
     Ok(Json(view))
 }
@@ -362,11 +356,11 @@ pub async fn test_system_email(
     let outcome = match state.system_email.send(&mail).await {
         Ok(o) => o,
         Err(SendError::NotConfigured) => {
-            caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "no usable system email channel").await;
+            caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "no system email server is set").await;
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "not_configured",
-                "choose an email channel that is turned on first",
+                "set up the system email SMTP server first",
             ));
         }
         Err(SendError::Store(e)) => return Err(e.into()),

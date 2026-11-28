@@ -641,7 +641,7 @@ pub enum SettingsCmd {
     /// The public address links use (alert emails, webhooks, approvals).
     #[command(subcommand)]
     PublicAddress(PublicAddressCmd),
-    /// The email channel Forge sends account mail through (password reset
+    /// The SMTP server Forge sends account mail through (password reset
     /// links and notices).
     #[command(subcommand)]
     SystemEmail(SystemEmailCmd),
@@ -649,12 +649,34 @@ pub enum SettingsCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum SystemEmailCmd {
-    /// Shows the chosen channel and whether it can send.
+    /// Shows the SMTP settings (never the password).
     Get,
-    /// Chooses an email notification channel (id from `forge alerts
-    /// channels list`). Needs an MFA-verified session.
+    /// Sets the SMTP server. Needs an MFA-verified session. With
+    /// `--username`, pipe the password with `--password-stdin`; without it,
+    /// the stored password is kept for the same server, port, TLS mode and
+    /// user.
     Set {
-        channel: String,
+        /// SMTP server host name or IP address.
+        #[arg(long)]
+        host: String,
+        /// Port; default 587 for starttls, 465 for tls, 25 for none.
+        #[arg(long)]
+        port: Option<u16>,
+        /// `starttls`, `tls` (implicit TLS) or `none`.
+        #[arg(long, default_value = "starttls")]
+        tls: String,
+        /// SMTP user name; leave it out to send without authentication.
+        #[arg(long)]
+        username: Option<String>,
+        /// Read the SMTP password from stdin.
+        #[arg(long)]
+        password_stdin: bool,
+        /// Sender: `forge@example.com` or `Forge <forge@example.com>`.
+        #[arg(long)]
+        from: String,
+        /// Put before every subject (`[forge]`).
+        #[arg(long)]
+        subject_prefix: Option<String>,
         #[arg(long)]
         yes: bool,
     },
@@ -672,8 +694,14 @@ pub enum SystemEmailCmd {
     },
 }
 
-const SYSTEM_EMAIL_COLUMNS: &[(&str, &str)] =
-    &[("STATUS", "/status"), ("CHANNEL", "/channel_id"), ("NAME", "/channel_name"), ("FROM", "/from")];
+const SYSTEM_EMAIL_COLUMNS: &[(&str, &str)] = &[
+    ("STATUS", "/status"),
+    ("HOST", "/smtp_host"),
+    ("PORT", "/smtp_port"),
+    ("TLS", "/tls"),
+    ("USER", "/username"),
+    ("FROM", "/from"),
+];
 
 #[derive(Subcommand, Debug)]
 pub enum PublicAddressCmd {
@@ -749,9 +777,18 @@ async fn system_email(g: &Global, t: &Target, api: &mut Api, cmd: SystemEmailCmd
             let v = api.get("/api/v1/server/settings").await?;
             show(g, &v["system_email"], Some(SYSTEM_EMAIL_COLUMNS))
         }
-        SystemEmailCmd::Set { channel, yes } => {
-            confirm(g, yes, &format!("Send account mail of {} through channel {channel}?", t.server))?;
-            let body = json!({ "channel_id": channel });
+        SystemEmailCmd::Set { host, port, tls, username, password_stdin, from, subject_prefix, yes } => {
+            let password = if password_stdin { Some(secret_from_stdin("SMTP password")?) } else { None };
+            confirm(g, yes, &format!("Send account mail of {} through {host}?", t.server))?;
+            let body = json!({
+                "smtp_host": host,
+                "smtp_port": port,
+                "tls": tls,
+                "username": username,
+                "password": password,
+                "from": from,
+                "subject_prefix": subject_prefix,
+            });
             let v = api.call(Method::PUT, "/api/v1/server/system-email", Some(&body)).await?;
             show(g, &v, Some(SYSTEM_EMAIL_COLUMNS))
         }

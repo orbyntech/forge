@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
+import type { SmtpTls } from "./notifications";
 
 /** Where the address links use comes from: pinned (setting or forge.toml), or the last administrator sign-in. */
 export type AddressSource = "setting" | "config" | "last_admin" | "none";
@@ -40,17 +41,31 @@ export interface ServerConfigView {
   trusted_proxies: string[];
 }
 
-/** Whether the system email channel can send (#57). */
-export type SystemEmailStatus = "not_set" | "ready" | "channel_missing" | "channel_off";
+/** Whether system email is set (#57). */
+export type SystemEmailStatus = "not_set" | "ready";
 
-/** The email channel Forge sends account mail through (password reset links, notices). */
+/** The SMTP server Forge sends account mail through (password reset links, notices). The password is never returned. */
 export interface SystemEmailView {
   status: SystemEmailStatus;
-  channel_id: string | null;
-  channel_name: string | null;
-  workspace_id: string | null;
-  /** The sender of system email (the channel's `from`). */
+  smtp_host: string | null;
+  smtp_port: number | null;
+  tls: SmtpTls | null;
+  username: string | null;
+  password_set: boolean;
+  /** The sender (`forge@example.com` or `Forge <forge@example.com>`). */
   from: string | null;
+  subject_prefix: string | null;
+}
+
+/** System email settings as written. Leave `password` out to keep the stored one (same server and user). */
+export interface SystemEmailBody {
+  smtp_host: string;
+  smtp_port?: number;
+  tls: SmtpTls;
+  username?: string;
+  password?: string;
+  from: string;
+  subject_prefix?: string;
 }
 
 /** The result of a test message. */
@@ -110,8 +125,7 @@ export const useResetAllowedHosts = () =>
 
 export const useSetSystemEmail = () =>
   useAction(
-    (channelId: string) =>
-      api<SystemEmailView>("PUT", "/api/v1/server/system-email", { channel_id: channelId }),
+    (body: SystemEmailBody) => api<SystemEmailView>("PUT", "/api/v1/server/system-email", body),
     [serverKeys.all, ["caps"]],
   );
 

@@ -89,7 +89,7 @@ change it under **Profile → Password & security** after they sign in.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| **Forgot password?** says the server does not send reset emails | No system email channel, or the server knows no public address | [Set up system email](/docs/guides/system-email/), or use the server-host reset |
+| **Forgot password?** says the server does not send reset emails | System email is not set, or the server knows no public address | [Set up system email](/docs/guides/system-email/), or use the server-host reset |
 | No email arrives | The account has no email address, is disabled or signs in only through SSO; or the SMTP server refused the message | Check the audit entry `auth.password.reset_requested`: its `reason` or `result` says which |
 | "This link does not work" | The link was used, is older than 30 minutes, or a newer password change voided it | Ask for a new link |
 | "That code is not valid" | The authenticator code is wrong or was already used | Wait for the next code. Lost the device? An administrator runs `forge-server reset-mfa` |

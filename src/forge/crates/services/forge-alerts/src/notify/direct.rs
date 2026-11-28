@@ -1,13 +1,13 @@
 //! Email outside alert delivery (#57): one message to one person through an
-//! email channel's SMTP server, such as a password reset link sent through
-//! the server's system email channel.
+//! SMTP server, such as a password reset link sent with the server's system
+//! email settings.
 //!
-//! The same checks as an alert email apply (target rules, TLS, the sealed
-//! password), but nothing is recorded as a delivery and nothing is retried:
-//! the caller decides what a failure means.
+//! The same checks as an alert email apply (target rules, TLS, never a
+//! password without TLS), but nothing is recorded as a delivery and nothing
+//! is retried: the caller decides what a failure means.
 
 use forge_core::DeliveryId;
-use forge_core::notifications::{Channel, ChannelKind, FailureClass};
+use forge_core::notifications::{EmailSettings, FailureClass};
 
 use super::email::mail_plain;
 use super::{Notifier, OutboundMail, SendOutcome};
@@ -29,34 +29,32 @@ impl std::fmt::Debug for DirectMail {
 }
 
 impl Notifier {
-    /// Sends `mail` once, now, through the email channel `channel` (its
-    /// SMTP server, sender and subject prefix; not its recipients). A
-    /// channel that is not an email channel or is turned off sends nothing
-    /// (`Failed(Config)`).
-    pub async fn send_direct(&self, channel: &Channel, mail: &DirectMail) -> SendOutcome {
-        if channel.kind != ChannelKind::Email || !channel.enabled {
-            return SendOutcome::Failed(FailureClass::Config);
-        }
-
-        let smtp = match self.smtp(channel) {
-            Ok(s) => s,
-            Err(r) => return SendOutcome::Failed(r.class),
+    /// Sends `mail` once, now, with `smtp` (server, sender and subject
+    /// prefix; its recipients are not used) and its opened `password`.
+    pub async fn send_direct(&self, smtp: &EmailSettings, password: Option<String>, mail: &DirectMail) -> SendOutcome {
+        let host = match self.smtp_host(smtp) {
+            Ok(h) => h,
+            Err(class) => return SendOutcome::Failed(class),
         };
+
+        if smtp.username.is_some() && password.as_deref().is_none_or(str::is_empty) {
+            return SendOutcome::Failed(FailureClass::Secret);
+        }
 
         let Ok(to) = self.mail.mailbox(&mail.to) else { return SendOutcome::Failed(FailureClass::Config) };
 
-        let subject = match smtp.settings.subject_prefix.as_deref().map(mail_plain) {
+        let subject = match smtp.subject_prefix.as_deref().map(mail_plain) {
             Some(p) if !p.trim().is_empty() => format!("{} {}", p.trim(), mail.subject),
             _ => mail.subject.clone(),
         };
 
         let out = OutboundMail {
-            host: smtp.host,
-            port: smtp.settings.smtp_port,
-            tls: smtp.settings.tls,
-            username: smtp.settings.username.clone(),
-            password: smtp.password,
-            from: smtp.settings.from.clone(),
+            host,
+            port: smtp.smtp_port,
+            tls: smtp.tls,
+            username: smtp.username.clone(),
+            password: password.filter(|_| smtp.username.is_some()),
+            from: smtp.from.clone(),
             to: vec![to],
             bcc: Vec::new(),
             subject,

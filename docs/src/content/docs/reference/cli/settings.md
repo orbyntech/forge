@@ -22,8 +22,8 @@ the [global flags](/docs/reference/cli/#global-flags).
 | [`forge settings public-address get`](#forge-settings-public-address-get) | Shows the public address links use |
 | [`forge settings public-address set`](#forge-settings-public-address-set) | Sets the public address |
 | [`forge settings public-address clear`](#forge-settings-public-address-clear) | Clears it; links use `public_url` |
-| [`forge settings system-email get`](#forge-settings-system-email-get) | Shows the email channel Forge sends account mail through |
-| [`forge settings system-email set`](#forge-settings-system-email-set) | Chooses that channel |
+| [`forge settings system-email get`](#forge-settings-system-email-get) | Shows the SMTP server Forge sends account mail through |
+| [`forge settings system-email set`](#forge-settings-system-email-set) | Sets that SMTP server |
 | [`forge settings system-email clear`](#forge-settings-system-email-clear) | Stops account mail and password reset by email |
 | [`forge settings system-email test`](#forge-settings-system-email-test) | Sends a test message |
 
@@ -271,7 +271,7 @@ $ forge -o json settings server
 | `public_address.configured` | `public_url` from `forge.toml` |
 | `public_address.https` | Whether links use HTTPS |
 | `public_address.allowed_origins` | Browser origins the WebSocket and `/mcp` Origin checks accept |
-| `system_email.*` | The [system email](#forge-settings-system-email-get) channel and whether it can send |
+| `system_email.*` | The [system email](#forge-settings-system-email-get) SMTP settings (never the password) |
 | `config.*` | `public_url`, `node_public_url`, `agent_public_url`, `cookie_secure` and `[security] trusted_proxies` |
 
 Exit codes: `0` success, `3` not signed in, `4` you lack `view` on the platform.
@@ -376,9 +376,9 @@ Prints the public address now in use, in the same table as
 
 ### forge settings system-email get
 
-Shows the email channel Forge sends account mail through (password reset
-links and "password was changed" notices) and whether it can send. Needs
-`view` on the platform.
+Shows the SMTP server Forge sends account mail through (password reset
+links and "password was changed" notices), never the password. Needs `view`
+on the platform.
 
 **Synopsis**
 
@@ -400,50 +400,58 @@ forge settings system-email get
 
 ```text
 $ forge settings system-email get
-STATUS  CHANNEL      NAME      FROM
-ready   <channel-id> Ops mail  Forge <forge@example.com>
+STATUS  HOST              PORT  TLS       USER   FROM
+ready   smtp.example.com  587   starttls  forge  Forge <forge@example.com>
 ```
 
-`STATUS` is `not_set`, `ready`, `channel_missing` (the channel was deleted)
-or `channel_off` (the channel is turned off). Not captured on a live system.
+`STATUS` is `not_set` or `ready`. With `-o json` the object also has
+`password_set` and `subject_prefix`. Not captured on a live system.
 
 ### forge settings system-email set
 
-Chooses an email notification channel as the system email. Forge uses its
-SMTP server, sender and subject prefix, not its recipients. Needs
-`system.update` on the platform and an MFA-verified session (or MFA turned off
-for the server). Asks for confirmation. Audited as
-`server.system_email.update`.
+Sets the SMTP server for account mail, replacing the stored settings. Needs
+`system.update` on the platform and an MFA-verified session (or MFA turned
+off for the server). Asks for confirmation. Audited as
+`server.system_email.update`, without the password. On the server host,
+[`forge-server system-email set`](/docs/reference/cli/forge-server/#forge-server-system-email)
+does the same without signing in.
 
 **Synopsis**
 
 ```text
-forge settings system-email set [OPTIONS] <channel>
+forge settings system-email set [OPTIONS] --host <HOST> --from <FROM>
 ```
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<channel>` | string | | yes | Id of an email channel, from `forge alerts channels list` | `<channel-id>` |
+| `--host <HOST>` | string | | yes | SMTP server host name or IP address | `--host smtp.example.com` |
+| `--port <PORT>` | integer | `587` for starttls, `465` for tls, `25` for none | no | SMTP port | `--port 2525` |
+| `--tls <TLS>` | `starttls`, `tls`, `none` | `starttls` | no | Encryption. `none` only where `[alerts]` allows unencrypted targets, and never with `--username` | `--tls tls` |
+| `--username <USERNAME>` | string | none | no | SMTP user name; leave it out for a relay without authentication | `--username forge` |
+| `--password-stdin` | flag | off | no | Read the SMTP password from stdin. Required with a new user name, or when the host, port or TLS mode changes; without it the stored password is kept | `--password-stdin` |
+| `--from <FROM>` | string | | yes | Sender | `--from 'Forge <forge@example.com>'` |
+| `--subject-prefix <SUBJECT_PREFIX>` | string | none | no | Put before every subject, up to 40 characters | `--subject-prefix '[forge]'` |
 | `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-forge settings system-email set <channel-id> --yes
+printf '%s' "$SMTP_PASSWORD" | forge settings system-email set --host smtp.example.com \
+  --username forge --password-stdin --from 'Forge <forge@example.com>' --yes
+forge settings system-email set --host 192.0.2.25 --tls none --from forge@example.com --yes
 ```
 
 **Output**
 
-Prints the system email in the same table as
-[`get`](#forge-settings-system-email-get). An unknown channel fails with
-exit code `6`, a channel of another kind with `2`. Not captured on a live
-system.
+Prints the settings in the same table as
+[`get`](#forge-settings-system-email-get). An invalid field fails with exit
+code `2` and names the field. Not captured on a live system.
 
 ### forge settings system-email clear
 
-Clears the choice: Forge sends no account mail, and the sign-in page tells
+Forgets the SMTP settings: Forge sends no account mail, and the sign-in page tells
 people to ask an administrator instead of offering a reset link. Same
 permission and confirmation as [`set`](#forge-settings-system-email-set).
 Audited as `server.system_email.clear`.
@@ -473,7 +481,7 @@ Prints the system email (`not_set`) in the same table as
 
 ### forge settings system-email test
 
-Sends a test message through the system email channel now and prints the
+Sends a test message with the system email settings now and prints the
 SMTP result. Same permission as [`set`](#forge-settings-system-email-set);
 at most 5 tests a minute. Audited as `server.system_email.test`.
 
@@ -506,7 +514,7 @@ true  ops@example.com   250
 
 A refused message prints `false` with the reply code or the failure class
 (`timeout`, `connect`, `tls`, `blocked_target`, `secret`, `config`,
-`smtp_reply`). With no usable channel the command fails with `409`
+`smtp_reply`). When system email is not set the command fails with `409`
 `not_configured`. Not captured on a live system.
 
 **See also**: [Set up system email](/docs/guides/system-email/),

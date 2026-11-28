@@ -7,7 +7,7 @@ sidebar:
 
 `forge-server` is the Orbyn Forge control plane. One binary runs the server
 (`serve`), creates the first administrator (`init`), recovers access
-(`reset-mfa`, `reset-password`), switches MFA on or off (`mfa`), sets the elevated-token policy
+(`reset-mfa`, `reset-password`), sets the account mail server (`system-email`), switches MFA on or off (`mfa`), sets the elevated-token policy
 (`elevated-tokens`), checks the database schema (`check-migrations`), makes an
 enrollment token for a node on this host (`enroll-token`), prints the
 configuration (`config`) and signs releases in CI (`release`).
@@ -33,6 +33,7 @@ Commands:
   mfa               Whether MFA is required on this server: `status`, `on` or `off`. Edits `[security] require_mfa` in forge.toml; restart to apply
   elevated-tokens   Whether API keys and service-account tokens marked elevated may run MFA-guarded actions: `status`, `on` or `off`. Edits `[security] allow_elevated_tokens` in forge.toml; restart to apply
   public-address    The public address people use in links (alert emails, webhooks, approvals): `get`, `set <url>` or `clear`. Stored in the database, like the console's Settings page; `clear` falls back to `public_url`. Audited as system:forge. Restart a running server to apply it there
+  system-email      The SMTP server Forge sends account mail through (password reset links and notices): `get`, `set`, `clear` or `test --to <address>`. Stored in the database, like the console's Settings page; a running server uses a change at once. Audited as system:forge
   allowed-hosts     The hosts the console answers on: `get`, `set <pattern>...` or `clear` (back to `*`, any host). Patterns: `*`, a host name or IP, or `*.example.com`. Other hosts get 421. Audited as system:forge. Restart a running server to apply it there
   agent-key         The control-plane key agents pin: `show` the current and next fingerprints, `list` the keys and which agents have them, or `rotate` (once agents have the next key; `--now` at once). Audited as system:forge. A running server applies a rotation within a minute
   check-migrations  Exits non-zero when the database has applied migrations this binary does not know (it is older than the database). Used by the self-update dry run; never changes the database
@@ -268,6 +269,69 @@ Errors exit with code `1`: ``Error: no user `<login>` ``, ``Error: `<login>`
 is a service account: it has no password (it signs in with tokens)``, or
 `Error: password must be at least 12 characters` (checked before the
 database is opened). See [Recover account access](/docs/guides/recover-access/).
+
+## forge-server system-email
+
+The SMTP server Forge sends account mail through (password reset links and
+"password was changed" notices), on the server host: for setting it up before
+anyone can sign in, or fixing it when nobody can. It changes the same stored
+settings as **Settings → System email** and
+[`forge settings system-email`](/docs/reference/cli/settings/#forge-settings-system-email-set).
+A running server uses a change at once. Audited as
+`server.system_email.update`, `.clear` and `.test` by `system:forge` (never
+the password). See [Set up system email](/docs/guides/system-email/).
+
+```text
+Usage: forge-server system-email [OPTIONS] <COMMAND>
+
+Commands:
+  get    Prints the SMTP settings (never the password)
+  set    Sets the SMTP server. With `--username`, give the password with `--password-stdin`; without it, the stored password is kept for the same server, port, TLS mode and user
+  clear  Removes the settings: no account mail, no password reset by email
+  test   Sends a test message now and prints the SMTP result
+```
+
+`set` takes:
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--host <HOST>` | string | | Yes | SMTP server host name or IP address | `--host smtp.example.com` |
+| `--port <PORT>` | integer | `587` for starttls, `465` for tls, `25` for none | No | SMTP port | `--port 2525` |
+| `--tls <TLS>` | `starttls`, `tls`, `none` | `starttls` | No | Encryption. `none` only where `[alerts]` allows unencrypted targets, and never with `--username` | `--tls tls` |
+| `--username <USERNAME>` | string | none | No | SMTP user name; leave it out for a relay without authentication | `--username forge` |
+| `--password-stdin` | flag | off | No | Read the SMTP password from the first line of stdin | `--password-stdin` |
+| `--from <FROM>` | string | | Yes | Sender | `--from 'Forge <forge@example.com>'` |
+| `--subject-prefix <SUBJECT_PREFIX>` | string | none | No | Put before every subject, up to 40 characters | `--subject-prefix '[forge]'` |
+
+`test` takes `--to <TO>` (string, required): the recipient.
+
+**Examples**
+
+```sh
+printf '%s\n' "$SMTP_PASSWORD" | sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml \
+  system-email set --host smtp.example.com --username forge --password-stdin --from 'Forge <forge@example.com>'
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml system-email test --to <address>
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml system-email get
+```
+
+```powershell
+& "C:\Program Files\Orbyn Forge\forge-server.exe" --config "C:\ProgramData\Orbyn Forge\forge.toml" system-email get
+```
+
+**Sample output**
+
+```text
+$ forge-server system-email get
+smtp.example.com:587 (starttls), user forge, from Forge <forge@example.com>
+$ forge-server system-email test --to ops@example.com
+sent to ops@example.com (smtp:250)
+```
+
+Without settings, `get` prints `not set: Forge sends no account mail`. A
+refused field fails with exit code `1` and names it (for example
+`invalid input: password: required with a new username, or when the SMTP
+host, port or TLS mode changes`); a test the SMTP server refused fails with
+`Error: not sent to <address>: smtp:550`.
 
 ## forge-server config
 

@@ -24,7 +24,7 @@ pub(super) struct Mail {
 /// is the next scripted code, then `always`.
 #[derive(Clone)]
 pub(super) struct FakeSmtp {
-    port: u16,
+    pub(super) port: u16,
     mails: Arc<Mutex<Vec<Mail>>>,
     script: Arc<Mutex<VecDeque<u16>>>,
     always: Arc<Mutex<u16>>,
@@ -109,7 +109,7 @@ impl FakeSmtp {
     }
 }
 
-pub(super) fn email_channel(name: &str, smtp: &FakeSmtp) -> Value {
+fn email_channel(name: &str, smtp: &FakeSmtp) -> Value {
     json!({
         "name": name,
         "kind": "email",

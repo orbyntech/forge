@@ -2,7 +2,7 @@ import { Globe, Lock, LockOpen, Mail, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { ApiError } from "../api/client";
-import { useChannels } from "../api/notifications";
+import type { SmtpTls } from "../api/notifications";
 import {
   type AllowedHostsView,
   type PublicAddressView,
@@ -293,31 +293,58 @@ function AllowedHostsForm({
   );
 }
 
-const EMAIL_STATUS: Record<SystemEmailView["status"], { label: string; tone: "ok" | "muted" | "warn" | "bad" }> = {
-  ready: { label: "ready", tone: "ok" },
-  not_set: { label: "not set", tone: "muted" },
-  channel_off: { label: "channel off", tone: "warn" },
-  channel_missing: { label: "channel missing", tone: "bad" },
-};
+const DEFAULT_PORT: Record<SmtpTls, number> = { starttls: 587, tls: 465, none: 25 };
 
-/** Chooses the email channel for account mail and sends a test. Keyed on the stored channel, so a save resets it. */
+/** The form of the system email SMTP settings, as one object. */
+function emailForm(v: SystemEmailView) {
+  return {
+    host: v.smtp_host ?? "",
+    port: v.smtp_port ? String(v.smtp_port) : "",
+    tls: v.tls ?? ("starttls" as SmtpTls),
+    username: v.username ?? "",
+    password: "",
+    from: v.from ?? "",
+    prefix: v.subject_prefix ?? "",
+  };
+}
+
+/** Edits the SMTP server for account mail and sends a test. Keyed on the stored settings, so a save resets it. */
 function SystemEmailForm({ view, hasAddress }: { view: SystemEmailView; hasAddress: boolean }) {
-  const channels = useChannels();
-  const [channel, setChannel] = useState(view.channel_id ?? "");
+  const initial = emailForm(view);
+  const [form, setForm] = useState(initial);
   const [confirmClear, setConfirmClear] = useState(false);
   const save = useSetSystemEmail();
   const clear = useClearSystemEmail();
   const test = useTestSystemEmail();
   const toast = useToast();
-  const emails = (channels.data ?? []).filter((c) => c.kind === "email");
+  const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const ready = view.status === "ready";
+  const username = form.username.trim();
+  // A stored password is kept only for the same server, port, TLS mode and user.
+  const keepsPassword =
+    view.password_set &&
+    form.host.trim() === (view.smtp_host ?? "") &&
+    (form.port ? Number(form.port) : DEFAULT_PORT[form.tls]) === view.smtp_port &&
+    form.tls === view.tls &&
+    username === (view.username ?? "");
 
-  const submit = () => {
-    if (!channel) return setConfirmClear(true);
-    save.mutate(channel, {
-      onSuccess: (v) => toast(`Account mail now goes through ${v.channel_name ?? "the channel"}`),
-      onError: (e) => toast(errorText(e), "error"),
-    });
-  };
+  const submit = () =>
+    save.mutate(
+      {
+        smtp_host: form.host.trim(),
+        smtp_port: form.port ? Number(form.port) : undefined,
+        tls: form.tls,
+        username: username || undefined,
+        password: username && form.password ? form.password : undefined,
+        from: form.from.trim(),
+        subject_prefix: form.prefix.trim() || undefined,
+      },
+      {
+        onSuccess: (v) => toast(`Account mail now goes through ${v.smtp_host ?? "the server"}`),
+        onError: (e) => toast(errorText(e), "error"),
+      },
+    );
 
   const sendTest = () =>
     test.mutate(undefined, {
@@ -336,67 +363,90 @@ function SystemEmailForm({ view, hasAddress }: { view: SystemEmailView; hasAddre
         submit();
       }}
     >
-      <Field
-        label="Email channel"
-        hint={
-          <>
-            Forge sends password reset links and "your password was changed" notices through this channel's SMTP
-            server and sender. Its recipients stay for alerts. Add email channels under Alerts → Channels.
-          </>
-        }
-      >
-        {channels.isError ? (
-          <ErrorNote error={channels.error} />
-        ) : (
-          <Select value={channel} onChange={(e) => setChannel(e.target.value)} disabled={channels.isLoading}>
-            <option value="">None: no account mail, no password reset by email</option>
-            {view.channel_id && !emails.some((c) => c.id === view.channel_id) && (
-              <option value={view.channel_id}>{view.channel_name ?? view.channel_id} (not in this workspace)</option>
-            )}
-            {emails.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.enabled ? "" : " (off)"} · {c.email?.from}
-              </option>
-            ))}
+      <div className="grid gap-3 sm:grid-cols-[1fr_110px_160px]">
+        <Field label="SMTP server" hint="Host name or IP address of your mail server or provider.">
+          <Input
+            required
+            value={form.host}
+            onChange={(e) => set({ host: e.target.value })}
+            placeholder="smtp.example.com"
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </Field>
+        <Field label="Port" hint={`Default ${DEFAULT_PORT[form.tls]}`}>
+          <Input
+            inputMode="numeric"
+            pattern="[0-9]{1,5}"
+            value={form.port}
+            onChange={(e) => set({ port: e.target.value })}
+            placeholder={String(DEFAULT_PORT[form.tls])}
+          />
+        </Field>
+        <Field label="Encryption">
+          <Select value={form.tls} onChange={(e) => set({ tls: e.target.value as SmtpTls })}>
+            <option value="starttls">STARTTLS</option>
+            <option value="tls">TLS (implicit)</option>
+            <option value="none">None (relay only)</option>
           </Select>
-        )}
-      </Field>
-      {view.status === "channel_off" && (
-        <p className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-warn">
-          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> The channel is turned off, so no account mail is sent.
-        </p>
-      )}
-      {view.status === "channel_missing" && (
-        <p className="flex items-start gap-2 rounded-md border border-bad/40 bg-bad-soft px-3 py-2 text-xs text-bad">
-          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> The chosen channel was deleted. Choose another one.
-        </p>
-      )}
-      {view.status === "ready" && !hasAddress && (
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="User name" hint="Leave empty for a relay without authentication.">
+          <Input value={form.username} onChange={(e) => set({ username: e.target.value })} spellCheck={false} autoComplete="off" />
+        </Field>
+        <Field
+          label="Password"
+          hint={keepsPassword ? "Stored. Leave empty to keep it." : username ? "Required for this server and user." : "Only with a user name."}
+        >
+          <Input
+            type="password"
+            value={form.password}
+            onChange={(e) => set({ password: e.target.value })}
+            disabled={!username}
+            required={!!username && !keepsPassword}
+            placeholder={keepsPassword ? "••••••••" : ""}
+            autoComplete="new-password"
+          />
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="From" hint="The sender people see, for example Forge <forge@example.com>.">
+          <Input
+            required
+            value={form.from}
+            onChange={(e) => set({ from: e.target.value })}
+            placeholder="Forge <forge@example.com>"
+            spellCheck={false}
+          />
+        </Field>
+        <Field label="Subject prefix (optional)">
+          <Input value={form.prefix} onChange={(e) => set({ prefix: e.target.value })} placeholder="[forge]" maxLength={40} />
+        </Field>
+      </div>
+      {ready && !hasAddress && (
         <p className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-warn">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> Reset links need a public address: pin one above, or
           sign in once as an administrator on the address people use.
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
-        {view.status === "ready" && (
-          <Button type="button" onClick={sendTest} disabled={test.isPending}>
+      {ready && (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" onClick={sendTest} disabled={test.isPending || dirty}>
             <Mail className="size-4" /> {test.isPending ? "Sending…" : "Send test email to me"}
           </Button>
-        )}
-        {view.channel_id && (
           <Button type="button" onClick={() => setConfirmClear(true)} disabled={clear.isPending}>
             Stop account mail
           </Button>
-        )}
-      </div>
-      <UnsavedBar dirty={channel !== (view.channel_id ?? "")} saving={save.isPending} onDiscard={() => setChannel(view.channel_id ?? "")} />
+        </div>
+      )}
+      <UnsavedBar dirty={dirty} saving={save.isPending} onDiscard={() => setForm(initial)} />
       {confirmClear && (
         <Confirm
           open
           onOpenChange={setConfirmClear}
           title="Stop account mail?"
-          body="Forge stops sending password reset links and notices, and the sign-in page no longer offers “Forgot password?”."
+          body="Forge forgets the SMTP settings and stops sending password reset links and notices. The sign-in page no longer offers “Forgot password?”."
           confirmLabel="Stop"
           busy={clear.isPending}
           onConfirm={() =>
@@ -523,11 +573,15 @@ export function ServerSettings() {
           {s.system_email && (
             <Panel
               title="System email"
-              description="The email channel Forge uses for mail to people about their own account, such as password reset links."
-              actions={<Badge tone={EMAIL_STATUS[s.system_email.status].tone}>{EMAIL_STATUS[s.system_email.status].label}</Badge>}
+              description="The SMTP server Forge sends mail about people's own accounts through, such as password reset links. Alerts keep their own email channels."
+              actions={
+                <Badge tone={s.system_email.status === "ready" ? "ok" : "muted"}>
+                  {s.system_email.status === "ready" ? "ready" : "not set"}
+                </Badge>
+              }
             >
               <SystemEmailForm
-                key={s.system_email.channel_id ?? ""}
+                key={JSON.stringify(s.system_email)}
                 view={s.system_email}
                 hasAddress={!!s.public_address.effective}
               />

@@ -354,7 +354,7 @@ and is the accessible way in; SSO sign-in does not show it either.
 
 People who forgot their password ask for a single-use link by email and set
 a new password with it (guide: [Recover account access](/docs/guides/recover-access/)).
-It works only while a [system email channel](#system-email) can send and the
+It works only while [system email](#system-email) is set and the
 server knows its public address; `GET /api/capabilities` then lists
 `auth.password_reset` as enabled.
 
@@ -1455,8 +1455,8 @@ Server-level settings, shown in the console under **Settings → Server**. See
 | DELETE | `/server/public-address` | Same — clears it; background links use `public_url`, else the last administrator address. Audited as `server.public_address.clear` |
 | PUT | `/server/allowed-hosts` | `system.update` on the platform, MFA-verified session — `{hosts: [string]}` replaces the allowed host patterns. Applies at once. Audited as `server.allowed_hosts.update` with `from` and `to` (refusals as `denied`) |
 | DELETE | `/server/allowed-hosts` | Same — back to `["*"]`, any host. Audited as `server.allowed_hosts.clear` |
-| PUT | `/server/system-email` | `system.update` on the platform, MFA-verified session — `{channel_id}` chooses the [system email](#system-email) channel. Audited as `server.system_email.update` with `from` and `to` (refusals as `denied`) |
-| DELETE | `/server/system-email` | Same — clears it: no account mail, no password reset by email. Audited as `server.system_email.clear` |
+| PUT | `/server/system-email` | `system.update` on the platform, MFA-verified session — sets the [system email](#system-email) SMTP server. Audited as `server.system_email.update` without the password (refusals as `denied`) |
+| DELETE | `/server/system-email` | Same — forgets the settings: no account mail, no password reset by email. Audited as `server.system_email.clear` |
 | POST | `/server/system-email/test` | Same — `{to?}` sends a test message now, to `to` or your own email address. At most 5 per minute per person. Audited as `server.system_email.test` |
 
 `PUT` and `DELETE /server/public-address` answer with the `public_address`
@@ -1525,27 +1525,36 @@ curl -sS -X PUT https://<forge-host>/api/v1/server/allowed-hosts \
 
 ### System email
 
-The email channel Forge sends account mail through: [password reset](#password-reset)
-links and "password was changed" notices. It is one of the workspace's
-notification channels of kind `email`; Forge uses its SMTP server, `from`
-and subject prefix, never its recipients. The choice is the instance setting
-`email.system_channel`, which the generic `PUT /settings/{key}` refuses
-(`400`) like the other reserved prefixes. Guide:
+The SMTP server Forge sends account mail through: [password reset](#password-reset)
+links and "password was changed" notices. Alerts keep their own email
+channels. The settings are the instance setting `email.system_smtp` (JSON,
+with the password sealed by the server's key), which the generic
+`PUT /settings/{key}` refuses (`400`) and `GET /settings` does not list. A
+running server reads it on every send. Guide:
 [Set up system email](/docs/guides/system-email/).
+
+`PUT /server/system-email` takes:
+
+| Field | Type | Default | Description | Example |
+| --- | --- | --- | --- | --- |
+| `smtp_host` | string | required | Host name or IP address. The same address rules as an email channel apply | `"smtp.example.com"` |
+| `smtp_port` | integer | `587` for `starttls`, `465` for `tls`, `25` for `none` | Port, 1 to 65535 | `587` |
+| `tls` | `starttls`, `tls` or `none` | `starttls` | `none` only where `[alerts]` allows unencrypted targets, and never with a `username` | `"starttls"` |
+| `username` | string | none | SMTP user name; leave it out for a relay without authentication | `"forge"` |
+| `password` | string | none | Required with a new `username`, or when the host, port or TLS mode changes; leave it out to keep the stored one. Never returned | |
+| `from` | string | required | Sender | `"Forge <forge@example.com>"` |
+| `subject_prefix` | string | none | Up to 40 characters, one line | `"[forge]"` |
+
+Invalid fields are `422` with the field in the message.
 
 `GET /server/settings` has `system_email`, and `PUT` and `DELETE
 /server/system-email` answer with it:
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `status` | `not_set`, `ready`, `channel_missing` or `channel_off` | Whether mail can be sent: no channel chosen, ready, the channel was deleted (or is no longer an email channel), or it is turned off |
-| `channel_id` | string or `null` | The chosen channel |
-| `channel_name` | string or `null` | Its name |
-| `workspace_id` | string or `null` | The workspace that owns it |
-| `from` | string or `null` | The sender of system email |
-
-`PUT` refuses a `channel_id` that is not an id (`400`), an unknown channel
-(`404`) and a channel that is not an email channel (`422`).
+| `status` | `not_set` or `ready` | Whether system email is set |
+| `smtp_host`, `smtp_port`, `tls`, `username`, `from`, `subject_prefix` | as above, or `null` | The stored settings |
+| `password_set` | boolean | Whether a password is stored |
 
 `POST /server/system-email/test` answers `200` with the SMTP result, also
 when the server refused the message:
@@ -1558,17 +1567,17 @@ when the server refused the message:
 | `error` | string or `null` | Why it was not sent: `timeout`, `connect`, `tls`, `blocked_target`, `secret`, `config` or `smtp_reply` |
 
 `400` when `to` is missing and your account has no email address; `409`
-`not_configured` when no channel is ready; `429` `throttled` after 5 tests in a
-minute.
+`not_configured` when system email is not set; `429` `throttled` after 5
+tests in a minute.
 
 ```sh
 curl -sS -X PUT https://<forge-host>/api/v1/server/system-email \
   -H "Authorization: Bearer $FORGE_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"channel_id":"<channel-id>"}'
+  -d '{"smtp_host":"smtp.example.com","tls":"starttls","username":"forge","password":"<smtp-password>","from":"Forge <forge@example.com>"}'
 ```
 
 ```json
-{"status":"ready","channel_id":"<channel-id>","channel_name":"Ops mail","workspace_id":"<workspace-id>","from":"Forge <forge@example.com>"}
+{"status":"ready","smtp_host":"smtp.example.com","smtp_port":587,"tls":"starttls","username":"forge","password_set":true,"from":"forge@example.com","subject_prefix":null}
 ```
 
 ## Analytics settings

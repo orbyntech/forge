@@ -4,7 +4,7 @@
 
 use forge_core::ports::UserRepository;
 
-use super::email::{FakeSmtp, email_channel, subject};
+use super::email::{FakeSmtp, subject};
 use super::*;
 
 const NEW_PASSWORD: &str = "a brand new passphrase";
@@ -61,8 +61,13 @@ async fn with_system_email(h: &Harness) -> (Client, FakeSmtp) {
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     step_up(&mut admin).await;
     let smtp = FakeSmtp::start(&[], 250).await;
-    let c = created(&admin, "/api/v1/notification-channels", email_channel("Account mail", &smtp)).await;
-    let (s, v) = admin.put("/api/v1/server/system-email", json!({ "channel_id": c["id"] })).await;
+    let body = json!({
+        "smtp_host": "127.0.0.1",
+        "smtp_port": smtp.port,
+        "tls": "none",
+        "from": "Forge <forge@example.com>",
+    });
+    let (s, v) = admin.put("/api/v1/server/system-email", body).await;
     assert_eq!((s, v["status"].as_str()), (StatusCode::OK, Some("ready")), "{v}");
 
     (admin, smtp)
@@ -92,7 +97,7 @@ async fn a_forgotten_password_is_reset_with_an_emailed_link() {
     mails_to(&smtp, ADMIN_EMAIL, 1).await;
 
     // The generic settings editor cannot change it.
-    let (s, _) = admin.put("/api/v1/settings/email.system_channel", json!({ "value": "x" })).await;
+    let (s, _) = admin.put("/api/v1/settings/email.system_smtp", json!({ "value": "x" })).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 
     // Known and unknown accounts get the same answer.
@@ -200,5 +205,55 @@ async fn root_on_the_server_host_resets_a_password_and_signs_the_user_out() {
     assert!(short.is_err());
     let none = forge_server::bootstrap::local_reset_password(&h.app.state, "nobody", NEW_PASSWORD, false).await;
     assert!(none.unwrap_err().to_string().contains("no user"));
+    h.app.stop().await;
+}
+
+/// The SMTP password is write-only, kept only for the same server and
+/// user, and never sent without TLS.
+#[tokio::test]
+async fn the_system_email_password_is_write_only() {
+    const SMTP_PASSWORD: &str = "Sm7p-system-pa55word";
+
+    let h = start_lab().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let mut body = json!({
+        "smtp_host": "smtp.example.com",
+        "tls": "starttls",
+        "username": "forge",
+        "password": SMTP_PASSWORD,
+        "from": "forge@example.com",
+    });
+    let (s, v) = admin.put("/api/v1/server/system-email", body.clone()).await;
+    assert_eq!(
+        (s, v["smtp_port"].as_u64(), v["password_set"].as_bool()),
+        (StatusCode::OK, Some(587), Some(true)),
+        "{v}"
+    );
+
+    // Kept for the same server and user, required when the host changes.
+    body.as_object_mut().unwrap().remove("password");
+    let (s, v) = admin.put("/api/v1/server/system-email", body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    body["smtp_host"] = json!("smtp2.example.com");
+    let (s, _) = admin.put("/api/v1/server/system-email", body.clone()).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A user name over an unencrypted connection is refused.
+    body["tls"] = json!("none");
+    body["password"] = json!(SMTP_PASSWORD);
+    let (s, _) = admin.put("/api/v1/server/system-email", body).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Never in an answer, the settings list or the audit log.
+    for path in ["/api/v1/server/settings", "/api/v1/settings", "/api/v1/audit?limit=100"] {
+        let (_, v) = admin.get(path).await;
+        assert!(!v.to_string().contains(SMTP_PASSWORD), "{path}: {v}");
+    }
+
+    let (_, settings) = admin.get("/api/v1/server/settings").await;
+    assert_eq!(settings["system_email"]["smtp_host"], "smtp.example.com", "{settings}");
+    let (s, v) = admin.call(reqwest::Method::DELETE, "/api/v1/server/system-email", None).await;
+    assert_eq!((s, v["status"].as_str()), (StatusCode::OK, Some("not_set")));
     h.app.stop().await;
 }

@@ -65,7 +65,7 @@ pub struct PasswordRecovery {
 }
 
 impl PasswordRecovery {
-    /// The service over identity, the system email channel and the audit log.
+    /// The service over identity, the system email and the audit log.
     #[must_use]
     pub fn new(
         identity: IdentityService,
@@ -78,9 +78,9 @@ impl PasswordRecovery {
     }
 
     /// Whether the sign-in page offers "Forgot password?": a system email
-    /// channel can send and the server knows its public address.
+    /// server is set and the server knows its public address.
     pub async fn available(&self) -> DomainResult<bool> {
-        Ok(!self.public_address.get().is_empty() && self.email.ready().await?.is_some())
+        Ok(!self.public_address.get().is_empty() && self.email.ready().await?)
     }
 
     /// Starts a reset for `login` in the background and returns at once.
@@ -99,15 +99,15 @@ impl PasswordRecovery {
         // Checked before a token is made: a link nobody can receive is not
         // stored.
         let ready = match self.email.ready().await {
-            Ok(r) => r.is_some(),
+            Ok(r) => r,
             Err(e) => {
-                tracing::warn!(error = %e, "password reset: could not read the system email channel");
+                tracing::warn!(error = %e, "password reset: could not read the system email settings");
                 false
             }
         };
 
         if !ready || base.is_empty() {
-            let reason = if ready { "the server has no public address" } else { "no system email channel" };
+            let reason = if ready { "the server has no public address" } else { "no system email server is set" };
             self.record(&actor, AUDIT_RESET_REQUESTED, None, AuditOutcome::Denied, json!({ "reason": reason })).await;
 
             return;
@@ -184,7 +184,7 @@ impl PasswordRecovery {
             Ok(o) => o,
             Err(SendError::NotConfigured) => SendOutcome::Failed(forge_core::notifications::FailureClass::Config),
             Err(SendError::Store(e)) => {
-                tracing::warn!(error = %e, "password reset: could not read the system email channel");
+                tracing::warn!(error = %e, "password reset: could not read the system email settings");
                 SendOutcome::Failed(forge_core::notifications::FailureClass::Config)
             }
         }
