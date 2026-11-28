@@ -8,6 +8,7 @@ import { PrefsProvider } from "./app/prefs";
 import { router } from "./app/router";
 import { ToastProvider } from "./app/toast";
 import { Login } from "./pages/Login";
+import { ResetPassword } from "./pages/PasswordRecovery";
 import "./styles.css";
 import { installInputModality } from "./app/inputModality";
 import { installStaleBuildHandler } from "./app/staleBuild";
@@ -26,10 +27,12 @@ const queryClient = new QueryClient({
 function Gate() {
   const me = useMe();
   const caps = useCapabilities();
+  // A password reset link works signed in or not (#57).
+  if (location.pathname === "/reset-password") return <ResetPassword />;
   if (me.isLoading) return <div className="grid h-screen place-items-center text-muted">Loading…</div>;
   if (!me.data) {
-    const sso = caps.data?.capabilities.some((c) => c.id === "auth.oidc" && c.enabled) ?? false;
-    return <Login ssoEnabled={sso} />;
+    const on = (id: string) => caps.data?.capabilities.some((c) => c.id === id && c.enabled) ?? false;
+    return <Login ssoEnabled={on("auth.oidc")} passwordReset={on("auth.password_reset")} />;
   }
   return <RouterProvider router={router} />;
 }

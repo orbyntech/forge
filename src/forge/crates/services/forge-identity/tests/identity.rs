@@ -280,3 +280,43 @@ async fn refresh_tokens_expire_counted_from_the_sign_in() {
         "40 days after the sign-in"
     );
 }
+
+/// #57: reset links are single use, expire, are voided by any password
+/// change, and need nothing for accounts that cannot receive them.
+#[tokio::test]
+async fn password_reset_links_are_single_use_and_expire() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open_sqlite(&dir.path().join("i.db")).await.unwrap());
+    let clock = Arc::new(ManualClock::new(Timestamp(1_700_000_000_000)));
+    let envelope = Envelope::new(Arc::new(LocalKeyProvider::from_bytes(&[1; 32]).unwrap()));
+    let svc = IdentityService::new(store.clone(), store.clone(), envelope, clock.clone(), IdentityConfig::default())
+        .with_password_resets(store);
+    let ttl = Duration::from_secs(1800);
+    let new = "another long password";
+
+    // Unknown accounts and accounts without an email get no link.
+    svc.create_account(Some("noemail"), None, "", PW).await.unwrap();
+    assert!(svc.issue_password_reset("nobody@example.com", ttl).await.unwrap().is_none());
+    assert!(svc.issue_password_reset("noemail", ttl).await.unwrap().is_none());
+
+    let u = svc.create_local_user("p@example.com", "P", PW).await.unwrap();
+    let tokens = svc.create_web_session(u.id, false).await.unwrap();
+    let (_, token) = svc.issue_password_reset("P@example.com", ttl).await.unwrap().unwrap();
+    assert_eq!(svc.password_reset_user(&token).await.unwrap().id, u.id);
+    assert!(matches!(svc.complete_password_reset(&token, "short", None).await, Err(IdentityError::InvalidRequest(_))));
+    svc.complete_password_reset(&token, new, None).await.unwrap();
+    assert!(svc.login_password("p@example.com", new, None).await.is_ok());
+    assert!(svc.authenticate(&tokens.session_token, SessionKind::Web).await.unwrap().is_none(), "sessions end");
+    assert!(matches!(svc.complete_password_reset(&token, PW, None).await, Err(IdentityError::InvalidGrant(_))));
+
+    // Expired.
+    let (_, old) = svc.issue_password_reset("p@example.com", ttl).await.unwrap().unwrap();
+    clock.advance(Duration::from_secs(1801));
+    assert!(matches!(svc.password_reset_user(&old).await, Err(IdentityError::InvalidGrant(_))));
+
+    // Voided by a password change.
+    let (_, live) = svc.issue_password_reset("p@example.com", ttl).await.unwrap().unwrap();
+    let u = svc.password_reset_user(&live).await.unwrap();
+    svc.change_password(&u, new, "yet another long password").await.unwrap();
+    assert!(matches!(svc.password_reset_user(&live).await, Err(IdentityError::InvalidGrant(_))));
+}

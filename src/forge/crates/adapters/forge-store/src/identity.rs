@@ -1,6 +1,6 @@
 use async_trait::async_trait;
-use forge_core::model::{OAuthCode, Session, SessionKind, User};
-use forge_core::ports::{SessionRepository, UserRepository};
+use forge_core::model::{OAuthCode, PasswordReset, Session, SessionKind, User};
+use forge_core::ports::{PasswordResetRepository, SessionRepository, UserRepository};
 use forge_core::*;
 use sqlx::any::AnyRow;
 
@@ -271,5 +271,72 @@ impl SessionRepository for Store {
             })
         })
         .transpose()
+    }
+}
+
+fn password_reset_row(r: &AnyRow) -> DomainResult<PasswordReset> {
+    Ok(PasswordReset {
+        token_hash: text(r, "token_hash")?,
+        user_id: parsed(r, "user_id")?,
+        created_at: ts(r, "created_at")?,
+        expires_at: ts(r, "expires_at")?,
+    })
+}
+
+#[async_trait]
+impl PasswordResetRepository for Store {
+    async fn create_password_reset(&self, p: &PasswordReset) -> DomainResult<()> {
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+
+        // Expired links are dropped as new ones are made: nothing else
+        // needs to sweep the table.
+        sqlx::query("DELETE FROM password_resets WHERE expires_at <= $1")
+            .bind(p.created_at.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        sqlx::query(
+            "INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&p.token_hash)
+        .bind(p.user_id.to_string())
+        .bind(p.created_at.0)
+        .bind(p.expires_at.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        tx.commit().await.map_err(db_err)?;
+
+        Ok(())
+    }
+
+    async fn get_password_reset(&self, token_hash: &str) -> DomainResult<Option<PasswordReset>> {
+        let r = sqlx::query("SELECT * FROM password_resets WHERE token_hash = $1")
+            .bind(token_hash)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        r.as_ref().map(password_reset_row).transpose()
+    }
+
+    async fn take_password_reset(&self, token_hash: &str) -> DomainResult<Option<PasswordReset>> {
+        let r = sqlx::query("DELETE FROM password_resets WHERE token_hash = $1 RETURNING *")
+            .bind(token_hash)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        r.as_ref().map(password_reset_row).transpose()
+    }
+
+    async fn delete_user_password_resets(&self, user: UserId) -> DomainResult<()> {
+        sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
+            .bind(user.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        Ok(())
     }
 }

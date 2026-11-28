@@ -48,6 +48,25 @@ enum Cmd {
         /// Username or email.
         login: String,
     },
+    /// Recovery on the server host: sets a new password for a user who lost
+    /// theirs, under the normal password policy, and signs out all their
+    /// sessions. The password never comes from an argument: `--generate`
+    /// prints a new one once, `--password-stdin` reads the first line of
+    /// stdin. Works whether or not the server is running. Audited.
+    #[command(group(clap::ArgGroup::new("source").required(true).args(["generate", "password_stdin"])))]
+    ResetPassword {
+        /// Username or email.
+        login: String,
+        /// Generate a strong random password and print it once.
+        #[arg(long)]
+        generate: bool,
+        /// Read the new password from the first line of stdin.
+        #[arg(long)]
+        password_stdin: bool,
+        /// Also delete the user's API keys (for a compromised account).
+        #[arg(long)]
+        revoke_api_keys: bool,
+    },
     /// Prints the effective configuration.
     Config,
     /// Whether MFA is required on this server: `status`, `on` or `off`.
@@ -358,6 +377,41 @@ async fn main() -> anyhow::Result<()> {
                 "{login}: removed {removed} passkey(s) and the authenticator app, revoked {keys} API key(s); all sessions signed out. \
                  Sign in with the password and enroll MFA again."
             );
+        }
+        Cmd::ResetPassword { login, generate, password_stdin, revoke_api_keys } => {
+            let password = if generate {
+                forge_secrets::crypto::random_token::<18>()
+            } else {
+                debug_assert!(password_stdin, "clap requires one of the two");
+                let mut line = String::new();
+                std::io::stdin().lock().read_line(&mut line)?;
+                line.trim_end_matches(['\r', '\n']).to_owned()
+            };
+
+            // Checked before the database is opened, like `init`.
+            forge_identity::password::validate(&password).map_err(anyhow::Error::msg)?;
+            let state = Services::build(config).await?;
+            let r = bootstrap::local_reset_password(&state, &login, &password, revoke_api_keys).await?;
+            let login = login.trim().to_lowercase();
+
+            if generate {
+                println!("{password}");
+                eprintln!("{login}: new password set (printed above, shown only once); all sessions signed out.");
+            } else {
+                println!("{login}: new password set; all sessions signed out.");
+            }
+
+            if let Some(n) = r.api_keys_revoked {
+                eprintln!("revoked {n} API key(s).");
+            }
+
+            if r.had_no_password {
+                eprintln!("note: this account used only single sign-on; it can now also sign in with the password.");
+            }
+
+            if r.disabled {
+                eprintln!("note: the account is disabled; an administrator must enable it before it can sign in.");
+            }
         }
         Cmd::Init { username, email, name, generated_password } => {
             // A named PostgreSQL database is created on first use (never recreated).

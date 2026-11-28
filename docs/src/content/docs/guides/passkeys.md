@@ -159,7 +159,9 @@ The command:
 - records `auth.mfa.reset` in the audit log with the actor `system:forge`.
 
 The user then signs in with their password and enrolls MFA again under
-**Administration → Profile → Password & security**.
+**Administration → Profile → Password & security**. If they lost the password
+too, run `forge-server reset-password <username-or-email> --generate` as well;
+see [Recover account access](/docs/guides/recover-access/).
 
 :::caution
 `reset-mfa` needs shell access to the server host and read access to the

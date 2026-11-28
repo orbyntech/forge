@@ -1,15 +1,20 @@
-import { Globe, Lock, LockOpen, TriangleAlert, X } from "lucide-react";
+import { Globe, Lock, LockOpen, Mail, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { ApiError } from "../api/client";
+import { useChannels } from "../api/notifications";
 import {
   type AllowedHostsView,
   type PublicAddressView,
+  type SystemEmailView,
   useClearPublicAddress,
+  useClearSystemEmail,
   useResetAllowedHosts,
   useServerSettings,
   useSetAllowedHosts,
   useSetPublicAddress,
+  useSetSystemEmail,
+  useTestSystemEmail,
 } from "../api/server";
 import { errorText, useToast } from "../app/toast";
 import { SettingsTabs } from "../components/SettingsTabs";
@@ -23,6 +28,7 @@ import {
   Mono,
   PageHeader,
   Panel,
+  Select,
   Skeleton,
   UnsavedBar,
 } from "../components/ui";
@@ -287,6 +293,127 @@ function AllowedHostsForm({
   );
 }
 
+const EMAIL_STATUS: Record<SystemEmailView["status"], { label: string; tone: "ok" | "muted" | "warn" | "bad" }> = {
+  ready: { label: "ready", tone: "ok" },
+  not_set: { label: "not set", tone: "muted" },
+  channel_off: { label: "channel off", tone: "warn" },
+  channel_missing: { label: "channel missing", tone: "bad" },
+};
+
+/** Chooses the email channel for account mail and sends a test. Keyed on the stored channel, so a save resets it. */
+function SystemEmailForm({ view, hasAddress }: { view: SystemEmailView; hasAddress: boolean }) {
+  const channels = useChannels();
+  const [channel, setChannel] = useState(view.channel_id ?? "");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const save = useSetSystemEmail();
+  const clear = useClearSystemEmail();
+  const test = useTestSystemEmail();
+  const toast = useToast();
+  const emails = (channels.data ?? []).filter((c) => c.kind === "email");
+
+  const submit = () => {
+    if (!channel) return setConfirmClear(true);
+    save.mutate(channel, {
+      onSuccess: (v) => toast(`Account mail now goes through ${v.channel_name ?? "the channel"}`),
+      onError: (e) => toast(errorText(e), "error"),
+    });
+  };
+
+  const sendTest = () =>
+    test.mutate(undefined, {
+      onSuccess: (r) =>
+        r.sent
+          ? toast(`Test message sent to ${r.to}`)
+          : toast(`Not sent: ${r.error ?? "refused"}${r.smtp_reply ? ` (SMTP ${r.smtp_reply})` : ""}`, "error"),
+      onError: (e) => toast(errorText(e), "error"),
+    });
+
+  return (
+    <form
+      className="space-y-3 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <Field
+        label="Email channel"
+        hint={
+          <>
+            Forge sends password reset links and "your password was changed" notices through this channel's SMTP
+            server and sender. Its recipients stay for alerts. Add email channels under Alerts → Channels.
+          </>
+        }
+      >
+        {channels.isError ? (
+          <ErrorNote error={channels.error} />
+        ) : (
+          <Select value={channel} onChange={(e) => setChannel(e.target.value)} disabled={channels.isLoading}>
+            <option value="">None: no account mail, no password reset by email</option>
+            {view.channel_id && !emails.some((c) => c.id === view.channel_id) && (
+              <option value={view.channel_id}>{view.channel_name ?? view.channel_id} (not in this workspace)</option>
+            )}
+            {emails.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {c.enabled ? "" : " (off)"} · {c.email?.from}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {view.status === "channel_off" && (
+        <p className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-warn">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> The channel is turned off, so no account mail is sent.
+        </p>
+      )}
+      {view.status === "channel_missing" && (
+        <p className="flex items-start gap-2 rounded-md border border-bad/40 bg-bad-soft px-3 py-2 text-xs text-bad">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> The chosen channel was deleted. Choose another one.
+        </p>
+      )}
+      {view.status === "ready" && !hasAddress && (
+        <p className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-warn">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> Reset links need a public address: pin one above, or
+          sign in once as an administrator on the address people use.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {view.status === "ready" && (
+          <Button type="button" onClick={sendTest} disabled={test.isPending}>
+            <Mail className="size-4" /> {test.isPending ? "Sending…" : "Send test email to me"}
+          </Button>
+        )}
+        {view.channel_id && (
+          <Button type="button" onClick={() => setConfirmClear(true)} disabled={clear.isPending}>
+            Stop account mail
+          </Button>
+        )}
+      </div>
+      <UnsavedBar dirty={channel !== (view.channel_id ?? "")} saving={save.isPending} onDiscard={() => setChannel(view.channel_id ?? "")} />
+      {confirmClear && (
+        <Confirm
+          open
+          onOpenChange={setConfirmClear}
+          title="Stop account mail?"
+          body="Forge stops sending password reset links and notices, and the sign-in page no longer offers “Forgot password?”."
+          confirmLabel="Stop"
+          busy={clear.isPending}
+          onConfirm={() =>
+            clear.mutate(undefined, {
+              onSuccess: () => {
+                setConfirmClear(false);
+                toast("Account mail stopped");
+              },
+              onError: (e) => toast(errorText(e), "error"),
+            })
+          }
+        />
+      )}
+    </form>
+  );
+}
+
 const SOURCE_LABEL: Record<PublicAddressView["source"], string> = {
   setting: "pinned",
   config: "forge.toml",
@@ -393,6 +520,19 @@ export function ServerSettings() {
               }
             />
           </Panel>
+          {s.system_email && (
+            <Panel
+              title="System email"
+              description="The email channel Forge uses for mail to people about their own account, such as password reset links."
+              actions={<Badge tone={EMAIL_STATUS[s.system_email.status].tone}>{EMAIL_STATUS[s.system_email.status].label}</Badge>}
+            >
+              <SystemEmailForm
+                key={s.system_email.channel_id ?? ""}
+                view={s.system_email}
+                hasAddress={!!s.public_address.effective}
+              />
+            </Panel>
+          )}
           <Panel
             title="From forge.toml"
             description="Read-only. Change these in the configuration file and restart forge-server."

@@ -152,6 +152,19 @@ pub trait SessionRepository: Send + Sync + std::fmt::Debug {
     async fn take_oauth_code(&self, code_hash: &str) -> DomainResult<Option<OAuthCode>>;
 }
 
+/// Password reset links sent by email (#57).
+#[async_trait]
+pub trait PasswordResetRepository: Send + Sync + std::fmt::Debug {
+    /// Stores a new link and deletes every expired one.
+    async fn create_password_reset(&self, reset: &PasswordReset) -> DomainResult<()>;
+    /// The link with this token hash, if it is stored (expired or not).
+    async fn get_password_reset(&self, token_hash: &str) -> DomainResult<Option<PasswordReset>>;
+    /// Atomically removes and returns the link (single use).
+    async fn take_password_reset(&self, token_hash: &str) -> DomainResult<Option<PasswordReset>>;
+    /// Deletes every link of a user (their password changed).
+    async fn delete_user_password_resets(&self, user: UserId) -> DomainResult<()>;
+}
+
 /// MCP connectors: dynamically registered OAuth clients and the
 /// connections people approved (issue #6).
 #[async_trait]

@@ -22,6 +22,10 @@ the [global flags](/docs/reference/cli/#global-flags).
 | [`forge settings public-address get`](#forge-settings-public-address-get) | Shows the public address links use |
 | [`forge settings public-address set`](#forge-settings-public-address-set) | Sets the public address |
 | [`forge settings public-address clear`](#forge-settings-public-address-clear) | Clears it; links use `public_url` |
+| [`forge settings system-email get`](#forge-settings-system-email-get) | Shows the email channel Forge sends account mail through |
+| [`forge settings system-email set`](#forge-settings-system-email-set) | Chooses that channel |
+| [`forge settings system-email clear`](#forge-settings-system-email-clear) | Stops account mail and password reset by email |
+| [`forge settings system-email test`](#forge-settings-system-email-test) | Sends a test message |
 
 ### forge settings list
 
@@ -267,6 +271,7 @@ $ forge -o json settings server
 | `public_address.configured` | `public_url` from `forge.toml` |
 | `public_address.https` | Whether links use HTTPS |
 | `public_address.allowed_origins` | Browser origins the WebSocket and `/mcp` Origin checks accept |
+| `system_email.*` | The [system email](#forge-settings-system-email-get) channel and whether it can send |
 | `config.*` | `public_url`, `node_public_url`, `agent_public_url`, `cookie_secure` and `[security] trusted_proxies` |
 
 Exit codes: `0` success, `3` not signed in, `4` you lack `view` on the platform.
@@ -368,3 +373,141 @@ Prints the public address now in use, in the same table as
 
 **See also**: [Publish Forge on a domain](/docs/guides/publish-forge-on-a-domain/),
 [`forge-server public-address`](/docs/reference/cli/forge-server/#forge-server-public-address).
+
+### forge settings system-email get
+
+Shows the email channel Forge sends account mail through (password reset
+links and "password was changed" notices) and whether it can send. Needs
+`view` on the platform.
+
+**Synopsis**
+
+```text
+forge settings system-email get
+```
+
+**Arguments and flags**
+
+This command takes no arguments.
+
+**Examples**
+
+```sh
+forge settings system-email get
+```
+
+**Output**
+
+```text
+$ forge settings system-email get
+STATUS  CHANNEL      NAME      FROM
+ready   <channel-id> Ops mail  Forge <forge@example.com>
+```
+
+`STATUS` is `not_set`, `ready`, `channel_missing` (the channel was deleted)
+or `channel_off` (the channel is turned off). Not captured on a live system.
+
+### forge settings system-email set
+
+Chooses an email notification channel as the system email. Forge uses its
+SMTP server, sender and subject prefix, not its recipients. Needs
+`system.update` on the platform and an MFA-verified session (or MFA turned off
+for the server). Asks for confirmation. Audited as
+`server.system_email.update`.
+
+**Synopsis**
+
+```text
+forge settings system-email set [OPTIONS] <channel>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<channel>` | string | | yes | Id of an email channel, from `forge alerts channels list` | `<channel-id>` |
+| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
+
+**Examples**
+
+```sh
+forge settings system-email set <channel-id> --yes
+```
+
+**Output**
+
+Prints the system email in the same table as
+[`get`](#forge-settings-system-email-get). An unknown channel fails with
+exit code `6`, a channel of another kind with `2`. Not captured on a live
+system.
+
+### forge settings system-email clear
+
+Clears the choice: Forge sends no account mail, and the sign-in page tells
+people to ask an administrator instead of offering a reset link. Same
+permission and confirmation as [`set`](#forge-settings-system-email-set).
+Audited as `server.system_email.clear`.
+
+**Synopsis**
+
+```text
+forge settings system-email clear [OPTIONS]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
+
+**Examples**
+
+```sh
+forge settings system-email clear --yes
+```
+
+**Output**
+
+Prints the system email (`not_set`) in the same table as
+[`get`](#forge-settings-system-email-get). Not captured on a live system.
+
+### forge settings system-email test
+
+Sends a test message through the system email channel now and prints the
+SMTP result. Same permission as [`set`](#forge-settings-system-email-set);
+at most 5 tests a minute. Audited as `server.system_email.test`.
+
+**Synopsis**
+
+```text
+forge settings system-email test [OPTIONS]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--to <TO>` | string | your account's email | no | Recipient of the test message | `--to ops@example.com` |
+
+**Examples**
+
+```sh
+forge settings system-email test
+forge settings system-email test --to ops@example.com
+```
+
+**Output**
+
+```text
+$ forge settings system-email test
+SENT  TO                SMTP  ERROR
+true  ops@example.com   250
+```
+
+A refused message prints `false` with the reply code or the failure class
+(`timeout`, `connect`, `tls`, `blocked_target`, `secret`, `config`,
+`smtp_reply`). With no usable channel the command fails with `409`
+`not_configured`. Not captured on a live system.
+
+**See also**: [Set up system email](/docs/guides/system-email/),
+[Recover account access](/docs/guides/recover-access/).

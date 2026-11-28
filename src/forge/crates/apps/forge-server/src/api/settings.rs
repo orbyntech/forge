@@ -33,7 +33,7 @@ pub fn valid_setting_key(k: &str) -> bool {
         && k.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-/// Keys under `agents.`, `packages.`, `server.`, `analytics.` and `names.` belong to their own endpoints (they
+/// Keys under `agents.`, `packages.`, `server.`, `analytics.`, `email.` and `names.` belong to their own endpoints (they
 /// need MFA and validation to change), so the generic editor refuses them.
 fn reserved(key: &str) -> ApiResult<()> {
     if key.starts_with("agents.") {
@@ -58,6 +58,12 @@ fn reserved(key: &str) -> ApiResult<()> {
 
     if key.starts_with(crate::agent_keys::SETTING_PREFIX) {
         return Err(ApiError::bad_request("the agent key is managed with forge-server agent-key"));
+    }
+
+    if key.starts_with("email.") {
+        return Err(ApiError::bad_request(
+            "the system email channel is set with PUT /api/v1/server/system-email (Settings → Server)",
+        ));
     }
 
     if key.starts_with("names.") {

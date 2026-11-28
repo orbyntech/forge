@@ -192,3 +192,74 @@ pub async fn local_enroll_token(
 
     Ok(generated.display)
 }
+
+/// What `forge-server reset-password` did.
+#[derive(Debug, Clone)]
+pub struct LocalReset {
+    pub user_id: UserId,
+    /// The account is disabled: the password is set, but it cannot sign in
+    /// until an administrator enables it.
+    pub disabled: bool,
+    /// The account signed in only through single sign-on until now.
+    pub had_no_password: bool,
+    /// API keys deleted (`None` when they were kept).
+    pub api_keys_revoked: Option<u64>,
+}
+
+/// `forge-server reset-password` (#56): recovery on the server host by
+/// local root, who already owns the database. Sets `password` for the user
+/// behind `login` (username, or email when it contains `@`) under the normal
+/// password policy, signs out every session, voids reset links, optionally
+/// deletes the user's API keys, and is audited as `auth.password.reset` by
+/// `system:forge`. Service accounts have no password and are refused.
+pub async fn local_reset_password(
+    state: &AppState,
+    login: &str,
+    password: &str,
+    revoke_api_keys: bool,
+) -> anyhow::Result<LocalReset> {
+    use forge_core::permissions::PermissionRepository;
+    use forge_core::ports::ApiKeyRepository;
+
+    let login = login.trim().to_lowercase();
+    let user = if login.contains('@') {
+        state.store.find_user_by_email(&login).await?
+    } else {
+        state.store.find_user_by_username(&login).await?
+    }
+    .ok_or_else(|| anyhow::anyhow!("no user `{login}`"))?;
+
+    if state.store.get_service_account(user.id).await?.is_some() {
+        anyhow::bail!("`{login}` is a service account: it has no password (it signs in with tokens)");
+    }
+
+    state.identity.set_password(&user, password).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    let api_keys_revoked = if revoke_api_keys { Some(state.store.delete_user_api_keys(user.id).await?) } else { None };
+
+    forget_initial_password(state, user.id).await;
+    let report = LocalReset {
+        user_id: user.id,
+        disabled: user.disabled,
+        had_no_password: user.password_hash.is_none(),
+        api_keys_revoked,
+    };
+    let ev = AuditEvent::new(
+        "system:forge",
+        crate::password_recovery::AUDIT_RESET,
+        EntityRef::new(EntityKind::User, user.id),
+        AuditOutcome::Success,
+    )
+    .with_details(json!({
+        "user": user.id,
+        "via": "forge-server reset-password",
+        "sessions_revoked": true,
+        "api_keys_revoked": report.api_keys_revoked,
+    }));
+
+    if let Err(e) = state.audit.append(ev).await {
+        tracing::error!(error = %e, "audit write failed");
+    }
+
+    Ok(report)
+}

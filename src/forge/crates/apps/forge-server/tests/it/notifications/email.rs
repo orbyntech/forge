@@ -13,9 +13,9 @@ const SMTP_PASSWORD: &str = "Sm7p-Pa55word-n3ver-shown";
 
 /// One message the fake server took to the end of `DATA`.
 #[derive(Debug, Clone)]
-struct Mail {
-    rcpts: Vec<String>,
-    data: String,
+pub(super) struct Mail {
+    pub(super) rcpts: Vec<String>,
+    pub(super) data: String,
     reply: u16,
 }
 
@@ -23,7 +23,7 @@ struct Mail {
 /// `RCPT`, `DATA`, `RSET`, `NOOP`, `QUIT`. The reply to the end of `DATA`
 /// is the next scripted code, then `always`.
 #[derive(Clone)]
-struct FakeSmtp {
+pub(super) struct FakeSmtp {
     port: u16,
     mails: Arc<Mutex<Vec<Mail>>>,
     script: Arc<Mutex<VecDeque<u16>>>,
@@ -31,7 +31,7 @@ struct FakeSmtp {
 }
 
 impl FakeSmtp {
-    async fn start(script: &[u16], always: u16) -> Self {
+    pub(super) async fn start(script: &[u16], always: u16) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let me = Self {
             port: listener.local_addr().unwrap().port(),
@@ -104,12 +104,12 @@ impl FakeSmtp {
         }
     }
 
-    fn mails(&self) -> Vec<Mail> {
+    pub(super) fn mails(&self) -> Vec<Mail> {
         self.mails.lock().unwrap().clone()
     }
 }
 
-fn email_channel(name: &str, smtp: &FakeSmtp) -> Value {
+pub(super) fn email_channel(name: &str, smtp: &FakeSmtp) -> Value {
     json!({
         "name": name,
         "kind": "email",
@@ -275,7 +275,7 @@ const AUDIT_UPDATE: &str = "notification.channel.update";
 
 /// The `Subject` header of a raw message, with RFC 2047 encoded words
 /// (`=?utf-8?b?…?=`) decoded.
-fn subject(data: &str) -> String {
+pub(super) fn subject(data: &str) -> String {
     use base64::Engine as _;
     let mut raw = String::new();
     let mut inside = false;

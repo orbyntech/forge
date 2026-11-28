@@ -24,6 +24,7 @@
 //! Delivery is at least once: when a receiver accepts a message and the
 //! answer is lost, the retry sends it again with the same delivery id.
 
+pub mod direct;
 pub mod email;
 pub mod payload;
 pub mod people;
@@ -449,6 +450,13 @@ fn silenced_detail(s: &Silence) -> String {
 enum Message {
     Http(Outbound),
     Mail(OutboundMail),
+}
+
+/// An email channel's SMTP server, ready to send to.
+struct Smtp<'a> {
+    settings: &'a EmailSettings,
+    host: String,
+    password: Option<String>,
 }
 
 /// Why a request could not be built.
@@ -1702,8 +1710,9 @@ impl Notifier {
         }
     }
 
-    /// The email of an email channel's delivery.
-    fn mail_request(&self, d: &Delivery, channel: &Channel, doc: &payload::Payload) -> Result<OutboundMail, Refusal> {
+    /// The SMTP server of an email channel, checked against the current
+    /// target rules, with its password opened.
+    fn smtp<'a>(&self, channel: &'a Channel) -> Result<Smtp<'a>, Refusal> {
         let e = channel.email.as_ref().ok_or(Refusal::fatal(FailureClass::Config))?;
 
         // The rules may be stricter now than when the channel was saved.
@@ -1727,6 +1736,13 @@ impl Notifier {
         if e.username.is_some() && password.is_none() {
             return Err(Refusal::fatal(FailureClass::Secret));
         }
+
+        Ok(Smtp { settings: e, host, password })
+    }
+
+    /// The email of an email channel's delivery.
+    fn mail_request(&self, d: &Delivery, channel: &Channel, doc: &payload::Payload) -> Result<OutboundMail, Refusal> {
+        let Smtp { settings: e, host, password } = self.smtp(channel)?;
 
         // A policy's people get blind copies at the addresses planned with
         // the delivery; the channel's own recipients are not added.

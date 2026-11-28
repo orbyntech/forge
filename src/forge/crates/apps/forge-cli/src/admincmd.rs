@@ -14,7 +14,7 @@ use crate::api::Api;
 use crate::cmds::{confirm, resolve_node};
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
-use crate::{Global, connect, target};
+use crate::{Global, Target, connect, target};
 
 // ------------------------------------------------------------------ helpers
 
@@ -641,7 +641,39 @@ pub enum SettingsCmd {
     /// The public address links use (alert emails, webhooks, approvals).
     #[command(subcommand)]
     PublicAddress(PublicAddressCmd),
+    /// The email channel Forge sends account mail through (password reset
+    /// links and notices).
+    #[command(subcommand)]
+    SystemEmail(SystemEmailCmd),
 }
+
+#[derive(Subcommand, Debug)]
+pub enum SystemEmailCmd {
+    /// Shows the chosen channel and whether it can send.
+    Get,
+    /// Chooses an email notification channel (id from `forge alerts
+    /// channels list`). Needs an MFA-verified session.
+    Set {
+        channel: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Clears the choice: Forge sends no account mail and the sign-in page
+    /// hides "Forgot password?".
+    Clear {
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Sends a test message now and shows the SMTP result.
+    Test {
+        /// Recipient; default: your own email address.
+        #[arg(long)]
+        to: Option<String>,
+    },
+}
+
+const SYSTEM_EMAIL_COLUMNS: &[(&str, &str)] =
+    &[("STATUS", "/status"), ("CHANNEL", "/channel_id"), ("NAME", "/channel_name"), ("FROM", "/from")];
 
 #[derive(Subcommand, Debug)]
 pub enum PublicAddressCmd {
@@ -706,6 +738,31 @@ pub async fn settings(g: &Global, cmd: SettingsCmd) -> Result<()> {
             confirm(g, yes, &format!("Clear the public address of {} (links use public_url)?", t.server))?;
             let v = api.call(Method::DELETE, "/api/v1/server/public-address", None).await?;
             show(g, &v, Some(ADDRESS_COLUMNS))
+        }
+        SettingsCmd::SystemEmail(cmd) => system_email(g, &t, &mut api, cmd).await,
+    }
+}
+
+async fn system_email(g: &Global, t: &Target, api: &mut Api, cmd: SystemEmailCmd) -> Result<()> {
+    match cmd {
+        SystemEmailCmd::Get => {
+            let v = api.get("/api/v1/server/settings").await?;
+            show(g, &v["system_email"], Some(SYSTEM_EMAIL_COLUMNS))
+        }
+        SystemEmailCmd::Set { channel, yes } => {
+            confirm(g, yes, &format!("Send account mail of {} through channel {channel}?", t.server))?;
+            let body = json!({ "channel_id": channel });
+            let v = api.call(Method::PUT, "/api/v1/server/system-email", Some(&body)).await?;
+            show(g, &v, Some(SYSTEM_EMAIL_COLUMNS))
+        }
+        SystemEmailCmd::Clear { yes } => {
+            confirm(g, yes, &format!("Stop account mail on {} (no password reset by email)?", t.server))?;
+            let v = api.call(Method::DELETE, "/api/v1/server/system-email", None).await?;
+            show(g, &v, Some(SYSTEM_EMAIL_COLUMNS))
+        }
+        SystemEmailCmd::Test { to } => {
+            let v = api.post("/api/v1/server/system-email/test", &json!({ "to": to })).await?;
+            show(g, &v, Some(&[("SENT", "/sent"), ("TO", "/to"), ("SMTP", "/smtp_reply"), ("ERROR", "/error")]))
         }
     }
 }

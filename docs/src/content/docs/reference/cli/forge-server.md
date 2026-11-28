@@ -7,7 +7,7 @@ sidebar:
 
 `forge-server` is the Orbyn Forge control plane. One binary runs the server
 (`serve`), creates the first administrator (`init`), recovers access
-(`reset-mfa`), switches MFA on or off (`mfa`), sets the elevated-token policy
+(`reset-mfa`, `reset-password`), switches MFA on or off (`mfa`), sets the elevated-token policy
 (`elevated-tokens`), checks the database schema (`check-migrations`), makes an
 enrollment token for a node on this host (`enroll-token`), prints the
 configuration (`config`) and signs releases in CI (`release`).
@@ -28,6 +28,7 @@ Commands:
   serve      Runs the control plane (default)
   init       Creates the first platform administrator. The password is read from FORGE_ADMIN_PASSWORD or, if unset, from the first line of stdin
   reset-mfa  Recovery on the server host: removes a user's passkeys and authenticator app, revokes their API keys and signs out all their sessions, so they can sign in with their password and enroll again. Audited
+  reset-password    Recovery on the server host: sets a new password for a user who lost theirs, under the normal password policy, and signs out all their sessions. The password never comes from an argument: `--generate` prints a new one once, `--password-stdin` reads the first line of stdin. Works whether or not the server is running. Audited
   config     Prints the effective configuration
   mfa               Whether MFA is required on this server: `status`, `on` or `off`. Edits `[security] require_mfa` in forge.toml; restart to apply
   elevated-tokens   Whether API keys and service-account tokens marked elevated may run MFA-guarded actions: `status`, `on` or `off`. Edits `[security] allow_elevated_tokens` in forge.toml; restart to apply
@@ -199,6 +200,74 @@ alice: removed 1 passkey(s) and the authenticator app, revoked 0 API key(s); all
 
 No match fails with exit code `1`: ``Error: no user `<login>` ``. See
 [Passkeys](/docs/guides/passkeys/#recover-access).
+
+## forge-server reset-password
+
+Recovery on the server host when a person, often the only administrator, has
+lost their password. It sets a new password under the normal password policy
+(at least 12 characters), signs out every session of the user (web, app and
+connector tokens), voids any emailed reset links and, with
+`--revoke-api-keys`, deletes their API keys. It works whether or not the
+server is running. Audited as `auth.password.reset` (actor `system:forge`,
+`via: "forge-server reset-password"`).
+
+The password never comes from an argument, where it would land in the shell
+history and the process list: choose `--generate` or `--password-stdin`.
+The user's authenticator app and passkeys stay; an account with an
+authenticator app still needs its code to sign in (use `reset-mfa` for a lost
+device).
+
+```text
+Usage: forge-server reset-password [OPTIONS] <--generate|--password-stdin> <LOGIN>
+
+Arguments:
+  <LOGIN>  Username or email
+
+Options:
+      --generate         Generate a strong random password and print it once
+      --password-stdin   Read the new password from the first line of stdin
+      --revoke-api-keys  Also delete the user's API keys (for a compromised account)
+```
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<LOGIN>` | string | | Yes | Username, or email when it contains `@`. Case-insensitive | `alice` |
+| `--generate` | flag | off | One of the two | Makes a random 24-character password, prints it on stdout once (the notes go to stderr) | `--generate` |
+| `--password-stdin` | flag | off | One of the two | Reads the new password from the first line of stdin; a trailing newline is dropped | `--password-stdin` |
+| `--revoke-api-keys` | flag | off | No | Also deletes every API key of the user. Use it when the account may be compromised | `--revoke-api-keys` |
+
+**Examples**
+
+```sh
+# Linux: print a new password once
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml reset-password <username-or-email> --generate
+
+# Linux: set a password you choose, without it touching the command line
+read -rs NEWPW && printf '%s\n' "$NEWPW" | sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml reset-password <username-or-email> --password-stdin
+```
+
+```powershell
+# Windows, PowerShell as Administrator
+& "C:\Program Files\Orbyn Forge\forge-server.exe" --config "C:\ProgramData\Orbyn Forge\forge.toml" reset-password <username-or-email> --generate
+```
+
+**Sample output** (`--generate`; the first line is stdout)
+
+```text
+mJ0q3vX9bT2kR7wLc4sY8pZn
+alice: new password set (printed above, shown only once); all sessions signed out.
+```
+
+With `--password-stdin` it prints `alice: new password set; all sessions
+signed out.` With `--revoke-api-keys` it adds `revoked 2 API key(s).` It also
+notes when the account is disabled (the password is set, but an administrator
+must enable the account) and when it used only single sign-on (it can now
+sign in with the password too).
+
+Errors exit with code `1`: ``Error: no user `<login>` ``, ``Error: `<login>`
+is a service account: it has no password (it signs in with tokens)``, or
+`Error: password must be at least 12 characters` (checked before the
+database is opened). See [Recover account access](/docs/guides/recover-access/).
 
 ## forge-server config
 

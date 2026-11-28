@@ -4,7 +4,7 @@
 // change: `system.update` on the platform with an MFA-verified session.
 import { useQuery } from "@tanstack/react-query";
 
-import { ApiError, api, get } from "./client";
+import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
 
 /** Where the address links use comes from: pinned (setting or forge.toml), or the last administrator sign-in. */
@@ -40,9 +40,32 @@ export interface ServerConfigView {
   trusted_proxies: string[];
 }
 
+/** Whether the system email channel can send (#57). */
+export type SystemEmailStatus = "not_set" | "ready" | "channel_missing" | "channel_off";
+
+/** The email channel Forge sends account mail through (password reset links, notices). */
+export interface SystemEmailView {
+  status: SystemEmailStatus;
+  channel_id: string | null;
+  channel_name: string | null;
+  workspace_id: string | null;
+  /** The sender of system email (the channel's `from`). */
+  from: string | null;
+}
+
+/** The result of a test message. */
+export interface SystemEmailTestResult {
+  sent: boolean;
+  to: string;
+  smtp_reply: number | null;
+  error: string | null;
+}
+
 export interface ServerSettings {
   public_address: PublicAddressView;
   allowed_hosts: AllowedHostsView;
+  /** Absent on servers older than #57. */
+  system_email?: SystemEmailView;
   config: ServerConfigView;
 }
 
@@ -84,3 +107,50 @@ export const useResetAllowedHosts = () =>
     () => api<AllowedHostsView>("DELETE", "/api/v1/server/allowed-hosts"),
     [serverKeys.all],
   );
+
+export const useSetSystemEmail = () =>
+  useAction(
+    (channelId: string) =>
+      api<SystemEmailView>("PUT", "/api/v1/server/system-email", { channel_id: channelId }),
+    [serverKeys.all, ["caps"]],
+  );
+
+export const useClearSystemEmail = () =>
+  useAction(
+    () => api<SystemEmailView>("DELETE", "/api/v1/server/system-email"),
+    [serverKeys.all, ["caps"]],
+  );
+
+export const useTestSystemEmail = () =>
+  useAction(
+    (to?: string) =>
+      api<SystemEmailTestResult>("POST", "/api/v1/server/system-email/test", to ? { to } : {}),
+    [],
+  );
+
+// ------------------------------------------------------------------ password reset (signed out)
+
+/** What a reset link is for. */
+export interface ResetLinkInfo {
+  login: string;
+  /** A code from the authenticator app is needed too. */
+  mfa: boolean;
+}
+
+/** Asks for a reset link; always the same answer, whether or not the account exists. */
+export const requestPasswordReset = (body: { login: string; challenge_id?: string; nonce?: string }) =>
+  post<{ message: string }>("/api/v1/auth/password-reset", body);
+
+export const useResetLink = (token: string) =>
+  useQuery({
+    queryKey: ["password-reset", token],
+    queryFn: () => post<ResetLinkInfo>("/api/v1/auth/password-reset/check", { token }),
+    enabled: !!token,
+    retry: false,
+    staleTime: Infinity,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+  });
+
+export const confirmPasswordReset = (body: { token: string; new_password: string; totp?: string }) =>
+  post<void>("/api/v1/auth/password-reset/confirm", body);

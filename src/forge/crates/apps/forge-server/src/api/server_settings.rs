@@ -7,13 +7,23 @@
 //! * `PUT /api/v1/server/allowed-hosts` — sets the hosts the console answers
 //!   on (D-167).
 //! * `DELETE /api/v1/server/allowed-hosts` — back to `*` (any host).
+//! * `PUT /api/v1/server/system-email` — chooses the email channel Forge
+//!   sends account mail through (#57).
+//! * `DELETE /api/v1/server/system-email` — clears it (no account mail).
+//! * `POST /api/v1/server/system-email/test` — sends a test message.
 //!
 //! Reading needs `view` on the platform (a platform-scope role). The writes
 //! need `system.update` on the platform and an MFA-verified session (or MFA
 //! turned off for the server).
 
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
+use forge_alerts::notify::SendOutcome;
+use forge_alerts::notify::direct::{DirectMail, accepted};
+use forge_alerts::notify::email::mail_plain;
 use forge_core::{Action, EntityRef};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -21,6 +31,10 @@ use serde_json::json;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
+use crate::system_email::{
+    AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
+    AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailView,
+};
 
 /// Audit action of a public address change.
 pub const AUDIT_PUBLIC_ADDRESS_UPDATE: &str = "server.public_address.update";
@@ -91,6 +105,8 @@ pub struct ConfigView {
 pub struct ServerSettings {
     pub public_address: PublicAddressView,
     pub allowed_hosts: AllowedHostsView,
+    /// The system email channel (#57).
+    pub system_email: SystemEmailView,
     pub config: ConfigView,
 }
 
@@ -135,6 +151,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Jso
     Ok(Json(ServerSettings {
         public_address: address_view(&state),
         allowed_hosts: hosts_view(&state),
+        system_email: state.system_email.view().await?,
         config: ConfigView {
             public_url: c.public_url.clone(),
             node_public_url: c.node_forge_url().to_owned(),
@@ -228,4 +245,136 @@ pub async fn delete_allowed_hosts(State(state): State<AppState>, caller: Caller)
     caller.audit(AUDIT_ALLOWED_HOSTS_CLEAR, &platform, None, json!({ "from": from, "to": view.hosts })).await;
 
     Ok(Json(view))
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SystemEmailRequest {
+    /// An email notification channel, in any workspace.
+    pub channel_id: String,
+}
+
+pub async fn put_system_email(
+    State(state): State<AppState>,
+    caller: Caller,
+    Json(req): Json<SystemEmailRequest>,
+) -> ApiResult<Json<SystemEmailView>> {
+    let platform = guard(&caller, AUDIT_SYSTEM_EMAIL_UPDATE).await?;
+
+    let Ok(id) = req.channel_id.trim().parse::<forge_core::ChannelId>() else {
+        caller.audit_denied(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, "not a channel id").await;
+        return Err(ApiError::bad_request("channel_id: not a channel id"));
+    };
+
+    let from = state.system_email.view().await?.channel_id;
+
+    if let Err(e) = state.system_email.set(Some(id), state.clock.now()).await {
+        caller.audit_denied(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, &e.to_string()).await;
+        return Err(e.into());
+    }
+
+    let view = state.system_email.view().await?;
+    caller.audit(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, json!({ "from": from, "to": view.channel_id })).await;
+
+    Ok(Json(view))
+}
+
+pub async fn delete_system_email(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
+    let platform = guard(&caller, AUDIT_SYSTEM_EMAIL_CLEAR).await?;
+    let from = state.system_email.view().await?.channel_id;
+    state.system_email.set(None, state.clock.now()).await?;
+    let view = state.system_email.view().await?;
+    caller.audit(AUDIT_SYSTEM_EMAIL_CLEAR, &platform, None, json!({ "from": from })).await;
+
+    Ok(Json(view))
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SystemEmailTest {
+    /// Where to send it; default: your own email address.
+    #[serde(default)]
+    pub to: Option<String>,
+}
+
+/// The result of a test message.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct SystemEmailTestResult {
+    /// Whether the SMTP server accepted the message.
+    pub sent: bool,
+    pub to: String,
+    /// The SMTP server's last reply code, when it answered.
+    pub smtp_reply: Option<u16>,
+    /// Why it was not sent (`timeout`, `connect`, `tls`, `blocked_target`,
+    /// `secret`, `config`, `smtp_reply`).
+    pub error: Option<&'static str>,
+}
+
+/// Test messages per person per minute (they reach a real mailbox).
+const TESTS_PER_MINUTE: usize = 5;
+
+impl SystemEmailTestResult {
+    fn new(to: String, outcome: SendOutcome) -> Self {
+        Self {
+            sent: accepted(outcome),
+            to,
+            smtp_reply: match outcome {
+                SendOutcome::Smtp(c) => Some(c),
+                _ => None,
+            },
+            error: match outcome {
+                SendOutcome::Failed(c) => Some(c.as_str()),
+                SendOutcome::Smtp(c) if !(200..300).contains(&c) => Some("smtp_reply"),
+                _ => None,
+            },
+        }
+    }
+}
+
+pub async fn test_system_email(
+    State(state): State<AppState>,
+    caller: Caller,
+    body: Option<Json<SystemEmailTest>>,
+) -> ApiResult<Json<SystemEmailTestResult>> {
+    let platform = guard(&caller, AUDIT_SYSTEM_EMAIL_TEST).await?;
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    let to = req.to.or_else(|| caller.session.user.email.clone()).map(|t| t.trim().to_owned()).unwrap_or_default();
+
+    if to.is_empty() {
+        return Err(ApiError::bad_request("to: your account has no email address; name one"));
+    }
+
+    let key = format!("system-email-test:{}", caller.session.user.id);
+    if !state.password_reset_requests.allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many test messages; wait a minute"));
+    }
+
+    let mail = DirectMail {
+        to: to.clone(),
+        subject: "[TEST] System email from Orbyn Forge".into(),
+        body: format!(
+            "This is a test of the system email of the Orbyn Forge server {}.\n\n\
+             Forge sends password reset links and account notices this way.\n",
+            mail_plain(&state.public_address.get()),
+        ),
+    };
+
+    let outcome = match state.system_email.send(&mail).await {
+        Ok(o) => o,
+        Err(SendError::NotConfigured) => {
+            caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "no usable system email channel").await;
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "not_configured",
+                "choose an email channel that is turned on first",
+            ));
+        }
+        Err(SendError::Store(e)) => return Err(e.into()),
+    };
+
+    let result = SystemEmailTestResult::new(to, outcome);
+    let details = json!({ "sent": result.sent, "smtp_reply": result.smtp_reply, "error": result.error });
+    caller.audit(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, details).await;
+
+    Ok(Json(result))
 }
