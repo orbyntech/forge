@@ -33,7 +33,7 @@ pub fn valid_setting_key(k: &str) -> bool {
         && k.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-/// Keys under `agents.`, `packages.`, `server.`, `analytics.` and `names.` belong to their own endpoints (they
+/// Keys under `agents.`, `packages.`, `server.`, `analytics.`, `email.` and `names.` belong to their own endpoints (they
 /// need MFA and validation to change), so the generic editor refuses them.
 fn reserved(key: &str) -> ApiResult<()> {
     if key.starts_with("agents.") {
@@ -60,6 +60,12 @@ fn reserved(key: &str) -> ApiResult<()> {
         return Err(ApiError::bad_request("the agent key is managed with forge-server agent-key"));
     }
 
+    if key.starts_with("email.") {
+        return Err(ApiError::bad_request(
+            "the system email is set with PUT /api/v1/server/system-email (Settings → System email)",
+        ));
+    }
+
     if key.starts_with("names.") {
         return Err(ApiError::bad_request(
             "the local name suffix is set with PUT /api/v1/names/suffix (DNS → Local names)",
@@ -82,6 +88,8 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> A
         .filter(|(k, _)| !k.starts_with("packages.auto_patch_by."))
         // The control-plane key state (sealed) and agents' pins (D-167).
         .filter(|(k, _)| !k.starts_with(crate::agent_keys::SETTING_PREFIX))
+        // The system email settings carry the sealed SMTP password.
+        .filter(|(k, _)| !k.starts_with("email."))
         .map(|(k, v)| json!({ "key": k, "value": v }))
         .collect();
 

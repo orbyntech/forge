@@ -71,7 +71,10 @@ Requests without the header behave as before. `GET` ignores it.
 | GET | `/me` | authenticated |
 | GET | `/me/capabilities` | authenticated — which console areas you may open, as flat booleans (see [Console capabilities](#console-capabilities)). Navigation hints only: every endpoint still authorizes its own requests |
 | PATCH | `/me` | authenticated — `{username?, email?, display_name, current_password?}`: your own sign-in names; one of username/email must remain. Changing the username or email needs proof of identity like a factor change (see the note under the passkey table): not with an API key, an MFA-verified session if you have a factor, else `current_password`. The display name alone needs none. Audited (`user.profile.update`, also when denied) |
-| POST | `/me/password` | web session (throttled) — `{current_password, new_password}`. Ends every other sign-in of the user (web sessions, app and connector tokens; API keys stay) and sets new session and CSRF cookies for this browser. Audited (`user.password.change`) |
+| POST | `/me/password` | web session (throttled) — `{current_password, new_password}`. Ends every other sign-in of the user (web sessions, app and connector tokens; API keys stay), voids the user's [reset links](#password-reset) and sets new session and CSRF cookies for this browser. Audited (`user.password.change`) |
+| POST | `/auth/password-reset` | public — asks for a password reset link by email, see [Password reset](#password-reset) |
+| POST | `/auth/password-reset/check` | public — `{token}`: the account a reset link is for |
+| POST | `/auth/password-reset/confirm` | public — `{token, new_password, totp?}`: sets the new password |
 | POST | `/auth/step-up` | signed in, not with an API key (`403`); throttled — `{code}`: verifies an authenticator code and replaces the session with an MFA-verified one. A browser session gets new cookies and `{mfa: true, csrf_token}`. A bearer session (apps, the CLI) gets a new token pair, see [Step-up for bearer sessions](#step-up-for-bearer-sessions). `400` without an authenticator app; `401` `invalid_mfa` for a wrong code. Audited (`auth.step_up`, also when denied). Guarded actions return `403` with `title: step_up_required` when only this is missing |
 | POST | `/auth/totp` | authenticated — begin TOTP enrollment |
 | POST | `/auth/totp/confirm` | `{secret, code, password?}`: stores (or replaces) your authenticator app. Needs proof of identity, see the note below this table. `401` `invalid_mfa` for a wrong code. Audited (`auth.totp.enroll`, also when denied) |
@@ -346,6 +349,52 @@ instances, use client-address affinity.
 There is no audio alternative yet. Passkey sign-in never shows the picture
 and is the accessible way in; SSO sign-in does not show it either.
 :::
+
+### Password reset
+
+People who forgot their password ask for a single-use link by email and set
+a new password with it (guide: [Recover account access](/docs/guides/recover-access/)).
+It works only while [system email](#system-email) is set and the
+server knows its public address; `GET /api/capabilities` then lists
+`auth.password_reset` as enabled.
+
+1. `POST /api/v1/auth/password-reset` with `{login, challenge_id?, nonce?}`.
+   `login` is a username or email (1 to 320 characters). Solve a
+   [login challenge](#login-challenge) for that `login` first while
+   `[security] login_challenge` is on. The answer is always `202`
+   `{"message": "If this account can reset its password by email, a link is on its way. It works for 30 minutes."}`,
+   whether or not the account exists, and the email is sent in the
+   background. Only accounts that are enabled, have an email address and have
+   a password get one.
+2. The email links to `<public address>/reset-password#token=<token>`. The
+   token is in the fragment, so the browser never sends it to the server; the
+   console page reads it and sends it in request bodies only.
+3. `POST /api/v1/auth/password-reset/check` with `{token}` answers
+   `{"login": "alice", "mfa": true}`. `mfa` says that a code from the
+   authenticator app is needed too. The token is not used up.
+4. `POST /api/v1/auth/password-reset/confirm` with
+   `{token, new_password, totp?}` answers `204`. The password must meet the
+   policy (at least 12 characters). Then every session of the account ends
+   (web, app and connector tokens; API keys stay), every reset link of the
+   account is voided, and Forge emails a "password was changed" notice.
+
+A link lives 30 minutes and works once. Only the SHA-256 of the token is
+stored. Any password change voids the account's links.
+
+| Status | `title` | Meaning |
+| --- | --- | --- |
+| `400` | `challenge_required`, `challenge_failed` | Request: solve a login challenge for this `login` |
+| `400` | `invalid_grant` | Check or confirm: the link is unknown, used, expired, or the account is disabled |
+| `400` | `bad_request` | Confirm: the new password does not meet the policy. The link stays valid |
+| `401` | `mfa_required` | Confirm: the account has an authenticator app and `totp` is missing. The link stays valid |
+| `401` | `invalid_mfa` | Confirm: wrong or already-used code. The link stays valid |
+| `429` | `throttled` | Request: more than 3 requests for this `login` or 10 from this address (IPv6: one /64) in 15 minutes. Check and confirm: 10 refused links or codes from this address in 15 minutes |
+
+Audited as `auth.password.reset_requested` (actor `login:<name>`; `success`
+with `sent` and `result` such as `smtp:250`, `failure` when the SMTP server
+refused, `denied` with `reason` when nothing was sent) and
+`auth.password.reset` (`via: "email"`; `denied` with `reason` for a refused
+link or code). Neither the token nor the link is ever logged or audited.
 
 ## Pins
 
@@ -1401,11 +1450,14 @@ Server-level settings, shown in the console under **Settings → Server**. See
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/server/settings` | `view` on the platform (a platform-scope role) — `{public_address, allowed_hosts, config}` |
+| GET | `/server/settings` | `view` on the platform (a platform-scope role) — `{public_address, allowed_hosts, system_email, config}` |
 | PUT | `/server/public-address` | `system.update` on the platform, MFA-verified session — `{value}` pins the public address. Audited as `server.public_address.update` (refusals as `denied`) |
 | DELETE | `/server/public-address` | Same — clears it; background links use `public_url`, else the last administrator address. Audited as `server.public_address.clear` |
 | PUT | `/server/allowed-hosts` | `system.update` on the platform, MFA-verified session — `{hosts: [string]}` replaces the allowed host patterns. Applies at once. Audited as `server.allowed_hosts.update` with `from` and `to` (refusals as `denied`) |
 | DELETE | `/server/allowed-hosts` | Same — back to `["*"]`, any host. Audited as `server.allowed_hosts.clear` |
+| PUT | `/server/system-email` | platform administrator role (`system.update` on the platform from another access profile is not enough), MFA-verified session — sets the [system email](#system-email) SMTP server. Audited as `server.system_email.update` without the password (refusals as `denied`) |
+| DELETE | `/server/system-email` | Same — forgets the settings: no account mail, no password reset by email. Audited as `server.system_email.clear` |
+| POST | `/server/system-email/test` | Same — `{to?}` sends a test message now, to `to` or your own email address. At most 5 per minute per person. Audited as `server.system_email.test` |
 
 `PUT` and `DELETE /server/public-address` answer with the `public_address`
 object:
@@ -1469,6 +1521,64 @@ curl -sS -X PUT https://<forge-host>/api/v1/server/allowed-hosts \
 
 ```json
 {"hosts":["forge.example.com","192.0.2.10","localhost"],"any":false}
+```
+
+### System email
+
+The SMTP server Forge sends account mail through: [password reset](#password-reset)
+links and "password was changed" notices. Alerts keep their own email
+channels. The settings are the instance setting `email.system_smtp` (JSON,
+with the password sealed by the server's key), which the generic
+`PUT /settings/{key}` refuses (`400`) and `GET /settings` does not list. A
+running server reads it on every send. Guide:
+[Set up system email](/docs/guides/system-email/).
+
+`PUT /server/system-email` takes:
+
+| Field | Type | Default | Description | Example |
+| --- | --- | --- | --- | --- |
+| `smtp_host` | string | required | Host name or IP address. The same address rules as an email channel apply | `"smtp.example.com"` |
+| `smtp_port` | integer | `587` for `starttls`, `465` for `tls`, `25` for `none` | Port, 1 to 65535 | `587` |
+| `tls` | `starttls`, `tls` or `none` | `starttls` | `none` only where `[alerts]` allows unencrypted targets, and never with a `username` | `"starttls"` |
+| `username` | string | none | SMTP user name; leave it out for a relay without authentication | `"forge"` |
+| `password` | string | none | Required with a new `username`, or when the host, port or TLS mode changes; leave it out to keep the stored one. Never returned | |
+| `from` | string | required | Sender | `"Forge <forge@example.com>"` |
+| `subject_prefix` | string | none | Up to 40 characters, one line | `"[forge]"` |
+
+Invalid fields are `422` with the field in the message.
+
+`GET /server/settings` has `system_email` (`null` unless you hold the platform
+administrator role), and `PUT` and `DELETE /server/system-email` answer with
+it:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status` | `not_set` or `ready` | Whether system email is set |
+| `smtp_host`, `smtp_port`, `tls`, `username`, `from`, `subject_prefix` | as above, or `null` | The stored settings |
+| `password_set` | boolean | Whether a password is stored |
+
+`POST /server/system-email/test` answers `200` with the SMTP result, also
+when the server refused the message:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sent` | boolean | The SMTP server accepted the message |
+| `to` | string | The recipient |
+| `smtp_reply` | integer or `null` | The server's last reply code, when it answered |
+| `error` | string or `null` | Why it was not sent: `timeout`, `connect`, `tls`, `blocked_target`, `secret`, `config` or `smtp_reply` |
+
+`400` when `to` is missing and your account has no email address; `409`
+`not_configured` when system email is not set; `429` `throttled` after 5
+tests in a minute.
+
+```sh
+curl -sS -X PUT https://<forge-host>/api/v1/server/system-email \
+  -H "Authorization: Bearer $FORGE_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"smtp_host":"smtp.example.com","tls":"starttls","username":"forge","password":"<smtp-password>","from":"Forge <forge@example.com>"}'
+```
+
+```json
+{"status":"ready","smtp_host":"smtp.example.com","smtp_port":587,"tls":"starttls","username":"forge","password_set":true,"from":"forge@example.com","subject_prefix":null}
 ```
 
 ## Analytics settings

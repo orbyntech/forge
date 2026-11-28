@@ -127,13 +127,19 @@ fn check_captcha(state: &AppState, req: &LoginRequest, key: &str, ip: std::net::
     })
 }
 
-/// Checks the login challenge of a password sign-in.
-fn check_challenge(state: &AppState, req: &LoginRequest, key: &str, ip: std::net::IpAddr) -> ApiResult<()> {
+/// Checks the login challenge of a password sign-in (also used by the
+/// forgot-password request): `answer` is the challenge id and its nonce.
+pub(super) fn check_challenge(
+    state: &AppState,
+    answer: (Option<&str>, Option<&str>),
+    key: &str,
+    ip: std::net::IpAddr,
+) -> ApiResult<()> {
     if !state.config.security.login_challenge {
         return Ok(());
     }
 
-    let (Some(id), Some(nonce)) = (req.challenge_id.as_deref(), req.nonce.as_deref()) else {
+    let (Some(id), Some(nonce)) = answer else {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "challenge_required",
@@ -189,7 +195,7 @@ pub async fn login(
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many failed attempts; try later"));
     }
 
-    check_challenge(&state, &req, &key, ip)?;
+    check_challenge(&state, (req.challenge_id.as_deref(), req.nonce.as_deref()), &key, ip)?;
     check_captcha(&state, &req, &key, ip)?;
     let outcome = state.identity.login_password(&key, &req.password, req.totp.as_deref()).await;
     let LoginOutcome::Authenticated { user, mfa } = match outcome {

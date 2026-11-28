@@ -41,6 +41,9 @@ passwords, codes, challenges or key material.
 | `apikey.revoke` / `apikey.revoke_all` | the key owner or an administrator | the owner's `user:<id>` | `id` and `by_admin`, or `revoked` (count) |
 | `user.create` / `role.grant` | the administrator | the new user, or the binding's scope | `denied` with `reason` when the session is not MFA-verified |
 | `auth.mfa.reset` | `system:forge` | `platform:root` | `user` (id), `passkeys_removed`, `api_keys_revoked`, `via: "forge-server reset-mfa"` |
+| `auth.password.reset` | `system:forge` on the server host; `user:<id>` with a reset link (`anonymous` for a refused unknown link) | `user:<id>`, or `platform:root` when unknown | `via` (`"forge-server reset-password"` or `"email"`); on the host also `user`, `sessions_revoked`, `api_keys_revoked`; `denied` with `reason` for a refused link or code |
+| `auth.password.reset_requested` | `login:<name>` as typed | `user:<id>`, or `platform:root` when no account got a link | `sent` and `result` (`smtp:<code>` or a failure class); `denied` with `reason` when nothing was sent. Never the link |
+| `server.system_email.update` / `.clear` / `.test` | the administrator, or `system:forge` from `forge-server system-email` | `platform:root` | the SMTP host (`from` and `to`), port, TLS mode, `username_set` and `password_changed` (never the password); for a test, `sent` and the SMTP result |
 
 Adopting a running container as a service records `service.adopt` with the
 node, the container name and the new service.

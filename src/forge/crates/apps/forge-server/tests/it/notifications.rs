@@ -22,6 +22,7 @@ use tokio::net::TcpListener;
 use crate::common::*;
 
 mod email;
+mod password_reset;
 
 /// The token in every channel URL of these tests: it must never come back.
 const URL_TOKEN: &str = "t0ken-in-the-url";

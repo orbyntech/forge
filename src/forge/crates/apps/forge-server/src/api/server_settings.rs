@@ -7,13 +7,23 @@
 //! * `PUT /api/v1/server/allowed-hosts` — sets the hosts the console answers
 //!   on (D-167).
 //! * `DELETE /api/v1/server/allowed-hosts` — back to `*` (any host).
+//! * `PUT /api/v1/server/system-email` — sets the SMTP server Forge sends
+//!   account mail through (#57).
+//! * `DELETE /api/v1/server/system-email` — clears it (no account mail).
+//! * `POST /api/v1/server/system-email/test` — sends a test message.
 //!
 //! Reading needs `view` on the platform (a platform-scope role). The writes
 //! need `system.update` on the platform and an MFA-verified session (or MFA
 //! turned off for the server).
 
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
+use forge_alerts::notify::SendOutcome;
+use forge_alerts::notify::direct::{DirectMail, accepted};
+use forge_alerts::notify::email::mail_plain;
 use forge_core::{Action, EntityRef};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -21,6 +31,10 @@ use serde_json::json;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
+use crate::system_email::{
+    AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
+    AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView,
+};
 
 /// Audit action of a public address change.
 pub const AUDIT_PUBLIC_ADDRESS_UPDATE: &str = "server.public_address.update";
@@ -91,6 +105,9 @@ pub struct ConfigView {
 pub struct ServerSettings {
     pub public_address: PublicAddressView,
     pub allowed_hosts: AllowedHostsView,
+    /// The system email SMTP settings (#57); `null` unless you are a
+    /// platform administrator.
+    pub system_email: Option<SystemEmailView>,
     pub config: ConfigView,
 }
 
@@ -135,6 +152,12 @@ pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Jso
     Ok(Json(ServerSettings {
         public_address: address_view(&state),
         allowed_hosts: hosts_view(&state),
+        // SMTP settings are for platform administrators only.
+        system_email: if is_platform_admin(&state, &caller).await? {
+            Some(state.system_email.view().await?)
+        } else {
+            None
+        },
         config: ConfigView {
             public_url: c.public_url.clone(),
             node_public_url: c.node_forge_url().to_owned(),
@@ -150,6 +173,31 @@ pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Jso
 pub struct PublicAddressRequest {
     /// `https://forge.example.com`: scheme, host and optional port; no path.
     pub value: String,
+}
+
+/// Whether the caller holds the platform administrator role on the platform.
+async fn is_platform_admin(state: &AppState, caller: &Caller) -> ApiResult<bool> {
+    use forge_core::ports::RoleBindingRepository;
+
+    let bindings = state.store.list_bindings_for_user(caller.session.user.id).await?;
+
+    Ok(bindings.iter().any(|b| b.role == forge_core::Role::PlatformAdmin && b.scope == EntityRef::platform()))
+}
+
+/// The system email is for platform administrators only: on top of
+/// `system.update` (which a custom access profile could also grant), the
+/// caller must hold the platform administrator role.
+async fn system_email_guard(state: &AppState, caller: &Caller, action: &str) -> ApiResult<EntityRef> {
+    let platform = guard(caller, action).await?;
+
+    if !is_platform_admin(state, caller).await? {
+        let why = "system email is for platform administrators";
+        caller.audit_denied(action, &platform, None, why).await;
+
+        return Err(ApiError::forbidden(why));
+    }
+
+    Ok(platform)
 }
 
 async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
@@ -228,4 +276,130 @@ pub async fn delete_allowed_hosts(State(state): State<AppState>, caller: Caller)
     caller.audit(AUDIT_ALLOWED_HOSTS_CLEAR, &platform, None, json!({ "from": from, "to": view.hosts })).await;
 
     Ok(Json(view))
+}
+
+pub async fn put_system_email(
+    State(state): State<AppState>,
+    caller: Caller,
+    Json(req): Json<SystemEmailInput>,
+) -> ApiResult<Json<SystemEmailView>> {
+    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_UPDATE).await?;
+    let from = state.system_email.view().await?.smtp_host;
+
+    if let Err(e) = state.system_email.set(&req, state.clock.now()).await {
+        caller.audit_denied(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, &e.to_string()).await;
+        return Err(e.into());
+    }
+
+    let view = state.system_email.view().await?;
+    let details = json!({
+        "smtp_host": { "from": from, "to": view.smtp_host },
+        "smtp_port": view.smtp_port,
+        "tls": view.tls,
+        "username_set": view.username.is_some(),
+        "password_changed": req.password.is_some(),
+    });
+    caller.audit(AUDIT_SYSTEM_EMAIL_UPDATE, &platform, None, details).await;
+
+    Ok(Json(view))
+}
+
+pub async fn delete_system_email(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
+    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_CLEAR).await?;
+    let from = state.system_email.view().await?.smtp_host;
+    state.system_email.clear().await?;
+    let view = state.system_email.view().await?;
+    caller.audit(AUDIT_SYSTEM_EMAIL_CLEAR, &platform, None, json!({ "smtp_host": from })).await;
+
+    Ok(Json(view))
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SystemEmailTest {
+    /// Where to send it; default: your own email address.
+    #[serde(default)]
+    pub to: Option<String>,
+}
+
+/// The result of a test message.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct SystemEmailTestResult {
+    /// Whether the SMTP server accepted the message.
+    pub sent: bool,
+    pub to: String,
+    /// The SMTP server's last reply code, when it answered.
+    pub smtp_reply: Option<u16>,
+    /// Why it was not sent (`timeout`, `connect`, `tls`, `blocked_target`,
+    /// `secret`, `config`, `smtp_reply`).
+    pub error: Option<&'static str>,
+}
+
+/// Test messages per person per minute (they reach a real mailbox).
+const TESTS_PER_MINUTE: usize = 5;
+
+impl SystemEmailTestResult {
+    fn new(to: String, outcome: SendOutcome) -> Self {
+        Self {
+            sent: accepted(outcome),
+            to,
+            smtp_reply: match outcome {
+                SendOutcome::Smtp(c) => Some(c),
+                _ => None,
+            },
+            error: match outcome {
+                SendOutcome::Failed(c) => Some(c.as_str()),
+                SendOutcome::Smtp(c) if !(200..300).contains(&c) => Some("smtp_reply"),
+                _ => None,
+            },
+        }
+    }
+}
+
+pub async fn test_system_email(
+    State(state): State<AppState>,
+    caller: Caller,
+    body: Option<Json<SystemEmailTest>>,
+) -> ApiResult<Json<SystemEmailTestResult>> {
+    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_TEST).await?;
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    let to = req.to.or_else(|| caller.session.user.email.clone()).map(|t| t.trim().to_owned()).unwrap_or_default();
+
+    if to.is_empty() {
+        return Err(ApiError::bad_request("to: your account has no email address; name one"));
+    }
+
+    let key = format!("system-email-test:{}", caller.session.user.id);
+    if !state.password_reset_requests.allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many test messages; wait a minute"));
+    }
+
+    let mail = DirectMail {
+        to: to.clone(),
+        subject: "[TEST] System email from Orbyn Forge".into(),
+        body: format!(
+            "This is a test of the system email of the Orbyn Forge server {}.\n\n\
+             Forge sends password reset links and account notices this way.\n",
+            mail_plain(&state.public_address.get()),
+        ),
+    };
+
+    let outcome = match state.system_email.send(&mail).await {
+        Ok(o) => o,
+        Err(SendError::NotConfigured) => {
+            caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "no system email server is set").await;
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "not_configured",
+                "set up the system email SMTP server first",
+            ));
+        }
+        Err(SendError::Store(e)) => return Err(e.into()),
+    };
+
+    let result = SystemEmailTestResult::new(to, outcome);
+    let details = json!({ "sent": result.sent, "smtp_reply": result.smtp_reply, "error": result.error });
+    caller.audit(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, details).await;
+
+    Ok(Json(result))
 }

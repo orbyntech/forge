@@ -330,6 +330,17 @@ pub struct OAuthCode {
     pub connection_id: Option<String>,
 }
 
+/// A single-use password reset link sent by email (#57). Only the hash of
+/// the link's token is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasswordReset {
+    /// SHA-256 (hex) of the token in the link.
+    pub token_hash: String,
+    pub user_id: UserId,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+}
+
 // ---------------------------------------------------------------- MCP connectors
 
 /// An OAuth client registered through dynamic client registration

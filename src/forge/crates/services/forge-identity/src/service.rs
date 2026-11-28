@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use forge_core::model::{AgentConnection, OAuthCode, Session, SessionKind, User};
-use forge_core::ports::{ConnectorRepository, SessionRepository, UserRepository};
+use forge_core::model::{AgentConnection, OAuthCode, PasswordReset, Session, SessionKind, User};
+use forge_core::ports::{ConnectorRepository, PasswordResetRepository, SessionRepository, UserRepository};
 use forge_core::{Clock, DomainError, Principal, Timestamp, UserId};
 use forge_secrets::Envelope;
 use forge_secrets::crypto::{random_token, sha256_hex};
@@ -146,6 +146,9 @@ pub struct IdentityService {
     /// `[mcp] enabled`: while off, connector tokens and codes do not work
     /// (connections can still be listed and revoked).
     pub(crate) connectors_enabled: bool,
+    /// Password reset links (#57); `None` until
+    /// [`IdentityService::with_password_resets`].
+    resets: Option<Arc<dyn PasswordResetRepository>>,
     /// Last accepted authenticator time step per user: each code works once
     /// (in memory; a code's window is only about 90 seconds).
     totp_used: Arc<Mutex<HashMap<UserId, i64>>>,
@@ -169,8 +172,17 @@ impl IdentityService {
             config,
             connectors: None,
             connectors_enabled: false,
+            resets: None,
             totp_used: Arc::default(),
         }
+    }
+
+    /// Enables password reset links sent by email (#57).
+    #[must_use]
+    pub fn with_password_resets(mut self, resets: Arc<dyn PasswordResetRepository>) -> Self {
+        self.resets = Some(resets);
+
+        self
     }
 
     /// The identity configuration.
@@ -261,8 +273,119 @@ impl IdentityService {
 
         let hash = password::hash_blocking(new).await.map_err(|e| IdentityError::Store(DomainError::Internal(e)))?;
         self.users.set_password_hash(user.id, &hash).await?;
+        self.forget_password_resets(user.id).await?;
 
         Ok(())
+    }
+
+    /// Sets a new password without the current one: recovery on the server
+    /// host (`forge-server reset-password`, #56) and a reset link (#57).
+    /// Applies the password policy, voids every reset link of the user and
+    /// ends all their sessions (web, app and connector tokens). API keys
+    /// are left to the caller.
+    pub async fn set_password(&self, user: &User, new: &str) -> Result<(), IdentityError> {
+        password::validate(new).map_err(IdentityError::InvalidRequest)?;
+        let hash = password::hash_blocking(new).await.map_err(|e| IdentityError::Store(DomainError::Internal(e)))?;
+        self.users.set_password_hash(user.id, &hash).await?;
+        self.forget_password_resets(user.id).await?;
+        self.revoke_all(user.id).await?;
+
+        Ok(())
+    }
+
+    async fn forget_password_resets(&self, user: UserId) -> Result<(), IdentityError> {
+        if let Some(resets) = &self.resets {
+            resets.delete_user_password_resets(user).await?;
+        }
+
+        Ok(())
+    }
+
+    fn resets(&self) -> Result<&Arc<dyn PasswordResetRepository>, IdentityError> {
+        self.resets.as_ref().ok_or_else(|| IdentityError::InvalidRequest("password reset is not available".into()))
+    }
+
+    // ------------------------------------------------------------ password reset links (#57)
+
+    /// Makes a single-use reset link token, valid for `ttl`, for the
+    /// account behind `login` (username, or email when it contains `@`).
+    /// `None` when that account cannot reset its password by email: it does
+    /// not exist, is disabled, has no email address or signs in only
+    /// through single sign-on. Only the token's hash is stored.
+    pub async fn issue_password_reset(
+        &self,
+        login: &str,
+        ttl: Duration,
+    ) -> Result<Option<(User, String)>, IdentityError> {
+        let resets = self.resets()?;
+        let Some(user) = self.find_by_login(&login.to_lowercase()).await? else { return Ok(None) };
+
+        if user.disabled || user.email.is_none() || user.password_hash.is_none() {
+            return Ok(None);
+        }
+
+        let token = random_token::<32>();
+        let now = self.clock.now();
+        resets
+            .create_password_reset(&PasswordReset {
+                token_hash: sha256_hex(token.as_bytes()),
+                user_id: user.id,
+                created_at: now,
+                expires_at: now.plus(ttl),
+            })
+            .await?;
+
+        Ok(Some((user, token)))
+    }
+
+    /// The account a reset token is for, without using the token up.
+    /// `InvalidGrant` when the token is unknown, used or expired, or the
+    /// account is disabled.
+    pub async fn password_reset_user(&self, token: &str) -> Result<User, IdentityError> {
+        let reset = self.resets()?.get_password_reset(&sha256_hex(token.as_bytes())).await?.ok_or_else(invalid_link)?;
+
+        if reset.expires_at <= self.clock.now() {
+            return Err(invalid_link());
+        }
+
+        let user = self.users.get_user(reset.user_id).await.map_err(|e| match e {
+            DomainError::NotFound(_) => invalid_link(),
+            e => e.into(),
+        })?;
+
+        if user.disabled {
+            return Err(invalid_link());
+        }
+
+        Ok(user)
+    }
+
+    /// Sets a new password with a reset token. An account with an
+    /// authenticator app must give a current code too (`MfaRequired`
+    /// without one, `InvalidMfa` for a wrong one), so a mailbox alone does
+    /// not replace the second factor. The token is used up only when the
+    /// password is set; a wrong code or a refused password leaves it for
+    /// another try. Then as [`IdentityService::set_password`].
+    pub async fn complete_password_reset(
+        &self,
+        token: &str,
+        new: &str,
+        totp_code: Option<&str>,
+    ) -> Result<User, IdentityError> {
+        let user = self.password_reset_user(token).await?;
+
+        if user.mfa_enabled() {
+            let code = totp_code.map(str::trim).filter(|c| !c.is_empty()).ok_or(IdentityError::MfaRequired)?;
+            self.check_totp(&user, code)?;
+        }
+
+        password::validate(new).map_err(IdentityError::InvalidRequest)?;
+
+        // Single use: of two requests with the same link, one wins.
+        self.resets()?.take_password_reset(&sha256_hex(token.as_bytes())).await?.ok_or_else(invalid_link)?;
+        self.set_password(&user, new).await?;
+
+        Ok(user)
     }
 
     /// Finds a user by username, or by email when `login` contains `@`.
@@ -751,6 +874,12 @@ fn in_use(e: DomainError) -> IdentityError {
         DomainError::Conflict(_) => IdentityError::InvalidRequest("that username or email is already in use".into()),
         e => IdentityError::Store(e),
     }
+}
+
+/// A reset link that is unknown, used, expired or for a disabled account:
+/// one answer for all of them.
+fn invalid_link() -> IdentityError {
+    IdentityError::InvalidGrant("this reset link is not valid any more; ask for a new one".into())
 }
 
 fn totp_aad(user: UserId) -> String {

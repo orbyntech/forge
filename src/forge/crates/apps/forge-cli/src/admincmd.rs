@@ -14,7 +14,7 @@ use crate::api::Api;
 use crate::cmds::{confirm, resolve_node};
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
-use crate::{Global, connect, target};
+use crate::{Global, Target, connect, target};
 
 // ------------------------------------------------------------------ helpers
 
@@ -641,7 +641,67 @@ pub enum SettingsCmd {
     /// The public address links use (alert emails, webhooks, approvals).
     #[command(subcommand)]
     PublicAddress(PublicAddressCmd),
+    /// The SMTP server Forge sends account mail through (password reset
+    /// links and notices).
+    #[command(subcommand)]
+    SystemEmail(SystemEmailCmd),
 }
+
+#[derive(Subcommand, Debug)]
+pub enum SystemEmailCmd {
+    /// Shows the SMTP settings (never the password).
+    Get,
+    /// Sets the SMTP server. Needs an MFA-verified session. With
+    /// `--username`, pipe the password with `--password-stdin`; without it,
+    /// the stored password is kept for the same server, port, TLS mode and
+    /// user.
+    Set {
+        /// SMTP server host name or IP address.
+        #[arg(long)]
+        host: String,
+        /// Port; default 587 for starttls, 465 for tls, 25 for none.
+        #[arg(long)]
+        port: Option<u16>,
+        /// `starttls`, `tls` (implicit TLS) or `none`.
+        #[arg(long, default_value = "starttls")]
+        tls: String,
+        /// SMTP user name; leave it out to send without authentication.
+        #[arg(long)]
+        username: Option<String>,
+        /// Read the SMTP password from stdin.
+        #[arg(long)]
+        password_stdin: bool,
+        /// Sender: `forge@example.com` or `Forge <forge@example.com>`.
+        #[arg(long)]
+        from: String,
+        /// Put before every subject (`[forge]`).
+        #[arg(long)]
+        subject_prefix: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Clears the choice: Forge sends no account mail and the sign-in page
+    /// hides "Forgot password?".
+    Clear {
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Sends a test message now and shows the SMTP result.
+    Test {
+        /// Recipient; default: your own email address.
+        #[arg(long)]
+        to: Option<String>,
+    },
+}
+
+const SYSTEM_EMAIL_COLUMNS: &[(&str, &str)] = &[
+    ("STATUS", "/status"),
+    ("HOST", "/smtp_host"),
+    ("PORT", "/smtp_port"),
+    ("TLS", "/tls"),
+    ("USER", "/username"),
+    ("FROM", "/from"),
+];
 
 #[derive(Subcommand, Debug)]
 pub enum PublicAddressCmd {
@@ -706,6 +766,40 @@ pub async fn settings(g: &Global, cmd: SettingsCmd) -> Result<()> {
             confirm(g, yes, &format!("Clear the public address of {} (links use public_url)?", t.server))?;
             let v = api.call(Method::DELETE, "/api/v1/server/public-address", None).await?;
             show(g, &v, Some(ADDRESS_COLUMNS))
+        }
+        SettingsCmd::SystemEmail(cmd) => system_email(g, &t, &mut api, cmd).await,
+    }
+}
+
+async fn system_email(g: &Global, t: &Target, api: &mut Api, cmd: SystemEmailCmd) -> Result<()> {
+    match cmd {
+        SystemEmailCmd::Get => {
+            let v = api.get("/api/v1/server/settings").await?;
+            show(g, &v["system_email"], Some(SYSTEM_EMAIL_COLUMNS))
+        }
+        SystemEmailCmd::Set { host, port, tls, username, password_stdin, from, subject_prefix, yes } => {
+            let password = if password_stdin { Some(secret_from_stdin("SMTP password")?) } else { None };
+            confirm(g, yes, &format!("Send account mail of {} through {host}?", t.server))?;
+            let body = json!({
+                "smtp_host": host,
+                "smtp_port": port,
+                "tls": tls,
+                "username": username,
+                "password": password,
+                "from": from,
+                "subject_prefix": subject_prefix,
+            });
+            let v = api.call(Method::PUT, "/api/v1/server/system-email", Some(&body)).await?;
+            show(g, &v, Some(SYSTEM_EMAIL_COLUMNS))
+        }
+        SystemEmailCmd::Clear { yes } => {
+            confirm(g, yes, &format!("Stop account mail on {} (no password reset by email)?", t.server))?;
+            let v = api.call(Method::DELETE, "/api/v1/server/system-email", None).await?;
+            show(g, &v, Some(SYSTEM_EMAIL_COLUMNS))
+        }
+        SystemEmailCmd::Test { to } => {
+            let v = api.post("/api/v1/server/system-email/test", &json!({ "to": to })).await?;
+            show(g, &v, Some(&[("SENT", "/sent"), ("TO", "/to"), ("SMTP", "/smtp_reply"), ("ERROR", "/error")]))
         }
     }
 }

@@ -24,6 +24,7 @@
 //! Delivery is at least once: when a receiver accepts a message and the
 //! answer is lost, the retry sends it again with the same delivery id.
 
+pub mod direct;
 pub mod email;
 pub mod payload;
 pub mod people;
@@ -451,6 +452,25 @@ enum Message {
     Mail(OutboundMail),
 }
 
+/// Whether a stored password may be kept for `new` settings with user `u`:
+/// only for the same server, port, TLS mode and user, so a changed host
+/// never receives the stored password.
+#[must_use]
+pub fn same_server(old: &EmailSettings, new: &EmailSettings, u: &str) -> bool {
+    old.password_set
+        && old.smtp_host == new.smtp_host
+        && old.smtp_port == new.smtp_port
+        && old.tls == new.tls
+        && old.username.as_deref() == Some(u)
+}
+
+/// An email channel's SMTP server, ready to send to.
+struct Smtp<'a> {
+    settings: &'a EmailSettings,
+    host: String,
+    password: Option<String>,
+}
+
 /// Why a request could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Refusal {
@@ -584,6 +604,54 @@ impl Notifier {
     /// one is given and the user name stays set.
     fn check_email(&self, id: ChannelId, input: &EmailInput, old: Option<&Channel>) -> DomainResult<CheckedEmail> {
         let bad = |m: String| DomainError::Invalid(m);
+        let mut settings = self.check_smtp(input)?;
+
+        if input.to.is_empty() || input.to.len() > MAX_EMAIL_RECIPIENTS {
+            return Err(bad(format!("to: 1 to {MAX_EMAIL_RECIPIENTS} recipients")));
+        }
+
+        for raw in &input.to {
+            let a = self.address("to", raw)?;
+            if !settings.to.contains(&a) {
+                settings.to.push(a);
+            }
+        }
+
+        let (host, port, username) = (settings.smtp_host.clone(), settings.smtp_port, settings.username.clone());
+        let sealed = match (&input.password, username.as_deref()) {
+            (_, None) => self.secrets.seal_url(id, "")?,
+            (Some(p), Some(_)) => self.secrets.seal_url(id, p)?,
+            (None, Some(u)) => match old {
+                // Only an email channel's sealed value is a password, and it
+                // is kept only for the same server, TLS mode and user: a
+                // changed host must not receive the stored password.
+                Some(c)
+                    if c.kind == ChannelKind::Email
+                        && c.email.as_ref().is_some_and(|e| same_server(e, &settings, u)) =>
+                {
+                    c.sealed_url.clone()
+                }
+                _ => {
+                    return Err(bad(
+                        "password: required with a new username, or when the SMTP host, port or TLS mode changes"
+                            .into(),
+                    ));
+                }
+            },
+        };
+
+        let scheme = if input.tls == SmtpTls::Tls { "smtps" } else { "smtp" };
+        let shown = if host.contains(':') { format!("[{host}]") } else { host };
+
+        Ok(CheckedEmail { target: format!("{scheme}://{shown}:{port}"), settings, sealed })
+    }
+
+    /// Checks the SMTP part of email settings as a person wrote them: server,
+    /// port, TLS mode, user name, password shape, sender and subject prefix
+    /// (not the recipients, which come back empty). Shared by email channels
+    /// and the system email (#57).
+    pub fn check_smtp(&self, input: &EmailInput) -> DomainResult<EmailSettings> {
+        let bad = |m: String| DomainError::Invalid(m);
         let port = input.smtp_port.unwrap_or_else(|| input.tls.default_port());
         if port == 0 {
             return Err(bad("smtp_port: 1 to 65535".into()));
@@ -619,20 +687,6 @@ impl Notifier {
         }
 
         let from = self.address("from", &input.from)?;
-
-        if input.to.is_empty() || input.to.len() > MAX_EMAIL_RECIPIENTS {
-            return Err(bad(format!("to: 1 to {MAX_EMAIL_RECIPIENTS} recipients")));
-        }
-
-        let mut to: Vec<String> = Vec::with_capacity(input.to.len());
-
-        for raw in &input.to {
-            let a = self.address("to", raw)?;
-            if !to.contains(&a) {
-                to.push(a);
-            }
-        }
-
         let subject_prefix = input.subject_prefix.as_deref().map(str::trim).filter(|p| !p.is_empty());
         if let Some(p) = subject_prefix
             && (p.chars().count() > MAX_SUBJECT_PREFIX || p.chars().any(char::is_control))
@@ -640,50 +694,15 @@ impl Notifier {
             return Err(bad(format!("subject_prefix: at most {MAX_SUBJECT_PREFIX} characters, one line")));
         }
 
-        let sealed = match (&input.password, username) {
-            (_, None) => self.secrets.seal_url(id, "")?,
-            (Some(p), Some(_)) => self.secrets.seal_url(id, p)?,
-            (None, Some(u)) => match old {
-                // Only an email channel's sealed value is a password, and it
-                // is kept only for the same server, TLS mode and user: a
-                // changed host must not receive the stored password.
-                Some(c)
-                    if c.kind == ChannelKind::Email
-                        && c.email.as_ref().is_some_and(|e| {
-                            e.password_set
-                                && e.smtp_host == host
-                                && e.smtp_port == port
-                                && e.tls == input.tls
-                                && e.username.as_deref() == Some(u)
-                        }) =>
-                {
-                    c.sealed_url.clone()
-                }
-                _ => {
-                    return Err(bad(
-                        "password: required with a new username, or when the SMTP host, port or TLS mode changes"
-                            .into(),
-                    ));
-                }
-            },
-        };
-
-        let scheme = if input.tls == SmtpTls::Tls { "smtps" } else { "smtp" };
-        let shown = if host.contains(':') { format!("[{host}]") } else { host.clone() };
-
-        Ok(CheckedEmail {
-            target: format!("{scheme}://{shown}:{port}"),
-            settings: EmailSettings {
-                smtp_host: host,
-                smtp_port: port,
-                tls: input.tls,
-                username: username.map(str::to_owned),
-                password_set: username.is_some(),
-                from,
-                to,
-                subject_prefix: subject_prefix.map(str::to_owned),
-            },
-            sealed,
+        Ok(EmailSettings {
+            smtp_host: host,
+            smtp_port: port,
+            tls: input.tls,
+            username: username.map(str::to_owned),
+            password_set: username.is_some(),
+            from,
+            to: Vec::new(),
+            subject_prefix: subject_prefix.map(str::to_owned),
         })
     }
 
@@ -1702,17 +1721,24 @@ impl Notifier {
         }
     }
 
-    /// The email of an email channel's delivery.
-    fn mail_request(&self, d: &Delivery, channel: &Channel, doc: &payload::Payload) -> Result<OutboundMail, Refusal> {
-        let e = channel.email.as_ref().ok_or(Refusal::fatal(FailureClass::Config))?;
-
-        // The rules may be stricter now than when the channel was saved.
-        let host = parse_smtp_host(&e.smtp_host, e.smtp_port, self.config.rules)
-            .map_err(|_| Refusal::fatal(FailureClass::BlockedTarget))?;
+    /// The host to connect to for `e`, checked against the current target
+    /// rules: they may be stricter now than when the settings were saved.
+    pub(crate) fn smtp_host(&self, e: &EmailSettings) -> Result<String, FailureClass> {
+        let host =
+            parse_smtp_host(&e.smtp_host, e.smtp_port, self.config.rules).map_err(|_| FailureClass::BlockedTarget)?;
 
         if e.tls == SmtpTls::None && (!self.config.rules.allow_http || e.username.is_some()) {
-            return Err(Refusal::fatal(FailureClass::BlockedTarget));
+            return Err(FailureClass::BlockedTarget);
         }
+
+        Ok(host)
+    }
+
+    /// The SMTP server of an email channel, checked against the current
+    /// target rules, with its password opened.
+    fn smtp<'a>(&self, channel: &'a Channel) -> Result<Smtp<'a>, Refusal> {
+        let e = channel.email.as_ref().ok_or(Refusal::fatal(FailureClass::Config))?;
+        let host = self.smtp_host(e).map_err(Refusal::fatal)?;
 
         let password = if e.password_set {
             let p = self
@@ -1727,6 +1753,13 @@ impl Notifier {
         if e.username.is_some() && password.is_none() {
             return Err(Refusal::fatal(FailureClass::Secret));
         }
+
+        Ok(Smtp { settings: e, host, password })
+    }
+
+    /// The email of an email channel's delivery.
+    fn mail_request(&self, d: &Delivery, channel: &Channel, doc: &payload::Payload) -> Result<OutboundMail, Refusal> {
+        let Smtp { settings: e, host, password } = self.smtp(channel)?;
 
         // A policy's people get blind copies at the addresses planned with
         // the delivery; the channel's own recipients are not added.

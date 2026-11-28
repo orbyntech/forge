@@ -48,6 +48,25 @@ enum Cmd {
         /// Username or email.
         login: String,
     },
+    /// Recovery on the server host: sets a new password for a user who lost
+    /// theirs, under the normal password policy, and signs out all their
+    /// sessions. The password never comes from an argument: `--generate`
+    /// prints a new one once, `--password-stdin` reads the first line of
+    /// stdin. Works whether or not the server is running. Audited.
+    #[command(group(clap::ArgGroup::new("source").required(true).args(["generate", "password_stdin"])))]
+    ResetPassword {
+        /// Username or email.
+        login: String,
+        /// Generate a strong random password and print it once.
+        #[arg(long)]
+        generate: bool,
+        /// Read the new password from the first line of stdin.
+        #[arg(long)]
+        password_stdin: bool,
+        /// Also delete the user's API keys (for a compromised account).
+        #[arg(long)]
+        revoke_api_keys: bool,
+    },
     /// Prints the effective configuration.
     Config,
     /// Whether MFA is required on this server: `status`, `on` or `off`.
@@ -70,6 +89,14 @@ enum Cmd {
     PublicAddress {
         #[command(subcommand)]
         action: AddressAction,
+    },
+    /// The SMTP server Forge sends account mail through (password reset
+    /// links and notices): `get`, `set`, `clear` or `test --to <address>`.
+    /// Stored in the database, like the console's Settings page; a running
+    /// server uses a change at once. Audited as system:forge.
+    SystemEmail {
+        #[command(subcommand)]
+        action: SystemEmailAction,
     },
     /// The hosts the console answers on (D-167): `get`, `set <pattern>...`
     /// or `clear` (back to `*`, any host). Patterns: `*`, a host name or
@@ -164,6 +191,46 @@ enum AddressAction {
     Set { url: String },
     /// Removes the setting; links use `public_url` from forge.toml.
     Clear,
+}
+
+#[derive(Subcommand)]
+enum SystemEmailAction {
+    /// Prints the SMTP settings (never the password).
+    Get,
+    /// Sets the SMTP server. With `--username`, give the password with
+    /// `--password-stdin`; without it, the stored password is kept for the
+    /// same server, port, TLS mode and user.
+    Set {
+        /// SMTP server host name or IP address.
+        #[arg(long)]
+        host: String,
+        /// Port; default 587 for starttls, 465 for tls, 25 for none.
+        #[arg(long)]
+        port: Option<u16>,
+        /// `starttls`, `tls` (implicit TLS) or `none`.
+        #[arg(long, default_value = "starttls")]
+        tls: String,
+        /// SMTP user name; leave it out to send without authentication.
+        #[arg(long)]
+        username: Option<String>,
+        /// Read the SMTP password from the first line of stdin.
+        #[arg(long)]
+        password_stdin: bool,
+        /// Sender: `forge@example.com` or `Forge <forge@example.com>`.
+        #[arg(long)]
+        from: String,
+        /// Put before every subject (`[forge]`).
+        #[arg(long)]
+        subject_prefix: Option<String>,
+    },
+    /// Removes the settings: no account mail, no password reset by email.
+    Clear,
+    /// Sends a test message now and prints the SMTP result.
+    Test {
+        /// Recipient.
+        #[arg(long)]
+        to: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -359,6 +426,41 @@ async fn main() -> anyhow::Result<()> {
                  Sign in with the password and enroll MFA again."
             );
         }
+        Cmd::ResetPassword { login, generate, password_stdin, revoke_api_keys } => {
+            let password = if generate {
+                forge_secrets::crypto::random_token::<18>()
+            } else {
+                debug_assert!(password_stdin, "clap requires one of the two");
+                let mut line = String::new();
+                std::io::stdin().lock().read_line(&mut line)?;
+                line.trim_end_matches(['\r', '\n']).to_owned()
+            };
+
+            // Checked before the database is opened, like `init`.
+            forge_identity::password::validate(&password).map_err(anyhow::Error::msg)?;
+            let state = Services::build(config).await?;
+            let r = bootstrap::local_reset_password(&state, &login, &password, revoke_api_keys).await?;
+            let login = login.trim().to_lowercase();
+
+            if generate {
+                println!("{password}");
+                eprintln!("{login}: new password set (printed above, shown only once); all sessions signed out.");
+            } else {
+                println!("{login}: new password set; all sessions signed out.");
+            }
+
+            if let Some(n) = r.api_keys_revoked {
+                eprintln!("revoked {n} API key(s).");
+            }
+
+            if r.had_no_password {
+                eprintln!("note: this account used only single sign-on; it can now also sign in with the password.");
+            }
+
+            if r.disabled {
+                eprintln!("note: the account is disabled; an administrator must enable it before it can sign in.");
+            }
+        }
         Cmd::Init { username, email, name, generated_password } => {
             // A named PostgreSQL database is created on first use (never recreated).
             if forge_store::provision::create_if_missing(&config.database_url())
@@ -466,6 +568,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Cmd::PublicAddress { action } => public_address(config, action).await?,
         Cmd::AllowedHosts { action } => allowed_hosts(config, action).await?,
+        Cmd::SystemEmail { action } => system_email(config, action).await?,
         Cmd::AgentKey(cmd) => agent_key(config, cmd).await?,
         Cmd::Db(cmd) => db_command(&config, cmd).await?,
         Cmd::Analytics(AnalyticsCmd::Install { binary, sha256 }) => {
@@ -641,6 +744,87 @@ async fn agent_key(config: ServerConfig, cmd: AgentKeyCmd) -> anyhow::Result<()>
 }
 
 /// `forge-server public-address get|set|clear`.
+/// `forge-server system-email get|set|clear|test`.
+async fn system_email(config: ServerConfig, action: SystemEmailAction) -> anyhow::Result<()> {
+    use forge_alerts::notify::SendOutcome;
+    use forge_alerts::notify::direct::{DirectMail, accepted};
+    use forge_server::system_email::{AUDIT_CLEAR, AUDIT_TEST, AUDIT_UPDATE, SystemEmailInput};
+
+    let state = Services::build(config).await?;
+    let mail = &state.system_email;
+
+    match action {
+        SystemEmailAction::Get => {
+            let v = mail.view().await?;
+
+            match (&v.smtp_host, v.smtp_port, &v.tls, &v.from) {
+                (Some(host), Some(port), Some(tls), Some(from)) => {
+                    let user = v.username.as_deref().unwrap_or("none");
+                    println!("{host}:{port} ({tls}), user {user}, from {from}");
+                }
+                _ => println!("not set: Forge sends no account mail"),
+            }
+        }
+        SystemEmailAction::Set { host, port, tls, username, password_stdin, from, subject_prefix } => {
+            let tls = serde_json::from_value(serde_json::json!(tls))
+                .map_err(|_| anyhow::anyhow!("--tls: starttls, tls or none"))?;
+
+            let password = if password_stdin {
+                let mut line = String::new();
+                std::io::stdin().lock().read_line(&mut line)?;
+                Some(line.trim_end_matches(['\r', '\n']).to_owned())
+            } else {
+                None
+            };
+
+            let input =
+                SystemEmailInput { smtp_host: host, smtp_port: port, tls, username, password, from, subject_prefix };
+            mail.set(&input, state.clock.now()).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let v = mail.view().await?;
+            let details = serde_json::json!({
+                "smtp_host": v.smtp_host,
+                "smtp_port": v.smtp_port,
+                "tls": v.tls,
+                "username_set": v.username.is_some(),
+                "password_changed": password_stdin,
+                "via": "forge-server system-email",
+            });
+            state.audit_system(AUDIT_UPDATE, details).await;
+            println!("System email set. Check it with: forge-server system-email test --to <address>");
+        }
+        SystemEmailAction::Clear => {
+            mail.clear().await?;
+            state.audit_system(AUDIT_CLEAR, serde_json::json!({ "via": "forge-server system-email" })).await;
+            println!("System email cleared: Forge sends no account mail.");
+        }
+        SystemEmailAction::Test { to } => {
+            let m = DirectMail {
+                to: to.clone(),
+                subject: "[TEST] System email from Orbyn Forge".into(),
+                body: "This is a test of the system email of Orbyn Forge, sent from the server host.\n".into(),
+            };
+            let outcome = mail.send(&m).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let sent = accepted(outcome);
+
+            let result = match outcome {
+                SendOutcome::Smtp(code) | SendOutcome::Status(code) => format!("smtp:{code}"),
+                SendOutcome::Failed(class) => class.as_str().to_owned(),
+            };
+
+            let details = serde_json::json!({ "sent": sent, "result": result, "via": "forge-server system-email" });
+            state.audit_system(AUDIT_TEST, details).await;
+
+            if !sent {
+                anyhow::bail!("not sent to {to}: {result}");
+            }
+
+            println!("sent to {to} ({result})");
+        }
+    }
+
+    Ok(())
+}
+
 async fn public_address(config: ServerConfig, action: AddressAction) -> anyhow::Result<()> {
     use forge_server::api::server_settings::{AUDIT_PUBLIC_ADDRESS_CLEAR, AUDIT_PUBLIC_ADDRESS_UPDATE};
     let state = Services::build(config).await?;

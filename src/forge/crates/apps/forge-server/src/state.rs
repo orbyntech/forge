@@ -148,6 +148,12 @@ pub struct Services {
     /// Alarm notifications: channels, policies and delivery (D-110), and
     /// silences (`notifier.silences`, D-112).
     pub notifier: forge_alerts::notify::Notifier,
+    /// The SMTP server Forge sends account mail through (#57).
+    pub system_email: crate::system_email::SystemEmail,
+    /// Forgot-password links by email (#57).
+    pub password_recovery: crate::password_recovery::PasswordRecovery,
+    /// Forgot-password requests per sign-in name and per client address.
+    pub password_reset_requests: crate::rate_limit::Windows<String>,
     /// SFTP gateway host key (`None` when the gateway is disabled).
     pub sftp_host_key: Option<Arc<forge_file_gateway::HostKey>>,
     /// Address the SFTP gateway actually listens on (set at start).
@@ -325,7 +331,8 @@ impl Services {
             clock.clone(),
             identity_config,
         )
-        .with_connectors(Arc::new(store.clone()), config.mcp.enabled);
+        .with_connectors(Arc::new(store.clone()), config.mcp.enabled)
+        .with_password_resets(Arc::new(store.clone()));
         let passkeys = forge_identity::passkeys::PasskeyService::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -741,6 +748,16 @@ impl Services {
                 resolver: Arc::new(store.clone()),
             },
         };
+        let system_email =
+            crate::system_email::SystemEmail::new(Arc::new(store.clone()), envelope.clone(), notifier.clone());
+        let signed_out = broadcast::channel(64).0;
+        let password_recovery = crate::password_recovery::PasswordRecovery::new(
+            identity.clone(),
+            system_email.clone(),
+            audit.clone(),
+            public_address.clone(),
+            signed_out.clone(),
+        );
         let (events, _) = broadcast::channel(1024);
         let agent_updates = Arc::new(crate::agent_update_overview::AgentUpdateOverview::new(
             Arc::new(store.clone()),
@@ -762,7 +779,7 @@ impl Services {
             mcp_limits: crate::api::mcp::McpLimits::default(),
             remote_sessions: crate::api::remote_sessions::RemoteSessions::default(),
             access_lock: tokio::sync::Mutex::new(()),
-            signed_out: broadcast::channel(64).0,
+            signed_out,
             tunnels: crate::tunnels::Tunnels::default(),
             docker,
             deploy,
@@ -812,6 +829,9 @@ impl Services {
             enroll_attempts: crate::rate_limit::Windows::default(),
             health_secrets,
             notifier,
+            system_email,
+            password_recovery,
+            password_reset_requests: crate::rate_limit::Windows::default(),
             sftp_host_key,
             sftp_bound: std::sync::OnceLock::new(),
             public_address,

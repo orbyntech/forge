@@ -105,6 +105,7 @@ roles hold each action.
 | Code is refused | The device clock is off, or the code was already used | Sync the phone's clock; wait for the next code. Each code works once |
 | Step-up is refused even with a correct code | 10 failed attempts within 15 minutes lock step-up for the account | Wait for the window to pass |
 | Lost the device with the authenticator app | No second factor left | Sign in with a passkey, or ask the server operator to run `forge-server reset-mfa <login>`. See [Passkeys](/docs/guides/passkeys/#recover-access) |
+| Forgot the password | A reset link by email still asks for your authenticator code | Use **Forgot password?** on the sign-in page, or ask the server operator to run `forge-server reset-password`. See [Recover account access](/docs/guides/recover-access/) |
 | Sensitive actions fail with an API key | MFA is required on this server, and a normal key carries no second factor | Use an elevated key, or the console or the `forge` CLI signed in with a context |
 | **Set up an authenticator app first** when you step up | Your account has no second factor yet | Open **Profile → Password & security** (`/profile/security`) and add an authenticator app or passkey |
 

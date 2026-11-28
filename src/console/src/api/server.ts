@@ -4,8 +4,9 @@
 // change: `system.update` on the platform with an MFA-verified session.
 import { useQuery } from "@tanstack/react-query";
 
-import { ApiError, api, get } from "./client";
+import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
+import type { SmtpTls } from "./notifications";
 
 /** Where the address links use comes from: pinned (setting or forge.toml), or the last administrator sign-in. */
 export type AddressSource = "setting" | "config" | "last_admin" | "none";
@@ -40,9 +41,46 @@ export interface ServerConfigView {
   trusted_proxies: string[];
 }
 
+/** Whether system email is set (#57). */
+export type SystemEmailStatus = "not_set" | "ready";
+
+/** The SMTP server Forge sends account mail through (password reset links, notices). The password is never returned. */
+export interface SystemEmailView {
+  status: SystemEmailStatus;
+  smtp_host: string | null;
+  smtp_port: number | null;
+  tls: SmtpTls | null;
+  username: string | null;
+  password_set: boolean;
+  /** The sender (`forge@example.com` or `Forge <forge@example.com>`). */
+  from: string | null;
+  subject_prefix: string | null;
+}
+
+/** System email settings as written. Leave `password` out to keep the stored one (same server and user). */
+export interface SystemEmailBody {
+  smtp_host: string;
+  smtp_port?: number;
+  tls: SmtpTls;
+  username?: string;
+  password?: string;
+  from: string;
+  subject_prefix?: string;
+}
+
+/** The result of a test message. */
+export interface SystemEmailTestResult {
+  sent: boolean;
+  to: string;
+  smtp_reply: number | null;
+  error: string | null;
+}
+
 export interface ServerSettings {
   public_address: PublicAddressView;
   allowed_hosts: AllowedHostsView;
+  /** Absent on servers older than #57. */
+  system_email?: SystemEmailView;
   config: ServerConfigView;
 }
 
@@ -84,3 +122,49 @@ export const useResetAllowedHosts = () =>
     () => api<AllowedHostsView>("DELETE", "/api/v1/server/allowed-hosts"),
     [serverKeys.all],
   );
+
+export const useSetSystemEmail = () =>
+  useAction(
+    (body: SystemEmailBody) => api<SystemEmailView>("PUT", "/api/v1/server/system-email", body),
+    [serverKeys.all, ["caps"]],
+  );
+
+export const useClearSystemEmail = () =>
+  useAction(
+    () => api<SystemEmailView>("DELETE", "/api/v1/server/system-email"),
+    [serverKeys.all, ["caps"]],
+  );
+
+export const useTestSystemEmail = () =>
+  useAction(
+    (to?: string) =>
+      api<SystemEmailTestResult>("POST", "/api/v1/server/system-email/test", to ? { to } : {}),
+    [],
+  );
+
+// ------------------------------------------------------------------ password reset (signed out)
+
+/** What a reset link is for. */
+export interface ResetLinkInfo {
+  login: string;
+  /** A code from the authenticator app is needed too. */
+  mfa: boolean;
+}
+
+/** Asks for a reset link; always the same answer, whether or not the account exists. */
+export const requestPasswordReset = (body: { login: string; challenge_id?: string; nonce?: string }) =>
+  post<{ message: string }>("/api/v1/auth/password-reset", body);
+
+export const useResetLink = (token: string) =>
+  useQuery({
+    queryKey: ["password-reset", token],
+    queryFn: () => post<ResetLinkInfo>("/api/v1/auth/password-reset/check", { token }),
+    enabled: !!token,
+    retry: false,
+    staleTime: Infinity,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+  });
+
+export const confirmPasswordReset = (body: { token: string; new_password: string; totp?: string }) =>
+  post<void>("/api/v1/auth/password-reset/confirm", body);

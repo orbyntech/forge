@@ -1,15 +1,20 @@
-import { Globe, Lock, LockOpen, TriangleAlert, X } from "lucide-react";
+import { Globe, Lock, LockOpen, Mail, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { ApiError } from "../api/client";
+import type { SmtpTls } from "../api/notifications";
 import {
   type AllowedHostsView,
   type PublicAddressView,
+  type SystemEmailView,
   useClearPublicAddress,
+  useClearSystemEmail,
   useResetAllowedHosts,
   useServerSettings,
   useSetAllowedHosts,
   useSetPublicAddress,
+  useSetSystemEmail,
+  useTestSystemEmail,
 } from "../api/server";
 import { errorText, useToast } from "../app/toast";
 import { SettingsTabs } from "../components/SettingsTabs";
@@ -23,6 +28,7 @@ import {
   Mono,
   PageHeader,
   Panel,
+  Select,
   Skeleton,
   UnsavedBar,
 } from "../components/ui";
@@ -287,6 +293,177 @@ function AllowedHostsForm({
   );
 }
 
+const DEFAULT_PORT: Record<SmtpTls, number> = { starttls: 587, tls: 465, none: 25 };
+
+/** The form of the system email SMTP settings, as one object. */
+function emailForm(v: SystemEmailView) {
+  return {
+    host: v.smtp_host ?? "",
+    port: v.smtp_port ? String(v.smtp_port) : "",
+    tls: v.tls ?? ("starttls" as SmtpTls),
+    username: v.username ?? "",
+    password: "",
+    from: v.from ?? "",
+    prefix: v.subject_prefix ?? "",
+  };
+}
+
+/** Edits the SMTP server for account mail and sends a test. Keyed on the stored settings, so a save resets it. */
+function SystemEmailForm({ view, hasAddress }: { view: SystemEmailView; hasAddress: boolean }) {
+  const initial = emailForm(view);
+  const [form, setForm] = useState(initial);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const save = useSetSystemEmail();
+  const clear = useClearSystemEmail();
+  const test = useTestSystemEmail();
+  const toast = useToast();
+  const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const ready = view.status === "ready";
+  const username = form.username.trim();
+  // A stored password is kept only for the same server, port, TLS mode and user.
+  const keepsPassword =
+    view.password_set &&
+    form.host.trim() === (view.smtp_host ?? "") &&
+    (form.port ? Number(form.port) : DEFAULT_PORT[form.tls]) === view.smtp_port &&
+    form.tls === view.tls &&
+    username === (view.username ?? "");
+
+  const submit = () =>
+    save.mutate(
+      {
+        smtp_host: form.host.trim(),
+        smtp_port: form.port ? Number(form.port) : undefined,
+        tls: form.tls,
+        username: username || undefined,
+        password: username && form.password ? form.password : undefined,
+        from: form.from.trim(),
+        subject_prefix: form.prefix.trim() || undefined,
+      },
+      {
+        onSuccess: (v) => toast(`Account mail now goes through ${v.smtp_host ?? "the server"}`),
+        onError: (e) => toast(errorText(e), "error"),
+      },
+    );
+
+  const sendTest = () =>
+    test.mutate(undefined, {
+      onSuccess: (r) =>
+        r.sent
+          ? toast(`Test message sent to ${r.to}`)
+          : toast(`Not sent: ${r.error ?? "refused"}${r.smtp_reply ? ` (SMTP ${r.smtp_reply})` : ""}`, "error"),
+      onError: (e) => toast(errorText(e), "error"),
+    });
+
+  return (
+    <form
+      className="space-y-3 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-[1fr_110px_160px]">
+        <Field label="SMTP server" hint="Host name or IP address of your mail server or provider.">
+          <Input
+            required
+            value={form.host}
+            onChange={(e) => set({ host: e.target.value })}
+            placeholder="smtp.example.com"
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </Field>
+        <Field label="Port" hint={`Default ${DEFAULT_PORT[form.tls]}`}>
+          <Input
+            inputMode="numeric"
+            pattern="[0-9]{1,5}"
+            value={form.port}
+            onChange={(e) => set({ port: e.target.value })}
+            placeholder={String(DEFAULT_PORT[form.tls])}
+          />
+        </Field>
+        <Field label="Encryption">
+          <Select value={form.tls} onChange={(e) => set({ tls: e.target.value as SmtpTls })}>
+            <option value="starttls">STARTTLS</option>
+            <option value="tls">TLS (implicit)</option>
+            <option value="none">None (relay only)</option>
+          </Select>
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="User name" hint="Leave empty for a relay without authentication.">
+          <Input value={form.username} onChange={(e) => set({ username: e.target.value })} spellCheck={false} autoComplete="off" />
+        </Field>
+        <Field
+          label="Password"
+          hint={keepsPassword ? "Stored. Leave empty to keep it." : username ? "Required for this server and user." : "Only with a user name."}
+        >
+          <Input
+            type="password"
+            value={form.password}
+            onChange={(e) => set({ password: e.target.value })}
+            disabled={!username}
+            required={!!username && !keepsPassword}
+            placeholder={keepsPassword ? "••••••••" : ""}
+            autoComplete="new-password"
+          />
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="From" hint="The sender people see, for example Forge <forge@example.com>.">
+          <Input
+            required
+            value={form.from}
+            onChange={(e) => set({ from: e.target.value })}
+            placeholder="Forge <forge@example.com>"
+            spellCheck={false}
+          />
+        </Field>
+        <Field label="Subject prefix (optional)">
+          <Input value={form.prefix} onChange={(e) => set({ prefix: e.target.value })} placeholder="[forge]" maxLength={40} />
+        </Field>
+      </div>
+      {ready && !hasAddress && (
+        <p className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-warn">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> Reset links need a public address: pin one above, or
+          sign in once as an administrator on the address people use.
+        </p>
+      )}
+      {ready && (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" onClick={sendTest} disabled={test.isPending || dirty}>
+            <Mail className="size-4" /> {test.isPending ? "Sending…" : "Send test email to me"}
+          </Button>
+          <Button type="button" onClick={() => setConfirmClear(true)} disabled={clear.isPending}>
+            Stop account mail
+          </Button>
+        </div>
+      )}
+      <UnsavedBar dirty={dirty} saving={save.isPending} onDiscard={() => setForm(initial)} />
+      {confirmClear && (
+        <Confirm
+          open
+          onOpenChange={setConfirmClear}
+          title="Stop account mail?"
+          body="Forge forgets the SMTP settings and stops sending password reset links and notices. The sign-in page no longer offers “Forgot password?”."
+          confirmLabel="Stop"
+          busy={clear.isPending}
+          onConfirm={() =>
+            clear.mutate(undefined, {
+              onSuccess: () => {
+                setConfirmClear(false);
+                toast("Account mail stopped");
+              },
+              onError: (e) => toast(errorText(e), "error"),
+            })
+          }
+        />
+      )}
+    </form>
+  );
+}
+
 const SOURCE_LABEL: Record<PublicAddressView["source"], string> = {
   setting: "pinned",
   config: "forge.toml",
@@ -393,6 +570,23 @@ export function ServerSettings() {
               }
             />
           </Panel>
+          {s.system_email && (
+            <Panel
+              title="System email"
+              description="The SMTP server Forge sends mail about people's own accounts through, such as password reset links. Alerts keep their own email channels."
+              actions={
+                <Badge tone={s.system_email.status === "ready" ? "ok" : "muted"}>
+                  {s.system_email.status === "ready" ? "ready" : "not set"}
+                </Badge>
+              }
+            >
+              <SystemEmailForm
+                key={JSON.stringify(s.system_email)}
+                view={s.system_email}
+                hasAddress={!!s.public_address.effective}
+              />
+            </Panel>
+          )}
           <Panel
             title="From forge.toml"
             description="Read-only. Change these in the configuration file and restart forge-server."

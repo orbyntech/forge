@@ -113,7 +113,10 @@ phases add adapters (PostgreSQL, OpenBao, KMS) without touching services.
    addresses go only into links for signed-in users and the token-protected
    install scripts; emails, alerts, webhooks, OIDC and OAuth use the pinned
    public address or the address an administrator last signed in on.
-   Passkeys use the request's host as relying party. Cookies get `Secure`
+   Password reset links (D-183) are mailed through the system email SMTP
+   server (its password sealed like other secrets) to that address, with the single-use token in the URL fragment so
+   it never reaches the server's request logs; an account with an
+   authenticator app also needs a code to reset. Passkeys use the request's host as relying party. Cookies get `Secure`
    from `cookie_secure` or from `X-Forwarded-Proto: https` sent by a trusted
    proxy; HSTS only on HTTPS responses.
 2. **CLI ↔ control plane.** The `forge` CLI is a first-party OAuth client

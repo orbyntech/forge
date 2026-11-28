@@ -40,6 +40,7 @@ pub(crate) mod openapi;
 pub(crate) mod package_updates;
 mod packages;
 mod passkeys;
+mod password_reset;
 mod pins;
 mod plugins;
 mod processes;
@@ -141,6 +142,9 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(session::login))
         .route("/auth/challenge", get(session::challenge))
         .route("/auth/captcha", get(session::captcha))
+        .route("/auth/password-reset", post(password_reset::request))
+        .route("/auth/password-reset/check", post(password_reset::check))
+        .route("/auth/password-reset/confirm", post(password_reset::confirm))
         .route("/auth/logout", post(session::logout))
         .route("/auth/totp", post(session::totp_begin))
         .route("/auth/step-up", post(session::step_up))
@@ -327,6 +331,11 @@ pub fn router(state: AppState) -> Router {
             "/server/allowed-hosts",
             axum::routing::put(server_settings::put_allowed_hosts).delete(server_settings::delete_allowed_hosts),
         )
+        .route(
+            "/server/system-email",
+            axum::routing::put(server_settings::put_system_email).delete(server_settings::delete_system_email),
+        )
+        .route("/server/system-email/test", post(server_settings::test_system_email))
         .route("/settings/{key}", axum::routing::put(settings::put).delete(settings::delete))
         .route("/access/catalog", get(access::catalog))
         .route("/access/profiles", get(access::list).post(access::create))
