@@ -253,6 +253,15 @@ async fn the_system_email_password_is_write_only() {
 
     let (_, settings) = admin.get("/api/v1/server/settings").await;
     assert_eq!(settings["system_email"]["smtp_host"], "smtp.example.com", "{settings}");
+
+    // Only platform administrators see or change it.
+    let auditor = user_with_role(&h, &admin, "aud@example.com", "auditor", "platform:root").await;
+    let (s, v) = auditor.get("/api/v1/server/settings").await;
+    assert_eq!((s, &v["system_email"]), (StatusCode::OK, &Value::Null), "{v}");
+    let (s, _) = auditor
+        .put("/api/v1/server/system-email", json!({ "smtp_host": "x.example.com", "from": "a@example.com" }))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
     let (s, v) = admin.call(reqwest::Method::DELETE, "/api/v1/server/system-email", None).await;
     assert_eq!((s, v["status"].as_str()), (StatusCode::OK, Some("not_set")));
     h.app.stop().await;

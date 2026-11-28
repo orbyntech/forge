@@ -1455,7 +1455,7 @@ Server-level settings, shown in the console under **Settings → Server**. See
 | DELETE | `/server/public-address` | Same — clears it; background links use `public_url`, else the last administrator address. Audited as `server.public_address.clear` |
 | PUT | `/server/allowed-hosts` | `system.update` on the platform, MFA-verified session — `{hosts: [string]}` replaces the allowed host patterns. Applies at once. Audited as `server.allowed_hosts.update` with `from` and `to` (refusals as `denied`) |
 | DELETE | `/server/allowed-hosts` | Same — back to `["*"]`, any host. Audited as `server.allowed_hosts.clear` |
-| PUT | `/server/system-email` | `system.update` on the platform, MFA-verified session — sets the [system email](#system-email) SMTP server. Audited as `server.system_email.update` without the password (refusals as `denied`) |
+| PUT | `/server/system-email` | platform administrator role (`system.update` on the platform from another access profile is not enough), MFA-verified session — sets the [system email](#system-email) SMTP server. Audited as `server.system_email.update` without the password (refusals as `denied`) |
 | DELETE | `/server/system-email` | Same — forgets the settings: no account mail, no password reset by email. Audited as `server.system_email.clear` |
 | POST | `/server/system-email/test` | Same — `{to?}` sends a test message now, to `to` or your own email address. At most 5 per minute per person. Audited as `server.system_email.test` |
 
@@ -1547,8 +1547,9 @@ running server reads it on every send. Guide:
 
 Invalid fields are `422` with the field in the message.
 
-`GET /server/settings` has `system_email`, and `PUT` and `DELETE
-/server/system-email` answer with it:
+`GET /server/settings` has `system_email` (`null` unless you hold the platform
+administrator role), and `PUT` and `DELETE /server/system-email` answer with
+it:
 
 | Field | Type | Description |
 | --- | --- | --- |

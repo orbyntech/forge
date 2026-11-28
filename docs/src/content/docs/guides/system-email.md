@@ -15,9 +15,10 @@ provider's SMTP relay). It never reads a mailbox, so there is no IMAP setting.
 
 ## Before you begin
 
-- **Console or `forge` CLI:** you are a platform administrator
-  (`system.update` on the platform) with an MFA-verified session, or MFA is
-  turned off for the server.
+- **Console or `forge` CLI:** you hold the **Platform admin** role, with an
+  MFA-verified session (or MFA turned off for the server). Nobody else can
+  see or change these settings, even with `system.update` from a custom
+  access profile.
 - **Server host:** `forge-server system-email` needs a shell as the user that
   owns the data directory (`forge` on Linux) or an elevated PowerShell
   (Windows). Use it when nobody can sign in.

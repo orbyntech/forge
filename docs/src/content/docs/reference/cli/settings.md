@@ -377,8 +377,8 @@ Prints the public address now in use, in the same table as
 ### forge settings system-email get
 
 Shows the SMTP server Forge sends account mail through (password reset
-links and "password was changed" notices), never the password. Needs `view`
-on the platform.
+links and "password was changed" notices), never the password. Only for the
+platform administrator role; others see nothing.
 
 **Synopsis**
 
@@ -410,7 +410,7 @@ ready   smtp.example.com  587   starttls  forge  Forge <forge@example.com>
 ### forge settings system-email set
 
 Sets the SMTP server for account mail, replacing the stored settings. Needs
-`system.update` on the platform and an MFA-verified session (or MFA turned
+the platform administrator role and an MFA-verified session (or MFA turned
 off for the server). Asks for confirmation. Audited as
 `server.system_email.update`, without the password. On the server host,
 [`forge-server system-email set`](/docs/reference/cli/forge-server/#forge-server-system-email)
