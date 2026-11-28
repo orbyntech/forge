@@ -105,11 +105,6 @@ export function ClusterDetail() {
                 <Boxes className="size-4" /> Convert to Swarm
               </Button>
             )}
-            {cluster.mode !== "swarm" && (
-              <Button onClick={() => setConverting(true)} title="Check this cluster and convert it to Docker Swarm mode">
-                <Boxes className="size-4" /> Convert to Swarm
-              </Button>
-            )}
             <Button
               variant="primary"
               onClick={() =>
