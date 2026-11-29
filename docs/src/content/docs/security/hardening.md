@@ -38,8 +38,12 @@ and covered by tests. For gaps that are still open, see
   responses.
 - **Login throttling.** Failed sign-ins are limited per account and client
   address (10 in 15 minutes), per address (50) and per account (100), so one
-  attacker can neither spray passwords nor lock the owner out. Step-up and
-  inline code checks share a limit of 10. Behind a reverse proxy, Forge trusts
+  attacker can neither spray passwords nor lock the owner out. IPv6 clients
+  are counted by their /64 network, not by single address. A loopback client
+  address gets only the per-account limit, because it is a proxy on the same
+  host that every visitor shares. The table of counts is bounded: when it is
+  full, the entries with the fewest failures go first. Step-up and inline
+  code checks share a limit of 10. Behind a reverse proxy, Forge trusts
   `X-Forwarded-For` only from `[security] trusted_proxies`.
 - **Single-use authenticator codes.** Each code works once per user.
 - **Password changes end other sign-ins**, including app and connector
