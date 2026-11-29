@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { KeyRound, Loader2, Logs, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Eye, EyeOff, KeyRound, Loader2, Logs, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { analyticsUnavailable } from "../../api/analytics";
-import { type CreatedLogKey, type LogKey, useCreateLogIngestKey, useLogIngestKeys, useRevokeLogIngestKey } from "../../api/logs";
+import { type CreatedLogKey, type LogKey, revealLogIngestKey, useCreateLogIngestKey, useLogIngestKeys, useRevokeLogIngestKey } from "../../api/logs";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Confirm, CopyButton, CopyIcon, Empty, ErrorNote, Field, Input, Modal, Panel, Skeleton, ago, time } from "../ui";
 
@@ -16,6 +16,9 @@ export function OpenLogStream({ appId }: { appId: string }) {
   );
 }
 
+/** How long a revealed key stays on screen (and in memory). */
+const REVEAL_SECONDS = 30;
+
 /** Keys a service uses to send Seq/CLEF events to Forge. */
 export function LogIngestKeys({ appId, appName }: { appId: string; appName: string }) {
   const keys = useLogIngestKeys(appId);
@@ -25,6 +28,33 @@ export function LogIngestKeys({ appId, appName }: { appId: string; appName: stri
   const [revoking, setRevoking] = useState<LogKey | null>(null);
   const off = analyticsUnavailable(keys.error);
   const list = keys.data ?? [];
+  // Tokens fetched on request, by key id; each drops out after REVEAL_SECONDS.
+  const [revealed, setRevealed] = useState<Record<string, { token: string; until: number }>>({});
+  const [revealing, setRevealing] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!Object.keys(revealed).length) return;
+    const t = window.setInterval(() => {
+      const at = Date.now();
+      setNow(at);
+      setRevealed((r) => (Object.values(r).some((v) => v.until <= at) ? Object.fromEntries(Object.entries(r).filter(([, v]) => v.until > at)) : r));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [revealed]);
+  const hide = (id: string) => setRevealed((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== id)));
+  const reveal = async (k: LogKey) => {
+    setRevealing(k.id);
+    try {
+      const token = await revealLogIngestKey(k.id);
+      const at = Date.now();
+      setNow(at);
+      setRevealed((r) => ({ ...r, [k.id]: { token, until: at + REVEAL_SECONDS * 1000 } }));
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setRevealing(null);
+    }
+  };
 
   return (
     <Panel
@@ -47,24 +77,50 @@ export function LogIngestKeys({ appId, appName }: { appId: string; appName: stri
         </Empty>
       ) : (
         <ul className="divide-y divide-line">
-          {list.map((k) => (
-            <li key={k.id} className="flex min-w-0 items-center gap-2 px-3 py-1 text-[13px]">
-              <KeyRound className="size-3.5 shrink-0 text-faint" />
-              <span className="min-w-16 flex-1 truncate font-medium" title={k.name}>
-                {k.name}
-              </span>
-              <span className="shrink-0 font-mono text-[11px] text-muted">{k.prefix}…</span>
-              <span className="shrink-0 text-xs whitespace-nowrap text-faint" title={k.last_used_at ? time(k.last_used_at) : "Never used"}>
-                {k.last_used_at ? `used ${ago(k.last_used_at)}` : "never used"}
-              </span>
-              <span className="hidden shrink-0 text-xs whitespace-nowrap text-faint 2xl:inline" title={time(k.created_at)}>
-                created {ago(k.created_at)}
-              </span>
-              <button type="button" aria-label={`Revoke ${k.name}`} title="Revoke" className="grid size-7 place-items-center rounded text-muted hover:bg-bad-soft hover:text-bad" onClick={() => setRevoking(k)}>
-                <Trash2 className="size-3.5" />
-              </button>
-            </li>
-          ))}
+          {list.map((k) => {
+            const shown = revealed[k.id];
+            return (
+              <li key={k.id} className="px-3 py-1 text-[13px]">
+                <div className="flex min-w-0 items-center gap-2">
+                  <KeyRound className="size-3.5 shrink-0 text-faint" />
+                  <span className="min-w-16 flex-1 truncate font-medium" title={k.name}>
+                    {k.name}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] text-muted">{k.prefix}…</span>
+                  <span className="shrink-0 text-xs whitespace-nowrap text-faint" title={k.last_used_at ? time(k.last_used_at) : "Never used"}>
+                    {k.last_used_at ? `used ${ago(k.last_used_at)}` : "never used"}
+                  </span>
+                  <span className="hidden shrink-0 text-xs whitespace-nowrap text-faint 2xl:inline" title={time(k.created_at)}>
+                    created {ago(k.created_at)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={shown ? `Hide ${k.name}` : `Reveal ${k.name}`}
+                    title={shown ? "Hide the key" : "Reveal the key (admins, MFA, audited)"}
+                    disabled={revealing === k.id}
+                    className="grid size-7 place-items-center rounded text-muted hover:bg-panel-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-wait"
+                    onClick={() => (shown ? hide(k.id) : void reveal(k))}
+                  >
+                    {revealing === k.id ? <Loader2 className="size-3.5 animate-spin" /> : shown ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  </button>
+                  <button type="button" aria-label={`Revoke ${k.name}`} title="Revoke" className="grid size-7 place-items-center rounded text-muted hover:bg-bad-soft hover:text-bad" onClick={() => setRevoking(k)}>
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+                {shown && (
+                  <div className="mt-0.5 mb-1 flex min-w-0 items-center gap-2 pl-5">
+                    <code className="min-w-0 flex-1 truncate rounded border border-line bg-panel-2 px-2 py-1 font-mono text-[11px] select-all" title={shown.token}>
+                      {shown.token}
+                    </code>
+                    <CopyButton text={shown.token} />
+                    <span className="w-14 shrink-0 text-right font-mono text-[11px] text-faint tabular-nums" title="Hidden again after this">
+                      {Math.max(0, Math.ceil((shown.until - now) / 1000))}s
+                    </span>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       {creating && <CreateKeyDialog appId={appId} appName={appName} onClose={() => setCreating(false)} />}
@@ -150,7 +206,7 @@ function Created({ created, onClose }: { created: CreatedLogKey; onClose: () => 
   const token = created.token ?? "";
   return (
     <div className="space-y-3">
-      <p className="rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">Copy the key now. Forge stores only a hash and cannot show it again.</p>
+      <p className="rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">Copy the key now. Later, only admins can reveal it again (with MFA; audited).</p>
       <div className="flex min-w-0 items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded-md border border-line bg-panel-2 px-2 py-1.5 font-mono text-xs select-all" title={token}>
           {token}

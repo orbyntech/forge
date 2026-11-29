@@ -1320,6 +1320,7 @@ mod tests {
             revision,
             fleet: Vec::new(),
             slot: String::new(),
+            unit: String::new(),
         }
     }
 

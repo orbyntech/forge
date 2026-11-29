@@ -51,7 +51,7 @@ const S: Record<SectionId, SectionMeta> = {
   network: { id: "network", label: "Network", icon: Network, hint: "Published ports, cluster network, extra networks, hosts, DNS and the web console link." },
   security: { id: "security", label: "Security", icon: Shield, hint: "Root filesystem, Linux capabilities, devices and kernel parameters." },
   resources: { id: "resources", label: "Limits", icon: Cpu, hint: "Limits per node. Empty means no limit." },
-  env: { id: "env", label: "Environment variables", icon: Variable, hint: "Written to the service's environment file (0600). Secrets are sealed and never shown again." },
+  env: { id: "env", label: "Environment variables", icon: Variable, hint: "Written to the service's environment file (0600). Secrets are sealed; admins can reveal a stored one with MFA." },
   storage: { id: "storage", label: "Storage", icon: HardDrive, hint: "Where the service keeps code and data on the node." },
   volumes: { id: "volumes", label: "Storage", icon: HardDrive, hint: "Bind mounts and in-memory tmpfs mounts." },
   health: { id: "health", label: "Health checks", icon: Activity, hint: "How Forge and Docker decide that the service is healthy." },
@@ -404,7 +404,8 @@ export function parseDotenv(text: string): { key: string; value: string }[] {
   return out;
 }
 
-export const looksSecret = (k: string) => /PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL/i.test(k);
+// Same markers as `forge_catalog::apps::SECRET_ENV_MARKERS` (the CLI and adoption use that).
+export const looksSecret = (k: string) => /PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL/i.test(k) || /^PASS$|_PASS$/i.test(k);
 /** Stands for a stored secret in text and YAML views. */
 export const SEALED = "<sealed>";
 

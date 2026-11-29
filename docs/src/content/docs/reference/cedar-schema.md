@@ -154,6 +154,13 @@ Creating and revoking keys is audited as `service.log_key.create` and
 `service.log_key.revoke`. Sending events needs no role: the ingest key is
 the only credential. See [Service logs](/docs/guides/application-logs/).
 
+`secret.read` on an environment also covers revealing a log ingest key of
+one of its services (`POST /log-keys/{id}/reveal`, audited as
+`service.log_key.reveal`) and the stored value of a service's sealed
+variable (`POST /services/{id}/env/{key}/reveal`, audited as
+`service.env_reveal`). Both are refused with an API key, before Cedar is
+asked, and the refusal is audited.
+
 `certificate.use` applies to a workspace or a server. Applying an endpoint
 with an uploaded certificate checks it on the workspace; the `agent.command`
 job checks it again on each edge before it unseals the private key.

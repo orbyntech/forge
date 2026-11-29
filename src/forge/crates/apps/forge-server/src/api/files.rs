@@ -764,7 +764,7 @@ pub struct ChownBody {
     pub dry_run: bool,
 }
 
-/// Sets owner and/or group by name (Linux; `file.admin`, MFA).
+/// Sets owner and/or group by name or numeric id (Linux; `file.admin`, MFA).
 pub async fn chown(
     State(state): State<AppState>,
     caller: Caller,

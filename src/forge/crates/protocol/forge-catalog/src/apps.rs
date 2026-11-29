@@ -214,6 +214,13 @@ pub struct AppSpec {
     /// fact, because older ones refuse unknown fields.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub adopted_container: String,
+    /// systemd: an existing unit this service was adopted from (D-186), such
+    /// as `postgresql.service` from the App Store. Forge only starts, stops,
+    /// restarts, reads and checks it: it never deploys over it, and removing
+    /// the service leaves the unit alone. Sent only to agents that report
+    /// the `adopted_units` fact.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub adopted_unit: String,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
@@ -269,6 +276,7 @@ impl std::fmt::Debug for AppSpec {
             networks,
             files,
             adopted_container,
+            adopted_unit,
         } = self;
         let env: Vec<String> = env.iter().map(|(k, _)| format!("{k}=***")).collect();
 
@@ -318,6 +326,7 @@ impl std::fmt::Debug for AppSpec {
             // `MountedFile`'s own Debug hides the values.
             .field("files", files)
             .field("adopted_container", adopted_container)
+            .field("adopted_unit", adopted_unit)
             .finish()
     }
 }
@@ -396,6 +405,59 @@ pub const APP_ACTIONS: &[&str] =
 /// copy (its container or unit, env file and launcher) and keeps the app's
 /// account, folder and data.
 pub const ROLLOUT_ACTIONS: &[&str] = &["probe", "retire"];
+
+/// Name fragments that mark an environment variable as a secret. The
+/// console's editor keeps the same list (`looksSecret` in
+/// `service-editor/sections.ts`).
+pub const SECRET_ENV_MARKERS: [&str; 8] =
+    ["PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "TOKEN", "KEY", "PRIVATE", "CREDENTIAL"];
+
+/// Whether a variable's name says it holds a secret, so it is stored sealed
+/// unless the operator says otherwise: it contains one of
+/// [`SECRET_ENV_MARKERS`], or it is `PASS` or ends with `_PASS`. One rule
+/// for the console, the CLI and adoption.
+#[must_use]
+pub fn looks_secret_env(key: &str) -> bool {
+    let k = key.to_ascii_uppercase();
+
+    SECRET_ENV_MARKERS.iter().any(|m| k.contains(m)) || k == "PASS" || k.ends_with("_PASS")
+}
+
+/// Units whose stop from the console could cut off access to the node or
+/// break it, so they are never adopted (prefixes end with `-` or `@`).
+const NOT_ADOPTABLE: [&str; 14] = [
+    "ssh",
+    "sshd",
+    "docker",
+    "containerd",
+    "dbus",
+    "dbus-broker",
+    "systemd-",
+    "getty@",
+    "serial-getty@",
+    "networking",
+    "NetworkManager",
+    "wpa_supplicant",
+    "cloud-init",
+    "polkit",
+];
+
+/// A systemd service unit Forge may adopt (D-186): `name.service` or
+/// `name@instance.service` with `[A-Za-z0-9:_.@-]`, at most 128 characters,
+/// not one of Forge's own `forge-…` units, and not a unit the node needs to
+/// stay reachable ([`NOT_ADOPTABLE`]).
+#[must_use]
+pub fn valid_adoptable_unit(u: &str) -> bool {
+    let Some(stem) = u.strip_suffix(".service") else { return false };
+    let critical = NOT_ADOPTABLE.iter().any(|c| if c.ends_with(['-', '@']) { stem.starts_with(c) } else { stem == *c });
+
+    !stem.is_empty()
+        && !critical
+        && u.len() <= 128
+        && !stem.starts_with("forge-")
+        && !stem.starts_with(['-', '.', '@'])
+        && stem.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '@' | '-'))
+}
 
 #[must_use]
 pub fn valid_slug(s: &str, max: usize) -> bool {
@@ -555,6 +617,12 @@ impl AppSpec {
             && (self.runtime != Runtime::Container || !valid_container_name(&self.adopted_container))
         {
             return Err("adopted_container must be a container name of a container service".into());
+        }
+
+        if !self.adopted_unit.is_empty()
+            && (self.runtime != Runtime::Systemd || !valid_adoptable_unit(&self.adopted_unit))
+        {
+            return Err("adopted_unit must be a `.service` unit name of a systemd service, not a Forge unit".into());
         }
 
         if let Some(net) = &self.mesh_network {
@@ -733,7 +801,9 @@ impl AppSpec {
 
         match self.runtime {
             Runtime::Systemd => {
-                if self.command.trim().is_empty() || !clean_text(&self.command, 4096) {
+                // An adopted unit runs its own command (D-186).
+                let needs_command = self.adopted_unit.is_empty();
+                if (needs_command && self.command.trim().is_empty()) || !clean_text(&self.command, 4096) {
                     return Err("a single-line command is required".into());
                 }
 
@@ -807,6 +877,17 @@ impl AppSpec {
     #[must_use]
     pub fn current_container(&self) -> String {
         if self.adopted_container.is_empty() { self.unit() } else { self.adopted_container.clone() }
+    }
+
+    /// The systemd unit (without `.service`) that runs this service: the
+    /// adopted unit (D-186), otherwise [`Self::unit`].
+    #[must_use]
+    pub fn systemd_unit(&self) -> String {
+        if self.adopted_unit.is_empty() {
+            self.unit()
+        } else {
+            self.adopted_unit.trim_end_matches(".service").to_owned()
+        }
     }
 
     /// systemd unit (without suffix) or container name; slots add `--a`/`--b`.
@@ -1010,6 +1091,46 @@ impl AppSpec {
 mod tests {
     use super::*;
 
+    /// Review of #68: `PASS` inside a word (BYPASS, COMPASS) is no secret.
+    #[test]
+    fn secret_names_follow_one_rule() {
+        for k in
+            ["DB_PASSWORD", "smtp_passwd", "GPG_PASSPHRASE", "API_KEY", "JWT_SECRET", "GH_TOKEN", "PASS", "REDIS_PASS"]
+        {
+            assert!(looks_secret_env(k), "{k}");
+        }
+
+        for k in ["BYPASS_CACHE", "COMPASS_URL", "MODE", "PASSENGER_COUNT"] {
+            assert!(!looks_secret_env(k), "{k}");
+        }
+    }
+
+    /// D-186: only real `.service` units outside Forge's own can be adopted.
+    #[test]
+    fn adoptable_units() {
+        assert!(valid_adoptable_unit("postgresql.service"));
+        assert!(valid_adoptable_unit("postgresql@16-main.service"));
+        assert!(!valid_adoptable_unit("forge-app-prod-web.service"));
+        assert!(!valid_adoptable_unit("postgresql"));
+        assert!(!valid_adoptable_unit("a b.service"));
+        assert!(!valid_adoptable_unit("../x.service"));
+
+        // Review of #68: units that keep the node reachable are refused.
+        for u in [
+            "sshd.service",
+            "ssh.service",
+            "docker.service",
+            "containerd.service",
+            "systemd-networkd.service",
+            "getty@tty1.service",
+            "dbus.service",
+        ] {
+            assert!(!valid_adoptable_unit(u), "{u}");
+        }
+
+        assert!(valid_adoptable_unit("dockerd-exporter.service"), "only exact names and prefixes");
+    }
+
     #[test]
     fn instance_states_use_the_runtimes_own_words() {
         assert_eq!(Runtime::Container.instance_state("active"), "running");
@@ -1102,6 +1223,7 @@ mod tests {
             networks: vec![],
             files: vec![],
             adopted_container: String::new(),
+            adopted_unit: String::new(),
             log_max_mb: 0,
         }
     }

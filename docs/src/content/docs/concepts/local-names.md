@@ -128,7 +128,11 @@ flow:
 - Nodes in the same [cluster network](/docs/guides/cluster-network/) use each
   other's mesh addresses.
 - Every other pair uses the address the Forge server sees the node's agent
-  connect from. A node behind NAT shows its NAT address.
+  connect from. A node behind NAT shows its NAT address. A node whose agent
+  connects over loopback (the node that runs the control plane) uses its
+  first interface address instead of `127.0.0.1`, skipping loopback,
+  link-local and container bridge interfaces, because other nodes would
+  reach themselves on `127.0.0.1`.
 - Forge never takes an address or a name from what a node says about
   itself. Hostnames only feed a derived label after it is reduced to
   `a-z`, `0-9` and `-`; ports come from the stored service specs.

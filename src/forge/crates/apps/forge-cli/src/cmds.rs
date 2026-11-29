@@ -1236,21 +1236,26 @@ pub enum AuditCmd {
 }
 
 /// `--since`: epoch milliseconds, or a duration back from now (`90s`, `30m`, `12h`, `7d`).
-fn parse_since(s: &str) -> Result<i64> {
+pub(crate) fn parse_since(s: &str) -> Result<i64> {
+    parse_time_back("--since", s)
+}
+
+/// Epoch milliseconds, or a duration back from now, for the flag `flag`.
+pub(crate) fn parse_time_back(flag: &str, s: &str) -> Result<i64> {
     let s = s.trim();
     if let Ok(ms) = s.parse::<i64>() {
         return Ok(ms);
     }
 
     let (num, unit) = s.split_at(s.len().saturating_sub(1));
-    let n: i64 = num.parse().map_err(|_| CliError::usage(format!("--since: `{s}` is not 30m, 12h, 7d or epoch ms")))?;
+    let n: i64 = num.parse().map_err(|_| CliError::usage(format!("{flag}: `{s}` is not 30m, 12h, 7d or epoch ms")))?;
 
     let secs = match unit {
         "s" => n,
         "m" => n * 60,
         "h" => n * 3600,
         "d" => n * 86_400,
-        _ => return Err(CliError::usage(format!("--since: `{s}` is not 30m, 12h, 7d or epoch ms"))),
+        _ => return Err(CliError::usage(format!("{flag}: `{s}` is not 30m, 12h, 7d or epoch ms"))),
     };
 
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());

@@ -44,7 +44,7 @@ import {
   ago,
   time,
 } from "../ui";
-import { ConfigSection, LogsSection } from "./EditorConfig";
+import { AccessLogQuery, ConfigSection, LogsSection } from "./EditorConfig";
 import { RoutingSection } from "./EditorRouting";
 import { SslSection } from "./EditorSsl";
 import {
@@ -201,7 +201,12 @@ function Editor({ site, onClose }: { site: Site; onClose: () => void }) {
     ssl: <SslSection f={f} setSpec={setSpec} site={site} dirty={dirty} />,
     redirects: <RedirectsSection f={f} set={set} />,
     config: <ConfigSection f={f} setSpec={setSpec} />,
-    logs: <LogsSection site={site} />,
+    logs: (
+      <>
+        <AccessLogQuery f={f} setSpec={setSpec} />
+        <LogsSection site={site} />
+      </>
+    ),
     placement: <PlacementSection f={f} set={set} site={site} />,
   };
 

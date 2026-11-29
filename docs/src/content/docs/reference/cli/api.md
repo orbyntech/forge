@@ -193,7 +193,7 @@ forge api call [OPTIONS] <OPERATION>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<operation>` | operation id | — | yes | The operation to call | `tenancy.list_tenants` |
-| `-p`, `--param <PARAMS>` | `name=value`, repeatable | none | when the path has parameters | Fills the `{name}` part of the path. The value is URL-encoded | `-p id=<environment-id>` |
+| `-p`, `--param <PARAMS>` | `name=value`, repeatable | none | when the path has parameters | Fills the `{name}` part of the path. The value is URL-encoded. A name the path has no `{name}` for is refused (exit `2`): put query filters in `-q`. For a node in `/servers/{id}`, a host name or display name is looked up to the node's id | `-p id=<environment-id>` |
 | `-q`, `--query <QUERY>` | `name=value`, repeatable | none | no | Adds a query parameter. The value is URL-encoded | `-q limit=20` |
 | `--body <BODY>` | JSON, `@file`, or `@-` | none | no | The JSON body: inline, read from a file, or read from stdin | `--body @environment.json` |
 | `--out-file <OUT_FILE>` | path | none | for `stream` operations | Writes a byte-stream answer (a download) to this file. The file must not exist yet | `--out-file backup.tar.gz` |
@@ -208,10 +208,12 @@ forge api call [OPTIONS] <OPERATION>
 forge api call tenancy.list_tenants
 # A read with a query parameter: the 20 newest audit entries
 forge api call audit.list -q limit=20
+# A node path parameter by name instead of id
+forge api call servers.get -p id=<node-name>
 # A change with a path parameter and an inline body: move an environment into another cluster
-forge api call tenancy.set_environment_cluster-p id=<environment-id> --body '{"cluster_id": "<cluster-id>"}' --yes
+forge api call tenancy.set_environment_cluster -p id=<environment-id> --body '{"cluster_id": "<cluster-id>"}' --yes
 # A change with the body from a file and a key you can reuse for a retry
-forge api call tenancy.create_environment--body @environment.json --idempotency-key create-ns-web --yes
+forge api call tenancy.create_environment --body @environment.json --idempotency-key create-ns-web --yes
 ```
 
 **Output**
@@ -232,7 +234,7 @@ Exit codes:
 
 - `0`: success.
 - `1`: you answered anything but `yes` at the prompt.
-- `2`: a missing path parameter, a `-p` or `-q` without `=`, a body that is
+- `2`: a missing path parameter, a `-p` the path has no `{name}` for, a `-p` or `-q` without `=`, a body that is
   not valid JSON or does not match the schema (`invalid_body`), a `stream`
   operation without `--out-file`, an `sse` or `websocket` operation (use its
   typed command), `--yes` missing without a terminal, or a `400`/`422` answer.

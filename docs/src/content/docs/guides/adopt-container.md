@@ -17,8 +17,9 @@ container until you deploy the service.
   MFA-verified session (roles `operator` and up). Forge reads the
   container's environment values, which is why `container.inspect_env` is
   needed.
-- A Linux node with Docker. Windows nodes and native (systemd) services are
-  not supported.
+- A Linux node with Docker. Windows nodes are not supported. To bring in a
+  systemd unit instead of a container, see
+  [Adopt a systemd unit](#adopt-a-systemd-unit).
 - An agent from this release or later on the node. It reports the
   `adopted_containers` fact. Older agents get `409 agent_update_required`:
   [update the agent](/docs/guides/update-agents/) first.
@@ -30,7 +31,7 @@ container until you deploy the service.
 | Read | How it is stored |
 | --- | --- |
 | Image | `image` |
-| Environment | Plain variables. Variables whose names contain `KEY`, `SECRET`, `PASSWORD`, `TOKEN` or `CREDENTIAL` are sealed as secret variables. `PATH` is skipped |
+| Environment | Plain variables. Variables whose names contain `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL`, or are `PASS` or end with `_PASS` (any case), are sealed as secret variables, the same rule as the service editor and `forge services create --env`. `PATH` is skipped |
 | Published ports | `ports` |
 | Bind mounts and named volumes | `volumes` |
 | Restart policy, user, hostname | `restart_policy`, `user`, `hostname` |
@@ -107,7 +108,7 @@ The container keeps running under its old name until the first deploy.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `409 agent_update_required` | The node's agent does not report `adopted_containers` | [Update the agent](/docs/guides/update-agents/), then adopt again |
+| `409 agent_update_required` | The node's agent does not report `adopted_containers`, or the server is older than the agent and dropped that fact from the stored node facts | [Update the agent](/docs/guides/update-agents/) and [Forge](/docs/guides/update-forge/), then adopt again |
 | The container is refused as already a service | Its name starts with `forge-app-` | It is already a Forge service; open it under **Services** |
 | `the container uses the host network` | Host networking cannot be represented as a Forge service | Run it with published ports first, or keep it unmanaged |
 | `403` | `server.manage` or `container.inspect_env` missing on the node, or `deploy` missing on the environment | Ask an operator or administrator for the role |
@@ -142,6 +143,45 @@ existing store as follows.
   RustFS's own IAM still holds the keys; manage them in the RustFS console.
 
 See the [upgrade notes](/docs/reference/upgrade-notes/#object-storage-removed).
+
+## Adopt a systemd unit
+
+A package installed from the App Store, such as PostgreSQL, runs as a
+systemd unit that belongs to the node, not to a project. Adopt the unit to
+show it in a project environment as a native service, with its state,
+health and actions.
+
+Forge only reads the unit's state when you adopt it. Afterwards:
+
+- **Start**, **Stop**, **Restart**, **Status** and **Logs** act on the unit
+  (`systemctl` and its journal).
+- The default health check reads the unit's state, plus a TCP connect to
+  the listen port when you give one.
+- Forge never deploys over the unit. A deploy answers `409`: the package
+  still owns its files and configuration.
+- Deleting the service leaves the unit installed and running.
+
+You need `deploy` on the environment, `server.manage` on the node, a Linux
+node with systemd, and an agent that reports the `adopted_units` fact (this
+release or later).
+
+1. Find the unit name on the node, for example `postgresql.service`.
+2. Adopt it:
+
+   ```sh
+   forge services adopt --environment <environment> --node <node-name> \
+     --unit postgresql.service --listen-port 5432
+   ```
+
+3. Check the service: `forge services show postgresql --environment <environment>`.
+   The instance shows `deployed` and the unit's state.
+
+Units named `forge-…` are Forge's own and are refused. So are units the
+node needs to stay reachable, because stopping one from the console could
+cut you off: `ssh`, `sshd`, `docker`, `containerd`, `dbus`, `dbus-broker`,
+`systemd-…`, `getty@…`, `serial-getty@…`, `networking`, `NetworkManager`,
+`wpa_supplicant`, `cloud-init` and `polkit`. A unit that does not
+exist on the node answers `409`.
 
 ## Next steps
 

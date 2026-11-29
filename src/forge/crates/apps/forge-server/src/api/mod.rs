@@ -295,6 +295,7 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/connectivity", get(telemetry::connectivity).post(telemetry::probe))
         .route("/services", get(services::list).post(services::create))
         .route("/services/{id}", get(services::get).put(services::update).delete(services::delete))
+        .route("/services/{id}/env/{key}/reveal", post(services::reveal_env))
         .route("/services/{id}/instances", axum::routing::put(services::place))
         .route("/services/plan", post(service_files::plan))
         .route("/services/apply", post(service_files::apply))

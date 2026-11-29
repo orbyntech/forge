@@ -776,29 +776,24 @@ const JSON_LEVEL_KEYS: [&str; 5] = ["@l", "level", "Level", "lvl", "severity"];
 const JSON_MESSAGE_KEYS: [&str; 4] = ["msg", "message", "Message", "MESSAGE"];
 
 /// Splits the prefix most plain-text loggers write before the message: a
-/// leading timestamp (Docker already gave the event its time, so it is
-/// dropped) and a level word such as `INFO`, `[WARN]` or `error:`. Returns
-/// the level, if any, and the rest of the line. A line that does not start
-/// this way is returned whole.
+/// leading date and/or time (Docker already gave the event its time, so it
+/// is dropped) and a level word such as `INFO`, `[WARN]`, `error:` or
+/// `INF|`; also Serilog's bracketed `[16:59:23 INF]` and
+/// `[16:59:23 [Information]` forms. Returns the level, if any, and the rest
+/// of the line. A line that does not start this way is returned whole.
 fn plain_prefix(line: &str) -> (Option<LogLevel>, &str) {
-    let mut rest = line.trim_start();
+    let rest = line.trim_start();
+
+    if let Some(found) = bracketed_prefix(rest) {
+        return found;
+    }
+
+    let mut rest = rest;
     let next = |s: &str| -> (String, usize) {
         let end = s.find(char::is_whitespace).unwrap_or(s.len());
         (s[..end].to_owned(), end)
     };
-    let looks_like_date = |t: &str| {
-        let t = t.trim_matches(|c| c == '[' || c == ']');
-        let b = t.as_bytes();
-        b.len() >= 10
-            && b[..4].iter().all(u8::is_ascii_digit)
-            && matches!(b[4], b'-' | b'/')
-            && b[5..7].iter().all(u8::is_ascii_digit)
-    };
-    let looks_like_time = |t: &str| {
-        let t = t.trim_matches(|c| c == '[' || c == ']' || c == ',');
-        let b = t.as_bytes();
-        b.len() >= 8 && b[..2].iter().all(u8::is_ascii_digit) && b[2] == b':'
-    };
+
     let (tok, end) = next(rest);
     if looks_like_date(&tok) {
         rest = rest[end..].trim_start();
@@ -806,6 +801,27 @@ fn plain_prefix(line: &str) -> (Option<LogLevel>, &str) {
         if looks_like_time(&tok) {
             rest = rest[end..].trim_start();
         }
+    } else if looks_like_time(&tok) {
+        rest = rest[end..].trim_start();
+    }
+
+    // A zone after the time, and `|` separators (`… | INFO | message`).
+    loop {
+        let (tok, end) = next(rest);
+        let zone = tok == "UTC" || tok == "Z" || (tok.len() == 5 && tok.starts_with(['+', '-']));
+        if !(zone || tok == "|" || tok == "-") || tok.is_empty() {
+            break;
+        }
+
+        rest = rest[end..].trim_start();
+    }
+
+    // `INF|message` or `INF| message`.
+    if let Some((word, after)) = rest.split_once('|')
+        && !word.contains(char::is_whitespace)
+        && let Some(level) = LogLevel::parse_lenient(word)
+    {
+        return (Some(level), after.trim_start().trim_start_matches(['|', ' ']));
     }
 
     let (tok, end) = next(rest);
@@ -814,10 +830,76 @@ fn plain_prefix(line: &str) -> (Option<LogLevel>, &str) {
         // Only the upper-case form or a bracketed/colon form counts, so a
         // sentence that starts with "error" or "notice" keeps its first word.
         Some(level) if word.chars().all(|c| c.is_ascii_uppercase()) || tok != word => {
-            (Some(level), rest[end..].trim_start())
+            (Some(level), rest[end..].trim_start().trim_start_matches(['|', ' ']))
         }
         _ => (None, rest),
     }
+}
+
+/// Serilog's console prefixes: `[16:59:23 INF] msg` and
+/// `[16:59:23 [Information] msg`. `None` for any other line.
+fn bracketed_prefix(rest: &str) -> Option<(Option<LogLevel>, &str)> {
+    let inner = rest.strip_prefix('[')?;
+    let end = inner.find(char::is_whitespace)?;
+
+    if !(looks_like_time(&inner[..end]) || looks_like_date(&inner[..end])) {
+        return None;
+    }
+
+    let after = inner[end..].trim_start();
+    let after = after.strip_prefix('[').unwrap_or(after);
+    let close = after.find(']')?;
+    let level = LogLevel::parse_lenient(&after[..close])?;
+    let rest = after[close + 1..].trim_start_matches(']').trim_start();
+
+    Some((Some(level), rest))
+}
+
+fn looks_like_date(t: &str) -> bool {
+    let t = t.trim_matches(|c| c == '[' || c == ']');
+    let b = t.as_bytes();
+
+    b.len() >= 10
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && matches!(b[4], b'-' | b'/')
+        && b[5..7].iter().all(u8::is_ascii_digit)
+}
+
+fn looks_like_time(t: &str) -> bool {
+    let t = t.trim_matches(|c| c == '[' || c == ']' || c == ',');
+    let b = t.as_bytes();
+
+    b.len() >= 8 && b[..2].iter().all(u8::is_ascii_digit) && b[2] == b':' && b[3..5].iter().all(u8::is_ascii_digit)
+}
+
+/// A plain-text line's level, message and properties. A logfmt line gives
+/// its `level` and `msg` and keeps the other fields as they are; another
+/// line loses its time and level prefix ([`plain_prefix`]), which is kept in
+/// the `prefix` property (only the prefix, so storage barely grows).
+fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, Value>) {
+    let mut props = Map::new();
+
+    if let Some(mut f) = crate::log_text::logfmt(line) {
+        let level = ["level", "lvl", "severity"]
+            .iter()
+            .find_map(|k| f.remove(*k))
+            .and_then(|v| v.as_str().and_then(LogLevel::parse_lenient));
+        let message =
+            ["msg", "message"].iter().find_map(|k| take_str(&mut f, k)).unwrap_or_else(|| line.trim().to_owned());
+
+        return (level, message, f);
+    }
+
+    let (level, rest) = plain_prefix(line);
+    let message = rest.trim_end().to_owned();
+    let trimmed = line.trim_start();
+    let prefix = trimmed[..trimmed.len() - rest.len()].trim_end();
+
+    if !prefix.is_empty() {
+        props.insert("prefix".into(), Value::String(prefix.to_owned()));
+    }
+
+    (level, message, props)
 }
 
 /// One container output line as an event. A CLEF line (`@t`, `@mt` or `@m`)
@@ -892,19 +974,19 @@ pub fn container_event(cx: &ContainerContext, stream: LogStream, ts_ms: i64, lin
             e
         }
         None => {
-            let (level, rest) = plain_prefix(line);
+            let (level, message, props) = plain_line(line);
             let mut e = finish(
                 base,
                 Parts {
                     ts: Some(ts_ms),
                     level: None,
                     template: None,
-                    message: Some(rest.trim_end().to_owned()),
+                    message: Some(message),
                     exception: None,
                     event_id: None,
                     trace_id: None,
                     span_id: None,
-                    props: Map::new(),
+                    props,
                 },
             );
             e.level = level.unwrap_or(fallback);
@@ -952,6 +1034,36 @@ mod tests {
         assert_eq!(plain_prefix("listening on :8080"), (None, "listening on :8080"));
         let e = container_event(&ccx(None), LogStream::Stdout, 5, "2026-11-21T12:00:48Z ERROR boom");
         assert_eq!((e.level, e.message.as_str()), (LogLevel::Error, "boom"));
+        assert_eq!(e.properties["prefix"], "2026-11-21T12:00:48Z ERROR");
+    }
+
+    /// Found on the lab: Serilog's console prefixes kept the stream's level
+    /// and left the time and level in the message.
+    #[test]
+    fn serilog_logfmt_and_pipe_prefixes_are_read() {
+        let p = |l| plain_prefix(l);
+        assert_eq!(p("[16:59:23 INF] Successful login"), (Some(LogLevel::Information), "Successful login"));
+        assert_eq!(p("[16:59:23 [Warning] Slow query"), (Some(LogLevel::Warning), "Slow query"));
+        assert_eq!(p("[2026-11-29 16:59:23.120 ERR] boom"), (Some(LogLevel::Error), "boom"));
+        assert_eq!(p("INF| started"), (Some(LogLevel::Information), "started"));
+        assert_eq!(p("2026-11-29 16:59:23 | WARN | low disk"), (Some(LogLevel::Warning), "low disk"));
+        assert_eq!(p("16:59:23 DEBUG cache miss"), (Some(LogLevel::Debug), "cache miss"));
+        assert_eq!(p("[1/3] building"), (None, "[1/3] building"), "a bracket without a time is left alone");
+
+        let e = container_event(
+            &ccx(None),
+            LogStream::Stderr,
+            5,
+            r#"time=2026-11-29T10:00:00Z level=error msg="db down" code=7"#,
+        );
+        assert_eq!((e.level, e.message.as_str()), (LogLevel::Error, "db down"));
+        assert_eq!(e.properties["code"], "7");
+        assert!(
+            !e.properties.contains_key("raw") && !e.properties.contains_key("prefix"),
+            "logfmt keeps its fields only"
+        );
+        let field = container_event(&ccx(None), LogStream::Stdout, 5, "level=info msg=hi raw=kept");
+        assert_eq!(field.properties["raw"], "kept", "a field named raw is the app's own");
     }
 
     #[test]

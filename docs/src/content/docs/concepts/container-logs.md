@@ -73,12 +73,56 @@ Each line becomes a log event, read like this:
 - Another JSON object gives its level from `@l`, `level`, `Level`, `lvl` or
   `severity`, and its message from `msg`, `message`, `Message` or `MESSAGE`.
   The other keys become properties.
-- Plain text is the message. A leading timestamp is dropped, because
-  Docker already gives the event its time, and a leading level word
-  (`INFO`, `[WARN]`, `error:` and similar) sets the level. A sentence that
-  starts with a lower-case word such as "error" keeps it.
+- A logfmt line (`key=value` pairs with a `level`, `lvl` or `severity` key
+  and at least one other key) gives its level from that key and its message
+  from `msg` or `message`. The other keys become properties.
+- Other plain text is the message, after Forge removes a known prefix. A
+  leading date, time, or both is dropped, because Docker already gives the
+  event its time, with a zone (`UTC`, `Z`, `+01:00`) after it. A level word
+  after that sets the level. A sentence that starts with a lower-case word
+  such as "error" keeps it.
 - Without a level, a stderr line is `Warning` and a stdout line is
   `Information`.
+
+Prefixes Forge reads:
+
+| Logger output | Level | Message |
+| --- | --- | --- |
+| `2026-11-21T12:00:48Z ERROR boom` | `Error` | `boom` |
+| `16:59:23 DEBUG cache miss` | `Debug` | `cache miss` |
+| `[16:59:23 INF] Successful login` (Serilog console) | `Information` | `Successful login` |
+| `[16:59:23 [Warning] Slow query` | `Warning` | `Slow query` |
+| `[2026-11-29 16:59:23.120 ERR] boom` | `Error` | `boom` |
+| `INF\| started` | `Information` | `started` |
+| `2026-11-29 16:59:23 \| WARN \| low disk` | `Warning` | `low disk` |
+| `[WARN] retrying`, `error: no route` | `Warning`, `Error` | `retrying`, `no route` |
+| `time=… level=error msg="db down" code=7` (logfmt) | `Error` | `db down`, with property `code` |
+| `[1/3] building` | stream default | `[1/3] building` (a bracket without a time is left alone) |
+
+When Forge removes a prefix, the event keeps the removed part in a
+`prefix` property (`[16:59:23 INF]`, `2026-11-21T12:00:48Z ERROR`), so the
+expanded row still shows what the container wrote without storing the
+line twice. A logfmt line keeps its fields as properties and gets no
+extra property.
+
+## Multi-line events
+
+Stack traces span several lines. Forge joins a line into the `exception`
+of the event before it when all of these hold:
+
+- The line comes from the same container.
+- It came within 2 seconds of that event.
+- It looks like a continuation: it is indented; starts with `at `,
+  `---> `, `--- End of`, `Caused by:`, `Traceback (most recent call last)`
+  or `goroutine `; or is a `... N more` line.
+- After a Python `Traceback` or a Go `goroutine` line, every following line
+  without a time or level prefix joins too, such as Python's final
+  `ValueError: …` and Go's frame names.
+- The joined `exception` stays within 32 KiB. Later lines become events of
+  their own.
+
+Joining happens within one upload from the node, so a trace split across
+two uploads shows as two events. A blank line or a JSON object never joins.
 
 ## Delivery
 

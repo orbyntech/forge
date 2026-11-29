@@ -72,6 +72,11 @@ function SystemPanel({ node, canEdit }: { node: Server; canEdit: boolean }) {
         <Fact k="Disk" v={specs.disk ? bytes(specs.disk) : undefined} hint={fromLive(f.disk_total_bytes, specs.disk)} />
         <Fact k="Agent" v={f.agent_version ?? (node.agent_version?.trim() || undefined)} />
       </dl>
+      {f.log_listener_blocked && (
+        <p className="border-t border-line px-4 py-2 text-xs text-warn" role="status">
+          Structured logs from containers can't reach this node's log listener: {f.log_listener_blocked}. Container stdout is still collected.
+        </p>
+      )}
       <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-line px-4 py-2">
         <span className="text-[11px] text-muted">Tags</span>
         <div className="min-w-0 flex-1">

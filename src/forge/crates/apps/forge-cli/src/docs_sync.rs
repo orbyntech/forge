@@ -24,6 +24,7 @@ pub fn page_of(path: &[&str]) -> &'static str {
             "agents" => "agents",
             "jobs" => "jobs",
             "audit" => "audit",
+            "logs" => "logs",
             "plugins" => "plugins",
             "stacks" => "stacks",
             "swarm" => "swarm",

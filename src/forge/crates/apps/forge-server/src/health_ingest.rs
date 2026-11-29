@@ -54,6 +54,8 @@ pub fn apply_spec(app: &Service) -> Option<ApplySpec> {
         revision,
         fleet: Vec::new(),
         slot: String::new(),
+        // An adopted unit is checked under its own name (D-186).
+        unit: if app.runtime == "systemd" { app.adopted_from.clone().unwrap_or_default() } else { String::new() },
     })
 }
 

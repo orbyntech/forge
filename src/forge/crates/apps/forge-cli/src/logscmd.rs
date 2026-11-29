@@ -1,0 +1,232 @@
+//! `forge logs`: search service and container logs, and follow new events.
+
+use std::time::Duration;
+
+use clap::{Args, Subcommand};
+use serde_json::Value;
+use serde_json::json;
+
+use crate::admincmd::{enc, node_id};
+use crate::error::Result;
+use crate::out::{self, Col};
+use crate::{Global, connect, target};
+
+/// How often `--follow` asks for newer events.
+const FOLLOW_EVERY: Duration = Duration::from_secs(2);
+
+#[derive(Args, Debug)]
+pub struct LogsArgs {
+    /// Only these services (name or id; repeat for more).
+    #[arg(long = "service", short = 's')]
+    services: Vec<String>,
+    /// The environment the service names are in (id or name).
+    #[arg(long)]
+    environment: Option<String>,
+    /// Only events from these nodes (id, hostname or name; repeat for more).
+    #[arg(long = "node")]
+    nodes: Vec<String>,
+    /// Only these levels, comma separated (`error,fatal`).
+    #[arg(long = "level")]
+    levels: Option<String>,
+    /// Free text plus `Name="value"` property filters.
+    #[arg(long = "query", short = 'q')]
+    query: Option<String>,
+    /// Container name, or a prefix of its id.
+    #[arg(long)]
+    container: Option<String>,
+    /// Stack name (`<environment>/<stack>`, or a compose project).
+    #[arg(long)]
+    stack: Option<String>,
+    /// `ingest` (sent by services) or `container` (collected from Docker).
+    #[arg(long)]
+    source: Option<String>,
+    /// Window start: epoch ms, or back from now (`15m`, `2h`, `7d`).
+    #[arg(long)]
+    from: Option<String>,
+    /// Window end: epoch ms, or back from now.
+    #[arg(long)]
+    to: Option<String>,
+    /// Events per page, 1 to 500.
+    #[arg(long, default_value_t = 100)]
+    limit: u32,
+    /// Keep printing new events until interrupted.
+    #[arg(long, short = 'f')]
+    follow: bool,
+}
+
+const COLS: &[Col] =
+    &[("TIME", "/ts"), ("LEVEL", "/level"), ("SERVICE", "/service"), ("NODE", "/node"), ("MESSAGE", "/message")];
+
+pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
+    let t = target(g)?;
+    let mut api = connect(g, &t).await?;
+    let mut params: Vec<(&str, String)> = Vec::new();
+
+    // Names become ids, as the API takes ids only.
+    let mut services = Vec::new();
+
+    for s in &a.services {
+        let v = crate::rescmd::resolve_app(&mut api, s, a.environment.as_deref()).await?;
+        services.push(v["id"].as_str().unwrap_or_default().to_owned());
+    }
+
+    let mut nodes = Vec::new();
+
+    for n in &a.nodes {
+        nodes.push(node_id(&mut api, n).await?);
+    }
+
+    let from = a.from.as_deref().map(|s| crate::cmds::parse_time_back("--from", s)).transpose()?;
+    let to = a.to.as_deref().map(|s| crate::cmds::parse_time_back("--to", s)).transpose()?;
+
+    for (k, v) in [
+        ("services", (!services.is_empty()).then(|| services.join(","))),
+        ("node", (!nodes.is_empty()).then(|| nodes.join(","))),
+        ("levels", a.levels.clone()),
+        ("q", a.query.clone()),
+        ("container", a.container.clone()),
+        ("stack", a.stack.clone()),
+        ("source", a.source.clone()),
+        ("from", from.map(|m| m.to_string())),
+        ("to", to.map(|m| m.to_string())),
+    ] {
+        if let Some(v) = v {
+            params.push((k, v));
+        }
+    }
+
+    params.push(("limit", a.limit.clamp(1, 500).to_string()));
+    let base: String = params.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect::<Vec<_>>().join("&");
+    let page = api.get(&format!("/api/v1/logs?{base}")).await?;
+
+    // The API answers newest first; people read oldest first.
+    let mut events: Vec<Value> = page["events"].as_array().cloned().unwrap_or_default();
+    events.reverse();
+    out::result(g.output, &Value::Array(events), Some(COLS));
+
+    if !a.follow {
+        return Ok(());
+    }
+
+    let mut newest = page["newest"].as_str().map(str::to_owned);
+
+    loop {
+        tokio::time::sleep(FOLLOW_EVERY).await;
+
+        let after = newest.as_deref().map(|c| format!("&after={}", enc(c))).unwrap_or_default();
+        let page = api.get(&format!("/api/v1/logs?{base}{after}")).await?;
+        let mut events: Vec<Value> = page["events"].as_array().cloned().unwrap_or_default();
+
+        if events.is_empty() {
+            continue;
+        }
+
+        events.reverse();
+        newest = page["newest"].as_str().map(str::to_owned).or(newest);
+
+        // Machine formats get each page; people get one line per event,
+        // without repeating the table header.
+        if g.output.is_machine() {
+            out::result(g.output, &Value::Array(events), Some(COLS));
+            continue;
+        }
+
+        let text: String = events.iter().map(line).collect();
+        out::emit(&text);
+    }
+}
+
+/// One event as a line: time, level, `service @ node`, message.
+fn line(e: &Value) -> String {
+    let ts = e["ts"].as_i64().map(out::local_datetime).unwrap_or_default();
+    let level = e["level"].as_str().unwrap_or_default();
+    let service = e["service"].as_str().or(e["container_name"].as_str()).unwrap_or("-");
+    let node = e["node"].as_str().map(|n| format!(" @ {n}")).unwrap_or_default();
+
+    format!("{ts}  {level:<11} {service}{node}  {}\n", e["message"].as_str().unwrap_or_default())
+}
+
+#[derive(Subcommand, Debug)]
+pub enum LogKeysCmd {
+    /// A service's ingest keys (never their tokens).
+    List {
+        #[arg(id = "service", value_name = "SERVICE")]
+        app: String,
+        #[arg(long)]
+        environment: Option<String>,
+    },
+    /// Make a key; its token is printed once (`forge services log-keys
+    /// reveal` shows it again to admins).
+    Create {
+        #[arg(id = "service", value_name = "SERVICE")]
+        app: String,
+        /// A label to tell keys apart.
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        environment: Option<String>,
+    },
+    /// Revoke a key: apps using it can no longer send logs.
+    Revoke {
+        /// The key's id.
+        key: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Print a key's token. Needs `secret.read` (platform or workspace
+    /// admin) and a fresh MFA; refused with an API key. Audited.
+    Reveal {
+        /// The key's id.
+        key: String,
+    },
+}
+
+const KEY_COLS: &[Col] = &[
+    ("ID", "/id"),
+    ("NAME", "/name"),
+    ("PREFIX", "/prefix"),
+    ("CREATED", "/created_at"),
+    ("LAST USED", "/last_used_at"),
+];
+
+pub async fn log_keys(g: &Global, cmd: LogKeysCmd) -> Result<()> {
+    let t = target(g)?;
+    let mut api = connect(g, &t).await?;
+
+    match cmd {
+        LogKeysCmd::List { app, environment } => {
+            let id = service_id(&mut api, &app, environment.as_deref()).await?;
+            let v = api.get(&format!("/api/v1/services/{}/log-keys", enc(&id))).await?;
+            out::result(g.output, &v, Some(KEY_COLS));
+        }
+        LogKeysCmd::Create { app, name, environment } => {
+            let id = service_id(&mut api, &app, environment.as_deref()).await?;
+            let v = api.post(&format!("/api/v1/services/{}/log-keys", enc(&id)), &json!({ "name": name })).await?;
+            token_out(g, &v, "/token");
+        }
+        LogKeysCmd::Revoke { key, yes } => {
+            crate::cmds::confirm(g, yes, &format!("revoke log ingest key {key}"))?;
+            api.call(reqwest::Method::DELETE, &format!("/api/v1/log-keys/{}", enc(&key)), None).await?;
+        }
+        LogKeysCmd::Reveal { key } => {
+            let v = api.post(&format!("/api/v1/log-keys/{}/reveal", enc(&key)), &json!({})).await?;
+            token_out(g, &v, "/token");
+        }
+    }
+
+    Ok(())
+}
+
+async fn service_id(api: &mut crate::api::Api, app: &str, environment: Option<&str>) -> Result<String> {
+    let v = crate::rescmd::resolve_app(api, app, environment).await?;
+
+    Ok(v["id"].as_str().unwrap_or_default().to_owned())
+}
+
+/// People get the bare token, for pipes; machine formats the whole answer.
+fn token_out(g: &Global, v: &Value, pointer: &str) {
+    match v.pointer(pointer).and_then(Value::as_str) {
+        Some(token) if !g.output.is_machine() => out::emit(&format!("{token}\n")),
+        _ => out::result(g.output, v, None),
+    }
+}

@@ -486,7 +486,12 @@ mod collector {
         buffer: Buffer,
         samples: Vec<Sample>,
         counters: HashMap<String, Counters>,
+        /// The bridge gateway the log listener's port was last checked for, and when.
+        opened_for: Option<(Option<std::net::IpAddr>, Instant)>,
     }
+
+    /// How often the firewall rule for the log listener is checked again.
+    const FIREWALL_RECHECK: Duration = Duration::from_secs(300);
 
     /// The collection task and the settings it runs with.
     type Running = (TelemetryRequest, tokio::task::JoinHandle<()>);
@@ -538,8 +543,36 @@ mod collector {
             }
 
             let bridge_gateway = self.bridge_gateway().await;
+            self.open_listener_port(bridge_gateway).await;
 
             Ok(TelemetryResponse { batch, samples, bridge_gateway })
+        }
+
+        /// Lets containers reach the log listener on the bridge gateway when
+        /// the host's INPUT chain would refuse them. Checked again every
+        /// [`FIREWALL_RECHECK`], so a firewall reload that dropped the rule
+        /// is repaired; a failure is logged once per gateway.
+        async fn open_listener_port(&self, gateway: Option<std::net::IpAddr>) {
+            let Some(std::net::IpAddr::V4(gw)) = gateway else { return };
+            let last = self.with(|s| s.opened_for);
+
+            if last.is_some_and(|(at_gw, at)| at_gw == gateway && at.elapsed() < FIREWALL_RECHECK) {
+                return;
+            }
+
+            let Some(bridge) = crate::docker_ops::bridge().await.filter(|b| b.gateway == gw) else { return };
+            let first = last.is_none_or(|(at_gw, _)| at_gw != gateway);
+
+            match crate::host_firewall::allow_to(&bridge, "tcp", crate::log_listener::PORT).await {
+                Ok(true) => tracing::info!(%gw, "opened the log listener port to containers in the host firewall"),
+                Ok(false) => {}
+                Err(e) if first => {
+                    tracing::warn!(%gw, error = %e, "could not open the log listener port to containers")
+                }
+                Err(_) => {}
+            }
+
+            self.with(|s| s.opened_for = Some((gateway, Instant::now())));
         }
 
         /// The default bridge network's gateway, read from the engine.

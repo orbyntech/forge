@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use forge_core::analytics::Histogram;
 use forge_core::logs::{LogCursor, LogFilter, LogKey, LogLevel, LogPage, LogQuery, LogSource, LogStream};
@@ -23,7 +23,7 @@ use serde_json::json;
 
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::logs::{AUDIT_KEY_CREATE, AUDIT_KEY_REVOKE, CreatedKey, LogsError};
+use crate::logs::{AUDIT_KEY_CREATE, AUDIT_KEY_REVEAL, AUDIT_KEY_REVOKE, CreatedKey, LogsError};
 use crate::state::AppState;
 
 /// Default and largest page.
@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/logs/histogram", get(histogram))
         .route("/services/{id}/log-keys", get(list_keys).post(create_key))
         .route("/log-keys/{id}", delete(revoke_key))
+        .route("/log-keys/{id}/reveal", post(reveal_key))
 }
 
 fn app_ref(id: ServiceId) -> EntityRef {
@@ -96,6 +97,9 @@ pub struct LogEventView {
     pub service_id: Option<ServiceId>,
     /// The service's name (`null` with `service_id`).
     pub service: Option<String>,
+    /// The service's environment, so services with the same name in
+    /// different environments or projects can be told apart.
+    pub environment_id: Option<forge_core::EnvironmentId>,
     pub ts: i64,
     pub node_ts: Option<i64>,
     pub ingest_ts: i64,
@@ -180,8 +184,19 @@ fn levels(s: Option<&str>) -> ApiResult<Vec<LogLevel>> {
     Ok(out)
 }
 
+/// A service's name and environment, as events show them.
+#[derive(Debug, Clone)]
+struct ServiceLabel {
+    name: String,
+    environment_id: forge_core::EnvironmentId,
+}
+
 /// The services the caller may read logs of, with their names.
-async fn readable(state: &AppState, caller: &Caller, one: Option<ServiceId>) -> ApiResult<HashMap<ServiceId, String>> {
+async fn readable(
+    state: &AppState,
+    caller: &Caller,
+    one: Option<ServiceId>,
+) -> ApiResult<HashMap<ServiceId, ServiceLabel>> {
     if let Some(id) = one {
         caller.authorize(Action::LogRead, app_ref(id)).await?;
     }
@@ -193,7 +208,12 @@ async fn readable(state: &AppState, caller: &Caller, one: Option<ServiceId>) -> 
 
     let allowed = caller.can_many(Action::LogRead, apps.iter().map(|a| app_ref(a.id)).collect()).await;
 
-    Ok(apps.into_iter().zip(allowed).filter(|(_, ok)| *ok).map(|(a, _)| (a.id, a.name)).collect())
+    Ok(apps
+        .into_iter()
+        .zip(allowed)
+        .filter(|(_, ok)| *ok)
+        .map(|(a, _)| (a.id, ServiceLabel { name: a.name, environment_id: a.environment_id }))
+        .collect())
 }
 
 /// Longest `container` or `stack` filter.
@@ -246,7 +266,7 @@ async fn build_query(
     state: &AppState,
     caller: &Caller,
     q: &LogsQuery,
-) -> ApiResult<(LogQuery, HashMap<ServiceId, String>)> {
+) -> ApiResult<(LogQuery, HashMap<ServiceId, ServiceLabel>)> {
     let mut whole: Vec<ServiceId> = id_list(q.services.as_deref(), "services")?;
     whole.extend(q.service);
     let instances = instance_list(q.instances.as_deref())?;
@@ -336,7 +356,8 @@ pub async fn events(
         .map(|e| LogEventView {
             node: e.server_id.and_then(|id| node_names.get(&id).cloned()),
             server_id: e.server_id,
-            service: e.service_id.and_then(|id| names.get(&id).cloned()),
+            service: e.service_id.and_then(|id| names.get(&id).map(|l| l.name.clone())),
+            environment_id: e.service_id.and_then(|id| names.get(&id).map(|l| l.environment_id)),
             id: e.id,
             service_id: e.service_id,
             ts: e.ts.0,
@@ -432,6 +453,53 @@ pub async fn revoke_key(
         .await;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A revealed ingest key.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct RevealedKey {
+    #[schemars(with = "String")]
+    pub id: LogKeyId,
+    pub token: String,
+}
+
+/// `POST /api/v1/log-keys/{id}/reveal`: the key's token (D-185). Needs
+/// `secret.read` on the service's environment (platform and workspace
+/// admins, fresh MFA); refused with an API key. Audited, never the token.
+/// Keys made before tokens were sealed answer 409: replace them instead.
+pub async fn reveal_key(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<LogKeyId>,
+) -> ApiResult<Json<RevealedKey>> {
+    let key = state.logs.get_key(id).await.map_err(logs_error)?.ok_or_else(|| ApiError::not_found("no such key"))?;
+    let app = state.logs.services(Some(key.service_id)).await.map_err(logs_error)?.into_iter().next();
+    let app = app.ok_or_else(|| ApiError::not_found("service not found"))?;
+    let target = EntityRef::new(EntityKind::Environment, app.environment_id);
+
+    if caller.via_api_key() {
+        let why = "ingest keys cannot be revealed with an API key";
+        caller.audit_denied(AUDIT_KEY_REVEAL, &target, Some(app.workspace_id), why).await;
+
+        return Err(ApiError::forbidden(why));
+    }
+
+    caller.authorize(Action::SecretRead, target.clone()).await?;
+
+    let Some(token) = state.logs.reveal_key(id).await.map_err(logs_error)? else {
+        return Err(ApiError::conflict("this key was made before keys were kept sealed; create a new one instead"));
+    };
+
+    caller
+        .audit(
+            AUDIT_KEY_REVEAL,
+            &target,
+            Some(app.workspace_id),
+            json!({ "service": app.name, "key_id": key.id, "name": key.name, "prefix": key.prefix }),
+        )
+        .await;
+
+    Ok(Json(RevealedKey { id, token }))
 }
 
 /// Seq's answer to a stored batch.

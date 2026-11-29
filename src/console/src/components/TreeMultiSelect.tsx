@@ -10,10 +10,25 @@ export interface TreeLeaf {
   badge?: string;
 }
 
-/** A top-level row (e.g. a service). Children are shown only when there are two or more. */
+/** One ancestor level above a group (e.g. its project, then its environment). */
+export interface TreeSection {
+  id: string;
+  label: string;
+}
+
+/** A selectable row (e.g. a service). Children are shown only when there are two or more. */
 export interface TreeGroup {
   id: string;
   label: string;
+  /**
+   * Ancestors shown as headers above the group, outermost first (project,
+   * environment). Headers select or clear every group under them; the
+   * selection itself still holds group ids only. Pass groups sorted by path
+   * so each header appears once.
+   */
+  path?: TreeSection[];
+  /** Fuller name for the trigger and tooltips (e.g. `shop/prod/api`); defaults to `label`. */
+  title?: string;
   /** Muted count after the label; defaults to the number of children. */
   count?: number;
   children: TreeLeaf[];
@@ -62,12 +77,38 @@ export const treeRules = {
   count: (sel: TreeSelection) => sel.groups.length + sel.leaves.length,
 };
 
-type Row = { kind: "group"; g: TreeGroup; key: string } | { kind: "leaf"; g: TreeGroup; leaf: TreeLeaf; key: string };
+type Row =
+  | { kind: "section"; key: string; label: string; depth: number; groups: TreeGroup[] }
+  | { kind: "group"; g: TreeGroup; key: string; depth: number }
+  | { kind: "leaf"; g: TreeGroup; leaf: TreeLeaf; key: string; depth: number };
+
+const pathOf = (g: TreeGroup): TreeSection[] => (Array.isArray(g.path) ? g.path : []);
+const titleOf = (g: TreeGroup) => g.title ?? g.label;
+/** Key of the header at `depth` above `g` (its path ids up to that level). */
+const sectionKey = (g: TreeGroup, depth: number) => `s:${pathOf(g).slice(0, depth + 1).map((x) => x.id).join("/")}`;
+
+/** Header state from the groups under it: all whole → on, any part → mixed. */
+function sectionState(sel: TreeSelection, groups: TreeGroup[]): State {
+  if (groups.length && groups.every((g) => sel.groups.includes(g.id))) return "on";
+  return groups.some((g) => treeRules.groupState(sel, g) !== "off") ? "mixed" : "off";
+}
+
+/** On → clear every group under the header; otherwise select them all whole. */
+function toggleSection(sel: TreeSelection, groups: TreeGroup[]): TreeSelection {
+  const ids = new Set(groups.map((g) => g.id));
+  const rest = { groups: sel.groups.filter((x) => !ids.has(x)), leaves: sel.leaves.filter((l) => !ids.has(l.group)) };
+  return sectionState(sel, groups) === "on" ? rest : { groups: [...rest.groups, ...ids], leaves: rest.leaves };
+}
+
+/** Left padding per tree level, in px. */
+const STEP = 20;
 
 const short = (id: string) => (id.length > 12 ? id.slice(0, 8) : id);
 
 /**
- * Multi-select over a two-level tree (groups → leaves), e.g. service → node.
+ * Multi-select over a two-level tree (groups → leaves), e.g. service → node,
+ * optionally under header levels (project → environment) that select every
+ * group beneath them.
  * Search filters groups and leaves (a matching leaf keeps its group visible
  * and expanded). Keyboard: ↓ from the search box enters the tree; ↑/↓ move,
  * Home/End jump, →/← expand/collapse (← on a leaf goes to its group),
@@ -81,8 +122,11 @@ export function TreeMultiSelect({
   label,
   noun = "items",
   className = "",
+  searchPlaceholder = "Search services and nodes…",
 }: {
   groups: TreeGroup[];
+  /** Placeholder of the search box in the popover. */
+  searchPlaceholder?: string;
   value: TreeSelection;
   onChange: (next: TreeSelection) => void;
   /** Trigger text when nothing is selected. */
@@ -100,10 +144,13 @@ export function TreeMultiSelect({
   // Labels for the trigger; ids no longer in `groups` (stale links) fall back to a short id.
   const byId = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
   const names = [
-    ...value.groups.map((id) => byId.get(id)?.label ?? short(id)),
+    ...value.groups.map((id) => {
+      const g = byId.get(id);
+      return g ? titleOf(g) : short(id);
+    }),
     ...value.leaves.map((l) => {
       const g = byId.get(l.group);
-      return `${g?.label ?? short(l.group)} · ${g?.children.find((c) => c.id === l.leaf)?.label ?? short(l.leaf)}`;
+      return `${g ? titleOf(g) : short(l.group)} · ${g?.children.find((c) => c.id === l.leaf)?.label ?? short(l.leaf)}`;
     }),
   ];
   const summary = n === 0 ? placeholder : n === 1 ? names[0]! : `${names[0]} +${n - 1}`;
@@ -158,7 +205,7 @@ export function TreeMultiSelect({
             style={{ width: "max(var(--radix-popover-trigger-width), 260px)" }}
             className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-[13px] shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
           >
-            <Panel groups={groups} value={value} onChange={onChange} label={label} noun={noun} />
+            <Panel groups={groups} value={value} onChange={onChange} label={label} noun={noun} searchPlaceholder={searchPlaceholder} />
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
@@ -167,29 +214,68 @@ export function TreeMultiSelect({
 }
 
 /** The popover body; mounts on open, so search and expansion reset each time. */
-function Panel({ groups, value, onChange, label, noun }: { groups: TreeGroup[]; value: TreeSelection; onChange: (s: TreeSelection) => void; label: string; noun: string }) {
+function Panel({
+  groups,
+  value,
+  onChange,
+  label,
+  noun,
+  searchPlaceholder,
+}: {
+  groups: TreeGroup[];
+  value: TreeSelection;
+  onChange: (s: TreeSelection) => void;
+  label: string;
+  noun: string;
+  searchPlaceholder: string;
+}) {
   const uid = useId();
   const [q, setQ] = useState("");
   // Start with partially selected groups expanded, so the chosen nodes are visible.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(value.leaves.map((l) => l.group)));
+  // Headers start open; this holds the ones the user folded.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
   const tree = useRef<HTMLDivElement>(null);
 
   const needle = q.trim().toLowerCase();
   const rows: Row[] = useMemo(() => {
-    const out: Row[] = [];
+    // Which groups match: the search covers every level (`shop/prod/api`, a node name).
+    const visible: { g: TreeGroup; kids: TreeLeaf[]; hit: boolean }[] = [];
     for (const g of groups) {
       const nested = g.children.length >= 2;
-      const gHit = !needle || g.label.toLowerCase().includes(needle);
+      const full = [...pathOf(g).map((x) => x.label), g.label].join("/").toLowerCase();
+      const gHit = !needle || full.includes(needle);
       const kids = nested ? g.children.filter((c) => gHit || c.label.toLowerCase().includes(needle)) : [];
       if (!gHit && !kids.length) continue;
-      out.push({ kind: "group", g, key: `g:${g.id}` });
-      const show = needle && !gHit ? true : expanded.has(g.id);
-      if (show) for (const c of kids) out.push({ kind: "leaf", g, leaf: c, key: `l:${g.id}:${c.id}` });
+      visible.push({ g, kids, hit: gHit });
+    }
+
+    // Groups under each header, so a header selects exactly what it shows.
+    const under = new Map<string, TreeGroup[]>();
+    for (const { g } of visible) for (let d = 0; d < pathOf(g).length; d++) under.set(sectionKey(g, d), [...(under.get(sectionKey(g, d)) ?? []), g]);
+
+    const out: Row[] = [];
+    const emitted = new Set<string>();
+    for (const { g, kids, hit } of visible) {
+      const path = pathOf(g);
+      let hidden = false;
+      for (let d = 0; d < path.length && !hidden; d++) {
+        const key = sectionKey(g, d);
+        if (!emitted.has(key)) {
+          emitted.add(key);
+          out.push({ kind: "section", key, label: path[d]!.label, depth: d, groups: under.get(key) ?? [] });
+        }
+        if (!needle && collapsed.has(key)) hidden = true;
+      }
+      if (hidden) continue;
+      out.push({ kind: "group", g, key: `g:${g.id}`, depth: path.length });
+      const show = needle && !hit ? true : expanded.has(g.id);
+      if (show) for (const c of kids) out.push({ kind: "leaf", g, leaf: c, key: `l:${g.id}:${c.id}`, depth: path.length + 1 });
     }
     return out;
-  }, [groups, needle, expanded]);
+  }, [groups, needle, expanded, collapsed]);
   const cur = active >= 0 && active < rows.length ? active : -1;
   const rowId = (i: number) => `${uid}-r${i}`;
 
@@ -202,12 +288,28 @@ function Panel({ groups, value, onChange, label, noun }: { groups: TreeGroup[]; 
       return next;
     });
 
+  const sectionOpen = (key: string) => !!needle || !collapsed.has(key);
+  const setSection = (key: string, on: boolean) =>
+    setCollapsed((s) => {
+      const next = new Set(s);
+      if (on) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  /** The nearest row above `i` that is one level up (its header or group). */
+  const parentOf = (i: number) => {
+    const d = rows[i]?.depth ?? 0;
+    for (let j = i - 1; j >= 0; j--) if ((rows[j]?.depth ?? 0) < d) return j;
+    return -1;
+  };
+
   const focusRow = (i: number) => {
     setActive(i);
     tree.current?.focus();
     tree.current?.querySelector(`#${CSS.escape(rowId(i))}`)?.scrollIntoView({ block: "nearest" });
   };
-  const toggle = (r: Row) => onChange(r.kind === "group" ? treeRules.toggleGroup(value, r.g) : treeRules.toggleLeaf(value, r.g, r.leaf.id));
+  const toggle = (r: Row) =>
+    onChange(r.kind === "section" ? toggleSection(value, r.groups) : r.kind === "group" ? treeRules.toggleGroup(value, r.g) : treeRules.toggleLeaf(value, r.g, r.leaf.id));
 
   const onTreeKey = (e: KeyboardEvent) => {
     const r = rows[cur];
@@ -231,16 +333,24 @@ function Panel({ groups, value, onChange, label, noun }: { groups: TreeGroup[]; 
         return;
       case "ArrowRight":
         e.preventDefault();
-        if (r?.kind === "group" && r.g.children.length >= 2) {
+        if (r?.kind === "section") {
+          if (!sectionOpen(r.key)) setSection(r.key, true);
+          else if ((rows[cur + 1]?.depth ?? 0) > r.depth) focusRow(cur + 1);
+        } else if (r?.kind === "group" && r.g.children.length >= 2) {
           if (!isOpen(r.g)) setExp(r.g, true);
           else if (rows[cur + 1]?.kind === "leaf") focusRow(cur + 1);
         }
         return;
-      case "ArrowLeft":
+      case "ArrowLeft": {
         e.preventDefault();
         if (r?.kind === "group" && isOpen(r.g) && !needle) setExp(r.g, false);
-        else if (r?.kind === "leaf") focusRow(rows.findIndex((x) => x.kind === "group" && x.g.id === r.g.id));
+        else if (r?.kind === "section" && sectionOpen(r.key) && !needle) setSection(r.key, false);
+        else if (r) {
+          const up = parentOf(cur);
+          if (up >= 0) focusRow(up);
+        }
         return;
+      }
       case " ":
       case "Enter":
         e.preventDefault();
@@ -266,7 +376,7 @@ function Panel({ groups, value, onChange, label, noun }: { groups: TreeGroup[]; 
             if (e.key === "ArrowDown" && rows.length) (e.preventDefault(), focusRow(0));
             else if (e.key === "Enter" && rows.length) (e.preventDefault(), focusRow(0));
           }}
-          placeholder="Search services and nodes…"
+          placeholder={searchPlaceholder}
           aria-label={`Search ${label.toLowerCase()}`}
           aria-controls={`${uid}-tree`}
           className="h-8 w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-faint"
@@ -286,30 +396,70 @@ function Panel({ groups, value, onChange, label, noun }: { groups: TreeGroup[]; 
       >
         {rows.map((r, i) => {
           const isActive = i === cur;
+          if (r.kind === "section") {
+            const sState = sectionState(value, r.groups);
+            const sOpen = sectionOpen(r.key);
+            return (
+              <div
+                key={r.key}
+                id={rowId(i)}
+                role="treeitem"
+                aria-level={r.depth + 1}
+                aria-checked={sState === "mixed" ? "mixed" : sState === "on"}
+                aria-selected={sState === "on"}
+                aria-expanded={sOpen}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseMove={() => !isActive && setActive(i)}
+                onClick={() => (setActive(i), toggle(r))}
+                style={{ paddingLeft: 6 + r.depth * STEP }}
+                className={`relative flex cursor-pointer items-center gap-2 py-1 pr-2.5 ${isActive ? "bg-accent-soft text-fg" : ""} ${isActive ? "group-focus-visible/tree:shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
+              >
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden
+                  onClick={(e) => (e.stopPropagation(), setActive(i), setSection(r.key, !sOpen))}
+                  className="grid size-5 shrink-0 place-items-center rounded text-faint hover:bg-panel-2 hover:text-fg"
+                >
+                  {sOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                </button>
+                <Box state={sState} />
+                <span className={`min-w-0 flex-1 truncate text-xs ${r.depth === 0 ? "font-medium text-muted" : "text-muted"} ${sState !== "off" ? "text-fg" : ""}`} title={r.label}>
+                  {r.label}
+                </span>
+                <span className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={`${r.groups.length} ${noun}`}>
+                  {r.groups.length}
+                </span>
+              </div>
+            );
+          }
           const state: State =
             r.kind === "group" ? treeRules.groupState(value, r.g) : value.groups.includes(r.g.id) || value.leaves.some((l) => l.group === r.g.id && l.leaf === r.leaf.id) ? "on" : "off";
+          const indent = (r.depth - (r.kind === "leaf" ? 1 : 0)) * STEP;
           const nested = r.kind === "group" && r.g.children.length >= 2;
           const opened = nested && isOpen(r.g);
           const count = r.kind === "group" ? (r.g.count ?? r.g.children.length) : 0;
           // The tree line stops at the last node of its service.
-          const lastLeaf = r.kind === "leaf" && !(rows[i + 1]?.kind === "leaf" && rows[i + 1]?.g.id === r.g.id);
+          const nextRow = rows[i + 1];
+          const lastLeaf = r.kind === "leaf" && !(nextRow?.kind === "leaf" && nextRow.g.id === r.g.id);
           return (
             <div
               key={r.key}
               id={rowId(i)}
               role="treeitem"
-              aria-level={r.kind === "group" ? 1 : 2}
+              aria-level={r.depth + 1}
               aria-checked={state === "mixed" ? "mixed" : state === "on"}
               aria-selected={state === "on"}
               aria-expanded={nested ? opened : undefined}
               onMouseDown={(e) => e.preventDefault()}
               onMouseMove={() => !isActive && setActive(i)}
               onClick={() => (setActive(i), toggle(r))}
-              className={`relative flex cursor-pointer items-center gap-2 py-1 pr-2.5 ${r.kind === "leaf" ? "pl-[60px]" : "pl-1.5"} ${isActive ? "bg-accent-soft text-fg" : ""} ${isActive ? "group-focus-visible/tree:shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
+              style={{ paddingLeft: (r.kind === "leaf" ? 60 : 6) + indent }}
+              className={`relative flex cursor-pointer items-center gap-2 py-1 pr-2.5 ${isActive ? "bg-accent-soft text-fg" : ""} ${isActive ? "group-focus-visible/tree:shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
             >
               {r.kind === "leaf" && (
                 // Elbow connector (|_) from the service's checkbox to this node's.
-                <span aria-hidden className="pointer-events-none absolute inset-y-0 left-[40px] w-[14px]">
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 w-[14px]" style={{ left: 40 + indent }}>
                   <span className={`absolute left-0 top-0 w-px bg-line ${lastLeaf ? "h-1/2" : "h-full"}`} />
                   <span className="absolute left-0 top-1/2 h-px w-full bg-line" />
                 </span>
@@ -329,7 +479,7 @@ function Panel({ groups, value, onChange, label, noun }: { groups: TreeGroup[]; 
                   <span aria-hidden className="size-5 shrink-0" />
                 ))}
               <Box state={state} />
-              <span className={`min-w-0 flex-1 truncate ${r.kind === "leaf" ? "text-muted" : ""} ${state !== "off" ? "text-fg" : ""}`} title={r.kind === "group" ? r.g.label : r.leaf.label}>
+              <span className={`min-w-0 flex-1 truncate ${r.kind === "leaf" ? "text-muted" : ""} ${state !== "off" ? "text-fg" : ""}`} title={r.kind === "group" ? titleOf(r.g) : r.leaf.label}>
                 {r.kind === "group" ? r.g.label : r.leaf.label}
               </span>
               {r.kind === "leaf" && r.leaf.badge && <span className="shrink-0 rounded bg-panel-2 px-1 text-[10.5px] text-faint">{r.leaf.badge}</span>}

@@ -17,6 +17,7 @@ import {
   useSaveRule,
 } from "../../api/alerts";
 import { get } from "../../api/client";
+import { serviceWithContext, useEnvPaths } from "../../api/envPaths";
 import { useServices, useInstallations, useServers } from "../../api/hooks";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
@@ -779,6 +780,7 @@ function ScopePicker({
 }) {
   const nodes = useServers();
   const apps = useServices(undefined, undefined, kind === "services");
+  const envPaths = useEnvPaths();
   const installs = useInstallations();
   const certs = useCertificateList(kind === "certificates");
   const host = (id: string) => {
@@ -789,7 +791,7 @@ function ScopePicker({
     kind === "servers"
       ? (nodes.data ?? []).map((n) => ({ id: n.id, label: nodeName(n) }))
       : kind === "services"
-        ? (apps.data ?? []).map((a) => ({ id: a.id, label: a.name }))
+        ? (apps.data ?? []).map((a) => ({ id: a.id, label: serviceWithContext(a.name, envPaths.of(a.environment_id)) }))
         : kind === "installations"
           ? (installs.data ?? []).map((i) => ({ id: i.id, label: `${i.package} ${i.version} on ${host(i.server_id)}` }))
           : (certs.data ?? []).map((c) => ({ id: c.id, label: c.name }));

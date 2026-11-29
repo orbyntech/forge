@@ -3,7 +3,7 @@
 //! says; an application's ingest key only counts for a service placed on
 //! that node; a container's `forge.app` label only names a service placed
 //! there. Application bodies are parsed by `forge_core::logs::parse_batch`
-//! and container lines by `forge_core::logs::container_event`, exactly as
+//! and container lines by `forge_core::log_text::ContainerLines`, exactly as
 //! the older paths did, so a line is stored the same way whichever way it
 //! came.
 //!
@@ -14,7 +14,7 @@
 use std::io::{BufRead, BufReader, Read};
 
 use forge_core::analytics::{ContainerMinute, NodeMinute, NodeProcessMinute};
-use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream, container_event, parse_batch};
+use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream, parse_batch};
 use forge_core::spool::{self, FileHeader, MAX_RAW_BYTES, Row, VERSION};
 use forge_core::{ServerId, ServiceId, Timestamp};
 use forge_proto::messages::{ContainerLabels, MAX_CONTAINER_FIELD_BYTES, MAX_CONTAINER_LINE_BYTES};
@@ -100,6 +100,9 @@ pub fn read(bytes: &[u8], node: ServerId, now: Timestamp, maps: &Indexed) -> Res
     let mut out = Imported::default();
     let services = maps.apps.get(&node);
 
+    // Container lines, with stack-trace lines joined to the event before them.
+    let mut lines = forge_core::log_text::ContainerLines::new();
+
     while next(&mut line)? {
         if line.trim().is_empty() {
             continue;
@@ -141,7 +144,7 @@ pub fn read(bytes: &[u8], node: ServerId, now: Timestamp, maps: &Indexed) -> Res
                     spool::Stream::Stderr => LogStream::Stderr,
                 };
 
-                out.logs.push(container_event(&cx, stream, c.ts, clip(&c.line, MAX_CONTAINER_LINE_BYTES)));
+                lines.push(&cx, stream, c.ts, clip(&c.line, MAX_CONTAINER_LINE_BYTES));
             }
             Row::NodeMinute(m) => out.minutes.push(NodeMinute::from_row(node, &m)),
             Row::TopProcess(p) => out.processes.push(NodeProcessMinute {
@@ -181,6 +184,8 @@ pub fn read(bytes: &[u8], node: ServerId, now: Timestamp, maps: &Indexed) -> Res
             }
         }
     }
+
+    out.logs.extend(lines.into_events());
 
     Ok(out)
 }
@@ -269,7 +274,7 @@ pub(crate) mod tests {
         assert_eq!(got.skipped, 1, "the unknown key is not stored");
         assert!(got.logs.iter().all(|e| e.server_id == Some(node)));
         assert_eq!(got.logs[0].service_id, Some(svc));
-        let expected = container_event(
+        let expected = forge_core::logs::container_event(
             &ContainerContext {
                 service_id: Some(svc),
                 server_id: node,

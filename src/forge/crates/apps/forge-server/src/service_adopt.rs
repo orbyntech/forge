@@ -94,7 +94,7 @@ pub enum AdoptError {
     Invalid(String),
     #[error("{0}")]
     Conflict(String),
-    #[error("this node's agent is too old to keep an adopted container; update the agent first")]
+    #[error("this node's agent is too old to adopt this; update the agent first")]
     AgentTooOld,
     #[error(transparent)]
     Domain(#[from] DomainError),
@@ -111,6 +111,20 @@ pub struct AdoptRequest {
     pub principal: Principal,
     /// Stored in the spec as the **Open console** link.
     pub console: Option<forge_catalog::console_link::ConsoleLink>,
+}
+
+/// An existing systemd unit to adopt as a native service (D-186).
+#[derive(Debug, Clone)]
+pub struct AdoptUnitRequest {
+    pub environment_id: EnvironmentId,
+    pub server_id: ServerId,
+    /// `postgresql.service`; `.service` is added when missing.
+    pub unit: String,
+    /// The service name; derived from the unit name when absent.
+    pub name: Option<String>,
+    /// The TCP port the unit listens on, for the default health check.
+    pub listen_port: Option<u16>,
+    pub principal: Principal,
 }
 
 /// The adoption service.
@@ -143,14 +157,6 @@ pub fn name_for(container: &str) -> String {
     }
 
     if s.is_empty() { "adopted".into() } else { s }
-}
-
-/// Whether an environment variable is stored sealed (a secret).
-#[must_use]
-pub fn secret_name(key: &str) -> bool {
-    let k = key.to_ascii_uppercase();
-
-    ["KEY", "SECRET", "PASSWORD", "PASSWD", "TOKEN", "CREDENTIAL"].iter().any(|m| k.contains(m))
 }
 
 /// A mount as a service volume: `name:dest` for a Docker named volume
@@ -209,7 +215,11 @@ pub fn input_from(i: &Inspected, environment: EnvironmentId, name: &str) -> Resu
         .iter()
         .flatten()
         .filter(|e| e.key != "PATH")
-        .map(|e| EnvInput { key: e.key.clone(), value: Some(e.value.clone()), secret: secret_name(&e.key) })
+        .map(|e| EnvInput {
+            key: e.key.clone(),
+            value: Some(e.value.clone()),
+            secret: forge_catalog::apps::looks_secret_env(&e.key),
+        })
         .collect();
     let labels = i
         .labels
@@ -257,8 +267,9 @@ struct Found<'a> {
     server: ServerId,
     name: &'a str,
     adopted_from: &'a str,
-    /// Docker's state (`running`, `exited`, …).
+    /// Docker's state (`running`, `exited`, …) or the unit's (`running`, `stopped`, …).
     status: &'a str,
+    runtime: Runtime,
 }
 
 fn inspect_command(container: &str) -> Command {
@@ -347,8 +358,82 @@ impl AdoptService {
         input.console = req.console.clone();
 
         let status = inspected.state.as_ref().and_then(|s| s.get("Status")).and_then(Value::as_str).unwrap_or("");
-        let found = Found { server: server.id, name: &name, adopted_from: &adopted_from, status };
-        let (service, instance) = self.record(&ns, req, input, &found)?;
+        let found =
+            Found { server: server.id, name: &name, adopted_from: &adopted_from, status, runtime: Runtime::Container };
+        let (service, instance) = self.record(&ns, &req.principal, input, &found)?;
+        self.services.put_service(&service).await?;
+        self.services.put_instance(&instance).await?;
+
+        Ok((service, instance))
+    }
+
+    /// Records an existing systemd unit on its node as a native service
+    /// (D-186): Forge starts, stops, restarts, reads and checks the unit but
+    /// never deploys over it or removes it. Same write order as [`Self::adopt`].
+    pub async fn adopt_unit(&self, req: &AdoptUnitRequest) -> Result<(Service, ServiceInstance), AdoptError> {
+        let unit = if req.unit.ends_with(".service") { req.unit.clone() } else { format!("{}.service", req.unit) };
+
+        if !forge_catalog::apps::valid_adoptable_unit(&unit) {
+            return Err(AdoptError::Invalid(
+                "unit: a systemd service name such as postgresql.service, not a Forge unit".into(),
+            ));
+        }
+
+        let ns = self.tenancy.get_environment(req.environment_id).await?;
+        let server = self.servers.get_server(req.server_id).await?;
+
+        if server.workspace_id != ns.workspace_id {
+            return Err(AdoptError::Invalid("the node and the environment belong to different workspaces".into()));
+        }
+
+        if server.status != AgentStatus::Online {
+            return Err(AdoptError::Conflict("the node is not connected".into()));
+        }
+
+        let facts = self.facts.facts_of(server.id).await?;
+        let fact = crate::jobs::app::ADOPTED_UNITS_FACT;
+        if facts.as_ref().and_then(|(f, _)| f.get(fact)).and_then(Value::as_bool) != Some(true) {
+            return Err(AdoptError::AgentTooOld);
+        }
+
+        let command = Command::ServiceStatus(forge_proto::messages::ServiceStatus { name: unit.clone() });
+        let answer = self
+            .rpc
+            .call(server.id, &req.principal.to_string(), command, INSPECT_WAIT)
+            .await
+            .map_err(|e| AdoptError::Conflict(format!("cannot read the unit: {e}")))?;
+        let state = answer.get("state").and_then(Value::as_str).unwrap_or("unknown").to_owned();
+
+        if state == "not_found" {
+            return Err(AdoptError::Conflict(format!("there is no {unit} on that node")));
+        }
+
+        for other in self.services.list_server_services(server.id).await? {
+            if other.adopted_from.as_deref() == Some(unit.as_str()) {
+                return Err(AdoptError::Conflict(format!("`{unit}` is already adopted as `{}`", other.name)));
+            }
+        }
+
+        let name = match &req.name {
+            Some(n) => n.trim().to_lowercase(),
+            None => name_for(unit.trim_end_matches(".service")),
+        };
+
+        if !forge_catalog::apps::valid_slug(&name, 40) {
+            return Err(AdoptError::Invalid("name: lowercase letters, digits and dashes (max 40)".into()));
+        }
+
+        if self.services.list_services(Some(ns.id)).await?.iter().any(|a| a.name == name) {
+            return Err(AdoptError::Conflict(format!("`{name}` already exists in this environment")));
+        }
+
+        let input: AppInput = serde_json::from_value(serde_json::json!({
+            "environment_id": ns.id, "name": name, "runtime": "systemd", "listen_port": req.listen_port,
+        }))
+        .map_err(|e| AdoptError::Invalid(e.to_string()))?;
+        let found =
+            Found { server: server.id, name: &name, adopted_from: &unit, status: &state, runtime: Runtime::Systemd };
+        let (service, instance) = self.record(&ns, &req.principal, input, &found)?;
         self.services.put_service(&service).await?;
         self.services.put_instance(&instance).await?;
 
@@ -358,11 +443,11 @@ impl AdoptService {
     fn record(
         &self,
         ns: &Environment,
-        req: &AdoptRequest,
+        principal: &Principal,
         input: AppInput,
         found: &Found<'_>,
     ) -> Result<(Service, ServiceInstance), AdoptError> {
-        let Found { server, name, adopted_from, status } = *found;
+        let Found { server, name, adopted_from, status, runtime } = *found;
         let now = self.clock.now();
         let mut service = Service {
             id: ServiceId::new(),
@@ -372,7 +457,7 @@ impl AdoptService {
             runtime: String::new(),
             spec: Value::Null,
             env: Vec::new(),
-            created_by: req.principal.clone(),
+            created_by: principal.clone(),
             created_at: now,
             updated_at: now,
             version: 0,
@@ -388,17 +473,17 @@ impl AdoptService {
             input,
         )
         .map_err(|e| match e {
-            DomainError::Invalid(m) => AdoptError::Invalid(format!("the container cannot be adopted: {m}")),
+            DomainError::Invalid(m) => AdoptError::Invalid(format!("`{adopted_from}` cannot be adopted: {m}")),
             other => AdoptError::Domain(other),
         })?;
 
-        let running = status == "running";
+        let running = matches!(status, "running" | "active");
         let instance = ServiceInstance {
             service_id: service.id,
             server_id: server,
             role: "active".into(),
             status: "deployed".into(),
-            state: Some(Runtime::Container.instance_state(status)),
+            state: Some(runtime.instance_state(status)),
             last_job_id: None,
             last_error: None,
             updated_at: now,
@@ -473,6 +558,9 @@ mod tests {
         assert_eq!(name_for("123"), "adopted");
         assert_eq!(name_for("9web__1"), "web-1");
         assert_eq!(name_for(&"a".repeat(60)).len(), 40);
-        assert!(secret_name("db_password") && !secret_name("RUSTFS_VOLUMES"));
+        assert!(
+            forge_catalog::apps::looks_secret_env("db_password")
+                && !forge_catalog::apps::looks_secret_env("RUSTFS_VOLUMES")
+        );
     }
 }

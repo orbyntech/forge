@@ -597,11 +597,15 @@ export interface Service {
   adopted_from?: string | null;
 }
 
-/** `POST /services/adopt`: take over a running container as a service. */
+/** `POST /services/adopt`: take over a running container, or an existing systemd unit, as a service. Give `container` or `unit`. */
 export interface ServiceAdopt {
   environment_id: string;
   server_id: string;
-  container: string;
+  container?: string;
+  /** An existing systemd unit (`postgresql.service`), adopted as a native service. */
+  unit?: string;
+  /** With `unit`: the TCP port it listens on, for the default health check. */
+  listen_port?: number;
   name?: string;
 }
 
@@ -686,6 +690,8 @@ export interface NodeFacts {
   disk_total_bytes?: number | null;
   agent_version?: string | null;
   collected_at_ms?: number | null;
+  /** Why containers can't reach the node's log listener (host firewall). */
+  log_listener_blocked?: string | null;
 }
 
 /** `GET /api/v1/tags?kind=…` entry. */
@@ -705,6 +711,7 @@ export interface CheckedFacts {
   disk_total_bytes?: number;
   agent_version?: string;
   collected_at_ms?: number;
+  log_listener_blocked?: string;
 }
 
 /** A node's facts with every field type-checked (older servers send none). */
@@ -728,6 +735,7 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     mem_total_bytes: num("mem_total_bytes"),
     disk_total_bytes: num("disk_total_bytes"),
     agent_version: str("agent_version"),
+    log_listener_blocked: str("log_listener_blocked"),
     collected_at_ms: num("collected_at_ms"),
   };
 }

@@ -289,10 +289,30 @@ runtimes expect:
 `/etc/forge/pkgs/<package>.env` first, e.g. `FORGE_PKG_POSTGRESQL_URL` or
 `FORGE_PKG_REDIS_URL` — generated passwords never have to be copied anywhere.
 
-**Secrets:** mark a variable as secret (names like `*_PASSWORD`, `*_TOKEN`,
-`*_KEY` are marked automatically). Its value is sealed with the vault envelope,
-never returned by the API or shown again, and only unsealed into the signed
-command that deploys the service. Leave a secret empty when saving to keep it.
+**Secrets:** mark a variable as secret. A name that contains `PASS`,
+`SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL` (in any case, for
+example `DB_PASSWORD` or `api_key`) is marked automatically. The same rule
+applies in the console, to `forge services create` and `update --env`, and
+when you [adopt a container](/docs/guides/adopt-container/). `--env` also
+keeps a variable that is already secret sealed. Untick **secret** in the
+editor to store such a variable in plain text.
+
+A secret's value is sealed with the vault envelope, left out of every read
+of the service, and only unsealed into the signed command that deploys it.
+Leave a secret empty when saving to keep it.
+
+To read a stored secret back:
+
+- In the editor, select the eye button next to a stored secret. The value
+  shows for 30 seconds.
+- From the command line, run
+  `forge services reveal-env <service> <KEY> --environment <environment>`.
+  It prints the value alone, for pipes.
+
+Both need `secret.read` on the environment (**Platform admin** or
+**Workspace admin**) and an MFA-verified session, and are refused with an
+API key. Every reveal, and every refusal, is audited as
+`service.env_reveal` with the variable name, never the value.
 
 Values may not contain line breaks, so one file works for systemd and Docker
 without quoting rules.
@@ -598,6 +618,16 @@ Forge checks at each deploy, for each node, against that node's approved
 roots. A deploy that needs `stack.privileged` re-checks it at every job step
 and refuses a mount added to the app after the deploy started. The audit
 event `service.deploy` lists the mounts in `privileged_mounts`.
+
+**Owner of new host folders.** When a host folder does not exist yet, the
+node creates it at deploy and gives it to the container's numeric user: the
+service's `user` setting, otherwise the image's `USER`. That lets an image
+that runs as a non-root id (for example `10001`) write to its data folder.
+A user given by name, or root, leaves the new folder owned by root, because
+names resolve inside the image, not on the host. Folders that already exist
+keep their owner; change it with
+[`forge nodes files chown`](/docs/reference/cli/nodes-files/#forge-nodes-files-chown),
+which takes numeric ids such as `10001:10001`.
 
 **Private images.** A container image on a private registry, for example
 `ghcr.io/<org>/<repo>/api:<tag>`, needs that registry in Forge first (see

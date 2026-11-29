@@ -27,6 +27,19 @@ pub enum DockerCmd {
     /// The node's Docker API endpoint (dockerd on TCP with mutual TLS).
     #[command(subcommand)]
     Endpoint(EndpointCmd),
+    /// One container's details through the node's agent.
+    ///
+    /// `--reveal-env` also returns its environment values. It needs
+    /// `container.inspect_env` and a fresh MFA; the values are not stored.
+    Inspect {
+        /// Node id, host name or name.
+        node: String,
+        /// Container id or name.
+        container: String,
+        /// Include environment values.
+        #[arg(long)]
+        reveal_env: bool,
+    },
     /// Every Docker Engine API call Forge forwards, with the Forge action it needs.
     Catalog {
         /// Only calls of this class.
@@ -167,6 +180,13 @@ pub async fn run(g: &Global, cmd: DockerCmd) -> Result<()> {
                 .cloned()
                 .collect();
             out::result(g.output, &Value::Array(rows), Some(CATALOG_COLS));
+            Ok(())
+        }
+        DockerCmd::Inspect { node, container, reveal_env } => {
+            let id = node_id(&mut api, &node).await?;
+            let body = json!({ "op": "inspect", "id": container, "reveal_env": reveal_env });
+            let v = api.post(&format!("/api/v1/servers/{}/containers", enc(&id)), &body).await?;
+            out::result(g.output, &v, None);
             Ok(())
         }
         DockerCmd::Api { node, method, path, data, upload, out_file } => {

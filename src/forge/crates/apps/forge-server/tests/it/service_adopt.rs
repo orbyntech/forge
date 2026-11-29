@@ -64,6 +64,11 @@ async fn agent(h: &Harness, server: forge_core::ServerId, facts: Value) -> Node 
                         log.lock().unwrap().push((format!("container:{}", c.op), json!(c.id)));
                         if c.op == "inspect" { inspected(&c.id) } else { json!({}) }
                     }
+                    Some(Command::ServiceStatus(u)) => {
+                        log.lock().unwrap().push(("service_status".into(), json!(u.name)));
+                        let state = if u.name == "postgresql.service" { "running" } else { "not_found" };
+                        json!({ "name": u.name, "state": state })
+                    }
                     Some(Command::AppAction(a)) => {
                         log.lock().unwrap().push((a.action.clone(), serde_json::from_str(&a.spec_json).unwrap()));
                         json!({ "state": "active", "logs": null })
@@ -233,4 +238,61 @@ async fn the_upgrade_adopts_the_containers_of_removed_object_stores() {
     assert_eq!(h.app.state.store_upgrade.run_once().await.unwrap(), 0);
     let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
     assert!(audit.to_string().contains("system:upgrade"), "{audit}");
+}
+
+/// D-186 (lab gap 6): an existing systemd unit, such as an App Store
+/// package's, becomes a native service of a project. Forge reads its state
+/// only, needs a new agent, never deploys over it, and acts on the unit.
+#[tokio::test]
+async fn an_existing_systemd_unit_is_adopted_and_never_deployed() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let server = node(&h, "lab-c").await;
+    let ns = environment(&admin, "prod").await;
+    let body = json!({ "environment_id": ns["id"], "server_id": server, "unit": "postgresql", "listen_port": 5432 });
+
+    let (s, _) = admin
+        .post(
+            "/api/v1/services/adopt",
+            json!({ "environment_id": ns["id"], "server_id": server, "unit": "a", "container": "b" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "a container or a unit, not both");
+
+    let old = agent(&h, server, json!({ "adopted_containers": true })).await;
+    let (s, e) = admin.post("/api/v1/services/adopt", body.clone()).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::CONFLICT, Some("agent_update_required")), "{e}");
+    drop(old);
+
+    let fake = agent(&h, server, json!({ "adopted_units": true })).await;
+    let forge_unit = json!({ "environment_id": ns["id"], "server_id": server, "unit": "forge-app-prod-web.service" });
+    assert_eq!(admin.post("/api/v1/services/adopt", forge_unit).await.0, StatusCode::BAD_REQUEST);
+    let missing = json!({ "environment_id": ns["id"], "server_id": server, "unit": "nope.service" });
+    assert_eq!(admin.post("/api/v1/services/adopt", missing).await.0, StatusCode::CONFLICT);
+
+    let (s, r) = admin.post("/api/v1/services/adopt", body).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let svc = &r["service"];
+    assert_eq!(
+        (svc["name"].as_str(), svc["runtime"].as_str(), svc["adopted_from"].as_str()),
+        (Some("postgresql"), Some("systemd"), Some("postgresql.service"))
+    );
+    assert_eq!(svc["spec"]["listen_port"], 5432);
+    assert_eq!((r["instance"]["status"].as_str(), r["instance"]["state"].as_str()), (Some("deployed"), Some("active")));
+
+    // Actions name the unit; a deploy is refused before it reaches the node.
+    let id = svc["id"].as_str().unwrap().to_owned();
+    let done = action(&admin, &id, server, "restart").await;
+    assert_eq!(done["status"], "succeeded", "{done}");
+    assert_eq!(fake.seen.lock().unwrap().last().unwrap().1["adopted_unit"], "postgresql.service");
+
+    let (s, e) =
+        admin.post(&format!("/api/v1/services/{id}/instances/{server}/actions"), json!({ "action": "deploy" })).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert_eq!(admin.post(&format!("/api/v1/services/{id}/deploy"), json!({})).await.0, StatusCode::CONFLICT);
+    assert!(fake.seen.lock().unwrap().iter().all(|(k, _)| k != "deploy"));
+
+    let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
+    assert!(audit.to_string().contains("postgresql.service"), "the adoption is audited");
 }

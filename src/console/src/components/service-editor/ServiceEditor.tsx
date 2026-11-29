@@ -84,7 +84,7 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
       case "resources":
         return { node: <ResourcesSection value={value} set={set} /> };
       case "env":
-        return { node: <EnvSection value={value} set={set} mode={ui.envMode} onMode={(envMode) => setUi((u) => ({ ...u, envMode }))} packages={packages} /> };
+        return { node: <EnvSection value={value} set={set} mode={ui.envMode} onMode={(envMode) => setUi((u) => ({ ...u, envMode }))} packages={packages} serviceId={serviceId} /> };
       case "files":
         return { node: <FilesSection value={value} set={set} /> };
       case "storage":

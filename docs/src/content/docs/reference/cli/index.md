@@ -124,14 +124,15 @@ Anyone with root or your account on that machine can read the tokens.
 | [auth](/docs/reference/cli/auth/) | `login`, `step-up`, `logout`, `status`, `whoami` | Sign-in, MFA step-up |
 | [nodes](/docs/reference/cli/nodes/) | `list`, `get`, `tags`, `command`, `rename`, `revoke`, `enroll-token`, `metrics`, `processes`, `kill`, `priority`, `connectivity`, `logins`, `ssh`, `terminal`, `exec` | Nodes, shells and commands on them |
 | [nodes files](/docs/reference/cli/nodes-files/) | `roots`, `ls`, `stat`, `cat`, `download`, `upload`, `save`, `mkdir`, `mv`, `cp`, `rm`, `trash`, `search`, `chmod`, `chown`, `acl`, `compress`, `extract`, `archive`, `bulk`, `sftp` … | Files on nodes |
-| [agents](/docs/reference/cli/agents/) | `versions`, `update`, `auto-update` | Agent versions and updates |
+| [agents](/docs/reference/cli/agents/) | `versions` (alias `list`), `update`, `auto-update` | Agent versions and updates |
 | [jobs](/docs/reference/cli/jobs/) | `list`, `get`, `steps`, `wait`, `watch`, `cancel` | Durable jobs |
 | [audit](/docs/reference/cli/audit/) | `list`, `verify` | The audit log |
+| [logs](/docs/reference/cli/logs/) | `logs` | Search and follow service and container logs |
 | [stacks](/docs/reference/cli/stacks/) | `list`, `show`, `create`, `update`, `deploy`, `rollback`, `down`, `service`, `logs` … | Compose stacks |
-| [docker](/docs/reference/cli/docker/) | `endpoint show/enable/disable/check`, `catalog`, `api` | A node's Docker Engine API over mutual TLS |
+| [docker](/docs/reference/cli/docker/) | `endpoint show/enable/disable/check`, `catalog`, `api`, `inspect`, `images`, `volumes`, `networks` … | A node's Docker Engine API over mutual TLS |
 | [deploy](/docs/reference/cli/deploy/) | `validate`, `plan`, `apply`, `status`, `history`, `releases`, `release`, `slots`, `redeploy`, `rollback`, `pause`, `resume`, `abort`, `approve`, `reject` | Releases and rollouts of services from `forge.deploy.yaml` |
 | [projects](/docs/reference/cli/projects/) | `list`, `show`, `create`, `update`, `delete` | Projects: the products whose environments hold your services |
-| [services](/docs/reference/cli/services/) | `list`, `show`, `health`, `create`, `adopt`, `update`, `place`, `deploy`, `action`, `logs`, `remove`, `delete`, `files …` | Services |
+| [services](/docs/reference/cli/services/) | `list`, `show`, `health`, `create`, `adopt`, `update`, `place`, `deploy`, `action`, `logs`, `log-keys …`, `reveal-env`, `remove`, `delete`, `files …` | Services |
 | [plugins](/docs/reference/cli/plugins/) | `list`, `keygen`, `sign`, `install`, `enable`, `disable`, `pin`, `unpin`, `remove` | Plugins |
 | [approvals](/docs/reference/cli/approvals/) | `list`, `get`, `deny`, `approve` | Requests from AI connectors |
 | [users](/docs/reference/cli/users/) | `list`, `create`, `reset-passkeys` | Accounts |
@@ -146,7 +147,7 @@ Anyone with root or your account on that machine can read the tokens.
 | [tunnel](/docs/reference/cli/tunnel/) | `open`, `list`, `close`, `ports`, `grants …` | Port tunnels to services, databases and SSH |
 | [vault](/docs/reference/cli/vault/) | `list`, `add`, `update`, `reveal`, `delete` | The password vault |
 | [system](/docs/reference/cli/system/) | `update`, `check`, `apply` | Server updates |
-| [packages](/docs/reference/cli/packages/) | `catalog`, `installed`, `install`, `updates`, `update` … | The App Store |
+| [packages](/docs/reference/cli/packages/) | `catalog`, `installed` (alias `list`), `install`, `updates`, `update` … | The App Store |
 | [sessions](/docs/reference/cli/sessions/) | `list`, `revoke` | Open terminal and exec sessions |
 | [api](/docs/reference/cli/api/) | `operations`, `describe`, `call`, `request` | Any API operation |
 | [parity](/docs/reference/cli/parity/) | `parity` | How the CLI covers the API |
@@ -198,7 +199,10 @@ With the default `--output table`, list commands print aligned columns and
 other commands print readable text or key/value lists: one `key  value` line
 per field, nested objects as indented sections, lists of flat objects as small
 tables, empty fields left out, and epoch-millisecond timestamps as local
-date-times. The default output is never raw JSON. Prompts, progress and
+date-times followed by their zone (`2026-11-29 10:02:11 UTC`, or an offset
+such as `+01:00`). A list with no rows prints `no rows` instead of a bare
+header; a paged list with no rows prints only its footer. The default output
+is never raw JSON. Prompts, progress and
 human-readable errors go to stderr, so stdout holds only data.
 
 On a terminal, status words are coloured: green for healthy states

@@ -769,6 +769,10 @@ pub struct ApplySpec {
     /// slot's already. Not part of the revision.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub slot: String,
+    /// The adopted systemd unit (D-186) the default check reads instead of
+    /// Forge's own unit; empty otherwise. Not part of the revision.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
 }
 
 /// Most fleet addresses sent with a policy ([`ApplySpec::fleet`]).
