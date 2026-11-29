@@ -214,6 +214,9 @@ fn valid_query_key(k: &str) -> bool {
     !k.is_empty() && k.len() <= 64 && k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
+/// How many occurrences of one key a masked access log hides.
+const MASK_PASSES: usize = 3;
+
 /// Most extra keys a site may mask.
 const MAX_MASK_KEYS: usize = 20;
 
@@ -1014,14 +1017,22 @@ impl SiteSpec {
                     .chain(self.access_log_mask_keys.iter().map(String::as_str))
                     .collect();
                 let mut from = "$args".to_owned();
+                let mut n = 0;
 
-                for (i, k) in keys.iter().enumerate() {
-                    let to = format!("${up}_q{i}");
-                    let key = k.replace('.', "\\.");
-                    o.push_str(&format!(
-                        "map {from} {to} {{\n    \"~*^(?<a>(.*&)?{key}=)[^&]*(?<b>.*)$\" \"${{a}}***${{b}}\";\n    default {from};\n}}\n"
-                    ));
-                    from = to;
+                // Each pass masks the first value of the key that is not
+                // masked yet (non-greedy, skipping `***`), so a key repeated
+                // up to MASK_PASSES times is masked everywhere.
+                for k in &keys {
+                    let key = k.replace('.', "[.]");
+
+                    for _ in 0..MASK_PASSES {
+                        let to = format!("${up}_q{n}");
+                        o.push_str(&format!(
+                            "map {from} {to} {{\n    \"~*^(?<a>(?:.*?&)?{key}=)(?![*]{{3}}(?:&|$))[^&]*(?<b>.*)$\" \"${{a}}***${{b}}\";\n    default {from};\n}}\n"
+                        ));
+                        from = to;
+                        n += 1;
+                    }
                 }
 
                 format!("$request_method $uri$is_args{from} $server_protocol")
@@ -1641,13 +1652,13 @@ server {\n    listen 80;\n    listen [::]:80;\n    server_name shop.example.com 
         let c = masked.render(false);
         assert!(
             c.contains(
-                "map $args $forge_shop_q0 {\n    \"~*^(?<a>(.*&)?access_token=)[^&]*(?<b>.*)$\" \"${a}***${b}\";"
+                "map $args $forge_shop_q0 {\n    \"~*^(?<a>(?:.*?&)?access_token=)(?![*]{3}(?:&|$))[^&]*(?<b>.*)$\" \"${a}***${b}\";"
             ),
             "{c}"
         );
-        assert!(c.contains("(.*&)?sess\\.id="), "extra keys are masked, dots escaped: {c}");
+        assert!(c.contains("(?:.*?&)?sess[.]id="), "extra keys are masked, dots escaped: {c}");
         assert!(c.contains("access_log /var/log/nginx/forge/shop.access.log forge_shop_combined;"));
-        assert!(c.contains("$request_method $uri$is_args$forge_shop_q11 $server_protocol"), "{c}");
+        assert!(c.contains("$request_method $uri$is_args$forge_shop_q35 $server_protocol"), "{c}");
         assert!(c.find("map $args").unwrap() < c.find("server {").unwrap(), "maps sit at http level");
 
         let off = SiteSpec { access_log_query: QueryLogging::Off, access_log: "json".into(), ..site() };

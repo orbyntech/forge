@@ -409,26 +409,50 @@ pub const ROLLOUT_ACTIONS: &[&str] = &["probe", "retire"];
 /// Name fragments that mark an environment variable as a secret. The
 /// console's editor keeps the same list (`looksSecret` in
 /// `service-editor/sections.ts`).
-pub const SECRET_ENV_MARKERS: [&str; 6] = ["PASS", "SECRET", "TOKEN", "KEY", "PRIVATE", "CREDENTIAL"];
+pub const SECRET_ENV_MARKERS: [&str; 8] =
+    ["PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "TOKEN", "KEY", "PRIVATE", "CREDENTIAL"];
 
 /// Whether a variable's name says it holds a secret, so it is stored sealed
-/// unless the operator says otherwise. One rule for the console, the CLI
-/// and adoption.
+/// unless the operator says otherwise: it contains one of
+/// [`SECRET_ENV_MARKERS`], or it is `PASS` or ends with `_PASS`. One rule
+/// for the console, the CLI and adoption.
 #[must_use]
 pub fn looks_secret_env(key: &str) -> bool {
     let k = key.to_ascii_uppercase();
 
-    SECRET_ENV_MARKERS.iter().any(|m| k.contains(m))
+    SECRET_ENV_MARKERS.iter().any(|m| k.contains(m)) || k == "PASS" || k.ends_with("_PASS")
 }
+
+/// Units whose stop from the console could cut off access to the node or
+/// break it, so they are never adopted (prefixes end with `-` or `@`).
+const NOT_ADOPTABLE: [&str; 14] = [
+    "ssh",
+    "sshd",
+    "docker",
+    "containerd",
+    "dbus",
+    "dbus-broker",
+    "systemd-",
+    "getty@",
+    "serial-getty@",
+    "networking",
+    "NetworkManager",
+    "wpa_supplicant",
+    "cloud-init",
+    "polkit",
+];
 
 /// A systemd service unit Forge may adopt (D-186): `name.service` or
 /// `name@instance.service` with `[A-Za-z0-9:_.@-]`, at most 128 characters,
-/// and not one of Forge's own `forge-…` units.
+/// not one of Forge's own `forge-…` units, and not a unit the node needs to
+/// stay reachable ([`NOT_ADOPTABLE`]).
 #[must_use]
 pub fn valid_adoptable_unit(u: &str) -> bool {
     let Some(stem) = u.strip_suffix(".service") else { return false };
+    let critical = NOT_ADOPTABLE.iter().any(|c| if c.ends_with(['-', '@']) { stem.starts_with(c) } else { stem == *c });
 
     !stem.is_empty()
+        && !critical
         && u.len() <= 128
         && !stem.starts_with("forge-")
         && !stem.starts_with(['-', '.', '@'])
@@ -1067,6 +1091,20 @@ impl AppSpec {
 mod tests {
     use super::*;
 
+    /// Review of #68: `PASS` inside a word (BYPASS, COMPASS) is no secret.
+    #[test]
+    fn secret_names_follow_one_rule() {
+        for k in
+            ["DB_PASSWORD", "smtp_passwd", "GPG_PASSPHRASE", "API_KEY", "JWT_SECRET", "GH_TOKEN", "PASS", "REDIS_PASS"]
+        {
+            assert!(looks_secret_env(k), "{k}");
+        }
+
+        for k in ["BYPASS_CACHE", "COMPASS_URL", "MODE", "PASSENGER_COUNT"] {
+            assert!(!looks_secret_env(k), "{k}");
+        }
+    }
+
     /// D-186: only real `.service` units outside Forge's own can be adopted.
     #[test]
     fn adoptable_units() {
@@ -1076,6 +1114,21 @@ mod tests {
         assert!(!valid_adoptable_unit("postgresql"));
         assert!(!valid_adoptable_unit("a b.service"));
         assert!(!valid_adoptable_unit("../x.service"));
+
+        // Review of #68: units that keep the node reachable are refused.
+        for u in [
+            "sshd.service",
+            "ssh.service",
+            "docker.service",
+            "containerd.service",
+            "systemd-networkd.service",
+            "getty@tty1.service",
+            "dbus.service",
+        ] {
+            assert!(!valid_adoptable_unit(u), "{u}");
+        }
+
+        assert!(valid_adoptable_unit("dockerd-exporter.service"), "only exact names and prefixes");
     }
 
     #[test]

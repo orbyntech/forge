@@ -31,7 +31,7 @@ container until you deploy the service.
 | Read | How it is stored |
 | --- | --- |
 | Image | `image` |
-| Environment | Plain variables. Variables whose names contain `PASS`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL` (any case) are sealed as secret variables, the same rule as the service editor and `forge services create --env`. `PATH` is skipped |
+| Environment | Plain variables. Variables whose names contain `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL`, or are `PASS` or end with `_PASS` (any case), are sealed as secret variables, the same rule as the service editor and `forge services create --env`. `PATH` is skipped |
 | Published ports | `ports` |
 | Bind mounts and named volumes | `volumes` |
 | Restart policy, user, hostname | `restart_policy`, `user`, `hostname` |
@@ -176,7 +176,11 @@ release or later).
 3. Check the service: `forge services show postgresql --environment <environment>`.
    The instance shows `deployed` and the unit's state.
 
-Units named `forge-…` are Forge's own and are refused. A unit that does not
+Units named `forge-…` are Forge's own and are refused. So are units the
+node needs to stay reachable, because stopping one from the console could
+cut you off: `ssh`, `sshd`, `docker`, `containerd`, `dbus`, `dbus-broker`,
+`systemd-…`, `getty@…`, `serial-getty@…`, `networking`, `NetworkManager`,
+`wpa_supplicant`, `cloud-init` and `polkit`. A unit that does not
 exist on the node answers `409`.
 
 ## Next steps

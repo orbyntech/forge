@@ -99,9 +99,11 @@ Prefixes Forge reads:
 | `time=… level=error msg="db down" code=7` (logfmt) | `Error` | `db down`, with property `code` |
 | `[1/3] building` | stream default | `[1/3] building` (a bracket without a time is left alone) |
 
-When Forge removes a prefix, or reads a logfmt line, the event keeps the
-original line in a `raw` property, so the search box and the expanded row
-still show what the container wrote.
+When Forge removes a prefix, the event keeps the removed part in a
+`prefix` property (`[16:59:23 INF]`, `2026-11-21T12:00:48Z ERROR`), so the
+expanded row still shows what the container wrote without storing the
+line twice. A logfmt line keeps its fields as properties and gets no
+extra property.
 
 ## Multi-line events
 

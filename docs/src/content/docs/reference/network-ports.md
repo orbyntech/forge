@@ -68,16 +68,18 @@ final `REJECT` or `DROP` rule, or a ufw chain), the root helper inserts one
 rule at the top:
 
 ```text
--A INPUT -d <bridge-gateway> -p tcp --dport 5341 -m comment --comment forge-node-port -j ACCEPT
+-A INPUT -i docker0 -d <bridge-gateway> -p tcp --dport 5341 -m comment --comment forge-node-port -j ACCEPT
 ```
 
-The helper does not save the rule. It checks once per helper start and
-bridge gateway, so it adds the rule again after a reboot. After a firewall
-reload that drops the rule, restart the helper (`sudo systemctl restart
-forge-agent-helper`). When the rule is
-missing, or a pure nftables `input` chain may refuse the traffic (Forge does
-not edit nftables), the node reports the `log_listener_blocked` fact and the
-node page shows a warning. Container stdout and stderr are still collected
+The rule takes only traffic that arrives on the Docker bridge (`docker0`,
+or the name Docker was configured with). The helper does not save it: it
+checks again every 5 minutes, so the rule comes back within 5 minutes of a
+reboot or a firewall reload (`ufw reload`, `iptables-restore`). When the
+exact rule is missing, or an nftables `input` chain that Forge does not
+manage drops or rejects by default (for example firewalld's `inet
+firewalld` table, or an `inet filter` table), the node reports the
+`log_listener_blocked` fact and the node page shows a warning. Forge reads
+nftables but never edits it: allow the port there yourself. Container stdout and stderr are still collected
 either way; only structured logs sent to `forge-node:5341` are affected.
 
 The agent reads the bridge gateway from the Docker engine. When that

@@ -873,9 +873,9 @@ fn looks_like_time(t: &str) -> bool {
 }
 
 /// A plain-text line's level, message and properties. A logfmt line gives
-/// its `level` and `msg` and keeps the other fields; another line loses its
-/// time and level prefix ([`plain_prefix`]). When a prefix was removed, the
-/// whole line is kept in the `raw` property.
+/// its `level` and `msg` and keeps the other fields as they are; another
+/// line loses its time and level prefix ([`plain_prefix`]), which is kept in
+/// the `prefix` property (only the prefix, so storage barely grows).
 fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, Value>) {
     let mut props = Map::new();
 
@@ -886,16 +886,17 @@ fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, Value>) {
             .and_then(|v| v.as_str().and_then(LogLevel::parse_lenient));
         let message =
             ["msg", "message"].iter().find_map(|k| take_str(&mut f, k)).unwrap_or_else(|| line.trim().to_owned());
-        f.insert("raw".into(), Value::String(line.trim().to_owned()));
 
         return (level, message, f);
     }
 
     let (level, rest) = plain_prefix(line);
     let message = rest.trim_end().to_owned();
+    let trimmed = line.trim_start();
+    let prefix = trimmed[..trimmed.len() - rest.len()].trim_end();
 
-    if message != line.trim() {
-        props.insert("raw".into(), Value::String(line.trim().to_owned()));
+    if !prefix.is_empty() {
+        props.insert("prefix".into(), Value::String(prefix.to_owned()));
     }
 
     (level, message, props)
@@ -1033,7 +1034,7 @@ mod tests {
         assert_eq!(plain_prefix("listening on :8080"), (None, "listening on :8080"));
         let e = container_event(&ccx(None), LogStream::Stdout, 5, "2026-11-21T12:00:48Z ERROR boom");
         assert_eq!((e.level, e.message.as_str()), (LogLevel::Error, "boom"));
-        assert_eq!(e.properties["raw"], "2026-11-21T12:00:48Z ERROR boom");
+        assert_eq!(e.properties["prefix"], "2026-11-21T12:00:48Z ERROR");
     }
 
     /// Found on the lab: Serilog's console prefixes kept the stream's level
@@ -1057,7 +1058,12 @@ mod tests {
         );
         assert_eq!((e.level, e.message.as_str()), (LogLevel::Error, "db down"));
         assert_eq!(e.properties["code"], "7");
-        assert!(e.properties.contains_key("raw"));
+        assert!(
+            !e.properties.contains_key("raw") && !e.properties.contains_key("prefix"),
+            "logfmt keeps its fields only"
+        );
+        let field = container_event(&ccx(None), LogStream::Stdout, 5, "level=info msg=hi raw=kept");
+        assert_eq!(field.properties["raw"], "kept", "a field named raw is the app's own");
     }
 
     #[test]

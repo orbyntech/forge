@@ -369,8 +369,8 @@ in plain text in the log on every edge.
    - **Masked** (`masked`): replace the values of `access_token`, `token`,
      `code`, `sig`, `signature`, `X-Amz-Signature`, `X-Amz-Credential`,
      `X-Amz-Security-Token`, `password`, `key` and `id_token` with `***`.
-     Keys match without regard to case; only the first occurrence of each
-     key is masked.
+     Keys match without regard to case; up to three occurrences of each key
+     are masked.
    - **Path only** (`off`): log the method, path and protocol, no query
      string.
 3. With **Masked**, add your own keys under **More keys to mask (comma
@@ -400,7 +400,7 @@ A masked line looks like this:
 :::caution
 The `Referer` header is logged as the browser sent it and is not masked. A
 page whose own URL holds a token leaks it through the next request's
-`Referer`. Masking also stops at the first occurrence of each key. Use
+`Referer`. Masking also stops after three occurrences of a key. Use
 **Path only** when no query string may reach the log.
 :::
 

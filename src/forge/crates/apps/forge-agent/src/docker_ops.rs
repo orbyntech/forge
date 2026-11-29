@@ -77,17 +77,42 @@ pub async fn engine_version() -> Option<String> {
 /// The default bridge network's private IPv4 gateway (`docker0`), where the
 /// log listener binds for containers. `None` without Docker.
 pub async fn bridge_gateway() -> Option<std::net::Ipv4Addr> {
+    bridge().await.map(|b| b.gateway)
+}
+
+/// The default bridge network: its interface (`docker0` unless Docker was
+/// configured otherwise) and private IPv4 gateway. `None` without Docker.
+pub async fn bridge() -> Option<crate::host_firewall::Bridge> {
     if !Path::new(SOCKET).exists() {
         return None;
     }
 
     let v = get("/networks/bridge").await.ok()?;
 
-    v.pointer("/IPAM/Config")?
+    bridge_of(&v)
+}
+
+/// [`bridge`] from Docker's `/networks/bridge` answer.
+#[must_use]
+pub fn bridge_of(v: &Value) -> Option<crate::host_firewall::Bridge> {
+    let gateway = v
+        .pointer("/IPAM/Config")?
         .as_array()?
         .iter()
         .filter_map(|c| c["Gateway"].as_str()?.parse::<std::net::Ipv4Addr>().ok())
-        .find(std::net::Ipv4Addr::is_private)
+        .find(std::net::Ipv4Addr::is_private)?;
+    let iface = v
+        .pointer("/Options/com.docker.network.bridge.name")
+        .and_then(Value::as_str)
+        .filter(|n| {
+            !n.is_empty()
+                && n.len() <= 15
+                && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        })
+        .unwrap_or("docker0")
+        .to_owned();
+
+    Some(crate::host_firewall::Bridge { iface, gateway })
 }
 
 pub(crate) async fn get(path: &str) -> Result<Value, String> {
@@ -494,6 +519,19 @@ pub(crate) fn disk_usage(df: &Value) -> Value {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bridge_names_its_interface() {
+        let v = json!({ "IPAM": { "Config": [{ "Gateway": "172.17.0.1" }] }, "Options": { "com.docker.network.bridge.name": "br-forge" } });
+        let b = bridge_of(&v).unwrap();
+        assert_eq!((b.iface.as_str(), b.gateway.to_string().as_str()), ("br-forge", "172.17.0.1"));
+        let plain = json!({ "IPAM": { "Config": [{ "Gateway": "172.17.0.1" }] } });
+        assert_eq!(bridge_of(&plain).unwrap().iface, "docker0");
+        assert!(
+            bridge_of(&json!({ "IPAM": { "Config": [{ "Gateway": "203.0.113.1" }] } })).is_none(),
+            "never a public gateway"
+        );
+    }
 
     #[test]
     fn queries_are_encoded() {

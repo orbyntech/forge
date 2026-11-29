@@ -53,9 +53,9 @@ async fn docker_version() -> Option<String> {
 /// Whether the host firewall keeps containers from the log listener.
 #[cfg(unix)]
 async fn listener_blocked() -> Option<String> {
-    let gw = forge_agent::docker_ops::bridge_gateway().await?;
+    let bridge = forge_agent::docker_ops::bridge().await?;
 
-    forge_agent::host_firewall::problem(gw, forge_agent::log_listener::PORT).await
+    forge_agent::host_firewall::problem(&bridge, forge_agent::log_listener::PORT).await
 }
 
 #[cfg(not(unix))]
