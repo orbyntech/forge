@@ -20,7 +20,7 @@ use forge_core::model::{Job, JobStatus, Service, ServiceInstance};
 use forge_core::ports::{
     InstallationRepository, JobRepository, ServerRepository, ServiceRepository, TenancyRepository,
 };
-use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, ServerId, ServiceId};
+use forge_core::{Action, DomainError, EntityKind, EntityRef, EnvironmentId, ServerId, ServiceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -33,6 +33,8 @@ use crate::state::AppState;
 /// and the workspace, so grants there cover it too (#13).
 /// Audit name of a service change.
 pub(super) const AUDIT_UPDATE: &str = "service.update";
+/// Audit action of revealing a sealed service variable.
+pub(super) const AUDIT_REVEAL_ENV: &str = "service.env_reveal";
 
 pub(super) fn svc_ref(id: ServiceId) -> EntityRef {
     EntityRef::new(forge_core::EntityKind::Service, id)
@@ -283,6 +285,53 @@ pub async fn update(
         .await;
 
     Ok(Json(app))
+}
+
+/// A revealed service variable.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct RevealedEnv {
+    pub key: String,
+    pub value: String,
+}
+
+/// `POST /services/{id}/env/{key}/reveal`: the plain value of a sealed
+/// variable. Needs `secret.read` on the environment (platform and workspace
+/// admins, fresh MFA); refused with an API key. Every reveal and refusal is
+/// audited; the value is never logged.
+pub async fn reveal_env(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path((id, key)): Path<(ServiceId, String)>,
+) -> ApiResult<Json<RevealedEnv>> {
+    let app = load_own(&state, id).await?;
+    let target = ns_ref(app.environment_id);
+    let detail = json!({ "service": app.name, "key": key });
+
+    if caller.via_api_key() {
+        let why = "secrets cannot be revealed with an API key";
+        caller.audit_denied(AUDIT_REVEAL_ENV, &target, Some(app.workspace_id), why).await;
+
+        return Err(ApiError::forbidden(why));
+    }
+
+    caller.authorize(Action::SecretRead, target.clone()).await?;
+
+    let Some(var) = app.env.iter().find(|e| e.key == key) else {
+        return Err(ApiError::not_found("the service has no such variable"));
+    };
+
+    let value = match (&var.sealed, var.secret) {
+        (Some(sealed), true) => {
+            let plain = state.envelope.open(sealed, &crate::jobs::app::env_aad(app.id, &key)).map_err(DomainError::internal)?;
+            String::from_utf8(plain).map_err(|_| ApiError::conflict("the stored value is not text"))?
+        }
+        // A plain variable is shown in the editor already.
+        _ => var.value.clone().unwrap_or_default(),
+    };
+
+    caller.audit(AUDIT_REVEAL_ENV, &target, Some(app.workspace_id), detail).await;
+
+    Ok(Json(RevealedEnv { key, value }))
 }
 
 pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<ServiceId>) -> ApiResult<StatusCode> {

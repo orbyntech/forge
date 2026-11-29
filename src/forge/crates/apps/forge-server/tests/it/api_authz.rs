@@ -395,7 +395,7 @@ async fn app_store_lists_catalog_and_guards_installs() {
 #[tokio::test]
 async fn services_seal_secrets_and_validate_env() {
     let h = start().await;
-    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     let (_, cl) = admin.post("/api/v1/clusters", json!({"name": "shop"})).await;
     let (_, ag1) = admin.post("/api/v1/projects", json!({"name": "grp1"})).await;
     let (s, ns) = admin
@@ -449,6 +449,27 @@ async fn services_seal_secrets_and_validate_env() {
     assert_eq!(s, StatusCode::OK, "{r:?}");
     let (s, _) = admin.post(&format!("/api/v1/services/{id}/deploy"), json!({})).await;
     assert_eq!(s, StatusCode::CONFLICT, "no nodes chosen yet");
+
+    // Reveal (lab gap 5a): never with an API key, only after step-up MFA.
+    let reveal = format!("/api/v1/services/{id}/env/API_TOKEN/reveal");
+    let (_, key) = admin.post("/api/v1/api-keys", json!({"name": "ci", "expires_days": 1})).await;
+    let mut ci = Client::anonymous(&h.base);
+    ci.bearer = key["secret"].as_str().map(str::to_owned);
+    assert_eq!(ci.post(&reveal, json!({})).await.0, StatusCode::FORBIDDEN, "no reveal with an API key");
+    let (s, e) = admin.post(&reveal, json!({})).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+    step_up(&mut admin).await;
+    let (s, r) = admin.post(&reveal, json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["value"], "s3cr3t-value", "the update kept the stored secret");
+    let missing = format!("/api/v1/services/{id}/env/NOPE/reveal");
+    assert_eq!(admin.post(&missing, json!({})).await.0, StatusCode::NOT_FOUND);
+
+    // Every reveal is audited, the value never is.
+    let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
+    let text = audit.to_string();
+    assert!(text.contains("service.env_reveal"));
+    assert!(!text.contains("s3cr3t-value"), "no secret in the audit log");
 }
 
 /// #13 inventory: keys expire by default, and admins can revoke anyone's.
