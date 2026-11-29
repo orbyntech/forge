@@ -266,27 +266,8 @@ impl<F: Fs> Ops<'_, F> {
     ) -> Result<Value, String> {
         let ids = Ids::get();
 
-        let uid = match owner {
-            Some(n) => Some(
-                ids.users
-                    .iter()
-                    .find(|(_, v)| v.as_str() == n)
-                    .map(|(k, _)| *k)
-                    .ok_or_else(|| format!("no user `{n}` on this node"))?,
-            ),
-            None => None,
-        };
-
-        let gid = match group {
-            Some(n) => Some(
-                ids.groups
-                    .iter()
-                    .find(|(_, v)| v.as_str() == n)
-                    .map(|(k, _)| *k)
-                    .ok_or_else(|| format!("no group `{n}` on this node"))?,
-            ),
-            None => None,
-        };
+        let uid = owner.map(|n| resolve_id(&ids.users, n, "user")).transpose()?;
+        let gid = group.map(|n| resolve_id(&ids.groups, n, "group")).transpose()?;
 
         let name = |id: Option<u32>, map: &std::collections::HashMap<u32, String>| {
             id.map_or_else(|| "?".to_owned(), |i| map.get(&i).cloned().unwrap_or_else(|| i.to_string()))
@@ -810,4 +791,33 @@ fn prune_temp<F: Fs>(store: &F) {
 #[must_use]
 pub(crate) fn supports_permissions(spec: &RootSpec) -> bool {
     cfg!(unix) && !matches!(spec, RootSpec::Container { .. })
+}
+
+/// Resolves an owner or group by name, or takes a numeric id as is.
+/// Container images run as ids with no account on the host (RustFS uses
+/// 10001), so a bare number needs no matching entry.
+fn resolve_id(map: &std::collections::HashMap<u32, String>, n: &str, kind: &str) -> Result<u32, String> {
+    if let Some((id, _)) = map.iter().find(|(_, v)| v.as_str() == n) {
+        return Ok(*id);
+    }
+
+    n.parse::<u32>().map_err(|_| format!("no {kind} `{n}` on this node"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::resolve_id;
+
+    /// Found on the lab: `chown 10001:10001` for a container's data folder
+    /// was refused because no host account has that id.
+    #[test]
+    fn numeric_ids_need_no_host_account() {
+        let users = HashMap::from([(0, "root".to_owned()), (1000, "ops".to_owned())]);
+
+        assert_eq!(resolve_id(&users, "ops", "user"), Ok(1000));
+        assert_eq!(resolve_id(&users, "10001", "user"), Ok(10001));
+        assert!(resolve_id(&users, "nobody-here", "user").is_err());
+    }
 }

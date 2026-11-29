@@ -1091,6 +1091,8 @@ async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> Result<(),
         bindings.insert(key, json!([{ "HostIp": ip, "HostPort": host }]));
     }
 
+    let mut owner: Option<Option<(u32, Option<u32>)>> = None;
+
     // Host folders: the policy again (Docker socket, system and
     // Forge paths), made without following links, then the
     // resolved path checked too (see `stacks::walk_host_path`).
@@ -1101,10 +1103,24 @@ async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> Result<(),
             return Err(format!("volume `{v}` is not allowed: {why}"));
         }
 
+        let fresh = std::fs::symlink_metadata(host).is_err();
         crate::stacks::walk_host_path(host, true)?;
         let real = std::fs::canonicalize(host).map_err(|e| format!("{host}: {e}"))?;
         if let Some(why) = forge_catalog::stacks::protected_host_path(&real.to_string_lossy()) {
             return Err(format!("volume `{v}` resolves to {}: {why}", real.display()));
+        }
+
+        // A folder Forge just made belongs to the container's user, so
+        // images that run as a non-root id can write to it. Existing
+        // folders keep their owner.
+        if fresh {
+            if owner.is_none() {
+                owner = Some(container_ids(spec, &image_ref).await);
+            }
+
+            if let Some(Some((uid, gid))) = owner {
+                std::os::unix::fs::lchown(&real, Some(uid), gid).map_err(|e| format!("{host}: {e}"))?;
+            }
         }
     }
 
@@ -1328,6 +1344,32 @@ fn pull_ref(image: &str) -> (String, String, String) {
         Some((n, t)) if !t.contains('/') => (n.to_owned(), t.to_owned(), image.to_owned()),
         _ => (image.to_owned(), "latest".to_owned(), format!("{image}:latest")),
     }
+}
+
+/// The numeric `uid[:gid]` a container runs as: the spec's `user`, else the
+/// image's `USER`. Names are skipped: they resolve in the image's own
+/// passwd file, not the host's.
+async fn container_ids(spec: &AppSpec, image_ref: &str) -> Option<(u32, Option<u32>)> {
+    if !spec.user.is_empty() {
+        return numeric_user(&spec.user);
+    }
+
+    let v = docker::api("GET", &format!("/images/{image_ref}/json"), None, Duration::from_secs(15)).await.ok()??;
+
+    numeric_user(v.pointer("/Config/User")?.as_str()?)
+}
+
+/// Parses `uid` or `uid:gid`; `None` for names, empty or root.
+fn numeric_user(user: &str) -> Option<(u32, Option<u32>)> {
+    let (u, g) = user.split_once(':').map_or((user, None), |(u, g)| (u, Some(g)));
+    let uid: u32 = u.parse().ok().filter(|&id| id != 0)?;
+
+    let gid = match g {
+        Some(g) => Some(g.parse().ok()?),
+        None => None,
+    };
+
+    Some((uid, gid))
 }
 
 /// The registry digest (`sha256:…`) of a pulled image, from its RepoDigests.
@@ -1687,6 +1729,17 @@ mod tests {
 
     fn me() -> u32 {
         rustix::process::getuid().as_raw()
+    }
+
+    /// Found on the lab: RustFS (uid 10001) crash-looped on a bind folder
+    /// Forge had made root-owned. Only numeric, non-root ids are applied.
+    #[test]
+    fn bind_folder_owner_comes_from_numeric_users() {
+        assert_eq!(numeric_user("10001"), Some((10001, None)));
+        assert_eq!(numeric_user("1654:1654"), Some((1654, Some(1654))));
+        assert_eq!(numeric_user("app"), None);
+        assert_eq!(numeric_user("0"), None);
+        assert_eq!(numeric_user(""), None);
     }
 
     #[test]
