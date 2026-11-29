@@ -1507,14 +1507,17 @@ Exit codes:
 
 ### forge nodes files chown
 
-Sets the owner, the group or both, by name, on a file or directory, and with
+Sets the owner, the group or both, by name or numeric id, on a file or directory, and with
 `-R` on everything inside it. Needs `file.read` and `file.admin` on the
 root, with an MFA-verified session (**Platform admin** and **Admin** roles).
 The same platform limits and skip rules as [`chmod`](#forge-nodes-files-chmod)
 apply.
 
 `<spec>` is `OWNER`, `OWNER:GROUP` or `:GROUP`, for example `www-data`,
-`www-data:www-data` or `:adm`.
+`www-data:www-data` or `:adm`. Each part is a name on the node or a numeric
+id. A number needs no account on the node, so `10001:10001` works for a
+container image that runs as an id the host does not know. A name is looked
+up first, so a user literally named `1000` wins over id `1000`.
 
 **Synopsis**
 
@@ -1527,7 +1530,7 @@ forge nodes files chown [OPTIONS] <NODE> <SPEC> <PATH>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node | `node-01` |
-| `<spec>` | string | — | yes | `OWNER`, `OWNER:GROUP` or `:GROUP` | `www-data:www-data` |
+| `<spec>` | string | — | yes | `OWNER`, `OWNER:GROUP` or `:GROUP`; names or numeric ids | `www-data:www-data`, `10001:10001` |
 | `<path>` | path | — | yes | The file or directory | `/srv/app/uploads` |
 | `--root` | string (root id) | `node` | no | The root the path is in | `--root <root-id>` |
 | `-R`, `--recursive` | flag | off | no | Also everything inside folders | `-R` |
@@ -1538,6 +1541,9 @@ forge nodes files chown [OPTIONS] <NODE> <SPEC> <PATH>
 ```sh
 # Give a folder to www-data
 forge nodes files chown node-01 www-data:www-data /srv/app/uploads
+
+# Give a container's data folder to the image's numeric user
+forge nodes files chown node-01 10001:10001 /srv/forge/apps/shop-prod/storage/data -R
 
 # Preview changing the group of a tree, then apply it
 forge nodes files chown node-01 :adm /var/log/app -R --dry-run

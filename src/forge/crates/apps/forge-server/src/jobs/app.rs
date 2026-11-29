@@ -98,10 +98,11 @@ pub fn build_spec(app: &Service, envelope: Option<&Envelope>) -> Result<AppSpec,
     v["runtime"] = json!(app.runtime);
     v["env"] = Value::Array(env);
 
-    // An adopted service runs in its adopted container until the first
-    // deploy replaces it (D-180).
+    // An adopted container runs the service until the first deploy replaces
+    // it (D-180); an adopted unit always does (D-186).
     if let Some(c) = app.adopted_from.as_deref().filter(|c| !c.is_empty()) {
-        v["adopted_container"] = json!(c);
+        let field = if app.runtime == "systemd" { "adopted_unit" } else { "adopted_container" };
+        v[field] = json!(c);
     }
 
     let spec: AppSpec = serde_json::from_value(v).map_err(|e| format!("invalid service: {e}"))?;
@@ -272,6 +273,19 @@ pub fn agent_takes_adopted(facts: Option<&Value>) -> Result<(), StepError> {
 
 /// Fact an agent reports when it understands adopted containers (D-180).
 pub const ADOPTED_FACT: &str = "adopted_containers";
+/// Fact an agent reports when it understands adopted systemd units (D-186).
+pub const ADOPTED_UNITS_FACT: &str = "adopted_units";
+
+/// The systemd unit a service was adopted from (D-186): Forge never
+/// deploys it. `None` for every other service.
+#[must_use]
+pub fn adopted_unit(app: &Service) -> Option<&str> {
+    app.adopted_from.as_deref().filter(|u| app.runtime == "systemd" && !u.is_empty())
+}
+
+/// The refusal when a deploy targets an adopted unit.
+pub const ADOPTED_UNIT_NO_DEPLOY: &str =
+    "this service adopts an existing systemd unit, which Forge does not deploy; start, stop or restart it instead";
 
 /// Whether a service wants the cluster container network: containers only,
 /// unless its spec sets `"mesh": false`.
@@ -486,8 +500,9 @@ impl AppJob {
     pub async fn ensure_agent_takes(&self, spec: &AppSpec, server: ServerId) -> Result<(), StepError> {
         let options = spec.options().needs_new_agent();
         let adopted = !spec.adopted_container.is_empty();
+        let unit = !spec.adopted_unit.is_empty();
 
-        if !options && !adopted && spec.files.is_empty() {
+        if !options && !adopted && !unit && spec.files.is_empty() {
             return Ok(());
         }
 
@@ -496,6 +511,10 @@ impl AppJob {
 
         if adopted {
             agent_takes_adopted(facts)?;
+        }
+
+        if unit && facts.and_then(|f| f.get(ADOPTED_UNITS_FACT)).and_then(Value::as_bool) != Some(true) {
+            return Err(StepError::Fatal("this node's agent is too old for adopted units; update the agent first".into()));
         }
 
         if options {

@@ -62,10 +62,20 @@ as the distribution's services and can still be updated by hand on the node:
 Vendor repositories are added with their signing keys (for example PGDG for
 PostgreSQL, NodeSource, Adoptium, MongoDB, Docker, Grafana, Elastic,
 OpenSearch, ClickHouse, InfluxData, Team RabbitMQ, Jenkins, GitLab, Zabbix).
-On RHEL, Forge also opens the package's port in firewalld when it is bound
-to all interfaces, and sets the SELinux port label or boolean it needs (for
-example `httpd_can_network_connect` for Nginx). On Debian and Ubuntu it opens
-the port in ufw only if ufw is active.
+When a package's port is bound to all interfaces, Forge opens it in the
+first host firewall that applies, and closes it again when you remove the
+package:
+
+| Firewall on the node | What Forge does |
+| --- | --- |
+| firewalld, running | Adds the port permanently and reloads |
+| ufw, active | `ufw allow <port>/tcp` |
+| Raw `iptables` whose `INPUT` chain refuses by default (a `DROP` policy, or a final `REJECT` or `DROP` rule, as on some cloud Ubuntu images) | Inserts `-p tcp --dport <port> -m comment --comment forge-package -j ACCEPT` at the top of `INPUT` and saves the rules: with `netfilter-persistent save`, else to `/etc/iptables/rules.v4`, else to `/etc/sysconfig/iptables`. When none exists, the install log warns that the rule is lost on reboot |
+| An nftables `input` chain that drops or rejects | Nothing. The install log warns that the chain may block the port; Forge does not edit nftables rules, so open the port yourself |
+| None of these | Nothing |
+
+On RHEL, Forge also sets the SELinux port label or boolean a package needs
+(for example `httpd_can_network_connect` for Nginx).
 
 Before a first install, Forge checks that the package's port is free and stops
 with the name of the program using it.
@@ -188,6 +198,7 @@ tracked; update them by reinstalling a newer version.
 | SQL Server or RustFS refuses to start | **Docker Engine** is not on the node | Install **Docker Engine** first |
 | A package is not offered for a Windows node | Only PostgreSQL, Node.js, Java and .NET install through winget | Use a Linux node |
 | winget is missing on Windows Server 2022 | winget does not ship with it | Install App Installer |
+| The package runs but other machines cannot reach its port | An nftables `input` chain blocks it, or an iptables rule was not saved and the node rebooted | Read the install log for a firewall warning. Open the port in nftables yourself, or install `netfilter-persistent` (Debian, Ubuntu) and reinstall the package |
 | An update is marked failed | The service did not report the new version | Restart the service on the node, then **Check now** |
 | A Prometheus install fails on RHEL | It depends on EPEL | Enable EPEL on the node |
 | Go or RustFS shows no updates | They have no package repository | Reinstall a newer version |

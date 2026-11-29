@@ -532,6 +532,10 @@ pub async fn deploy(
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
 
+    if crate::jobs::app::adopted_unit(&app).is_some() {
+        return Err(ApiError::conflict(crate::jobs::app::ADOPTED_UNIT_NO_DEPLOY));
+    }
+
     // In a Swarm cluster the swarm places the tasks: one job on a manager.
     if state.swarm.swarm_of_environment(app.environment_id).await?.is_some() {
         let job = super::swarm::start_service_action(
@@ -680,6 +684,10 @@ pub async fn action(
 
     caller.authorize(needed, svc_ref(app.id)).await?;
 
+    if matches!(req.action.as_str(), "deploy" | "prepare") && crate::jobs::app::adopted_unit(&app).is_some() {
+        return Err(ApiError::conflict(crate::jobs::app::ADOPTED_UNIT_NO_DEPLOY));
+    }
+
     if !state.store.list_instances(id).await?.iter().any(|i| i.server_id == server) {
         return Err(ApiError::not_found("the service is not placed on this node"));
     }
@@ -734,16 +742,25 @@ pub async fn action(
     }
 }
 
-/// `POST /api/v1/services/adopt`: a running container as a service (D-180).
+/// `POST /api/v1/services/adopt`: a running container (D-180) or an
+/// existing systemd unit (D-186) as a service.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct AdoptBody {
     #[schemars(with = "String")]
     pub environment_id: EnvironmentId,
     #[schemars(with = "String")]
     pub server_id: ServerId,
-    /// The container's name or id on that node.
+    /// The container's name or id on that node. Give this or `unit`.
+    #[serde(default)]
     pub container: String,
-    /// The service name; derived from the container name when absent.
+    /// An existing systemd unit on that node (`postgresql.service`), adopted
+    /// as a native service (D-186). Give this or `container`.
+    #[serde(default)]
+    pub unit: String,
+    /// For `unit`: the TCP port it listens on (default health check).
+    #[serde(default)]
+    pub listen_port: Option<u16>,
+    /// The service name; derived from the container or unit name when absent.
     #[serde(default)]
     pub name: Option<String>,
 }
@@ -766,28 +783,48 @@ pub async fn adopt(
     caller: Caller,
     Json(body): Json<AdoptBody>,
 ) -> ApiResult<(StatusCode, Json<Adopted>)> {
-    use crate::service_adopt::{AUDIT_ADOPT, AdoptError, AdoptRequest};
+    use crate::service_adopt::{AUDIT_ADOPT, AdoptError, AdoptRequest, AdoptUnitRequest};
+
+    if body.container.is_empty() == body.unit.is_empty() {
+        return Err(ApiError::bad_request("give either `container` or `unit`"));
+    }
 
     let node = EntityRef::new(EntityKind::Server, body.server_id);
-    let audit_body = json!({ "container": body.container, "server_id": body.server_id, "name": body.name });
+    let audit_body =
+        json!({ "container": body.container, "unit": body.unit, "server_id": body.server_id, "name": body.name });
 
-    for (action, resource) in [
-        (Action::Deploy, ns_ref(body.environment_id)),
-        (Action::ServerManage, node.clone()),
-        (Action::ContainerInspectEnv, node.clone()),
-    ] {
+    // A container is read with its environment values; a unit only by state.
+    let mut needs = vec![(Action::Deploy, ns_ref(body.environment_id)), (Action::ServerManage, node.clone())];
+    if body.unit.is_empty() {
+        needs.push((Action::ContainerInspectEnv, node.clone()));
+    }
+
+    for (action, resource) in needs {
         caller.authorize_with(action, resource, audit_body.clone()).await?;
     }
 
-    let req = AdoptRequest {
-        environment_id: body.environment_id,
-        server_id: body.server_id,
-        container: body.container.clone(),
-        name: body.name.clone(),
-        principal: caller.principal(),
-        console: None,
+    let adopted = if body.unit.is_empty() {
+        let req = AdoptRequest {
+            environment_id: body.environment_id,
+            server_id: body.server_id,
+            container: body.container.clone(),
+            name: body.name.clone(),
+            principal: caller.principal(),
+            console: None,
+        };
+        state.service_adopt.adopt(&req).await
+    } else {
+        let req = AdoptUnitRequest {
+            environment_id: body.environment_id,
+            server_id: body.server_id,
+            unit: body.unit.clone(),
+            name: body.name.clone(),
+            listen_port: body.listen_port,
+            principal: caller.principal(),
+        };
+        state.service_adopt.adopt_unit(&req).await
     };
-    let (service, instance) = state.service_adopt.adopt(&req).await.map_err(|e| match e {
+    let (service, instance) = adopted.map_err(|e| match e {
         AdoptError::Invalid(m) => ApiError::bad_request(m),
         AdoptError::Conflict(m) => ApiError::conflict(m),
         AdoptError::AgentTooOld => {
@@ -800,7 +837,10 @@ pub async fn adopt(
             AUDIT_ADOPT,
             &ns_ref(service.environment_id),
             Some(service.workspace_id),
-            json!({ "service": service.name, "container": service.adopted_from, "server_id": instance.server_id }),
+            json!({
+                "service": service.name, "runtime": service.runtime, "adopted_from": service.adopted_from,
+                "server_id": instance.server_id,
+            }),
         )
         .await;
 

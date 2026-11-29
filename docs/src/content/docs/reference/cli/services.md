@@ -40,11 +40,15 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 | `deploy` when a node lacks a runtime the definition lists in `dependencies`, or Docker Engine for a container | `package.manage` | each node that lacks it | yes (step-up) |
 | `deploy` with a container volume outside the app's folder and the node's approved file roots | `stack.privileged` | the service's environment | yes |
 | `adopt` | `server.manage`, `container.inspect_env` | the node | `container.inspect_env`: yes |
+| `log-keys list`, `log-keys create`, `log-keys revoke` | `log.manage` | the service | no |
+| `log-keys reveal`, `reveal-env` | `secret.read`; refused with an API key | the service's environment | yes |
 
 `deploy` is in the `platform_admin`, `workspace_admin`, `operator` and
 `developer` roles. `package.manage` is in
 `platform_admin`, `workspace_admin` and `operator`; `stack.privileged` is in
-`platform_admin` and `workspace_admin`. See the
+`platform_admin` and `workspace_admin`. `log.manage` is in
+`platform_admin`, `workspace_admin`, `operator` and `developer`;
+`secret.read` is in `platform_admin` and `workspace_admin`. See the
 [Cedar schema](/docs/reference/cedar-schema/).
 
 ## Commands
@@ -67,6 +71,11 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 | [`forge services files upload`](#forge-services-files-upload) | Uploads a file to the app root on every node |
 | [`forge services files extract`](#forge-services-files-extract) | Unpacks an archive in the app root on every node |
 | [`forge services files mkdir`](#forge-services-files-mkdir) | Creates a folder in the app root on every node |
+| [`forge services log-keys list`](#forge-services-log-keys-list) | Lists a service's log ingest keys, never their tokens |
+| [`forge services log-keys create`](#forge-services-log-keys-create) | Creates a log ingest key and prints its token |
+| [`forge services log-keys revoke`](#forge-services-log-keys-revoke) | Revokes a log ingest key |
+| [`forge services log-keys reveal`](#forge-services-log-keys-reveal) | Prints a log ingest key's token again (admins, MFA, audited) |
+| [`forge services reveal-env`](#forge-services-reveal-env) | Prints the stored value of a sealed variable (admins, MFA, audited) |
 | [`forge services plan`](#forge-services-plan) | Shows what applying a Compose-format services file would change |
 | [`forge services apply`](#forge-services-apply) | Applies a Compose-format services file |
 | [`forge services scale`](#forge-services-scale) | Changes the number of nodes a service runs on |
@@ -526,7 +535,7 @@ missing one exits with `2` and names the flag.
 | `--image <IMAGE>` | string | none | for a container | The container image | `--image nginx:1.27` |
 | `--command <COMMAND>` | string | none | for a systemd service | The command to run. For a container it replaces the image's command | `--command "python3 -m http.server 8080"` |
 | `--port <PORT>` | `[IP:]HOST:CONTAINER[/tcp\|udp]`; repeatable | none | no | A container port mapping. Given at all, the flags replace the file's whole `ports` list | `--port 8080:80` |
-| `--env <KEY=VALUE>` | `KEY=VALUE`; repeatable | none | no | A variable. `KEY` is letters, digits and `_` and does not start with a digit. The value may be empty and may contain `=`. Sets or replaces that variable and keeps the file's others | `--env MODE=prod` |
+| `--env <KEY=VALUE>` | `KEY=VALUE`; repeatable | none | no | A variable. `KEY` is letters, digits and `_` and does not start with a digit. The value may be empty and may contain `=`. Sets or replaces that variable and keeps the file's others. A name that contains `PASS`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL` (any case) is stored sealed, as in the console. Use `--secret-env` to keep the value off the command line | `--env MODE=prod` |
 | `--secret-env <KEY[=@FILE]>` | `KEY` or `KEY=@<path>`; repeatable | none | no | A secret variable. See [Secret variables](#secret-variables) | `--secret-env API_TOKEN` |
 | `--listen-port <LISTEN_PORT>` | integer, 1 to 65535 | none | no | The TCP port a native service listens on. Forge's default health check connects to it | `--listen-port 8080` |
 | `--volume <VOLUME>` | `HOST_PATH:CONTAINER_PATH[:ro]` or `VOLUME_NAME:CONTAINER_PATH[:ro]`; repeatable | none | no | A container volume. Given at all, the flags replace the file's whole `volumes` list | `--volume /srv/forge/apps/shop-prod/web/html:/usr/share/nginx/html:ro` |
@@ -585,7 +594,9 @@ A value may not be empty and may not contain a line break.
 (`secret_on_command_line`); the value is not sent anywhere. `--file @-` and
 a `--secret-env KEY` that reads stdin cannot be combined (exit `2`): give
 the secret as `KEY=@<path>`. The server seals a secret value and never
-returns it; `forge services show` prints `KEY=(secret)`.
+returns it in a read; `forge services show` prints `KEY=(secret)`. An
+administrator can read it back with
+[`forge services reveal-env`](#forge-services-reveal-env).
 :::
 
 **Examples**
@@ -700,7 +711,7 @@ forge services update [OPTIONS] <SERVICE>
 | `--image <IMAGE>` | string | keep | no | The container image | `--image nginx:1.28` |
 | `--command <COMMAND>` | string | keep | no | The command to run. For a container it replaces the image's command | `--command "node server.js"` |
 | `--port <PORT>` | `[IP:]HOST:CONTAINER[/tcp\|udp]`; repeatable | keep | no | Container port mappings. Given at all, the flags replace the whole list | `--port 8080:80 --port 8443:443` |
-| `--env <KEY=VALUE>` | `KEY=VALUE`; repeatable | keep | no | Sets or replaces one variable and keeps the others | `--env MODE=uat` |
+| `--env <KEY=VALUE>` | `KEY=VALUE`; repeatable | keep | no | Sets or replaces one variable and keeps the others. A variable that is already secret stays sealed, and a name that contains `PASS`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL` is sealed | `--env MODE=uat` |
 | `--secret-env <KEY[=@FILE]>` | `KEY` or `KEY=@<path>`; repeatable | keep | no | Sets or replaces one secret variable; the value comes from stdin or a file, never from the command line. See [Secret variables](#secret-variables) | `--secret-env API_TOKEN=@token.txt` |
 | `--unset-env <KEY>` | variable name; repeatable | none | no | Removes one variable. Exits with `2` when the service has no such variable | `--unset-env OLD_FLAG` |
 | `--listen-port <LISTEN_PORT>` | integer, 1 to 65535 | keep | no | The TCP port a native service listens on | `--listen-port 8080` |
@@ -857,17 +868,28 @@ environment, and `server.manage` and `container.inspect_env` (MFA) on the
 node. Linux nodes with Docker only. See
 [Adopt a container as a service](/docs/guides/adopt-container/).
 
+With `--unit`, it adopts an existing systemd unit instead, such as the
+`postgresql.service` of an App Store package, as a native (`systemd`)
+service. Forge reads only the unit's state. Afterwards `start`, `stop`,
+`restart`, `status` and `logs` act on that unit, and the default health check
+reads it. Forge never deploys over the unit: a deploy answers `409`.
+Removing the service leaves the unit as it is. Needs `deploy` on the
+environment and `server.manage` on the node. Linux nodes with systemd only.
+
 **Synopsis**
 
 ```text
 forge services adopt [OPTIONS] --environment <ENVIRONMENT> --node <NODE> <CONTAINER>
+forge services adopt [OPTIONS] --environment <ENVIRONMENT> --node <NODE> --unit <UNIT>
 ```
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<container>` | string | — | yes | The container name on the node. Names starting with `forge-app-` are refused | `legacy-api` |
+| `<container>` | string | — | yes, unless `--unit` | The container name on the node. Names starting with `forge-app-` are refused | `legacy-api` |
+| `--unit <UNIT>` | systemd unit name | — | no | Adopt this existing systemd unit instead of a container. `.service` is added when missing; `forge-…` units are refused | `--unit postgresql.service` |
+| `--listen-port <LISTEN_PORT>` | integer (TCP port) | none | no | With `--unit`: the port the unit listens on, so the default health check also connects to it | `--listen-port 5432` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | yes | The environment the service is created in | `--environment shop-prod` |
 | `--node <NODE>` | node id, host name or display name | — | yes | The node the container runs on | `--node lab-b` |
 | `--name <NAME>` | string | the container name | no | The service name | `--name api` |
@@ -880,6 +902,9 @@ forge services adopt --environment shop-prod --node lab-b legacy-api
 
 # Adopt it under another service name and print the result as JSON
 forge -o json services adopt --environment shop-prod --node lab-b --name api legacy-api
+
+# Adopt the PostgreSQL unit an App Store install created
+forge services adopt --environment shop-prod --node lab-b --unit postgresql.service --listen-port 5432
 ```
 
 **Output**
@@ -1119,6 +1144,197 @@ forge services files xcweb mkdir -p /site/assets
 Each node's result, as in `forge nodes files mkdir`.
 
 Exit codes: as for [`forge services files ls`](#forge-services-files-ls).
+
+## Log ingest keys
+
+A service sends structured logs with an ingest key (`flk_…`). See
+[Send and search service logs](/docs/guides/application-logs/); to search
+the events, use [`forge logs`](/docs/reference/cli/logs/).
+
+### forge services log-keys list
+
+Lists the service's ingest keys (`GET /api/v1/services/{id}/log-keys`).
+Tokens are never listed. Needs `log.manage` on the service.
+
+**Synopsis**
+
+```text
+forge services log-keys list [OPTIONS] <SERVICE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | — | yes | The service | `api` |
+| `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment shop-prod` |
+
+**Examples**
+
+```sh
+forge services log-keys list api --environment shop-prod
+```
+
+**Output**
+
+```text
+ID                                    NAME        PREFIX      CREATED                  LAST USED
+01900000-0000-7000-8000-000000000021  production  flk_3kq9Zx  2026-11-29 09:14:02 UTC  2026-11-29 10:02:11 UTC
+```
+
+`-o json` prints the [key objects](/docs/reference/rest-api/#key-object).
+A service without keys prints `no rows`.
+
+Exit codes: `0` success; `3` not signed in; `4` no `log.manage`; `6` no
+such service.
+
+### forge services log-keys create
+
+Creates an ingest key (`POST /api/v1/services/{id}/log-keys`) and prints
+its token on stdout, so you can pipe it into a secret store. Needs
+`log.manage` on the service. Audited as `service.log_key.create`.
+
+**Synopsis**
+
+```text
+forge services log-keys create [OPTIONS] --name <NAME> <SERVICE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | — | yes | The service | `api` |
+| `--name <NAME>` | string, 1–80 characters, no control characters | — | yes | A label that says where the key is used | `--name production` |
+| `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment shop-prod` |
+
+**Examples**
+
+```sh
+# Create a key and keep it in a shell variable, out of your history
+FORGE_LOG_KEY="$(forge services log-keys create api --environment shop-prod --name production)"
+```
+
+**Output**
+
+The token alone (`flk_…`) on one line. `-o json` prints `{key, token}`.
+Forge keeps the token sealed; afterwards only
+[`log-keys reveal`](#forge-services-log-keys-reveal) shows it again.
+
+Exit codes: `0` success; `2` an invalid name; `3` not signed in; `4` no
+`log.manage`; `6` no such service.
+
+### forge services log-keys revoke
+
+Revokes a key (`DELETE /api/v1/log-keys/{id}`). Apps that send with it get
+`401` from then on. Asks first unless you pass `--yes`. Needs `log.manage`
+on the key's service. Audited as `service.log_key.revoke`.
+
+**Synopsis**
+
+```text
+forge services log-keys revoke [OPTIONS] <KEY>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<key>` | key id | — | yes | The key's `ID` from `log-keys list` | `<key-id>` |
+| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
+
+**Examples**
+
+```sh
+forge services log-keys revoke <key-id> --yes
+```
+
+Exit codes: `0` revoked; `2` no `--yes` and no prompt possible; `3` not
+signed in; `4` no `log.manage`; `6` no such key.
+
+### forge services log-keys reveal
+
+Prints a key's token again (`POST /api/v1/log-keys/{id}/reveal`). Needs
+`secret.read` on the service's environment (`platform_admin` or
+`workspace_admin`) and an MFA-verified session, and is refused with an API
+key. Every reveal and every refusal is
+audited as `service.log_key.reveal`, never with the token.
+
+Keys created before Forge kept tokens sealed cannot be revealed (exit `7`):
+create a new key, switch the app to it, and revoke the old one.
+
+**Synopsis**
+
+```text
+forge services log-keys reveal [OPTIONS] <KEY>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<key>` | key id | — | yes | The key's `ID` from `log-keys list` | `<key-id>` |
+
+**Examples**
+
+```sh
+forge services log-keys reveal <key-id>
+```
+
+**Output**
+
+The token alone on one line. `-o json` prints `{id, token}`.
+
+Exit codes: `0` success; `3` not signed in; `4` no `secret.read`, or the
+command ran with an API key; `5` an MFA-verified session is needed; `6` no
+such key; `7` the key was created before tokens were sealed.
+
+## Sealed variables
+
+### forge services reveal-env
+
+Prints the stored value of one of the service's variables
+(`POST /api/v1/services/{id}/env/{key}/reveal`). For a secret variable
+the server opens its sealed value; a plain variable returns its value.
+Needs `secret.read` on the service's environment (`platform_admin` or
+`workspace_admin`) and an MFA-verified session, and is refused with an API
+key. Every reveal and every refusal is audited as `service.env_reveal`
+with the service and variable name, never the value.
+
+**Synopsis**
+
+```text
+forge services reveal-env [OPTIONS] <SERVICE> <KEY>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | — | yes | The service | `worker` |
+| `<key>` | string | — | yes | The variable's name, as stored (case-sensitive) | `DB_PASSWORD` |
+| `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment shop-prod` |
+
+**Examples**
+
+```sh
+# Copy a stored password into a variable without echoing it
+DB_PASSWORD="$(forge services reveal-env worker DB_PASSWORD --environment shop-prod)"
+```
+
+**Output**
+
+The value alone on one line. `-o json` prints `{key, value}`.
+
+:::caution
+The value lands on your terminal or in your shell. Do not run the command
+in a recorded session, and clear variables that hold the value when you
+are done.
+:::
+
+Exit codes: `0` success; `3` not signed in; `4` no `secret.read`, or the
+command ran with an API key; `5` an MFA-verified session is needed; `6` no
+such service, or the service has no such variable.
 
 ## Services files
 

@@ -82,6 +82,9 @@ pub struct Descriptor {
     /// The copy checked (#73): `a`/`b`, or empty for the single instance.
     #[serde(default)]
     pub slot: String,
+    /// An adopted systemd unit (D-186), checked instead of Forge's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub adopted_unit: String,
 }
 
 impl Descriptor {
@@ -99,6 +102,7 @@ impl Descriptor {
             revision: 0,
             fleet: Vec::new(),
             slot: spec.slot.clone(),
+            adopted_unit: spec.adopted_unit.clone(),
         }
     }
 
@@ -115,6 +119,7 @@ impl Descriptor {
             revision: a.revision,
             fleet: a.fleet,
             slot: a.slot,
+            adopted_unit: a.unit,
         }
     }
 
@@ -124,6 +129,10 @@ impl Descriptor {
 
     /// systemd unit or container name.
     fn unit(&self) -> String {
+        if !self.adopted_unit.is_empty() {
+            return self.adopted_unit.trim_end_matches(".service").to_owned();
+        }
+
         if self.slot.is_empty() {
             format!("forge-app-{}", self.key())
         } else {
@@ -1003,7 +1012,16 @@ mod tests {
             revision: 0,
             fleet: Vec::new(),
             slot: String::new(),
+            adopted_unit: String::new(),
         }
+    }
+
+    /// D-186: an adopted unit is checked under its own name.
+    #[test]
+    fn an_adopted_unit_is_checked_by_its_own_name() {
+        let d = Descriptor { adopted_unit: "postgresql.service".into(), ..svc("db", None) };
+        assert_eq!(d.unit(), "postgresql");
+        assert_eq!(svc("db", None).unit(), "forge-app-uat-db");
     }
 
     /// `svc` with a configured policy (JSON form).

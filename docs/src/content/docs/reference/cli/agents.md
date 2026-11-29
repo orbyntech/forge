@@ -29,6 +29,7 @@ Windows nodes are not supported: run the installer again to update them (see
 
 Shows the agent version of every node you can see, against the control
 plane's version. Needs `view` on each node; revoked nodes are left out.
+`forge agents list` is an alias.
 
 **Synopsis**
 

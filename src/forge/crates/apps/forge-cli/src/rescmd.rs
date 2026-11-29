@@ -718,12 +718,22 @@ pub enum ServicesCmd {
     },
     /// Adopt a running container as a service, without restarting it: Forge
     /// reads its image, environment, ports, mounts and restart policy. The
-    /// first deploy replaces it with the service's own container.
+    /// first deploy replaces it with the service's own container. With
+    /// `--unit`, adopt an existing systemd unit (an App Store package's, for
+    /// example) as a native service: Forge starts, stops, restarts and checks
+    /// it, but never deploys over it or removes it.
     ///
     /// Example: `forge services adopt --environment prod --node <node-name> rustfs`
     Adopt {
         /// The container's name or id on the node.
-        container: String,
+        #[arg(required_unless_present = "unit")]
+        container: Option<String>,
+        /// An existing systemd unit instead (`postgresql.service`).
+        #[arg(long, conflicts_with = "container")]
+        unit: Option<String>,
+        /// With `--unit`: the TCP port it listens on (default health check).
+        #[arg(long, requires = "unit")]
+        listen_port: Option<u16>,
         /// The environment the service goes into (id or name).
         #[arg(long)]
         environment: String,
@@ -973,18 +983,26 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             confirm(g, yes, &format!("{what} the definition of service {app} ({})? Deploy to apply it.", t.server))?;
             show(g, &api.call(reqwest::Method::PUT, &path, Some(&body)).await?, None)
         }
-        ServicesCmd::Adopt { container, environment, node, name } => {
+        ServicesCmd::Adopt { container, unit, listen_port, environment, node, name } => {
             let environment_id = resolve_environment(&mut api, &environment).await?;
             let server = resolve_node(&mut api, &node).await?["id"].as_str().unwrap_or_default().to_owned();
-            let body =
-                json!({ "environment_id": environment_id, "server_id": server, "container": container, "name": name });
+            let body = json!({
+                "environment_id": environment_id, "server_id": server, "container": container.clone().unwrap_or_default(),
+                "unit": unit.clone().unwrap_or_default(), "listen_port": listen_port, "name": name,
+            });
             let v = api.post("/api/v1/services/adopt", &body).await?;
+            let service = v["service"]["name"].as_str().unwrap_or_default();
 
             if !g.output.is_machine() {
-                eprintln!(
-                    "{container} on {node} is now the service {}. It keeps running as it is; the first deploy replaces it.",
-                    v["service"]["name"].as_str().unwrap_or_default()
-                );
+                match (&container, &unit) {
+                    (Some(c), _) => eprintln!(
+                        "{c} on {node} is now the service {service}. It keeps running as it is; the first deploy replaces it."
+                    ),
+                    (None, Some(u)) => eprintln!(
+                        "{u} on {node} is now the service {service}. Forge starts, stops and checks it, and never deploys over it."
+                    ),
+                    (None, None) => {}
+                }
             }
 
             show(g, &v, None)
@@ -1630,13 +1648,22 @@ mod tests {
 
     #[test]
     fn adopt_takes_a_container_an_environment_and_a_node() {
-        let ServicesCmd::Adopt { container, environment, node, name } =
+        let ServicesCmd::Adopt { container, environment, node, name, .. } =
             parse(&["forge", "services", "adopt", "--environment", "prod", "--node", "lab-c", "rustfs"])
         else {
             panic!("adopt")
         };
 
-        assert_eq!((container.as_str(), environment.as_str(), node.as_str(), name), ("rustfs", "prod", "lab-c", None));
+        assert_eq!((container.as_deref(), environment.as_str(), node.as_str(), name), (Some("rustfs"), "prod", "lab-c", None));
+
+        let ServicesCmd::Adopt { container, unit, listen_port, .. } = parse(&[
+            "forge", "services", "adopt", "--environment", "prod", "--node", "lab-c", "--unit", "postgresql.service",
+            "--listen-port", "5432",
+        ]) else {
+            panic!("adopt --unit")
+        };
+
+        assert_eq!((container, unit.as_deref(), listen_port), (None, Some("postgresql.service"), Some(5432)));
     }
 
     #[test]

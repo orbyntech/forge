@@ -1,0 +1,121 @@
+---
+title: forge logs
+description: Search the structured logs services send and the container output nodes collect, and follow new events, from the command line.
+sidebar:
+  order: 7.5
+---
+
+`forge logs` searches the log events in Forge's analytics database: events
+that services send with an ingest key, and the container output that nodes
+collect from Docker. It uses [`GET /api/v1/logs`](/docs/reference/rest-api/#service-logs),
+the same endpoint as the **Logs** page. For the task, see
+[Send and search service logs](/docs/guides/application-logs/); for how
+container lines are read, see [Container log collection](/docs/concepts/container-logs/).
+Every command takes the [global flags](/docs/reference/cli/#global-flags).
+
+To manage the ingest keys that services send with, use
+[`forge services log-keys`](/docs/reference/cli/services/#forge-services-log-keys-list).
+
+## Permissions
+
+| What you read | Cedar action | Scope | MFA |
+| --- | --- | --- | --- |
+| Events of a service named in `--service` | `log.read` | the service (or its environment) | no |
+| Without `--service`: every service you may read | `log.read` | each service | no |
+| Container lines that belong to no service | `view` | the node | no |
+
+`log.read` is in the `platform_admin`, `workspace_admin`, `operator`,
+`developer`, `dba` and `auditor` roles. A `--service` you cannot read exits
+with `6`. See the [Cedar schema](/docs/reference/cedar-schema/).
+
+The server must run an analytics engine (`[analytics] engine` is not
+`off`); otherwise the command exits with `9` (`503 analytics_off`).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| [`forge logs`](#forge-logs) | Prints one page of matching events, oldest first, and with `--follow` keeps printing new ones |
+
+### forge logs
+
+Prints the newest `--limit` events that match the filters, oldest at the
+top. Filters combine with AND; repeated `--service` or `--node` values
+combine with OR. Needs `log.read` on each service it shows.
+
+**Synopsis**
+
+```text
+forge logs [OPTIONS]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--service`, `-s <SERVICE>` | service name or id, repeatable | every service you may read | no | Only events of these services, whichever node sent them. A name must match exactly one service you can see; pass `--environment` when it does not. At most 200 | `-s api -s worker` |
+| `--environment <ENVIRONMENT>` | environment id or name | none | no | The environment the `--service` names are looked up in | `--environment shop-prod` |
+| `--node <NODE>` | node id, host name or display name, repeatable | every node | no | Only events from these nodes | `--node lab-b` |
+| `--level <LEVELS>` | comma-separated level names | every level | no | Only these levels: `Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`, or a short form such as `warn`, `err`, `ftl` | `--level error,fatal` |
+| `--query`, `-q <QUERY>` | string | none | no | Free text matched against message and exception, ignoring case (at most 500 characters), plus up to 8 `Name="value"` property filters that match exactly | `-q 'Customer="acme" timeout'` |
+| `--container <CONTAINER>` | string, at most 256 characters | none | no | Container lines of this container: its name, or a prefix of its id | `--container web-1` |
+| `--stack <STACK>` | string, at most 256 characters | none | no | Lines of this stack: `<environment>/<stack>`, or a Compose project name | `--stack shop-prod/orders` |
+| `--source <SOURCE>` | `ingest` or `container` | both | no | `ingest`: sent by services with an ingest key. `container`: collected from Docker | `--source container` |
+| `--from <FROM>` | epoch ms, or a duration back from now (`90s`, `15m`, `2h`, `7d`) | none | no | Window start, on the event time | `--from 2h` |
+| `--to <TO>` | epoch ms, or a duration back from now | now | no | Window end | `--to 15m` |
+| `--limit <N>` | integer, 1–500 | `100` | no | Events per page. Values outside the range are clamped | `--limit 500` |
+| `--follow`, `-f` | flag | off | no | After the first page, ask for newer events every 2 seconds and print them until you press Ctrl+C | `-f` |
+
+`--from` and `--to` count back from your machine's clock. When the
+administrator set a maximum search lookback, an older `--from` is moved
+forward to that limit without an error.
+
+**Examples**
+
+```sh
+# The last 100 events of one service
+forge logs -s api --environment shop-prod
+
+# Errors and fatal events of the last two hours on one node
+forge logs -s api --node lab-b --level error,fatal --from 2h
+
+# Events with a property value and a word in the message
+forge logs -s api -q 'Customer="acme" timeout'
+
+# Output of one container, followed live
+forge logs --source container --container web-1 -f
+
+# The newest 500 events of a stack, as JSON
+forge -o json logs --stack shop-prod/orders --limit 500 > orders-logs.json
+```
+
+**Output**
+
+```text
+$ forge logs -s api --environment shop-prod --limit 3
+TIME                     LEVEL        SERVICE  NODE   MESSAGE
+2026-11-29 10:02:11 UTC  Information  api      lab-b  Order 1042 placed
+2026-11-29 10:02:12 UTC  Warning      api      lab-b  Slow query on orders (812 ms)
+2026-11-29 10:02:14 UTC  Error        api      lab-c  Payment provider timed out
+```
+
+Times are local, with the zone after them (` UTC` or an offset such as
+` +01:00`). With `--follow`, new events print one per line without the
+header: time, level, `service @ node` (the container name for a line
+without a service), then the message. With no matching events the table
+prints `no rows`.
+
+With `-o json`, `result` is the list of [event objects](/docs/reference/rest-api/#event-object),
+oldest first, with every field: properties, exception, trace ids,
+`environment_id`, container and stream. With `--follow`, each poll that
+finds new events prints one more JSON document.
+
+Exit codes: `0` success; `2` an invalid `--from`, `--to`, `--level`,
+`--source` or `--query`, or an ambiguous service name; `3` not signed in;
+`4` no `log.read`; `6` no such service or node, or one you cannot read; `9`
+analytics is off, busy or unreachable (`503`).
+
+**See also**: [`forge services log-keys`](/docs/reference/cli/services/#forge-services-log-keys-list),
+[`forge services logs`](/docs/reference/cli/services/#forge-services-logs) (one
+instance's journal or Docker log, read live from the node),
+[Send and search service logs](/docs/guides/application-logs/).

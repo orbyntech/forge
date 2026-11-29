@@ -23,6 +23,9 @@ this works, see [Analytics: node spools](/docs/concepts/analytics/#node-spools).
   server answers `503`.
 - To create or revoke ingest keys you need `log.manage` on the service:
   `platform_admin`, `workspace_admin`, `operator` or `developer`.
+- To reveal a key again later you need `secret.read` on the service's
+  environment (`platform_admin` or `workspace_admin`) and an MFA-verified
+  session.
 - To set the service's environment variables you need `deploy` on its
   environment.
 - To read logs you need `log.read` on the service: the roles above, plus
@@ -47,11 +50,23 @@ this works, see [Analytics: node spools](/docs/concepts/analytics/#node-spools).
 5. Copy the key. It starts with `flk_`.
 
 :::caution
-Forge shows the key once. It stores only a SHA-256 hash and cannot show it
-again. Anyone with the key can write events to this service, and to no
-other. Keep it in your secret store and pass it to the service as an
-environment variable, not in source code.
+Anyone with the key can write events to this service, and to no other.
+Keep it in your secret store and pass it to the service as an environment
+variable, not in source code.
 :::
+
+Forge keeps the token sealed. If you lose it, an administrator can show it
+again: select the eye button next to the key in **Log ingest keys** (the
+token shows for 30 seconds), or run
+`forge services log-keys reveal <key-id>`. This needs `secret.read` and an
+MFA-verified session, is refused with an API key, and is audited as
+`service.log_key.reveal`. Keys created before Forge kept tokens sealed
+cannot be revealed: create a new key, switch the service to it, and revoke
+the old one.
+
+From the command line, `forge services log-keys create <service> --name production`
+creates a key and prints the token. See
+[`forge services log-keys`](/docs/reference/cli/services/#forge-services-log-keys-create).
 
 ### 2. Give the key and the URL to the service
 
@@ -193,11 +208,13 @@ for the fields Forge reads and the limits.
 1. Go to **Operations → Logs**, or select **Open log stream** on the
    service's page to open it filtered to that service.
 2. Open the **Service** filter, or keep **All services** to see every
-   service you may read. Tick one or more services. For a service that runs
-   on two or more nodes, expand it and tick single nodes to see only what
-   those nodes sent. Ticking a whole service also shows its events whose
-   node is unknown. The search box at the top filters services and node
-   names. Use the arrow keys to move, Space to tick, and Right or Left to
+   service you may read. Services are grouped by project, then environment,
+   so services with the same name in different environments stay apart.
+   Tick a project or an environment to select all its services, or tick
+   single services. For a service that runs on two or more nodes, expand it
+   and tick single nodes to see only what those nodes sent. Ticking a whole
+   service also shows its events whose node is unknown. The search box at
+   the top filters projects, environments, services and node names. Use the arrow keys to move, Space to tick, and Right or Left to
    expand or collapse.
 3. Narrow the stream with the second filter row:
    - **Source**: **Sent by services** (ingested events) or **Container
@@ -218,9 +235,10 @@ for the fields Forge reads and the limits.
      `Customer="acme" timeout`. Up to 8 property filters apply; free text is
      cut at 500 characters.
 6. Each row starts with a source badge, **app** (sent by a service) or
-   **ctr** (container output), then the service, or the container name for
-   a line without a service (without its stack prefix), then `@` and the
-   node; **err** marks a stderr line. A long message shows its first two
+   **ctr** (container output), then the service and its
+   `· project/environment`, or the container name for a line without a
+   service (without its stack prefix), then `@` and the node; **err** marks
+   a stderr line. Hover the label for the full path. A long message shows its first two
    lines. Select a row to expand it. It shows the full message, the node, the **Source** (`ingest` or
    `container · stdout|stderr`), the **Container** (a link to its page), the
    **Container id** and the **Stack**, the properties, the exception, the
@@ -230,6 +248,10 @@ for the fields Forge reads and the limits.
 8. Select **Live**, next to **Run**, to show new events as they arrive.
    The page asks for new events every 2 seconds. Select **Live** again, or
    **Run**, to stop.
+
+To search from a terminal or a script, use
+[`forge logs`](/docs/reference/cli/logs/), for example
+`forge logs -s <service> --environment <environment> --level error --from 2h -f`.
 
 The histogram above the stream counts events per level over the window
 (the last 24 hours by default). Select **Chart** to hide or show it; the
@@ -256,6 +278,7 @@ browser remembers your choice.
 | `401` from the node with a valid key | The key belongs to a service that is not placed on this node, or the node has not had a heartbeat since the key was created | Send with the key of a service on this node; wait a few seconds after creating a key |
 | `Connection refused` on `127.0.0.1:5341` | The node runs no listener: analytics is off on the server, or the agent is from an older release | Turn on analytics; [update the agent](/docs/guides/update-agents/) |
 | `Could not resolve host: forge-node` in a container | The container was not deployed by Forge as a service or stack, or its stack was deployed before Forge added the entry | Redeploy the service or stack, or add `forge-node:host-gateway` to the container's extra hosts |
+| Containers time out or get `Connection refused` on `forge-node:5341`, and the node page says **Structured logs from containers can't reach this node's log listener** | The host firewall's `INPUT` chain refuses traffic from containers to the Docker bridge gateway. The helper adds a rule to a raw `iptables` chain, but it is missing, or the firewall is nftables, which Forge does not edit | For iptables, restart the helper (`sudo systemctl restart forge-agent-helper`) so it adds the rule again. For nftables, allow TCP `5341` from `docker0` to the bridge gateway yourself. See [Network ports](/docs/reference/network-ports/#nodes) |
 | `Connection refused` from `forge-node:5341`, and the agent logged that the Docker bridge gateway is not on this host | The node runs in a container and uses the host's Docker socket, so the bridge address is not its own | Run the app on the node itself and use `http://127.0.0.1:5341`, or send to the server URL |
 | `429 the node's log spool is full` | The node cannot upload (TCP `3832` blocked or the worker down) and the spool reached its cap, or the node's disk is below the free-space floor (256 MiB) | Open TCP `3832` from the node to the control plane; free disk on the node. Clients that retry resend the batch |
 | `429 rate limited` | A container sends more than 50 requests a second with one key | Send larger batches less often; a platform administrator can raise `[analytics.listener] rate_per_sec` |
@@ -273,6 +296,7 @@ browser remembers your choice.
 | A long message ends in `…` | Messages, templates and exceptions are cut at 32 KiB | Log less per event, or move large data out of the message |
 | The event is in **Information** though the app logged another level | Forge did not recognise the level name | Use a standard name such as `Warning`, `warn` or `error` |
 | A node filter shows no events, but the whole service does | The app sends to the server URL, so Forge cannot match the event to a node | Send to `FORGE_LOG_URL` on the node, or add a `MachineName` property (Serilog `Enrich.WithMachineName()`) |
+| A container's stack trace shows as separate events | The continuation lines came more than 2 seconds after the line before them, arrived in a later upload, or the joined text passed 32 KiB. Lines without indentation or a known marker are not joined | Send structured logs with an ingest key, where the exception travels in `@x`. See [Container log collection: multi-line events](/docs/concepts/container-logs/#multi-line-events) |
 | **No log events yet** | No event arrived for the services you may read | Check the key, the URL and that the client flushed |
 
 ## Next steps

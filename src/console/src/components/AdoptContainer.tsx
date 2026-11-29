@@ -105,3 +105,97 @@ export function AdoptContainerDialog({ serverId, container, onClose }: { serverI
     </Modal>
   );
 }
+
+/** A systemd unit name Forge may adopt: `name.service`, not one of Forge's `forge-…` units. */
+const UNIT_RE = /^(?!forge-)[A-Za-z0-9:_.@-]+\.service$/;
+
+/** "Adopt a systemd unit": an existing unit (an App Store package's, for example) as a native service of an environment. */
+export function AdoptUnitDialog({ serverId, onClose }: { serverId: string; onClose: () => void }) {
+  const envs = useAllEnvironments();
+  const adopt = useAdoptService();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ environment: "", unit: "", name: "", port: "" });
+  const [err, setErr] = useState<string>();
+  const list = envs.data ?? [];
+  const unit = form.unit.trim() && !form.unit.trim().endsWith(".service") ? `${form.unit.trim()}.service` : form.unit.trim();
+  const unitOk = UNIT_RE.test(unit);
+  const nameOk = form.name === "" || /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(form.name);
+  const port = form.port ? Number(form.port) : undefined;
+  const portOk = port === undefined || (Number.isInteger(port) && port > 0 && port < 65536);
+
+  const submit = () => {
+    setErr(undefined);
+    adopt.mutate(
+      { environment_id: form.environment, server_id: serverId, unit, ...(form.name ? { name: form.name } : {}), ...(port ? { listen_port: port } : {}) },
+      {
+        onSuccess: (r) => {
+          toast(`Adopted ${unit} as service ${r?.service?.name ?? form.name}`);
+          onClose();
+          if (r?.service?.id) void navigate({ to: "/services/$serviceId", params: { serviceId: r.service.id } });
+        },
+        onError: (e) =>
+          setErr(
+            e instanceof ApiError && e.code === "agent_update_required"
+              ? "The agent on this node is too old to adopt systemd units. Update the agent first."
+              : errorText(e),
+          ),
+      },
+    );
+  };
+
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Adopt a systemd unit" description="Show an existing unit in a project environment">
+      <form
+        className="space-y-3 text-[13px]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <p className="text-xs text-muted">
+          Forge starts, stops, restarts and checks the unit, and shows its logs. It never deploys over it, and deleting the service leaves the unit installed and running.
+        </p>
+        <Field label="Unit" hint={unit && !unitOk ? "A systemd service name such as postgresql.service; forge-… units are Forge's own." : "For example postgresql.service (systemctl list-units --type=service on the node)."}>
+          <Input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} aria-invalid={!!unit && !unitOk} placeholder="postgresql.service" spellCheck={false} required />
+        </Field>
+        {envs.error ? (
+          <ErrorNote error={envs.error} />
+        ) : (
+          <Field label="Environment">
+            <Select value={form.environment} onChange={(e) => setForm({ ...form, environment: e.target.value })} required disabled={envs.isLoading}>
+              <option value="">{envs.isLoading ? "Loading…" : "Choose an environment"}</option>
+              {list.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Service name" hint={nameOk ? "Optional; from the unit name." : "Lower-case letters, digits and dashes (up to 40)."}>
+            <Input value={form.name} maxLength={40} onChange={(e) => setForm({ ...form, name: e.target.value })} aria-invalid={!nameOk} placeholder={serviceNameFrom(unit.replace(/\.service$/, ""))} />
+          </Field>
+          <Field label="Listen port" hint="Optional; adds a TCP health check.">
+            <Input type="number" min={1} max={65535} value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} aria-invalid={!portOk} placeholder="5432" />
+          </Field>
+        </div>
+        {err && (
+          <p role="alert" className="rounded border border-bad/30 bg-bad-soft px-3 py-2 text-xs text-bad">
+            {err}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={!form.environment || !unitOk || !nameOk || !portOk || adopt.isPending}>
+            {adopt.isPending && <Loader2 className="size-4 animate-spin" />}
+            Adopt
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

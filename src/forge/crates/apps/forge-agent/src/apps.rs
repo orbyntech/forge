@@ -532,9 +532,44 @@ async fn native_files(spec: &AppSpec, user: &str) -> Result<AppSpec, String> {
     Ok(out)
 }
 
+/// An adopted systemd unit (D-186): Forge starts, stops, restarts, reads
+/// and checks it, but never writes, deploys over or removes it. Removing or
+/// retiring the service releases the unit as it is.
+async fn adopted_native(action: &str, spec: &AppSpec, tail: u32) -> Result<Value, String> {
+    let unit = format!("{}.service", spec.systemd_unit());
+
+    if !has_systemd() {
+        return Err(format!("{unit} is a systemd unit, but this node does not run systemd"));
+    }
+
+    match action {
+        "start" | "restart" | "stop" => {
+            if action != "stop" {
+                reset_start_limit(&spec.systemd_unit()).await;
+            }
+
+            sh("systemctl", &[action, &unit]).await?;
+        }
+        "deploy" | "prepare" => {
+            return Err(format!(
+                "this service adopts {unit}, which Forge does not manage; start, stop or restart it instead"
+            ));
+        }
+        "remove" | "retire" => return Ok(json!({ "state": "released", "unit": unit })),
+        "probe" => return Ok(probe(spec, native_ready(spec).await).await),
+        "status" | "logs" => {}
+        other => return Err(format!("unknown action `{other}`")),
+    }
+
+    let state = native_status(spec).await;
+    let logs = if action == "logs" { Some(native_logs(spec, tail).await) } else { None };
+
+    Ok(json!({ "state": state, "logs": logs }))
+}
+
 async fn native_status(spec: &AppSpec) -> String {
     if has_systemd() {
-        let unit = format!("{}.service", spec.unit());
+        let unit = format!("{}.service", spec.systemd_unit());
         match sh("systemctl", &["is-active", &unit]).await {
             Ok(s) => s.trim().to_owned(),
             Err(e) => e.rsplit(':').next().unwrap_or("unknown").trim().to_owned(),
@@ -585,6 +620,10 @@ async fn stop_supervisor(spec: &AppSpec) {
 }
 
 async fn native(action: &str, spec: &AppSpec, tail: u32) -> Result<Value, String> {
+    if !spec.adopted_unit.is_empty() {
+        return adopted_native(action, spec, tail).await;
+    }
+
     let unit = spec.unit();
     let systemd = has_systemd();
     let mut user = None;
@@ -824,7 +863,7 @@ async fn native_logs(spec: &AppSpec, tail: u32) -> String {
     let n = tail.clamp(1, 5000).to_string();
 
     if has_systemd() {
-        sh("journalctl", &["-u", &format!("{}.service", spec.unit()), "-n", &n, "--no-pager", "-o", "short-iso"])
+        sh("journalctl", &["-u", &format!("{}.service", spec.systemd_unit()), "-n", &n, "--no-pager", "-o", "short-iso"])
             .await
             .unwrap_or_else(|e| e)
     } else {
@@ -1411,7 +1450,7 @@ async fn container_ready(name: &str) -> (bool, String) {
 async fn native_ready(spec: &AppSpec) -> (bool, String) {
     let state = native_status(spec).await;
     if state != "active" {
-        return (false, format!("{} is {state}", spec.unit()));
+        return (false, format!("{} is {state}", spec.systemd_unit()));
     }
 
     if let Some(port) = spec.listen_port {

@@ -561,6 +561,10 @@ impl DeployService {
             return Err(DomainError::Conflict("the service already has a deployment running".into()));
         }
 
+        if crate::jobs::app::adopted_unit(app).is_some() {
+            return Err(DomainError::Conflict(crate::jobs::app::ADOPTED_UNIT_NO_DEPLOY.into()));
+        }
+
         // A rollout runs side-by-side slots; the adopted container would
         // stay behind them (D-180).
         if app.adopted_from.is_some() {

@@ -56,11 +56,29 @@ unless you enable its Docker Engine API endpoint.
 | `5341/tcp` | HTTP | Local log listener, Seq-compatible `POST /api/events/raw` | Apps on the node (host processes and containers) | `127.0.0.1` and the Docker bridge gateway (a private IPv4 such as `172.17.0.1`). Never a wildcard address | Linux; Windows on loopback only |
 | `2376/tcp` | HTTPS (mutual TLS) | Docker Engine API, opt-in per node | The control plane | The node address you choose when you enable it | Linux |
 
-`5341/tcp` is not reachable from the network, so no firewall rule is
-needed. Containers reach it as `forge-node`: Forge adds
+`5341/tcp` is not reachable from the network, so you add no firewall rule
+for it. Containers reach it as `forge-node`: Forge adds
 `--add-host forge-node:host-gateway` to the containers and compose stack
 services it deploys. See
 [Send and search service logs](/docs/guides/application-logs/).
+
+Container traffic to the bridge gateway passes the host's `INPUT` chain.
+When a raw `iptables` `INPUT` chain refuses by default (a `DROP` policy, a
+final `REJECT` or `DROP` rule, or a ufw chain), the root helper inserts one
+rule at the top:
+
+```text
+-A INPUT -d <bridge-gateway> -p tcp --dport 5341 -m comment --comment forge-node-port -j ACCEPT
+```
+
+The helper does not save the rule. It checks once per helper start and
+bridge gateway, so it adds the rule again after a reboot. After a firewall
+reload that drops the rule, restart the helper (`sudo systemctl restart
+forge-agent-helper`). When the rule is
+missing, or a pure nftables `input` chain may refuse the traffic (Forge does
+not edit nftables), the node reports the `log_listener_blocked` fact and the
+node page shows a warning. Container stdout and stderr are still collected
+either way; only structured logs sent to `forge-node:5341` are affected.
 
 The agent reads the bridge gateway from the Docker engine. When that
 address is not on the host (a node that itself runs in a container and

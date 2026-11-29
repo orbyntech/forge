@@ -178,6 +178,8 @@ impl CommandExecutor for LocalExecutor {
                 // acts on an adopted container until the first deploy
                 // replaces it. Older agents omit it.
                 "adopted_containers": cfg!(unix),
+                // Understands `adopted_unit` on native app specs (D-186).
+                "adopted_units": cfg!(target_os = "linux"),
                 // Pushes native service container states for the service
                 // reconciler (D-177).
                 "app_states": cfg!(unix),

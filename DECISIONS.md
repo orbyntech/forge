@@ -6149,3 +6149,11 @@ hand.
 **Why.** Operators set up an app with a key and later need it again (a new replica, a lost config file); replacing the key means touching every app that uses it. The owner chose reveal over rotate-only (lab findings, 2026-11-29).
 
 **Trade-offs.** This breaks "store only hashes of tokens" for this one token type: anyone holding the database and the master key can read every ingest key. The hash lookup and the narrow scope of a key (it can only add events to its own service) are unchanged. Older keys stay unrevealable rather than being migrated.
+
+## D-186 Adopting an existing systemd unit as a native service
+
+**Decision.** `POST /api/v1/services/adopt` also takes `unit` (with an optional `listen_port`) instead of `container`. Forge checks that the unit exists through the agent's `service_status` command and records a `systemd` service with `adopted_from` set to the unit name, plus an instance on that node marked deployed. The node spec carries it as `AppSpec::adopted_unit`, and the health policy as `ApplySpec::unit`. On the agent, `start`, `stop`, `restart`, `status`, `logs`, `probe` and the default health check act on that unit. `deploy` and `prepare` are refused there, and `remove` and `retire` release the unit without touching it. The server refuses deploys (API, rollouts) before they reach the node, and the reconciler leaves adopted services alone. Agents report `adopted_units`; adopting needs it (`409 agent_update_required`). Units named `forge-…` are refused. The command is optional in the spec of an adopted unit.
+
+**Why.** App Store packages are node-level, so a project's view of its stack had no databases, and health and dependencies could not see them (lab finding, gap 6). The owner chose adopting units over linking package installations to environments, because it also covers units that did not come from the App Store.
+
+**Trade-offs.** Unlike an adopted container, an adopted unit never becomes Forge-managed: its files, configuration and upgrades stay with whatever installed it, and Forge cannot redeploy it. Reading the unit needs no environment values, so there is no `container.inspect_env` step. Removing the service does not stop the unit.

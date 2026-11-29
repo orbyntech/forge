@@ -68,7 +68,8 @@ With `-o json` each row has the fields of
 
 Columns: `NAME` (the name every node resolves), `KIND` (`node` or
 `service`), `NODE` (the node's label; for a service, the node running it),
-`ADDRESS` (the address Forge sees the node connect from), `MESH` (the
+`ADDRESS` (the address Forge sees the node connect from; for a node whose
+agent connects over loopback, its first interface address), `MESH` (the
 node's fabric address, used by nodes in the same fabric), `PORTS`
 (`<node port>/<proto>-><container port>`).
 

@@ -597,11 +597,15 @@ export interface Service {
   adopted_from?: string | null;
 }
 
-/** `POST /services/adopt`: take over a running container as a service. */
+/** `POST /services/adopt`: take over a running container, or an existing systemd unit, as a service. Give `container` or `unit`. */
 export interface ServiceAdopt {
   environment_id: string;
   server_id: string;
-  container: string;
+  container?: string;
+  /** An existing systemd unit (`postgresql.service`), adopted as a native service. */
+  unit?: string;
+  /** With `unit`: the TCP port it listens on, for the default health check. */
+  listen_port?: number;
   name?: string;
 }
 

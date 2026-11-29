@@ -74,8 +74,8 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
         nodes.push(node_id(&mut api, n).await?);
     }
 
-    let from = a.from.as_deref().map(crate::cmds::parse_since).transpose()?;
-    let to = a.to.as_deref().map(crate::cmds::parse_since).transpose()?;
+    let from = a.from.as_deref().map(|s| crate::cmds::parse_time_back("--from", s)).transpose()?;
+    let to = a.to.as_deref().map(|s| crate::cmds::parse_time_back("--to", s)).transpose()?;
 
     for (k, v) in [
         ("services", (!services.is_empty()).then(|| services.join(","))),

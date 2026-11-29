@@ -16,6 +16,8 @@ need `server.manage` on the node. `endpoint enable` and `endpoint disable`
 need `server.command` with an MFA-verified session. Engine API calls need
 the action of their class; see the
 [catalog](/docs/reference/docker-api-catalog/#classes). `catalog` needs `view`.
+`inspect` needs `server.manage` on the node; `inspect --reveal-env` needs
+`container.inspect_env` with an MFA-verified session.
 
 The sample output below comes from a lab node `lab-c` (addresses changed to
 the `192.0.2.0/24` documentation range).
@@ -30,6 +32,7 @@ the `192.0.2.0/24` documentation range).
 | [`forge docker endpoint check`](#forge-docker-endpoint-check) | Asks dockerd now and records its version or the failure |
 | [`forge docker catalog`](#forge-docker-catalog) | Lists every Engine API call Forge forwards, with the Forge action it needs |
 | [`forge docker api`](#forge-docker-api) | Makes one Engine API call on a node and streams the answer |
+| [`forge docker inspect`](#forge-docker-inspect) | Shows one container's details through the node's agent, optionally with its environment values |
 
 Exit codes follow the [common exit codes](/docs/reference/cli/#exit-codes):
 `0` success, `2` invalid flags, a bad path or a `400`/`413` answer, `3` not
@@ -225,6 +228,60 @@ In Git Bash on Windows, MSYS turns an argument that starts with `/` into a
 Windows path. Run `export MSYS_NO_PATHCONV=1`, or leave out the leading
 slash: `forge docker api <node> GET version`.
 :::
+
+### forge docker inspect
+
+Shows one container's details through the node's agent
+(`POST /api/v1/servers/{id}/containers` with `op: "inspect"`). It works
+without the Docker Engine API endpoint. Needs `server.manage` on the node.
+Without `--reveal-env` the result lists only the environment variable names
+(`env_keys`).
+
+**Synopsis**
+
+```text
+forge docker inspect [OPTIONS] <NODE> <CONTAINER>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<node>` | string | — | yes | Node id, host name or name | `lab-c` |
+| `<container>` | string | — | yes | Container id or name: `[A-Za-z0-9][A-Za-z0-9_.-]`, at most 128 characters | `web-test` |
+| `--reveal-env` | flag | off | no | Also return the environment values as `env: [{key, value}]`. Needs `container.inspect_env` (in `platform_admin`, `workspace_admin` and `operator`) and an MFA-verified session. The values are not stored with the job. Audited as `container.env.reveal`, with the container id and never the values | `--reveal-env` |
+
+:::caution
+`--reveal-env` prints passwords and tokens that the container holds in
+plain text on your terminal. Do not run it in a recorded session or pipe it
+into a file others can read.
+:::
+
+**Examples**
+
+```sh
+# A container's image, state, mounts and variable names
+forge docker inspect <node-name> web-test
+
+# Include the environment values, as JSON
+forge -o json docker inspect <node-name> web-test --reveal-env
+```
+
+**Output**
+
+The answer `{job_id, status, result}` as a key/value list; `-o json` prints
+it in the `result` envelope. `result` is the container's inspect data, with
+`env` added when you pass `--reveal-env`. When the node cannot read the
+container (no such container, Docker stopped), `status` is `failed` and
+`error` says why; the exit code is still `0`. When the node does not answer
+within 25 seconds, `status` is `running`: follow `job_id` with
+[`forge jobs get`](/docs/reference/cli/jobs/).
+
+Exit codes: `0` answered (check `status`); `2` an invalid container id; `3`
+not signed in; `4` no `server.manage`, or no `container.inspect_env` with
+`--reveal-env`; `5` `--reveal-env` needs an MFA-verified session; `6` no
+such node; `7` the node's agent cannot return environment values
+(`agent_update_required`).
 
 ## Images, volumes and networks
 

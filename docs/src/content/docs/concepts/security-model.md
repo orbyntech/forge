@@ -246,6 +246,29 @@ the value goes to a node and never back to the caller; a plain API key does
 not. Revealing a password still needs a browser session: no API key, elevated
 or not, can read a value back.
 
+Sealed service variables can be read back the same way: `secret.read` on the
+service's environment (platform and workspace administrators), an
+MFA-verified session and no API key. Each reveal and each refusal is audited
+as `service.env_reveal`, with the variable name and never the value.
+
+### Tokens Forge stores as hashes
+
+Session tokens, API keys, enrollment tokens and file grant tokens are stored
+only as SHA-256 hashes; Forge cannot show them again. Log ingest keys
+(`flk_…`) are the exception (decision D-185 in `DECISIONS.md`):
+
+- Ingestion still looks a key up by its SHA-256 hash only.
+- Forge also keeps the token sealed with the envelope key, bound to the
+  key's id (`log-key:<id>`), so a platform or workspace administrator can
+  reveal it: `secret.read` on the environment, MFA, no API key, audited as
+  `service.log_key.reveal` without the token.
+- Keys created before this change have no sealed copy. They cannot be
+  revealed, only replaced.
+
+The trade-off: anyone who holds both the database and the key-encryption
+key can read every ingest key. A key can only add events to its own
+service, so the exposure is limited to writing log events.
+
 ## Port tunnels
 
 A port tunnel is the only remote path into a node besides the browser

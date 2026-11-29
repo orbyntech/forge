@@ -1,6 +1,6 @@
 ---
 title: forge sites and forge certificates
-description: Create, preview, apply, remove, renew and delete ingress sites, and upload, list and delete TLS certificates.
+description: Create, preview, apply, remove, renew, read the logs of and delete ingress sites, and upload, list and delete TLS certificates.
 sidebar:
   order: 19
 ---
@@ -23,6 +23,7 @@ Every command takes the [global flags](/docs/reference/cli/#global-flags).
 | [`forge sites apply`](#forge-sites-apply) | Pushes the site to its edge nodes and publishes its DNS records |
 | [`forge sites remove`](#forge-sites-remove) | Takes the site off its edge nodes and keeps the definition |
 | [`forge sites renew`](#forge-sites-renew) | Renews the site's Let's Encrypt certificate now |
+| [`forge sites logs`](#forge-sites-logs) | Prints the last lines of a site's own access or error log on one edge |
 | [`forge sites delete`](#forge-sites-delete) | Deletes a site definition |
 | [`forge certificates list`](#forge-certificates-list) | Lists uploaded certificates |
 | [`forge certificates create`](#forge-certificates-create) | Uploads a certificate chain and private key |
@@ -561,6 +562,54 @@ permission denied; `5` MFA needed; `6` no such site; `9` server unreachable;
 **See also**: [`forge certificates list`](#forge-certificates-list),
 [Choose certificates](/docs/guides/ingress/#choose-certificates).
 
+### forge sites logs
+
+Prints the last lines of the site's own access log, or with `--error` its
+error log, on one edge (`GET /api/v1/sites/{id}/logs`). The files are
+`/var/log/nginx/forge/<name>.access.log` and `<name>.error.log`. Forge
+returns at most the last 1000 lines and 512 KiB. Needs `view` on the
+workspace and `server.manage` on that edge, which must be one of the
+site's edges.
+
+The access log holds each request line, including the query string, unless
+the site sets [`access_log_query`](#site-spec) to `masked` or `off`.
+
+**Synopsis**
+
+```text
+forge sites logs [OPTIONS] --node <NODE> <SITE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<site>` | site id or name | — | yes | The site | `shop` |
+| `--node <NODE>` | node id, host name or display name | — | yes | The edge to read from | `--node lab-e` |
+| `--error` | flag | off (access log) | no | Read the error log instead of the access log | `--error` |
+
+**Examples**
+
+```sh
+# The access log on one edge
+forge sites logs shop --node lab-e
+# The error log, last 20 lines
+forge sites logs shop --node lab-e --error | tail -n 20
+```
+
+**Output**
+
+The log text as is. With `-o json`, the answer
+`{job_id, status, result: {path, size, log, missing?}}`; `missing` is
+`true` when the file does not exist yet (the site has had no request on
+that edge).
+
+Exit codes: `0` success; `2` the node is not one of the site's edges, or
+the name is ambiguous; `3` not signed in; `4` no `server.manage` on the
+edge; `6` no such site or node; `9` server unreachable.
+
+**See also**: [Read the logs](/docs/guides/ingress/#read-the-logs).
+
 ### forge sites delete
 
 Deletes a site definition. A site that is still applied on any edge cannot be
@@ -823,7 +872,7 @@ when you apply.
 | `proxy` | object | see below | Proxy options of the default rule |
 | `redirect` | object | none | With `kind: "redirect"`: `{"to": "https://…", "code": 301, "keep_path": true}`. `code` is 301, 302, 307 or 308 |
 | `static_root` | object | none | With `kind: "static"`: `{"root": "/srv/…", "index": "index.html", "spa": false}`. `root` must be inside an approved file root on every edge |
-| `rules` | list of rules | `[]` | Up to 50 path rules, matched before `/` (see below) |
+| `rules` | list of rules | `[]` | Up to 50 path rules, matched before `/` (see below). Rules with the same targets, standby and balance share one Nginx upstream block |
 | `tls` | enum: `off`, `acme`, `uploaded` | `off` | `acme`: Let's Encrypt over HTTP-01 (needs Certbot on the edges). `uploaded`: the certificate in `cert_id` |
 | `acme_email` | string | `""` | Contact email for Let's Encrypt. Required with `tls: "acme"` |
 | `cert_id` | id | `""` | Uploaded certificate id. Required with `tls: "uploaded"`; it must cover every domain and must not have expired |
@@ -837,6 +886,8 @@ when you apply.
 | `gzip` | object | none | Compression: `{"level": 5, "types": ["text/css", …]}`, level 1–9, at most 50 MIME types |
 | `access` | object | none | `{"deny": [], "allow": [], "basic_auth": {"realm": "Restricted", "users": [{"user": "ops", "password": "…"}]}, "hotlink": {"referers": [], "extensions": ["jpg"]}}`. Addresses are IPs or CIDRs (500 in total). Send `{"user": "ops"}` without `password` to keep the stored password; Forge stores only a SHA-512 crypt hash and never returns it |
 | `redirects` | list | `[]` | Up to 100 `{"from": "www.example.com" or "/old", "to": "https://…", "code": 301, "keep_path": true}`. A domain `from` must be one of the site's domains |
+| `access_log_query` | enum: `full`, `masked`, `off` | `full` | What the site's own access log keeps of each request's query string. `full`: the whole request line. `masked`: the value of the first occurrence of each of `access_token`, `token`, `code`, `sig`, `signature`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `password`, `key` and `id_token` (and the keys in `access_log_mask_keys`), matched without regard to case, becomes `***`. `off`: method, path and protocol only. The `Referer` header is logged as sent either way. The Forge traffic log never holds the URI. Takes effect on the next apply. Example: `"masked"` |
+| `access_log_mask_keys` | list of strings | `[]` | With `masked`, up to 20 more query keys to mask: letters, digits, `_`, `-` and `.`, at most 64 characters each. Example: `["session", "api_key"]` |
 | `custom` | string | `""` | The custom configuration file, included inside the `server` blocks; directives from the [allowlist](/docs/guides/ingress/#custom-configuration) only |
 | `cluster_id` | id | none | Older form of `placement` with `kind: "cluster"`, still read when `placement` is absent |
 | `edges` | list of node ids | `[]` | Older form of `placement` with `kind: "nodes"`, still read when `placement` is absent. Ignored when `cluster_id` is set |

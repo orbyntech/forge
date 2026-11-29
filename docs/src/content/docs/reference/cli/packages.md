@@ -110,7 +110,7 @@ Exit codes: `0` success; `3` not signed in; `9` server unreachable.
 
 Lists the installations on the nodes you can see: package, node, version,
 lifecycle status, service state and update policy. Needs `view` on each node; other
-nodes' installations are left out.
+nodes' installations are left out. `forge packages list` is an alias.
 
 **Synopsis**
 

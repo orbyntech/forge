@@ -355,6 +355,58 @@ On an edge with a cluster profile, the access log uses the profile's
 **Access log** format (`combined`, `json` or `off`). Apply the endpoints
 again after you change it.
 
+### Keep tokens out of the access log
+
+By default the access log holds each request's full URL, query string
+included. Some apps must put a token in the URL: SignalR and WebSocket
+clients send `?access_token=<jwt>`, presigned storage links carry
+`X-Amz-Signature`, and OAuth callbacks carry `code`. Those values then sit
+in plain text in the log on every edge.
+
+1. Open the endpoint and go to **Logs**.
+2. Under **Query strings in the access log**, pick one:
+   - **Full** (`full`, the default): log the whole URL.
+   - **Masked** (`masked`): replace the values of `access_token`, `token`,
+     `code`, `sig`, `signature`, `X-Amz-Signature`, `X-Amz-Credential`,
+     `X-Amz-Security-Token`, `password`, `key` and `id_token` with `***`.
+     Keys match without regard to case; only the first occurrence of each
+     key is masked.
+   - **Path only** (`off`): log the method, path and protocol, no query
+     string.
+3. With **Masked**, add your own keys under **More keys to mask (comma
+   separated)**, up to 20, such as `session, api_key`.
+4. Save and apply the endpoint. The change takes effect on the next apply.
+
+Changing it needs `workspace.manage` and is audited as `site.update`. In a
+site spec the fields are `access_log_query` and `access_log_mask_keys`; see
+the [site spec](/docs/reference/cli/sites-certificates/#site-spec):
+
+```json
+{
+  "name": "chat",
+  "domains": ["chat.example.com"],
+  "upstreams": ["192.0.2.21:8080"],
+  "access_log_query": "masked",
+  "access_log_mask_keys": ["session"]
+}
+```
+
+A masked line looks like this:
+
+```text
+192.0.2.50 - - [29/Nov/2026:10:02:11 +0000] "GET /hub/negotiate?access_token=***&negotiateVersion=1 HTTP/1.1" 200 312 "-" "Mozilla/5.0"
+```
+
+:::caution
+The `Referer` header is logged as the browser sent it and is not masked. A
+page whose own URL holds a token leaks it through the next request's
+`Referer`. Masking also stops at the first occurrence of each key. Use
+**Path only** when no query string may reach the log.
+:::
+
+The Forge traffic log (`/var/log/nginx/forge-traffic.log`) never holds the
+URI, whatever you choose.
+
 ## Publish DNS records for an endpoint
 
 In **Placement**, under **DNS**, tick
@@ -382,7 +434,9 @@ that cluster's **Routing** tab, with `"source": "edges"` in
 For **Service** and **Node port** targets, Forge uses the node's
 cluster-network (mesh) address only when the node's mesh is up and every
 edge of the endpoint is up in the same cluster network. Otherwise it uses
-the node's own address, the one the server sees it connect from. One
+the node's own address, the one the server sees it connect from (for the
+control plane's own node, which connects over loopback, its first interface
+address instead of `127.0.0.1`). One
 upstream list serves every edge, so a single edge outside the network makes
 Forge use the own addresses. This is the same rule as
 [local names](/docs/concepts/local-names/).

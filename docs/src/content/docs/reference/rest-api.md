@@ -891,7 +891,9 @@ environment of the project and their services.
 
 **Node `facts`** (`GET /servers`, `GET /servers/{id}`): an object with any of
 `hostname`, `os`, `os_version`, `kernel`, `arch`, `cpus`, `agent_version`,
-`address` (where the agent connects from), `ssh_principals` (boolean: sshd
+`address` (where the agent connects from; when that is loopback, as for an
+agent on the control plane's own host, the node's first interface address
+that is not loopback, link-local or a container bridge), `ssh_principals` (boolean: sshd
 accepts only node-bound certificates),
 `login_accounts` (array of strings: the accounts a terminal can log in as,
 at most 64; empty on Windows), `collected_at_ms` (epoch ms), and
@@ -2079,8 +2081,9 @@ rm -f report-header
 | --- | --- | --- |
 | GET | `/services?environment_id=&cluster_id=` | `view` (filtered: on the environment, or on the service itself for a grant at one service) — with instances and `can_deploy`; secret values never included. `cluster_id` keeps services in that cluster's environments and is ignored when `environment_id` is given |
 | POST | `/services` | `deploy` on the environment — `{environment_id, name, runtime, command, working_dir, listen_port, image, ports, volumes, env_files, restart, env:[{key, value, secret}], dependencies:[{package, version, params}], cpu_millis, memory_mb, entrypoint, user, hostname, labels, extra_hosts, healthcheck, stop_timeout_secs, read_only, log_max_mb, restart_policy, restart_max_attempts, cap_add, cap_drop, ulimits, tmpfs, dns, sysctls, devices, init, networks, secret_files:[{kind: secret\|config, item, target, mode?, uid?, gid?}]}`; only `environment_id`, `name` and `runtime` are required. `runtime` is `systemd` or `container` (`400` otherwise). Every field, with its type and default, is listed under [Service definition](/docs/reference/cli/services/#service-definition). `listen_port` (integer 1–65535, optional) is the TCP port a `systemd` service listens on; Forge's default health check connects to it. It is refused for containers (containers publish `ports`). Container `volumes` may not mount the Docker socket, system paths (`/`, `/etc`, `/var/lib/docker`, …) or Forge's folders (`/opt/forge`, `/var/lib/forge-agent`, `/etc/forge`); the node checks the resolved path again. `secret_files` names credential vault items (never values) mounted as files ([secrets and configs](/docs/reference/services-yaml/#secrets-and-configs)); each item not referenced before needs the vault attach rules (platform administrator and `secret.read` with MFA, from a browser session or an elevated API key; a plain API key answers `403`, with a message naming both ways), else `403` audited as a denial. The same rules apply to `PUT /services/{id}` and `POST /services/apply`; an unknown name answers `400`. Refused for Swarm services. Audit records list the items as `vault_items` |
-| POST | `/services/adopt` | `deploy` on the environment, `server.manage` and `container.inspect_env` (MFA) on the node — `{environment_id, server_id, container, name?}`: reads a running container on the node into a new `container` service and records an instance on that node, deployed and running, without recreating or restarting the container. → `201 {service, instance}`. See [Adopt a container as a service](/docs/guides/adopt-container/). `409 agent_update_required` when the node's agent does not report the `adopted_containers` fact; containers named `forge-app-…` are refused. Linux nodes with Docker only. Audited as `service.adopt` |
+| POST | `/services/adopt` | `deploy` on the environment, `server.manage` on the node, and for a container `container.inspect_env` (MFA) on the node — `{environment_id, server_id, container?, unit?, listen_port?, name?}`, with exactly one of `container` and `unit`. With `container`: reads a running container on the node into a new `container` service and records an instance on that node, deployed and running, without recreating or restarting the container. With `unit` (a systemd unit such as `postgresql.service`; `.service` is added when missing, `forge-…` units are refused): records a native `systemd` service whose actions and default health check act on that unit; `listen_port` (integer) adds a TCP check. Forge never deploys over an adopted unit (`409`) and removing the service leaves the unit alone. → `201 {service, instance}`. See [Adopt a container as a service](/docs/guides/adopt-container/). `409 agent_update_required` when the node's agent does not report the `adopted_containers` (container) or `adopted_units` (unit) fact; `409` when the unit does not exist. Audited as `service.adopt` |
 | GET / PUT / DELETE | `/services/{id}` | `GET`: `view` on the service (a grant on its environment covers it); includes `can_deploy` and `version`. `PUT` / `DELETE`: `deploy` on the environment. In a PUT, an empty secret value keeps the stored one. A PUT that carries `version` saves only when the stored version still matches; otherwise it answers `409` (`this service changed since you opened it; reload to see the latest version`) and changes nothing. Every save increases `version` by one. `secrets_changed_at` (epoch ms or `null`) is set when a vault item the service mounts as a file is rotated or renamed (`PUT /vault/items/{id}`, audited with `services_to_redeploy`) and cleared by the next successful deploy that started after it |
+| POST | `/services/{id}/env/{key}/reveal` | `secret.read` on the service's environment (`platform_admin`, `workspace_admin`), MFA step-up; refused with an API key (`403`, audited as a denial) — no body → `{key, value}`: the stored value of the variable `key`. A secret variable's sealed value is opened; a plain variable returns its value. `404` when the service has no such variable. Every reveal is audited as `service.env_reveal` with the service and variable name, never the value |
 | PUT | `/services/{id}/instances` | `deploy` + `server.manage` on each node — `[{server_id, role: active\|standby}]`. For a `systemd` service, each newly added Linux node gets an `app.action` job with action `prepare`: the node creates the service's account and folder `/srv/forge/apps/<environment>/<service>`, and Forge approves a writable service file root on it, so you can upload code before the first deploy. Removing a placement that was never deployed removes that root |
 | POST | `/services/{id}/deploy` | `deploy` on the service (a grant on its environment covers it) → `202` with the array of jobs started: first the `package.action` install jobs, then one `app.action` job per node. Installs: for a container, Docker Engine (package `docker`) on each Linux node that has no Docker Engine installation from the App Store (installed or being installed) and that answers that Docker is not available (the server asks the connected node, read-only, and waits up to 15 seconds; an engine installed outside Forge, or a node that does not answer, gets no install); then one per node and runtime of the definition's `dependencies` that the node lacks (not installed in that version, and not being installed). Starting an install needs `package.manage` (MFA) on that node; otherwise `403` and nothing starts. Each `app.action` job waits for its node's installs. `409` when the service is placed on no node. Audited as `service.deploy` with `nodes`, `privileged_mounts` and `runtime_installs` (the number of install jobs started). A container volume whose host path lies outside `/srv/forge/apps/<environment>/<service>/` and the node's approved file roots also needs `stack.privileged` (MFA); otherwise `403` and no job starts. The same applies to added capabilities (`cap_add`), `devices` and `sysctls`. The job payload lists all of these in `privileged_mounts` (`cap_add:NET_ADMIN`, `device:/dev/fuse`, `sysctl:net.core.somaxconn`). A deploy of a service that uses `restart_policy` or any container option fails on a node whose agent does not report the `container_options` fact (agents older than this release). Likewise a service with `secret_files` fails on an agent without the `service_files` fact ("update the agent first"). The deploy step unseals the vault items and sends the values only in the signed command; no response, job or audit record carries them |
 | POST | `/services/{id}/instances/{server_id}/actions` | `{action, tail?, cursor?}`: `prepare`, `deploy`, `start`, `stop`, `restart`, `remove` (`deploy`); `status`, `logs`, `follow` (`view`), checked on the service, so a grant at one service is enough. Another action answers `400`. Each action runs as an `app.action` job on the service, which also needs `job.create` there. `tail` is clamped to 0–5000. `follow` returns one segment of new lines (about 50 s) and the `cursor` to pass to the next call. `deploy` has the same volume rule as `/services/{id}/deploy` and installs nothing |
@@ -2106,7 +2109,10 @@ stored on the service (`spec.console`) and never sent to a node.
 The list endpoint leaves both out.
 
 `adopted_from` (string or `null`) is set on a service made by
-`POST /services/adopt`: the name of the container it was read from. Until the
+`POST /services/adopt`: the name of the container it was read from, or the
+systemd unit (`postgresql.service`) of an adopted native service. An
+adopted unit stays adopted: deploys answer `409`, and the rest of this
+paragraph applies to containers only. Until the
 first deploy, instance actions (`start`, `stop`, `restart`, `status`, `logs`)
 act on that container and the service reconciler leaves the service alone.
 The first deploy stops it, starts `forge-app-<environment>-<service>`, removes
@@ -2402,7 +2408,7 @@ search per user per node runs at a time.
 | Method | Path | Body | Description |
 | --- | --- | --- | --- |
 | POST | `/servers/{id}/files/chmod` | `{root?, path, mode, recursive = false, dry_run = false}` | Sets permission bits (Linux node, directory and app roots; on app roots without setuid and setgid). `mode` is octal (`"0644"`). Needs `file.admin` (MFA). Returns `{changed, unchanged, skipped, sample: [{path, before, after}]}`; `dry_run` only counts |
-| POST | `/servers/{id}/files/chown` | `{root?, path, owner?, group?, recursive = false, dry_run = false}` | Sets owner and/or group by name. Refused on app roots. Needs `file.admin` (MFA). Same answer as `chmod` |
+| POST | `/servers/{id}/files/chown` | `{root?, path, owner?, group?, recursive = false, dry_run = false}` | Sets owner and/or group by name, or by numeric id (an id needs no account on the node). Refused on app roots. Needs `file.admin` (MFA). Same answer as `chmod` |
 | GET | `/servers/{id}/files/acl?root=&path=` | | `{path, acl, mode?}`: the Windows ACL as `icacls` prints it, or the POSIX mode on Linux. Read-only |
 | POST | `/servers/{id}/files/compress` | `{root?, sources, dest, format?}` | Packs 1–500 files and folders into a new `.zip` or `.tar.gz` (`format` follows the name); never overwrites. Returns `{dest, size, entries, bytes, skipped}` |
 | POST | `/servers/{id}/files/extract` | `{root?, archive, dest, replace = false}` | Unpacks `.zip`, `.tar`, `.tar.gz` or `.tgz` into a new folder `dest` (`409` if it exists). With `replace: true`, an existing folder `dest` is replaced: the archive is unpacked next to it, then swapped in (in one atomic step on Linux, so a site served from `dest` never misses its files), and the old content is deleted. `replace` also needs `file.delete`. Returns `{dest, entries, bytes, skipped, replaced}` |
@@ -3108,6 +3114,7 @@ analytics database. See [Send and search service logs](/docs/guides/application-
 | GET | `/services/{id}/log-keys` | `log.manage` on the service → array of key objects |
 | POST | `/services/{id}/log-keys` | `log.manage` on the service — `{name}` (1 to 80 characters, no control characters) → `201` `{key, token}`. Audited as `service.log_key.create` |
 | DELETE | `/log-keys/{id}` | `log.manage` on the key's service → `204`. Audited as `service.log_key.revoke` |
+| POST | `/log-keys/{id}/reveal` | `secret.read` on the key's service's environment (`platform_admin`, `workspace_admin`), MFA step-up; refused with an API key (`403`, audited as a denial) — no body → `{id, token}`. `409` for a key created before Forge kept tokens sealed: create a new key instead. Audited as `service.log_key.reveal` with the key's id, name and prefix, never the token |
 
 ### Ingest body
 
@@ -3176,6 +3183,7 @@ included.
 | --- | --- | --- |
 | `id` | UUID | UUIDv7 assigned at ingest |
 | `service_id`, `service` | id or `null`, string or `null` | The service and its name; `null` for a container line that belongs to no service |
+| `environment_id` | id or `null` | The service's environment, to tell apart services with the same name in different environments or projects; `null` with `service_id` |
 | `ts` | epoch ms | When the app says the event happened |
 | `node_ts` | epoch ms or `null` | When a node's agent received it; reserved for agent ingest, `null` today |
 | `ingest_ts` | epoch ms | When Forge stored it; retention counts from here |
@@ -3208,8 +3216,11 @@ placement change is picked up within 30 seconds. Serilog sends
 | `created_at`, `last_used_at` | epoch ms | `last_used_at` is updated at most once a minute; `null` until first use |
 | `created_by` | id or `null` | The user who created it |
 
-`token` (in the create response only) starts with `flk_`. Forge stores only
-its SHA-256 hash and cannot return it again.
+`token` (in the create and reveal responses only) starts with `flk_`. Forge
+checks ingest against its SHA-256 hash and keeps the token itself sealed with
+the server's envelope key, so `POST /log-keys/{id}/reveal` can return it to
+an administrator. Keys created before tokens were sealed have only the hash
+and answer `409` to a reveal.
 
 ### Errors
 
@@ -3217,7 +3228,8 @@ its SHA-256 hash and cannot return it again.
 | --- | --- | --- |
 | `401` | `invalid_api_key` | Ingest without a key, or with an unknown or revoked key |
 | `400` | | A line that is not a JSON object, more than 10,000 events, an invalid cursor or level, `before` with `after`, a histogram window that is empty or longer than 31 days, or an invalid key name |
-| `403` | | The caller lacks `log.read` or `log.manage` on the named service |
+| `403` | | The caller lacks `log.read` or `log.manage` on the named service, or `secret.read` for a reveal, or revealed with an API key |
+| `409` | | Reveal of a key created before tokens were sealed |
 | `404` | | Unknown service or key |
 | `503` | `analytics_off` | `[analytics] engine = "off"` |
 | `503` | `analytics_worker_down` | The analytics worker process is restarting; clients should retry |
