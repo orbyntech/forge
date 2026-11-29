@@ -291,7 +291,41 @@ Commands:
   test   Sends a test message now and prints the SMTP result
 ```
 
-`set` takes:
+### forge-server system-email get
+
+Prints the SMTP settings, never the password.
+
+```text
+Usage: forge-server system-email get [OPTIONS]
+```
+
+**Examples**
+
+```sh
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml system-email get
+```
+
+```powershell
+& "C:\Program Files\Orbyn Forge\forge-server.exe" --config "C:\ProgramData\Orbyn Forge\forge.toml" system-email get
+```
+
+**Sample output**
+
+```text
+smtp.example.com:587 (starttls), user forge, from Forge <forge@example.com>
+```
+
+Without settings it prints `not set: Forge sends no account mail`.
+
+### forge-server system-email set
+
+Sets the SMTP server, replacing the stored settings. With `--username`, pipe
+the password with `--password-stdin`; without it, the stored password is
+kept, but only for the same server, port, TLS mode and user.
+
+```text
+Usage: forge-server system-email set [OPTIONS] --host <HOST> --from <FROM>
+```
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
@@ -303,35 +337,72 @@ Commands:
 | `--from <FROM>` | string | | Yes | Sender | `--from 'Forge <forge@example.com>'` |
 | `--subject-prefix <SUBJECT_PREFIX>` | string | none | No | Put before every subject, up to 40 characters | `--subject-prefix '[forge]'` |
 
-`test` takes `--to <TO>` (string, required): the recipient.
-
 **Examples**
 
 ```sh
 printf '%s\n' "$SMTP_PASSWORD" | sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml \
   system-email set --host smtp.example.com --username forge --password-stdin --from 'Forge <forge@example.com>'
-sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml system-email test --to <address>
-sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml system-email get
-```
-
-```powershell
-& "C:\Program Files\Orbyn Forge\forge-server.exe" --config "C:\ProgramData\Orbyn Forge\forge.toml" system-email get
 ```
 
 **Sample output**
 
 ```text
-$ forge-server system-email get
-smtp.example.com:587 (starttls), user forge, from Forge <forge@example.com>
-$ forge-server system-email test --to ops@example.com
+System email set. Check it with: forge-server system-email test --to <address>
+```
+
+A refused field fails with exit code `1` and names it, for example
+`invalid input: password: required with a new username, or when the SMTP
+host, port or TLS mode changes`.
+
+### forge-server system-email clear
+
+Removes the settings: Forge sends no account mail, and the sign-in page no
+longer offers a reset link.
+
+```text
+Usage: forge-server system-email clear [OPTIONS]
+```
+
+**Examples**
+
+```sh
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml system-email clear
+```
+
+**Sample output**
+
+```text
+System email cleared: Forge sends no account mail.
+```
+
+### forge-server system-email test
+
+Sends a test message now with the stored settings and prints the SMTP
+result.
+
+```text
+Usage: forge-server system-email test [OPTIONS] --to <TO>
+```
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--to <TO>` | string | | Yes | Recipient | `--to ops@example.com` |
+
+**Examples**
+
+```sh
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml system-email test --to <address>
+```
+
+**Sample output**
+
+```text
 sent to ops@example.com (smtp:250)
 ```
 
-Without settings, `get` prints `not set: Forge sends no account mail`. A
-refused field fails with exit code `1` and names it (for example
-`invalid input: password: required with a new username, or when the SMTP
-host, port or TLS mode changes`); a test the SMTP server refused fails with
-`Error: not sent to <address>: smtp:550`.
+A message the SMTP server refused fails with exit code `1`:
+`Error: not sent to <address>: smtp:550`. Without settings:
+`Error: no system email server is set`.
 
 ## forge-server config
 
