@@ -347,26 +347,29 @@
     "GET /api/v1/webhooks/{id}/deliveries": "forge webhooks deliveries",
     "GET /api/v1/stack-templates": "forge stacks templates",
     "POST /api/v1/stacks/from-template": "forge stacks from-template",
-    "GET /api/v1/clusters/{id}/swarm/task-stats": "forge swarm stats"
+    "GET /api/v1/clusters/{id}/swarm/task-stats": "forge swarm stats",
+    "GET /api/v1/sites/{id}/logs": "forge sites logs",
+    "GET /api/v1/logs": "forge logs",
+    "GET /api/v1/services/{id}/log-keys": "forge services log-keys list",
+    "POST /api/v1/services/{id}/log-keys": "forge services log-keys create",
+    "DELETE /api/v1/log-keys/{id}": "forge services log-keys revoke",
+    "POST /api/v1/log-keys/{id}/reveal": "forge services log-keys reveal",
+    "POST /api/v1/services/{id}/env/{key}/reveal": "forge services reveal-env",
+    "POST /api/v1/servers/{id}/containers": "forge docker inspect (op inspect); other ops through `forge api call`"
   },
   "api": {
     "POST /api/v1/sites/{id}/cache/clear": "the endpoint editor (Performance → Clear cache); `forge api call` for scripts",
-    "GET /api/v1/sites/{id}/logs": "the endpoint editor (Logs); `forge api call` for scripts",
     "PUT /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts set` on the host; `forge api call` for scripts",
     "DELETE /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts clear` on the host; `forge api call` for scripts",
     "GET /api/v1/analytics/settings": "the Analytics settings page; `forge api call` for scripts",
     "PUT /api/v1/analytics/settings": "the Analytics settings page; `forge api call` for scripts",
     "POST /api/v1/analytics/restart": "the Analytics settings page; `forge api call` for scripts",
     "DELETE /api/v1/analytics/restart": "the Analytics settings page; `forge api call` for scripts",
-    "GET /api/v1/logs": "the log console is the Logs page; `forge api call` for scripts",
     "GET /api/v1/logs/histogram": "chart data for the Logs page; `forge api call`",
     "GET /api/v1/servers/{id}/container-metrics": "chart data for the node page; `forge api call`",
     "GET /api/v1/servers/{id}/container-metrics/{name}": "chart data for the container page; `forge api call`",
     "GET /api/v1/servers/{id}/container-telemetry": "a node setting on the node page; `forge api call` for scripts",
     "PUT /api/v1/servers/{id}/container-telemetry": "a node setting on the node page; `forge api call` for scripts",
-    "GET /api/v1/services/{id}/log-keys": "log ingest keys are managed on the service page; `forge api call`",
-    "POST /api/v1/services/{id}/log-keys": "log ingest keys are managed on the service page; `forge api call`",
-    "DELETE /api/v1/log-keys/{id}": "log ingest keys are managed on the service page; `forge api call`",
     "PATCH /api/v1/access/groups/{id}": "renaming a group is a console action; `forge api call`",
     "PUT /api/v1/environments/{id}": "renaming an environment is a console action; `forge api call`",
     "DELETE /api/v1/environments/{id}": "deleting an environment is a console action; `forge api call`",
@@ -385,7 +388,6 @@
     "GET /api/v1/secrets": "internal sealed secrets (credentials Forge manages); listed for audits",
     "DELETE /api/v1/secrets/{id}": "removing a managed secret; normally done by the owning feature",
     "PATCH /api/v1/servers/{id}": "node fields other than the name; `forge nodes rename` covers the name",
-    "POST /api/v1/servers/{id}/containers": "raw container actions; `forge stacks service` covers stack services",
     "GET /api/v1/servers/{id}/containers/{container_id}/shell": "shell inside a container (console terminal pane); `forge nodes exec -- docker exec` for scripts",
     "GET /api/v1/servers/{id}/containers/{container_id}/shell/check": "pre-flight of the console's container shell",
     "POST /api/v1/servers/{id}/dns": "per-node DNS records; managed through sites",
@@ -602,6 +604,26 @@
     },
     "GET /api/v1/clusters/{id}/swarm/task-stats": {
       "nodes": "the command passes the nodes that run the stack's tasks"
+    },
+    "GET /api/v1/logs": {
+      "service": "--service",
+      "services": "--service",
+      "instances": "not exposed: the console's per-node picks; --service with --node covers it",
+      "node": "--node",
+      "container": "--container",
+      "stack": "--stack",
+      "source": "--source",
+      "levels": "--level",
+      "q": "--query",
+      "from": "--from",
+      "to": "--to",
+      "before": "not exposed: the command prints the newest page",
+      "after": "set by --follow",
+      "limit": "--limit"
+    },
+    "GET /api/v1/sites/{id}/logs": {
+      "server_id": "--node",
+      "log": "set from --error (`error`), else `access`"
     }
   }
 }

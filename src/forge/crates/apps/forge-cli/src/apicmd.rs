@@ -273,6 +273,14 @@ pub async fn run(g: &Global, cmd: ApiCmd) -> Result<()> {
 
                     let mut path = p.clone();
 
+                    // A `-p` the path does not take was silently dropped, so
+                    // `-p service=<id>` on a query filter read everything.
+                    if let Some(extra) = unknown_param(&path, &params) {
+                        return Err(CliError::usage(format!(
+                            "{operation} has no path parameter `{extra}`; query filters go in -q {extra}=…"
+                        )));
+                    }
+
                     for (k, v) in &params {
                         // A node parameter takes a name too, like the typed commands.
                         let v = if node_param(&path, k) && !crate::cmds::looks_like_id(v) {
@@ -342,6 +350,11 @@ pub async fn run(g: &Global, cmd: ApiCmd) -> Result<()> {
     }
 }
 
+/// The first `-p` name the operation path has no `{name}` for.
+fn unknown_param<'a>(path: &str, params: &'a [(String, String)]) -> Option<&'a str> {
+    params.iter().map(|(k, _)| k.as_str()).find(|k| !path.contains(&format!("{{{k}}}")))
+}
+
 /// Whether `{k}` in an operation path names a node (`/servers/{id}`), so a
 /// hostname or display name is looked up to its id.
 fn node_param(path: &str, k: &str) -> bool {
@@ -350,7 +363,17 @@ fn node_param(path: &str, k: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::node_param;
+    use super::{node_param, unknown_param};
+
+    /// Found on the lab: `api call logs.events -p service=<id>` returned
+    /// every service's events, because the path has no `{service}`.
+    #[test]
+    fn a_param_the_path_does_not_take_is_refused() {
+        let p = vec![("service".to_owned(), "x".to_owned())];
+        assert_eq!(unknown_param("/api/v1/logs", &p), Some("service"));
+        let p = vec![("id".to_owned(), "x".to_owned())];
+        assert_eq!(unknown_param("/api/v1/servers/{id}", &p), None);
+    }
 
     /// Found on the lab: `api call … -p id=<node-name>` needed the raw id.
     #[test]

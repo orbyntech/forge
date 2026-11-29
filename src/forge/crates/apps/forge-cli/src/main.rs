@@ -25,6 +25,7 @@ mod error;
 mod filescmd;
 mod ingresscmd;
 mod login;
+mod logscmd;
 mod networkcmd;
 mod notifycmd;
 mod out;
@@ -142,6 +143,8 @@ pub enum Cmd {
     /// Audit log.
     #[command(subcommand)]
     Audit(cmds::AuditCmd),
+    /// Search service and container logs; `--follow` for new events.
+    Logs(logscmd::LogsArgs),
     /// Plugins and publisher tooling.
     #[command(subcommand, alias = "plugin")]
     Plugins(cmds::PluginsCmd),
@@ -396,6 +399,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Agents(c) => agentscmd::run(g, c).await,
         Cmd::Jobs(c) => cmds::jobs(g, c).await,
         Cmd::Audit(c) => cmds::audit(g, c).await,
+        Cmd::Logs(a) => logscmd::run(g, a).await,
         Cmd::Plugins(c) => cmds::plugins(g, c).await,
         Cmd::Stacks(c) => rescmd::stacks(g, c).await,
         Cmd::Swarm(c) => swarmcmd::run(g, c).await,

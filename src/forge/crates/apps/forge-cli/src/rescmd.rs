@@ -522,6 +522,9 @@ pub enum ServicesCmd {
     /// The service on Docker Swarm: status, scale, restart, rollback, logs.
     #[command(subcommand)]
     Swarm(crate::containercmd::ServiceSwarmCmd),
+    /// Log ingest keys: list, create, revoke and reveal.
+    #[command(subcommand)]
+    LogKeys(crate::logscmd::LogKeysCmd),
     /// Show what applying a Compose-format services file would create,
     /// change, move and remove. Changes nothing.
     Plan {
@@ -839,11 +842,15 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
         return crate::containercmd::service_swarm(g, c).await;
     }
 
+    if let ServicesCmd::LogKeys(c) = cmd {
+        return crate::logscmd::log_keys(g, c).await;
+    }
+
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
 
     match cmd {
-        ServicesCmd::Swarm(_) => Ok(()),
+        ServicesCmd::Swarm(_) | ServicesCmd::LogKeys(_) => Ok(()),
         ServicesCmd::Plan { file, environment, no_prune } => {
             let a = crate::servicefilecmd::FileArgs { file: &file, environment: &environment, prune: !no_prune };
             crate::servicefilecmd::plan(g, &mut api, &a).await

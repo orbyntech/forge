@@ -81,6 +81,12 @@ fn settings() -> Settings {
     })
 }
 
+/// Epoch milliseconds as a local date-time with its zone (see [`datetime`]).
+#[must_use]
+pub fn local_datetime(ms: i64) -> String {
+    datetime(ms, settings().offset).unwrap_or_else(|| ms.to_string())
+}
+
 /// Decides colour and paging once, from the global flags.
 pub fn init(fmt: Format, color: ColorChoice, no_pager: bool) {
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
@@ -156,6 +162,7 @@ pub fn error_prefix() -> String {
 fn is_time_key(key: &str) -> bool {
     let k = key.to_ascii_lowercase();
     k == "at"
+        || k == "ts"
         || k.ends_with("_at")
         || k.ends_with("_ms")
         || [

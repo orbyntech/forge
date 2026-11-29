@@ -1236,7 +1236,7 @@ pub enum AuditCmd {
 }
 
 /// `--since`: epoch milliseconds, or a duration back from now (`90s`, `30m`, `12h`, `7d`).
-fn parse_since(s: &str) -> Result<i64> {
+pub(crate) fn parse_since(s: &str) -> Result<i64> {
     let s = s.trim();
     if let Ok(ms) = s.parse::<i64>() {
         return Ok(ms);
