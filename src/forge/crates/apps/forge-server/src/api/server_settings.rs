@@ -278,10 +278,17 @@ pub async fn delete_allowed_hosts(State(state): State<AppState>, caller: Caller)
     Ok(Json(view))
 }
 
+/// `PUT /server/system-email`: the SMTP settings, as
+/// [`SystemEmailInput`] (declared here so the OpenAPI document types it).
+// `Debug` of the input hides the password.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct SystemEmailRequest(pub SystemEmailInput);
+
 pub async fn put_system_email(
     State(state): State<AppState>,
     caller: Caller,
-    Json(req): Json<SystemEmailInput>,
+    Json(SystemEmailRequest(req)): Json<SystemEmailRequest>,
 ) -> ApiResult<Json<SystemEmailView>> {
     let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_UPDATE).await?;
     let from = state.system_email.view().await?.smtp_host;
