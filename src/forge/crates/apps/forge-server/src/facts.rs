@@ -22,15 +22,48 @@ const REFRESH: Duration = Duration::from_secs(24 * 3600);
 /// Retry after a failure no sooner than this.
 const RETRY: Duration = Duration::from_secs(10 * 60);
 
-fn addresses() -> &'static Mutex<HashMap<ServerId, std::net::IpAddr>> {
-    static A: OnceLock<Mutex<HashMap<ServerId, std::net::IpAddr>>> = OnceLock::new();
+/// Where a node's agent connects from, and the node's own first interface
+/// address (from its facts) to use when that is loopback.
+#[derive(Debug, Default, Clone, Copy)]
+struct NodeAddress {
+    connect: Option<std::net::IpAddr>,
+    interface: Option<std::net::IpAddr>,
+}
+
+impl NodeAddress {
+    /// The connect address, unless it is loopback (an agent on the control
+    /// plane's own host): other nodes would reach themselves on it, so the
+    /// node's interface address is used when known.
+    fn reachable(self) -> Option<std::net::IpAddr> {
+        match self.connect {
+            Some(ip) if ip.is_loopback() => self.interface.or(Some(ip)),
+            ip => ip,
+        }
+    }
+}
+
+fn addresses() -> &'static Mutex<HashMap<ServerId, NodeAddress>> {
+    static A: OnceLock<Mutex<HashMap<ServerId, NodeAddress>>> = OnceLock::new();
     A.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Records the address a node's agent connects from (every heartbeat).
 pub fn note_address(server: ServerId, ip: std::net::IpAddr) {
     if let Ok(mut a) = addresses().lock() {
-        a.insert(server, ip.to_canonical());
+        a.entry(server).or_default().connect = Some(ip.to_canonical());
+    }
+}
+
+/// Records the node's first usable interface address from its facts
+/// (loopback, link-local and container bridges skipped).
+fn note_interface(server: ServerId, facts: &Value) {
+    let interfaces = serde_json::json!({ "interfaces": facts["interfaces"].clone() });
+    let first = crate::swarm_stacks::address_choices(None, Some(&interfaces), None)
+        .into_iter()
+        .find_map(|c| c.address.parse::<std::net::IpAddr>().ok());
+
+    if let Ok(mut a) = addresses().lock() {
+        a.entry(server).or_default().interface = first;
     }
 }
 
@@ -48,10 +81,11 @@ pub async fn node_address(state: &AppState, server: ServerId) -> forge_core::Dom
     Ok(facts.get(&server).and_then(|(f, _)| f["address"].as_str()).map(str::to_owned))
 }
 
-/// The address the node's agent last connected from (this process).
+/// The address the node's agent last connected from (this process), or its
+/// interface address when it connects over loopback.
 #[must_use]
 pub fn live_address(server: ServerId) -> Option<String> {
-    addresses().lock().ok().and_then(|a| a.get(&server).map(ToString::to_string))
+    addresses().lock().ok().and_then(|a| a.get(&server).and_then(|n| n.reachable())).map(|ip| ip.to_string())
 }
 
 fn attempts() -> &'static Mutex<HashMap<ServerId, i64>> {
@@ -170,6 +204,7 @@ pub(crate) async fn collect(state: &AppState, server: ServerId) -> Result<(), St
     }
 
     let mut v: Value = serde_json::from_str(&r.output).map_err(|_| "invalid facts".to_owned())?;
+    note_interface(server, &v);
 
     // Where the agent connects from: the default address for SSH (terminal).
     if let Some(ip) = live_address(server) {
@@ -260,5 +295,26 @@ mod tests {
         let k = keep(&v);
 
         assert!(crate::jobs::app::agent_takes_adopted(Some(&k)).is_ok());
+    }
+
+    /// Found on the lab: the control plane's own node was listed (and given
+    /// to other nodes) as 127.0.0.1, because its agent connects over loopback.
+    #[test]
+    fn a_loopback_agent_is_reached_on_its_interface() {
+        let server = ServerId::new();
+        note_address(server, "127.0.0.1".parse().unwrap_or_else(|_| unreachable!()));
+        assert_eq!(live_address(server).as_deref(), Some("127.0.0.1"));
+
+        let facts = serde_json::json!({ "interfaces": [
+            { "name": "lo", "address": "127.0.0.1" },
+            { "name": "docker0", "address": "172.17.0.1" },
+            { "name": "eth0", "address": "192.0.2.45" },
+        ] });
+        note_interface(server, &facts);
+        assert_eq!(live_address(server).as_deref(), Some("192.0.2.45"));
+
+        // A real connect address wins.
+        note_address(server, "192.0.2.99".parse().unwrap_or_else(|_| unreachable!()));
+        assert_eq!(live_address(server).as_deref(), Some("192.0.2.99"));
     }
 }
