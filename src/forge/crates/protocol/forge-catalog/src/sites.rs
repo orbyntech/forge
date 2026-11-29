@@ -167,7 +167,55 @@ pub struct SiteSpec {
     /// written either way.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub access_log: String,
+    /// What this site's own access log keeps of each request's query
+    /// string: `full` (default), `masked` (values of secret keys replaced)
+    /// or `off` (path only). The traffic log never holds the URI.
+    #[serde(default, skip_serializing_if = "QueryLogging::is_full")]
+    pub access_log_query: QueryLogging,
+    /// More query keys to mask with `masked`, besides [`SECRET_QUERY_KEYS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access_log_mask_keys: Vec<String>,
 }
+
+/// What a site's access log keeps of the query string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueryLogging {
+    #[default]
+    Full,
+    Masked,
+    Off,
+}
+
+impl QueryLogging {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+    fn is_full(&self) -> bool {
+        *self == Self::Full
+    }
+}
+
+/// Query keys whose values `masked` replaces: tokens apps must put in URLs
+/// (SignalR `access_token`, presigned S3 URLs, OAuth callbacks, reset links).
+pub const SECRET_QUERY_KEYS: [&str; 11] = [
+    "access_token",
+    "token",
+    "code",
+    "sig",
+    "signature",
+    "X-Amz-Signature",
+    "X-Amz-Credential",
+    "X-Amz-Security-Token",
+    "password",
+    "key",
+    "id_token",
+];
+/// A query key a site may add to the masked ones.
+fn valid_query_key(k: &str) -> bool {
+    !k.is_empty() && k.len() <= 64 && k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+/// Most extra keys a site may mask.
+const MAX_MASK_KEYS: usize = 20;
 
 const fn yes() -> bool {
     true
@@ -888,6 +936,14 @@ impl SiteSpec {
             return Err("access_log must be combined, json or off".into());
         }
 
+        if self.access_log_mask_keys.len() > MAX_MASK_KEYS {
+            return Err(format!("access log: at most {MAX_MASK_KEYS} extra keys to mask"));
+        }
+
+        if let Some(k) = self.access_log_mask_keys.iter().find(|k| !valid_query_key(k)) {
+            return Err(format!("access log: `{k}` is not a query key (letters, digits, `_`, `-` and `.`, up to 64)"));
+        }
+
         self.check_custom().map_err(|e| format!("custom configuration, {e}"))
     }
 
@@ -925,12 +981,49 @@ impl SiteSpec {
     fn log_formats(&self) -> String {
         let up = self.upstream_name();
         let mut o = format!("log_format {up}_traffic {};\n", crate::ingress::TRAFFIC_LOG_FORMAT);
+        let request = self.logged_request(&mut o);
 
         if self.access_log == "json" {
-            o.push_str(&format!("log_format {up}_json escape=json {};\n", crate::ingress::JSON_LOG_FORMAT));
+            // Only the `request` field: `$request_time` must stay.
+            let json = crate::ingress::JSON_LOG_FORMAT
+                .replace(r#""request":"$request""#, &format!(r#""request":"{request}""#));
+            o.push_str(&format!("log_format {up}_json escape=json {json};\n"));
+        } else if self.access_log != "off" && self.access_log_query != QueryLogging::Full {
+            o.push_str(&format!(
+                "log_format {up}_combined '$remote_addr - $remote_user [$time_local] \"{request}\" $status \
+                 $body_bytes_sent \"$http_referer\" \"$http_user_agent\"';\n"
+            ));
         }
 
         o
+    }
+
+    /// The request line the access log writes, per `access_log_query`. For
+    /// `masked`, adds the `map` chain to `o` that replaces the value of each
+    /// secret key (first occurrence, case-insensitive) with `***`.
+    fn logged_request(&self, o: &mut String) -> String {
+        let up = self.upstream_name();
+
+        match self.access_log_query {
+            QueryLogging::Full => "$request".to_owned(),
+            QueryLogging::Off => "$request_method $uri $server_protocol".to_owned(),
+            QueryLogging::Masked => {
+                let keys: Vec<&str> =
+                    SECRET_QUERY_KEYS.iter().copied().chain(self.access_log_mask_keys.iter().map(String::as_str)).collect();
+                let mut from = "$args".to_owned();
+
+                for (i, k) in keys.iter().enumerate() {
+                    let to = format!("${up}_q{i}");
+                    let key = k.replace('.', "\\.");
+                    o.push_str(&format!(
+                        "map {from} {to} {{\n    \"~*^(?<a>(.*&)?{key}=)[^&]*(?<b>.*)$\" \"${{a}}***${{b}}\";\n    default {from};\n}}\n"
+                    ));
+                    from = to;
+                }
+
+                format!("$request_method $uri$is_args{from} $server_protocol")
+            }
+        }
     }
 
     /// Log lines for each `server` block. Server-level `access_log` replaces
@@ -945,6 +1038,9 @@ impl SiteSpec {
         match self.access_log.as_str() {
             "off" => {}
             "json" => o.push_str(&format!("    access_log {own} {up}_json;\n")),
+            _ if self.access_log_query != QueryLogging::Full => {
+                o.push_str(&format!("    access_log {own} {up}_combined;\n"));
+            }
             _ => o.push_str(&format!("    access_log {own} combined;\n")),
         }
 
@@ -1525,6 +1621,34 @@ server {\n    listen 80;\n    listen [::]:80;\n    server_name shop.example.com 
 
         // Formats sit at http level (before the first server block).
         assert!(c.find("log_format").unwrap() < c.find("server {").unwrap());
+    }
+
+    /// Lab finding: a SignalR site logged each user's JWT from
+    /// `?access_token=` on every edge. `masked` hides known secret keys,
+    /// `off` keeps the path only; `full` stays the default.
+    #[test]
+    fn access_logs_can_mask_or_drop_the_query() {
+        let full = site().render(false);
+        assert!(full.contains("access_log /var/log/nginx/forge/shop.access.log combined;"));
+        assert!(!full.contains("map $args"));
+
+        let masked = SiteSpec { access_log_query: QueryLogging::Masked, access_log_mask_keys: vec!["sess.id".into()], ..site() };
+        masked.validate().unwrap();
+        let c = masked.render(false);
+        assert!(c.contains("map $args $forge_shop_q0 {\n    \"~*^(?<a>(.*&)?access_token=)[^&]*(?<b>.*)$\" \"${a}***${b}\";"), "{c}");
+        assert!(c.contains("(.*&)?sess\\.id="), "extra keys are masked, dots escaped: {c}");
+        assert!(c.contains("access_log /var/log/nginx/forge/shop.access.log forge_shop_combined;"));
+        assert!(c.contains("$request_method $uri$is_args$forge_shop_q11 $server_protocol"), "{c}");
+        assert!(c.find("map $args").unwrap() < c.find("server {").unwrap(), "maps sit at http level");
+
+        let off = SiteSpec { access_log_query: QueryLogging::Off, access_log: "json".into(), ..site() };
+        let c = off.render(false);
+        assert!(c.contains("\"request\":\"$request_method $uri $server_protocol\""), "{c}");
+        assert!(c.contains("\"rt\":$request_time"), "other fields keep their variables: {c}");
+
+        let bad = SiteSpec { access_log_query: QueryLogging::Masked, access_log_mask_keys: vec!["a;b".into()], ..site() };
+        assert!(bad.validate().is_err());
+        assert!(serde_json::to_value(site()).unwrap().get("access_log_query").is_none(), "full is not serialized");
     }
 
     #[test]

@@ -174,6 +174,59 @@ export function ConfigSection({
   );
 }
 
+const QUERY_MODES = [
+  ["full", "Full", "Log the whole URL"],
+  ["masked", "Masked", "Hide values of token keys (access_token, token, code, sig, X-Amz-…)"],
+  ["off", "Path only", "Drop the query string"],
+] as const;
+
+/** Access log privacy: what the endpoint's own access log keeps of query strings. */
+export function AccessLogQuery({ f, setSpec }: { f: EndpointForm; setSpec: (p: Partial<SiteSpec>) => void }) {
+  const mode = f.spec.access_log_query ?? "full";
+  const [keys, setKeys] = useState((f.spec.access_log_mask_keys ?? []).join(", "));
+
+  return (
+    <section className="mb-3 space-y-2 border-b border-line pb-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium">Query strings in the access log</span>
+        <div className="inline-flex rounded-md border border-line p-0.5" role="radiogroup" aria-label="Query strings in the access log">
+          {QUERY_MODES.map(([id, label, hint]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              title={hint}
+              aria-checked={mode === id}
+              onClick={() => setSpec({ access_log_query: id })}
+              className={`rounded px-2 py-0.5 text-xs ${mode === id ? "bg-accent-soft text-accent" : "text-muted hover:text-fg"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="text-xs text-faint">
+        Apps that must put tokens in URLs (SignalR <Mono>access_token</Mono>, presigned storage links, OAuth callbacks) leave them in every edge's log unless masked. Applies on the next apply.
+      </p>
+      {mode === "masked" && (
+        <label className="block text-xs">
+          <span className="text-muted">More keys to mask (comma separated)</span>
+          <input
+            className="mt-1 h-7 w-full rounded-md border border-line bg-panel px-2 font-mono text-xs"
+            value={keys}
+            placeholder="session, api_key"
+            spellCheck={false}
+            onChange={(e) => {
+              setKeys(e.target.value);
+              setSpec({ access_log_mask_keys: e.target.value.split(",").map((k) => k.trim()).filter(Boolean) });
+            }}
+          />
+        </label>
+      )}
+    </section>
+  );
+}
+
 const TAILS = [100, 200, 500, 1000];
 
 /** Logs: the access or error log of this endpoint on one of its edges. */

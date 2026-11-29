@@ -325,6 +325,10 @@ export interface SiteSpec {
   access?: AccessSpec;
   redirects?: RedirectRule[];
   custom: string;
+  /** What the site's access log keeps of query strings (default `full`). */
+  access_log_query?: "full" | "masked" | "off";
+  /** Extra query keys `masked` hides, besides the built-in secret keys. */
+  access_log_mask_keys?: string[];
 }
 
 /** Let's Encrypt certificate state on one edge (checked by Forge every 6 h). */
