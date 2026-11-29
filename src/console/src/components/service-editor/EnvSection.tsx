@@ -204,6 +204,15 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
           </table>
         </div>
       )}
+      <label className="flex items-start gap-2 border-t border-line pt-3 text-xs">
+        <input type="checkbox" className="mt-0.5" checked={value.inject_log_key === true} onChange={(e) => set({ inject_log_key: e.target.checked })} />
+        <span>
+          <span className="font-medium">Inject a log key</span>
+          <span className="block text-faint">
+            At deploy, Forge adds a managed ingest key as <Mono>FORGE_LOG_KEY</Mono> and in <Mono>OTEL_EXPORTER_OTLP_HEADERS</Mono>, so Seq and OpenTelemetry clients send logs with no setup. Revoke the managed key to rotate it; the next deploy brings a new one.
+          </span>
+        </span>
+      </label>
       <div className="border-t border-line pt-3">
         <p className="mb-1.5 text-xs font-medium text-muted">Package variables</p>
         <p className="mb-2 text-xs text-faint">

@@ -443,6 +443,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/health", get(meta::health))
         // Seq-compatible log ingest (D-128): authenticated by its ingest key.
         .route("/api/events/raw", post(logs::ingest))
+        .route("/v1/logs", post(logs::ingest_otlp))
+        .route("/api/ingest/ndjson", post(logs::ingest_ndjson))
+        .route("/loki/api/v1/push", post(logs::ingest_loki))
+        .route("/_bulk", post(logs::ingest_bulk))
+        .route("/{index}/_bulk", post(logs::ingest_index_bulk))
         // Deploy webhooks (D-159): the secret URL is the credential.
         .route("/hooks/{token}", post(hooks::fire).layer(axum::extract::DefaultBodyLimit::max(hooks::MAX_BODY)))
         .route("/hooks/{token}/jobs/{job}", get(hooks::job))

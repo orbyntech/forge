@@ -37,7 +37,9 @@ pub struct LogsArgs {
     /// Stack name (`<environment>/<stack>`, or a compose project).
     #[arg(long)]
     stack: Option<String>,
-    /// `ingest` (sent by services) or `container` (collected from Docker).
+    /// `ingest` (sent by services), `container` (Docker output), `journal`
+    /// (native services), `file` (listed log files), `syslog` or `gelf`
+    /// (the node's receivers).
     #[arg(long)]
     source: Option<String>,
     /// Window start: epoch ms, or back from now (`15m`, `2h`, `7d`).

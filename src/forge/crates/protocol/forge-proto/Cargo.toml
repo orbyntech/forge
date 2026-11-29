@@ -16,9 +16,8 @@ hex.workspace = true
 ring.workspace = true
 thiserror.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+flate2.workspace = true
 
 [lints]
 workspace = true

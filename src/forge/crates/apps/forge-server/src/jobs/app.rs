@@ -85,6 +85,7 @@ pub fn build_spec(app: &Service, envelope: Option<&Envelope>) -> Result<AppSpec,
         m.remove("on_node_failure");
         m.remove(forge_catalog::compose_native::SPEC_KEY);
         m.remove(forge_catalog::console_link::SPEC_KEY);
+        m.remove(crate::service_spec::INJECT_LOG_KEY);
 
         if let Some(r) = m.remove(forge_catalog::secret_files::SPEC_KEY).filter(|r| !r.is_null()) {
             refs = serde_json::from_value::<Vec<forge_catalog::secret_files::FileRef>>(r)
@@ -204,6 +205,8 @@ pub struct AppJob {
     pub facts: Arc<dyn forge_core::tags::FactsRepository>,
     /// Credentials for private images, resolved per step (never stored).
     pub registries: Arc<crate::registries::RegistryService>,
+    /// Managed log keys of services that inject theirs (D-187).
+    pub logs: Arc<crate::logs::Logs>,
 }
 
 /// Whether `action` on a node pulls the image of `spec`: only a container
@@ -271,8 +274,14 @@ pub fn agent_takes_adopted(facts: Option<&Value>) -> Result<(), StepError> {
     Err(StepError::Fatal("this node's agent is too old for adopted containers; update the agent first".into()))
 }
 
+/// The variable that carries a service's managed log key (D-187).
+pub const LOG_KEY_ENV: &str = "FORGE_LOG_KEY";
+
 /// Fact an agent reports when it understands adopted containers (D-180).
 pub const ADOPTED_FACT: &str = "adopted_containers";
+/// Fact an agent reports when it tails the files of `log_files`.
+pub const LOG_FILES_FACT: &str = "log_files";
+
 /// Fact an agent reports when it understands adopted systemd units (D-186).
 pub const ADOPTED_UNITS_FACT: &str = "adopted_units";
 
@@ -434,15 +443,55 @@ impl AppJob {
 
     /// The spec `app` runs with on a node, before any slot is applied:
     /// secrets unsealed, setting references expanded and secret files read.
-    pub async fn resolved_spec(&self, app: &Service) -> Result<AppSpec, StepError> {
+    pub async fn resolved_spec(&self, app: &Service, actor: &str) -> Result<AppSpec, StepError> {
         let mut spec = build_spec(app, Some(&self.envelope)).map_err(StepError::Fatal)?;
         let settings = self.settings.all_settings().await.map_err(retry)?;
         expand_settings(&mut spec, &settings).map_err(StepError::Fatal)?;
 
         spec.files = self.secret_files(app).await?;
+        self.inject_log_key(app, actor, &mut spec).await?;
         spec.validate().map_err(StepError::Fatal)?;
 
         Ok(spec)
+    }
+
+    /// For a service that asks for it (D-187): its managed ingest key as
+    /// `FORGE_LOG_KEY` and in `OTEL_EXPORTER_OTLP_HEADERS`. A value the
+    /// service sets itself wins. The token goes only into the signed command.
+    async fn inject_log_key(&self, app: &Service, actor: &str, spec: &mut AppSpec) -> Result<(), StepError> {
+        if !crate::service_spec::injects_log_key(app) {
+            return Ok(());
+        }
+
+        let (token, made) = self.logs.managed_token(app.id).await.map_err(retry)?;
+
+        // Making a credential is a mutation: audited as whoever deployed.
+        if let Some(key) = made {
+            let ev = AuditEvent::new(
+                actor,
+                crate::logs::AUDIT_KEY_CREATE,
+                EntityRef::new(EntityKind::Service, app.id),
+                AuditOutcome::Success,
+            )
+            .in_org(Some(app.workspace_id))
+            .with_details(json!({ "service": app.name, "key_id": key.id, "name": key.name, "prefix": key.prefix, "managed": true }));
+
+            if let Err(e) = self.audit.record(ev).await {
+                tracing::error!(error = %e, "audit write failed");
+            }
+        }
+
+        let vars =
+            // The OTel spec URL-decodes header values: the space is `%20`.
+            [(LOG_KEY_ENV, token.clone()), ("OTEL_EXPORTER_OTLP_HEADERS", format!("Authorization=Bearer%20{token}"))];
+
+        for (k, v) in vars {
+            if !spec.env.iter().any(|(have, _)| have == k) {
+                spec.env.push((k.to_owned(), v));
+            }
+        }
+
+        Ok(())
     }
 
     /// The service's secret and config files with their values, unsealed
@@ -501,8 +550,9 @@ impl AppJob {
         let options = spec.options().needs_new_agent();
         let adopted = !spec.adopted_container.is_empty();
         let unit = !spec.adopted_unit.is_empty();
+        let log_files = !spec.log_files.is_empty();
 
-        if !options && !adopted && !unit && spec.files.is_empty() {
+        if !options && !adopted && !unit && !log_files && spec.files.is_empty() {
             return Ok(());
         }
 
@@ -511,6 +561,12 @@ impl AppJob {
 
         if adopted {
             agent_takes_adopted(facts)?;
+        }
+
+        if log_files && facts.and_then(|f| f.get(LOG_FILES_FACT)).and_then(Value::as_bool) != Some(true) {
+            return Err(StepError::Fatal(
+                "this node's agent is too old to tail log files; update the agent first".into(),
+            ));
         }
 
         if unit && facts.and_then(|f| f.get(ADOPTED_UNITS_FACT)).and_then(Value::as_bool) != Some(true) {
@@ -666,7 +722,7 @@ impl AppJob {
             return Err(StepError::Fatal("server is revoked".into()));
         }
 
-        let mut spec = self.resolved_spec(&app).await?;
+        let mut spec = self.resolved_spec(&app, &ctx.job.principal.to_string()).await?;
 
         if p.action == "deploy" {
             self.wait_for_runtimes(&spec, p.server_id).await?;

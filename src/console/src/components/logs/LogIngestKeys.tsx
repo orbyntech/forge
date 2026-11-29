@@ -87,6 +87,11 @@ export function LogIngestKeys({ appId, appName }: { appId: string; appName: stri
                     {k.name}
                   </span>
                   <span className="shrink-0 font-mono text-[11px] text-muted">{k.prefix}…</span>
+                  {k.managed && (
+                    <span className="shrink-0 rounded bg-accent-soft px-1.5 text-[10px] text-accent" title="Injected into the service's environment at deploy. Revoke it to rotate; the next deploy brings a new one.">
+                      managed
+                    </span>
+                  )}
                   <span className="shrink-0 text-xs whitespace-nowrap text-faint" title={k.last_used_at ? time(k.last_used_at) : "Never used"}>
                     {k.last_used_at ? `used ${ago(k.last_used_at)}` : "never used"}
                   </span>

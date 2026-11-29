@@ -88,6 +88,14 @@ pub enum LogSource {
     Ingest,
     /// Collected by the node's agent from a Docker container's output.
     Container,
+    /// Received by the node's syslog listener (D-188).
+    Syslog,
+    /// Received by the node's GELF listener (D-188).
+    Gelf,
+    /// A native service's journald output, collected by the node's helper.
+    Journal,
+    /// A line of a log file the service listed, tailed by the node's helper.
+    File,
 }
 
 impl LogSource {
@@ -96,6 +104,10 @@ impl LogSource {
         match self {
             LogSource::Ingest => "ingest",
             LogSource::Container => "container",
+            LogSource::Syslog => "syslog",
+            LogSource::Gelf => "gelf",
+            LogSource::Journal => "journal",
+            LogSource::File => "file",
         }
     }
 
@@ -104,6 +116,10 @@ impl LogSource {
         match s {
             "ingest" => Some(LogSource::Ingest),
             "container" => Some(LogSource::Container),
+            "syslog" => Some(LogSource::Syslog),
+            "gelf" => Some(LogSource::Gelf),
+            "journal" => Some(LogSource::Journal),
+            "file" => Some(LogSource::File),
             _ => None,
         }
     }
@@ -392,6 +408,9 @@ pub struct LogKey {
     pub created_at: Timestamp,
     pub created_by: Option<UserId>,
     pub last_used_at: Option<Timestamp>,
+    /// Made by Forge for a service that injects its log key (D-187).
+    #[serde(default)]
+    pub managed: bool,
 }
 
 /// Why a batch was refused.
@@ -400,6 +419,8 @@ pub enum ClefError {
     /// A line is not a JSON object; carries the 1-based line number.
     NotAnObject(usize),
     TooManyEvents(usize),
+    /// A syslog or GELF body, which needs the node's attribution by name.
+    NodeLevel,
 }
 
 impl fmt::Display for ClefError {
@@ -407,6 +428,7 @@ impl fmt::Display for ClefError {
         match self {
             ClefError::NotAnObject(n) => write!(f, "line {n} is not a JSON object"),
             ClefError::TooManyEvents(n) => write!(f, "a batch holds at most {n} events"),
+            ClefError::NodeLevel => f.write_str("syslog and GELF bodies are read with the node's attribution"),
         }
     }
 }
@@ -482,7 +504,7 @@ fn clip(mut s: String) -> String {
     s
 }
 
-fn take_str(o: &mut Map<String, Value>, k: &str) -> Option<String> {
+pub(crate) fn take_str(o: &mut Map<String, Value>, k: &str) -> Option<String> {
     match o.remove(k)? {
         Value::String(s) => Some(s),
         Value::Null => None,
@@ -644,11 +666,11 @@ fn event_id_from(v: Option<Value>) -> Option<u32> {
 
 /// The context [`finish`] stamps on an event.
 #[derive(Debug, Clone, Copy)]
-struct Base {
-    service_id: Option<ServiceId>,
-    server_id: Option<ServerId>,
-    node_ts: Option<Timestamp>,
-    now: Timestamp,
+pub(crate) struct Base {
+    pub(crate) service_id: Option<ServiceId>,
+    pub(crate) server_id: Option<ServerId>,
+    pub(crate) node_ts: Option<Timestamp>,
+    pub(crate) now: Timestamp,
 }
 
 impl From<IngestContext> for Base {
@@ -658,19 +680,19 @@ impl From<IngestContext> for Base {
 }
 
 /// Fields read from one incoming event.
-struct Parts {
-    ts: Option<i64>,
-    level: Option<String>,
-    template: Option<String>,
-    message: Option<String>,
-    exception: Option<String>,
-    event_id: Option<u32>,
-    trace_id: Option<String>,
-    span_id: Option<String>,
-    props: Map<String, Value>,
+pub(crate) struct Parts {
+    pub(crate) ts: Option<i64>,
+    pub(crate) level: Option<String>,
+    pub(crate) template: Option<String>,
+    pub(crate) message: Option<String>,
+    pub(crate) exception: Option<String>,
+    pub(crate) event_id: Option<u32>,
+    pub(crate) trace_id: Option<String>,
+    pub(crate) span_id: Option<String>,
+    pub(crate) props: Map<String, Value>,
 }
 
-fn finish(cx: Base, p: Parts) -> LogEvent {
+pub(crate) fn finish(cx: Base, p: Parts) -> LogEvent {
     let Parts { ts, level, template, message, exception, event_id, trace_id, span_id, props } = p;
     let level = level.as_deref().and_then(LogLevel::parse_lenient).unwrap_or(LogLevel::Information);
     let template = template.or_else(|| message.clone()).unwrap_or_default();
@@ -876,7 +898,7 @@ fn looks_like_time(t: &str) -> bool {
 /// its `level` and `msg` and keeps the other fields as they are; another
 /// line loses its time and level prefix ([`plain_prefix`]), which is kept in
 /// the `prefix` property (only the prefix, so storage barely grows).
-fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, Value>) {
+pub(crate) fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, Value>) {
     let mut props = Map::new();
 
     if let Some(mut f) = crate::log_text::logfmt(line) {
@@ -901,6 +923,12 @@ fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, Value>) {
 
     (level, message, props)
 }
+
+/// The container id prefix of a journal line (`unit:<unit>`).
+pub const JOURNAL_PREFIX: &str = "unit:";
+/// The container id prefix of a log file line (`file:<hash>`); the
+/// container name is the file's path.
+pub const FILE_PREFIX: &str = "file:";
 
 /// One container output line as an event. A CLEF line (`@t`, `@mt` or `@m`)
 /// is read like ingest; another JSON object gives its level (`level`, …)
@@ -994,9 +1022,22 @@ pub fn container_event(cx: &ContainerContext, stream: LogStream, ts_ms: i64, lin
         }
     };
 
-    e.source = LogSource::Container;
-    e.container_id = Some(cx.container_id.clone());
-    e.container_name = Some(cx.container_name.clone());
+    // The helper sends a native service's journal lines as `unit:<unit>`.
+    if let Some(unit) = cx.container_id.strip_prefix(JOURNAL_PREFIX) {
+        e.source = LogSource::Journal;
+        e.container_id = None;
+        e.container_name = Some(unit.to_owned());
+    } else if cx.container_id.starts_with(FILE_PREFIX) {
+        e.source = LogSource::File;
+        e.container_id = None;
+        e.properties.insert("file".into(), Value::String(cx.container_name.clone()));
+        e.container_name = None;
+    } else {
+        e.source = LogSource::Container;
+        e.container_id = Some(cx.container_id.clone());
+        e.container_name = Some(cx.container_name.clone());
+    }
+
     e.stack = cx.stack.clone();
     e.stream = Some(stream);
 
@@ -1035,6 +1076,27 @@ mod tests {
         let e = container_event(&ccx(None), LogStream::Stdout, 5, "2026-11-21T12:00:48Z ERROR boom");
         assert_eq!((e.level, e.message.as_str()), (LogLevel::Error, "boom"));
         assert_eq!(e.properties["prefix"], "2026-11-21T12:00:48Z ERROR");
+    }
+
+    #[test]
+    fn file_lines_are_marked_with_their_path() {
+        let mut cx = ccx(None);
+        cx.container_id = "file:0123456789abcdef".into();
+        cx.container_name = "/srv/forge/apps/prod/api/logs/app.log".into();
+        let e = container_event(&cx, LogStream::Stdout, 5, "[16:59:23 ERR] boom");
+        assert_eq!((e.source, e.level, e.container_name), (LogSource::File, LogLevel::Error, None));
+        assert_eq!(e.properties["file"], "/srv/forge/apps/prod/api/logs/app.log");
+    }
+
+    #[test]
+    fn journal_lines_are_marked_as_such() {
+        let mut cx = ccx(None);
+        cx.container_id = "unit:forge-app-prod-api".into();
+        let e = container_event(&cx, LogStream::Stdout, 5, "started");
+        assert_eq!(
+            (e.source, e.container_id, e.container_name.as_deref()),
+            (LogSource::Journal, None, Some("forge-app-prod-api"))
+        );
     }
 
     /// Found on the lab: Serilog's console prefixes kept the stream's level

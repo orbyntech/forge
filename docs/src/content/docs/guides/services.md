@@ -317,11 +317,31 @@ API key. Every reveal, and every refusal, is audited as
 Values may not contain line breaks, so one file works for systemd and Docker
 without quoting rules.
 
-**Log URL:** Forge sets `FORGE_LOG_URL` to the node's local log listener:
-`http://127.0.0.1:5341` for systemd services and `http://forge-node:5341`
-for containers, which get `--add-host forge-node:host-gateway`. A
-`FORGE_LOG_URL` you set yourself wins. See
-[Send and search service logs](/docs/guides/application-logs/).
+**Log variables:** Forge sets `FORGE_LOG_URL` to the node's local log
+listener: `http://127.0.0.1:5341` for systemd services and
+`http://forge-node:5341` for containers, which get
+`--add-host forge-node:host-gateway`. It also sets
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` (the same URL plus `/v1/logs`) and
+`OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf` for OpenTelemetry SDKs. A
+value you set yourself wins.
+
+**Inject a log key:** tick **Inject a log key** under **Environment
+variables** (or run `forge services update <service> --inject-log-key true`)
+to have Forge make a managed log ingest key for the service. At each deploy
+Forge adds it as `FORGE_LOG_KEY` and as
+`OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<key>`; a variable of the
+same name that you set wins. Revoke the managed key under **Log ingest
+keys** to rotate it; the next deploy brings a new one. See
+[Send and search service logs](/docs/guides/application-logs/#2-give-the-key-and-the-url-to-the-service).
+
+**Log files:** for an app that writes its log to files, list them under
+**Log files** in the **Storage** section, one absolute host path per line
+(`*` and `?` in the file name only), or run
+`forge services update <service> --log-file '<path>'`. After the next
+deploy the node tails them into **Logs** with source `file`. It reads only
+files inside the service's folder `/srv/forge/apps/<environment>/<service>`
+or the host side of one of its bind mounts. See
+[Collect log files](/docs/guides/application-logs/#collect-log-files).
 
 ## Mount secrets and config files
 
@@ -571,7 +591,7 @@ kind asks first and clears the other kind's fields.
 | **Start command** | Command, working directory, **Listening port**, **Restart policy** (and **Max restart attempts** for **On failure**) |
 | **Limits** | CPU and memory limits (systemd `CPUQuota=`, `MemoryMax=`) |
 | **Environment variables** | **Grid** or **Bulk edit**, **Paste .env**, package variables |
-| **Storage** | Service directory, environment file |
+| **Storage** | Service directory, environment file, **Log files** |
 | **Health checks** | The default TCP check, with a link to the **Health** tab |
 | **Advanced** | Unit name, runs-as user |
 
@@ -581,7 +601,7 @@ kind asks first and clears the other kind's fields.
 | **Image** | The image, command and entrypoint |
 | **Runtime** | **Restart policy** (**Unless stopped**, **Always**, **On failure** with **Max restart attempts**, **Never**), stop timeout, user, host name, **Run an init process** |
 | **Network** | Published ports, **Cluster network**, extra Docker networks, extra `/etc/hosts` entries, DNS servers |
-| **Storage** | Volumes and tmpfs mounts (target and size in MiB) |
+| **Storage** | Volumes and tmpfs mounts (target and size in MiB), **Log files** |
 | **Limits** | CPU and memory limits, ulimits (soft / hard, `-1` = unlimited) |
 | **Security** | Read-only root filesystem, dropped and added capabilities, devices (`/dev/…`, permissions from `rwm`), sysctls |
 | **Environment variables** | **Grid** or **Bulk edit**, **Paste .env**, package variables |
@@ -678,6 +698,7 @@ the form as you type.
 | An instance is `stranded` and did not move | It has local data, `on_node_failure` is `alert`, or no other eligible node exists | Bring the node back, or place the service elsewhere and remove the stranded instance |
 | An exited container is not restarted | The node's agent does not report container states, or the person who last ran it was removed (`service.reconcile.refused` in the audit log) | Update the agent, or deploy once as an active user |
 | A container deploy fails with `unauthorized` or "the registry `<host>` refused …" | The image is on a private registry that Forge has no credentials for, or the credentials cannot read it | Add or update the registry (see [Add a container registry](/docs/guides/registries/#troubleshooting)), then deploy again |
+| A deploy fails with `this node's agent is too old to tail log files; update the agent first` | The service lists **Log files** and the node's agent does not report the `log_files` fact, or the node runs Windows | Update the agent, or clear **Log files** for a Windows node. See [Collect log files](/docs/guides/application-logs/#collect-log-files) |
 | A variable value is rejected | Values may not contain line breaks | Put multi-line content in a file and point the variable at it |
 
 ## Next steps

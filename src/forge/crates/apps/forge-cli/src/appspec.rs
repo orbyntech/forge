@@ -111,6 +111,15 @@ pub struct AppFlags {
     /// Scheme of the console page: http (default) or https.
     #[arg(long, value_enum, value_name = "SCHEME")]
     pub console_scheme: Option<ConsoleScheme>,
+    /// Have Forge put a managed log ingest key into the environment at
+    /// deploy (`FORGE_LOG_KEY`, `OTEL_EXPORTER_OTLP_HEADERS`): true or false.
+    #[arg(long, value_name = "BOOL")]
+    pub inject_log_key: Option<bool>,
+    /// A log file the node tails for the service (absolute; `*` and `?` in
+    /// the file name); repeat for more. Given at all, it replaces the list;
+    /// `--log-file ''` clears it.
+    #[arg(long = "log-file", value_name = "PATH")]
+    pub log_files: Vec<String>,
 }
 
 /// The scheme of `--console-scheme`.
@@ -518,6 +527,21 @@ pub fn apply(body: &mut Value, changes: Changes<'_>) -> Result<()> {
     }
 
     apply_console(b, f)?;
+
+    if let Some(on) = f.inject_log_key {
+        b.insert("inject_log_key".into(), Value::Bool(on));
+    }
+
+    if !f.log_files.is_empty() {
+        let files: Vec<Value> = f
+            .log_files
+            .iter()
+            .map(|p| p.trim())
+            .filter(|p| !p.is_empty())
+            .map(|p| Value::String(p.to_owned()))
+            .collect();
+        b.insert("log_files".into(), Value::Array(files));
+    }
 
     if !f.secrets.is_empty() || !f.configs.is_empty() {
         use forge_catalog::secret_files::FileKind;

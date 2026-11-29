@@ -11,6 +11,24 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Log ingest: more formats, OpenTelemetry variables, managed keys
+
+- **New variables at the next deploy.** Every container, systemd and
+  compose stack service gets `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` (the node
+  listener plus `/v1/logs`) and `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf`
+  next to `FORGE_LOG_URL`. A value the service sets itself wins. An
+  OpenTelemetry SDK in a service that already logs elsewhere may start
+  exporting to Forge: set these variables on the service to keep its
+  current target.
+- **Migration 0013** adds `log_ingest_keys.managed` (`0` for every existing
+  key). Key objects gain `managed`. Nothing changes until a service turns on
+  `inject_log_key`.
+- **Update the server before the agents.** An agent of this release accepts
+  the new formats and writes them to its spool with a new `fmt` value; an
+  older analytics worker does not read those rows.
+
+See [Log ingest formats](/docs/reference/log-ingest-formats/).
+
 ## Ingress endpoints: one list and a full editor
 
 Applies to every ingress endpoint (site). Existing endpoints keep working

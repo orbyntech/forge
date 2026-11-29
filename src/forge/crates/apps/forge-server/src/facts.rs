@@ -180,6 +180,8 @@ fn keep(v: &Value) -> Value {
         "forge_dns",
         // Why containers can't reach the log listener (host firewall).
         "log_listener_blocked",
+        // Tails the files a service lists (issue 5).
+        crate::jobs::app::LOG_FILES_FACT,
         // Adopts systemd units (D-186): `forge services adopt --unit` checks it.
         crate::jobs::app::ADOPTED_UNITS_FACT,
     ] {
@@ -294,10 +296,10 @@ mod tests {
         let k = keep(&serde_json::json!({ "log_listener_blocked": "INPUT refuses" }));
         assert_eq!(k["log_listener_blocked"], "INPUT refuses");
 
-        // Found while adding log files: the same bug as `adopted_containers`
-        // (gap 1) would have refused every unit adoption on real nodes.
-        let k = keep(&serde_json::json!({ "adopted_units": true }));
-        assert_eq!(k["adopted_units"].as_bool(), Some(true));
+        // Adoption and log files check these on the stored facts (the same
+        // bug as `adopted_containers`, gap 1, refused unit adoption).
+        let k = keep(&serde_json::json!({ "adopted_units": true, "log_files": true }));
+        assert_eq!((k["adopted_units"].as_bool(), k["log_files"].as_bool()), (Some(true), Some(true)));
     }
 
     /// Found on the lab: `forge services adopt` read the stored facts and

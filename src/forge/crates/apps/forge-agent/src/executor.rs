@@ -180,6 +180,8 @@ impl CommandExecutor for LocalExecutor {
                 "adopted_containers": cfg!(unix),
                 // Understands `adopted_unit` on native app specs (D-186).
                 "adopted_units": cfg!(target_os = "linux"),
+                // Tails the files a service lists in `log_files`.
+                "log_files": cfg!(unix),
                 // Pushes native service container states for the service
                 // reconciler (D-177).
                 "app_states": cfg!(unix),

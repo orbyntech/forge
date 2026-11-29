@@ -46,10 +46,14 @@ pub enum Request {
     /// it before the current one expires, so a long-running worker never
     /// serves an expired certificate.
     SetAgentTls(crate::config::AgentTls),
-    /// A Seq/CLEF body for `service`; the body is the frame's blob.
+    /// An app's log body for `service` (Seq/CLEF, OTLP JSON or NDJSON, as
+    /// `fmt` says); the body is the frame's blob.
     IngestLogs {
         service: ServiceId,
         now: Timestamp,
+        /// Absent from older servers: Seq/CLEF.
+        #[serde(default)]
+        fmt: forge_core::spool::BodyFormat,
     },
     /// One heartbeat's telemetry. The blob holds an encoded `NodeMetrics`
     /// (`metrics_len` bytes, possibly 0) followed by an encoded

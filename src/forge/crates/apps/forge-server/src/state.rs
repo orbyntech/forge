@@ -415,6 +415,7 @@ impl Services {
             fabrics: Arc::new(store.clone()),
             facts: Arc::new(store.clone()),
             registries: registries.clone(),
+            logs: logs.clone(),
         });
         registry.register(app_job.clone());
         let node_rpc = crate::node_rpc::NodeRpc { hub: hub.clone(), signer: signer.clone(), clock: clock.clone() };

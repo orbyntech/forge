@@ -241,7 +241,8 @@ To change what the node collects:
 
 1. Open the node's **Details** tab and find **Container telemetry**. You
    need `server.manage` on the node (**Operator** or higher).
-2. Turn **Collect container logs and metrics** off to stop collection, or
+2. Turn **Collect container logs and metrics** off to stop collection
+   (this also stops collecting the journal of the node's native services), or
    type a container name or a `key=value` label under **Excluded
    containers** and select **Exclude** (at most 64 entries).
 3. Select **Save** in the unsaved-changes bar. The node picks it up within

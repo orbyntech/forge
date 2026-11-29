@@ -553,6 +553,8 @@ missing one exits with `2` and names the flag.
 | `--console-port <PORT>` | integer, 0 to 65535 | none | no | The port of the service's web console, for **Open console** on the service page (a container: the published host port). `0` removes the link | `--console-port 9001` |
 | `--console-path <PATH>` | path starting with `/` | `/` | no | The path of the console page. Without `--console-port`, the service must already have a console link | `--console-path /admin` |
 | `--console-scheme <SCHEME>` | enum: `http`, `https` | `http` | no | The scheme of the console URL | `--console-scheme https` |
+| `--inject-log-key <BOOL>` | `true` or `false` | `false` | no | Have Forge make a managed log ingest key and put it into the environment at each deploy, as `FORGE_LOG_KEY` and in `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer%20<key>`, the space URL-encoded as the OpenTelemetry spec reads it). A variable of the same name that you set wins. See [Send and search service logs](/docs/guides/application-logs/#2-give-the-key-and-the-url-to-the-service) | `--inject-log-key true` |
+| `--log-file <PATH>` | absolute path, `*` and `?` in the file name only; repeatable | none | no | A log file the node tails into Logs (source `file`). At most 16 patterns of up to 512 characters, no `..`. The node reads only files inside `/srv/forge/apps/<environment>/<service>` or the host side of one of the service's bind mounts. Given at all, the flags replace the whole list. See [Collect log files](/docs/guides/application-logs/#collect-log-files) | `--log-file /srv/forge/apps/lab/api/logs/*.log` |
 
 **Examples**
 
@@ -567,6 +569,10 @@ forge services create --environment lab --file service.json
 forge services create --environment lab --name api --runtime container --image registry.example/api:2 --secret "DB password:db_password"
 # A container with a web console on port 9001, served over HTTPS at /admin
 forge services create --environment lab --name minio --runtime container --image minio/minio:RELEASE.2025-04-22T22-12-26Z --port 9001:9001 --console-port 9001 --console-path /admin --console-scheme https
+# A container that gets a managed log key in FORGE_LOG_KEY and OTEL_EXPORTER_OTLP_HEADERS
+forge services create --environment lab --name api --runtime container --image registry.example/api:2 --inject-log-key true
+# A native service whose log files the node tails into Logs
+forge services create --environment lab --name api --runtime systemd --command "python3 app.py" --log-file '/srv/forge/apps/lab/api/logs/*.log'
 ```
 
 Fields without a flag need `--file`: `working_dir`, `env_files`,
@@ -730,6 +736,8 @@ forge services update [OPTIONS] <SERVICE>
 | `--console-port <PORT>` | integer, 0 to 65535 | keep | no | The port of the service's web console, for **Open console** on the service page. `0` removes the link | `--console-port 9001` |
 | `--console-path <PATH>` | path starting with `/` | keep (`/` for a new link) | no | The path of the console page. Without `--console-port`, the service must already have a console link | `--console-path /admin` |
 | `--console-scheme <SCHEME>` | enum: `http`, `https` | keep (`http` for a new link) | no | The scheme of the console URL | `--console-scheme https` |
+| `--inject-log-key <BOOL>` | `true` or `false` | keep | no | Turn the managed log ingest key on or off. It reaches the nodes with the next deploy. Turning it off keeps the managed key; revoke it with [`log-keys revoke`](#forge-services-log-keys-revoke) | `--inject-log-key true` |
+| `--log-file <PATH>` | absolute path, `*` and `?` in the file name only; repeatable | keep | no | A log file the node tails into Logs. Given at all, the flags replace the whole list; `--log-file ''` clears it. It reaches the nodes with the next deploy. The same rules as on `create` | `--log-file /srv/forge/apps/lab/api/logs/app.log` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only. It does not move the service | `--environment shop-prod` |
 | `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
@@ -764,6 +772,15 @@ forge services update minio --console-port 9001 --console-path /admin --console-
 
 # Remove the console link
 forge services update minio --console-port 0 --yes
+
+# Inject a managed log key from the next deploy on
+forge services update api --inject-log-key true --yes && forge services deploy api --wait --yes
+
+# Tail two log files from the next deploy on (replaces the list)
+forge services update api --log-file '/srv/forge/apps/lab/api/logs/*.log' --log-file /srv/forge/apps/lab/api/data/audit.log --yes && forge services deploy api --wait --yes
+
+# Stop tailing log files
+forge services update api --log-file '' --yes && forge services deploy api --wait --yes
 ```
 
 **Output**
@@ -1183,7 +1200,9 @@ ID                                    NAME        PREFIX      CREATED           
 ```
 
 `-o json` prints the [key objects](/docs/reference/rest-api/#key-object).
-A service without keys prints `no rows`.
+A service without keys prints `no rows`. The key Forge makes for a service
+with `--inject-log-key true` is named `managed by Forge`, and has
+`"managed": true` in `-o json`.
 
 Exit codes: `0` success; `3` not signed in; `4` no `log.manage`; `6` no
 such service.
@@ -1229,6 +1248,10 @@ Exit codes: `0` success; `2` an invalid name; `3` not signed in; `4` no
 Revokes a key (`DELETE /api/v1/log-keys/{id}`). Apps that send with it get
 `401` from then on. Asks first unless you pass `--yes`. Needs `log.manage`
 on the key's service. Audited as `service.log_key.revoke`.
+
+Revoking the managed key of a service with `inject_log_key` rotates it:
+the next deploy makes a new managed key and puts it into the service's
+environment. Until then the service's events are refused.
 
 **Synopsis**
 
@@ -1536,6 +1559,8 @@ mismatch.
 | `init` | bool | `false` | `--init` | Container only: run Docker's init as PID 1 |
 | `networks` | list of Docker network names | `[]` | `--network` | Container only: existing networks on the node to connect to as well, at most 10 |
 | `secret_files` | list of `{kind: secret\|config, item, target, mode?, uid?, gid?}` | `[]` | `--secret`, `--config` | Credential vault items mounted as files, by name (D-179). `target` is an absolute path; `mode` defaults to `0400` (secret) or `0444` (config). At most 50. Values never appear here |
+| `inject_log_key` | bool | `false` | `--inject-log-key` | Forge makes a managed log ingest key and adds `FORGE_LOG_KEY` and `OTEL_EXPORTER_OTLP_HEADERS` to the environment at deploy. Never sent to a node as a setting |
+| `log_files` | list of absolute paths | `[]` | `--log-file` | Log files the node tails into Logs (source `file`). `*` and `?` only in the file name, no `[`, no `..`, at most 16 entries of up to 512 characters. Only files whose resolved path is inside `/srv/forge/apps/<environment>/<service>` or the host side of one of the service's bind mounts are read. A deploy needs an agent that reports the `log_files` fact. `forge services apply` keeps the stored list, because a services file has no field for it. See [Log files](/docs/reference/log-ingest-formats/#log-files) |
 | `version` | integer | absent | none | Update only: the `version` you read. If the service was saved since then, the update fails with `409` |
 
 Example `app.json` for a container:

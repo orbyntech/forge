@@ -278,8 +278,8 @@ impl Worker {
                 tracing::info!("agent listener certificate replaced");
                 Ok(Reply::Ok)
             }
-            Request::IngestLogs { service, now } => {
-                Ok(Reply::Ingested { count: self.ingest.logs(service, now, &blob).await? })
+            Request::IngestLogs { service, now, fmt } => {
+                Ok(Reply::Ingested { count: self.ingest.logs(service, now, fmt, &blob).await? })
             }
             Request::Telemetry { server, now, metrics_len } => {
                 let split = usize::try_from(metrics_len).unwrap_or(usize::MAX);

@@ -1157,7 +1157,9 @@ fewer than 32.
 
 Logs and per-minute metrics of every Docker container on a node. See
 [Container log collection](/docs/concepts/container-logs/). Container log
-lines are read through [`GET /logs`](#service-logs) with `source=container`.
+lines are read through [`GET /logs`](#service-logs) with `source=container`,
+the journal lines of native services with `source=journal`, and the lines
+of the log files services list with `source=file`.
 
 | Method | Path | Permission |
 | --- | --- | --- |
@@ -2080,7 +2082,7 @@ rm -f report-header
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/services?environment_id=&cluster_id=` | `view` (filtered: on the environment, or on the service itself for a grant at one service) — with instances and `can_deploy`; secret values never included. `cluster_id` keeps services in that cluster's environments and is ignored when `environment_id` is given |
-| POST | `/services` | `deploy` on the environment — `{environment_id, name, runtime, command, working_dir, listen_port, image, ports, volumes, env_files, restart, env:[{key, value, secret}], dependencies:[{package, version, params}], cpu_millis, memory_mb, entrypoint, user, hostname, labels, extra_hosts, healthcheck, stop_timeout_secs, read_only, log_max_mb, restart_policy, restart_max_attempts, cap_add, cap_drop, ulimits, tmpfs, dns, sysctls, devices, init, networks, secret_files:[{kind: secret\|config, item, target, mode?, uid?, gid?}]}`; only `environment_id`, `name` and `runtime` are required. `runtime` is `systemd` or `container` (`400` otherwise). Every field, with its type and default, is listed under [Service definition](/docs/reference/cli/services/#service-definition). `listen_port` (integer 1–65535, optional) is the TCP port a `systemd` service listens on; Forge's default health check connects to it. It is refused for containers (containers publish `ports`). Container `volumes` may not mount the Docker socket, system paths (`/`, `/etc`, `/var/lib/docker`, …) or Forge's folders (`/opt/forge`, `/var/lib/forge-agent`, `/etc/forge`); the node checks the resolved path again. `secret_files` names credential vault items (never values) mounted as files ([secrets and configs](/docs/reference/services-yaml/#secrets-and-configs)); each item not referenced before needs the vault attach rules (platform administrator and `secret.read` with MFA, from a browser session or an elevated API key; a plain API key answers `403`, with a message naming both ways), else `403` audited as a denial. The same rules apply to `PUT /services/{id}` and `POST /services/apply`; an unknown name answers `400`. Refused for Swarm services. Audit records list the items as `vault_items` |
+| POST | `/services` | `deploy` on the environment — `{environment_id, name, runtime, command, working_dir, listen_port, image, ports, volumes, env_files, restart, env:[{key, value, secret}], dependencies:[{package, version, params}], cpu_millis, memory_mb, entrypoint, user, hostname, labels, extra_hosts, healthcheck, stop_timeout_secs, read_only, log_max_mb, restart_policy, restart_max_attempts, cap_add, cap_drop, ulimits, tmpfs, dns, sysctls, devices, init, networks, secret_files:[{kind: secret\|config, item, target, mode?, uid?, gid?}], console?, inject_log_key?, log_files?}`; only `environment_id`, `name` and `runtime` are required. `runtime` is `systemd` or `container` (`400` otherwise). Every field, with its type and default, is listed under [Service definition](/docs/reference/cli/services/#service-definition). `listen_port` (integer 1–65535, optional) is the TCP port a `systemd` service listens on; Forge's default health check connects to it. It is refused for containers (containers publish `ports`). Container `volumes` may not mount the Docker socket, system paths (`/`, `/etc`, `/var/lib/docker`, …) or Forge's folders (`/opt/forge`, `/var/lib/forge-agent`, `/etc/forge`); the node checks the resolved path again. `secret_files` names credential vault items (never values) mounted as files ([secrets and configs](/docs/reference/services-yaml/#secrets-and-configs)); each item not referenced before needs the vault attach rules (platform administrator and `secret.read` with MFA, from a browser session or an elevated API key; a plain API key answers `403`, with a message naming both ways), else `403` audited as a denial. The same rules apply to `PUT /services/{id}` and `POST /services/apply`; an unknown name answers `400`. Refused for Swarm services. Audit records list the items as `vault_items` |
 | POST | `/services/adopt` | `deploy` on the environment, `server.manage` on the node, and for a container `container.inspect_env` (MFA) on the node — `{environment_id, server_id, container?, unit?, listen_port?, name?}`, with exactly one of `container` and `unit`. With `container`: reads a running container on the node into a new `container` service and records an instance on that node, deployed and running, without recreating or restarting the container. With `unit` (a systemd unit such as `postgresql.service`; `.service` is added when missing, `forge-…` units are refused): records a native `systemd` service whose actions and default health check act on that unit; `listen_port` (integer) adds a TCP check. Forge never deploys over an adopted unit (`409`) and removing the service leaves the unit alone. → `201 {service, instance}`. See [Adopt a container as a service](/docs/guides/adopt-container/). `409 agent_update_required` when the node's agent does not report the `adopted_containers` (container) or `adopted_units` (unit) fact; `409` when the unit does not exist. Audited as `service.adopt` |
 | GET / PUT / DELETE | `/services/{id}` | `GET`: `view` on the service (a grant on its environment covers it); includes `can_deploy` and `version`. `PUT` / `DELETE`: `deploy` on the environment. In a PUT, an empty secret value keeps the stored one. A PUT that carries `version` saves only when the stored version still matches; otherwise it answers `409` (`this service changed since you opened it; reload to see the latest version`) and changes nothing. Every save increases `version` by one. `secrets_changed_at` (epoch ms or `null`) is set when a vault item the service mounts as a file is rotated or renamed (`PUT /vault/items/{id}`, audited with `services_to_redeploy`) and cleared by the next successful deploy that started after it |
 | POST | `/services/{id}/env/{key}/reveal` | `secret.read` on the service's environment (`platform_admin`, `workspace_admin`), MFA step-up; refused with an API key (`403`, audited as a denial) — no body → `{key, value}`: the stored value of the variable `key`. A secret variable's sealed value is opened; a plain variable returns its value. `404` when the service has no such variable. Every reveal is audited as `service.env_reveal` with the service and variable name, never the value |
@@ -2092,6 +2094,41 @@ rm -f report-header
 | POST | `/services/{id}/scale` | `deploy` on the service and its environment, `server.manage` on new nodes — `{replicas}` (1–1000): sets `deploy.replicas` and places the service again. Answers like `/services/apply`; a global service answers `422`. Audited as `service.scale` |
 | GET | `/services/{id}/export` | `view` on the service — `{yaml}`: the service as a services file. Secret variables are left out |
 | GET | `/environments/{id}/services/export` | `view` on the environment — `{yaml}`: every container and native service of the environment (stack and Swarm services are left out) |
+
+`inject_log_key` (boolean, default `false`, in `POST` / `PUT /services/{id}`)
+asks Forge to put a managed log ingest key into the service's environment
+at deploy (D-187). The deploy step makes the key on first use (a key object
+with `managed: true`), unseals it and adds `FORGE_LOG_KEY=<key>` and
+`OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<key>` to the environment
+in the signed command. A variable of the same name that the service sets
+itself wins. It is stored on the service (`spec.inject_log_key`, left out
+when `false`) and never sent to a node as a setting. A `PUT` without it
+turns it off; `POST /services/apply` keeps the stored value, because a
+services file has no field for it. Compose stack services do not get a key.
+
+Every deployed service, with or without it, also gets
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` (the node listener's URL plus
+`/v1/logs`) and `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf` next to
+`FORGE_LOG_URL`, unless it sets them itself.
+
+`log_files` (array of strings, default `[]`, in `POST` / `PUT /services/{id}`)
+lists log files the node tails into the log stream with `source=file`. Each
+entry is an absolute path with `*` and `?` only in the file name, no `[`, no
+`..` component and at most 512 characters; at most 16 entries. A refused
+entry answers `400` (`` log file `<pattern>`: an absolute path, wildcards (* ?) only in the file name, no `..` ``
+or `log files: at most 16 patterns`). It is stored as `spec.log_files`
+(left out when empty) and sent to the nodes with the next deploy. A `PUT`
+without it clears the list; `POST /services/apply` keeps the stored list,
+because a services file has no field for it. The node reads only files
+whose resolved path is inside `/srv/forge/apps/<environment>/<service>` or
+the host side of one of the service's bind mounts. A deploy fails on a node
+whose agent does not report the `log_files` fact (Windows agents never do),
+with `this node's agent is too old to tail log files; update the agent first`.
+See [Log ingest formats: log files](/docs/reference/log-ingest-formats/#log-files).
+
+```json
+{ "environment_id": "<environment-id>", "name": "api", "runtime": "systemd", "command": "python3 app.py", "log_files": ["/srv/forge/apps/prod/api/logs/*.log"] }
+```
 
 `console` (optional, in `POST` / `PUT /services/{id}`) is the service's web
 console link: `{port, path?, scheme?}`. `port` is 1 to 65535, `path` starts
@@ -3103,12 +3140,26 @@ are deleted.
 
 ## Service logs
 
-Structured events that services send with the Seq protocol, stored in the
+Structured events that services send with an ingest key, stored in the
 analytics database. See [Send and search service logs](/docs/guides/application-logs/).
+
+The ingest paths are not under `/api/v1` and take no session. Each takes the
+service's ingest key in `X-Seq-ApiKey`, `X-Forge-Log-Key` or
+`Authorization: Bearer <key>` (first present wins, in that order). Bodies
+are JSON text, except `/v1/logs`, which also takes protobuf
+(`Content-Type: application/x-protobuf`). `Content-Encoding: gzip` is read
+on every ingest path; any other encoding answers `415`. OTLP over gRPC is
+not served. The node's local listener serves the same paths.
+Field mappings for every format are in
+[Log ingest formats](/docs/reference/log-ingest-formats/).
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| POST | `/api/events/raw` (also `/api/events/raw?clef`) | The `X-Seq-ApiKey` ingest key; no session. Not under `/api/v1`. Body below → `201` `{"MinimumLevelAccepted":null}` |
+| POST | `/api/events/raw` (also `/api/events/raw?clef`) | Ingest key. Seq: CLEF lines or `{"Events":[…]}`, body below → `201` `{"MinimumLevelAccepted":null}` |
+| POST | `/v1/logs` | Ingest key. OpenTelemetry OTLP/HTTP logs (`ExportLogsServiceRequest`), protobuf or JSON encoding → `200` `{}` |
+| POST | `/api/ingest/ndjson` | Ingest key. One JSON object per line → `201` `{"accepted":<n>}`, the number of events stored |
+| POST | `/loki/api/v1/push` | Ingest key. A Loki push request in JSON form (`{"streams":[…]}`) → `204` |
+| POST | `/_bulk`, `/{index}/_bulk` | Ingest key. An Elasticsearch `_bulk` body; `index` and `create` actions are stored, `delete` and `update` skipped → `200` `{"took":0,"errors":false,"items":[…]}` with one item per action (`status` `201` for `index`/`create`, `200` otherwise) |
 | GET | `/logs?services=&instances=&node=&container=&stack=&source=&levels=&q=&from=&to=&before=&after=&limit=` | `log.read` on each named service (`404` when one is unknown or not readable); without a service selection, the services on which the caller holds it, plus the [container lines](/docs/concepts/container-logs/) that belong to no service on nodes where the caller holds `view` → `{events, next, newest}` |
 | GET | `/logs/histogram?services=&instances=&node=&container=&stack=&source=&levels=&q=&from=&to=` | `log.read`, as for `/logs` → `{from, to, step_ms, buckets}` |
 | GET | `/services/{id}/log-keys` | `log.manage` on the service → array of key objects |
@@ -3160,7 +3211,7 @@ property bag is larger than 32 KiB, values longer than 1 KiB are cut to
 | `node` | comma-separated node ids | none | Only events from these nodes |
 | `container` | string, at most 256 characters | none | Container lines of this container: its name, or a prefix of its id |
 | `stack` | string, at most 256 characters | none | Lines of this stack: `<environment>/<stack>`, or a compose project |
-| `source` | `ingest` or `container` | both | `ingest`: sent by services with an ingest key. `container`: collected from Docker (`400` otherwise) |
+| `source` | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | every source | `ingest`: sent by services with an ingest key. `container`: collected from Docker. `journal`: the journald output of native services, collected by the node. `file`: lines of the log files a service lists in `log_files`, tailed by the node. `syslog`, `gelf`: received by the node's syslog and GELF receivers (`400` otherwise) |
 | `levels` | comma-separated level names | every level | For example `Warning,Error`; the names in the table above |
 | `q` | string | none | Search: `Name="value"` or `Name=value` match a property exactly (at most 8; names are letters, digits, `_`, `.`, `-`); the rest is free text matched against message and exception, ignoring case, at most 500 characters |
 | `from`, `to` | epoch ms | none (`/logs`); the last 24 hours (`/logs/histogram`) | Time window on the event time `ts` |
@@ -3182,10 +3233,10 @@ included.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `id` | UUID | UUIDv7 assigned at ingest |
-| `service_id`, `service` | id or `null`, string or `null` | The service and its name; `null` for a container line that belongs to no service |
+| `service_id`, `service` | id or `null`, string or `null` | The service and its name; `null` for a container line, syslog or GELF message that belongs to no service |
 | `environment_id` | id or `null` | The service's environment, to tell apart services with the same name in different environments or projects; `null` with `service_id` |
 | `ts` | epoch ms | When the app says the event happened |
-| `node_ts` | epoch ms or `null` | When a node's agent received it; reserved for agent ingest, `null` today |
+| `node_ts` | epoch ms or `null` | When a node received it: events sent to a node's listener or receivers, and lines a node collected. `null` for events sent to `forge-server` |
 | `ingest_ts` | epoch ms | When Forge stored it; retention counts from here |
 | `level` | string | `Verbose`, `Debug`, `Information`, `Warning`, `Error` or `Fatal` |
 | `message`, `message_template` | string | Rendered message and template |
@@ -3193,8 +3244,8 @@ included.
 | `event_type` | string | Eight hex digits |
 | `server_id`, `node` | id, string, or `null` | The node that sent the event and its console name; `null` when Forge could not tell (see below) |
 | `properties` | object | Every other property |
-| `source` | string | `ingest` or `container` |
-| `container_id`, `container_name`, `stack`, `stream` | string or `null` | Container lines: the short container id, its name, its stack and `stdout` or `stderr`; `null` for ingested events |
+| `source` | string | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` |
+| `container_id`, `container_name`, `stack`, `stream` | string or `null` | Container lines: the short container id, its name, its stack and `stdout` or `stderr`. Journal lines: `container_name` is the unit name without `.service`, `stream` is `stderr` for priority 0–4 and `stdout` for 5–7, `container_id` is `null`. `null` for ingested, log file, syslog and GELF events; a log file line carries its path in the `file` property and `stream` `stdout` |
 
 **Node of an event.** At ingest Forge reads the first of the properties
 `MachineName`, `Node`, `Host`, `HostName` and `hostname` that names one of
@@ -3214,7 +3265,8 @@ placement change is picked up within 30 seconds. Serilog sends
 | `name` | string | Where the key is used |
 | `prefix` | string | First 10 characters of the token, to tell keys apart |
 | `created_at`, `last_used_at` | epoch ms | `last_used_at` is updated at most once a minute; `null` until first use |
-| `created_by` | id or `null` | The user who created it |
+| `created_by` | id or `null` | The user who created it; `null` for a managed key |
+| `managed` | boolean | `true` for the key Forge made for a service with `inject_log_key` (name `managed by Forge`). Revoking it rotates it: the next deploy makes a new one and puts it into the service's environment |
 
 `token` (in the create and reveal responses only) starts with `flk_`. Forge
 checks ingest against its SHA-256 hash and keeps the token itself sealed with
@@ -3227,7 +3279,9 @@ and answer `409` to a reveal.
 | Status | Code | When |
 | --- | --- | --- |
 | `401` | `invalid_api_key` | Ingest without a key, or with an unknown or revoked key |
-| `400` | | A line that is not a JSON object, more than 10,000 events, an invalid cursor or level, `before` with `after`, a histogram window that is empty or longer than 31 days, or an invalid key name |
+| `413` | `too_large` | Ingest: a body over 16 MiB once gzip is undone |
+| `415` | `unsupported_media_type` | Ingest: a `Content-Encoding` other than `gzip` or `identity`, or `Content-Type: application/x-protobuf` on a path other than `/v1/logs` (for example Loki's protobuf push) |
+| `400` | | A line that is not a JSON object, an OTLP body that is not a logs request, invalid gzip, a body that is not UTF-8, more than 10,000 events, an invalid cursor or level, `before` with `after`, a histogram window that is empty or longer than 31 days, or an invalid key name |
 | `403` | | The caller lacks `log.read` or `log.manage` on the named service, or `secret.read` for a reveal, or revealed with an API key |
 | `409` | | Reveal of a key created before tokens were sealed |
 | `404` | | Unknown service or key |
@@ -3244,8 +3298,8 @@ insert per request. The worker queues each request's parsed events for one
 writer, which takes everything
 queued, waits up to `ingest_flush_interval_ms` (default 100 ms) for more, and
 stores it in one insert (at most `ingest_max_batch_rows`, default 20,000
-rows). The request is answered after its events are stored, so `201`
-means stored; a failed insert answers every waiting request with `503`
+rows). The request is answered after its events are stored, so a `2xx`
+answer means stored; a failed insert answers every waiting request with `503`
 `analytics_unavailable`. A request therefore takes up to about one flush
 interval longer than the insert itself. A request still waiting after 30
 seconds fails with `503`; if its insert had already started, the retry

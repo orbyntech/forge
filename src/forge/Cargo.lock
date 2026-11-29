@@ -2561,6 +2561,7 @@ dependencies = [
 name = "forge-proto"
 version = "0.0.1"
 dependencies = [
+ "flate2",
  "forge-core",
  "forge-secrets",
  "hex",

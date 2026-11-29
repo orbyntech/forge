@@ -130,7 +130,7 @@ through `forge-server` at all.
 apps on a node ──:5341──▶ forge-agent ──spool files, mTLS :3832──────────────▶ forge-analytics-worker ──▶ engine
                             │ heartbeats: live sample, spool status              ▲  import, buffers,
                             ▼                                                    │  batch writer,
-off-fleet apps ──/api/events/raw──▶ forge-server ──control socket (0600 + secret)┘  searches, retention
+off-fleet apps ──ingest paths─────▶ forge-server ──control socket (0600 + secret)┘  searches, retention
 console ──/api/v1/logs…──────────▶  authorize, audit, maps
 ```
 
@@ -183,13 +183,14 @@ flow:
         - { label: "Analytics database", note: "app_logs · node history · container metrics" }
 ```
 
-**What goes into the spool.** Five sources write rows, and the agent does
+**What goes into the spool.** These sources write rows, and the agent does
 not parse any of them:
 
 | Source | Row kind |
 | --- | --- |
 | Requests apps send to the node's local log listener (`127.0.0.1:5341`, and the Docker bridge gateway for containers) | `log`: the request body as received, with the hash of its key |
-| Container output from the root helper | `container_log` |
+| Messages the node's syslog (`5514`) and GELF (`12201`) receivers get | `log`: one message, with no key |
+| Container output, native service journals and service log files from the root helper | `container_log` |
 | The node's resource samples, folded per minute | `node_minute` |
 | The top processes by CPU and by memory, once a minute | `top_process` |
 | Container resource samples from the root helper | `container_minute` |
@@ -315,7 +316,9 @@ spool and are uploaded when it is back. Heartbeats never wait for it.
 ## How service logs are stored
 
 Services send structured events with the Seq protocol (CLEF lines or
-`{"Events":[...]}`). Each request carries an ingest key, and the key decides
+`{"Events":[...]}`), OpenTelemetry logs (OTLP/HTTP, protobuf or JSON), JSON lines,
+Loki push or Elasticsearch bulk requests (see
+[Log ingest formats](/docs/reference/log-ingest-formats/)). Each request carries an ingest key, and the key decides
 the service: an event cannot name another service, so a key leaks at most
 the right to write into one stream. Keys live in the operational database
 as SHA-256 hashes; events live in the `app_logs` table of the analytics
@@ -323,12 +326,18 @@ database. There are two ways in:
 
 | Sender | Sends to | Path to the worker |
 | --- | --- | --- |
-| A service Forge runs on a node | The node's local listener, `FORGE_LOG_URL` (`http://127.0.0.1:5341`, or `http://forge-node:5341` in a container) | The agent checks the key against the keys of services placed on that node, appends the body to its spool unparsed and answers `201`. The worker parses the body when the file arrives |
-| An app outside the fleet | `forge-server`, `POST /api/events/raw` | `forge-server` checks the key and passes the body, as received, to the worker over the control socket |
+| A service Forge runs on a node | The node's local listener, `FORGE_LOG_URL` (`http://127.0.0.1:5341`, or `http://forge-node:5341` in a container) | The agent checks the key against the keys of services placed on that node, appends the body to its spool unparsed, tagged with its format, and answers at once. The worker parses the body when the file arrives |
+| An app outside the fleet | `forge-server`, on the same paths (`POST /api/events/raw`, `/v1/logs`, …) | `forge-server` checks the key and passes the body, as received, to the worker over the control socket |
 
 Both paths use the same parser in the worker, so an event is stored the
 same way whichever path it took. An event from a node's listener also
 gets the node: log filters by node work for it.
+
+Syslog and GELF are the exception to key-based attribution. Each node
+receives them without a key, and the worker picks the service from the
+name the message gives, among the services placed on that node; a message
+that names none stays with the node. This trades trust for reach: see
+[Security model: syslog and GELF receivers](/docs/concepts/security-model/#syslog-and-gelf-receivers).
 
 On the off-fleet path, one writer collects the batches of concurrent
 requests and stores them in a single insert, and each request is answered
@@ -363,11 +372,14 @@ itself.
 The same table holds the output of every Docker container, collected by
 the nodes (`source = container`, with `container_id`, `container_name`,
 `stack` and `stream`); see
-[Container log collection](/docs/concepts/container-logs/). Ingested
-events have `source = ingest`. Rows are ordered by node, then time, with a
+[Container log collection](/docs/concepts/container-logs/). The journal
+lines of native services have `source = journal`, lines of the log files
+services list `source = file`, syslog and GELF messages
+`source = syslog` and `source = gelf`, and events sent with a key
+`source = ingest`. Rows are ordered by node, then time, with a
 skip index on `service_id`. The server always names what a query may read:
-the services on which the caller holds `log.read`, and for container lines
-that belong to no service, the nodes on which the caller holds `view`.
+the services on which the caller holds `log.read`, and for lines that
+belong to no service, the nodes on which the caller holds `view`.
 Nobody reads a service's logs through a wider query.
 
 Container resource samples go to `container_metrics_1m` (one row per

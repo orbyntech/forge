@@ -59,6 +59,24 @@ pub fn attribute(labels: Option<&ContainerLabels>, services: Option<&HashMap<Str
     }
 }
 
+/// The service a syslog or GELF message names (D-188): `<environment>/<name>`
+/// exactly, or a bare name that only one service on the node has. Only
+/// services placed on that node match.
+#[must_use]
+pub fn attribute_app(app: Option<&str>, services: Option<&HashMap<String, ServiceId>>) -> Option<ServiceId> {
+    let app = app?.trim();
+    let services = services?;
+
+    if let Some(id) = services.get(app) {
+        return Some(*id);
+    }
+
+    let mut named = services.iter().filter(|(key, _)| key.rsplit('/').next() == Some(app));
+    let first = named.next().map(|(_, id)| *id);
+
+    if named.next().is_some() { None } else { first }
+}
+
 /// `s` cut to at most `max` bytes on a character boundary.
 #[must_use]
 pub fn clip(s: &str, max: usize) -> &str {
@@ -79,6 +97,24 @@ pub fn clip(s: &str, max: usize) -> &str {
 #[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
+
+    /// D-188: a message picks a service on its node by name; an ambiguous
+    /// or unknown name stays the node's.
+    #[test]
+    fn syslog_and_gelf_names_pick_a_service_on_the_node() {
+        let (api, prod_web, test_web) = (ServiceId::new(), ServiceId::new(), ServiceId::new());
+        let m = HashMap::from([
+            ("prod/api".to_owned(), api),
+            ("prod/web".to_owned(), prod_web),
+            ("test/web".to_owned(), test_web),
+        ]);
+        assert_eq!(attribute_app(Some("prod/api"), Some(&m)), Some(api));
+        assert_eq!(attribute_app(Some("api"), Some(&m)), Some(api), "a name only one service has");
+        assert_eq!(attribute_app(Some("web"), Some(&m)), None, "two services are named web");
+        assert_eq!(attribute_app(Some("test/web"), Some(&m)), Some(test_web));
+        assert_eq!(attribute_app(Some("sshd"), Some(&m)), None);
+        assert_eq!(attribute_app(None, Some(&m)), None);
+    }
 
     fn props(pairs: &[(&str, &str)]) -> serde_json::Map<String, serde_json::Value> {
         pairs.iter().map(|(k, v)| ((*k).to_owned(), serde_json::Value::from(*v))).collect()

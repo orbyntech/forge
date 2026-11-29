@@ -1560,7 +1560,7 @@ mod tests {
         use clap::Parser as _;
 
         match crate::Cli::try_parse_from(args).map(|c| c.cmd) {
-            Ok(crate::Cmd::Services(c)) => c,
+            Ok(crate::Cmd::Services(c)) => *c,
             other => panic!("{other:?}"),
         }
     }

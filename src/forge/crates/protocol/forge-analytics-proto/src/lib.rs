@@ -73,7 +73,11 @@ mod tests {
             Request::Report,
             Request::RestartEngine,
             Request::SetAgentTls(crate::config::AgentTls { cert_pem: "c".into(), key_pem: "k".into() }),
-            Request::IngestLogs { service: ServiceId::new(), now: Timestamp(5) },
+            Request::IngestLogs {
+                service: ServiceId::new(),
+                now: Timestamp(5),
+                fmt: forge_core::spool::BodyFormat::OtlpJson,
+            },
             Request::Telemetry { server, now: Timestamp(5), metrics_len: 3 },
             Request::QueryLogs { query: query(), now: Timestamp(9) },
             Request::LogHistogram { query: query(), now: Timestamp(9) },

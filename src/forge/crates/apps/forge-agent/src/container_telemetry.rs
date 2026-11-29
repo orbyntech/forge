@@ -563,13 +563,26 @@ mod collector {
             let Some(bridge) = crate::docker_ops::bridge().await.filter(|b| b.gateway == gw) else { return };
             let first = last.is_none_or(|(at_gw, _)| at_gw != gateway);
 
-            match crate::host_firewall::allow_to(&bridge, "tcp", crate::log_listener::PORT).await {
-                Ok(true) => tracing::info!(%gw, "opened the log listener port to containers in the host firewall"),
-                Ok(false) => {}
-                Err(e) if first => {
-                    tracing::warn!(%gw, error = %e, "could not open the log listener port to containers")
+            // The Seq/OTLP listener, and the syslog and GELF receivers (D-188).
+            let ports = [
+                ("tcp", crate::log_listener::PORT),
+                ("tcp", crate::node_receivers::SYSLOG_PORT),
+                ("udp", crate::node_receivers::SYSLOG_PORT),
+                ("tcp", crate::node_receivers::GELF_PORT),
+                ("udp", crate::node_receivers::GELF_PORT),
+            ];
+
+            for (proto, port) in ports {
+                match crate::host_firewall::allow_to(&bridge, proto, port).await {
+                    Ok(true) => {
+                        tracing::info!(%gw, proto, port, "opened a node log port to containers in the host firewall")
+                    }
+                    Ok(false) => {}
+                    Err(e) if first => {
+                        tracing::warn!(%gw, proto, port, error = %e, "could not open a node log port to containers")
+                    }
+                    Err(_) => {}
                 }
-                Err(_) => {}
             }
 
             self.with(|s| s.opened_for = Some((gateway, Instant::now())));
@@ -662,6 +675,27 @@ mod collector {
             stats.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut wait = RETRY;
             let mut last_error = String::new();
+
+            // Native services' journals ride along; dropped (and stopped)
+            // with this future when the collection stops.
+            let mut side = JoinSet::new();
+            let (push_to, resume_from) = (self.clone(), self.clone());
+            let (file_push, dir) = (self.clone(), self.dir.clone());
+            side.spawn(async move {
+                crate::file_tail::run(dir, move |l| {
+                    file_push.with(|s| s.buffer.push(l));
+                })
+                .await;
+            });
+            side.spawn(async move {
+                crate::journal_follow::run(
+                    move |l| {
+                        push_to.with(|s| s.buffer.push(l));
+                    },
+                    move |id| resume_from.with(|s| s.buffer.resume_after(id)),
+                )
+                .await;
+            });
 
             loop {
                 let mut followers: HashMap<String, tokio::task::AbortHandle> = HashMap::new();

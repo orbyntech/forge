@@ -453,7 +453,8 @@ fn remove_launcher(spec: &AppSpec, owner: u32) -> Result<(), String> {
 /// Reads `KEY=value` lines (package env files, then the app's own).
 fn load_env(spec: &AppSpec) -> Vec<(String, String)> {
     // The node's log listener (D-142); a value the app sets comes later and wins.
-    let mut env = vec![(forge_catalog::apps::LOG_URL_ENV.to_owned(), spec.log_url().to_owned())];
+    let mut env: Vec<(String, String)> =
+        forge_catalog::apps::log_env(spec.log_url()).into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
 
     for f in &spec.pkg_env_files() {
         if let Ok(text) = std::fs::read_to_string(format!("/etc/forge/pkgs/{f}.env")) {

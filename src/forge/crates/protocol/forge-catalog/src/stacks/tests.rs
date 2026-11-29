@@ -352,12 +352,24 @@ fn stack_services_get_the_log_url_unless_they_set_it() {
     }});
     add_log_url(&mut tree);
     let at = |p: &str| tree.pointer(p).cloned().unwrap_or(Value::Null);
-    assert_eq!(at("/services/web/environment"), json!({ "FORGE_LOG_URL": "http://forge-node:5341" }));
+    assert_eq!(
+        at("/services/web/environment"),
+        json!({
+            "FORGE_LOG_URL": "http://forge-node:5341",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://forge-node:5341/v1/logs",
+            "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/protobuf",
+        })
+    );
     assert_eq!(at("/services/web/extra_hosts"), json!(["forge-node:host-gateway"]));
     assert_eq!(
         at("/services/api/environment"),
-        json!(["A=1", "FORGE_LOG_URL=http://seq:5341"]),
-        "the stack's value wins"
+        json!([
+            "A=1",
+            "FORGE_LOG_URL=http://seq:5341",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://forge-node:5341/v1/logs",
+            "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf",
+        ]),
+        "the stack's value wins; the variables it does not set are added"
     );
     assert_eq!(at("/services/api/extra_hosts"), json!(["forge-node:10.0.0.9"]));
     assert_eq!(at("/services/job/environment/FORGE_LOG_URL"), json!("http://forge-node:5341"));

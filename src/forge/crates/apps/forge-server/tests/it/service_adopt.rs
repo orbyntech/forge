@@ -296,3 +296,97 @@ async fn an_existing_systemd_unit_is_adopted_and_never_deployed() {
     let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
     assert!(audit.to_string().contains("postgresql.service"), "the adoption is audited");
 }
+
+/// D-187 (issue 5): a service that asks for it gets a managed ingest key in
+/// its deploy environment; the key is reused, the setting never reaches the
+/// node, and a revoked managed key is replaced on the next deploy.
+#[tokio::test]
+async fn an_injected_log_key_reaches_the_deploy_environment() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let server = node(&h, "lab-d").await;
+    let ns = environment(&admin, "logs").await;
+    let fake = agent(&h, server, json!({ "container_options": true })).await;
+    let (s, svc) = admin
+        .post(
+            "/api/v1/services",
+            json!({ "environment_id": ns["id"], "name": "api", "runtime": "systemd", "command": "python3 app.py",
+                    "inject_log_key": true, "env": [{ "key": "MODE", "value": "prod" }] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{svc}");
+    assert_eq!(svc["spec"]["inject_log_key"], true);
+    let id = svc["id"].as_str().unwrap().to_owned();
+    let (s, r) = admin.put(&format!("/api/v1/services/{id}/instances"), json!([{ "server_id": server }])).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+
+    let deployed_env = |fake: &Node| {
+        let (kind, spec) = fake.seen.lock().unwrap().iter().rev().find(|(k, _)| k == "deploy").cloned().unwrap();
+        assert_eq!(kind, "deploy");
+        assert!(spec.get("inject_log_key").is_none(), "the setting stays on the server: {spec}");
+        let get = |k: &str| {
+            spec["env"].as_array().unwrap().iter().find(|e| e[0] == k).and_then(|e| e[1].as_str()).map(str::to_owned)
+        };
+
+        (get("FORGE_LOG_KEY").unwrap(), get("OTEL_EXPORTER_OTLP_HEADERS").unwrap())
+    };
+
+    let done = action(&admin, &id, server, "deploy").await;
+    assert_eq!(done["status"], "succeeded", "{done}");
+    let (key, headers) = deployed_env(&fake);
+    assert!(key.starts_with("flk_"), "{key}");
+    assert_eq!(headers, format!("Authorization=Bearer%20{key}"));
+
+    let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
+    assert!(audit.to_string().contains("service.log_key.create"), "making the key is audited");
+    assert!(!audit.to_string().contains(&key), "never the token");
+
+    // The managed key is listed as such, and the next deploy reuses it.
+    let (_, keys) = admin.get(&format!("/api/v1/services/{id}/log-keys")).await;
+    let managed: Vec<&Value> = keys.as_array().unwrap().iter().filter(|k| k["managed"] == true).collect();
+    assert_eq!(managed.len(), 1, "{keys}");
+    action(&admin, &id, server, "deploy").await;
+    assert_eq!(deployed_env(&fake).0, key, "reused");
+
+    // Revoking it rotates: the next deploy brings a new key.
+    let key_id = managed[0]["id"].as_str().unwrap();
+    let revoke = admin.call(reqwest::Method::DELETE, &format!("/api/v1/log-keys/{key_id}"), None).await;
+    assert_eq!(revoke.0, StatusCode::NO_CONTENT);
+    action(&admin, &id, server, "deploy").await;
+    assert_ne!(deployed_env(&fake).0, key, "a new key after the old one was revoked");
+}
+
+/// Issue 5: a service lists log files; bad patterns are refused, and a
+/// deploy needs an agent that reports `log_files`.
+#[tokio::test]
+async fn log_files_are_checked_and_need_a_new_agent() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let server = node(&h, "lab-e").await;
+    let ns = environment(&admin, "files").await;
+    let body = |files: Value| json!({ "environment_id": ns["id"], "name": "api", "runtime": "systemd", "command": "python3 app.py", "log_files": files });
+
+    let (s, e) = admin.post("/api/v1/services", body(json!(["/srv/*/logs/app.log"]))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "a wildcard folder: {e}");
+    let (s, e) = admin.post("/api/v1/services", body(json!(["../etc/shadow"]))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, svc) = admin.post("/api/v1/services", body(json!(["/srv/forge/apps/files/api/logs/*.log"]))).await;
+    assert_eq!(s, StatusCode::CREATED, "{svc}");
+    assert_eq!(svc["spec"]["log_files"], json!(["/srv/forge/apps/files/api/logs/*.log"]));
+    let id = svc["id"].as_str().unwrap().to_owned();
+    admin.put(&format!("/api/v1/services/{id}/instances"), json!([{ "server_id": server }])).await;
+
+    let old = agent(&h, server, json!({ "container_options": true })).await;
+    let done = action(&admin, &id, server, "deploy").await;
+    assert_eq!(done["status"], "failed", "{done}");
+    assert!(done["last_error"].as_str().unwrap_or_default().contains("too old to tail log files"), "{done}");
+    drop(old);
+
+    let fake = agent(&h, server, json!({ "log_files": true })).await;
+    let done = action(&admin, &id, server, "deploy").await;
+    assert_eq!(done["status"], "succeeded", "{done}");
+    let spec = fake.seen.lock().unwrap().last().cloned().unwrap().1;
+    assert_eq!(spec["log_files"], json!(["/srv/forge/apps/files/api/logs/*.log"]));
+}

@@ -235,7 +235,7 @@ impl DeployJob {
     /// The spec of copy `t`, and its service port → own port map.
     async fn copy_spec(&self, r: &Run<'_>, t: &Target) -> Done<(AppSpec, BTreeMap<u16, u16>)> {
         let release = self.fresh_release(r).await?;
-        let mut spec = self.runner.resolved_spec(&release_app(&r.app, &release)).await?;
+        let mut spec = self.runner.resolved_spec(&release_app(&r.app, &release), &r.principal).await?;
         spec.release = release.number.to_string();
 
         match serde_json::from_value::<ArtifactRef>(release.artifact.clone()) {

@@ -286,6 +286,65 @@ authentication, unauthenticated admin UIs). Roles on an environment and grants
 decide who gets that far; prefer short grants.
 :::
 
+## Syslog and GELF receivers
+
+Every HTTP log format needs an ingest key, and the key decides the service.
+Syslog and GELF cannot carry that key: network devices, legacy daemons,
+`logger` and Docker's `gelf` log driver have no place for it. So each node
+receives them on ports `5514` and `12201` without a credential and picks the
+service by the name the message gives (decision D-188 in `DECISIONS.md`).
+
+The trade-off is trust. Anything that can reach the receivers can write
+events into any service on that node by naming it. That covers every local
+process and, through the Docker bridge gateway, every container, including
+another service's containers. A forged event can mislead whoever reads the
+logs; it cannot read anything, run anything or reach a service on another
+node.
+
+What limits it:
+
+- The receivers bind only `127.0.0.1` and the bridge gateway, never a
+  wildcard address, so the network cannot reach them.
+- A name matches only services placed on the receiving node. Any other name
+  leaves the event with the node, readable with `view` on the node.
+- Messages are capped at 64 KiB, TCP connections at 64, and a full queue
+  drops messages instead of slowing the node.
+- Every syslog and GELF event is marked with its source (`syslog`, `gelf`),
+  so readers can tell it from keyed ingest (`ingest`).
+
+When attribution must hold, send with an ingest key over an HTTP format.
+See [Log ingest formats](/docs/reference/log-ingest-formats/#node-receivers).
+
+## Service log files
+
+A service can list log files for its node to tail (`log_files`). The root
+helper reads them, so a path in a service definition must not become a way
+to read the host as root (decision D-189 in `DECISIONS.md`).
+
+The helper reads a file only when it is inside the service's own folder
+(`/srv/forge/apps/<environment>/<service>`) or the host side of one of the
+service's bind mounts. Every read resolves the path beneath that root with
+`openat2` and follows no link at all, first opening it only as a handle
+(`O_PATH`), so nothing is opened for reading until `fstat` shows a regular
+file with one link; only then is that same file opened. A folder or file
+swapped for a link between two reads, a FIFO, a device or a hard link to a
+file elsewhere is refused. A link that leads anywhere else, such as to
+`/etc/shadow` or another service's folder, is ignored. Patterns are
+absolute, take wildcards only in the file name and refuse `..`, so a
+pattern cannot walk the tree either.
+
+This is the trust the service already has: it owns its folder, and its bind
+mounts are data it can read and write. A bind mount outside the service's
+folder and the node's approved file roots already needs `stack.privileged`
+(MFA) at deploy. The lines go to the service's log stream, readable with
+`log.read` on the service, so listing files needs no new approval step.
+Setting the list needs `deploy` on the environment and is audited with the
+service change.
+
+What the file says is the service's word, as with its container output:
+anything that can write to the file can write events into the service's
+log. See [Log ingest formats: log files](/docs/reference/log-ingest-formats/#log-files).
+
 ## Containment
 
 | Compromised | Reaches | Stops spreading |
