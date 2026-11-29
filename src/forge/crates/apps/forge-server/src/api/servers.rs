@@ -318,7 +318,7 @@ async fn confirm(
             ));
         }
 
-        if code.is_empty() || state.identity.verify_step_up(&caller.session.user, code).is_err() {
+        if code.is_empty() || state.identity.verify_step_up(&caller.session.user, code).await.is_err() {
             state.login_throttle.record_failure(&key);
             caller.audit_denied(action, &server_ref(id), Some(server.workspace_id), "invalid MFA code").await;
 

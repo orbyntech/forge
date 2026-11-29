@@ -6133,3 +6133,11 @@ hand.
 **Why.** Without either, losing the only administrator's password locked the workspace. Account mail gets its own SMTP settings rather than borrowing an alert channel, so an administrator can set the mail server they want for it, change alerting without breaking recovery, and fix it from the server host. Later account mail (invites, sign-in notices) reuses it.
 
 **Trade-offs.** Passkeys are not asked for on a reset, because password sign-in does not ask for them either; an attacker with the mailbox of an account without an authenticator app can take it over, as with any email recovery. Operators who do not want that leave system email unset. Messages are plain text and are not retried: a failed send shows in the audit entry `auth.password.reset_requested`, and the person asks again.
+
+## D-184 Used authenticator codes are stored, and enrollment uses one up
+
+**Decision.** The last accepted authenticator time step of a user is a column, `users.totp_last_step` (migration 0011), not a map in the server's memory (#40). `UserRepository::claim_totp_step` sets it in one `UPDATE ... WHERE totp_last_step IS NULL OR totp_last_step < $1`; no row changed means the step, or a later one, was already used and the code is refused. `IdentityService::confirm_totp` claims the step of the code typed at enrollment too, before it stores the secret.
+
+**Why.** The code typed to set up an authenticator stayed valid for sign-in and step-up for the rest of its drift window (about 90 seconds), and a restart forgot every used code. One conditional statement is also correct for two concurrent requests with the same code and for more than one server process, which the in-memory map was not.
+
+**Trade-offs.** Every accepted code is one more write. Enrollment makes two writes that are not atomic: the step is claimed first, so a failure in between leaves no secret and nothing to replay. A client that enrolls and then reuses the same code gets `invalid_mfa` and waits for the next code. The column is not reset when an authenticator is replaced; steps are clock time, so they only move forward.

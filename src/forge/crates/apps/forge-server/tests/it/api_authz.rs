@@ -696,9 +696,13 @@ async fn step_up_turns_a_session_into_an_mfa_session() {
     let now = || {
         i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap()
     };
+
+    // A code works once (#40): enroll with the previous code, still inside
+    // the allowed drift, so the current one is free for the step-up.
     let code = || format!("{:06}", totp::code_at(&secret, now()));
+    let previous = format!("{:06}", totp::code_at(&secret, now() - 30));
     let (s, _) = admin
-        .post("/api/v1/auth/totp/confirm", json!({"password": PASSWORD, "secret": t["secret"], "code": code()}))
+        .post("/api/v1/auth/totp/confirm", json!({"password": PASSWORD, "secret": t["secret"], "code": previous}))
         .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
 
@@ -737,7 +741,11 @@ async fn an_authenticator_needs_the_password_first_and_mfa_to_replace() {
     let (_, created) = admin.post("/api/v1/api-keys", json!({"name": "ci", "expires_days": 1})).await;
     let mut key = Client::anonymous(&h.base);
     key.bearer = created["secret"].as_str().map(str::to_owned);
-    let body = json!({"password": PASSWORD, "secret": t["secret"], "code": code(&secret)});
+
+    // A code works once (#40): enroll with the previous code, still inside
+    // the allowed drift, so the current one is free for the step-up.
+    let previous = format!("{:06}", totp::code_at(&secret, now() - 30));
+    let body = json!({"password": PASSWORD, "secret": t["secret"], "code": previous});
     assert_eq!(key.post("/api/v1/auth/totp/confirm", body.clone()).await.0, StatusCode::FORBIDDEN);
 
     // First factor: the current password is required.
@@ -778,7 +786,10 @@ async fn with_mfa_off_a_stolen_session_still_cannot_replace_a_factor() {
     let code = |s: &[u8], at: i64| format!("{:06}", totp::code_at(s, at));
     let (_, t) = admin.post("/api/v1/auth/totp", json!({})).await;
     let secret = totp::base32_decode(t["secret"].as_str().unwrap()).unwrap();
-    let first = json!({"password": PASSWORD, "secret": t["secret"], "code": code(&secret, now())});
+
+    // A code works once (#40): enroll with the previous code, still inside
+    // the allowed drift, so the current one is free for the step-up.
+    let first = json!({"password": PASSWORD, "secret": t["secret"], "code": code(&secret, now() - 30)});
     assert_eq!(admin.post("/api/v1/auth/totp/confirm", first).await.0, StatusCode::NO_CONTENT);
     let (_, me) = admin.get("/api/v1/me").await;
     assert_eq!(me["mfa"], true, "MFA off: the session counts as verified for authorization");
