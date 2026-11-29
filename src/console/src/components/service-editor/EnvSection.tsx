@@ -1,5 +1,8 @@
 import { ClipboardPaste, Eye, EyeOff, FileCode2, KeyRound, LayoutGrid, Lock, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import { revealServiceEnv } from "../../api/hooks";
+import { errorText, useToast } from "../../app/toast";
 
 import type { CatalogPackage, ServiceInput } from "../../api/types";
 import { Badge, Button, IconButton, Input, Modal, Mono } from "../ui";
@@ -40,7 +43,10 @@ function fromText(t: string, old: EnvRow[]): EnvRow[] {
  * Environment variables as a dense editable table (or `.env` text), plus the
  * installed packages whose variables the service also loads.
  */
-export function EnvSection({ value, set, mode, onMode, packages }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void; mode: "grid" | "text"; onMode: (m: "grid" | "text") => void; packages: CatalogPackage[] }) {
+/** How long a revealed stored secret stays on screen. */
+const REVEAL_MS = 30_000;
+
+export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void; mode: "grid" | "text"; onMode: (m: "grid" | "text") => void; packages: CatalogPackage[]; serviceId?: string }) {
   const rows = value.env;
   const [text, setText] = useState(() => toText(rows));
   const [shown, setShown] = useState<Set<number>>(new Set());
@@ -63,6 +69,23 @@ export function EnvSection({ value, set, mode, onMode, packages }: { value: Serv
     if (m === "text") setText(toText(rows));
     else setRows(fromText(text, rows));
     onMode(m);
+  };
+  const toast = useToast();
+  // Stored secrets fetched on request (by variable name), hidden again after REVEAL_MS.
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!Object.keys(revealed).length) return;
+    const t = window.setTimeout(() => setRevealed({}), REVEAL_MS);
+    return () => window.clearTimeout(t);
+  }, [revealed]);
+  const reveal = async (key: string) => {
+    if (!serviceId) return;
+    try {
+      const v = await revealServiceEnv(serviceId, key);
+      setRevealed((r) => ({ ...r, [key]: v }));
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
   };
   const toggleShown = (i: number) =>
     setShown((s) => {
@@ -140,9 +163,9 @@ export function EnvSection({ value, set, mode, onMode, packages }: { value: Serv
                       <Input
                         aria-label={`Value of ${e.key || `variable ${i + 1}`}`}
                         className="h-7 py-0 font-mono text-xs"
-                        type={e.secret && !shown.has(i) ? "password" : "text"}
+                        type={e.secret && !shown.has(i) && !(stored && e.key in revealed) ? "password" : "text"}
                         autoComplete="off"
-                        value={e.value ?? ""}
+                        value={e.value ?? (stored ? (revealed[e.key] ?? "") : "")}
                         placeholder={stored ? "•••••• stored; type to replace" : "value"}
                         spellCheck={false}
                         onChange={(ev) => setRow(i, { value: ev.target.value })}
@@ -150,10 +173,21 @@ export function EnvSection({ value, set, mode, onMode, packages }: { value: Serv
                     </td>
                     <td className="px-1 py-1">
                       <div className="flex justify-end">
-                        {e.secret && (
-                          <IconButton type="button" className="size-7" label={shown.has(i) ? "Hide value" : "Show value"} onClick={() => toggleShown(i)}>
-                            {shown.has(i) ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                        {e.secret && stored && serviceId ? (
+                          <IconButton
+                            type="button"
+                            className="size-7"
+                            label={e.key in revealed ? "Hide stored value" : "Reveal stored value (MFA, audited)"}
+                            onClick={() => (e.key in revealed ? setRevealed((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== e.key))) : void reveal(e.key))}
+                          >
+                            {e.key in revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                           </IconButton>
+                        ) : (
+                          e.secret && (
+                            <IconButton type="button" className="size-7" label={shown.has(i) ? "Hide value" : "Show value"} onClick={() => toggleShown(i)}>
+                              {shown.has(i) ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                            </IconButton>
+                          )
                         )}
                         <IconButton type="button" label={e.secret ? "Secret (sealed); click to make plain" : "Mark as secret"} className={`size-7 ${e.secret ? "text-warn" : ""}`} onClick={() => setRow(i, { secret: !e.secret })}>
                           {e.secret ? <Lock className="size-3.5" /> : <KeyRound className="size-3.5" />}

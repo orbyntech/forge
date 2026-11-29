@@ -950,6 +950,13 @@ export const useService = (id?: string) =>
     refetchInterval: (q) => (q.state.data?.instances.some((i) => i.status.endsWith("ing")) ? 2500 : false),
   });
 
+/**
+ * The plain value of a sealed service variable (`secret.read`: admins, with an
+ * MFA prompt). Never cached: callers hold it briefly and drop it.
+ */
+export const revealServiceEnv = (id: string, key: string) =>
+  post<{ key: string; value: string }>(`/api/v1/services/${enc(id)}/env/${enc(key)}/reveal`).then((r) => r.value);
+
 const serviceKeys: QueryKey[] = [fleetKeys.services, fleetKeys.serviceAny, fleetKeys.projects, ["jobs"]];
 
 export const useSaveService = () =>

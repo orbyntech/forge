@@ -602,6 +602,17 @@ pub enum ServicesCmd {
         #[arg(long)]
         environment: Option<String>,
     },
+    /// Print the stored value of a sealed variable. Needs `secret.read`
+    /// (platform or workspace admin) and a fresh MFA; refused with an API
+    /// key. Every reveal is audited.
+    RevealEnv {
+        #[arg(id = "service", value_name = "SERVICE")]
+        app: String,
+        /// The variable's name.
+        key: String,
+        #[arg(long)]
+        environment: Option<String>,
+    },
     /// The service's health checks: one line per check.
     Health {
         #[arg(id = "service", value_name = "SERVICE")]
@@ -885,6 +896,20 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 ]),
                 paging,
             );
+            Ok(())
+        }
+        ServicesCmd::RevealEnv { app, key, environment } => {
+            let v = resolve_app(&mut api, &app, environment.as_deref()).await?;
+            let id = v["id"].as_str().unwrap_or_default();
+            let path = format!("/api/v1/services/{}/env/{}/reveal", enc(id), enc(&key));
+            let r = api.post(&path, &json!({})).await?;
+
+            // People get the bare value, for pipes; machine formats the object.
+            match r["value"].as_str() {
+                Some(value) if !g.output.is_machine() => out::emit(&format!("{value}\n")),
+                _ => out::result(g.output, &r, None),
+            }
+
             Ok(())
         }
         ServicesCmd::Show { app, environment } => {
