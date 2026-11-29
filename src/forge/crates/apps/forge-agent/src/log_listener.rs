@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use forge_core::spool::BodyFormat;
 use forge_proto::messages::{IngestKey, ListenerTuning};
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
@@ -34,9 +35,26 @@ use crate::spool::{Spool, SpoolError};
 /// The listener's port (Seq's).
 pub const PORT: u16 = 5341;
 /// The path Seq clients post to.
-pub const PATH: &str = "/api/events/raw";
+pub const PATH: &str = forge_core::log_formats::SEQ_PATH;
 /// The header carrying the ingest key.
 pub const KEY_HEADER: &str = "x-seq-apikey";
+/// The OTLP/HTTP logs path (JSON encoding).
+pub const OTLP_PATH: &str = forge_core::log_formats::OTLP_PATH;
+/// The JSON-lines path.
+pub const NDJSON_PATH: &str = forge_core::log_formats::NDJSON_PATH;
+
+/// The body format a path takes, or `None` for an unknown path.
+#[must_use]
+pub fn format_of(path: &str) -> Option<forge_core::spool::BodyFormat> {
+    forge_core::log_formats::format_of(path)
+}
+
+/// The ingest key of a request (see [`forge_core::log_formats::ingest_key`]).
+#[must_use]
+pub fn request_key(headers: &http::HeaderMap) -> Option<&str> {
+    forge_core::log_formats::ingest_key(|n| headers.get(n).and_then(|v| v.to_str().ok()))
+}
+
 const MIB: u64 = 1024 * 1024;
 /// Connections served at once over every address.
 const MAX_CONNECTIONS: usize = 256;
@@ -191,6 +209,18 @@ pub fn addresses(gateway: Option<IpAddr>, extra: Option<IpAddr>) -> Vec<SocketAd
     v
 }
 
+/// [`reply`] with a body built per request.
+fn reply_owned(status: StatusCode, body: std::borrow::Cow<'static, str>) -> Response<Full<Bytes>> {
+    let mut r = Response::new(Full::new(match body {
+        std::borrow::Cow::Borrowed(b) => Bytes::from_static(b.as_bytes()),
+        std::borrow::Cow::Owned(b) => Bytes::from(b),
+    }));
+    *r.status_mut() = status;
+    r.headers_mut().insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("application/json"));
+
+    r
+}
+
 fn reply(status: StatusCode, body: &'static str) -> Response<Full<Bytes>> {
     let mut r = Response::new(Full::new(Bytes::from_static(body.as_bytes())));
     *r.status_mut() = status;
@@ -199,7 +229,7 @@ fn reply(status: StatusCode, body: &'static str) -> Response<Full<Bytes>> {
     r
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -207,15 +237,15 @@ fn now_ms() -> i64 {
 
 /// Answers one request.
 pub async fn handle(spool: &Arc<Spool>, gate: &Gate, local: IpAddr, req: Request<Incoming>) -> Response<Full<Bytes>> {
-    if req.uri().path() != PATH {
+    let Some(fmt) = format_of(req.uri().path()) else {
         return reply(StatusCode::NOT_FOUND, r#"{"Error":"not found"}"#);
-    }
+    };
 
     if req.method() != Method::POST {
         return reply(StatusCode::METHOD_NOT_ALLOWED, r#"{"Error":"POST only"}"#);
     }
 
-    let key = req.headers().get(KEY_HEADER).and_then(|v| v.to_str().ok());
+    let key = request_key(req.headers());
     let hash = match gate.admit(key, local, Instant::now()) {
         Ok(h) => h,
         Err(Refusal::Unauthorized) => {
@@ -243,23 +273,59 @@ pub async fn handle(spool: &Arc<Spool>, gate: &Gate, local: IpAddr, req: Request
         return reply(StatusCode::PAYLOAD_TOO_LARGE, r#"{"Error":"body too large"}"#);
     }
 
+    let header = |n: http::header::HeaderName| req.headers().get(n).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let (content_type, encoding) = (header(http::header::CONTENT_TYPE), header(http::header::CONTENT_ENCODING));
+
     let body = match Limited::new(req.into_body(), cap).collect().await {
         Ok(b) => b.to_bytes(),
         Err(_) => return reply(StatusCode::PAYLOAD_TOO_LARGE, r#"{"Error":"body too large"}"#),
     };
 
-    let Ok(text) = String::from_utf8(body.to_vec()) else {
-        return reply(StatusCode::BAD_REQUEST, r#"{"Error":"the body is not UTF-8"}"#);
+    // Gzip and OTLP protobuf become text here, so the spool holds JSON.
+    let otlp = fmt == BodyFormat::OtlpJson;
+
+    // Decoding is CPU work on untrusted input: off the async runtime.
+    let decoded = tokio::task::spawn_blocking(move || {
+        forge_proto::otlp::ingest_text(otlp, content_type.as_deref(), encoding.as_deref(), &body, cap)
+    })
+    .await;
+
+    let Ok(decoded) = decoded else {
+        return reply(StatusCode::SERVICE_UNAVAILABLE, r#"{"Error":"the node could not read the body"}"#);
+    };
+
+    let text = match decoded {
+        Ok(t) => t,
+        Err(forge_proto::otlp::BodyError::TooLarge(_) | forge_proto::otlp::BodyError::TooComplex(_)) => {
+            return reply(StatusCode::PAYLOAD_TOO_LARGE, r#"{"Error":"body too large"}"#);
+        }
+        Err(e @ (forge_proto::otlp::BodyError::Encoding(_) | forge_proto::otlp::BodyError::ProtobufElsewhere)) => {
+            tracing::debug!(error = %e, "ingest body refused");
+            return reply(StatusCode::UNSUPPORTED_MEDIA_TYPE, r#"{"Error":"unsupported encoding or content type"}"#);
+        }
+        Err(_) => return reply(StatusCode::BAD_REQUEST, r#"{"Error":"the body could not be read"}"#),
+    };
+
+    // Each client expects its own answer: OTLP an empty response, Loki
+    // 204, Elasticsearch an item per action, Seq `MinimumLevelAccepted`.
+    let ok: (StatusCode, std::borrow::Cow<'static, str>) = match fmt {
+        BodyFormat::OtlpJson => (StatusCode::OK, "{}".into()),
+        BodyFormat::LokiJson => (StatusCode::NO_CONTENT, "".into()),
+        BodyFormat::EsBulk => (StatusCode::OK, forge_core::log_formats::es_bulk_reply(&text).into()),
+        // Syslog and GELF never arrive over HTTP (`format_of`).
+        BodyFormat::Raw | BodyFormat::Ndjson | BodyFormat::Syslog | BodyFormat::Gelf => {
+            (StatusCode::CREATED, r#"{"MinimumLevelAccepted":null}"#.into())
+        }
     };
 
     if text.trim().is_empty() {
-        return reply(StatusCode::CREATED, r#"{"MinimumLevelAccepted":null}"#);
+        return reply_owned(ok.0, ok.1);
     }
 
     let (spool2, key_hex) = (spool.clone(), hex::encode(hash));
-    let r = tokio::task::spawn_blocking(move || spool2.append_app_log(&key_hex, &text, now_ms())).await;
+    let r = tokio::task::spawn_blocking(move || spool2.append_app_log_as(&key_hex, fmt, &text, now_ms())).await;
     match r {
-        Ok(Ok(())) => reply(StatusCode::CREATED, r#"{"MinimumLevelAccepted":null}"#),
+        Ok(Ok(())) => reply_owned(ok.0, ok.1),
         Ok(Err(SpoolError::Full | SpoolError::DiskLow)) => {
             spool.count_refused();
             reply(StatusCode::TOO_MANY_REQUESTS, r#"{"Error":"the node's log spool is full"}"#)
@@ -481,6 +547,65 @@ mod tests {
         }
 
         send.send_request(req.body(Full::new(Bytes::from(body))).unwrap()).await.unwrap().status()
+    }
+
+    /// One request to `path` with the given headers; the status.
+    async fn send(addr: SocketAddr, path: &str, headers: &[(&str, &str)], body: &str) -> StatusCode {
+        let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (mut tx, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp)).await.unwrap();
+        tokio::spawn(conn);
+        let mut req = Request::post(path).header(http::header::HOST, "forge-node");
+
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+
+        tx.send_request(req.body(Full::new(Bytes::from(body.to_owned()))).unwrap()).await.unwrap().status()
+    }
+
+    /// Issue 5: OTLP/HTTP JSON and NDJSON reach the same spool, with the key
+    /// as a Bearer token or `X-Forge-Log-Key`; protobuf is refused clearly.
+    #[tokio::test]
+    async fn otlp_and_ndjson_bodies_are_spooled_with_their_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let (spool, _) = Spool::open(
+            dir.path(),
+            uuid::Uuid::nil(),
+            crate::spool::Limits::default(),
+            Arc::new(crate::spool::SystemFreeDisk),
+            0,
+        )
+        .unwrap();
+        let spool = Arc::new(spool);
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let (_stop, rx) = watch::channel(false);
+        tokio::spawn(serve(l, spool.clone(), Arc::new(gate(&["good"])), Arc::new(Semaphore::new(8)), rx));
+        let otlp = r#"{"resourceLogs":[]}"#;
+
+        assert_eq!(send(addr, OTLP_PATH, &[], otlp).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(send(addr, OTLP_PATH, &[("Authorization", "Bearer good")], otlp).await, StatusCode::OK);
+        let proto = [("Authorization", "Bearer good"), ("Content-Type", "application/x-protobuf")];
+        assert_eq!(send(addr, OTLP_PATH, &proto, "\u{ff}\u{ff}").await, StatusCode::BAD_REQUEST, "not a request");
+        assert_eq!(send(addr, OTLP_PATH, &proto, "").await, StatusCode::OK, "an empty request is valid protobuf");
+        let gz = [("X-Forge-Log-Key", "good"), ("Content-Encoding", "br")];
+        assert_eq!(send(addr, NDJSON_PATH, &gz, "x").await, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let nd = r#"{"level":"info","msg":"hi"}"#;
+        assert_eq!(send(addr, NDJSON_PATH, &[("X-Forge-Log-Key", "good")], nd).await, StatusCode::CREATED);
+        assert_eq!(send(addr, "/other", &[("X-Forge-Log-Key", "good")], nd).await, StatusCode::NOT_FOUND);
+        assert!(spool.buffered() > otlp.len() + nd.len(), "both bodies appended");
+    }
+
+    #[test]
+    fn keys_come_from_three_headers() {
+        let mut h = http::HeaderMap::new();
+        assert_eq!(request_key(&h), None);
+        h.insert("authorization", "Bearer flk_a".parse().unwrap());
+        assert_eq!(request_key(&h), Some("flk_a"));
+        h.insert("x-forge-log-key", "flk_b".parse().unwrap());
+        assert_eq!(request_key(&h), Some("flk_b"));
+        h.insert("x-seq-apikey", "flk_c".parse().unwrap());
+        assert_eq!(request_key(&h), Some("flk_c"));
     }
 
     #[tokio::test]

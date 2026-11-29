@@ -1019,16 +1019,17 @@ impl SiteSpec {
                 let mut from = "$args".to_owned();
                 let mut n = 0;
 
-                // Each pass masks the first value of the key that is not
-                // masked yet (non-greedy, skipping `***`), so a key repeated
-                // up to MASK_PASSES times is masked everywhere.
+                // Each pass masks the leftmost value of the key that is not
+                // masked yet (`(?:.*?&)??` prefers the shortest prefix, and
+                // `***` is skipped), so the first MASK_PASSES occurrences of a
+                // key are masked, left to right.
                 for k in &keys {
                     let key = k.replace('.', "[.]");
 
                     for _ in 0..MASK_PASSES {
                         let to = format!("${up}_q{n}");
                         o.push_str(&format!(
-                            "map {from} {to} {{\n    \"~*^(?<a>(?:.*?&)?{key}=)(?![*]{{3}}(?:&|$))[^&]*(?<b>.*)$\" \"${{a}}***${{b}}\";\n    default {from};\n}}\n"
+                            "map {from} {to} {{\n    \"~*^(?<a>(?:.*?&)??{key}=)(?![*]{{3}}(?:&|$))[^&]*(?<b>.*)$\" \"${{a}}***${{b}}\";\n    default {from};\n}}\n"
                         ));
                         from = to;
                         n += 1;
@@ -1652,11 +1653,11 @@ server {\n    listen 80;\n    listen [::]:80;\n    server_name shop.example.com 
         let c = masked.render(false);
         assert!(
             c.contains(
-                "map $args $forge_shop_q0 {\n    \"~*^(?<a>(?:.*?&)?access_token=)(?![*]{3}(?:&|$))[^&]*(?<b>.*)$\" \"${a}***${b}\";"
+                "map $args $forge_shop_q0 {\n    \"~*^(?<a>(?:.*?&)??access_token=)(?![*]{3}(?:&|$))[^&]*(?<b>.*)$\" \"${a}***${b}\";"
             ),
             "{c}"
         );
-        assert!(c.contains("(?:.*?&)?sess[.]id="), "extra keys are masked, dots escaped: {c}");
+        assert!(c.contains("(?:.*?&)??sess[.]id="), "extra keys are masked, dots escaped: {c}");
         assert!(c.contains("access_log /var/log/nginx/forge/shop.access.log forge_shop_combined;"));
         assert!(c.contains("$request_method $uri$is_args$forge_shop_q35 $server_protocol"), "{c}");
         assert!(c.find("map $args").unwrap() < c.find("server {").unwrap(), "maps sit at http level");

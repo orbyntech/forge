@@ -455,6 +455,8 @@ pub trait LogKeyRepository: Send + Sync + std::fmt::Debug {
         token_hash: &str,
         sealed: Option<&str>,
     ) -> DomainResult<()>;
+    /// The service's managed key (D-187), if it has one.
+    async fn managed_log_key(&self, service: ServiceId) -> DomainResult<Option<crate::logs::LogKey>>;
     /// The sealed token of a key; `None` for keys made before sealing.
     async fn sealed_log_key(&self, id: LogKeyId) -> DomainResult<Option<String>>;
     async fn list_log_keys(&self, service: ServiceId) -> DomainResult<Vec<crate::logs::LogKey>>;

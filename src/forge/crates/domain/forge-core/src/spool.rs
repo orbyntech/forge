@@ -105,12 +105,65 @@ impl Row {
 }
 
 /// Format of an application's request body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BodyFormat {
     /// The body as the app sent it to `/api/events/raw` (CLEF lines or a
     /// Seq `{"Events":[…]}` document); the worker tells them apart.
+    #[default]
     Raw,
+    /// OTLP/HTTP logs in JSON encoding, sent to `/v1/logs`.
+    OtlpJson,
+    /// JSON lines (`{"ts","level","msg",…}`), sent to `/api/ingest/ndjson`.
+    Ndjson,
+    /// A Loki push request in JSON form, sent to `/loki/api/v1/push`.
+    LokiJson,
+    /// An Elasticsearch `_bulk` body, sent to `/_bulk` or `/<index>/_bulk`.
+    EsBulk,
+    /// One syslog message the node's syslog listener received (no key;
+    /// the worker attributes it by name, D-188).
+    Syslog,
+    /// One GELF message the node's GELF listener received (no key).
+    Gelf,
+}
+
+impl BodyFormat {
+    /// Whether the body came without a key and belongs to the node until
+    /// its name matches a service (syslog, GELF).
+    #[must_use]
+    pub const fn is_node_level(self) -> bool {
+        matches!(self, Self::Syslog | Self::Gelf)
+    }
+
+    /// Reads a node-level body (one syslog or GELF message).
+    #[must_use]
+    pub fn parse_node(self, body: &str, cx: crate::node_logs::NodeContext) -> Option<crate::node_logs::NodeMessage> {
+        match self {
+            Self::Syslog => crate::node_logs::parse_syslog(body, cx),
+            Self::Gelf => crate::node_logs::parse_gelf(body, cx),
+            _ => None,
+        }
+    }
+
+    /// Parses a body of this format into events.
+    ///
+    /// # Errors
+    /// The format's own refusal (not an object, too many events).
+    pub fn parse(
+        self,
+        body: &str,
+        cx: crate::logs::IngestContext,
+    ) -> Result<Vec<crate::logs::LogEvent>, crate::logs::ClefError> {
+        match self {
+            Self::Raw => crate::logs::parse_batch(body, cx),
+            Self::OtlpJson => crate::log_formats::parse_otlp_json(body, cx),
+            Self::Ndjson => crate::log_formats::parse_ndjson(body, cx),
+            Self::LokiJson => crate::log_formats::parse_loki_json(body, cx),
+            Self::EsBulk => crate::log_formats::parse_es_bulk(body, cx),
+            // Read by `crate::node_logs` with attribution by name, never with a key.
+            Self::Syslog | Self::Gelf => Err(crate::logs::ClefError::NodeLevel),
+        }
+    }
 }
 
 /// One request an application sent to the node's listener.

@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use forge_analytics_proto::WorkerError;
 use forge_analytics_proto::tuning::Tuning;
 use forge_core::analytics::{ContainerMinute, FileWrite, SpoolFileWriter, SpoolRows};
-use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream, parse_batch};
+use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream};
 use forge_core::{ServerId, ServiceId, Timestamp};
 use forge_proto::messages::{
     ContainerLogBatch, ContainerSample, ContainerStream, MAX_CONTAINER_FIELD_BYTES, MAX_CONTAINER_LINE_BYTES,
@@ -119,12 +119,18 @@ impl Ingest {
 
     /// Stores a Seq/CLEF body sent with a key of `service`; returns how
     /// many events it held. Answered after the events are stored.
-    pub async fn logs(&self, service: ServiceId, now: Timestamp, body: &[u8]) -> Result<usize, WorkerError> {
+    pub async fn logs(
+        &self,
+        service: ServiceId,
+        now: Timestamp,
+        fmt: forge_core::spool::BodyFormat,
+        body: &[u8],
+    ) -> Result<usize, WorkerError> {
         self.accepting()?;
         let text =
             std::str::from_utf8(body).map_err(|_| WorkerError::BadBody { reason: "the body is not UTF-8".into() })?;
         let cx = IngestContext { service_id: service, server_id: None, node_ts: None, now };
-        let mut events = parse_batch(text, cx).map_err(|e| WorkerError::BadBody { reason: e.to_string() })?;
+        let mut events = fmt.parse(text, cx).map_err(|e| WorkerError::BadBody { reason: e.to_string() })?;
         if events.iter().any(|e| e.server_id.is_none()) {
             let maps = self.maps.get();
             let nodes = maps.placements.get(&service).map_or(&[][..], Vec::as_slice);
@@ -426,9 +432,15 @@ mod tests {
         })
         .unwrap();
         let body = br#"{"@t":"2024-01-01T00:00:00Z","@mt":"hi","MachineName":"WEB-1"}"#;
-        assert_eq!(t.logs(svc, Timestamp(1), body).await, Ok(1));
+        assert_eq!(t.logs(svc, Timestamp(1), forge_core::spool::BodyFormat::Raw, body).await, Ok(1));
         assert_eq!(store.log_count(), 1);
-        assert!(matches!(t.logs(svc, Timestamp(1), b"not json").await, Err(WorkerError::BadBody { .. })));
-        assert!(matches!(t.logs(svc, Timestamp(1), &[0xff, 0xfe]).await, Err(WorkerError::BadBody { .. })));
+        assert!(matches!(
+            t.logs(svc, Timestamp(1), forge_core::spool::BodyFormat::Raw, b"not json").await,
+            Err(WorkerError::BadBody { .. })
+        ));
+        assert!(matches!(
+            t.logs(svc, Timestamp(1), forge_core::spool::BodyFormat::Raw, &[0xff, 0xfe]).await,
+            Err(WorkerError::BadBody { .. })
+        ));
     }
 }

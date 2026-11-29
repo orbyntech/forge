@@ -1720,7 +1720,7 @@ pub fn add_dns(tree: &mut Value, dns: &StackDns) {
 /// (`service:`/`container:`) cannot take host entries and gets only the
 /// URL; `network_mode: none` gets neither.
 pub fn add_log_url(tree: &mut Value) {
-    use crate::apps::{LOG_HOST_ENTRY, LOG_URL_CONTAINER, LOG_URL_ENV, LOG_URL_HOST};
+    use crate::apps::{LOG_HOST_ENTRY, LOG_URL_CONTAINER, LOG_URL_HOST};
     let Some(services) = tree.get_mut("services").and_then(Value::as_object_mut) else { return };
 
     for svc in services.values_mut().filter_map(Value::as_object_mut) {
@@ -1732,14 +1732,20 @@ pub fn add_log_url(tree: &mut Value) {
             _ => (LOG_URL_CONTAINER, true),
         };
 
+        let vars = crate::apps::log_env(url);
+
         match svc.entry("environment").or_insert_with(|| Value::Object(Map::new())) {
             Value::Object(env) => {
-                env.entry(LOG_URL_ENV).or_insert_with(|| Value::String(url.to_owned()));
+                for (k, v) in vars {
+                    env.entry(k).or_insert_with(|| Value::String(v));
+                }
             }
             Value::Array(env) => {
-                let set = env.iter().filter_map(Value::as_str).any(|e| e.split('=').next() == Some(LOG_URL_ENV));
-                if !set {
-                    env.push(Value::String(format!("{LOG_URL_ENV}={url}")));
+                for (k, v) in vars {
+                    let set = env.iter().filter_map(Value::as_str).any(|e| e.split('=').next() == Some(k));
+                    if !set {
+                        env.push(Value::String(format!("{k}={v}")));
+                    }
                 }
             }
             _ => {}

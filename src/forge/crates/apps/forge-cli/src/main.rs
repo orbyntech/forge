@@ -159,7 +159,7 @@ pub enum Cmd {
     Projects(projectcmd::ProjectsCmd),
     /// Services: what runs in an environment, as a systemd unit or a container.
     #[command(subcommand)]
-    Services(rescmd::ServicesCmd),
+    Services(Box<rescmd::ServicesCmd>),
     /// Changes your AI connectors asked for (MCP Ask mode): list, show, deny.
     #[command(subcommand)]
     Approvals(admincmd::ApprovalsCmd),
@@ -404,7 +404,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Stacks(c) => rescmd::stacks(g, c).await,
         Cmd::Swarm(c) => swarmcmd::run(g, c).await,
         Cmd::Projects(c) => projectcmd::run(g, c).await,
-        Cmd::Services(c) => rescmd::services(g, c).await,
+        Cmd::Services(c) => rescmd::services(g, *c).await,
         Cmd::Approvals(c) => admincmd::approvals(g, c).await,
         Cmd::Users(c) => admincmd::users(g, c).await,
         Cmd::Access(c) => admincmd::access(g, c).await,

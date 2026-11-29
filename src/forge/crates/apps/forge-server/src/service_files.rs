@@ -698,6 +698,13 @@ fn input_from(fs: &FileService, existing: Option<&Service>) -> AppInput {
         orchestration: Some(fs.orchestration.clone()),
         secret_files: s.secret_files.clone(),
         console: fs.console.clone(),
+        // A services file has no field for it: keep the service's choice.
+        inject_log_key: existing.is_some_and(crate::service_spec::injects_log_key),
+        // Nor for log files: keep the stored list.
+        log_files: existing
+            .and_then(|e| e.spec.get("log_files"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default(),
         version: None,
     }
 }

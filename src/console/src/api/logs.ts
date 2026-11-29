@@ -12,7 +12,7 @@ const enc = encodeURIComponent;
 export const LOG_LEVELS = ["Verbose", "Debug", "Information", "Warning", "Error", "Fatal"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-export const LOG_SOURCES = ["ingest", "container"] as const;
+export const LOG_SOURCES = ["ingest", "container", "journal", "file", "syslog", "gelf"] as const;
 /** `ingest`: sent by a service; `container`: collected from Docker on the node. */
 export type LogSource = (typeof LOG_SOURCES)[number];
 export type LogStream = "stdout" | "stderr";
@@ -73,6 +73,8 @@ export interface LogKey {
   prefix: string;
   created_at: number;
   last_used_at: number | null;
+  /** Made by Forge for a service that injects its log key; revoke it to rotate. */
+  managed?: boolean;
 }
 
 export interface CreatedLogKey {
@@ -137,7 +139,7 @@ function normEvent(e: Partial<LogEvent>): LogEvent {
     service_id: optStr(e.service_id),
     service: optStr(e.service),
     environment_id: optStr(e.environment_id),
-    source: e.source === "container" ? "container" : "ingest",
+    source: (LOG_SOURCES as readonly string[]).includes(String(e.source)) ? (e.source as LogSource) : "ingest",
     container_id: optStr(e.container_id),
     container_name: optStr(e.container_name),
     stack: optStr(e.stack),

@@ -1,13 +1,14 @@
 ---
 title: forge logs
-description: Search the structured logs services send and the container output nodes collect, and follow new events, from the command line.
+description: Search the structured logs services send, the container output, journals and log files nodes collect and the syslog and GELF messages they receive, and follow new events, from the command line.
 sidebar:
   order: 7.5
 ---
 
 `forge logs` searches the log events in Forge's analytics database: events
-that services send with an ingest key, and the container output that nodes
-collect from Docker. It uses [`GET /api/v1/logs`](/docs/reference/rest-api/#service-logs),
+that services send with an ingest key, the container output, native
+service journals and service log files that nodes collect, and the syslog and GELF messages that
+nodes receive. It uses [`GET /api/v1/logs`](/docs/reference/rest-api/#service-logs),
 the same endpoint as the **Logs** page. For the task, see
 [Send and search service logs](/docs/guides/application-logs/); for how
 container lines are read, see [Container log collection](/docs/concepts/container-logs/).
@@ -60,7 +61,7 @@ forge logs [OPTIONS]
 | `--query`, `-q <QUERY>` | string | none | no | Free text matched against message and exception, ignoring case (at most 500 characters), plus up to 8 `Name="value"` property filters that match exactly | `-q 'Customer="acme" timeout'` |
 | `--container <CONTAINER>` | string, at most 256 characters | none | no | Container lines of this container: its name, or a prefix of its id | `--container web-1` |
 | `--stack <STACK>` | string, at most 256 characters | none | no | Lines of this stack: `<environment>/<stack>`, or a Compose project name | `--stack shop-prod/orders` |
-| `--source <SOURCE>` | `ingest` or `container` | both | no | `ingest`: sent by services with an ingest key. `container`: collected from Docker | `--source container` |
+| `--source <SOURCE>` | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | every source | no | `ingest`: sent by services with an ingest key. `container`: collected from Docker. `journal`: the journald output of native services, collected by the node. `file`: lines of the log files a service lists, tailed by the node. `syslog`, `gelf`: received by the node's syslog and GELF receivers | `--source journal` |
 | `--from <FROM>` | epoch ms, or a duration back from now (`90s`, `15m`, `2h`, `7d`) | none | no | Window start, on the event time | `--from 2h` |
 | `--to <TO>` | epoch ms, or a duration back from now | now | no | Window end | `--to 15m` |
 | `--limit <N>` | integer, 1–500 | `100` | no | Events per page. Values outside the range are clamped | `--limit 500` |
@@ -84,6 +85,9 @@ forge logs -s api -q 'Customer="acme" timeout'
 
 # Output of one container, followed live
 forge logs --source container --container web-1 -f
+
+# Syslog messages of the last 15 minutes from one node
+forge logs --source syslog --node lab-b --from 15m
 
 # The newest 500 events of a stack, as JSON
 forge -o json logs --stack shop-prod/orders --limit 500 > orders-logs.json

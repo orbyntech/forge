@@ -236,3 +236,97 @@ async fn a_worker_over_its_memory_limit_is_restarted() {
     assert_eq!(v["worker"]["memory_limit_bytes"], 1024 * 1024, "{v}");
     h.app.stop().await;
 }
+
+/// Issue 5: OpenTelemetry (OTLP/HTTP JSON), JSON lines, Loki and `_bulk` reach the same
+/// store as Seq, with the key as a Bearer token or `X-Forge-Log-Key`.
+#[tokio::test]
+async fn otlp_ndjson_loki_and_bulk_bodies_are_stored_and_searchable() {
+    let Some(bin) = require_or_skip() else { return };
+    let h = start_with_worker(bin, 2048).await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let (svc, token) = service_with_key(&h, &admin).await;
+    running(&admin, None).await;
+    let http = reqwest::Client::new();
+
+    let otlp = serde_json::json!({ "resourceLogs": [{ "scopeLogs": [{ "logRecords": [{
+        "timeUnixNano": "1714557600000000000", "severityNumber": 17,
+        "body": { "stringValue": "otel order failed" },
+        "traceId": "5b8efff798038103d269b633813fc60c",
+    }] }] }] });
+    let r = http.post(format!("{}/v1/logs", h.base)).bearer_auth(&token).json(&otlp).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+
+    // The same in protobuf, gzipped, as OTel SDKs send by default.
+    let proto = {
+        use forge_proto::otlp::*;
+        use prost::Message;
+
+        let record = LogRecord {
+            time_unix_nano: 1_714_557_600_500_000_000,
+            severity_number: 13,
+            body: Some(AnyValue { value: Some(any_value::Value::StringValue("otel protobuf warning".into())) }),
+            ..LogRecord::default()
+        };
+        let req = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                resource: None,
+                scope_logs: vec![ScopeLogs { scope: None, log_records: vec![record] }],
+            }],
+        };
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut gz, &req.encode_to_vec()).unwrap();
+        gz.finish().unwrap()
+    };
+
+    let r = http
+        .post(format!("{}/v1/logs", h.base))
+        .bearer_auth(&token)
+        .header("Content-Type", "application/x-protobuf")
+        .header("Content-Encoding", "gzip")
+        .body(proto)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+
+    let nd = "{\"time\":\"2024-05-01T10:00:01Z\",\"level\":\"warn\",\"msg\":\"ndjson slow\",\"ms\":812}\n";
+    let r = http
+        .post(format!("{}/api/ingest/ndjson", h.base))
+        .header("X-Forge-Log-Key", &token)
+        .body(nd)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let r = http
+        .post(format!("{}/api/ingest/ndjson", h.base))
+        .header("X-Forge-Log-Key", "flk_nope")
+        .body(nd)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+
+    let loki = serde_json::json!({ "streams": [{ "stream": { "job": "web", "level": "error" },
+        "values": [["1714557602000000000", "loki line"]] }] });
+    let r = http.post(format!("{}/loki/api/v1/push", h.base)).bearer_auth(&token).json(&loki).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+
+    let bulk = "{\"index\":{\"_index\":\"app\"}}\n{\"@timestamp\":\"2024-05-01T10:00:03Z\",\"message\":\"bulk doc\"}\n";
+    let r = http.post(format!("{}/app/_bulk", h.base)).bearer_auth(&token).body(bulk).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let reply: Value = r.json().await.unwrap();
+    assert_eq!((reply["errors"].as_bool(), reply["items"][0]["index"]["status"].as_u64()), (Some(false), Some(201)));
+
+    let (_, page) = admin.get(&format!("/api/v1/logs?services={svc}")).await;
+    let text = page.to_string();
+    assert!(text.contains("otel order failed") && text.contains("ndjson slow"), "{page}");
+    assert!(text.contains("loki line") && text.contains("bulk doc"), "{page}");
+    assert!(text.contains("otel protobuf warning"), "{page}");
+    let otel = page["events"].as_array().unwrap().iter().find(|e| e["message"] == "otel order failed").unwrap();
+    assert_eq!(
+        (otel["level"].as_str(), otel["trace_id"].as_str()),
+        (Some("Error"), Some("5b8efff798038103d269b633813fc60c"))
+    );
+}

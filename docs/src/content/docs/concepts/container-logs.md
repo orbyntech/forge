@@ -1,13 +1,15 @@
 ---
 title: Container log collection
-description: How Forge collects the output and resource use of every Docker container on a node, attributes it to services and stacks, and delivers it without loss.
+description: How Forge collects the output and resource use of every Docker container on a node, the journal of its native services and the log files services list, attributes it to services and stacks, and delivers it without loss.
 sidebar:
   order: 14
 ---
 
 Forge collects the output and the resource use of every Docker container on
-a Linux node, not only the containers it deployed. This page explains what
-is collected, how a line finds its service or stack, and how delivery stays
+a Linux node, not only the containers it deployed, the journald output
+of the native services it deployed there, and the log files those services
+list. This page explains what is
+collected, how a line finds its service or stack, and how delivery stays
 complete across restarts.
 
 :::caution
@@ -22,6 +24,8 @@ out of collection (see [Turn collection off](#turn-collection-off)).
 | What | Source | Stored in |
 | --- | --- | --- |
 | Every line on stdout and stderr | Docker's log stream of each running container | `app_logs`, `source = container` |
+| Every journal entry of a deployed native service | journald, for Forge's `forge-app-…` units and adopted units | `app_logs`, `source = journal` |
+| Every new line of a file a service lists in `log_files` | The files themselves, polled every second, only inside the service's own folders | `app_logs`, `source = file` |
 | CPU, memory (used and limit), network and block I/O rates, restarts | One sample per container and minute | `container_metrics_1m`, rolled up hourly into `container_metrics_1h` |
 
 The root helper (`forge-agent-helper`) watches Docker's `/events` and
@@ -124,6 +128,82 @@ of the event before it when all of these hold:
 Joining happens within one upload from the node, so a trace split across
 two uploads shows as two events. A blank line or a JSON object never joins.
 
+## Native service journals
+
+A native service runs as a systemd unit, so its output goes to journald,
+not Docker. While collection is on for the node, the root helper also
+follows the journal of the native services deployed to it: Forge's own
+`forge-app-…` units and units adopted as services. It reads the unit list
+from the deployed service specs, checks it once a minute, and follows no
+other unit, so `sshd`, `cron` and the rest of the system journal stay out
+of Forge.
+
+A unit that two deployed services claim (the same unit adopted in two
+environments, or two services whose unit names collide) is followed for
+neither, so one service never receives another's journal.
+
+Each journal entry travels the container path: the same buffer, cursor,
+spool row and attribution. The helper gives it the service's
+`forge.app = <environment>/<name>` label, so it belongs to that service
+when the service is placed on the node. The event has `source = journal`,
+the unit name without `.service` in `container_name`, and no container id.
+
+| Journal priority | Read as | Level without a prefix |
+| --- | --- | --- |
+| 0–4 (emergency to warning) | `stderr` | `Warning` |
+| 5–7 (notice, info, debug) | `stdout` | `Information` |
+
+The text is read like a container line (see [Levels](#levels) and
+[Multi-line events](#multi-line-events)), so a level prefix, a JSON line or
+logfmt wins over the priority.
+
+Positions survive restarts of the helper, the agent and the server, as for
+containers. With no stored position, the helper starts at the current end
+of the journal, so entries written before collection started are not
+imported. A unit that joins later, such as a newly adopted one, is read
+from the oldest position stored for the other units.
+The `exclude` list matches containers only; to stop journal collection,
+turn collection off for the node. Journal collection needs `journalctl` on
+the node and does not run on Windows.
+
+## Service log files
+
+Some apps write their log only to files. A service, native or container,
+can list those files in `log_files`, and while collection is on the helper
+tails them. It reads the list from the deployed service specs, as for
+journals, and follows only files whose resolved path is inside the
+service's folder `/srv/forge/apps/<environment>/<service>` or the host
+side of one of its bind mounts. A link out of those folders is ignored, so
+a service cannot use the list to read the rest of the host; see
+[Security model: service log files](/docs/concepts/security-model/#service-log-files).
+
+Polling, not file-change notifications, keeps the helper free of an extra
+dependency and behaves the same on every filesystem; the cost is one
+`stat` per file per second. Each line takes the container path with the
+service's `forge.app` label, so it is attributed like a container line. The
+event has `source = file`, the path in a `file` property, and no container
+id or name. Its text is read like a container line (see [Levels](#levels)
+and [Multi-line events](#multi-line-events)), and its time is when the
+helper read it.
+
+Rotation is followed by inode and size. A new file under the same name
+(logrotate's `create`) or a file that got shorter (`copytruncate`) is read
+again from the top, and a file that appears after the first scan is read
+from its start. The first scan starts at the end of each existing file, so
+history is not imported.
+
+File positions differ from container cursors in one way: the helper saves
+them every 15 seconds in its state folder, not when the agent acknowledges
+a batch. A helper crash can therefore repeat or skip up to that window of
+lines. File tailing does not run on Windows. For every limit, see
+[Log ingest formats: log files](/docs/reference/log-ingest-formats/#log-files).
+
+## Other ways to send
+
+Native services can also send structured logs with an ingest key, and
+syslog or GELF to the node's receivers. See
+[Log ingest formats](/docs/reference/log-ingest-formats/).
+
 ## Delivery
 
 Delivery is at least once:
@@ -162,8 +242,10 @@ history retentions: per-minute rows `node_metrics_days`, hourly rows
 
 ## Turn collection off
 
-Collection is on by default for every node. A node setting changes it:
-`enabled` turns it off, and `exclude` leaves containers out by name or by a
+Collection is on by default for every node. A node setting changes it,
+on the node's **Details** tab as **Collect container logs and metrics** or through the
+API: `enabled` turns it off, for container output, native service
+journals and service log files alike, and `exclude` leaves containers out by name or by a
 `key=value` label (at most 64 entries). The server sends the setting back in
 every heartbeat answer, so a change takes effect within one heartbeat.
 Changing it needs `server.manage` on the node and is audited as

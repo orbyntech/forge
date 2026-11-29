@@ -19,6 +19,7 @@ import { StartSection } from "./StartSection";
 import { StatusMark } from "./StatusMark";
 import { StorageSection } from "./StorageSection";
 import { SwarmSection } from "./SwarmSection";
+import { LogFilesField } from "./LogFilesField";
 import { VolumesSection } from "./VolumesSection";
 
 export interface ServiceEditorProps {
@@ -88,9 +89,23 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
       case "files":
         return { node: <FilesSection value={value} set={set} /> };
       case "storage":
-        return { node: <StorageSection home={facts.home} envFile={facts.envFile} /> };
+        return {
+          node: (
+            <>
+              <StorageSection home={facts.home} envFile={facts.envFile} />
+              <LogFilesField value={value} set={set} home={facts.home} />
+            </>
+          ),
+        };
       case "volumes":
-        return { node: <VolumesSection value={value} set={set} home={facts.home} /> };
+        return {
+          node: (
+            <>
+              <VolumesSection value={value} set={set} home={facts.home} />
+              <LogFilesField value={value} set={set} home={facts.home} />
+            </>
+          ),
+        };
       case "health":
         return { node: <HealthSection value={value} set={set} serviceId={serviceId} /> };
       case "swarm":

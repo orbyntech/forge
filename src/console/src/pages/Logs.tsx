@@ -6,7 +6,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { analyticsUnavailable } from "../api/analytics";
 import { type EnvPath, serviceFullPath, useEnvPaths } from "../api/envPaths";
 import { useServices, useServers } from "../api/hooks";
-import { LOG_LEVELS, type LogEvent, type LogFilter, type LogHistogram, type LogLevel, parseLevels, parseList, useLogEvents, useLogHistogram, useLogTail } from "../api/logs";
+import { LOG_LEVELS, LOG_SOURCES, type LogEvent, type LogFilter, type LogHistogram, type LogLevel, type LogSource, parseLevels, parseList, useLogEvents, useLogHistogram, useLogTail } from "../api/logs";
 import { type Service, nodeName, type Server } from "../api/types";
 import { type TreeGroup, type TreeSelection, TreeMultiSelect } from "../components/TreeMultiSelect";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
@@ -31,6 +31,17 @@ const LEVEL_SERIES = LOG_LEVELS.map((l) => ({ key: l, label: l, bar: LEVEL[l].ba
 const show = (v: unknown): string => (v === null || v === undefined ? "null" : typeof v === "string" ? v : JSON.stringify(v));
 
 /** A query token for `name = value`, quoted unless it is a bare word. */
+/** Short tag and tooltip of each event source. */
+const SOURCE_TAG: Record<LogSource, string> = { ingest: "app", container: "ctr", journal: "jrnl", file: "file", syslog: "sys", gelf: "gelf" };
+const SOURCE_TITLE: Record<LogSource, string> = {
+  ingest: "Sent by the service",
+  container: "Collected from the container's output",
+  journal: "Collected from the native service's journal",
+  file: "Read from a log file the service lists",
+  syslog: "Received by the node's syslog receiver",
+  gelf: "Received by the node's GELF receiver",
+};
+
 function token(name: string, v: unknown): string {
   const s = show(v);
   return `${name}=${/^[\w.-]+$/.test(s) ? s : `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`}`;
@@ -360,9 +371,13 @@ function SourceFilters({ filter, onChange, servers, seen }: { filter: LogFilter;
           options: [
             { value: "ingest", label: "Sent by services" },
             { value: "container", label: "Container output" },
+            { value: "journal", label: "Native service journal" },
+            { value: "file", label: "Log files" },
+            { value: "syslog", label: "Syslog" },
+            { value: "gelf", label: "GELF" },
           ],
           value: filter.source ? [filter.source] : [],
-          onChange: (v) => onChange({ ...filter, source: v[0] === "ingest" || v[0] === "container" ? v[0] : undefined }),
+          onChange: (v) => onChange({ ...filter, source: LOG_SOURCES.find((s) => s === v[0]) }),
         },
         {
           id: "node",
@@ -423,8 +438,8 @@ function Row({ e, env, fresh, onToken }: { e: LogEvent; env: EnvPath | undefined
         <span className={`w-9 shrink-0 rounded px-1 text-center font-mono text-[10px] leading-4 ${lv.chip}`} title={e.level}>
           {lv.short}
         </span>
-        <span className={`w-8 shrink-0 rounded px-1 text-center text-[10px] leading-4 ${e.source === "container" ? "bg-accent-soft text-accent" : "bg-panel-2 text-muted"}`} title={e.source === "container" ? "Collected from the container's output" : "Sent by the service"}>
-          {e.source === "container" ? "ctr" : "app"}
+        <span className={`w-8 shrink-0 rounded px-1 text-center text-[10px] leading-4 ${e.source === "ingest" ? "bg-panel-2 text-muted" : "bg-accent-soft text-accent"}`} title={SOURCE_TITLE[e.source]}>
+          {SOURCE_TAG[e.source]}
         </span>
         <span className="flex max-w-[22rem] shrink-0 min-w-0 items-baseline gap-1 text-xs" title={origin(e, env)}>
           {e.service ? (
@@ -492,7 +507,7 @@ function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; on
             </Meta>
           </>
         )}
-        <Meta label="Source" value={e.source === "container" ? `container${e.stream ? ` · ${e.stream}` : ""}` : "ingest"} />
+        <Meta label="Source" value={e.source === "container" ? `container${e.stream ? ` · ${e.stream}` : ""}` : e.source} />
         {e.container_name && (
           <Meta label="Container">
             {e.server_id ? (

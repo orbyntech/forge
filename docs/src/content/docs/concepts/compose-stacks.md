@@ -75,8 +75,9 @@ What Compose runs is exactly what was checked. `.env` keys that change how
 Compose itself runs (`COMPOSE_*`, `DOCKER_*`) are refused.
 
 After the check, the helper gives every service the node's log listener,
-as for a single container: `FORGE_LOG_URL=http://forge-node:5341` in its
-`environment` and `forge-node:host-gateway` in its `extra_hosts`, unless
+as for a single container: `FORGE_LOG_URL=http://forge-node:5341`,
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://forge-node:5341/v1/logs` and
+`OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf` in its `environment` and `forge-node:host-gateway` in its `extra_hosts`, unless
 the service sets them itself. The exceptions by `network_mode` are listed
 in [Send and search service logs](/docs/guides/application-logs/#2-give-the-key-and-the-url-to-the-service).
 

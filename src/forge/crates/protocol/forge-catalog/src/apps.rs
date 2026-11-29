@@ -29,6 +29,20 @@ pub const LOG_URL_CONTAINER: &str = "http://forge-node:5341";
 /// The host entry that makes `forge-node` the Docker host gateway.
 pub const LOG_HOST_ENTRY: &str = "forge-node:host-gateway";
 
+/// The variables that point an app's logging at the node's listener for a
+/// listener URL (`LOG_URL_HOST` or `LOG_URL_CONTAINER`): `FORGE_LOG_URL`
+/// for Seq/CLEF clients, and the OpenTelemetry logs exporter's endpoint and
+/// protocol (OTLP/HTTP, protobuf), so OTel SDKs need only the ingest key in
+/// `OTEL_EXPORTER_OTLP_HEADERS`. A value the app sets itself wins.
+#[must_use]
+pub fn log_env(url: &str) -> [(&'static str, String); 3] {
+    [
+        (LOG_URL_ENV, url.to_owned()),
+        ("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", format!("{url}/v1/logs")),
+        ("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "http/protobuf".to_owned()),
+    ]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Runtime {
@@ -221,6 +235,29 @@ pub struct AppSpec {
     /// the `adopted_units` fact.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub adopted_unit: String,
+    /// Log files the node's helper tails for this service (absolute paths;
+    /// `*` and `?` in the last component). Only files inside the service's
+    /// own folder or one of its bind-mount sources are read. Sent only to
+    /// agents that report the `log_files` fact.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log_files: Vec<String>,
+}
+
+/// Most log file patterns a service may list.
+pub const MAX_LOG_FILES: usize = 16;
+
+/// Whether `p` is a log file pattern Forge accepts: absolute, no `..`, no
+/// wildcards before the last component, at most 512 characters.
+#[must_use]
+pub fn valid_log_file_pattern(p: &str) -> bool {
+    let Some((dir, file)) = p.rsplit_once('/') else { return false };
+
+    p.starts_with('/')
+        && p.len() <= 512
+        && !file.is_empty()
+        && !p.split('/').any(|c| c == "..")
+        && !dir.contains(['*', '?', '['])
+        && !p.contains(['\n', '\r', '\0', '['])
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
@@ -277,6 +314,7 @@ impl std::fmt::Debug for AppSpec {
             files,
             adopted_container,
             adopted_unit,
+            log_files,
         } = self;
         let env: Vec<String> = env.iter().map(|(k, _)| format!("{k}=***")).collect();
 
@@ -327,6 +365,7 @@ impl std::fmt::Debug for AppSpec {
             .field("files", files)
             .field("adopted_container", adopted_container)
             .field("adopted_unit", adopted_unit)
+            .field("log_files", log_files)
             .finish()
     }
 }
@@ -617,6 +656,14 @@ impl AppSpec {
             && (self.runtime != Runtime::Container || !valid_container_name(&self.adopted_container))
         {
             return Err("adopted_container must be a container name of a container service".into());
+        }
+
+        if self.log_files.len() > MAX_LOG_FILES {
+            return Err(format!("log files: at most {MAX_LOG_FILES} patterns"));
+        }
+
+        if let Some(p) = self.log_files.iter().find(|p| !valid_log_file_pattern(p)) {
+            return Err(format!("log file `{p}`: an absolute path, wildcards (* ?) only in the file name, no `..`"));
         }
 
         if !self.adopted_unit.is_empty()
@@ -924,6 +971,16 @@ impl AppSpec {
         format!("fa-{}-{}", name.trim_end_matches('-'), short_hash(&self.key()))
     }
 
+    /// The folders this service's log files may be in: its own folder and
+    /// the host side of its bind mounts.
+    #[must_use]
+    pub fn log_file_roots(&self) -> Vec<String> {
+        let mut roots = vec![self.home()];
+        roots.extend(self.volumes.iter().filter_map(|v| volume_host_path(v)).map(str::to_owned));
+
+        roots
+    }
+
     #[must_use]
     pub fn home(&self) -> String {
         app_home(&self.environment, &self.name)
@@ -1074,10 +1131,11 @@ impl AppSpec {
 
         format!(
             "# Managed by Orbyn Forge\n[Unit]\nDescription=Orbyn Forge app {ns}/{name}\nAfter=network-online.target\nWants=network-online.target\n{start_limit}\n\
-             [Service]\nUser={user}\nGroup={user}\nWorkingDirectory={wd}\nEnvironment={LOG_URL_ENV}={LOG_URL_HOST}\n{env_files}EnvironmentFile={env}\nExecStart={launcher}\n{restart}{limits}\
+             [Service]\nUser={user}\nGroup={user}\nWorkingDirectory={wd}\n{log_env}{env_files}EnvironmentFile={env}\nExecStart={launcher}\n{restart}{limits}\
              NoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=full\nSyslogIdentifier={unit}\n\n[Install]\nWantedBy=multi-user.target\n",
             ns = self.environment,
             name = self.name,
+            log_env = log_env(LOG_URL_HOST).iter().map(|(k, v)| format!("Environment={k}={v}\n")).collect::<String>(),
             wd = self.working_dir_or_home(),
             env = self.env_path(),
             launcher = self.launcher(),
@@ -1103,6 +1161,16 @@ mod tests {
         for k in ["BYPASS_CACHE", "COMPASS_URL", "MODE", "PASSENGER_COUNT"] {
             assert!(!looks_secret_env(k), "{k}");
         }
+    }
+
+    #[test]
+    fn log_file_patterns_are_checked() {
+        assert!(valid_log_file_pattern("/srv/forge/apps/prod/api/logs/*.log"));
+        assert!(valid_log_file_pattern("/data/app/app-?.log"));
+        assert!(!valid_log_file_pattern("logs/*.log"), "relative");
+        assert!(!valid_log_file_pattern("/srv/*/logs/a.log"), "a wildcard folder");
+        assert!(!valid_log_file_pattern("/srv/forge/../etc/shadow"));
+        assert!(!valid_log_file_pattern("/srv/logs/"));
     }
 
     /// D-186: only real `.service` units outside Forge's own can be adopted.
@@ -1224,6 +1292,7 @@ mod tests {
             files: vec![],
             adopted_container: String::new(),
             adopted_unit: String::new(),
+            log_files: vec![],
             log_max_mb: 0,
         }
     }
@@ -1273,6 +1342,11 @@ mod tests {
         assert!(unit.contains("EnvironmentFile=-/etc/forge/pkgs/postgresql.env"));
         assert!(unit.contains("EnvironmentFile=/etc/forge/apps/staging/api.env"));
         let log = unit.find("Environment=FORGE_LOG_URL=http://127.0.0.1:5341").unwrap();
+        assert!(
+            unit.contains("Environment=OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:5341/v1/logs\n"),
+            "{unit}"
+        );
+        assert!(unit.contains("Environment=OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf\n"), "{unit}");
         assert!(log < unit.find("EnvironmentFile=/etc").unwrap(), "the app's own value wins");
         assert!(unit.contains("User=staging-api\nGroup=staging-api\n"));
         assert!(unit.contains("Restart=always"));

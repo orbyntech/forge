@@ -347,6 +347,17 @@ impl Spool {
     /// Appends an application's request body as one `log` row without
     /// parsing it. `key_hash` is the hex SHA-256 of its key.
     pub fn append_app_log(&self, key_hash: &str, body: &str, now_ms: i64) -> Result<(), SpoolError> {
+        self.append_app_log_as(key_hash, BodyFormat::Raw, body, now_ms)
+    }
+
+    /// Appends one request body of format `fmt` (Seq, OTLP JSON or NDJSON).
+    pub fn append_app_log_as(
+        &self,
+        key_hash: &str,
+        fmt: BodyFormat,
+        body: &str,
+        now_ms: i64,
+    ) -> Result<(), SpoolError> {
         // Built without a copy of the body into an owned row.
         #[derive(serde::Serialize)]
         struct Ref<'a> {
@@ -356,7 +367,7 @@ impl Spool {
             fmt: BodyFormat,
             body: &'a str,
         }
-        let r = Ref { k: "log", key: key_hash, ts: now_ms, fmt: BodyFormat::Raw, body };
+        let r = Ref { k: "log", key: key_hash, ts: now_ms, fmt, body };
         let line = serde_json::to_vec(&r).map_err(|e| SpoolError::Io(e.to_string()))?;
 
         self.append_line(&line, forge_core::spool::Kind::Log, now_ms)

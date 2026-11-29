@@ -111,6 +111,9 @@ impl NodeAnalytics {
             self.addrs.subscribe(),
             self.stop.subscribe(),
         ));
+
+        // Syslog and GELF on the same addresses (D-188).
+        tokio::spawn(crate::node_receivers::run(self.spool.clone(), self.addrs.subscribe(), self.stop.subscribe()));
         tokio::spawn(tick(self.spool.clone(), self.stop.subscribe()));
     }
 

@@ -433,11 +433,13 @@ pub trait AnalyticsReader: Send + Sync + std::fmt::Debug {
 /// Hands data to the analytics database without decoding it.
 #[async_trait]
 pub trait TelemetrySink: Send + Sync + std::fmt::Debug {
-    /// Stores a Seq/CLEF body sent for `service`; returns the events stored.
+    /// Stores a log body sent for `service` in format `fmt`; returns the
+    /// events stored.
     async fn ingest_logs(
         &self,
         service: crate::ServiceId,
         now: Timestamp,
+        fmt: crate::spool::BodyFormat,
         body: &[u8],
     ) -> Result<usize, AnalyticsError>;
     /// Stores a heartbeat's metrics and container lines; returns the

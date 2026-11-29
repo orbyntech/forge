@@ -9,6 +9,7 @@
 pub mod exec_frame;
 pub mod facts;
 pub mod messages;
+pub mod otlp;
 mod signing;
 
 pub use messages::command_body::Command;

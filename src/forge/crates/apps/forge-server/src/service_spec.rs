@@ -79,6 +79,11 @@ pub struct AppInput {
     pub read_only: bool,
     #[serde(default)]
     pub log_max_mb: u32,
+    /// Log files the node tails for the service (absolute paths, `*` and `?`
+    /// in the file name); only files in its own folder or bind-mount
+    /// sources are read.
+    #[serde(default)]
+    pub log_files: Vec<String>,
     /// Container services in a Docker Swarm cluster: replicas, placement,
     /// restart and update behaviour (D-154).
     #[serde(default)]
@@ -113,10 +118,24 @@ pub struct AppInput {
     #[serde(default)]
     #[schemars(with = "Option<Value>")]
     pub console: Option<ConsoleLink>,
+    /// Forge makes a log ingest key for the service and puts it into its
+    /// environment at deploy (`FORGE_LOG_KEY`, `OTEL_EXPORTER_OTLP_HEADERS`;
+    /// D-187). Never sent to a node as a setting.
+    #[serde(default)]
+    pub inject_log_key: bool,
     /// Update only: the `version` the editor loaded. A different stored
     /// version fails with 409 instead of overwriting someone else's change.
     #[serde(default)]
     pub version: Option<i64>,
+}
+
+/// The stored spec key of [`AppInput::inject_log_key`].
+pub const INJECT_LOG_KEY: &str = "inject_log_key";
+
+/// Whether `app` asks Forge to put its log key into its environment.
+#[must_use]
+pub fn injects_log_key(app: &Service) -> bool {
+    app.spec.get(INJECT_LOG_KEY).and_then(Value::as_bool) == Some(true)
 }
 
 /// The stored form of a service spec (`services.spec`): the runtime fields
@@ -146,6 +165,8 @@ struct StoredSpec<'a> {
     stop_timeout_secs: u32,
     read_only: bool,
     log_max_mb: u32,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    log_files: &'a [String],
     swarm: &'a Option<forge_catalog::swarm_service::SwarmSettings>,
     #[serde(flatten)]
     options: &'a forge_catalog::container_opts::ContainerOptions,
@@ -162,6 +183,8 @@ struct StoredSpec<'a> {
     secret_files: &'a [FileRef],
     #[serde(skip_serializing_if = "Option::is_none")]
     console: Option<&'a ConsoleLink>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    inject_log_key: bool,
 }
 
 const fn yes() -> bool {
@@ -264,6 +287,7 @@ pub fn apply_input(
         stop_timeout_secs: input.stop_timeout_secs,
         read_only: input.read_only,
         log_max_mb: input.log_max_mb,
+        log_files: &input.log_files,
         swarm: &input.swarm,
         options: &input.options,
         health,
@@ -272,6 +296,7 @@ pub fn apply_input(
         orchestration,
         secret_files: &input.secret_files,
         console: input.console.as_ref(),
+        inject_log_key: input.inject_log_key,
     };
     app.spec = serde_json::to_value(&stored).map_err(DomainError::internal)?;
     app.updated_at = now;

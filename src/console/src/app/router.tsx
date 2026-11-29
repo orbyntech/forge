@@ -2,6 +2,7 @@ import { RouteError } from "./RouteError";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
 
 import { csv, optOneOf, optPosInt, optStr, toCsv } from "../lib/search";
+import { LOG_SOURCES } from "../api/logs";
 import { Layout } from "./Layout";
 
 // Each page is its own chunk so the initial bundle stays small. Routes are
@@ -109,11 +110,11 @@ const alerts = createRoute({
 });
 // `/logs?services=<appId>,..&nodes=<appId>:<serverId>,..&levels=Error,Warning&q=<text>`: the filter
 // lives in the URL so links work.
-const LOG_SOURCE_VALUES = ["ingest", "container"] as const;
+const LOG_SOURCE_VALUES = LOG_SOURCES;
 /**
  * `services`: service ids; `nodes`: single placements as `<serviceId>:<nodeId>`;
  * `node`: node ids (any event from them); `container`: name or id prefix;
- * `stack`; `source`: `ingest` or `container`.
+ * `stack`; `source`: `ingest`, `container`, `journal`, `file`, `syslog` or `gelf`.
  */
 export interface LogsSearch {
   services?: string;

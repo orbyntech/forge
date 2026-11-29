@@ -276,7 +276,7 @@ impl DeployJob {
     /// re-checked against `stack.privileged`.
     async fn swarm_def(&self, ctx: &mut StepContext, ro: &Rollout<'_>, f: &DefFor<'_>) -> Done<ServiceDef> {
         let (r, cluster) = (ro.run, ro.cluster);
-        let mut spec = self.runner.resolved_spec(&release_app(&r.app, f.release)).await?;
+        let mut spec = self.runner.resolved_spec(&release_app(&r.app, f.release), &r.principal).await?;
 
         // Swarm services mount Swarm secrets and configs instead (D-171).
         if !spec.files.is_empty() {

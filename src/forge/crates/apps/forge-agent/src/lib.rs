@@ -30,6 +30,8 @@ pub mod enroll;
 pub mod exec_stream;
 pub mod executor;
 pub mod fabric;
+#[cfg(unix)]
+pub mod file_tail;
 pub mod files;
 pub mod health;
 pub mod health_exec;
@@ -41,10 +43,13 @@ pub mod helper_trust;
 pub mod host_firewall;
 pub mod host_names;
 pub mod ingress;
+#[cfg(unix)]
+pub mod journal_follow;
 pub mod link;
 pub mod log_listener;
 pub mod metrics;
 pub mod node_analytics;
+pub mod node_receivers;
 pub mod pins;
 pub mod policy;
 pub mod probe;

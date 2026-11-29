@@ -36,7 +36,7 @@ flow:
         - { label: helper, note: allowlist }
     - title: Analytics
       steps:
-        - { label: apps on the node, edge: "X-Seq-ApiKey, :5341 (loopback, Docker bridge)" }
+        - { label: apps on the node, edge: "ingest key, :5341 (loopback, Docker bridge)" }
         - { label: agent spool, edge: "outbound-only HTTP/2, mTLS :3832" }
         - { label: analytics worker, tone: accent }
     - title: Plugins

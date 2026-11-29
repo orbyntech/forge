@@ -76,22 +76,23 @@ Every later line is one JSON object with its kind in `"k"`.
 
 | `k` | Written by | Stored in |
 | --- | --- | --- |
-| `log` | The local log listener, one row per request | `app_logs`, `source = ingest` |
-| `container_log` | Container output from the root helper | `app_logs`, `source = container` |
+| `log` | The local log listener, one row per request; the syslog and GELF receivers, one row per message | `app_logs`, `source = ingest`, `syslog` or `gelf` |
+| `container_log` | Container output, native service journals and service log files from the root helper | `app_logs`, `source = container`, `journal` or `file` |
 | `node_minute` | The agent, one row per minute | Node history (per-minute rows and the hourly rollup) |
 | `top_process` | The agent, once a minute | Top processes |
 | `container_minute` | Container samples from the root helper | `container_metrics_1m` and the hourly rollup |
 
 ### `log`
 
-One request body an application sent to the node's listener, unparsed.
+One request body an application sent to the node's listener, or one
+message the node's syslog or GELF receiver got, unparsed.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `key` | string | SHA-256 (hex) of the ingest key in `X-Seq-ApiKey` |
+| `key` | string | SHA-256 (hex) of the request's ingest key (`X-Seq-ApiKey`, `X-Forge-Log-Key` or `Authorization: Bearer`). Empty for `syslog` and `gelf`, which the worker attributes by name |
 | `ts` | integer | When the node received the request, epoch ms |
-| `fmt` | string | `raw`: the body as sent to `/api/events/raw` (CLEF lines or a Seq `{"Events":[…]}` document); the worker tells them apart |
-| `body` | string | The request body |
+| `fmt` | string | The path the body was sent to: `raw` for `/api/events/raw` (CLEF lines or a Seq `{"Events":[…]}` document; the worker tells them apart), `otlp_json` for `/v1/logs`, `ndjson` for `/api/ingest/ndjson`, `loki_json` for `/loki/api/v1/push`, `es_bulk` for `/_bulk` and `/<index>/_bulk`. `syslog` and `gelf` for one message from the node's receivers (a GELF message is stored decompressed and reassembled). Missing means `raw`. See [Log ingest formats](/docs/reference/log-ingest-formats/) |
+| `body` | string | The request body as text: a gzip body is stored decompressed, and an OTLP protobuf body is stored in its OTLP/JSON form |
 
 ```json
 {"k":"log","key":"<sha256-hex>","ts":1767323045678,"fmt":"raw","body":"{\"@t\":\"2026-01-02T03:04:05.678Z\",\"@mt\":\"Job {JobId} done\",\"JobId\":\"j-17\"}\n"}
@@ -99,14 +100,14 @@ One request body an application sent to the node's listener, unparsed.
 
 ### `container_log`
 
-One line a container wrote.
+One line a container wrote, one journal entry of a native service, or one line of a service's log file.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `ts` | integer | Docker's timestamp, epoch ms |
-| `stream` | string | `stdout` or `stderr` |
-| `cid` | string | Short container id |
-| `name` | string | Container name |
+| `ts` | integer | Docker's timestamp, the journal entry's time, or when the helper read the log file line, epoch ms |
+| `stream` | string | `stdout` or `stderr`. A journal entry of priority 0–4 is `stderr`, 5–7 `stdout`. A log file line is `stdout` |
+| `cid` | string | Short container id. A journal entry has `unit:<unit>` (the unit without `.service`), which makes the worker store it with `source = journal`. A log file line has `file:<hash>` (16 hex digits of the path's SHA-256), which makes the worker store it with `source = file` |
+| `name` | string | Container name, the unit name, or the log file's resolved path (stored as the `file` property) |
 | `image` | string | Image; may be missing |
 | `labels` | object | See [Labels](#labels); may be missing |
 | `line` | string | The line |

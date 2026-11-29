@@ -13,7 +13,7 @@ in [`docs/`](docs/) (Astro Starlight).
 | Control plane | `forge-server` | REST API + WebSocket, MCP endpoint (`/mcp`), identity, authorization, registry, jobs, audit, agent hub, plugin host | Highest: holds fleet state |
 | Analytics worker | `forge-analytics-worker` | All analytics work (D-141, D-142): the mTLS spool upload listener for agents (`:3832`), import of spool files, ingest of off-fleet service logs and of old agents' heartbeat telemetry, node-minute and container buffers, the log batch writer, log searches and history reads, retention and runtime tuning, and the embedded ClickHouse engine as its own child, or the DuckDB store in its own process (D-143). A child of `forge-server`, which supervises it (restart on exit, hang or memory limit) and talks to it over a private Unix socket | Trusted; holds no control-plane state, never reads the operational database |
 | Plugin runner | `forge-plugin-runner` | Executes one Wasm component under fuel/epoch/memory budgets, spawned on demand | Untrusted code |
-| Node agent | `forge-agent` | Dials out to the control plane over mTLS, verifies signed commands, reports facts. Keeps the node's analytics spool, runs the local log listener (`127.0.0.1:5341` and the Docker bridge gateway) and uploads the spool to the analytics worker (D-142) | Trusted for its own server only |
+| Node agent | `forge-agent` | Dials out to the control plane over mTLS, verifies signed commands, reports facts. Keeps the node's analytics spool, runs the local log listener (`127.0.0.1:5341` and the Docker bridge gateway) and the syslog and GELF receivers on the same addresses (D-188), and uploads the spool to the analytics worker (D-142) | Trusted for its own server only |
 | Privileged helper | `forge-agent-helper` | Runs the few privileged operations from a fixed allowlist | Root/SYSTEM, minimal surface |
 | CLI | `forge-cli` (binary `forge`) | Operator and pipeline client of `/api/v1`: contexts, browser and device sign-in, step-up, typed commands, `forge api` from the OpenAPI document; tokens in the OS credential store | User credentials (bearer tokens) |
 | Fleet simulator | `src/forge/tools/fleet-sim` | Simulates 10–5,000 agents for benchmarks | Test only |
@@ -90,8 +90,9 @@ phases add adapters (PostgreSQL, OpenBao, KMS) without touching services.
  ┌──────────┴─────────────────┴─ Managed server ──┐
  │ forge-agent (unprivileged) · spool on disk     │
  │   ▲ local log listener :5341                   │
+ │   │ syslog :5514, GELF :12201 (no key)         │
  │   │ (127.0.0.1 + Docker bridge gateway only)   │
- │   └ apps on this node (X-Seq-ApiKey)           │
+ │   └ apps on this node (ingest key or name)     │
  │ forge-agent-helper (allowlist)                 │
  │ engines: Caddy/Docker/... localhost            │
  └────────────────────────────────────────────────┘
@@ -184,7 +185,12 @@ phases add adapters (PostgreSQL, OpenBao, KMS) without touching services.
    unparsed. The worker trusts nothing in a spool file that names a node or
    a service: the node is the certificate's, a key counts only for a
    service placed on that node, and a `forge.app` label names only a
-   service placed there. See D-142.
+   service placed there. See D-142. On the same addresses the agent
+   receives syslog (`5514`) and GELF (`12201`), UDP and TCP, without a key:
+   the worker attributes each message by the service name it gives, among
+   the services placed on that node, so any local process or container can
+   write into any service on that node by naming it. Keyed HTTP ingest
+   stays the trusted path. See D-188.
 8. **Agent ↔ helper.** The privileged helper accepts only a fixed enum of
    operations and validates every argument.
 9. **Control plane → dockerd (opt-in, per node).** When a node's Docker
@@ -523,7 +529,16 @@ and D-111.
 
 **Container telemetry.** On Linux nodes the root helper watches Docker's
 `/events`, follows the stdout and stderr of every running container and
-samples each container's resources once a minute. This is the helper-to-
+samples each container's resources once a minute. While collection is on
+it also follows, with `journalctl`, the journal of the node's deployed and
+adopted native (systemd) service units and no other unit; those lines take
+the same path with the service's `forge.app` label and are stored with
+`source = journal`. It also tails the log files a deployed service lists
+(`log_files`), polled every second, but only files whose resolved path is
+inside the service's folder `/srv/forge/apps/<environment>/<name>` or the
+host side of one of its bind mounts, so a link cannot reach the rest of
+the host; those lines carry the same label and are stored with
+`source = file` and a `file` property (D-189). This is the helper-to-
 Docker boundary: the helper reads Docker as root, but the agent drives it
 only through the closed, unsigned `container_telemetry` request, which reads
 and whose settings (`enabled`, `exclude`) can only make collection smaller.

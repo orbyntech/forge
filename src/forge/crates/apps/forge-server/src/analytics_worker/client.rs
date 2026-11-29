@@ -313,8 +313,14 @@ impl AnalyticsReader for WorkerClient {
 
 #[async_trait]
 impl TelemetrySink for WorkerClient {
-    async fn ingest_logs(&self, service: ServiceId, now: Timestamp, body: &[u8]) -> Result<usize, AnalyticsError> {
-        match self.call(&Request::IngestLogs { service, now }, body, INGEST_WAIT).await? {
+    async fn ingest_logs(
+        &self,
+        service: ServiceId,
+        now: Timestamp,
+        fmt: forge_core::spool::BodyFormat,
+        body: &[u8],
+    ) -> Result<usize, AnalyticsError> {
+        match self.call(&Request::IngestLogs { service, now, fmt }, body, INGEST_WAIT).await? {
             Reply::Ingested { count } => Ok(count),
             _ => Err(CallError::Unexpected.into()),
         }

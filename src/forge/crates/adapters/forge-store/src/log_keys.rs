@@ -7,7 +7,7 @@ use sqlx::any::AnyRow;
 use crate::row::*;
 use crate::{Store, db_err};
 
-const COLUMNS: &str = "id, service_id, name, prefix, created_by, created_at, last_used_at";
+const COLUMNS: &str = "id, service_id, name, prefix, created_by, created_at, last_used_at, managed";
 
 fn key_row(r: &AnyRow) -> DomainResult<LogKey> {
     Ok(LogKey {
@@ -18,6 +18,7 @@ fn key_row(r: &AnyRow) -> DomainResult<LogKey> {
         created_at: ts(r, "created_at")?,
         created_by: opt_parsed(r, "created_by")?,
         last_used_at: opt_ts(r, "last_used_at")?,
+        managed: flag(r, "managed")?,
     })
 }
 
@@ -25,8 +26,8 @@ fn key_row(r: &AnyRow) -> DomainResult<LogKey> {
 impl LogKeyRepository for Store {
     async fn create_log_key(&self, k: &LogKey, token_hash: &str, sealed: Option<&str>) -> DomainResult<()> {
         sqlx::query(
-            "INSERT INTO log_ingest_keys (id, service_id, name, prefix, token_hash, created_by, created_at, sealed)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            "INSERT INTO log_ingest_keys (id, service_id, name, prefix, token_hash, created_by, created_at, sealed, managed)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(k.id.to_string())
         .bind(k.service_id.to_string())
@@ -36,6 +37,7 @@ impl LogKeyRepository for Store {
         .bind(k.created_by.map(|u| u.to_string()))
         .bind(k.created_at.0)
         .bind(sealed)
+        .bind(i64::from(k.managed))
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -65,6 +67,15 @@ impl LogKeyRepository for Store {
     async fn find_log_key(&self, token_hash: &str) -> DomainResult<Option<LogKey>> {
         let r = sqlx::query(&format!("SELECT {COLUMNS} FROM log_ingest_keys WHERE token_hash = $1"))
             .bind(token_hash)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+        r.as_ref().map(key_row).transpose()
+    }
+
+    async fn managed_log_key(&self, service: ServiceId) -> DomainResult<Option<LogKey>> {
+        let r = sqlx::query(&format!("SELECT {COLUMNS} FROM log_ingest_keys WHERE service_id = $1 AND managed = 1"))
+            .bind(service.to_string())
             .fetch_optional(self.pool())
             .await
             .map_err(db_err)?;

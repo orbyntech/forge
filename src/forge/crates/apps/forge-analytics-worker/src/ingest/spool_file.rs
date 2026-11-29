@@ -14,7 +14,7 @@
 use std::io::{BufRead, BufReader, Read};
 
 use forge_core::analytics::{ContainerMinute, NodeMinute, NodeProcessMinute};
-use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream, parse_batch};
+use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream};
 use forge_core::spool::{self, FileHeader, MAX_RAW_BYTES, Row, VERSION};
 use forge_core::{ServerId, ServiceId, Timestamp};
 use forge_proto::messages::{ContainerLabels, MAX_CONTAINER_FIELD_BYTES, MAX_CONTAINER_LINE_BYTES};
@@ -114,6 +114,20 @@ pub fn read(bytes: &[u8], node: ServerId, now: Timestamp, maps: &Indexed) -> Res
         };
 
         match row {
+            // Syslog and GELF came without a key: their name picks a service
+            // placed on this node, else they stay the node's (D-188).
+            Row::Log(l) if l.fmt.is_node_level() => {
+                let cx = forge_core::node_logs::NodeContext { server_id: node, node_ts: Timestamp(l.ts), now };
+
+                match l.fmt.parse_node(clip(&l.body, forge_core::node_logs::MAX_MESSAGE_BYTES), cx) {
+                    Some(m) => {
+                        let mut e = m.event;
+                        e.service_id = super::attribution::attribute_app(m.app.as_deref(), services);
+                        out.logs.push(e);
+                    }
+                    None => out.skipped += 1,
+                }
+            }
             Row::Log(l) => {
                 let Some(service) = key_service(maps, &l.key, node) else {
                     out.skipped += 1;
@@ -123,7 +137,7 @@ pub fn read(bytes: &[u8], node: ServerId, now: Timestamp, maps: &Indexed) -> Res
                 let cx =
                     IngestContext { service_id: service, server_id: Some(node), node_ts: Some(Timestamp(l.ts)), now };
 
-                match parse_batch(&l.body, cx) {
+                match l.fmt.parse(&l.body, cx) {
                     Ok(events) => out.logs.extend(events),
                     Err(_) => out.skipped += 1,
                 }

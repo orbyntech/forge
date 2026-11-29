@@ -28,6 +28,9 @@ pub const MAX_KEY_NAME: usize = 80;
 
 pub const AUDIT_KEY_CREATE: &str = "service.log_key.create";
 pub const AUDIT_KEY_REVOKE: &str = "service.log_key.revoke";
+/// The name of the key Forge makes for a service that injects its log key.
+pub const MANAGED_KEY_NAME: &str = "managed by Forge";
+
 /// Audit action of revealing an ingest key's token.
 pub const AUDIT_KEY_REVEAL: &str = "service.log_key.reveal";
 
@@ -158,11 +161,53 @@ impl Logs {
             created_at: self.clock.now(),
             created_by: by,
             last_used_at: None,
+            managed: false,
         };
         let sealed = self.envelope.seal(token.as_bytes(), &key_aad(key.id)).map_err(DomainError::internal)?;
         self.keys.create_log_key(&key, &hash(&token), Some(&sealed)).await?;
 
         Ok(CreatedKey { key, token })
+    }
+
+    /// The token of the service's managed key (D-187), made on first use.
+    /// Idempotent; a revoked managed key is replaced by a new one, which the
+    /// next deploy puts into the service's environment.
+    /// The second value is the key when this call made it (to be audited).
+    pub async fn managed_token(&self, service: ServiceId) -> Result<(String, Option<LogKey>), LogsError> {
+        if let Some(token) = self.existing_managed(service).await? {
+            return Ok((token, None));
+        }
+
+        let token = format!("{TOKEN_PREFIX}{}", forge_secrets::crypto::random_token::<24>());
+        let key = LogKey {
+            id: LogKeyId::new(),
+            service_id: service,
+            name: MANAGED_KEY_NAME.into(),
+            prefix: token.chars().take(10).collect(),
+            created_at: self.clock.now(),
+            created_by: None,
+            last_used_at: None,
+            managed: true,
+        };
+        let sealed = self.envelope.seal(token.as_bytes(), &key_aad(key.id)).map_err(DomainError::internal)?;
+
+        // Another deploy made one first (unique per service): use that.
+        if let Err(e) = self.keys.create_log_key(&key, &hash(&token), Some(&sealed)).await {
+            return match self.existing_managed(service).await? {
+                Some(token) => Ok((token, None)),
+                None => Err(e.into()),
+            };
+        }
+
+        Ok((token, Some(key)))
+    }
+
+    /// The token of the service's managed key, when it has one.
+    async fn existing_managed(&self, service: ServiceId) -> Result<Option<String>, LogsError> {
+        match self.keys.managed_log_key(service).await? {
+            Some(key) => self.reveal_key(key.id).await,
+            None => Ok(None),
+        }
     }
 
     /// The token of a key, opened from its sealed copy. `None` for keys made
@@ -191,7 +236,8 @@ impl Logs {
     }
 
     /// The key a token belongs to.
-    async fn key_for(&self, token: &str) -> Result<LogKey, LogsError> {
+    /// The key a token belongs to; checked before an ingest body is read.
+    pub async fn key_for(&self, token: &str) -> Result<LogKey, LogsError> {
         if !token.starts_with(TOKEN_PREFIX) || token.len() > 200 {
             return Err(LogsError::BadKey);
         }
@@ -215,10 +261,26 @@ impl Logs {
     }
 
     /// Stores a batch sent with `token`; returns how many events it held.
-    pub async fn ingest(&self, token: &str, body: &[u8]) -> Result<usize, LogsError> {
+    pub async fn ingest(
+        &self,
+        token: &str,
+        fmt: forge_core::spool::BodyFormat,
+        body: &[u8],
+    ) -> Result<usize, LogsError> {
         let key = self.key_for(token).await?;
+
+        self.ingest_for(&key, fmt, body).await
+    }
+
+    /// Stores a body for a key already checked with [`Self::key_for`].
+    pub async fn ingest_for(
+        &self,
+        key: &LogKey,
+        fmt: forge_core::spool::BodyFormat,
+        body: &[u8],
+    ) -> Result<usize, LogsError> {
         let now = self.clock.now();
-        let count = self.sink.ingest_logs(key.service_id, now, body).await?;
+        let count = self.sink.ingest_logs(key.service_id, now, fmt, body).await?;
 
         if self.should_touch(key.id, now.0)
             && let Err(e) = self.keys.touch_log_key(key.id, now).await
