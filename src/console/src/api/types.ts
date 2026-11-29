@@ -686,6 +686,8 @@ export interface NodeFacts {
   disk_total_bytes?: number | null;
   agent_version?: string | null;
   collected_at_ms?: number | null;
+  /** Why containers can't reach the node's log listener (host firewall). */
+  log_listener_blocked?: string | null;
 }
 
 /** `GET /api/v1/tags?kind=…` entry. */
@@ -705,6 +707,7 @@ export interface CheckedFacts {
   disk_total_bytes?: number;
   agent_version?: string;
   collected_at_ms?: number;
+  log_listener_blocked?: string;
 }
 
 /** A node's facts with every field type-checked (older servers send none). */
@@ -728,6 +731,7 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     mem_total_bytes: num("mem_total_bytes"),
     disk_total_bytes: num("disk_total_bytes"),
     agent_version: str("agent_version"),
+    log_listener_blocked: str("log_listener_blocked"),
     collected_at_ms: num("collected_at_ms"),
   };
 }

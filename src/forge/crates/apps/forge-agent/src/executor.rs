@@ -185,6 +185,8 @@ impl CommandExecutor for LocalExecutor {
                 // forge-dns on fabric nodes: running, stopped or missing.
                 "forge_dns": forge_dns_status().await,
                 "helper_ok": helper_ok,
+                // Why containers can't reach the log listener (host firewall).
+                "log_listener_blocked": caps.log_listener_blocked,
                 }))
             }
             Command::ContainerExecOpen(_) => Err("container shells are handled by the agent loop".into()),

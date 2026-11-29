@@ -74,6 +74,22 @@ pub async fn engine_version() -> Option<String> {
     }
 }
 
+/// The default bridge network's private IPv4 gateway (`docker0`), where the
+/// log listener binds for containers. `None` without Docker.
+pub async fn bridge_gateway() -> Option<std::net::Ipv4Addr> {
+    if !Path::new(SOCKET).exists() {
+        return None;
+    }
+
+    let v = get("/networks/bridge").await.ok()?;
+
+    v.pointer("/IPAM/Config")?
+        .as_array()?
+        .iter()
+        .filter_map(|c| c["Gateway"].as_str()?.parse::<std::net::Ipv4Addr>().ok())
+        .find(std::net::Ipv4Addr::is_private)
+}
+
 pub(crate) async fn get(path: &str) -> Result<Value, String> {
     call("GET", path, None, None, QUICK).await
 }

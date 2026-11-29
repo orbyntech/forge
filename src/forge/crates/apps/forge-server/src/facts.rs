@@ -178,6 +178,8 @@ fn keep(v: &Value) -> Value {
         "app_states",
         "docker_version",
         "forge_dns",
+        // Why containers can't reach the log listener (host firewall).
+        "log_listener_blocked",
     ] {
         if let Some(x) = v.get(k).filter(|x| !x.is_null()) {
             out.insert(k.to_owned(), x.clone());
@@ -285,6 +287,10 @@ mod tests {
         assert_eq!(k["mesh_network"], true);
         assert_eq!(k["docker_version"], "29.1.0");
         assert_eq!(k["forge_dns"], "running");
+
+        // The node page warns when containers can't reach the log listener.
+        let k = keep(&serde_json::json!({ "log_listener_blocked": "INPUT refuses" }));
+        assert_eq!(k["log_listener_blocked"], "INPUT refuses");
     }
 
     /// Found on the lab: `forge services adopt` read the stored facts and

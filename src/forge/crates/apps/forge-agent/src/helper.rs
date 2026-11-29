@@ -348,6 +348,10 @@ pub struct HelperCapabilities {
     /// Docker Engine version; `None` without Docker or from older helpers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docker_version: Option<String>,
+    /// Why containers cannot reach the node's log listener through the host
+    /// firewall; `None` when they can (or without Docker).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_listener_blocked: Option<String>,
 }
 
 impl HelperResponse {

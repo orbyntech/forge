@@ -33,6 +33,7 @@ async fn capabilities(container_exec: bool) -> HelperResponse {
         container_exec,
         self_update: forge_agent::self_update::capability().await,
         docker_version: docker_version().await,
+        log_listener_blocked: listener_blocked().await,
     };
     data(serde_json::to_value(caps).map_err(|e| e.to_string()))
 }
@@ -46,6 +47,19 @@ async fn docker_version() -> Option<String> {
 
 #[cfg(not(unix))]
 async fn docker_version() -> Option<String> {
+    None
+}
+
+/// Whether the host firewall keeps containers from the log listener.
+#[cfg(unix)]
+async fn listener_blocked() -> Option<String> {
+    let gw = forge_agent::docker_ops::bridge_gateway().await?;
+
+    forge_agent::host_firewall::problem(gw, forge_agent::log_listener::PORT).await
+}
+
+#[cfg(not(unix))]
+async fn listener_blocked() -> Option<String> {
     None
 }
 

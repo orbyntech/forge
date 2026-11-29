@@ -43,6 +43,36 @@ pub async fn allow_to(dest: Ipv4Addr, port: u16) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Why containers cannot reach `dest:port` through the host firewall, or
+/// `None` when nothing blocks it (no blocking INPUT chain, or Forge's rule
+/// is in place). Shown as the `log_listener_blocked` node fact.
+pub async fn problem(dest: Ipv4Addr, port: u16) -> Option<String> {
+    let Ok(chain) = iptables(&["-S", "INPUT"]).await else {
+        return nft_blocks().await.then(|| {
+            format!("an nftables input chain may refuse containers on {dest}:{port}; allow TCP {port} from docker0")
+        });
+    };
+
+    if !blocks_by_default(&chain) || chain.contains(COMMENT) {
+        return None;
+    }
+
+    Some(format!("the iptables INPUT chain refuses containers on {dest}:{port} and Forge's rule is missing"))
+}
+
+/// Whether a pure nftables input chain drops or rejects by default.
+async fn nft_blocks() -> bool {
+    let out = tokio::time::timeout(TIMEOUT, Command::new("nft").args(["list", "chain", "inet", "filter", "input"]).output()).await;
+
+    match out {
+        Ok(Ok(o)) if o.status.success() => {
+            let text = String::from_utf8_lossy(&o.stdout);
+            text.contains("policy drop") || text.lines().any(|l| matches!(l.trim(), "reject" | "drop"))
+        }
+        _ => false,
+    }
+}
+
 /// Whether an INPUT chain (as `iptables -S INPUT` prints it) drops what no
 /// rule accepts: a DROP policy, or a catch-all REJECT/DROP or ufw chain.
 #[must_use]
