@@ -137,6 +137,9 @@ fn keep(v: &Value) -> Value {
         "container_options",
         // Secret and config files on app specs (D-179).
         "service_files",
+        // Acts on adopted containers (D-180); `forge services adopt`
+        // refuses nodes without it.
+        crate::jobs::app::ADOPTED_FACT,
         // Pushes native service container states (D-177).
         "app_states",
         "docker_version",
@@ -247,5 +250,15 @@ mod tests {
         assert_eq!(k["mesh_network"], true);
         assert_eq!(k["docker_version"], "29.1.0");
         assert_eq!(k["forge_dns"], "running");
+    }
+
+    /// Found on the lab: `forge services adopt` read the stored facts and
+    /// called every current agent too old, because this fact was dropped.
+    #[test]
+    fn the_adopted_containers_fact_is_kept() {
+        let v = serde_json::json!({ crate::jobs::app::ADOPTED_FACT: true });
+        let k = keep(&v);
+
+        assert!(crate::jobs::app::agent_takes_adopted(Some(&k)).is_ok());
     }
 }
