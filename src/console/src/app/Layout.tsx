@@ -8,6 +8,7 @@ import { BottomDrawer, eventLine, type StreamLine } from "../components/BottomDr
 import { CommandPalette } from "../components/CommandPalette";
 import { Header } from "../components/Header";
 import { JobsDrawer } from "../components/JobsDrawer";
+import { RouteProgress } from "../components/RouteProgress";
 import { Sidebar } from "../components/Sidebar";
 import { usePrefs } from "./prefs";
 import { RouteGate } from "./RouteGate";
@@ -51,6 +52,7 @@ function Shell() {
 
   return (
     <div className="flex h-screen overflow-hidden">
+      <RouteProgress />
       <Sidebar onSearch={() => setPalette(true)} mobileOpen={mobileNav} />
       {mobileNav && (
         <div className="fixed inset-0 z-40 md:hidden" onClick={() => setMobileNav(false)}>
