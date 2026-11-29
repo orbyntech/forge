@@ -162,6 +162,19 @@ impl UserRepository for Store {
         Ok(())
     }
 
+    async fn claim_totp_step(&self, id: UserId, step: i64) -> DomainResult<bool> {
+        let done = sqlx::query(
+            "UPDATE users SET totp_last_step = $1 WHERE id = $2 AND (totp_last_step IS NULL OR totp_last_step < $1)",
+        )
+        .bind(step)
+        .bind(id.to_string())
+        .execute(self.pool())
+        .await
+        .map_err(db_err)?;
+
+        Ok(done.rows_affected() == 1)
+    }
+
     async fn set_oidc_subject(&self, id: UserId, subject: &str) -> DomainResult<()> {
         sqlx::query("UPDATE users SET oidc_subject = $1 WHERE id = $2")
             .bind(subject)

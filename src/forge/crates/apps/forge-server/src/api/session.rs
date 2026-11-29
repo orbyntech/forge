@@ -509,7 +509,7 @@ pub async fn step_up(
         ));
     }
 
-    if state.identity.verify_step_up(user, req.code.trim()).is_err() {
+    if state.identity.verify_step_up(user, req.code.trim()).await.is_err() {
         state.login_throttle.record_failure(&key);
         caller.audit_denied("auth.step_up", &EntityRef::new(EntityKind::User, user.id), None, "invalid code").await;
 

@@ -43,9 +43,12 @@ async fn step_up(c: &mut Client) {
     let secret = totp::base32_decode(t["secret"].as_str().unwrap()).unwrap();
     let now =
         i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap();
+
+    // A code works once (#40): enroll with the previous code, still inside
+    // the allowed drift, so the current one is free for the step-up.
     let code = format!("{:06}", totp::code_at(&secret, now));
-    let (s, b) =
-        c.post("/api/v1/auth/totp/confirm", json!({"password": PASSWORD, "secret": t["secret"], "code": code})).await;
+    let enroll = json!({"password": PASSWORD, "secret": t["secret"], "code": format!("{:06}", totp::code_at(&secret, now - 30))});
+    let (s, b) = c.post("/api/v1/auth/totp/confirm", enroll).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
     let (s, r) = c.post("/api/v1/auth/step-up", json!({"code": code})).await;
     assert_eq!(s, StatusCode::OK, "{r}");

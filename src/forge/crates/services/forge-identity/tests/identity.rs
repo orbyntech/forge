@@ -85,7 +85,10 @@ async fn totp_enrollment_then_required_at_login() {
     let wrong = format!("{:06}", (code_num + 500_000) % 1_000_000);
 
     assert!(f.svc.confirm_totp(u.id, &secret_b32, &wrong).await.is_err());
-    f.svc.confirm_totp(u.id, &secret_b32, &code).await.unwrap();
+
+    // Enrolled with the previous code (allowed drift): a code works once,
+    // so the current one is still free for the sign-in below.
+    f.svc.confirm_totp(u.id, &secret_b32, &format!("{:06}", totp::code_at(&secret, now_s - 30))).await.unwrap();
 
     assert!(matches!(f.svc.login_password("d@example.com", PW, None).await, Err(IdentityError::MfaRequired)));
     assert!(matches!(f.svc.login_password("d@example.com", PW, Some(&wrong)).await, Err(IdentityError::InvalidMfa)));
@@ -242,7 +245,14 @@ async fn an_authenticator_code_works_only_once() {
     let secret = totp::base32_decode(&secret_b32).unwrap();
     let code_at = |s: i64| format!("{:06}", totp::code_at(&secret, s));
     let now_s = f.clock.now().0 / 1000;
-    f.svc.confirm_totp(u.id, &secret_b32, &code_at(now_s)).await.unwrap();
+
+    // #40: the code typed to enroll is used up too.
+    let enrolled_with = code_at(now_s - 30);
+    f.svc.confirm_totp(u.id, &secret_b32, &enrolled_with).await.unwrap();
+    assert!(
+        matches!(f.svc.login_password("r@example.com", PW, Some(&enrolled_with)).await, Err(IdentityError::InvalidMfa)),
+        "the enrollment code cannot sign in"
+    );
 
     let code = code_at(now_s);
     assert!(f.svc.login_password("r@example.com", PW, Some(&code)).await.is_ok());
@@ -253,10 +263,41 @@ async fn an_authenticator_code_works_only_once() {
     let u = f.svc.login_password("r@example.com", PW, Some(&code_at(now_s + 30))).await;
     assert!(u.is_ok(), "the next code works");
     let LoginOutcome::Authenticated { user, .. } = u.unwrap();
-    assert!(f.svc.verify_step_up(&user, &code_at(now_s + 30)).is_err(), "step-up cannot reuse it either");
-    assert!(f.svc.verify_step_up(&user, &code).is_err(), "nor an older code within the drift window");
+    assert!(f.svc.verify_step_up(&user, &code_at(now_s + 30)).await.is_err(), "step-up cannot reuse it either");
+    assert!(f.svc.verify_step_up(&user, &code).await.is_err(), "nor an older code within the drift window");
     f.clock.advance(Duration::from_secs(60));
-    assert!(f.svc.verify_step_up(&user, &code_at(now_s + 60)).is_ok());
+    assert!(f.svc.verify_step_up(&user, &code_at(now_s + 60)).await.is_ok());
+}
+
+/// #40: the used time step is stored, so a restarted server (a new service
+/// over the same database) still refuses a code that was already accepted.
+#[tokio::test]
+async fn a_used_authenticator_code_stays_used_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open_sqlite(&dir.path().join("i.db")).await.unwrap());
+    let clock = Arc::new(ManualClock::new(Timestamp(1_700_000_000_000)));
+    let service = || {
+        let envelope = Envelope::new(Arc::new(LocalKeyProvider::from_bytes(&[1; 32]).unwrap()));
+        IdentityService::new(store.clone(), store.clone(), envelope, clock.clone(), IdentityConfig::default())
+    };
+
+    let svc = service();
+    let u = svc.create_local_user("s@example.com", "S", PW).await.unwrap();
+    let (secret_b32, _) = svc.new_totp_secret(&u);
+    let secret = totp::base32_decode(&secret_b32).unwrap();
+    let now_s = clock.now().0 / 1000;
+    let code = format!("{:06}", totp::code_at(&secret, now_s));
+    svc.confirm_totp(u.id, &secret_b32, &format!("{:06}", totp::code_at(&secret, now_s - 30))).await.unwrap();
+    assert!(svc.login_password("s@example.com", PW, Some(&code)).await.is_ok());
+    drop(svc);
+
+    let restarted = service();
+    assert!(
+        matches!(restarted.login_password("s@example.com", PW, Some(&code)).await, Err(IdentityError::InvalidMfa)),
+        "the code is still used after a restart"
+    );
+    let next = format!("{:06}", totp::code_at(&secret, now_s + 30));
+    assert!(restarted.login_password("s@example.com", PW, Some(&next)).await.is_ok(), "the next code works");
 }
 
 /// Security review: refreshing restarted the 30 days each time, so a stolen

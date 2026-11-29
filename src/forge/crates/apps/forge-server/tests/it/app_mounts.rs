@@ -13,14 +13,17 @@ async fn step_up(c: &mut Client) {
     use forge_identity::totp;
     let (_, t) = c.post("/api/v1/auth/totp", json!({})).await;
     let secret = totp::base32_decode(t["secret"].as_str().unwrap()).unwrap();
-    let code = || {
+
+    // A code works once (#40): enroll with the previous code, still inside
+    // the allowed drift, so the current one is free for the step-up.
+    let code = |offset: i64| {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-        format!("{:06}", totp::code_at(&secret, i64::try_from(now).unwrap()))
+        format!("{:06}", totp::code_at(&secret, i64::try_from(now).unwrap() + offset))
     };
-    let (s, _) =
-        c.post("/api/v1/auth/totp/confirm", json!({"password": PASSWORD, "secret": t["secret"], "code": code()})).await;
+    let enroll = json!({"password": PASSWORD, "secret": t["secret"], "code": code(-30)});
+    let (s, _) = c.post("/api/v1/auth/totp/confirm", enroll).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
-    let (s, r) = c.post("/api/v1/auth/step-up", json!({"code": code()})).await;
+    let (s, r) = c.post("/api/v1/auth/step-up", json!({"code": code(0)})).await;
     assert_eq!(s, StatusCode::OK, "{r}");
     c.csrf = r["csrf_token"].as_str().map(str::to_owned);
 }

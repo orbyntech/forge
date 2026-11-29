@@ -45,7 +45,9 @@ and covered by tests. For gaps that are still open, see
   full, the entries with the fewest failures go first. Step-up and inline
   code checks share a limit of 10. Behind a reverse proxy, Forge trusts
   `X-Forwarded-For` only from `[security] trusted_proxies`.
-- **Single-use authenticator codes.** Each code works once per user.
+- **Single-use authenticator codes.** Each code works once per user,
+  including the code typed to set up the authenticator. The last used code is
+  stored, so it stays used across a server restart.
 - **Password changes end other sign-ins**, including app and connector
   tokens.
 - **Refresh tokens expire.** 30 days after the original sign-in by default

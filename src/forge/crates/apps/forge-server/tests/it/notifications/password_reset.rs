@@ -160,7 +160,11 @@ async fn an_account_with_an_authenticator_needs_its_code() {
         i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap()
     };
     let code = || format!("{:06}", totp::code_at(&secret, now()));
-    state.identity.confirm_totp(grace.id, &secret_b32, &code()).await.unwrap();
+
+    // A code works once (#40): enroll with the previous code, still inside
+    // the allowed drift, so the current one is free for the step-up.
+    let previous = format!("{:06}", totp::code_at(&secret, now() - 30));
+    state.identity.confirm_totp(grace.id, &secret_b32, &previous).await.unwrap();
 
     let (s, _) = forgot(&h, "grace@example.com").await;
     assert_eq!(s, StatusCode::ACCEPTED);

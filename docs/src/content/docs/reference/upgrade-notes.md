@@ -409,13 +409,14 @@ removed.
 
 ## Sign-in hardening
 
-Applies to every installation. Nothing in the database changes, but some
-sign-ins behave differently after the update.
+Applies to every installation. The only database change is one new column
+(`users.totp_last_step`, the last used authenticator code), but some sign-ins
+behave differently after the update.
 
 | What | After the update |
 | --- | --- |
 | Changing your password | Ends every other sign-in of your account: browser sessions, app tokens and AI connector tokens. The browser that made the change stays signed in. API keys keep working |
-| Authenticator codes | Each code works once. Wait for the next code to sign in again or to verify a second time |
+| Authenticator codes | Each code works once, including the one you type to set up the authenticator. Wait for the next code to sign in again or to verify a second time. A scripted enrollment that reuses its setup code to sign in or step up gets `invalid_mfa` |
 | App refresh tokens | Expire 30 days after the original sign-in (`[security] refresh_token_days`), however often they are refreshed. Apps then ask you to sign in again |
 | Failed sign-ins | Counted per account and address (10), per address (50) and per account (100) in 15 minutes. An IPv6 address counts as its /64 network. Behind a reverse proxy, list it in `[security] trusted_proxies` so Forge sees the client address |
 | Single sign-on | The callback must reach the browser that started the sign-in. A sign-in started in one browser and finished in another fails; start it again |

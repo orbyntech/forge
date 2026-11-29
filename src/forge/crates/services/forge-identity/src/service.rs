@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use forge_core::model::{AgentConnection, OAuthCode, PasswordReset, Session, SessionKind, User};
@@ -149,9 +148,6 @@ pub struct IdentityService {
     /// Password reset links (#57); `None` until
     /// [`IdentityService::with_password_resets`].
     resets: Option<Arc<dyn PasswordResetRepository>>,
-    /// Last accepted authenticator time step per user: each code works once
-    /// (in memory; a code's window is only about 90 seconds).
-    totp_used: Arc<Mutex<HashMap<UserId, i64>>>,
 }
 
 impl IdentityService {
@@ -164,17 +160,7 @@ impl IdentityService {
         clock: Arc<dyn Clock>,
         config: IdentityConfig,
     ) -> Self {
-        Self {
-            users,
-            sessions,
-            envelope,
-            clock,
-            config,
-            connectors: None,
-            connectors_enabled: false,
-            resets: None,
-            totp_used: Arc::default(),
-        }
+        Self { users, sessions, envelope, clock, config, connectors: None, connectors_enabled: false, resets: None }
     }
 
     /// Enables password reset links sent by email (#57).
@@ -376,7 +362,7 @@ impl IdentityService {
 
         if user.mfa_enabled() {
             let code = totp_code.map(str::trim).filter(|c| !c.is_empty()).ok_or(IdentityError::MfaRequired)?;
-            self.check_totp(&user, code)?;
+            self.check_totp(&user, code).await?;
         }
 
         password::validate(new).map_err(IdentityError::InvalidRequest)?;
@@ -430,7 +416,7 @@ impl IdentityService {
 
         let mfa = if user.mfa_enabled() {
             let code = totp_code.ok_or(IdentityError::MfaRequired)?;
-            self.check_totp(&user, code)?;
+            self.check_totp(&user, code).await?;
             true
         } else {
             false
@@ -441,11 +427,11 @@ impl IdentityService {
 
     /// Step-up check for destructive actions: verifies a fresh TOTP code of
     /// a user who has MFA enrolled.
-    pub fn verify_step_up(&self, user: &User, code: &str) -> Result<(), IdentityError> {
-        self.check_totp(user, code)
+    pub async fn verify_step_up(&self, user: &User, code: &str) -> Result<(), IdentityError> {
+        self.check_totp(user, code).await
     }
 
-    fn check_totp(&self, user: &User, code: &str) -> Result<(), IdentityError> {
+    async fn check_totp(&self, user: &User, code: &str) -> Result<(), IdentityError> {
         let sealed = user.totp_secret_sealed.as_deref().ok_or(IdentityError::InvalidMfa)?;
         let secret = self
             .envelope
@@ -453,14 +439,12 @@ impl IdentityService {
             .map_err(|e| IdentityError::Store(DomainError::internal(e)))?;
         let step = totp::matched_step(&secret, code, self.clock.now().0 / 1000).ok_or(IdentityError::InvalidMfa)?;
 
-        // Single use: a code (or an older one) that already signed in or
-        // stepped up is refused, so a seen code cannot be replayed.
-        let mut used = self.totp_used.lock().unwrap_or_else(PoisonError::into_inner);
-        if used.get(&user.id).is_some_and(|last| step <= *last) {
+        // Single use: a code (or an older one) that already enrolled, signed
+        // in or stepped up is refused, so a seen code cannot be replayed. The
+        // last step is stored, so a restart does not forget it (#40).
+        if !self.users.claim_totp_step(user.id, step).await? {
             return Err(IdentityError::InvalidMfa);
         }
-
-        used.insert(user.id, step);
 
         Ok(())
     }
@@ -475,7 +459,8 @@ impl IdentityService {
         (totp::base32_encode(&secret), totp::provisioning_uri(&secret, &self.config.issuer, user.login()))
     }
 
-    /// Verifies a code for `secret_b32` and stores the secret sealed.
+    /// Verifies a code for `secret_b32` and stores the secret sealed. The
+    /// code is used up: it cannot sign in or step up afterwards (#40).
     pub async fn confirm_totp(&self, user: UserId, secret_b32: &str, code: &str) -> Result<(), IdentityError> {
         let secret =
             totp::base32_decode(secret_b32).ok_or_else(|| IdentityError::InvalidRequest("bad secret".into()))?;
@@ -484,9 +469,15 @@ impl IdentityService {
             return Err(IdentityError::InvalidRequest("secret too short".into()));
         }
 
-        if !totp::verify(&secret, code, self.clock.now().0 / 1000) {
+        let Some(step) = totp::matched_step(&secret, code, self.clock.now().0 / 1000) else {
             return Err(IdentityError::InvalidMfa);
-        }
+        };
+
+        // Two writes, not atomic: the step is claimed first, so a failure in
+        // between leaves no secret and nothing to replay. `false` only means
+        // a later step is already recorded (enrolling again right after a
+        // sign-in), which refuses this code afterwards just the same.
+        self.users.claim_totp_step(user, step).await?;
 
         let sealed =
             self.envelope.seal(&secret, &totp_aad(user)).map_err(|e| IdentityError::Store(DomainError::internal(e)))?;

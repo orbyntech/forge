@@ -137,6 +137,11 @@ pub trait UserRepository: Send + Sync + std::fmt::Debug {
     /// every account.
     async fn get_users(&self, ids: &[UserId]) -> DomainResult<Vec<User>>;
     async fn set_totp_secret(&self, id: UserId, sealed: Option<&str>) -> DomainResult<()>;
+    /// Records `step` as the user's last accepted authenticator time step,
+    /// in one statement, only if it is newer than the recorded one. `false`
+    /// means this step or a later one was already used (or there is no such
+    /// user), so the code must be refused.
+    async fn claim_totp_step(&self, id: UserId, step: i64) -> DomainResult<bool>;
     async fn set_oidc_subject(&self, id: UserId, subject: &str) -> DomainResult<()>;
 }
 
