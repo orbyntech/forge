@@ -418,15 +418,16 @@ behave differently after the update.
 | Changing your password | Ends every other sign-in of your account: browser sessions, app tokens and AI connector tokens. The browser that made the change stays signed in. API keys keep working |
 | Authenticator codes | Each code works once, including the one you type to set up the authenticator. Wait for the next code to sign in again or to verify a second time. A scripted enrollment that reuses its setup code to sign in or step up gets `invalid_mfa` |
 | App refresh tokens | Expire 30 days after the original sign-in (`[security] refresh_token_days`), however often they are refreshed. Apps then ask you to sign in again |
-| Failed sign-ins | Counted per account and address (10), per address (50) and per account (100) in 15 minutes. Behind a reverse proxy, list it in `[security] trusted_proxies` so Forge sees the client address |
+| Failed sign-ins | Counted per account and address (10), per address (50) and per account (100) in 15 minutes. An IPv6 address counts as its /64 network. Behind a reverse proxy, list it in `[security] trusted_proxies` so Forge sees the client address |
 | Single sign-on | The callback must reach the browser that started the sign-in. A sign-in started in one browser and finished in another fails; start it again |
 
 :::caution
 If Forge runs behind a reverse proxy on another host, set `trusted_proxies`
 before updating. Otherwise all failed sign-ins count against the proxy's
 address, and 50 failures in 15 minutes block sign-in through that proxy for
-everyone for a while. A proxy on the same host (loopback) gets no
-address-wide limit, so sign-in keeps the per-account limits until you list it.
+everyone for a while. A proxy on the same host (loopback) gets no limit by
+address, because every visitor shares it. Sign-in then keeps only the
+per-account limit of 100 until you list the proxy.
 :::
 
 ## Custom Nginx blocks: supported directives only

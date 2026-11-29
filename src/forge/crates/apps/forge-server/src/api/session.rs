@@ -191,7 +191,7 @@ pub async fn login(
     // `throttle::login_keys`): spraying and lockouts of the real owner.
     let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
     let limits = crate::throttle::login_keys(&key, ip);
-    if !limits.iter().all(|(k, max)| state.login_throttle.allowed_up_to(k, *max)) {
+    if !limits.iter().all(|l| state.login_throttle.allowed_up_to(&l.key, l.max)) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many failed attempts; try later"));
     }
 
@@ -202,8 +202,8 @@ pub async fn login(
         Ok(o) => o,
         Err(e) => {
             if !matches!(e, forge_identity::IdentityError::MfaRequired) {
-                for (k, _) in &limits {
-                    state.login_throttle.record_failure(k);
+                for l in &limits {
+                    state.login_throttle.record_failure(&l.key);
                 }
 
                 state.login_challenges.failed(&key, Some(ip));
@@ -218,8 +218,10 @@ pub async fn login(
     crate::access::refuse_service_account(&state, user.id).await?;
 
     // The address-wide count stays: one success does not clear spraying.
-    state.login_throttle.reset(&limits[0].0);
-    state.login_throttle.reset(&limits[1].0);
+    for l in limits.iter().filter(|l| l.clear_on_success) {
+        state.login_throttle.reset(&l.key);
+    }
+
     state.login_challenges.succeeded(&key);
     state.captchas.succeeded(&key);
     let tokens = state.identity.create_web_session(user.id, mfa).await?;
