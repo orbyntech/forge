@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use forge_analytics_proto::WorkerError;
 use forge_analytics_proto::tuning::Tuning;
 use forge_core::analytics::{ContainerMinute, FileWrite, SpoolFileWriter, SpoolRows};
-use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream, container_event, parse_batch};
+use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream, parse_batch};
 use forge_core::{ServerId, ServiceId, Timestamp};
 use forge_proto::messages::{
     ContainerLogBatch, ContainerSample, ContainerStream, MAX_CONTAINER_FIELD_BYTES, MAX_CONTAINER_LINE_BYTES,
@@ -233,29 +233,29 @@ impl Ingest {
         let maps = self.maps.get();
         let services = maps.apps.get(&server);
 
-        batch
-            .lines
-            .iter()
-            .take(MAX_CONTAINER_LOG_LINES)
-            .map(|l| {
-                let a = attribute(l.labels.as_ref(), services);
-                let cx = ContainerContext {
-                    service_id: a.service_id,
-                    server_id: server,
-                    container_id: clip(&l.container_id, 64).to_owned(),
-                    container_name: clip(&l.container_name, MAX_CONTAINER_FIELD_BYTES).to_owned(),
-                    stack: a.stack,
-                    now,
-                };
+        // Stack-trace lines join the event before them (log_text).
+        let mut out = forge_core::log_text::ContainerLines::new();
 
-                let stream = match ContainerStream::try_from(l.stream) {
-                    Ok(ContainerStream::Stderr) => LogStream::Stderr,
-                    _ => LogStream::Stdout,
-                };
+        for l in batch.lines.iter().take(MAX_CONTAINER_LOG_LINES) {
+            let a = attribute(l.labels.as_ref(), services);
+            let cx = ContainerContext {
+                service_id: a.service_id,
+                server_id: server,
+                container_id: clip(&l.container_id, 64).to_owned(),
+                container_name: clip(&l.container_name, MAX_CONTAINER_FIELD_BYTES).to_owned(),
+                stack: a.stack,
+                now,
+            };
 
-                container_event(&cx, stream, l.ts_ms, clip(&l.line, MAX_CONTAINER_LINE_BYTES))
-            })
-            .collect()
+            let stream = match ContainerStream::try_from(l.stream) {
+                Ok(ContainerStream::Stderr) => LogStream::Stderr,
+                _ => LogStream::Stdout,
+            };
+
+            out.push(&cx, stream, l.ts_ms, clip(&l.line, MAX_CONTAINER_LINE_BYTES));
+        }
+
+        out.into_events()
     }
 
     /// Per-minute rows of a node's samples (at most [`MAX_CONTAINER_SAMPLES`]).

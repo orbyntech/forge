@@ -16,6 +16,7 @@ pub mod deploy;
 pub mod error;
 pub mod files;
 pub mod ids;
+pub mod log_text;
 pub mod logs;
 pub mod model;
 pub mod notifications;
