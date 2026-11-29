@@ -1096,6 +1096,16 @@ pub enum SitesCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// The last lines of a site's own access or error log on one edge.
+    Logs {
+        site: String,
+        /// The edge node to read from (id, hostname or display name).
+        #[arg(long)]
+        node: String,
+        /// Read the error log instead of the access log.
+        #[arg(long)]
+        error: bool,
+    },
     /// Renew the site's certificate now.
     Renew {
         site: String,
@@ -1241,6 +1251,20 @@ pub async fn sites(g: &Global, cmd: SitesCmd) -> Result<()> {
         SitesCmd::Get { site } => {
             let id = site_id(&mut api, &site).await?;
             show(g, &api.get(&format!("/api/v1/sites/{id}")).await?, None)
+        }
+        SitesCmd::Logs { site, node, error } => {
+            let id = site_id(&mut api, &site).await?;
+            let server = node_id(&mut api, &node).await?;
+            let log = if error { "error" } else { "access" };
+            let v = api.get(&format!("/api/v1/sites/{id}/logs?server_id={}&log={log}", enc(&server))).await?;
+
+            // People get the log text; machine formats the whole answer.
+            match v.pointer("/result/log").and_then(Value::as_str) {
+                Some(text) if !g.output.is_machine() => out::emit(text),
+                _ => out::result(g.output, &v, None),
+            }
+
+            Ok(())
         }
         SitesCmd::Create { file } => {
             let body = file_body(&mut api, "POST", "/api/v1/sites", &file).await?;
@@ -1539,6 +1563,7 @@ pub enum PackagesCmd {
         paging: out::Paging,
     },
     /// Installed packages on nodes.
+    #[command(visible_alias = "list")]
     Installed {
         /// Only this node's installations (id, hostname or display name).
         #[arg(long)]

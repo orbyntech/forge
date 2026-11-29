@@ -201,7 +201,11 @@ pub fn input_from(i: &Inspected, environment: EnvironmentId, name: &str) -> Resu
         .iter()
         .flatten()
         .filter(|e| e.key != "PATH")
-        .map(|e| EnvInput { key: e.key.clone(), value: Some(e.value.clone()), secret: forge_catalog::apps::looks_secret_env(&e.key) })
+        .map(|e| EnvInput {
+            key: e.key.clone(),
+            value: Some(e.value.clone()),
+            secret: forge_catalog::apps::looks_secret_env(&e.key),
+        })
         .collect();
     let labels = i
         .labels
@@ -465,6 +469,9 @@ mod tests {
         assert_eq!(name_for("123"), "adopted");
         assert_eq!(name_for("9web__1"), "web-1");
         assert_eq!(name_for(&"a".repeat(60)).len(), 40);
-        assert!(forge_catalog::apps::looks_secret_env("db_password") && !forge_catalog::apps::looks_secret_env("RUSTFS_VOLUMES"));
+        assert!(
+            forge_catalog::apps::looks_secret_env("db_password")
+                && !forge_catalog::apps::looks_secret_env("RUSTFS_VOLUMES")
+        );
     }
 }

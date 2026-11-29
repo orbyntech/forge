@@ -1115,7 +1115,7 @@ impl SiteSpec {
             o.push_str(&self.location(&Route {
                 open: r.location(),
                 kind: r.kind,
-                upstream: format!("{up}_r{}", i + 1),
+                upstream: self.rule_upstream(i),
                 proxy: &r.proxy,
                 websockets: r.websockets,
                 redirect: r.redirect.as_ref(),
@@ -1174,7 +1174,8 @@ impl SiteSpec {
             o.push('\n');
         }
 
-        for (i, r) in self.rules.iter().enumerate().filter(|(_, r)| r.kind.proxies()) {
+        // Rules with the same targets share the first one's block.
+        for (i, r) in self.rules.iter().enumerate().filter(|(i, r)| r.kind.proxies() && self.rule_owns_upstream(*i)) {
             o.push_str(&upstream_block(
                 &format!("{up}_r{}", i + 1),
                 &r.upstreams,
@@ -1185,6 +1186,29 @@ impl SiteSpec {
         }
 
         o
+    }
+
+    /// The upstream block rule `i` proxies to: the first proxying rule with
+    /// the same targets, standby and balance, so identical rules share one.
+    fn rule_upstream(&self, i: usize) -> String {
+        let up = self.upstream_name();
+        let Some(r) = self.rules.get(i) else { return format!("{up}_r{}", i + 1) };
+        let first = self
+            .rules
+            .iter()
+            .position(|o| {
+                o.kind.proxies() && o.upstreams == r.upstreams && o.standby == r.standby && o.balance == r.balance
+            })
+            .filter(|&j| j < i)
+            .unwrap_or(i);
+
+        format!("{up}_r{}", first + 1)
+    }
+
+    /// Whether rule `i` writes its own upstream block (no earlier rule
+    /// shares its targets).
+    fn rule_owns_upstream(&self, i: usize) -> bool {
+        self.rule_upstream(i) == format!("{}_r{}", self.upstream_name(), i + 1)
     }
 
     /// Server-level access control, compression and domain redirects (in
@@ -1667,6 +1691,25 @@ server {\n    listen 80;\n    listen [::]:80;\n    server_name shop.example.com 
         assert!(bad.validate().is_err());
         bad.static_root = Some(StaticRoot { root: "/srv/x".into(), index: "../x".into(), spa: false });
         assert!(bad.validate().is_err());
+    }
+
+    /// Found on the lab: three rules with the same target wrote three
+    /// identical upstream blocks.
+    #[test]
+    fn rules_with_the_same_target_share_one_upstream() {
+        let s = spec(serde_json::json!({
+            "upstreams": ["192.0.2.11:8000"],
+            "rules": [
+                { "path": "/a/", "kind": "proxy", "upstreams": ["192.0.2.21:9000"] },
+                { "path": "/b/", "kind": "proxy", "upstreams": ["192.0.2.21:9000"] },
+                { "path": "/c/", "kind": "proxy", "upstreams": ["192.0.2.22:9000"] },
+            ],
+        }));
+        let c = s.render(false);
+
+        assert_eq!(c.matches("upstream forge_shop_r").count(), 2, "{c}");
+        assert!(c.contains("upstream forge_shop_r1 ") && c.contains("upstream forge_shop_r3 "), "{c}");
+        assert_eq!(c.matches("proxy_pass http://forge_shop_r1").count(), 2, "{c}");
     }
 
     #[test]

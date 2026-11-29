@@ -158,12 +158,25 @@ fn is_time_key(key: &str) -> bool {
     k == "at"
         || k.ends_with("_at")
         || k.ends_with("_ms")
-        || ["time", "since", "until", "expires", "last_seen", "created", "updated", "timestamp", "before"]
-            .iter()
-            .any(|w| k.contains(w))
+        || [
+            "time",
+            "since",
+            "until",
+            "expires",
+            "not_after",
+            "not_before",
+            "last_seen",
+            "created",
+            "updated",
+            "timestamp",
+            "before",
+        ]
+        .iter()
+        .any(|w| k.contains(w))
 }
 
-/// Epoch milliseconds (years 2000 to 2100) as a local `YYYY-MM-DD HH:MM:SS`.
+/// Epoch milliseconds (years 2000 to 2100) as a local `YYYY-MM-DD HH:MM:SS`
+/// followed by the zone (` UTC` or ` +05:00`).
 #[must_use]
 pub fn datetime(ms: i64, offset: Option<time::UtcOffset>) -> Option<String> {
     if !(946_684_800_000..4_102_444_800_000).contains(&ms) {
@@ -172,7 +185,15 @@ pub fn datetime(ms: i64, offset: Option<time::UtcOffset>) -> Option<String> {
 
     let t = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()?;
     let t = t.to_offset(offset.unwrap_or(time::UtcOffset::UTC));
-    let zone = if offset.is_none_or(|o| o.is_utc()) { " UTC".to_owned() } else { String::new() };
+
+    // Always label the zone, so local times can't be read as UTC.
+    let zone = match offset.filter(|o| !o.is_utc()) {
+        None => " UTC".to_owned(),
+        Some(o) => {
+            let sign = if o.is_negative() { '-' } else { '+' };
+            format!(" {sign}{:02}:{:02}", o.whole_hours().unsigned_abs(), o.minutes_past_hour().unsigned_abs())
+        }
+    };
 
     Some(format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}{zone}",
@@ -712,6 +733,8 @@ pub fn render_human(value: &Value, cols: Option<&[Col]>) -> String {
     let s = settings();
 
     match (value, cols) {
+        // An empty list says so instead of printing a bare header.
+        (Value::Array(rows), Some(_)) if rows.is_empty() => format!("{}\n", paint(s.color_out, DIM, "no rows")),
         (Value::Array(rows), Some(cols)) => table_styled(rows, cols, s.color_out, s.offset),
         // A single object with columns is a one-row table, like a list.
         (Value::Object(_), Some(cols)) => table_styled(std::slice::from_ref(value), cols, s.color_out, s.offset),
@@ -850,9 +873,13 @@ pub fn list(fmt: Format, rows: Vec<Value>, cols: Option<&[Col]>, page: Page, tot
         return;
     }
 
-    let mut text = render_human(&value, cols);
+    let empty = value.as_array().is_some_and(Vec::is_empty);
+    let footer = footer.filter(|_| page.limit.is_some());
 
-    if let Some(f) = footer.filter(|_| page.limit.is_some()) {
+    // The footer already says the page is empty.
+    let mut text = if empty && footer.is_some() { String::new() } else { render_human(&value, cols) };
+
+    if let Some(f) = footer {
         let _ = writeln!(text, "{}", paint(settings().color_out, DIM, &f));
     }
 
@@ -981,7 +1008,7 @@ mod tests {
         assert_eq!(datetime(0, None), None);
         assert_eq!(datetime(1_700_000_000_000, None).as_deref(), Some("2023-11-14 22:13:20 UTC"));
         let cet = time::UtcOffset::from_hms(1, 0, 0).ok();
-        assert_eq!(datetime(1_700_000_000_000, cet).as_deref(), Some("2023-11-14 23:13:20"));
+        assert_eq!(datetime(1_700_000_000_000, cet).as_deref(), Some("2023-11-14 23:13:20 +01:00"));
         assert_eq!(scalar("count", &json!(1_700_000_000_000_i64), None), "1700000000000");
     }
 }

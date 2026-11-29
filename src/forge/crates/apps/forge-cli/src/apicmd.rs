@@ -274,7 +274,14 @@ pub async fn run(g: &Global, cmd: ApiCmd) -> Result<()> {
                     let mut path = p.clone();
 
                     for (k, v) in &params {
-                        path = path.replace(&format!("{{{k}}}"), &enc(v));
+                        // A node parameter takes a name too, like the typed commands.
+                        let v = if node_param(&path, k) && !crate::cmds::looks_like_id(v) {
+                            crate::admincmd::node_id(&mut api, v).await?
+                        } else {
+                            v.clone()
+                        };
+
+                        path = path.replace(&format!("{{{k}}}"), &enc(&v));
                     }
 
                     if let Some(missing) = path.split('/').find(|s| s.starts_with('{')) {
@@ -332,5 +339,23 @@ pub async fn run(g: &Global, cmd: ApiCmd) -> Result<()> {
                 ApiCmd::Request { .. } => Ok(()),
             }
         }
+    }
+}
+
+/// Whether `{k}` in an operation path names a node (`/servers/{id}`), so a
+/// hostname or display name is looked up to its id.
+fn node_param(path: &str, k: &str) -> bool {
+    path.contains(&format!("/servers/{{{k}}}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::node_param;
+
+    /// Found on the lab: `api call … -p id=<node-name>` needed the raw id.
+    #[test]
+    fn only_server_path_parameters_resolve_node_names() {
+        assert!(node_param("/api/v1/servers/{id}/containers", "id"));
+        assert!(!node_param("/api/v1/jobs/{id}", "id"));
     }
 }

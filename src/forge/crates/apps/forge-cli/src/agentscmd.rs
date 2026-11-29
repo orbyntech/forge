@@ -13,6 +13,7 @@ use crate::{Global, connect, target};
 #[derive(Subcommand, Debug)]
 pub enum AgentsCmd {
     /// Each node's agent version against the control plane's.
+    #[command(visible_alias = "list")]
     Versions {
         /// Only outdated nodes.
         #[arg(long)]

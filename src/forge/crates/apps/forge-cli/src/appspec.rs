@@ -409,9 +409,7 @@ pub fn definition(app: &Value) -> Value {
 
 /// Whether the definition already holds `key` as a sealed variable.
 fn is_secret(body: &Map<String, Value>, key: &str) -> bool {
-    body.get("env")
-        .and_then(Value::as_array)
-        .is_some_and(|l| l.iter().any(|e| e["key"] == key && e["secret"] == true))
+    body.get("env").and_then(Value::as_array).is_some_and(|l| l.iter().any(|e| e["key"] == key && e["secret"] == true))
 }
 
 fn set_env(body: &mut Map<String, Value>, entry: Value) {
