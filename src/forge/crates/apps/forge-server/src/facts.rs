@@ -180,6 +180,8 @@ fn keep(v: &Value) -> Value {
         "forge_dns",
         // Why containers can't reach the log listener (host firewall).
         "log_listener_blocked",
+        // Adopts systemd units (D-186): `forge services adopt --unit` checks it.
+        crate::jobs::app::ADOPTED_UNITS_FACT,
     ] {
         if let Some(x) = v.get(k).filter(|x| !x.is_null()) {
             out.insert(k.to_owned(), x.clone());
@@ -291,6 +293,11 @@ mod tests {
         // The node page warns when containers can't reach the log listener.
         let k = keep(&serde_json::json!({ "log_listener_blocked": "INPUT refuses" }));
         assert_eq!(k["log_listener_blocked"], "INPUT refuses");
+
+        // Found while adding log files: the same bug as `adopted_containers`
+        // (gap 1) would have refused every unit adoption on real nodes.
+        let k = keep(&serde_json::json!({ "adopted_units": true }));
+        assert_eq!(k["adopted_units"].as_bool(), Some(true));
     }
 
     /// Found on the lab: `forge services adopt` read the stored facts and
