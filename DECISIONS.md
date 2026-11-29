@@ -6141,3 +6141,11 @@ hand.
 **Why.** The code typed to set up an authenticator stayed valid for sign-in and step-up for the rest of its drift window (about 90 seconds), and a restart forgot every used code. One conditional statement is also correct for two concurrent requests with the same code and for more than one server process, which the in-memory map was not.
 
 **Trade-offs.** Every accepted code is one more write. Enrollment makes two writes that are not atomic: the step is claimed first, so a failure in between leaves no secret and nothing to replay. A client that enrolls and then reuses the same code gets `invalid_mfa` and waits for the next code. The column is not reset when an authenticator is replaced; steps are clock time, so they only move forward.
+
+## D-185 Log ingest keys are also kept sealed, so admins can reveal them
+
+**Decision.** A new log ingest key is stored twice: the SHA-256 of its token, which stays the only lookup for ingestion (D-128), and the token sealed with the envelope key under the AAD `log-key:<id>` (`log_ingest_keys.sealed`, migration 0012). `POST /api/v1/log-keys/{id}/reveal` returns the token. It needs `secret.read` on the service's environment (platform and workspace admins, fresh MFA by the guardrail), is refused with an API key, and is audited as `service.log_key.reveal` with the key's id, name and prefix, never the token. Keys made before this have no sealed copy: reveal answers 409 and they can only be replaced. Service secrets get the same reveal (`POST /api/v1/services/{id}/env/{key}/reveal`, `service.env_reveal`).
+
+**Why.** Operators set up an app with a key and later need it again (a new replica, a lost config file); replacing the key means touching every app that uses it. The owner chose reveal over rotate-only (lab findings, 2026-11-29).
+
+**Trade-offs.** This breaks "store only hashes of tokens" for this one token type: anyone holding the database and the master key can read every ingest key. The hash lookup and the narrow scope of a key (it can only add events to its own service) are unchanged. Older keys stay unrevealable rather than being migrated.

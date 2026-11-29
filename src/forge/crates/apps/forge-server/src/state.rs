@@ -203,12 +203,14 @@ impl Services {
         let analytics_enabled = worker_config.is_some();
         let analytics_client =
             Arc::new(crate::analytics_worker::WorkerClient::new(analytics_enabled, tuning_rx.clone(), clock.clone()));
+        let envelope = Envelope::new(Arc::new(LocalKeyProvider::load_or_create(&data.join("keys/master.key"))?));
         let logs = Arc::new(crate::logs::Logs::new(crate::logs::LogsDeps {
             keys: Arc::new(store.clone()),
             apps: Arc::new(store.clone()),
             servers: Arc::new(store.clone()),
             sink: analytics_client.clone(),
             clock: clock.clone(),
+            envelope: envelope.clone(),
         }));
         let pins = Arc::new(crate::pins::PinService::new(crate::pins::PinDeps {
             pins: Arc::new(store.clone()),
@@ -262,7 +264,6 @@ impl Services {
         ));
 
         let ca = Arc::new(CertificateAuthority::load_or_create(&data.join("pki"), clock.now())?);
-        let envelope = Envelope::new(Arc::new(LocalKeyProvider::load_or_create(&data.join("keys/master.key"))?));
         let signer = Arc::new(CommandSigner::load_or_create(&data.join("keys/command.key"))?);
 
         // The control-plane key agents pin (D-167): made by `init` or on the

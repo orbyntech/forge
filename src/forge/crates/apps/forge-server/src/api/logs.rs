@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use forge_core::analytics::Histogram;
 use forge_core::logs::{LogCursor, LogFilter, LogKey, LogLevel, LogPage, LogQuery, LogSource, LogStream};
@@ -23,7 +23,7 @@ use serde_json::json;
 
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::logs::{AUDIT_KEY_CREATE, AUDIT_KEY_REVOKE, CreatedKey, LogsError};
+use crate::logs::{AUDIT_KEY_CREATE, AUDIT_KEY_REVEAL, AUDIT_KEY_REVOKE, CreatedKey, LogsError};
 use crate::state::AppState;
 
 /// Default and largest page.
@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/logs/histogram", get(histogram))
         .route("/services/{id}/log-keys", get(list_keys).post(create_key))
         .route("/log-keys/{id}", delete(revoke_key))
+        .route("/log-keys/{id}/reveal", post(reveal_key))
 }
 
 fn app_ref(id: ServiceId) -> EntityRef {
@@ -432,6 +433,53 @@ pub async fn revoke_key(
         .await;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A revealed ingest key.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct RevealedKey {
+    #[schemars(with = "String")]
+    pub id: LogKeyId,
+    pub token: String,
+}
+
+/// `POST /api/v1/log-keys/{id}/reveal`: the key's token (D-185). Needs
+/// `secret.read` on the service's environment (platform and workspace
+/// admins, fresh MFA); refused with an API key. Audited, never the token.
+/// Keys made before tokens were sealed answer 409: replace them instead.
+pub async fn reveal_key(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<LogKeyId>,
+) -> ApiResult<Json<RevealedKey>> {
+    let key = state.logs.get_key(id).await.map_err(logs_error)?.ok_or_else(|| ApiError::not_found("no such key"))?;
+    let app = state.logs.services(Some(key.service_id)).await.map_err(logs_error)?.into_iter().next();
+    let app = app.ok_or_else(|| ApiError::not_found("service not found"))?;
+    let target = EntityRef::new(EntityKind::Environment, app.environment_id);
+
+    if caller.via_api_key() {
+        let why = "ingest keys cannot be revealed with an API key";
+        caller.audit_denied(AUDIT_KEY_REVEAL, &target, Some(app.workspace_id), why).await;
+
+        return Err(ApiError::forbidden(why));
+    }
+
+    caller.authorize(Action::SecretRead, target.clone()).await?;
+
+    let Some(token) = state.logs.reveal_key(id).await.map_err(logs_error)? else {
+        return Err(ApiError::conflict("this key was made before keys were kept sealed; create a new one instead"));
+    };
+
+    caller
+        .audit(
+            AUDIT_KEY_REVEAL,
+            &target,
+            Some(app.workspace_id),
+            json!({ "service": app.name, "key_id": key.id, "name": key.name, "prefix": key.prefix }),
+        )
+        .await;
+
+    Ok(Json(RevealedKey { id, token }))
 }
 
 /// Seq's answer to a stored batch.

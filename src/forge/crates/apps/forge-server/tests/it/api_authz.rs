@@ -472,6 +472,47 @@ async fn services_seal_secrets_and_validate_env() {
     assert!(!text.contains("s3cr3t-value"), "no secret in the audit log");
 }
 
+/// D-185: ingest keys are kept sealed, so an admin can reveal one (MFA,
+/// audited, never with an API key); the token never reaches the audit log.
+#[tokio::test]
+async fn ingest_keys_can_be_revealed_by_admins() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, cl) = admin.post("/api/v1/clusters", json!({"name": "logs"})).await;
+    let (_, project) = admin.post("/api/v1/projects", json!({"name": "logs"})).await;
+    let (_, env) =
+        admin.post("/api/v1/environments", json!({"name": "prod", "cluster_id": cl["id"], "project_id": project["id"]})).await;
+    let svc = json!({"environment_id": env["id"], "name": "api", "runtime": "systemd", "command": "python3 app.py"});
+    let (s, svc) = admin.post("/api/v1/services", svc).await;
+    assert_eq!(s, StatusCode::CREATED, "{svc}");
+    let sid = svc["id"].as_str().unwrap();
+    let (s, created) = admin.post(&format!("/api/v1/services/{sid}/log-keys"), json!({"name": "api"})).await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    let token = created["token"].as_str().unwrap().to_owned();
+    let reveal = format!("/api/v1/log-keys/{}/reveal", created["key"]["id"].as_str().unwrap());
+
+    let (_, key) = admin.post("/api/v1/api-keys", json!({"name": "ci", "expires_days": 1})).await;
+    let mut ci = Client::anonymous(&h.base);
+    ci.bearer = key["secret"].as_str().map(str::to_owned);
+    assert_eq!(ci.post(&reveal, json!({})).await.0, StatusCode::FORBIDDEN, "no reveal with an API key");
+    let (s, e) = admin.post(&reveal, json!({})).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+
+    step_up(&mut admin).await;
+    let (s, r) = admin.post(&reveal, json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["token"], token.as_str());
+
+    let raw: Option<String> = sqlx::query_scalar("SELECT sealed FROM log_ingest_keys")
+        .fetch_one(h.app.state.store.pool())
+        .await
+        .unwrap();
+    assert!(raw.is_some_and(|r| !r.contains(&token)), "sealed at rest");
+    let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
+    let text = audit.to_string();
+    assert!(text.contains("service.log_key.reveal") && !text.contains(&token), "audited, without the token");
+}
+
 /// #13 inventory: keys expire by default, and admins can revoke anyone's.
 #[tokio::test]
 async fn api_keys_expire_by_default_and_admins_can_revoke_them() {

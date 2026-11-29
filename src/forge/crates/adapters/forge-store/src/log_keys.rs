@@ -23,10 +23,10 @@ fn key_row(r: &AnyRow) -> DomainResult<LogKey> {
 
 #[async_trait]
 impl LogKeyRepository for Store {
-    async fn create_log_key(&self, k: &LogKey, token_hash: &str) -> DomainResult<()> {
+    async fn create_log_key(&self, k: &LogKey, token_hash: &str, sealed: Option<&str>) -> DomainResult<()> {
         sqlx::query(
-            "INSERT INTO log_ingest_keys (id, service_id, name, prefix, token_hash, created_by, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO log_ingest_keys (id, service_id, name, prefix, token_hash, created_by, created_at, sealed)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(k.id.to_string())
         .bind(k.service_id.to_string())
@@ -35,6 +35,7 @@ impl LogKeyRepository for Store {
         .bind(token_hash)
         .bind(k.created_by.map(|u| u.to_string()))
         .bind(k.created_at.0)
+        .bind(sealed)
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -68,6 +69,16 @@ impl LogKeyRepository for Store {
             .await
             .map_err(db_err)?;
         r.as_ref().map(key_row).transpose()
+    }
+
+    async fn sealed_log_key(&self, id: LogKeyId) -> DomainResult<Option<String>> {
+        let r: Option<Option<String>> = sqlx::query_scalar("SELECT sealed FROM log_ingest_keys WHERE id = $1")
+            .bind(id.to_string())
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        Ok(r.flatten())
     }
 
     async fn delete_log_key(&self, id: LogKeyId) -> DomainResult<()> {

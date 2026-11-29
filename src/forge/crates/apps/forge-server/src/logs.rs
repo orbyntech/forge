@@ -28,6 +28,8 @@ pub const MAX_KEY_NAME: usize = 80;
 
 pub const AUDIT_KEY_CREATE: &str = "service.log_key.create";
 pub const AUDIT_KEY_REVOKE: &str = "service.log_key.revoke";
+/// Audit action of revealing an ingest key's token.
+pub const AUDIT_KEY_REVEAL: &str = "service.log_key.reveal";
 
 /// Why logs cannot be written or read.
 #[derive(Debug, thiserror::Error)]
@@ -57,6 +59,8 @@ pub struct Logs {
     servers: Arc<dyn ServerRepository>,
     sink: Arc<dyn TelemetrySink>,
     clock: Arc<dyn Clock>,
+    /// Seals new tokens so admins can reveal them (D-185).
+    envelope: forge_secrets::Envelope,
     /// When each key's `last_used_at` was last written.
     touched: Mutex<HashMap<LogKeyId, i64>>,
 }
@@ -69,12 +73,18 @@ pub struct LogsDeps {
     pub servers: Arc<dyn ServerRepository>,
     pub sink: Arc<dyn TelemetrySink>,
     pub clock: Arc<dyn Clock>,
+    pub envelope: forge_secrets::Envelope,
 }
 
 impl std::fmt::Debug for Logs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Logs").finish_non_exhaustive()
     }
+}
+
+/// AAD binding a sealed token to its key.
+fn key_aad(id: LogKeyId) -> String {
+    format!("log-key:{id}")
 }
 
 fn hash(token: &str) -> String {
@@ -90,6 +100,7 @@ impl Logs {
             servers: d.servers,
             sink: d.sink,
             clock: d.clock,
+            envelope: d.envelope,
             touched: Mutex::new(HashMap::new()),
         }
     }
@@ -148,9 +159,20 @@ impl Logs {
             created_by: by,
             last_used_at: None,
         };
-        self.keys.create_log_key(&key, &hash(&token)).await?;
+        let sealed = self.envelope.seal(token.as_bytes(), &key_aad(key.id)).map_err(DomainError::internal)?;
+        self.keys.create_log_key(&key, &hash(&token), Some(&sealed)).await?;
 
         Ok(CreatedKey { key, token })
+    }
+
+    /// The token of a key, opened from its sealed copy. `None` for keys made
+    /// before tokens were sealed: those can only be replaced.
+    pub async fn reveal_key(&self, id: LogKeyId) -> Result<Option<String>, LogsError> {
+        let Some(sealed) = self.keys.sealed_log_key(id).await? else { return Ok(None) };
+        let plain = self.envelope.open(&sealed, &key_aad(id)).map_err(DomainError::internal)?;
+        let token = String::from_utf8(plain).map_err(|_| DomainError::internal("a sealed log key is not text"))?;
+
+        Ok(Some(token))
     }
 
     pub async fn list_keys(&self, service: ServiceId) -> Result<Vec<LogKey>, LogsError> {
