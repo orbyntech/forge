@@ -394,6 +394,21 @@ pub const APP_ACTIONS: &[&str] =
 /// Actions only rollouts send (#73): `probe` runs the copy's readiness
 /// checks once and answers `{ready, checks}`; `retire` stops and removes one
 /// copy (its container or unit, env file and launcher) and keeps the app's
+/// Name fragments that mark an environment variable as a secret. The
+/// console's editor keeps the same list (`looksSecret` in
+/// `service-editor/sections.ts`).
+pub const SECRET_ENV_MARKERS: [&str; 6] = ["PASS", "SECRET", "TOKEN", "KEY", "PRIVATE", "CREDENTIAL"];
+
+/// Whether a variable's name says it holds a secret, so it is stored sealed
+/// unless the operator says otherwise. One rule for the console, the CLI
+/// and adoption.
+#[must_use]
+pub fn looks_secret_env(key: &str) -> bool {
+    let k = key.to_ascii_uppercase();
+
+    SECRET_ENV_MARKERS.iter().any(|m| k.contains(m))
+}
+
 /// account, folder and data.
 pub const ROLLOUT_ACTIONS: &[&str] = &["probe", "retire"];
 

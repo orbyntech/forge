@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
+use forge_catalog::apps::looks_secret_env;
 use serde_json::{Map, Value, json};
 
 use crate::error::{CliError, Result};
@@ -406,6 +407,13 @@ pub fn definition(app: &Value) -> Value {
     Value::Object(d)
 }
 
+/// Whether the definition already holds `key` as a sealed variable.
+fn is_secret(body: &Map<String, Value>, key: &str) -> bool {
+    body.get("env")
+        .and_then(Value::as_array)
+        .is_some_and(|l| l.iter().any(|e| e["key"] == key && e["secret"] == true))
+}
+
 fn set_env(body: &mut Map<String, Value>, entry: Value) {
     let list = body.entry("env").or_insert_with(|| json!([]));
     if !list.is_array() {
@@ -540,8 +548,16 @@ pub fn apply(body: &mut Value, changes: Changes<'_>) -> Result<()> {
         }
     }
 
+    // `--env` keeps a variable sealed when it already is, or when its name
+    // says it holds a secret: the same rule as the console's editor.
     for (key, value) in parse_env(&f.env)? {
-        set_env(b, json!({ "key": key, "value": value }));
+        let entry = if looks_secret_env(&key) || is_secret(b, &key) {
+            json!({ "key": key, "value": value, "secret": true })
+        } else {
+            json!({ "key": key, "value": value })
+        };
+
+        set_env(b, entry);
     }
 
     for (key, value) in changes.secrets {
@@ -630,6 +646,25 @@ mod tests {
 
     fn no_stdin() -> Result<String> {
         Err(CliError::usage("stdin must not be read"))
+    }
+
+    /// Found on the lab: `--env` stored `DB_PASSWORD` plain where the console
+    /// would seal it, and turned an existing secret into a plain variable.
+    #[test]
+    fn env_flags_follow_the_console_secret_rule() {
+        let flags = AppFlags { env: s(&["DB_PASSWORD=x", "MODE=prod", "SESSION=y"]), ..AppFlags::default() };
+        let mut body = json!({ "env": [{ "key": "SESSION", "secret": true }] });
+        let changes = Changes { flags: &flags, secrets: vec![], unset_env: &[] };
+        apply(&mut body, changes).unwrap_or_default();
+
+        assert_eq!(
+            body["env"],
+            json!([
+                { "key": "SESSION", "value": "y", "secret": true },
+                { "key": "DB_PASSWORD", "value": "x", "secret": true },
+                { "key": "MODE", "value": "prod" },
+            ])
+        );
     }
 
     #[test]

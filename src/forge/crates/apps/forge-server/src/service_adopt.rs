@@ -145,14 +145,6 @@ pub fn name_for(container: &str) -> String {
     if s.is_empty() { "adopted".into() } else { s }
 }
 
-/// Whether an environment variable is stored sealed (a secret).
-#[must_use]
-pub fn secret_name(key: &str) -> bool {
-    let k = key.to_ascii_uppercase();
-
-    ["KEY", "SECRET", "PASSWORD", "PASSWD", "TOKEN", "CREDENTIAL"].iter().any(|m| k.contains(m))
-}
-
 /// A mount as a service volume: `name:dest` for a Docker named volume
 /// (under `/var/lib/docker/volumes/<name>/_data`), `host:dest[:ro]` else.
 #[must_use]
@@ -209,7 +201,7 @@ pub fn input_from(i: &Inspected, environment: EnvironmentId, name: &str) -> Resu
         .iter()
         .flatten()
         .filter(|e| e.key != "PATH")
-        .map(|e| EnvInput { key: e.key.clone(), value: Some(e.value.clone()), secret: secret_name(&e.key) })
+        .map(|e| EnvInput { key: e.key.clone(), value: Some(e.value.clone()), secret: forge_catalog::apps::looks_secret_env(&e.key) })
         .collect();
     let labels = i
         .labels
@@ -473,6 +465,6 @@ mod tests {
         assert_eq!(name_for("123"), "adopted");
         assert_eq!(name_for("9web__1"), "web-1");
         assert_eq!(name_for(&"a".repeat(60)).len(), 40);
-        assert!(secret_name("db_password") && !secret_name("RUSTFS_VOLUMES"));
+        assert!(forge_catalog::apps::looks_secret_env("db_password") && !forge_catalog::apps::looks_secret_env("RUSTFS_VOLUMES"));
     }
 }

@@ -404,6 +404,7 @@ export function parseDotenv(text: string): { key: string; value: string }[] {
   return out;
 }
 
+// Same markers as `forge_catalog::apps::SECRET_ENV_MARKERS` (the CLI and adoption use that).
 export const looksSecret = (k: string) => /PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL/i.test(k);
 /** Stands for a stored secret in text and YAML views. */
 export const SEALED = "<sealed>";
