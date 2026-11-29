@@ -97,6 +97,9 @@ pub struct LogEventView {
     pub service_id: Option<ServiceId>,
     /// The service's name (`null` with `service_id`).
     pub service: Option<String>,
+    /// The service's environment, so services with the same name in
+    /// different environments or projects can be told apart.
+    pub environment_id: Option<forge_core::EnvironmentId>,
     pub ts: i64,
     pub node_ts: Option<i64>,
     pub ingest_ts: i64,
@@ -181,8 +184,15 @@ fn levels(s: Option<&str>) -> ApiResult<Vec<LogLevel>> {
     Ok(out)
 }
 
+/// A service's name and environment, as events show them.
+#[derive(Debug, Clone)]
+struct ServiceLabel {
+    name: String,
+    environment_id: forge_core::EnvironmentId,
+}
+
 /// The services the caller may read logs of, with their names.
-async fn readable(state: &AppState, caller: &Caller, one: Option<ServiceId>) -> ApiResult<HashMap<ServiceId, String>> {
+async fn readable(state: &AppState, caller: &Caller, one: Option<ServiceId>) -> ApiResult<HashMap<ServiceId, ServiceLabel>> {
     if let Some(id) = one {
         caller.authorize(Action::LogRead, app_ref(id)).await?;
     }
@@ -194,7 +204,7 @@ async fn readable(state: &AppState, caller: &Caller, one: Option<ServiceId>) -> 
 
     let allowed = caller.can_many(Action::LogRead, apps.iter().map(|a| app_ref(a.id)).collect()).await;
 
-    Ok(apps.into_iter().zip(allowed).filter(|(_, ok)| *ok).map(|(a, _)| (a.id, a.name)).collect())
+    Ok(apps.into_iter().zip(allowed).filter(|(_, ok)| *ok).map(|(a, _)| (a.id, ServiceLabel { name: a.name, environment_id: a.environment_id })).collect())
 }
 
 /// Longest `container` or `stack` filter.
@@ -247,7 +257,7 @@ async fn build_query(
     state: &AppState,
     caller: &Caller,
     q: &LogsQuery,
-) -> ApiResult<(LogQuery, HashMap<ServiceId, String>)> {
+) -> ApiResult<(LogQuery, HashMap<ServiceId, ServiceLabel>)> {
     let mut whole: Vec<ServiceId> = id_list(q.services.as_deref(), "services")?;
     whole.extend(q.service);
     let instances = instance_list(q.instances.as_deref())?;
@@ -337,7 +347,8 @@ pub async fn events(
         .map(|e| LogEventView {
             node: e.server_id.and_then(|id| node_names.get(&id).cloned()),
             server_id: e.server_id,
-            service: e.service_id.and_then(|id| names.get(&id).cloned()),
+            service: e.service_id.and_then(|id| names.get(&id).map(|l| l.name.clone())),
+            environment_id: e.service_id.and_then(|id| names.get(&id).map(|l| l.environment_id)),
             id: e.id,
             service_id: e.service_id,
             ts: e.ts.0,
