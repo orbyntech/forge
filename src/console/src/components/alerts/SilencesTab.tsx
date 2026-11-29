@@ -3,6 +3,7 @@ import { BellOff, CalendarClock, ChevronRight, Clock, Info, Loader2, Plus, Squar
 import { useState } from "react";
 
 import { type Alarm, type Severity, useAlertRules } from "../../api/alerts";
+import { serviceWithContext, useEnvPaths } from "../../api/envPaths";
 import { useAllEnvironments, useServices, useClusters, useServers } from "../../api/hooks";
 import {
   SILENCE_LIMIT,
@@ -41,6 +42,7 @@ function useNames(scope: SilenceScopeKind | null) {
   const nodes = useServers();
   const apps = useServices(undefined, undefined, scope === null || scope === "services");
   const rules = useAlertRules();
+  const envPaths = useEnvPaths();
   const list = <T,>(d: T[] | undefined) => (Array.isArray(d) ? d : []);
   const cluster = (id: string | null | undefined) => list(clusters.data).find((c) => c.id === id)?.name;
   return {
@@ -55,8 +57,12 @@ function useNames(scope: SilenceScopeKind | null) {
       const n = list(nodes.data).find((x) => x.id === id);
       return n ? nodeName(n) : undefined;
     },
-    app: (id: string) => list(apps.data).find((a) => a.id === id)?.name,
+    app: (id: string) => {
+      const a = list(apps.data).find((x) => x.id === id);
+      return a ? serviceWithContext(a.name, envPaths.of(a.environment_id)) : undefined;
+    },
     rule: (id: string) => list(rules.data).find((r) => r.id === id)?.name,
+    envOf: envPaths.of,
     queries: { clusters, environments, nodes, apps, rules },
   };
 }
@@ -632,7 +638,7 @@ export function SilenceDialog({ prefill, onClose, onCreated }: { prefill?: Silen
           )}
           {form.scope === "services" && (
             <Group label="Services" hint="Alarms on these services.">
-              <PickList items={(apps.data ?? []).map((a) => ({ id: a.id, label: a.name }))} ids={form.apps} onChange={(ids) => set({ apps: ids })} loading={apps.isLoading} error={apps.error} empty="No services yet." />
+              <PickList items={(apps.data ?? []).map((a) => ({ id: a.id, label: serviceWithContext(a.name, names.envOf(a.environment_id)) }))} ids={form.apps} onChange={(ids) => set({ apps: ids })} loading={apps.isLoading} error={apps.error} empty="No services yet." />
             </Group>
           )}
           {form.scope === "workspace" && (

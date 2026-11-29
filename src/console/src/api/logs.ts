@@ -23,6 +23,8 @@ export interface LogEvent {
   service_id: string | null;
   /** Service name; `null` with `service_id`. */
   service: string | null;
+  /** The service's environment (names repeat across projects); `null` with `service_id` or from an older server. */
+  environment_id: string | null;
   source: LogSource;
   /** Container lines: short id, name, stack and stream; `null` otherwise. */
   container_id: string | null;
@@ -134,6 +136,7 @@ function normEvent(e: Partial<LogEvent>): LogEvent {
     id: String(e.id ?? ""),
     service_id: optStr(e.service_id),
     service: optStr(e.service),
+    environment_id: optStr(e.environment_id),
     source: e.source === "container" ? "container" : "ingest",
     container_id: optStr(e.container_id),
     container_name: optStr(e.container_name),
@@ -244,6 +247,17 @@ export function useLogIngestKeys(app: string) {
 
 export const useCreateLogIngestKey = (app: string) =>
   useAction((name: string) => post<CreatedLogKey>(`/api/v1/services/${enc(app)}/log-keys`, { name }), [logKeys.ingestKeys(app)]);
+
+/**
+ * The token of a stored ingest key (`secret.read`: admins, with an MFA
+ * prompt; audited). Never cached: callers hold it briefly and drop it. Keys
+ * created before tokens were sealed answer 409 with an explanation.
+ */
+export const revealLogIngestKey = (id: string) =>
+  post<{ id?: string; token?: unknown }>(`/api/v1/log-keys/${enc(id)}/reveal`).then((r) => {
+    if (typeof r?.token !== "string" || !r.token) throw new Error("The server returned no token for this key.");
+    return r.token;
+  });
 
 export const useRevokeLogIngestKey = (app: string) =>
   useAction((id: string) => api<void>("DELETE", `/api/v1/log-keys/${enc(id)}`), [logKeys.ingestKeys(app)]);

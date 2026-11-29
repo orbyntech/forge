@@ -2,6 +2,7 @@ import { AlertTriangle, BellRing, Hash, Loader2, Mail, Pencil, Plus, Power, Tras
 import { type ReactNode, useState } from "react";
 
 import { type RuleScope, type Severity, useAlertRules } from "../../api/alerts";
+import { serviceWithContext, useEnvPaths } from "../../api/envPaths";
 import { useServices, useServers, useUsers } from "../../api/hooks";
 import { type Channel, type ChannelKind, EMAIL_ROLES, NOTIFY_LIMITS, type Policy, type PolicyBody, type PolicyEvent, useChannels, useDeletePolicy, usePolicies, useSavePolicy } from "../../api/notifications";
 import { type Role, type User, nodeName } from "../../api/types";
@@ -399,6 +400,7 @@ function PolicyDialog({ policy, onClose, onOpenChannels }: { policy: Policy | nu
   const set = (patch: Partial<PolicyForm>) => setForm((f) => ({ ...f, ...patch }));
   const nodes = useServers();
   const apps = useServices(undefined, undefined, form.scope === "services");
+  const envPaths = useEnvPaths();
   const body = toBody(form);
   const noChannels = channels.isSuccess && (channels.data ?? []).length === 0;
   const toggleEvent = (e: PolicyEvent, on: boolean) => set({ events: on ? [...form.events.filter((x) => x !== e), e] : form.events.filter((x) => x !== e) });
@@ -516,7 +518,7 @@ function PolicyDialog({ policy, onClose, onOpenChannels }: { policy: Policy | nu
           {form.scope === "services" && (
             <Group label="Services" hint="None selected: every service of the workspace.">
               <PickList
-                items={(apps.data ?? []).map((a) => ({ id: a.id, label: a.name }))}
+                items={(apps.data ?? []).map((a) => ({ id: a.id, label: serviceWithContext(a.name, envPaths.of(a.environment_id)) }))}
                 ids={form.scopeIds}
                 onChange={(ids) => set({ scopeIds: ids })}
                 loading={apps.isLoading}

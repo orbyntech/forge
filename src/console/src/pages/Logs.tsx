@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, CircleOff, KeyRound, SearchX } from "lucide-
 import { type ReactNode, useMemo, useState } from "react";
 
 import { analyticsUnavailable } from "../api/analytics";
+import { type EnvPath, serviceFullPath, useEnvPaths } from "../api/envPaths";
 import { useServices, useServers } from "../api/hooks";
 import { LOG_LEVELS, type LogEvent, type LogFilter, type LogHistogram, type LogLevel, parseLevels, parseList, useLogEvents, useLogHistogram, useLogTail } from "../api/logs";
 import { type Service, nodeName, type Server } from "../api/types";
@@ -96,7 +97,8 @@ export function Logs() {
   const [live, setLive] = useState(false);
   const apps = useServices();
   const servers = useServers();
-  const groups = useMemo(() => serviceTree(apps.data, servers.data), [apps.data, servers.data]);
+  const envPaths = useEnvPaths();
+  const groups = useMemo(() => serviceTree(apps.data, servers.data, envPaths.of), [apps.data, servers.data, envPaths.of]);
   const events = useLogEvents(filter);
   const histogram = useLogHistogram(filter, live);
   const tail = useLogTail(filter, live && events.isSuccess);
@@ -183,7 +185,7 @@ export function Logs() {
               <>
                 <ul role="list" className="divide-y divide-line/70">
                   {rows.map(({ e, fresh }) => (
-                    <Row key={e.id} e={e} fresh={fresh} onToken={appendToken} />
+                    <Row key={e.id} e={e} env={envPaths.of(e.environment_id)} fresh={fresh} onToken={appendToken} />
                   ))}
                 </ul>
                 <FeedTail hasMore={!!events.hasNextPage} loading={events.isFetchingNextPage} more={() => void events.fetchNextPage()} error={events.isFetchNextPageError} />
@@ -196,9 +198,14 @@ export function Logs() {
   );
 }
 
-/** Services → the nodes they run on (one entry per node; active before standby). */
-function serviceTree(apps: Service[] | undefined, servers: Server[] | undefined): TreeGroup[] {
+/**
+ * Project → environment → service → the nodes it runs on (one entry per
+ * node; active before standby). Services of an unknown environment sit
+ * under an "Other" header so they stay selectable.
+ */
+function serviceTree(apps: Service[] | undefined, servers: Server[] | undefined, envOf: (id: string | null | undefined) => EnvPath | undefined): TreeGroup[] {
   const names = new Map((Array.isArray(servers) ? servers : []).map((s) => [s.id, nodeName(s)]));
+  const NONE = "\uffff"; // sorts unknown projects and environments last
   return (Array.isArray(apps) ? apps : [])
     .map((a) => {
       const seen = new Set<string>();
@@ -206,9 +213,16 @@ function serviceTree(apps: Service[] | undefined, servers: Server[] | undefined)
         .filter((i) => i?.server_id && !seen.has(i.server_id) && seen.add(i.server_id))
         .sort((x, y) => (x.role === y.role ? 0 : x.role === "active" ? -1 : 1))
         .map((i) => ({ id: i.server_id, label: names.get(i.server_id) ?? i.server_id.slice(0, 8), badge: i.role === "standby" ? "standby" : undefined }));
-      return { id: a.id, label: a.name || a.id.slice(0, 8), children };
+      const env = envOf(a.environment_id);
+      const label = a.name || a.id.slice(0, 8);
+      const path = [
+        { id: env?.projectId ? `p:${env.projectId}` : "p:", label: env?.project ?? "Other" },
+        { id: `e:${a.environment_id || "none"}`, label: env?.environment ?? (a.environment_id ? a.environment_id.slice(0, 8) : "No environment") },
+      ];
+      return { id: a.id, label, title: serviceFullPath(label, env), path, children, sort: [env?.project ?? NONE, env?.environment ?? NONE, label] };
     })
-    .sort((x, y) => x.label.localeCompare(y.label));
+    .sort((x, y) => x.sort[0]!.localeCompare(y.sort[0]!) || x.path[0]!.id.localeCompare(y.path[0]!.id) || x.sort[1]!.localeCompare(y.sort[1]!) || x.path[1]!.id.localeCompare(y.path[1]!.id) || x.sort[2]!.localeCompare(y.sort[2]!))
+    .map(({ sort: _sort, ...g }) => g);
 }
 
 const toSelection = (f: LogFilter): TreeSelection => ({
@@ -268,6 +282,7 @@ function FilterBar({
               label="Service"
               noun="services"
               placeholder="All services"
+              searchPlaceholder="Search projects, environments, services, nodes…"
               groups={groups}
               value={toSelection(filter)}
               onChange={(sel) =>
@@ -330,8 +345,8 @@ function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChan
   );
 }
 
-/** "service on node" or "container on node", for the row tooltip. */
-const origin = (e: LogEvent) => [e.service ?? e.container_name ?? "—", e.service && e.container_name ? `(${e.container_name})` : "", e.node ? `on ${e.node}` : "", e.stream ?? ""].filter(Boolean).join(" ");
+/** "project/environment/service on node" or "container on node", for the row tooltip. */
+const origin = (e: LogEvent, env: EnvPath | undefined) => [e.service ? serviceFullPath(e.service, env) : (e.container_name ?? "—"), e.service && e.container_name ? `(${e.container_name})` : "", e.node ? `on ${e.node}` : "", e.stream ?? ""].filter(Boolean).join(" ");
 
 /** Source, node, container and stack pills; options for container and stack come from the events loaded. */
 function SourceFilters({ filter, onChange, servers, seen }: { filter: LogFilter; onChange: (f: LogFilter) => void; servers: Server[] | undefined; seen: LogEvent[] }) {
@@ -388,7 +403,7 @@ const shortContainer = (e: LogEvent) => {
   return n.replace(/-\d+$/, "") || n;
 };
 
-function Row({ e, fresh, onToken }: { e: LogEvent; fresh: boolean; onToken: (t: string) => void }) {
+function Row({ e, env, fresh, onToken }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; onToken: (t: string) => void }) {
   const [open, setOpen] = useState(false);
   const lv = LEVEL[e.level];
   const fatal = e.level === "Fatal";
@@ -411,9 +426,12 @@ function Row({ e, fresh, onToken }: { e: LogEvent; fresh: boolean; onToken: (t: 
         <span className={`w-8 shrink-0 rounded px-1 text-center text-[10px] leading-4 ${e.source === "container" ? "bg-accent-soft text-accent" : "bg-panel-2 text-muted"}`} title={e.source === "container" ? "Collected from the container's output" : "Sent by the service"}>
           {e.source === "container" ? "ctr" : "app"}
         </span>
-        <span className="flex max-w-[16rem] shrink-0 min-w-0 items-baseline gap-1 text-xs" title={origin(e)}>
+        <span className="flex max-w-[22rem] shrink-0 min-w-0 items-baseline gap-1 text-xs" title={origin(e, env)}>
           {e.service ? (
-            <span className="min-w-0 shrink truncate text-muted">{e.service}</span>
+            <>
+              <span className="min-w-0 shrink truncate text-muted">{e.service}</span>
+              {env && <span className="min-w-0 shrink-[2] truncate text-faint">· {env.path}</span>}
+            </>
           ) : (
             <span className="min-w-0 shrink truncate font-mono text-[11px] text-muted">{shortContainer(e)}</span>
           )}
@@ -425,12 +443,12 @@ function Row({ e, fresh, onToken }: { e: LogEvent; fresh: boolean; onToken: (t: 
           {e.exception && <span className="ml-2 text-xs text-bad">· exception</span>}
         </span>
       </button>
-      {open && <Detail e={e} onToken={onToken} />}
+      {open && <Detail e={e} env={env} onToken={onToken} />}
     </li>
   );
 }
 
-function Detail({ e, onToken }: { e: LogEvent; onToken: (t: string) => void }) {
+function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; onToken: (t: string) => void }) {
   const props = Object.entries(e.properties ?? {});
   return (
     <div className="space-y-2 border-t border-line/70 bg-panel-2/40 py-2 pr-3 pl-8 text-[13px]">
@@ -452,6 +470,28 @@ function Detail({ e, onToken }: { e: LogEvent; onToken: (t: string) => void }) {
             "—"
           )}
         </Meta>
+        {e.service_id && (
+          <>
+            <Meta label="Project">
+              {env?.projectId ? (
+                <Link to="/projects" search={{ sel: `project:${env.projectId}` }} className="text-accent hover:underline">
+                  {env.project ?? env.projectId.slice(0, 8)}
+                </Link>
+              ) : (
+                "—"
+              )}
+            </Meta>
+            <Meta label="Environment">
+              {e.environment_id ? (
+                <Link to="/projects" search={{ sel: `env:${e.environment_id}` }} className="text-accent hover:underline">
+                  {env?.environment ?? e.environment_id.slice(0, 8)}
+                </Link>
+              ) : (
+                "—"
+              )}
+            </Meta>
+          </>
+        )}
         <Meta label="Source" value={e.source === "container" ? `container${e.stream ? ` · ${e.stream}` : ""}` : "ingest"} />
         {e.container_name && (
           <Meta label="Container">
