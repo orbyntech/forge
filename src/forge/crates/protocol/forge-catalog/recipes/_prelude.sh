@@ -185,12 +185,38 @@ epel_enable() {
   "$DNF_BIN" config-manager --set-enabled crb >/dev/null 2>&1 \
     || { "$DNF_BIN" install -y -q dnf-plugins-core >/dev/null 2>&1 && "$DNF_BIN" config-manager --set-enabled crb >/dev/null 2>&1; } || true
 }
-# Opens a TCP port in an active host firewall (firewalld or ufw); no-op otherwise.
+# Whether a raw iptables INPUT chain drops what no rule accepts (a DROP
+# policy or a final REJECT/DROP, as on Oracle's Ubuntu images).
+fw_iptables_blocks() {
+  command -v iptables >/dev/null 2>&1 || return 1
+  iptables -S INPUT 2>/dev/null | grep -qE '^-P INPUT DROP$|^-A INPUT -j (REJECT|DROP)( |$)'
+}
+# Saves the iptables rules so they survive a reboot, where a saver exists.
+fw_iptables_save() {
+  if command -v netfilter-persistent >/dev/null 2>&1; then
+    netfilter-persistent save >/dev/null 2>&1
+  elif [ -d /etc/iptables ]; then
+    iptables-save > /etc/iptables/rules.v4
+  elif [ -f /etc/sysconfig/iptables ]; then
+    iptables-save > /etc/sysconfig/iptables
+  else
+    echo "warning: opened TCP $1 in iptables, but found no way to save it; it is lost on reboot" >&2
+  fi
+}
+# Opens a TCP port in an active host firewall (firewalld, ufw or a raw
+# iptables INPUT chain that rejects by default); no-op when nothing blocks.
 fw_open() {
   if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
     firewall-cmd -q --permanent --add-port="$1/tcp" && firewall-cmd -q --reload
   elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
     ufw allow "$1/tcp" >/dev/null
+  elif fw_iptables_blocks; then
+    if ! iptables -C INPUT -p tcp --dport "$1" -m comment --comment forge-package -j ACCEPT 2>/dev/null; then
+      iptables -I INPUT 1 -p tcp --dport "$1" -m comment --comment forge-package -j ACCEPT
+      fw_iptables_save "$1"
+    fi
+  elif command -v nft >/dev/null 2>&1 && nft list chain inet filter input 2>/dev/null | grep -qE 'policy drop|reject|drop'; then
+    echo "warning: an nftables input chain may block TCP $1; Forge does not edit nftables rules, open the port yourself" >&2
   fi
 }
 fw_close() {
@@ -198,6 +224,9 @@ fw_close() {
     firewall-cmd -q --permanent --remove-port="$1/tcp" 2>/dev/null && firewall-cmd -q --reload
   elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
     ufw delete allow "$1/tcp" >/dev/null 2>&1 || true
+  elif command -v iptables >/dev/null 2>&1 && iptables -C INPUT -p tcp --dport "$1" -m comment --comment forge-package -j ACCEPT 2>/dev/null; then
+    iptables -D INPUT -p tcp --dport "$1" -m comment --comment forge-package -j ACCEPT
+    fw_iptables_save "$1"
   fi
 }
 # Exposed services: open the port only when bound to all interfaces.

@@ -37,6 +37,8 @@ pub mod health_probe;
 pub mod health_secrets;
 pub mod helper;
 pub mod helper_trust;
+#[cfg(unix)]
+pub mod host_firewall;
 pub mod host_names;
 pub mod ingress;
 pub mod link;

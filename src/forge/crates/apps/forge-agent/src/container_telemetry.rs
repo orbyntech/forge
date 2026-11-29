@@ -486,6 +486,8 @@ mod collector {
         buffer: Buffer,
         samples: Vec<Sample>,
         counters: HashMap<String, Counters>,
+        /// The bridge gateway the log listener's port was opened for.
+        opened_for: Option<std::net::IpAddr>,
     }
 
     /// The collection task and the settings it runs with.
@@ -538,8 +540,28 @@ mod collector {
             }
 
             let bridge_gateway = self.bridge_gateway().await;
+            self.open_listener_port(bridge_gateway).await;
 
             Ok(TelemetryResponse { batch, samples, bridge_gateway })
+        }
+
+        /// Lets containers reach the log listener on the bridge gateway when
+        /// the host's INPUT chain would refuse them; once per gateway.
+        async fn open_listener_port(&self, gateway: Option<std::net::IpAddr>) {
+            let Some(std::net::IpAddr::V4(gw)) = gateway else { return };
+
+            if self.with(|s| s.opened_for) == gateway {
+                return;
+            }
+
+            match crate::host_firewall::allow_to(gw, crate::log_listener::PORT).await {
+                Ok(true) => tracing::info!(%gw, "opened the log listener port to containers in the host firewall"),
+                Ok(false) => {}
+                Err(e) => tracing::warn!(%gw, error = %e, "could not open the log listener port to containers"),
+            }
+
+            // Once per gateway (and helper start), so a failure is logged once.
+            self.with(|s| s.opened_for = gateway);
         }
 
         /// The default bridge network's gateway, read from the engine.
