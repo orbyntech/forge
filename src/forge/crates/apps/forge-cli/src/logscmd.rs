@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
-use serde_json::json;
 use serde_json::Value;
+use serde_json::json;
 
 use crate::admincmd::{enc, node_id};
 use crate::error::Result;
@@ -64,12 +64,14 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
 
     // Names become ids, as the API takes ids only.
     let mut services = Vec::new();
+
     for s in &a.services {
         let v = crate::rescmd::resolve_app(&mut api, s, a.environment.as_deref()).await?;
         services.push(v["id"].as_str().unwrap_or_default().to_owned());
     }
 
     let mut nodes = Vec::new();
+
     for n in &a.nodes {
         nodes.push(node_id(&mut api, n).await?);
     }
@@ -179,8 +181,13 @@ pub enum LogKeysCmd {
     },
 }
 
-const KEY_COLS: &[Col] =
-    &[("ID", "/id"), ("NAME", "/name"), ("PREFIX", "/prefix"), ("CREATED", "/created_at"), ("LAST USED", "/last_used_at")];
+const KEY_COLS: &[Col] = &[
+    ("ID", "/id"),
+    ("NAME", "/name"),
+    ("PREFIX", "/prefix"),
+    ("CREATED", "/created_at"),
+    ("LAST USED", "/last_used_at"),
+];
 
 pub async fn log_keys(g: &Global, cmd: LogKeysCmd) -> Result<()> {
     let t = target(g)?;

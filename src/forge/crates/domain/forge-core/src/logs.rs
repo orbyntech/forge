@@ -858,12 +858,17 @@ fn bracketed_prefix(rest: &str) -> Option<(Option<LogLevel>, &str)> {
 fn looks_like_date(t: &str) -> bool {
     let t = t.trim_matches(|c| c == '[' || c == ']');
     let b = t.as_bytes();
-    b.len() >= 10 && b[..4].iter().all(u8::is_ascii_digit) && matches!(b[4], b'-' | b'/') && b[5..7].iter().all(u8::is_ascii_digit)
+
+    b.len() >= 10
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && matches!(b[4], b'-' | b'/')
+        && b[5..7].iter().all(u8::is_ascii_digit)
 }
 
 fn looks_like_time(t: &str) -> bool {
     let t = t.trim_matches(|c| c == '[' || c == ']' || c == ',');
     let b = t.as_bytes();
+
     b.len() >= 8 && b[..2].iter().all(u8::is_ascii_digit) && b[2] == b':' && b[3..5].iter().all(u8::is_ascii_digit)
 }
 
@@ -879,7 +884,8 @@ fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, Value>) {
             .iter()
             .find_map(|k| f.remove(*k))
             .and_then(|v| v.as_str().and_then(LogLevel::parse_lenient));
-        let message = ["msg", "message"].iter().find_map(|k| take_str(&mut f, k)).unwrap_or_else(|| line.trim().to_owned());
+        let message =
+            ["msg", "message"].iter().find_map(|k| take_str(&mut f, k)).unwrap_or_else(|| line.trim().to_owned());
         f.insert("raw".into(), Value::String(line.trim().to_owned()));
 
         return (level, message, f);
@@ -1043,7 +1049,12 @@ mod tests {
         assert_eq!(p("16:59:23 DEBUG cache miss"), (Some(LogLevel::Debug), "cache miss"));
         assert_eq!(p("[1/3] building"), (None, "[1/3] building"), "a bracket without a time is left alone");
 
-        let e = container_event(&ccx(None), LogStream::Stderr, 5, r#"time=2026-11-29T10:00:00Z level=error msg="db down" code=7"#);
+        let e = container_event(
+            &ccx(None),
+            LogStream::Stderr,
+            5,
+            r#"time=2026-11-29T10:00:00Z level=error msg="db down" code=7"#,
+        );
         assert_eq!((e.level, e.message.as_str()), (LogLevel::Error, "db down"));
         assert_eq!(e.properties["code"], "7");
         assert!(e.properties.contains_key("raw"));

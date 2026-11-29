@@ -1008,8 +1008,11 @@ impl SiteSpec {
             QueryLogging::Full => "$request".to_owned(),
             QueryLogging::Off => "$request_method $uri $server_protocol".to_owned(),
             QueryLogging::Masked => {
-                let keys: Vec<&str> =
-                    SECRET_QUERY_KEYS.iter().copied().chain(self.access_log_mask_keys.iter().map(String::as_str)).collect();
+                let keys: Vec<&str> = SECRET_QUERY_KEYS
+                    .iter()
+                    .copied()
+                    .chain(self.access_log_mask_keys.iter().map(String::as_str))
+                    .collect();
                 let mut from = "$args".to_owned();
 
                 for (i, k) in keys.iter().enumerate() {
@@ -1632,10 +1635,16 @@ server {\n    listen 80;\n    listen [::]:80;\n    server_name shop.example.com 
         assert!(full.contains("access_log /var/log/nginx/forge/shop.access.log combined;"));
         assert!(!full.contains("map $args"));
 
-        let masked = SiteSpec { access_log_query: QueryLogging::Masked, access_log_mask_keys: vec!["sess.id".into()], ..site() };
+        let masked =
+            SiteSpec { access_log_query: QueryLogging::Masked, access_log_mask_keys: vec!["sess.id".into()], ..site() };
         masked.validate().unwrap();
         let c = masked.render(false);
-        assert!(c.contains("map $args $forge_shop_q0 {\n    \"~*^(?<a>(.*&)?access_token=)[^&]*(?<b>.*)$\" \"${a}***${b}\";"), "{c}");
+        assert!(
+            c.contains(
+                "map $args $forge_shop_q0 {\n    \"~*^(?<a>(.*&)?access_token=)[^&]*(?<b>.*)$\" \"${a}***${b}\";"
+            ),
+            "{c}"
+        );
         assert!(c.contains("(.*&)?sess\\.id="), "extra keys are masked, dots escaped: {c}");
         assert!(c.contains("access_log /var/log/nginx/forge/shop.access.log forge_shop_combined;"));
         assert!(c.contains("$request_method $uri$is_args$forge_shop_q11 $server_protocol"), "{c}");
@@ -1646,7 +1655,8 @@ server {\n    listen 80;\n    listen [::]:80;\n    server_name shop.example.com 
         assert!(c.contains("\"request\":\"$request_method $uri $server_protocol\""), "{c}");
         assert!(c.contains("\"rt\":$request_time"), "other fields keep their variables: {c}");
 
-        let bad = SiteSpec { access_log_query: QueryLogging::Masked, access_log_mask_keys: vec!["a;b".into()], ..site() };
+        let bad =
+            SiteSpec { access_log_query: QueryLogging::Masked, access_log_mask_keys: vec!["a;b".into()], ..site() };
         assert!(bad.validate().is_err());
         assert!(serde_json::to_value(site()).unwrap().get("access_log_query").is_none(), "full is not serialized");
     }

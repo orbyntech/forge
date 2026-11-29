@@ -595,7 +595,9 @@ impl AppSpec {
             return Err("adopted_container must be a container name of a container service".into());
         }
 
-        if !self.adopted_unit.is_empty() && (self.runtime != Runtime::Systemd || !valid_adoptable_unit(&self.adopted_unit)) {
+        if !self.adopted_unit.is_empty()
+            && (self.runtime != Runtime::Systemd || !valid_adoptable_unit(&self.adopted_unit))
+        {
             return Err("adopted_unit must be a `.service` unit name of a systemd service, not a Forge unit".into());
         }
 

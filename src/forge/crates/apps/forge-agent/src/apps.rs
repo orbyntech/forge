@@ -863,9 +863,12 @@ async fn native_logs(spec: &AppSpec, tail: u32) -> String {
     let n = tail.clamp(1, 5000).to_string();
 
     if has_systemd() {
-        sh("journalctl", &["-u", &format!("{}.service", spec.systemd_unit()), "-n", &n, "--no-pager", "-o", "short-iso"])
-            .await
-            .unwrap_or_else(|e| e)
+        sh(
+            "journalctl",
+            &["-u", &format!("{}.service", spec.systemd_unit()), "-n", &n, "--no-pager", "-o", "short-iso"],
+        )
+        .await
+        .unwrap_or_else(|e| e)
     } else {
         let text = std::fs::read_to_string(log_path(spec)).unwrap_or_default();
         let lines: Vec<&str> = text.lines().collect();

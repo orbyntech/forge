@@ -449,8 +449,12 @@ pub trait DockerEndpointRepository: Send + Sync + std::fmt::Debug {
 pub trait LogKeyRepository: Send + Sync + std::fmt::Debug {
     /// Stores a key: the token's hash (the lookup) and, when given, the
     /// token sealed with the secrets key (for reveal).
-    async fn create_log_key(&self, key: &crate::logs::LogKey, token_hash: &str, sealed: Option<&str>)
-    -> DomainResult<()>;
+    async fn create_log_key(
+        &self,
+        key: &crate::logs::LogKey,
+        token_hash: &str,
+        sealed: Option<&str>,
+    ) -> DomainResult<()>;
     /// The sealed token of a key; `None` for keys made before sealing.
     async fn sealed_log_key(&self, id: LogKeyId) -> DomainResult<Option<String>>;
     async fn list_log_keys(&self, service: ServiceId) -> DomainResult<Vec<crate::logs::LogKey>>;

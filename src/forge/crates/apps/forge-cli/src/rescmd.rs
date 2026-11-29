@@ -1654,11 +1654,23 @@ mod tests {
             panic!("adopt")
         };
 
-        assert_eq!((container.as_deref(), environment.as_str(), node.as_str(), name), (Some("rustfs"), "prod", "lab-c", None));
+        assert_eq!(
+            (container.as_deref(), environment.as_str(), node.as_str(), name),
+            (Some("rustfs"), "prod", "lab-c", None)
+        );
 
         let ServicesCmd::Adopt { container, unit, listen_port, .. } = parse(&[
-            "forge", "services", "adopt", "--environment", "prod", "--node", "lab-c", "--unit", "postgresql.service",
-            "--listen-port", "5432",
+            "forge",
+            "services",
+            "adopt",
+            "--environment",
+            "prod",
+            "--node",
+            "lab-c",
+            "--unit",
+            "postgresql.service",
+            "--listen-port",
+            "5432",
         ]) else {
             panic!("adopt --unit")
         };

@@ -514,7 +514,9 @@ impl AppJob {
         }
 
         if unit && facts.and_then(|f| f.get(ADOPTED_UNITS_FACT)).and_then(Value::as_bool) != Some(true) {
-            return Err(StepError::Fatal("this node's agent is too old for adopted units; update the agent first".into()));
+            return Err(StepError::Fatal(
+                "this node's agent is too old for adopted units; update the agent first".into(),
+            ));
         }
 
         if options {

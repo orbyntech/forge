@@ -322,7 +322,8 @@ pub async fn reveal_env(
 
     let value = match (&var.sealed, var.secret) {
         (Some(sealed), true) => {
-            let plain = state.envelope.open(sealed, &crate::jobs::app::env_aad(app.id, &key)).map_err(DomainError::internal)?;
+            let plain =
+                state.envelope.open(sealed, &crate::jobs::app::env_aad(app.id, &key)).map_err(DomainError::internal)?;
             String::from_utf8(plain).map_err(|_| ApiError::conflict("the stored value is not text"))?
         }
         // A plain variable is shown in the editor already.
@@ -795,6 +796,7 @@ pub async fn adopt(
 
     // A container is read with its environment values; a unit only by state.
     let mut needs = vec![(Action::Deploy, ns_ref(body.environment_id)), (Action::ServerManage, node.clone())];
+
     if body.unit.is_empty() {
         needs.push((Action::ContainerInspectEnv, node.clone()));
     }
@@ -824,6 +826,7 @@ pub async fn adopt(
         };
         state.service_adopt.adopt_unit(&req).await
     };
+
     let (service, instance) = adopted.map_err(|e| match e {
         AdoptError::Invalid(m) => ApiError::bad_request(m),
         AdoptError::Conflict(m) => ApiError::conflict(m),

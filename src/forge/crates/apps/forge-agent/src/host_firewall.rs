@@ -62,7 +62,9 @@ pub async fn problem(dest: Ipv4Addr, port: u16) -> Option<String> {
 
 /// Whether a pure nftables input chain drops or rejects by default.
 async fn nft_blocks() -> bool {
-    let out = tokio::time::timeout(TIMEOUT, Command::new("nft").args(["list", "chain", "inet", "filter", "input"]).output()).await;
+    let out =
+        tokio::time::timeout(TIMEOUT, Command::new("nft").args(["list", "chain", "inet", "filter", "input"]).output())
+            .await;
 
     match out {
         Ok(Ok(o)) if o.status.success() => {

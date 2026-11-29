@@ -480,8 +480,9 @@ async fn ingest_keys_can_be_revealed_by_admins() {
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     let (_, cl) = admin.post("/api/v1/clusters", json!({"name": "logs"})).await;
     let (_, project) = admin.post("/api/v1/projects", json!({"name": "logs"})).await;
-    let (_, env) =
-        admin.post("/api/v1/environments", json!({"name": "prod", "cluster_id": cl["id"], "project_id": project["id"]})).await;
+    let (_, env) = admin
+        .post("/api/v1/environments", json!({"name": "prod", "cluster_id": cl["id"], "project_id": project["id"]}))
+        .await;
     let svc = json!({"environment_id": env["id"], "name": "api", "runtime": "systemd", "command": "python3 app.py"});
     let (s, svc) = admin.post("/api/v1/services", svc).await;
     assert_eq!(s, StatusCode::CREATED, "{svc}");
@@ -503,10 +504,8 @@ async fn ingest_keys_can_be_revealed_by_admins() {
     assert_eq!(s, StatusCode::OK, "{r}");
     assert_eq!(r["token"], token.as_str());
 
-    let raw: Option<String> = sqlx::query_scalar("SELECT sealed FROM log_ingest_keys")
-        .fetch_one(h.app.state.store.pool())
-        .await
-        .unwrap();
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT sealed FROM log_ingest_keys").fetch_one(h.app.state.store.pool()).await.unwrap();
     assert!(raw.is_some_and(|r| !r.contains(&token)), "sealed at rest");
     let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
     let text = audit.to_string();

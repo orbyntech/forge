@@ -358,7 +358,8 @@ impl AdoptService {
         input.console = req.console.clone();
 
         let status = inspected.state.as_ref().and_then(|s| s.get("Status")).and_then(Value::as_str).unwrap_or("");
-        let found = Found { server: server.id, name: &name, adopted_from: &adopted_from, status, runtime: Runtime::Container };
+        let found =
+            Found { server: server.id, name: &name, adopted_from: &adopted_from, status, runtime: Runtime::Container };
         let (service, instance) = self.record(&ns, &req.principal, input, &found)?;
         self.services.put_service(&service).await?;
         self.services.put_instance(&instance).await?;
@@ -373,7 +374,9 @@ impl AdoptService {
         let unit = if req.unit.ends_with(".service") { req.unit.clone() } else { format!("{}.service", req.unit) };
 
         if !forge_catalog::apps::valid_adoptable_unit(&unit) {
-            return Err(AdoptError::Invalid("unit: a systemd service name such as postgresql.service, not a Forge unit".into()));
+            return Err(AdoptError::Invalid(
+                "unit: a systemd service name such as postgresql.service, not a Forge unit".into(),
+            ));
         }
 
         let ns = self.tenancy.get_environment(req.environment_id).await?;
@@ -428,7 +431,8 @@ impl AdoptService {
             "environment_id": ns.id, "name": name, "runtime": "systemd", "listen_port": req.listen_port,
         }))
         .map_err(|e| AdoptError::Invalid(e.to_string()))?;
-        let found = Found { server: server.id, name: &name, adopted_from: &unit, status: &state, runtime: Runtime::Systemd };
+        let found =
+            Found { server: server.id, name: &name, adopted_from: &unit, status: &state, runtime: Runtime::Systemd };
         let (service, instance) = self.record(&ns, &req.principal, input, &found)?;
         self.services.put_service(&service).await?;
         self.services.put_instance(&instance).await?;

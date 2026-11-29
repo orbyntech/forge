@@ -99,6 +99,7 @@ pub fn read(bytes: &[u8], node: ServerId, now: Timestamp, maps: &Indexed) -> Res
 
     let mut out = Imported::default();
     let services = maps.apps.get(&node);
+
     // Container lines, with stack-trace lines joined to the event before them.
     let mut lines = forge_core::log_text::ContainerLines::new();
 

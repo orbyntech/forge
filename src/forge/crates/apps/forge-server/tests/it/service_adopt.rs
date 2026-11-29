@@ -253,7 +253,10 @@ async fn an_existing_systemd_unit_is_adopted_and_never_deployed() {
     let body = json!({ "environment_id": ns["id"], "server_id": server, "unit": "postgresql", "listen_port": 5432 });
 
     let (s, _) = admin
-        .post("/api/v1/services/adopt", json!({ "environment_id": ns["id"], "server_id": server, "unit": "a", "container": "b" }))
+        .post(
+            "/api/v1/services/adopt",
+            json!({ "environment_id": ns["id"], "server_id": server, "unit": "a", "container": "b" }),
+        )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "a container or a unit, not both");
 

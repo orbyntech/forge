@@ -192,7 +192,11 @@ struct ServiceLabel {
 }
 
 /// The services the caller may read logs of, with their names.
-async fn readable(state: &AppState, caller: &Caller, one: Option<ServiceId>) -> ApiResult<HashMap<ServiceId, ServiceLabel>> {
+async fn readable(
+    state: &AppState,
+    caller: &Caller,
+    one: Option<ServiceId>,
+) -> ApiResult<HashMap<ServiceId, ServiceLabel>> {
     if let Some(id) = one {
         caller.authorize(Action::LogRead, app_ref(id)).await?;
     }
@@ -204,7 +208,12 @@ async fn readable(state: &AppState, caller: &Caller, one: Option<ServiceId>) -> 
 
     let allowed = caller.can_many(Action::LogRead, apps.iter().map(|a| app_ref(a.id)).collect()).await;
 
-    Ok(apps.into_iter().zip(allowed).filter(|(_, ok)| *ok).map(|(a, _)| (a.id, ServiceLabel { name: a.name, environment_id: a.environment_id })).collect())
+    Ok(apps
+        .into_iter()
+        .zip(allowed)
+        .filter(|(_, ok)| *ok)
+        .map(|(a, _)| (a.id, ServiceLabel { name: a.name, environment_id: a.environment_id }))
+        .collect())
 }
 
 /// Longest `container` or `stack` filter.
