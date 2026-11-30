@@ -305,10 +305,13 @@ function FilterBar({
         label="Search events"
         placeholder='Text, or Property="value"  (Enter to run)'
       />
-      <div className="flex flex-wrap items-center gap-2">
+      {/* On a phone: the levels as one full-width row, then the service
+          picker across the width and the other filters two per row in even
+          columns. From `sm` up: one wrapping row, filters on the right. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <LevelChips filter={filter} onChange={onChange} histogram={histogram} />
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <div className="w-52 min-w-0 [&_button[aria-expanded]]:h-7 [&_button[aria-expanded]]:rounded-full [&_button[aria-expanded]]:text-xs">
+        <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+          <div className="col-span-2 min-w-0 sm:w-52 [&_button[aria-expanded]]:h-7 [&_button[aria-expanded]]:rounded-full [&_button[aria-expanded]]:text-xs">
             <TreeMultiSelect
               label="Service"
               noun="services"
@@ -347,9 +350,10 @@ function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChan
   };
   return (
     <div role="group" aria-label="Levels" className="flex max-w-full min-w-0 flex-wrap items-center">
-      {/* On a phone the six levels show their dot and count only, and the
-          group scrolls inside itself, so it never widens the page. */}
-      <div className="inline-flex max-w-full overflow-x-auto rounded-full border border-line bg-panel [scrollbar-width:none]">
+      {/* On a phone the six levels share the full width evenly and show
+          their dot and count only; the group scrolls inside itself rather
+          than ever widening the page. */}
+      <div className="flex w-full max-w-full overflow-x-auto rounded-full border border-line bg-panel [scrollbar-width:none] sm:inline-flex sm:w-auto">
       {LOG_LEVELS.map((l) => {
         const active = on.has(l);
         const n = histogram ? counts[l] : undefined;
@@ -360,7 +364,7 @@ function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChan
             aria-pressed={active}
             onClick={() => toggle(l)}
             title={`${active ? "Hide" : "Show only"} ${l}${n !== undefined ? ` (${nf.format(n)} in the last window)` : ""}`}
-            className={`press inline-flex h-7 shrink-0 items-center gap-1.5 border-l border-line px-2 text-xs transition first:border-l-0 focus-visible:relative focus-visible:outline-2 focus-visible:outline-accent sm:px-2.5 ${active ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
+            className={`press inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1.5 border-l border-line px-2 text-xs transition first:border-l-0 focus-visible:relative focus-visible:outline-2 focus-visible:outline-accent sm:flex-none sm:px-2.5 ${active ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
           >
             <span aria-hidden className={`size-2 rounded-full ${LEVEL[l].bar}`} />
             <span className="sr-only sm:not-sr-only">{l}</span>
