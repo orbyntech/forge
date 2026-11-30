@@ -140,6 +140,7 @@ export function DockerImages({ server, runner }: { server: string; runner: Docke
                         <span className="font-mono text-[12px] text-faint">&lt;none&gt;</span>
                       )}
                       {i.dangling && <Badge tone="warn">dangling</Badge>}
+                      {!i.dangling && unused(i) && <Badge tone="muted">unused</Badge>}
                     </div>
                     {i.digests[0] && (
                       <div className="truncate font-mono text-[10px] text-faint" title={i.digests.join("\n")}>
@@ -157,7 +158,7 @@ export function DockerImages({ server, runner }: { server: string; runner: Docke
                   <Td className="text-xs whitespace-nowrap text-muted" title={time(i.created)}>
                     {i.created ? ago(i.created) : "—"}
                   </Td>
-                  <Td className="font-mono text-[11px] text-muted tabular-nums">{i.containers === undefined || i.containers < 0 ? "—" : i.containers}</Td>
+                  <Td className="font-mono text-[11px] text-muted tabular-nums" title={i.used_by.length ? i.used_by.join("\n") : undefined}>{i.containers === undefined || i.containers < 0 ? "—" : i.containers}</Td>
                   <Td className="text-right">
                     {busyRm ? <Spin on>{null}</Spin> : <RowMenu actions={actions} label={`Actions for ${label(i)}`} />}
                   </Td>

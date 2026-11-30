@@ -245,7 +245,23 @@ pub async fn run(op: &DockerOp) -> Result<Value, String> {
     match op {
         DockerOp::DiskUsage {} => Ok(disk_usage(&get("/system/df").await?)),
         DockerOp::Images {} => {
-            Ok(json!(get("/images/json").await?.as_array().map(|a| a.iter().map(image_view).collect::<Vec<_>>())))
+            // Docker reports `Containers: -1` (not computed) on a plain image
+            // list, so the users are counted from every container, stopped too.
+            let images = get("/images/json").await?;
+            let containers = get("/containers/json?all=1").await?;
+            let used = image_users(&containers);
+
+            Ok(json!(images.as_array().map(|a| {
+                a.iter()
+                    .map(|img| {
+                        let mut view = image_view(img);
+                        let users = used.get(img["Id"].as_str().unwrap_or_default()).cloned().unwrap_or_default();
+                        view["containers"] = json!(users.len());
+                        view["used_by"] = json!(users);
+                        view
+                    })
+                    .collect::<Vec<_>>()
+            })))
         }
         DockerOp::ImageInspect { id } => Ok(image_detail(&get(&format!("/images/{}/json", enc(id))).await?)),
         DockerOp::ImageHistory { id } => {
@@ -483,6 +499,22 @@ pub(crate) fn volume_users(containers: &Value) -> std::collections::BTreeMap<Str
     out
 }
 
+/// Containers (names) using each image, keyed by full image id; stopped
+/// containers count, as Docker refuses to remove their image too.
+pub(crate) fn image_users(containers: &Value) -> std::collections::BTreeMap<String, Vec<String>> {
+    let mut out: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+
+    for c in containers.as_array().into_iter().flatten() {
+        let name = c["Names"][0].as_str().unwrap_or_default().trim_start_matches('/').to_owned();
+
+        if let Some(id) = c["ImageID"].as_str() {
+            out.entry(id.to_owned()).or_default().push(name);
+        }
+    }
+
+    out
+}
+
 pub(crate) fn volume_view(v: &Value) -> Value {
     json!({
         "name": v["Name"], "driver": v["Driver"], "mountpoint": v["Mountpoint"], "scope": v["Scope"],
@@ -519,6 +551,17 @@ pub(crate) fn disk_usage(df: &Value) -> Value {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_users_count_stopped_containers() {
+        let containers = json!([
+            { "Names": ["/web"], "ImageID": "sha256:aaa", "State": "exited" },
+            { "Names": ["/api"], "ImageID": "sha256:aaa", "State": "running" },
+        ]);
+        let used = image_users(&containers);
+        assert_eq!(used.get("sha256:aaa").map(Vec::len), Some(2));
+        assert!(!used.contains_key("sha256:bbb"), "an image no container uses has no users");
+    }
 
     #[test]
     fn the_bridge_names_its_interface() {

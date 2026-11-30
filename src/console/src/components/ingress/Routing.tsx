@@ -4,7 +4,7 @@ import { ArrowUpRight, Box, Boxes, CornerDownRight, ExternalLink, Folder, Globe,
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { get } from "../../api/client";
-import { type ContainerSummary, nodeAddresses, useClusters, useNodeContainers, useServices, useServers } from "../../api/hooks";
+import { type ContainerSummary, isLoopbackHost as isLoopback, nodeAddresses, useClusters, useNodeContainers, useServices, useServers } from "../../api/hooks";
 import { type RedirectRule, type RedirectTo, type RouteRule, type RuleKind, type Site, type StaticRoot, type Target, RULE_KINDS, ruleKindLabel, useSites } from "../../api/ingress";
 import { nodeName, type Service, type ServiceInstance, type Server as Node } from "../../api/types";
 import type { IngressSearch } from "../../app/router";
@@ -206,7 +206,6 @@ function rightEdge(el: HTMLElement | undefined): DOMRect | undefined {
 const DOMAINS_SHOWN = 3;
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const appRole = (r: string | undefined): Role => (r === "standby" ? "standby" : "replica");
-const isLoopback = (h: string) => h === "localhost" || h === "::1" || h.startsWith("127.");
 const isWildcard = (h: string) => h === "" || h === "0.0.0.0" || h === "::" || h === "[::]";
 const nameOf = (ctx: Ctx, id: string) => {
   const n = ctx.nodes.get(id);

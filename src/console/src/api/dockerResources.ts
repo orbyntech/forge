@@ -21,8 +21,10 @@ export interface DockerImage {
   size?: number;
   /** Unix ms. */
   created?: number;
-  /** Containers using it; Docker reports -1 when it did not count. */
+  /** Containers using it, stopped ones included; -1 or absent when unknown. */
   containers?: number;
+  /** Names of the containers using it. */
+  used_by: string[];
   dangling: boolean;
 }
 
@@ -193,6 +195,7 @@ export function normImage(v: unknown): DockerImage {
     size: num(o.size),
     created: ms(o.created),
     containers: num(o.containers),
+    used_by: strs(o.used_by),
     dangling: typeof o.dangling === "boolean" ? o.dangling : tags.length === 0,
   };
 }
