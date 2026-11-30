@@ -964,13 +964,25 @@ for every format's answer.
    - `Name="value"` or `Name=value` matches a property exactly, for example
      `Customer="acme" timeout`. Up to 8 property filters apply; free text is
      cut at 500 characters.
-6. Each row starts with a source badge, **app** (sent by a service),
-   **ctr** (container output), **jrnl** (native service journal), **file**
-   (log file), **sys** (syslog) or **gelf** (GELF), then the service and its
-   `· project/environment`, or the container name for a line without a
-   service (without its stack prefix), then `@` and the node; **err** marks
-   a stderr line. Hover the label for the full path. A long message shows its first two
-   lines. Select a row to expand it. It shows the full message, the node, the **Source** (`ingest`,
+6. Rows are grouped by day under a header (**Today**, **Yesterday**, or the
+   date), so each row shows only the time. Each row puts the message first:
+   - The coloured stripe on the left shows the level. Warnings, errors and
+     fatal events also carry a **WRN**, **ERR** or **FTL** badge after the time.
+   - The message follows the time. A long message shows its first two lines
+     (three on a phone, where it wraps onto its own line below the time).
+   - When the rows come from more than one source, a tag on the right shows
+     it: **app** (sent by a service), **ctr** (container output), **jrnl**
+     (native service journal), **file** (log file), **sys** (syslog) or
+     **gelf** (GELF).
+   - A second, muted line shows where the event came from: the service and
+     its project/environment (or the container name for a line without a
+     service, without its stack prefix), `@` and the node, **stderr**,
+     **exception** when the event has one, and the trace id. Parts the filter
+     already fixes are left out: with one service selected, rows don't repeat
+     it, and with one node selected, they don't repeat the node. Hover the
+     line for the full path.
+
+   Select a row to expand it. It shows the full message, the node, the **Source** (`ingest`,
    `container · stdout|stderr`, `journal`, `file`, `syslog` or `gelf`), the
    **Container** (a link to its page; the unit name for a journal line), the
    **Container id** and the **Stack**, the properties, the exception, the
@@ -988,6 +1000,30 @@ To search from a terminal or a script, use
 The histogram above the stream counts events per level over the window
 (the last 24 hours by default). Select **Chart** to hide or show it; the
 browser remembers your choice.
+
+### 5. Save filters as signals
+
+A signal is a named filter you apply with one click, like a signal in Seq.
+It keeps everything the page filters on: services, nodes, levels, source,
+container, stack and the search text, including property filters. For
+example, when a service's workers each log their name in a `Worker`
+property, one signal per worker gives quick filtering:
+
+1. Filter the logs, for example select the service and search
+   `Worker="pm-rotation"`, and select **Warning** and **Error**.
+2. In the **Signals** row above the filters, select **Save filter**.
+3. Enter a **Name**, for example `Rotation worker problems`, and select
+   **Save signal**. The dialog lists what the signal keeps.
+4. Select the signal's chip to apply it. The chip of the applied signal is
+   highlighted; select it again to clear the filter.
+5. To delete a signal, select the cross on its chip and confirm.
+
+Signals are personal: only you see yours, and no role can read another
+user's. A signal stores the filter, not the events, so applying it shows
+only what you may read. You can hold up to 50 signals. **Save filter** is
+unavailable when nothing is filtered or the filter is already saved. To
+manage signals from a script, use the
+[REST API](/docs/reference/rest-api/#log-signals) through `forge api call`.
 
 ## Verify
 

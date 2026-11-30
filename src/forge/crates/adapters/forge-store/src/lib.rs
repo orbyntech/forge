@@ -23,6 +23,7 @@ mod identity;
 mod installations;
 mod jobs;
 mod log_keys;
+mod log_signals;
 mod notifications;
 mod observations;
 mod passkeys;

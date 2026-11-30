@@ -7,8 +7,8 @@ use crate::logs::{ContainerContext, LogEvent, LogStream, container_event};
 
 /// Continuation lines join the event before them only within this time of it.
 const JOIN_WINDOW_MS: i64 = 2_000;
-/// Largest `exception` text built from continuation lines; later lines
-/// become events of their own.
+/// Largest text (message plus `exception`) built from continuation lines;
+/// later lines become events of their own.
 pub const MAX_JOINED_BYTES: usize = 32 * 1024;
 
 /// A logfmt line's fields. `None` unless the line has a `level=`, `lvl=` or
@@ -75,14 +75,39 @@ pub fn is_continuation(line: &str, open: bool) -> bool {
         return false;
     }
 
-    let t = line.trim_start();
     let indented = line.starts_with([' ', '\t']);
+
+    indented || is_stack_line(line) || (open && !has_prefix(line))
+}
+
+/// Whether `line` belongs to an exception: a frame (`at …`), an inner
+/// exception (`---> `, `Caused by:`), the start of a traceback or goroutine
+/// dump, or an exception header such as `System.IO.IOException: disk`.
+fn is_stack_line(line: &str) -> bool {
+    let t = line.trim_start();
     let marker = ["at ", "---> ", "--- End of", "Caused by:", "Traceback (most recent call last)", "goroutine "]
         .iter()
         .any(|m| t.starts_with(m))
         || (t.starts_with("... ") && t.ends_with(" more"));
 
-    indented || marker || (open && !has_prefix(line))
+    marker || is_exception_header(line)
+}
+
+/// Whether `line` names an exception the way .NET and Java print one after
+/// the message: a dotted type ending in `Exception` or `Error`, then `:` or
+/// nothing (`System.NullReferenceException: Object reference …`,
+/// `java.lang.IllegalStateException`). A bare `Error: …` is not one.
+fn is_exception_header(line: &str) -> bool {
+    if line.starts_with([' ', '\t']) {
+        return false;
+    }
+
+    let head = line.split(':').next().unwrap_or_default();
+    let typed = !head.is_empty()
+        && head.contains('.')
+        && head.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '`' | '+' | '$'));
+
+    typed && (head.ends_with("Exception") || head.ends_with("Error"))
 }
 
 /// Whether a line starts a block whose following lines all continue it.
@@ -102,7 +127,8 @@ fn has_prefix(line: &str) -> bool {
 }
 
 /// Builds container events line by line, joining continuation lines of the
-/// same container into the `exception` of the event before them (within
+/// same container into the event before them, exception lines into its
+/// `exception` and other indented lines into its message (within
 /// [`JOIN_WINDOW_MS`] and up to [`MAX_JOINED_BYTES`]).
 #[derive(Debug, Default)]
 pub struct ContainerLines {
@@ -125,7 +151,7 @@ impl ContainerLines {
             && last.container_id.as_deref() == Some(cx.container_id.as_str())
             && last.node_ts.is_some_and(|t| (ts_ms - t.0).abs() <= JOIN_WINDOW_MS)
             && is_continuation(line, self.open)
-            && join(last, line)
+            && join(last, line, self.open)
         {
             self.open = self.open || opens_block(line);
 
@@ -136,19 +162,36 @@ impl ContainerLines {
         self.events.push(container_event(cx, stream, ts_ms, line));
     }
 
-    /// The events, in the order their first lines came.
+    /// The events, in the order their first lines came. An event left with
+    /// no text at all (a blank line, or a prefix with nothing after it, that
+    /// nothing joined) is dropped: it would only show as an empty row.
     #[must_use]
     pub fn into_events(self) -> Vec<LogEvent> {
-        self.events
+        self.events.into_iter().filter(|e| !e.message.trim().is_empty() || e.exception.is_some()).collect()
     }
 }
 
-/// Appends `line` to `e.exception`; `false` when that would pass the cap.
-fn join(e: &mut LogEvent, line: &str) -> bool {
-    let have = e.exception.as_ref().map_or(0, String::len);
+/// Joins a continuation line to `e`; `false` when that would pass the cap.
+///
+/// Exception lines (frames, inner exceptions, an exception header, anything
+/// inside a traceback or after the exception started) go to `e.exception`.
+/// Other indented lines, such as a banner or a multi-line message, extend the
+/// message instead, so they are not shown as an exception.
+fn join(e: &mut LogEvent, line: &str, open: bool) -> bool {
+    let have = e.exception.as_ref().map_or(0, String::len) + e.message.len();
 
     if have + line.len() + 1 > MAX_JOINED_BYTES {
         return false;
+    }
+
+    if !(open || e.exception.is_some() || is_stack_line(line)) {
+        if !e.message.is_empty() {
+            e.message.push('\n');
+        }
+
+        e.message.push_str(line);
+
+        return true;
     }
 
     match &mut e.exception {
@@ -203,13 +246,66 @@ mod tests {
         l.push(&a, LogStream::Stdout, 9_000, "   at Late.Frame()");
         let e = l.into_events();
 
-        assert_eq!(e.len(), 4, "{e:#?}");
+        assert_eq!(e.len(), 3, "{e:#?}");
         assert_eq!(e[0].message, "Request failed");
-        assert_eq!(e[1].message, "System.InvalidOperationException: boom");
-        assert!(e[1].exception.as_deref().unwrap().contains("at Api.Orders.Get()"));
-        assert!(e[1].exception.as_deref().unwrap().contains("---> System.IO.IOException"));
-        assert_eq!(e[2].container_id.as_deref(), Some("c2"), "another container's line is not joined");
-        assert!(e[3].exception.is_none(), "too late to join");
+        let x = e[0].exception.as_deref().unwrap();
+        assert!(x.starts_with("System.InvalidOperationException: boom"), "the header joins the message before it: {x}");
+        assert!(x.contains("at Api.Orders.Get()"));
+        assert!(x.contains("---> System.IO.IOException"));
+        assert_eq!(e[1].container_id.as_deref(), Some("c2"), "another container's line is not joined");
+        assert!(e[2].exception.is_none(), "too late to join");
+    }
+
+    /// Found on the lab: Serilog's console sink prints the exception header
+    /// on its own line after the message, and with stack traces turned off
+    /// there are no frames, so the header was an Information event alone.
+    #[test]
+    fn an_exception_header_alone_joins_the_error_before_it() {
+        let a = cx("c1");
+        let mut l = ContainerLines::new();
+        l.push(
+            &a,
+            LogStream::Stdout,
+            1_000,
+            "[01:16:33 Genie.Api [Error] Unhandled exception on \"POST\" \"/api/v1/x\"",
+        );
+        l.push(
+            &a,
+            LogStream::Stdout,
+            1_000,
+            "System.NullReferenceException: Object reference not set to an instance of an object.",
+        );
+        l.push(&a, LogStream::Stdout, 1_100, "Error: not an exception type, a plain line");
+        let e = l.into_events();
+
+        assert_eq!(e.len(), 2, "{e:#?}");
+        assert_eq!(
+            e[0].exception.as_deref(),
+            Some("System.NullReferenceException: Object reference not set to an instance of an object.")
+        );
+        assert!(e[1].exception.is_none());
+    }
+
+    /// Found on the lab: an ASCII-art banner (indented lines after an empty
+    /// message) showed as an empty event with an `exception`.
+    #[test]
+    fn indented_lines_that_are_not_a_stack_extend_the_message() {
+        let a = cx("c1");
+        let mut l = ContainerLines::new();
+        l.push(&a, LogStream::Stdout, 1_000, "");
+        l.push(&a, LogStream::Stdout, 1_000, " ██╗    ██╗ ██████╗");
+        l.push(&a, LogStream::Stdout, 1_000, " ██║    ██║██╔═══██╗");
+        l.push(&a, LogStream::Stdout, 1_200, "");
+        l.push(&a, LogStream::Stdout, 1_200, "Listening on :8080");
+        l.push(&a, LogStream::Stdout, 1_200, "    with 4 workers");
+        l.push(&a, LogStream::Stdout, 1_300, "[06:19:49 Genie.Api [Information] ");
+        let e = l.into_events();
+
+        assert_eq!(e.len(), 2, "{e:#?}");
+        assert!(e[0].exception.is_none(), "{e:#?}");
+        assert_eq!(e[0].message, " ██╗    ██╗ ██████╗\n ██║    ██║██╔═══██╗");
+        assert!(e[1].exception.is_none());
+        assert_eq!(e[1].message, "Listening on :8080\n    with 4 workers");
     }
 
     #[test]

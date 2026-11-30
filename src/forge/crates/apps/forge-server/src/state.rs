@@ -108,6 +108,8 @@ pub struct Services {
     pub analytics_maps: Arc<crate::analytics_worker::MapsPublisher>,
     /// Service logs: ingest keys and the log console (D-128).
     pub logs: Arc<crate::logs::Logs>,
+    /// Per-user saved log filters (signals).
+    pub log_signals: Arc<crate::log_signals::LogSignalService>,
     /// Per-user pins in the console sidebar.
     pub pins: Arc<crate::pins::PinService>,
     /// Logs and metrics of every Docker container on the nodes.
@@ -211,6 +213,10 @@ impl Services {
             sink: analytics_client.clone(),
             clock: clock.clone(),
             envelope: envelope.clone(),
+        }));
+        let log_signals = Arc::new(crate::log_signals::LogSignalService::new(crate::log_signals::SignalDeps {
+            signals: Arc::new(store.clone()),
+            clock: clock.clone(),
         }));
         let pins = Arc::new(crate::pins::PinService::new(crate::pins::PinDeps {
             pins: Arc::new(store.clone()),
@@ -812,6 +818,7 @@ impl Services {
             analytics_worker,
             analytics_maps,
             logs,
+            log_signals,
             pins,
             container_telemetry,
             analytics_control,

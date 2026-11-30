@@ -112,6 +112,7 @@ export const logKeys = {
   tail: (f: LogFilter) => ["logs", "tail", ...filterKey(f)] as const,
   histogram: (f: LogFilter) => ["logs", "histogram", ...filterKey(f)] as const,
   ingestKeys: (app: string) => ["logs", "keys", app] as const,
+  signals: () => ["logs", "signals"] as const,
 };
 
 function params(f: LogFilter, extra: Record<string, string | number | undefined> = {}): string {
@@ -263,6 +264,69 @@ export const revealLogIngestKey = (id: string) =>
 
 export const useRevokeLogIngestKey = (app: string) =>
   useAction((id: string) => api<void>("DELETE", `/api/v1/log-keys/${enc(id)}`), [logKeys.ingestKeys(app)]);
+
+/** A signal's stored filter: the same fields as {@link LogFilter}, as the server returns them. */
+export interface LogSignalFilter {
+  services?: string[];
+  instances?: string[];
+  nodes?: string[];
+  levels?: LogLevel[];
+  source?: LogSource;
+  container?: string;
+  stack?: string;
+  q?: string;
+}
+
+/** A user's saved log filter ("signal"). Personal: only its owner sees it. */
+export interface LogSignal {
+  id: string;
+  name: string;
+  filter: LogSignalFilter;
+  created_at: number;
+  updated_at: number;
+}
+
+/** The parts of a log filter a signal stores, without empty values. */
+export function signalFilter(f: LogFilter): LogSignalFilter {
+  const list = (v?: string[]) => (v?.length ? [...v].sort() : undefined);
+  const text = (v?: string) => v?.trim() || undefined;
+  return {
+    services: list(f.services),
+    instances: list(f.instances),
+    nodes: list(f.nodes),
+    levels: f.levels?.length ? [...f.levels].sort() : undefined,
+    source: f.source,
+    container: text(f.container),
+    stack: text(f.stack),
+    q: text(f.q),
+  };
+}
+
+/** Whether a filter is what a signal stores (order and empty values ignored). */
+export function isSignal(f: LogFilter, s: LogSignal): boolean {
+  return JSON.stringify(signalFilter(f)) === JSON.stringify(signalFilter(s.filter));
+}
+
+/** Whether a filter selects anything, so it can be saved as a signal. */
+export const hasFilter = (f: LogFilter) => Object.values(signalFilter(f)).some((v) => v !== undefined);
+
+export function useLogSignals() {
+  return useQuery({
+    queryKey: logKeys.signals(),
+    queryFn: async () => {
+      const r = await get<{ items?: LogSignal[] }>("/api/v1/me/log-signals");
+      return Array.isArray(r?.items) ? r.items : [];
+    },
+  });
+}
+
+export const useSaveLogSignal = () =>
+  useAction((b: { name: string; filter: LogSignalFilter }) => post<LogSignal>("/api/v1/me/log-signals", b), [logKeys.signals()]);
+
+export const useUpdateLogSignal = () =>
+  useAction((b: { id: string; name: string; filter: LogSignalFilter }) => api<LogSignal>("PUT", `/api/v1/me/log-signals/${enc(b.id)}`, { name: b.name, filter: b.filter }), [logKeys.signals()]);
+
+export const useDeleteLogSignal = () => useAction((id: string) => api<void>("DELETE", `/api/v1/me/log-signals/${enc(id)}`), [logKeys.signals()]);
 
 /** Parses the `levels` URL value; unknown names are dropped. */
 export const parseLevels = (v: unknown): LogLevel[] | undefined => {

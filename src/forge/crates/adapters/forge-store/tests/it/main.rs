@@ -6,6 +6,7 @@ mod alerts;
 mod audit;
 mod deploy;
 mod files;
+mod log_signals;
 mod migrations;
 mod notifications;
 mod observations;

@@ -39,6 +39,7 @@ pub mod health_ingest;
 pub mod health_secrets;
 pub mod install;
 pub mod jobs;
+pub mod log_signals;
 pub mod logs;
 pub mod measures;
 pub mod metrics;

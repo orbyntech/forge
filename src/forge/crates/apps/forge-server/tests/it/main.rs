@@ -46,6 +46,7 @@ mod environments;
 mod files;
 mod idempotency;
 mod installer_docs;
+mod log_signals;
 mod login_challenge;
 mod mcp;
 mod names;

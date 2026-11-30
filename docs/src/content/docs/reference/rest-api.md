@@ -422,6 +422,46 @@ entity's id. A pin in the list:
 | `position` | integer | Sort key, ascending |
 | `created_at` | integer | When it was pinned, epoch milliseconds |
 
+## Log signals
+
+Your saved log filters ("signals"), which the console shows above the
+**Logs** page filters. Signals are personal: every request reads or writes
+only the caller's own signals, and no role can read another user's. A signal
+stores a filter, never log data; applying it runs an ordinary log search,
+which needs `log.read` on the services as usual. The CLI reaches these
+through `forge api call`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/me/log-signals` | authenticated — `{items: [Signal]}` ordered by `name` |
+| POST | `/me/log-signals` | authenticated — `{name, filter}`. `201` with the signal. `400` for a bad name (1–60 characters on one line), an empty filter, an unknown level or source, or a list or text over its limit; `409` `signal_name_taken` when you have a signal with that name; `409` `signal_limit` when you hold 50 already; `422` for an unknown field. Audited (`user.log_signal.create`) |
+| PUT | `/me/log-signals/{id}` | authenticated — `{name, filter}` replaces both. `200` with the signal. `404` if you have no such signal; `409` `signal_name_taken`; other errors as for `POST`. Audited (`user.log_signal.update`) |
+| DELETE | `/me/log-signals/{id}` | authenticated — deletes it. Idempotent, `204` even when there was none. Audited (`user.log_signal.delete`) |
+
+A signal:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | The signal's id |
+| `name` | string | 1–60 characters, unique among your signals; surrounding spaces are trimmed |
+| `filter` | object | The filter below |
+| `created_at`, `updated_at` | integer | Epoch milliseconds |
+
+`filter` holds the same fields as the **Logs** page URL. Every field is
+optional and they combine with AND; at least one must be set. Lists are
+sorted and repeats dropped when saved.
+
+| Field | Type | Description | Example |
+| --- | --- | --- | --- |
+| `services` | list of service ids | Whole services, every node (up to 100) | `["<service-id>"]` |
+| `instances` | list of `serviceId:serverId` | Single nodes of services, OR'ed with `services` (up to 100) | `["<service-id>:<node-id>"]` |
+| `nodes` | list of node ids | Only events from these nodes (up to 100) | `["<node-id>"]` |
+| `levels` | list of levels | `Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal` | `["Warning", "Error"]` |
+| `source` | string | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | `"ingest"` |
+| `container` | string | A container name | `"forge-app-test-api"` |
+| `stack` | string | A compose stack | `"test/shop"` |
+| `q` | string | Search text: free words and `Property="value"` filters, up to 500 characters | `"Worker=\"pm-rotation\" timeout"` |
+
 ## Passkeys
 
 WebAuthn passkeys for sign-in and step-up. See [Passkeys](/docs/guides/passkeys/)

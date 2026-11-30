@@ -6181,3 +6181,11 @@ hand.
 **Why.** Some apps only write files (owner's choice to finish file tailing in the issue 5 PR). The helper already runs as root, and the path policy keeps it to data the service owns. That's the same trust as its bind mounts, so no new approval step is needed.
 
 **Trade-offs.** Positions are saved every 15 seconds, not on acknowledgement, so a helper crash can repeat or skip up to that window. Lines carry the time they were read, not a time from the file, unless their own prefix gives one. Polling costs a `stat` per file per second. It shares the container telemetry switch and buffer. After the security review of #69, every read resolves the path beneath its root with `openat2` (no symlinks, no magic links) as an `O_PATH` handle, requires a regular file with one link, and only then reopens that inode for reading. So a link swapped in between reads, a FIFO, a device or a hard link to another file is never read. This needs Linux 5.6 or later; older kernels read no log files.
+
+## D-190 Log signals: personal saved log filters
+
+**Decision.** A user can save the Logs page filter under a name (a "signal", as in Seq) and apply it with one click. Signals live in `log_signals` (migration 0015): id, user, name, the filter as JSON (services, instances, nodes, levels, source, container, stack, search text) and times, unique by user and name, at most 50 per user, deleted with the user. `/api/v1/me/log-signals` lists, creates, replaces and deletes the caller's own signals. The filter is a typed struct (`forge_core::log_signals::LogSignalFilter`, unknown fields refused) that is normalized and size-checked before it is stored. Changes are audited as `user.log_signal.create`, `.update` and `.delete`.
+
+**Why.** Operators filter on the same things again and again, for example one worker of a service by a `Worker` property that Serilog sends (owner's request while testing WorkPilot). Seq's signals are the model they know.
+
+**Trade-offs.** Personal only, like pins, so no new Cedar action is needed: a signal is a filter, not data, and applying it runs an ordinary search that checks `log.read`. A signal that names a service the user can no longer read just finds nothing. Shared (workspace) signals and combining several signals at once are left for later; they need an action for managing shared signals and a merge rule for the filters.

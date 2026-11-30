@@ -858,8 +858,11 @@ fn plain_prefix(line: &str) -> (Option<LogLevel>, &str) {
     }
 }
 
-/// Serilog's console prefixes: `[16:59:23 INF] msg` and
-/// `[16:59:23 [Information] msg`. `None` for any other line.
+/// Serilog's console prefixes: `[16:59:23 INF] msg`,
+/// `[16:59:23 [Information] msg`, and with the source context between the
+/// time and the level, `[16:59:23 Genie.Api [Information] msg` (an output
+/// template of `[{Timestamp} {SourceContext} [{Level}] {Message}`). `None`
+/// for any other line.
 fn bracketed_prefix(rest: &str) -> Option<(Option<LogLevel>, &str)> {
     let inner = rest.strip_prefix('[')?;
     let end = inner.find(char::is_whitespace)?;
@@ -868,7 +871,18 @@ fn bracketed_prefix(rest: &str) -> Option<(Option<LogLevel>, &str)> {
         return None;
     }
 
-    let after = inner[end..].trim_start();
+    let mut after = inner[end..].trim_start();
+
+    // A source context: one word without brackets, then the bracketed level.
+    if !after.starts_with('[')
+        && let Some(gap) = after.find(char::is_whitespace)
+        && !after[..gap].contains(['[', ']'])
+        && after[gap..].trim_start().starts_with('[')
+        && LogLevel::parse_lenient(after[..gap].trim_end_matches(']')).is_none()
+    {
+        after = after[gap..].trim_start();
+    }
+
     let after = after.strip_prefix('[').unwrap_or(after);
     let close = after.find(']')?;
     let level = LogLevel::parse_lenient(&after[..close])?;
@@ -1111,6 +1125,17 @@ mod tests {
         assert_eq!(p("2026-11-29 16:59:23 | WARN | low disk"), (Some(LogLevel::Warning), "low disk"));
         assert_eq!(p("16:59:23 DEBUG cache miss"), (Some(LogLevel::Debug), "cache miss"));
         assert_eq!(p("[1/3] building"), (None, "[1/3] building"), "a bracket without a time is left alone");
+        assert_eq!(
+            p("[16:59:23 Genie.Engine.Storage.S3StorageProvider [Information] S3 ready"),
+            (Some(LogLevel::Information), "S3 ready"),
+            "a source context between the time and the level"
+        );
+        assert_eq!(p("[06:19:49 Genie.Api [Information] "), (Some(LogLevel::Information), ""));
+        assert_eq!(
+            p("[16:59:23 Some text [maybe] here"),
+            (None, "Some text [maybe] here"),
+            "no level: only the time goes"
+        );
 
         let e = container_event(
             &ccx(None),

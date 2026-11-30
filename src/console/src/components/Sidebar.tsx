@@ -14,7 +14,7 @@ export function Sidebar({ onSearch, mobileOpen = false }: { onSearch: () => void
   const path = useRouterState({ select: (s) => s.location.pathname });
   return (
     <aside
-      className={`sidebar-ocean fixed inset-y-0 left-0 z-30 flex-col border-r transition-[width] ${mobileOpen ? "flex" : "hidden md:flex"}`}
+      className={`sidebar-ocean fixed inset-y-0 left-0 flex-col border-r transition-[width] ${mobileOpen ? "z-50 flex" : "z-30 hidden md:flex"}`}
       style={{ width: collapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.open }}
     >
       <FleetPanel collapsed={collapsed} path={path} onSearch={onSearch} />
