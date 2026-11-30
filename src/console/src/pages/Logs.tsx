@@ -117,6 +117,13 @@ export function Logs() {
   const off = analyticsUnavailable(events.error) ?? analyticsUnavailable(histogram.error);
   const pages = events.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.events.map((e) => ({ e, fresh: !!p.arrived })));
+  const onlyService = filter.services?.length === 1 && !filter.instances?.length ? filter.services[0] : undefined;
+  const onlyInstance = !filter.services?.length && filter.instances?.length === 1 ? filter.instances[0]?.split(":") : undefined;
+  const ctx: RowContext = {
+    service: onlyService ?? onlyInstance?.[0],
+    node: filter.nodes?.length === 1 ? filter.nodes[0] : onlyInstance?.[1],
+    showSource: !filter.source && new Set(rows.map((r) => r.e.source)).size > 1,
+  };
 
   const appendToken = (t: string) => setFilter({ ...filter, q: [filter.q?.trim(), t].filter(Boolean).join(" ") });
 
@@ -196,7 +203,7 @@ export function Logs() {
               <>
                 <ul role="list" className="divide-y divide-line/70">
                   {rows.map(({ e, fresh }) => (
-                    <Row key={e.id} e={e} env={envPaths.of(e.environment_id)} fresh={fresh} onToken={appendToken} />
+                    <Row key={e.id} e={e} env={envPaths.of(e.environment_id)} fresh={fresh} ctx={ctx} onToken={appendToken} />
                   ))}
                 </ul>
                 <FeedTail hasMore={!!events.hasNextPage} loading={events.isFetchingNextPage} more={() => void events.fetchNextPage()} error={events.isFetchNextPageError} />
@@ -418,44 +425,90 @@ const shortContainer = (e: LogEvent) => {
   return n.replace(/-\d+$/, "") || n;
 };
 
-function Row({ e, env, fresh, onToken }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; onToken: (t: string) => void }) {
+/** What the filter already fixes, so rows don't repeat it on every line. */
+interface RowContext {
+  /** Every row comes from this one service. */
+  service?: string;
+  /** Every row comes from this one node. */
+  node?: string;
+  /** Show the source tag: rows come from more than one source. */
+  showSource: boolean;
+}
+
+/** Levels loud enough to carry a text badge; the others show only the stripe. */
+const LOUD: ReadonlySet<LogLevel> = new Set<LogLevel>(["Warning", "Error", "Fatal"]);
+
+/**
+ * One event, message first. Line 1: time, a badge for warnings and worse, the
+ * message and the source tag. Line 2 (muted): where it came from, without the
+ * parts the filter already fixes. On narrow screens the message wraps onto its
+ * own full-width line, so it is never squeezed by the metadata.
+ */
+function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; ctx: RowContext; onToken: (t: string) => void }) {
   const [open, setOpen] = useState(false);
   const lv = LEVEL[e.level];
   const fatal = e.level === "Fatal";
+  const showService = !(ctx.service && e.service_id === ctx.service);
+  const showNode = !!e.node && !(ctx.node && e.server_id === ctx.node);
+  const origins: ReactNode[] = [];
+
+  if (showService) {
+    if (e.service) {
+      origins.push(
+        <span key="svc" className="rounded border border-line px-1 text-muted">
+          {e.service}
+        </span>,
+      );
+      if (env) origins.push(<span key="env">{env.path}</span>);
+    } else origins.push(<span key="ctr" className="font-mono">{shortContainer(e)}</span>);
+  }
+
+  if (showNode) origins.push(<span key="node" className="font-mono">@{e.node}</span>);
+  if (e.stream === "stderr") origins.push(<span key="err" className="font-mono text-bad">stderr</span>);
+  if (e.exception) origins.push(<span key="exc" className="text-bad">exception</span>);
+  if (e.trace_id) origins.push(<span key="trace" className="font-mono" title={e.trace_id}>trace {e.trace_id.slice(0, 8)}</span>);
+
   return (
     <li className={`relative ${fresh ? "log-fresh" : ""} ${fatal ? "bg-fatal-soft" : ""}`}>
-      <span aria-hidden className={`absolute inset-y-0 left-0 ${fatal ? "w-1" : "w-0.5"} ${lv.stripe}`} />
+      <span aria-hidden className={`absolute inset-y-0 left-0 ${LOUD.has(e.level) ? "w-1" : "w-0.5"} ${lv.stripe}`} />
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 items-baseline gap-2 py-1 pr-3 pl-2.5 text-left text-[13px] hover:bg-panel-2 focus-visible:bg-panel-2"
+        className="flex w-full min-w-0 items-start gap-2 py-1.5 pr-3 pl-2.5 text-left text-[13px] hover:bg-panel-2 focus-visible:bg-panel-2"
       >
-        {open ? <ChevronDown className="size-3.5 shrink-0 self-center text-faint" /> : <ChevronRight className="size-3.5 shrink-0 self-center text-faint" />}
-        <time className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
-          {stamp(e.ts)}
-        </time>
-        <span className={`w-9 shrink-0 rounded px-1 text-center font-mono text-[10px] leading-4 ${lv.chip}`} title={e.level}>
-          {lv.short}
-        </span>
-        <span className={`w-8 shrink-0 rounded px-1 text-center text-[10px] leading-4 ${e.source === "ingest" ? "bg-panel-2 text-muted" : "bg-accent-soft text-accent"}`} title={SOURCE_TITLE[e.source]}>
-          {SOURCE_TAG[e.source]}
-        </span>
-        <span className="flex max-w-[22rem] shrink-0 min-w-0 items-baseline gap-1 text-xs" title={origin(e, env)}>
-          {e.service ? (
-            <>
-              <span className="min-w-0 shrink truncate text-muted">{e.service}</span>
-              {env && <span className="min-w-0 shrink-[2] truncate text-faint">· {env.path}</span>}
-            </>
-          ) : (
-            <span className="min-w-0 shrink truncate font-mono text-[11px] text-muted">{shortContainer(e)}</span>
+        {open ? <ChevronDown className="mt-0.5 size-3.5 shrink-0 text-faint" /> : <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-faint" />}
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap">
+            <time className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
+              {stamp(e.ts)}
+            </time>
+            {LOUD.has(e.level) ? (
+              <span className={`shrink-0 rounded px-1 font-mono text-[10px] leading-4 ${lv.chip}`} title={e.level}>
+                {lv.short}
+              </span>
+            ) : (
+              <span className="sr-only">{e.level}</span>
+            )}
+            <span className={`order-last line-clamp-3 min-w-0 basis-full [overflow-wrap:anywhere] sm:order-none sm:line-clamp-2 sm:flex-1 sm:basis-auto ${fatal ? "font-semibold" : ""}`}>
+              <Message e={e} />
+            </span>
+            {ctx.showSource && (
+              <span className="ml-auto shrink-0 rounded bg-panel-2 px-1 text-[10px] leading-4 text-muted sm:ml-0" title={SOURCE_TITLE[e.source]}>
+                {SOURCE_TAG[e.source]}
+              </span>
+            )}
+          </span>
+          {origins.length > 0 && (
+            <span className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[11px] text-faint" title={origin(e, env)}>
+              {origins.map((o, i) => (
+                <span key={i} className="flex min-w-0 items-baseline gap-x-1.5">
+                  {i > 0 && <span aria-hidden>·</span>}
+                  {o}
+                </span>
+              ))}
+            </span>
           )}
-          {e.node && <span className="min-w-0 shrink-[3] truncate font-mono text-[11px] text-faint">@{e.node}</span>}
-          {e.stream === "stderr" && <span className="shrink-0 font-mono text-[10px] text-bad">err</span>}
-        </span>
-        <span className={`line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] ${fatal ? "font-semibold" : ""}`}>
-          <Message e={e} />
-          {e.exception && <span className="ml-2 text-xs text-bad">· exception</span>}
         </span>
       </button>
       {open && <Detail e={e} env={env} onToken={onToken} />}

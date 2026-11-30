@@ -42,7 +42,10 @@ function Shell() {
   const [jobs, setJobs] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [dockWanted, setDockWanted] = useState(false);
-  const [mobileNav, setMobileNav] = useState(false);
+  // The phone drawer is open for the page it was opened on, so following a
+  // link in it closes it without an effect.
+  const [mobileNavAt, setMobileNavAt] = useState<string | null>(null);
+  const mobileNav = mobileNavAt === path;
   const [lines, setLines] = useState<StreamLine[]>([]);
 
   const onEvent = useCallback((ev: LiveEvent) => setLines((l) => [...l.slice(-499), eventLine(ev)]), []);
@@ -55,12 +58,12 @@ function Shell() {
       <RouteProgress />
       <Sidebar onSearch={() => setPalette(true)} mobileOpen={mobileNav} />
       {mobileNav && (
-        <div className="fixed inset-0 z-40 md:hidden" onClick={() => setMobileNav(false)}>
+        <div className="fixed inset-0 z-40 md:hidden" onClick={() => setMobileNavAt(null)} aria-hidden="true">
           <div className="absolute inset-0 bg-black/40" />
         </div>
       )}
       <div className={`flex min-w-0 flex-1 flex-col transition-[margin] ${sidebarCollapsed ? "md:ml-[56px]" : "md:ml-[216px]"}`}>
-        <Header onJobs={openJobs} onMobileNav={() => setMobileNav(true)} />
+        <Header onJobs={openJobs} onMobileNav={() => setMobileNavAt(path)} />
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">
           <div className="mx-auto max-w-[1600px]">
             {workspace.isError ? (

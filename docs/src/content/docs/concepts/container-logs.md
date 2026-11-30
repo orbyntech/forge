@@ -111,19 +111,36 @@ extra property.
 
 ## Multi-line events
 
-Stack traces span several lines. Forge joins a line into the `exception`
-of the event before it when all of these hold:
+Stack traces and other output span several lines. Forge joins a line into
+the event before it when all of these hold:
 
 - The line comes from the same container.
 - It came within 2 seconds of that event.
-- It looks like a continuation: it is indented; starts with `at `,
-  `---> `, `--- End of`, `Caused by:`, `Traceback (most recent call last)`
-  or `goroutine `; or is a `... N more` line.
+- It looks like a continuation:
+  - it is indented;
+  - it starts with `at `, `---> `, `--- End of`, `Caused by:`,
+    `Traceback (most recent call last)` or `goroutine `, or is a
+    `... N more` line;
+  - it names an exception the way .NET and Java print one after the message:
+    a dotted type ending in `Exception` or `Error`, such as
+    `System.NullReferenceException: Object reference not set …`. A bare
+    `Error: …` line is not one.
 - After a Python `Traceback` or a Go `goroutine` line, every following line
   without a time or level prefix joins too, such as Python's final
   `ValueError: …` and Go's frame names.
-- The joined `exception` stays within 32 KiB. Later lines become events of
-  their own.
+- The joined text stays within 32 KiB. Later lines become events of their
+  own.
+
+Where a joined line goes:
+
+- Exception lines go to the event's `exception`: frames, inner exceptions,
+  exception names, every line inside a traceback or goroutine dump, and every
+  line after the exception started. So `Unhandled exception …` followed by
+  `System.NullReferenceException: …` and its frames is one event, with the
+  level of the first line.
+- Other indented lines extend the message, for example a multi-line message
+  or an ASCII-art banner a service prints at startup. They are not shown as
+  an exception.
 
 Joining happens within one upload from the node, so a trace split across
 two uploads shows as two events. A blank line or a JSON object never joins.

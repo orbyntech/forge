@@ -964,13 +964,24 @@ for every format's answer.
    - `Name="value"` or `Name=value` matches a property exactly, for example
      `Customer="acme" timeout`. Up to 8 property filters apply; free text is
      cut at 500 characters.
-6. Each row starts with a source badge, **app** (sent by a service),
-   **ctr** (container output), **jrnl** (native service journal), **file**
-   (log file), **sys** (syslog) or **gelf** (GELF), then the service and its
-   `· project/environment`, or the container name for a line without a
-   service (without its stack prefix), then `@` and the node; **err** marks
-   a stderr line. Hover the label for the full path. A long message shows its first two
-   lines. Select a row to expand it. It shows the full message, the node, the **Source** (`ingest`,
+6. Each row puts the message first:
+   - The coloured stripe on the left shows the level. Warnings, errors and
+     fatal events also carry a **WRN**, **ERR** or **FTL** badge after the time.
+   - The message follows the time. A long message shows its first two lines
+     (three on a phone, where it wraps onto its own line below the time).
+   - When the rows come from more than one source, a tag on the right shows
+     it: **app** (sent by a service), **ctr** (container output), **jrnl**
+     (native service journal), **file** (log file), **sys** (syslog) or
+     **gelf** (GELF).
+   - A second, muted line shows where the event came from: the service and
+     its project/environment (or the container name for a line without a
+     service, without its stack prefix), `@` and the node, **stderr**,
+     **exception** when the event has one, and the trace id. Parts the filter
+     already fixes are left out: with one service selected, rows don't repeat
+     it, and with one node selected, they don't repeat the node. Hover the
+     line for the full path.
+
+   Select a row to expand it. It shows the full message, the node, the **Source** (`ingest`,
    `container · stdout|stderr`, `journal`, `file`, `syslog` or `gelf`), the
    **Container** (a link to its page; the unit name for a journal line), the
    **Container id** and the **Stack**, the properties, the exception, the
