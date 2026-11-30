@@ -32,7 +32,9 @@ For containers and stacks, see [Containers](/docs/guides/containers/).
    **Containers**, **Images**, **Volumes**, **Networks**, **Events** or
    **Disk**. The sub-tab is part of the page address, so you can link to it.
 2. **Images.** Filter by tag, id or digest, and narrow to **Dangling**
-   (untagged layers) or **Unused** (no container uses it).
+   (untagged layers) or **Unused** (no container uses it, running or
+   stopped; such images carry an **unused** badge and can be pruned). Hover
+   the **Containers** count to see which containers use an image.
    - **Pull image** takes a reference such as `nginx:1.27` or
      `ghcr.io/org/app:1.2`. The pull runs as a job; the toast's
      **Follow job** opens its live log.

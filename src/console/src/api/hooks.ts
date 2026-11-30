@@ -910,6 +910,19 @@ export function nodeAddresses(n: { facts?: unknown } | null | undefined): string
   return out.filter(Boolean);
 }
 
+/** Whether a host name or address only reaches the machine itself. */
+export const isLoopbackHost = (h: string) => h === "localhost" || h === "::1" || h.startsWith("127.");
+
+/**
+ * The host a browser should use to reach a node's published ports: for the
+ * control node, the host the console was opened on; otherwise its first
+ * non-loopback address. `undefined` when none is known.
+ */
+export function nodeBrowseHost(n: { role?: string; facts?: unknown }): string | undefined {
+  if (n.role === "control" && typeof window !== "undefined" && window.location.hostname) return window.location.hostname;
+  return nodeAddresses(n).find((a) => !isLoopbackHost(a));
+}
+
 export const useContainerAction = (server: string) =>
   useAction(
     (b: ContainerCallBody) => containerCall<unknown>(server, b),

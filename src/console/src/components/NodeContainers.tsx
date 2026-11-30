@@ -7,6 +7,7 @@ import {
   type ContainerSummary,
   type DockerInfo,
   containerCall,
+  nodeBrowseHost,
   useContainerAction,
   useContainerQuery,
 } from "../api/hooks";
@@ -16,7 +17,11 @@ import { useStacks } from "../api/stacks";
 import { AdoptContainerDialog, isForgeServiceContainer } from "./AdoptContainer";
 import { StoredContainerLogs } from "./containers/StoredContainerLogs";
 import { StackTable } from "./stacks/StackList";
-import { RowMenu, type RowAction, useRowMenu, Button, Confirm, Empty, ErrorNote, IconButton, Modal, Mono, Panel, Skeleton, Status, Table, Td, bytes } from "./ui";
+import { Pager, usePaged } from "./Pager";
+import { ContainerPorts } from "./containers/ContainerPorts";
+import { ComposeProjectTable, type ComposeBulkOp } from "./containers/ComposeProjectTable";
+import { type ComposeProject, composeProjectOf, groupComposeProjects } from "./containers/composeProjects";
+import { Badge, RowMenu, type RowAction, useRowMenu, Button, Confirm, Empty, ErrorNote, IconButton, Modal, Mono, Panel, Skeleton, Status, Table, Td, bytes } from "./ui";
 
 /** Binary units; `—` for 0 or unknown (Docker reports 0 for "no limit"). */
 const fmtBytes = (n?: number | null) => (n ? bytes(n) : "—");
@@ -40,10 +45,22 @@ export function NodeContainers({ node }: { node: Server }) {
     void navigate({ to: "/nodes/$nodeId/containers/$containerId", params: { nodeId: node.id, containerId: c.id }, search: tab ? { tab } : {} });
   const [stats, setStats] = useState<Record<string, { cpu_percent: number; memory_bytes: number; memory_limit: number }>>({});
 
+  // Containers of one compose project sit together; loose containers come last.
   const rows = useMemo(
-    () => (list.data?.result ?? []).filter((c) => `${c.name} ${c.image} ${c.state}`.toLowerCase().includes(q.toLowerCase())),
+    () =>
+      (list.data?.result ?? [])
+        .filter((c) => `${c.name} ${c.image} ${c.state} ${composeProjectOf(c) ?? ""}`.toLowerCase().includes(q.toLowerCase()))
+        .sort((a, b) => {
+          const pa = composeProjectOf(a) ?? "\uffff";
+          const pb = composeProjectOf(b) ?? "\uffff";
+          return pa === pb ? a.name.localeCompare(b.name) : pa.localeCompare(pb);
+        }),
     [list.data, q],
   );
+  const paged = usePaged(rows, { reset: q });
+  const address = nodeBrowseHost(node);
+  const projects = useMemo(() => groupComposeProjects(list.data?.result ?? []), [list.data]);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const run = (op: "start" | "stop" | "restart" | "remove", c?: ContainerSummary) =>
     act.mutate(
@@ -57,6 +74,47 @@ export function NodeContainers({ node }: { node: Server }) {
         onError: (e) => toast(errorText(e), "error"),
       },
     );
+
+  // One call per container through the shared action (which invalidates the
+  // container and job queries), so a failure names its container. Order is
+  // the list's, not Compose's `depends_on`; the docs say so.
+  const runBulk = async (op: ComposeBulkOp, p: ComposeProject) => {
+    setBulkBusy(true);
+    let failed = 0;
+
+    for (const c of p.containers) {
+      try {
+        const r = await act.mutateAsync({ op, id: c.id });
+        if (r.status === "failed") {
+          failed += 1;
+          toast(`${c.name}: ${r.error ?? `${op} failed`}`, "error");
+        }
+      } catch (e) {
+        failed += 1;
+        toast(`${c.name}: ${errorText(e)}`, "error");
+      }
+    }
+
+    setBulkBusy(false);
+    if (!failed) toast(`${op} ${p.name}: ${p.containers.length} container${p.containers.length === 1 ? "" : "s"} done`);
+  };
+
+  const busy = act.isPending || bulkBusy;
+  const wait = busy ? "Another container action is running" : undefined;
+  const actionsFor = (c: ContainerSummary): RowAction[] => {
+    const up = c.state === "running";
+    return [
+      { label: "Open", icon: Container, onSelect: () => openContainer(c) },
+      { label: "Logs", icon: FileText, tone: "accent", onSelect: () => openContainer(c, "logs") },
+      { label: "Shell", icon: SquareTerminal, disabled: !up, hint: up ? undefined : "The container is not running", onSelect: () => openContainer(c, "shell") },
+      up
+        ? { label: "Stop", icon: Square, tone: "bad", disabled: busy, hint: wait, onSelect: () => run("stop", c) }
+        : { label: "Start", icon: Play, tone: "ok", disabled: busy, hint: wait, onSelect: () => run("start", c) },
+      { label: "Restart", icon: RotateCw, tone: "warn", disabled: busy, hint: wait, onSelect: () => run("restart", c) },
+      { label: "Adopt as service", icon: Boxes, hidden: isForgeServiceContainer(c.name), onSelect: () => setAdopting(c) },
+      { label: "Remove", icon: Trash2, danger: true, disabled: busy, hint: wait, onSelect: () => setRemoving(c) },
+    ];
+  };
 
   const loadStats = async (c: ContainerSummary) => {
     const r = await containerCall<{ cpu_percent: number; memory_bytes: number; memory_limit: number }>(node.id, { op: "stats", id: c.id });
@@ -132,14 +190,16 @@ export function NodeContainers({ node }: { node: Server }) {
               <button
                 key={t}
                 onClick={() => setTab(t)}
-                className={`rounded px-2.5 py-1 capitalize ${tab === t ? "bg-accent-soft text-accent" : "text-muted"}`}
+                className={`rounded px-2.5 py-1 ${tab === t ? "bg-accent-soft text-accent" : "text-muted"}`}
               >
-                {t}
-                {t === "stacks" && (stacks.data?.length ?? 0) > 0 && <span className="ml-1 font-mono text-[10px] tabular-nums">{stacks.data?.length}</span>}
+                {t === "stacks" ? "Compose" : "Containers"}
+                {t === "stacks" && (stacks.data?.length ?? 0) + projects.length > 0 && (
+                  <span className="ml-1 font-mono text-[10px] tabular-nums">{(stacks.data?.length ?? 0) + projects.length}</span>
+                )}
               </button>
             ))}
           </div>
-          <IconButton label="Refresh" onClick={() => void (tab === "stacks" ? stacks.refetch() : list.refetch())}>
+          <IconButton label="Refresh" onClick={() => void (tab === "stacks" ? Promise.all([stacks.refetch(), list.refetch()]) : list.refetch())}>
             <RefreshCw className={`size-4 ${list.isFetching || stacks.isFetching ? "animate-spin" : ""}`} />
           </IconButton>
         </div>
@@ -148,17 +208,31 @@ export function NodeContainers({ node }: { node: Server }) {
       {tab === "stacks" ? (
         <>
           <ErrorNote error={stacks.error} />
-          {stacks.isLoading ? (
+          {list.data?.status === "failed" && <ErrorNote error={list.data.error ?? "Listing the containers failed"} />}
+          <ErrorNote error={list.error} />
+          {stacks.isLoading || list.isLoading ? (
             <Skeleton rows={3} />
+          ) : !(stacks.data?.length ?? 0) && !projects.length ? (
+            <Empty icon={<Layers className="size-5" />} title="No compose projects on this node">
+              Use <b>Create</b> → <b>Create from Compose</b> or <b>Create container</b>.
+            </Empty>
           ) : (
-            <StackTable
-              rows={stacks.data ?? []}
-              empty={
-                <Empty icon={<Layers className="size-5" />} title="No stacks on this node">
-                  Use <b>Create</b> → <b>Create from Compose</b> or <b>Create container</b>.
-                </Empty>
-              }
-            />
+            <>
+              {(stacks.data?.length ?? 0) > 0 && (
+                <>
+                  <h3 className="border-b border-line px-4 py-2 text-xs font-medium text-muted">Forge stacks</h3>
+                  <StackTable rows={stacks.data ?? []} />
+                </>
+              )}
+              {projects.length > 0 && (
+                <>
+                  <h3 className="border-y border-line px-4 py-2 text-xs font-medium text-muted">
+                    Other compose projects <span className="font-normal text-faint">· started outside Forge</span>
+                  </h3>
+                  <ComposeProjectTable projects={projects} actionsFor={actionsFor} onBulk={(op, p) => void runBulk(op, p)} busy={busy} />
+                </>
+              )}
+            </>
           )}
         </>
       ) : (
@@ -182,22 +256,12 @@ export function NodeContainers({ node }: { node: Server }) {
               </Empty>
             )
           ) : (
-            <Table head={["Name", "Image", "State", "Ports", "CPU / memory", ""]}>
-              {rows.map((c) => {
+            <>
+            <Table head={["Name", "Compose", "Image", "State", "Ports", "CPU / memory", ""]}>
+              {paged.rows.map((c) => {
                 const up = c.state === "running";
                 const s = stats[c.id];
-                const wait = act.isPending ? "Another container action is running" : undefined;
-                const actions: RowAction[] = [
-                  { label: "Open", icon: Container, onSelect: () => openContainer(c) },
-                  { label: "Logs", icon: FileText, tone: "accent", onSelect: () => openContainer(c, "logs") },
-                  { label: "Shell", icon: SquareTerminal, disabled: !up, hint: up ? undefined : "The container is not running", onSelect: () => openContainer(c, "shell") },
-                  up
-                    ? { label: "Stop", icon: Square, tone: "bad", disabled: act.isPending, hint: wait, onSelect: () => run("stop", c) }
-                    : { label: "Start", icon: Play, tone: "ok", disabled: act.isPending, hint: wait, onSelect: () => run("start", c) },
-                  { label: "Restart", icon: RotateCw, tone: "warn", disabled: act.isPending, hint: wait, onSelect: () => run("restart", c) },
-                  { label: "Adopt as service", icon: Boxes, hidden: isForgeServiceContainer(c.name), onSelect: () => setAdopting(c) },
-                  { label: "Remove", icon: Trash2, danger: true, disabled: act.isPending, hint: wait, onSelect: () => setRemoving(c) },
-                ];
+                const actions = actionsFor(c);
                 return (
                   <tr key={c.id} className="hover:bg-panel-2/60" {...rm.rowProps(actions, `Actions for ${c.name}`)}>
                     <Td className="max-w-[260px]">
@@ -211,6 +275,15 @@ export function NodeContainers({ node }: { node: Server }) {
                       </Link>
                       <Mono>{c.id}</Mono>
                     </Td>
+                    <Td className="max-w-[160px]">
+                      {composeProjectOf(c) ? (
+                        <span title={c.labels?.["com.docker.compose.service"] ? `service ${c.labels["com.docker.compose.service"]}` : undefined}>
+                          <Badge tone={c.labels?.["forge.stack"] ? "accent" : "muted"}>{composeProjectOf(c)}</Badge>
+                        </span>
+                      ) : (
+                        <span className="text-faint">—</span>
+                      )}
+                    </Td>
                     <Td className="max-w-[220px] truncate text-muted" >
                       <span title={c.image}>{c.image}</span>
                     </Td>
@@ -218,7 +291,9 @@ export function NodeContainers({ node }: { node: Server }) {
                       <Status value={up ? "online" : c.state === "exited" ? "offline" : c.state} />
                       <div className="text-xs text-faint">{c.status}</div>
                     </Td>
-                    <Td className="text-xs text-muted">{c.ports.length ? c.ports.join(", ") : "—"}</Td>
+                    <Td>
+                      <ContainerPorts ports={c.ports} address={address} />
+                    </Td>
                     <Td className="text-xs text-muted">
                       {s ? (
                         `${s.cpu_percent}% · ${fmtBytes(s.memory_bytes)} / ${fmtBytes(s.memory_limit)}`
@@ -235,6 +310,8 @@ export function NodeContainers({ node }: { node: Server }) {
                 );
               })}
             </Table>
+            <Pager paged={paged} />
+            </>
           )}
         </>
       )}

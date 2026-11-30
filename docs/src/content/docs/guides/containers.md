@@ -30,15 +30,22 @@ be current (it reports `container_exec`). Update an older agent from
 ## Steps
 
 1. Open the node and select the **Docker** tab, then **Containers**. The
-   **Containers** panel has two views: **containers** and **stacks**. Images,
+   **Containers** panel has two views: **Containers** and **Compose**. Images,
    volumes, networks, events and disk use have their own sub-tabs; see
    [Docker images, volumes and networks](/docs/guides/docker-resources/). The cluster's
    **Containers** page in the sidebar lists the containers of every Docker
    node in the cluster, grouped by node. Each node's header shows how many
    of its containers run; a node with Docker but no containers shows
    **No containers**. While you filter, only nodes with a match are shown.
-2. In **containers**, find the container (use **Filter containers** for
-   many). Open its row menu to **Start**, **Stop**, **Restart** or
+2. In **Containers**, find the container (use **Filter containers** for
+   many; the filter also matches the compose project). Containers of one
+   compose project are listed together, with the project in the **Compose**
+   column, and the list is paged. **Ports** shows each published port as a
+   chip (`host→container`, or one number when they match). A TCP port
+   published on every address or on a specific one opens in a new tab;
+   loopback-only (`lo`) and UDP ports are not links, and ports that are not
+   published are counted as **internal**. Hover the cell for the full list.
+   Open a container's row menu to **Start**, **Stop**, **Restart** or
    **Remove** it. The **CPU / memory** column takes a sample on request.
 3. Select the container's name to open its page. It has four tabs:
 
@@ -56,7 +63,17 @@ be current (it reports `container_exec`). Update an older agent from
    [Docker images, volumes and networks](/docs/guides/docker-resources/).
 
 Container packages from the App Store, such as SQL Server and RustFS, appear
-here too. **stacks** lists the compose stacks on the node. **Create** offers
+here too. **Compose** lists the stacks Forge deployed on the node under
+**Forge stacks**, and compose projects started outside Forge (for example,
+before the agent was installed) under **Other compose projects**. Forge finds
+those from the `com.docker.compose.*` labels Docker Compose puts on each
+container. Expand a project to see its containers with their usual actions,
+or use the project's row menu to **Start all**, **Stop all** or **Restart
+all**. These act on the containers one at a time in list order, not in
+Compose's `depends_on` order, so a service can start before what it depends
+on; run `docker compose start` on the node when the order matters. Forge
+does not read or change their compose files; adopt a container
+as a service to manage it with Forge. **Create** offers
 **Create container** and **Create from Compose**.
 
 :::caution
