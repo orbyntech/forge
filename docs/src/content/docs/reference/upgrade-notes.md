@@ -11,6 +11,21 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Container log lines: messages, exceptions and log signals
+
+- **New container lines are joined differently.** Indented lines that are
+  not part of a stack trace, such as a startup banner or a multi-line
+  message, now extend the event's message instead of its `exception`. An
+  exception name printed on its own line after the message
+  (`System.NullReferenceException: …`) joins that event's `exception`.
+  Lines left with no text are dropped. A search on `exception` finds fewer
+  of these lines than before. Events stored before the update keep their
+  form.
+- **Migration 0015** adds the `log_signals` table for saved log filters. It
+  changes no existing data.
+
+See [Container logs](/docs/concepts/container-logs/#multi-line-events).
+
 ## Log ingest: more formats, OpenTelemetry variables, managed keys
 
 - **New variables at the next deploy.** Every container, systemd and
