@@ -99,4 +99,6 @@ typed_id!(
     GroupId,
     /// A service log ingest key (Seq-compatible API key).
     LogKeyId,
+    /// Saved log filter ("signal") of one user.
+    LogSignalId,
 );

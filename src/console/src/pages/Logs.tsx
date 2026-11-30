@@ -10,6 +10,7 @@ import { LOG_LEVELS, LOG_SOURCES, type LogEvent, type LogFilter, type LogHistogr
 import { type Service, nodeName, type Server } from "../api/types";
 import { type TreeGroup, type TreeSelection, TreeMultiSelect } from "../components/TreeMultiSelect";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
+import { LogSignals } from "../components/logs/LogSignals";
 import { FeedTail, Meta, MetaGrid } from "../components/feed/Feed";
 import { QueryInput } from "../components/filters/QueryInput";
 import { Button, CopyIcon, Empty, ErrorNote, PageHeader, Skeleton, time } from "../components/ui";
@@ -134,6 +135,7 @@ export function Logs() {
         title="Logs"
         description="Structured events sent by your services (Seq / CLEF) and container output collected by the nodes. Newest first."
       />
+      <LogSignals filter={filter} onApply={(f) => setFilter(f)} />
       <FilterBar
         filter={filter}
         onChange={setFilter}

@@ -27,6 +27,7 @@ pub(crate) mod idempotency;
 mod ingress;
 pub(crate) mod ingress_dns;
 mod jobs;
+mod log_signals;
 pub(crate) mod logins;
 mod logs;
 pub(crate) mod mcp;
@@ -153,6 +154,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/oidc/callback", get(session::oidc_callback))
         .route("/me", get(session::me).patch(session::update_me))
         .route("/me/capabilities", get(console::capabilities))
+        .route("/me/log-signals", get(log_signals::list).post(log_signals::create))
+        .route("/me/log-signals/{id}", put(log_signals::update).delete(log_signals::delete))
         .route("/me/pins", get(pins::list))
         .route("/me/pins/order", put(pins::reorder))
         .route("/me/pins/{kind}/{id}", put(pins::add).delete(pins::remove))

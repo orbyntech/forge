@@ -17,6 +17,7 @@ pub mod error;
 pub mod files;
 pub mod ids;
 pub mod log_formats;
+pub mod log_signals;
 pub mod log_text;
 pub mod logs;
 pub mod model;

@@ -1001,6 +1001,30 @@ The histogram above the stream counts events per level over the window
 (the last 24 hours by default). Select **Chart** to hide or show it; the
 browser remembers your choice.
 
+### 5. Save filters as signals
+
+A signal is a named filter you apply with one click, like a signal in Seq.
+It keeps everything the page filters on: services, nodes, levels, source,
+container, stack and the search text, including property filters. For
+example, when a service's workers each log their name in a `Worker`
+property, one signal per worker gives quick filtering:
+
+1. Filter the logs, for example select the service and search
+   `Worker="pm-rotation"`, and select **Warning** and **Error**.
+2. In the **Signals** row above the filters, select **Save filter**.
+3. Enter a **Name**, for example `Rotation worker problems`, and select
+   **Save signal**. The dialog lists what the signal keeps.
+4. Select the signal's chip to apply it. The chip of the applied signal is
+   highlighted; select it again to clear the filter.
+5. To delete a signal, select the cross on its chip and confirm.
+
+Signals are personal: only you see yours, and no role can read another
+user's. A signal stores the filter, not the events, so applying it shows
+only what you may read. You can hold up to 50 signals. **Save filter** is
+unavailable when nothing is filtered or the filter is already saved. To
+manage signals from a script, use the
+[REST API](/docs/reference/rest-api/#log-signals) through `forge api call`.
+
 ## Verify
 
 1. On the node, as the service's user, send one event with one of the curl
