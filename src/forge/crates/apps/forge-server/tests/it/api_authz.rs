@@ -815,6 +815,12 @@ async fn an_authenticator_needs_the_password_first_and_mfa_to_replace() {
     assert_eq!(e["title"], "password_required", "{e}");
     let wrong = json!({"password": "not it", "secret": t["secret"], "code": code(&secret)});
     assert_eq!(admin.post("/api/v1/auth/totp/confirm", wrong).await.0, StatusCode::UNAUTHORIZED);
+
+    // Work out the previous code again just before it is used: computed
+    // earlier, a 30-second step boundary in between makes it two steps old,
+    // outside the drift, and the confirm answers 401 (seen once in CI).
+    let previous = format!("{:06}", totp::code_at(&secret, now() - 30));
+    let body = json!({"password": PASSWORD, "secret": t["secret"], "code": previous});
     assert_eq!(admin.post("/api/v1/auth/totp/confirm", body).await.0, StatusCode::NO_CONTENT);
 
     // Replacing it: the password is not enough, the session must be MFA-verified.
