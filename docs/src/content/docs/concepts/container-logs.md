@@ -96,6 +96,7 @@ Prefixes Forge reads:
 | `16:59:23 DEBUG cache miss` | `Debug` | `cache miss` |
 | `[16:59:23 INF] Successful login` (Serilog console) | `Information` | `Successful login` |
 | `[16:59:23 [Warning] Slow query` | `Warning` | `Slow query` |
+| `[16:59:23 Genie.Api [Information] S3 ready` (Serilog with `{SourceContext}` before the level) | `Information` | `S3 ready` |
 | `[2026-11-29 16:59:23.120 ERR] boom` | `Error` | `boom` |
 | `INF\| started` | `Information` | `started` |
 | `2026-11-29 16:59:23 \| WARN \| low disk` | `Warning` | `low disk` |
@@ -144,6 +145,9 @@ Where a joined line goes:
 
 Joining happens within one upload from the node, so a trace split across
 two uploads shows as two events. A blank line or a JSON object never joins.
+A line left with no text at all, such as a blank line or a time and level
+with nothing after them, is dropped when nothing joined it, so it doesn't
+show as an empty row.
 
 ## Native service journals
 

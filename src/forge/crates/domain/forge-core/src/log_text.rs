@@ -162,10 +162,12 @@ impl ContainerLines {
         self.events.push(container_event(cx, stream, ts_ms, line));
     }
 
-    /// The events, in the order their first lines came.
+    /// The events, in the order their first lines came. An event left with
+    /// no text at all (a blank line, or a prefix with nothing after it, that
+    /// nothing joined) is dropped: it would only show as an empty row.
     #[must_use]
     pub fn into_events(self) -> Vec<LogEvent> {
-        self.events
+        self.events.into_iter().filter(|e| !e.message.trim().is_empty() || e.exception.is_some()).collect()
     }
 }
 
@@ -293,8 +295,10 @@ mod tests {
         l.push(&a, LogStream::Stdout, 1_000, "");
         l.push(&a, LogStream::Stdout, 1_000, " ██╗    ██╗ ██████╗");
         l.push(&a, LogStream::Stdout, 1_000, " ██║    ██║██╔═══██╗");
+        l.push(&a, LogStream::Stdout, 1_200, "");
         l.push(&a, LogStream::Stdout, 1_200, "Listening on :8080");
         l.push(&a, LogStream::Stdout, 1_200, "    with 4 workers");
+        l.push(&a, LogStream::Stdout, 1_300, "[06:19:49 Genie.Api [Information] ");
         let e = l.into_events();
 
         assert_eq!(e.len(), 2, "{e:#?}");
