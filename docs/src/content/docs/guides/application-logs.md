@@ -966,15 +966,17 @@ for every format's answer.
      cut at 500 characters.
 6. Rows are grouped by day under a header (**Today**, **Yesterday**, or the
    date), so each row shows only the time. Each row puts the message first:
-   - The coloured stripe on the left shows the level. Warnings, errors and
-     fatal events also carry a **WRN**, **ERR** or **FTL** badge after the time.
+   - The coloured stripe on the left and a badge after the time show the
+     level: **VRB**, **DBG**, **INF**, **WRN**, **ERR** or **FTL**. The stripe
+     is wider for warnings and worse.
    - The message follows the time. A long message shows its first two lines
      (three on a phone, where it wraps onto its own line below the time).
    - When the rows come from more than one source, a tag on the right shows
      it: **app** (sent by a service), **ctr** (container output), **jrnl**
      (native service journal), **file** (log file), **sys** (syslog) or
      **gelf** (GELF).
-   - A second, muted line shows where the event came from: the service and
+   - Muted text shows where the event came from, at the end of the row on a
+     wide window and on a second line on a narrower one: the service and
      its project/environment (or the container name for a line without a
      service, without its stack prefix), `@` and the node, **stderr**,
      **exception** when the event has one, and the trace id. Parts the filter
