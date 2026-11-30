@@ -346,8 +346,10 @@ function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChan
     onChange({ ...filter, levels: LOG_LEVELS.filter((x) => next.has(x)) });
   };
   return (
-    <div role="group" aria-label="Levels" className="flex flex-wrap items-center">
-      <div className="inline-flex overflow-hidden rounded-full border border-line bg-panel">
+    <div role="group" aria-label="Levels" className="flex max-w-full min-w-0 flex-wrap items-center">
+      {/* On a phone the six levels show their dot and count only, and the
+          group scrolls inside itself, so it never widens the page. */}
+      <div className="inline-flex max-w-full overflow-x-auto rounded-full border border-line bg-panel [scrollbar-width:none]">
       {LOG_LEVELS.map((l) => {
         const active = on.has(l);
         const n = histogram ? counts[l] : undefined;
@@ -358,10 +360,10 @@ function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChan
             aria-pressed={active}
             onClick={() => toggle(l)}
             title={`${active ? "Hide" : "Show only"} ${l}${n !== undefined ? ` (${nf.format(n)} in the last window)` : ""}`}
-            className={`press inline-flex h-7 items-center gap-1.5 border-l border-line px-2.5 text-xs transition first:border-l-0 focus-visible:relative focus-visible:outline-2 focus-visible:outline-accent ${active ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
+            className={`press inline-flex h-7 shrink-0 items-center gap-1.5 border-l border-line px-2 text-xs transition first:border-l-0 focus-visible:relative focus-visible:outline-2 focus-visible:outline-accent sm:px-2.5 ${active ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
           >
             <span aria-hidden className={`size-2 rounded-full ${LEVEL[l].bar}`} />
-            {l}
+            <span className="sr-only sm:not-sr-only">{l}</span>
             <span className="font-mono text-[11px] text-faint tabular-nums">{n === undefined ? "—" : nf.format(n)}</span>
           </button>
         );
