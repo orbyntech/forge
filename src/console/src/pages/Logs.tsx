@@ -305,10 +305,13 @@ function FilterBar({
         label="Search events"
         placeholder='Text, or Property="value"  (Enter to run)'
       />
-      <div className="flex flex-wrap items-center gap-2">
+      {/* On a phone: the levels as one full-width row, then the service
+          picker across the width and the other filters two per row in even
+          columns. From `sm` up: one wrapping row, filters on the right. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <LevelChips filter={filter} onChange={onChange} histogram={histogram} />
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <div className="w-52 min-w-0 [&_button[aria-expanded]]:h-7 [&_button[aria-expanded]]:rounded-full [&_button[aria-expanded]]:text-xs">
+        <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+          <div className="col-span-2 min-w-0 sm:w-52 [&_button[aria-expanded]]:h-7 [&_button[aria-expanded]]:rounded-full [&_button[aria-expanded]]:text-xs">
             <TreeMultiSelect
               label="Service"
               noun="services"
@@ -346,8 +349,11 @@ function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChan
     onChange({ ...filter, levels: LOG_LEVELS.filter((x) => next.has(x)) });
   };
   return (
-    <div role="group" aria-label="Levels" className="flex flex-wrap items-center">
-      <div className="inline-flex overflow-hidden rounded-full border border-line bg-panel">
+    <div role="group" aria-label="Levels" className="flex max-w-full min-w-0 flex-wrap items-center">
+      {/* On a phone the six levels share the full width evenly and show
+          their dot and count only; the group scrolls inside itself rather
+          than ever widening the page. */}
+      <div className="flex w-full max-w-full overflow-x-auto rounded-full border border-line bg-panel [scrollbar-width:none] sm:inline-flex sm:w-auto">
       {LOG_LEVELS.map((l) => {
         const active = on.has(l);
         const n = histogram ? counts[l] : undefined;
@@ -358,10 +364,10 @@ function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChan
             aria-pressed={active}
             onClick={() => toggle(l)}
             title={`${active ? "Hide" : "Show only"} ${l}${n !== undefined ? ` (${nf.format(n)} in the last window)` : ""}`}
-            className={`press inline-flex h-7 items-center gap-1.5 border-l border-line px-2.5 text-xs transition first:border-l-0 focus-visible:relative focus-visible:outline-2 focus-visible:outline-accent ${active ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
+            className={`press inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1.5 border-l border-line px-2 text-xs transition first:border-l-0 focus-visible:relative focus-visible:outline-2 focus-visible:outline-accent sm:flex-none sm:px-2.5 ${active ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
           >
             <span aria-hidden className={`size-2 rounded-full ${LEVEL[l].bar}`} />
-            {l}
+            <span className="sr-only sm:not-sr-only">{l}</span>
             <span className="font-mono text-[11px] text-faint tabular-nums">{n === undefined ? "—" : nf.format(n)}</span>
           </button>
         );
@@ -470,14 +476,15 @@ interface RowContext {
   showSource: boolean;
 }
 
-/** Levels loud enough to carry a text badge; the others show only the stripe. */
+/** Levels loud enough for a wider stripe. */
 const LOUD: ReadonlySet<LogLevel> = new Set<LogLevel>(["Warning", "Error", "Fatal"]);
 
 /**
- * One event, message first. Line 1: time, a badge for warnings and worse, the
- * message and the source tag. Line 2 (muted): where it came from, without the
- * parts the filter already fixes. On narrow screens the message wraps onto its
- * own full-width line, so it is never squeezed by the metadata.
+ * One event, message first. Line 1: time, the level badge, the message and
+ * the source tag. Where it came from (muted, without the parts the filter
+ * already fixes) ends line 1 on wide screens (`xl`) and is line 2 below that.
+ * On phones the message wraps onto its own full-width line, so it is never
+ * squeezed by the metadata.
  */
 function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; ctx: RowContext; onToken: (t: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -518,16 +525,24 @@ function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | unde
             <time className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
               {clock(e.ts)}
             </time>
-            {LOUD.has(e.level) ? (
-              <span className={`shrink-0 rounded px-1 font-mono text-[10px] leading-4 ${lv.chip}`} title={e.level}>
-                {lv.short}
-              </span>
-            ) : (
-              <span className="sr-only">{e.level}</span>
-            )}
+            <span className={`w-8 shrink-0 rounded px-1 text-center font-mono text-[10px] leading-4 ${lv.chip}`} title={e.level}>
+              {lv.short}
+            </span>
             <span className={`order-last line-clamp-3 min-w-0 basis-full [overflow-wrap:anywhere] sm:order-none sm:line-clamp-2 sm:flex-1 sm:basis-auto ${fatal ? "font-semibold" : ""}`}>
               <Message e={e} />
             </span>
+            {origins.length > 0 && (
+              // Wide screens: where it came from sits at the end of the same
+              // line, so a row is one line; narrower screens use line 2.
+              <span className="hidden max-w-[40%] shrink-0 items-baseline gap-x-1.5 truncate text-[11px] text-faint xl:inline-flex" title={origin(e, env)}>
+                {origins.map((o, i) => (
+                  <span key={i} className="flex min-w-0 items-baseline gap-x-1.5">
+                    {i > 0 && <span aria-hidden>·</span>}
+                    {o}
+                  </span>
+                ))}
+              </span>
+            )}
             {ctx.showSource && (
               <span className="ml-auto shrink-0 rounded bg-panel-2 px-1 text-[10px] leading-4 text-muted sm:ml-0" title={SOURCE_TITLE[e.source]}>
                 {SOURCE_TAG[e.source]}
@@ -535,7 +550,7 @@ function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | unde
             )}
           </span>
           {origins.length > 0 && (
-            <span className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[11px] text-faint" title={origin(e, env)}>
+            <span className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[11px] text-faint xl:hidden" title={origin(e, env)}>
               {origins.map((o, i) => (
                 <span key={i} className="flex min-w-0 items-baseline gap-x-1.5">
                   {i > 0 && <span aria-hidden>·</span>}

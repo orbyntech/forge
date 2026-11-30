@@ -53,7 +53,7 @@ export function LogSignals({ filter, onApply }: { filter: LogFilter; onApply: (f
           );
         })
       )}
-      <Button className="h-6 px-2 text-xs" variant="ghost" disabled={!canSave} title={active ? `This filter is saved as ${active.name}` : hasFilter(filter) ? "Save the current filter as a signal" : "Filter the logs first"} onClick={() => setSaving(true)}>
+      <Button className="ml-auto h-6 px-2 text-xs" variant="ghost" disabled={!canSave} title={active ? `This filter is saved as ${active.name}` : hasFilter(filter) ? "Save the current filter as a signal" : "Filter the logs first"} onClick={() => setSaving(true)}>
         <BookmarkPlus className="size-3.5" /> Save filter
       </Button>
       {saving && <SaveSignal filter={filter} onClose={() => setSaving(false)} />}
