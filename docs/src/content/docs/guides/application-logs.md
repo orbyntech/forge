@@ -964,7 +964,8 @@ for every format's answer.
    - `Name="value"` or `Name=value` matches a property exactly, for example
      `Customer="acme" timeout`. Up to 8 property filters apply; free text is
      cut at 500 characters.
-6. Each row puts the message first:
+6. Rows are grouped by day under a header (**Today**, **Yesterday**, or the
+   date), so each row shows only the time. Each row puts the message first:
    - The coloured stripe on the left shows the level. Warnings, errors and
      fatal events also carry a **WRN**, **ERR** or **FTL** badge after the time.
    - The message follows the time. A long message shows its first two lines

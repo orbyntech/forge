@@ -1,7 +1,7 @@
 import { FilterBar as SharedFilterBar } from "../components/filters/FilterBar";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, CircleOff, KeyRound, SearchX } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 
 import { analyticsUnavailable } from "../api/analytics";
 import { type EnvPath, serviceFullPath, useEnvPaths } from "../api/envPaths";
@@ -12,7 +12,7 @@ import { type TreeGroup, type TreeSelection, TreeMultiSelect } from "../componen
 import { StackedHistogram } from "../components/charts/StackedHistogram";
 import { FeedTail, Meta, MetaGrid } from "../components/feed/Feed";
 import { QueryInput } from "../components/filters/QueryInput";
-import { Button, CopyIcon, Empty, ErrorNote, PageHeader, Skeleton, stamp, time } from "../components/ui";
+import { Button, CopyIcon, Empty, ErrorNote, PageHeader, Skeleton, time } from "../components/ui";
 
 /** Severity styling, used for the chip, the row stripe and the histogram. */
 const LEVEL: Record<LogLevel, { short: string; chip: string; stripe: string; bar: string }> = {
@@ -202,9 +202,20 @@ export function Logs() {
             ) : (
               <>
                 <ul role="list" className="divide-y divide-line/70">
-                  {rows.map(({ e, fresh }) => (
-                    <Row key={e.id} e={e} env={envPaths.of(e.environment_id)} fresh={fresh} ctx={ctx} onToken={appendToken} />
-                  ))}
+                  {rows.map(({ e, fresh }, i) => {
+                    const day = dayKey(e.ts);
+                    const newDay = i === 0 || dayKey(rows[i - 1]?.e.ts) !== day;
+                    return (
+                      <Fragment key={e.id}>
+                        {newDay && (
+                          <li role="presentation" className="bg-panel-2 px-3 py-0.5 text-[11px] font-medium text-muted">
+                            {dayLabel(e.ts)}
+                          </li>
+                        )}
+                        <Row e={e} env={envPaths.of(e.environment_id)} fresh={fresh} ctx={ctx} onToken={appendToken} />
+                      </Fragment>
+                    );
+                  })}
                 </ul>
                 <FeedTail hasMore={!!events.hasNextPage} loading={events.isFetchingNextPage} more={() => void events.fetchNextPage()} error={events.isFetchNextPageError} />
               </>
@@ -425,6 +436,28 @@ const shortContainer = (e: LogEvent) => {
   return n.replace(/-\d+$/, "") || n;
 };
 
+/** The local calendar day of a time, to group rows under a day header. */
+const dayKey = (ms: number | null | undefined) => (ms ? new Date(ms).toDateString() : "");
+
+/** "Today", "Yesterday" or the local date, for the day header above its rows. */
+function dayLabel(ms: number | null | undefined): string {
+  if (!ms) return "Unknown date";
+  const d = new Date(ms);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" });
+}
+
+/** The time of day only; the day header above the row carries the date. */
+function clock(ms: number | null | undefined): string {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+}
+
 /** What the filter already fixes, so rows don't repeat it on every line. */
 interface RowContext {
   /** Every row comes from this one service. */
@@ -481,7 +514,7 @@ function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | unde
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap">
             <time className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
-              {stamp(e.ts)}
+              {clock(e.ts)}
             </time>
             {LOUD.has(e.level) ? (
               <span className={`shrink-0 rounded px-1 font-mono text-[10px] leading-4 ${lv.chip}`} title={e.level}>
