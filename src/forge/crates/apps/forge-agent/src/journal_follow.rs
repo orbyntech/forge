@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use crate::container_telemetry::{Labels, Line, Meta, Stream};
+use crate::container_telemetry::{Labels, Line, LogApps, Meta, Stream};
 
 /// Where deployed service specs live on the node.
 const SPECS_DIR: &str = "/etc/forge/apps";
@@ -93,12 +93,31 @@ pub fn line_of(entry: &Value, units: &BTreeMap<String, String>) -> Option<Line> 
     })
 }
 
+/// The deployed units whose service is marked for log collection.
+#[must_use]
+pub fn wanted_units(dir: &std::path::Path, apps: &LogApps) -> BTreeMap<String, String> {
+    let mut units = deployed_units(dir);
+    units.retain(|_, app| crate::container_telemetry::logs_wanted(app, apps));
+
+    units
+}
+
+/// [`wanted_units`] of [`SPECS_DIR`], read on a blocking thread.
+async fn scan_units(apps: &LogApps) -> BTreeMap<String, String> {
+    let apps = apps.clone();
+
+    tokio::task::spawn_blocking(move || wanted_units(std::path::Path::new(SPECS_DIR), &apps))
+        .await
+        // A scan that panicked follows nothing until the next one.
+        .unwrap_or_default()
+}
+
 /// Follows the journal of the deployed units until aborted, restarting
 /// `journalctl` when the unit set changes. `resume` gives where a unit's
 /// lines resume (ns); the buffer drops lines at or before it.
-pub async fn run(push: impl Fn(Line) + Send + Sync, resume: impl Fn(&str) -> Option<i64> + Send + Sync) {
+pub async fn run(apps: LogApps, push: impl Fn(Line) + Send + Sync, resume: impl Fn(&str) -> Option<i64> + Send + Sync) {
     loop {
-        let units = deployed_units(std::path::Path::new(SPECS_DIR));
+        let units = scan_units(&apps).await;
 
         if units.is_empty() {
             tokio::time::sleep(RESCAN).await;
@@ -111,7 +130,7 @@ pub async fn run(push: impl Fn(Line) + Send + Sync, resume: impl Fn(&str) -> Opt
             .min()
             .map(|ns| ns / 1_000_000_000);
 
-        if let Err(e) = follow(&units, since, &push).await {
+        if let Err(e) = follow(&units, since, &apps, &push).await {
             eprintln!("forge-agent-helper: journal: {e}");
             tokio::time::sleep(RESCAN).await;
         }
@@ -120,7 +139,12 @@ pub async fn run(push: impl Fn(Line) + Send + Sync, resume: impl Fn(&str) -> Opt
 
 /// One `journalctl -f` run over `units`, ended after [`RESCAN`] when the
 /// unit set changed.
-async fn follow(units: &BTreeMap<String, String>, since: Option<i64>, push: &impl Fn(Line)) -> Result<(), String> {
+async fn follow(
+    units: &BTreeMap<String, String>,
+    since: Option<i64>,
+    apps: &LogApps,
+    push: &impl Fn(Line),
+) -> Result<(), String> {
     let mut cmd = Command::new("journalctl");
     cmd.args(["--follow", "--output=json", "--no-pager"]);
 
@@ -161,7 +185,7 @@ async fn follow(units: &BTreeMap<String, String>, since: Option<i64>, push: &imp
                 Err(e) => return Err(e.to_string()),
             },
             _ = check.tick() => {
-                if deployed_units(std::path::Path::new(SPECS_DIR)) != *units {
+                if scan_units(apps).await != *units {
                     return Ok(());
                 }
             }
@@ -229,5 +253,11 @@ mod tests {
         assert!(!units.contains_key("postgresql.service"), "a shared unit belongs to neither: {units:?}");
         assert_eq!(units.get("forge-app-prod-api.service").map(String::as_str), Some("prod/api"));
         assert_eq!(units.len(), 1, "containers have no unit: {units:?}");
+
+        let no_adopted = BTreeMap::new();
+        let marked = crate::container_telemetry::log_apps(Some(&["prod/api".to_owned()]), &no_adopted);
+        assert_eq!(wanted_units(dir.path(), &marked).len(), 1);
+        let none = crate::container_telemetry::log_apps(Some(&["prod/other".to_owned()]), &no_adopted);
+        assert!(wanted_units(dir.path(), &none).is_empty(), "only marked services");
     }
 }

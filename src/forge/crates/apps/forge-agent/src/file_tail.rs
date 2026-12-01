@@ -22,7 +22,7 @@ use std::time::Duration;
 use forge_catalog::AppSpec;
 use serde::{Deserialize, Serialize};
 
-use crate::container_telemetry::{Labels, Line, Meta, Stream};
+use crate::container_telemetry::{Labels, Line, LogApps, Meta, Stream};
 
 /// Where deployed service specs live on the node.
 const SPECS_DIR: &str = "/etc/forge/apps";
@@ -117,8 +117,8 @@ pub fn targets_of(spec: &AppSpec) -> Vec<Target> {
     out
 }
 
-/// Every deployed service's files.
-fn all_targets() -> Vec<Target> {
+/// The files of every deployed service marked for log collection.
+fn all_targets(apps: &LogApps) -> Vec<Target> {
     let mut out = Vec::new();
     let Ok(envs) = std::fs::read_dir(SPECS_DIR) else { return out };
 
@@ -129,7 +129,9 @@ fn all_targets() -> Vec<Target> {
             let Ok(text) = std::fs::read_to_string(f.path()) else { continue };
 
             if let Ok(spec) = serde_json::from_str::<AppSpec>(&text) {
-                out.extend(targets_of(&spec));
+                out.extend(
+                    targets_of(&spec).into_iter().filter(|t| crate::container_telemetry::logs_wanted(&t.app, apps)),
+                );
             }
         }
     }
@@ -271,7 +273,7 @@ fn save_positions(dir: &Path, follows: &HashMap<PathBuf, (Target, Follow)>) {
 /// Follows the services' log files until aborted. `dir` is the helper's
 /// root-only state folder; `push` takes each line. The file reads run on
 /// a blocking thread, which stops within a poll once this future is dropped.
-pub async fn run(dir: PathBuf, push: impl Fn(Line) + Send + Sync + 'static) {
+pub async fn run(dir: PathBuf, apps: LogApps, push: impl Fn(Line) + Send + Sync + 'static) {
     /// Tells the thread to stop when the future goes away (abort included).
     struct Stop(Arc<AtomicBool>);
 
@@ -283,12 +285,12 @@ pub async fn run(dir: PathBuf, push: impl Fn(Line) + Send + Sync + 'static) {
 
     let stop = Stop(Arc::new(AtomicBool::new(false)));
     let flag = stop.0.clone();
-    let _ = tokio::task::spawn_blocking(move || follow_all(&dir, &push, &flag)).await;
+    let _ = tokio::task::spawn_blocking(move || follow_all(&dir, &apps, &push, &flag)).await;
     drop(stop);
 }
 
 /// The polling loop (blocking).
-fn follow_all(dir: &Path, push: &impl Fn(Line), stop: &AtomicBool) {
+fn follow_all(dir: &Path, apps: &LogApps, push: &impl Fn(Line), stop: &AtomicBool) {
     let saved = load_positions(dir);
     let mut follows: HashMap<PathBuf, (Target, Follow)> = HashMap::new();
     let mut first_scan = true;
@@ -297,7 +299,7 @@ fn follow_all(dir: &Path, push: &impl Fn(Line), stop: &AtomicBool) {
 
     while !stop.load(Ordering::Relaxed) {
         if tick.is_multiple_of(RESCAN_EVERY) {
-            rescan(&mut follows, all_targets(), &saved, first_scan);
+            rescan(&mut follows, all_targets(apps), &saved, first_scan);
             first_scan = false;
             save_positions(dir, &follows);
         }

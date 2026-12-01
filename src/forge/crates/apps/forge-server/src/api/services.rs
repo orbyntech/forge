@@ -220,6 +220,9 @@ pub async fn create(
     }
 
     state.store.put_service(&app).await?;
+
+    // Nodes learn which services' logs they collect from the maps.
+    state.analytics_maps.nudge();
     caller
         .audit(
             "service.create",
@@ -273,6 +276,9 @@ pub async fn update(
             app.version += 1;
         }
     }
+
+    // Nodes learn which services' logs they collect from the maps.
+    state.analytics_maps.nudge();
 
     let keys: Vec<&str> = app.env.iter().map(|e| e.key.as_str()).collect();
     caller

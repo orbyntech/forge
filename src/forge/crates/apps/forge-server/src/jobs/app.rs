@@ -86,6 +86,7 @@ pub fn build_spec(app: &Service, envelope: Option<&Envelope>) -> Result<AppSpec,
         m.remove(forge_catalog::compose_native::SPEC_KEY);
         m.remove(forge_catalog::console_link::SPEC_KEY);
         m.remove(crate::service_spec::INJECT_LOG_KEY);
+        m.remove(crate::service_spec::COLLECT_LOGS);
 
         if let Some(r) = m.remove(forge_catalog::secret_files::SPEC_KEY).filter(|r| !r.is_null()) {
             refs = serde_json::from_value::<Vec<forge_catalog::secret_files::FileRef>>(r)

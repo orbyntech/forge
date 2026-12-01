@@ -1,32 +1,53 @@
 ---
 title: Container log collection
-description: How Forge collects the output and resource use of every Docker container on a node, the journal of its native services and the log files services list, attributes it to services and stacks, and delivers it without loss.
+description: How Forge collects the output of the services marked for it, the resource use of every Docker container on a node, and the log files services list, attributes it to services and stacks, and delivers it without loss.
 sidebar:
   order: 14
 ---
 
-Forge collects the output and the resource use of every Docker container on
-a Linux node, not only the containers it deployed, the journald output
-of the native services it deployed there, and the log files those services
-list. This page explains what is
+Forge collects the resource use of every Docker container on a Linux node.
+For the services you mark with **Collect output in Forge** (`collect_logs`),
+it also collects their output: container stdout and stderr, the journald
+output of native services, and the log files they list. This page explains what is
 collected, how a line finds its service or stack, and how delivery stays
 complete across restarts.
 
 :::caution
 Every line a container writes to stdout or stderr is stored in the
 analytics database, including lines that contain tokens, passwords or
-personal data. Keep secrets out of container output, or leave the container
-out of collection (see [Turn collection off](#turn-collection-off)).
+personal data. Keep secrets out of container output, or leave the service
+unmarked (see [Choose which services are collected](#choose-which-services-are-collected)).
 :::
+
+## Choose which services are collected
+
+Output is collected only for services marked **Collect output in Forge**
+in the service editor (`collect_logs`, `--collect-logs true`). It is off
+for every service by default. A node can run hundreds of services, and
+most of them do not need their output in Forge.
+
+The mark changes only what Forge collects. The service's own output stays
+where it was: `docker logs` and `journalctl` work as before. Logs a service
+sends itself, with an ingest key over Seq, OpenTelemetry or the other
+formats, reach Forge whether or not it is marked; see
+[Send and search service logs](/docs/guides/application-logs/).
+
+The server sends each node the `forge.app` labels of the marked services
+placed on it in every heartbeat answer, so marking or unmarking a service
+takes effect within one heartbeat, without a deploy. A container adopted
+as a service has no `forge.app` label until its first deploy, so the server
+also sends its name, and its lines get the service's label. Other containers Forge did
+not deploy, and compose containers without a `forge.app` label, have no
+mark, so their output is not collected. Their resource use still is.
 
 ## What is collected
 
 | What | Source | Stored in |
 | --- | --- | --- |
-| Every line on stdout and stderr | Docker's log stream of each running container | `app_logs`, `source = container` |
-| Every journal entry of a deployed native service | journald, for Forge's `forge-app-…` units and adopted units | `app_logs`, `source = journal` |
-| Every new line of a file a service lists in `log_files` | The files themselves, polled every second, only inside the service's own folders | `app_logs`, `source = file` |
-| CPU, memory (used and limit), network and block I/O rates, restarts | One sample per container and minute | `container_metrics_1m`, rolled up hourly into `container_metrics_1h` |
+| Every line on stdout and stderr of a marked service | Docker's log stream of each of its running containers | `app_logs`, `source = container` |
+| Every journal entry of a marked native service | journald, for Forge's `forge-app-…` units and adopted units | `app_logs`, `source = journal` |
+| Every new line of a file a marked service lists in `log_files` | The files themselves, polled every second, only inside the service's own folders | `app_logs`, `source = file` |
+| CPU, memory (used and limit), network and block I/O rates, restarts | One sample per container and minute, for every container | `container_metrics_1m`, rolled up hourly into `container_metrics_1h` |
 
 The root helper (`forge-agent-helper`) watches Docker's `/events` and
 follows each container that starts. The agent fetches what the helper
@@ -153,7 +174,7 @@ show as an empty row.
 
 A native service runs as a systemd unit, so its output goes to journald,
 not Docker. While collection is on for the node, the root helper also
-follows the journal of the native services deployed to it: Forge's own
+follows the journal of the marked native services deployed to it: Forge's own
 `forge-app-…` units and units adopted as services. It reads the unit list
 from the deployed service specs, checks it once a minute, and follows no
 other unit, so `sshd`, `cron` and the rest of the system journal stay out
@@ -183,14 +204,14 @@ containers. With no stored position, the helper starts at the current end
 of the journal, so entries written before collection started are not
 imported. A unit that joins later, such as a newly adopted one, is read
 from the oldest position stored for the other units.
-The `exclude` list matches containers only; to stop journal collection,
-turn collection off for the node. Journal collection needs `journalctl` on
+The `exclude` list matches containers only; to stop journal collection for
+one service, unmark it. Journal collection needs `journalctl` on
 the node and does not run on Windows.
 
 ## Service log files
 
 Some apps write their log only to files. A service, native or container,
-can list those files in `log_files`, and while collection is on the helper
+can list those files in `log_files`, and while the service is marked the helper
 tails them. It reads the list from the deployed service specs, as for
 journals, and follows only files whose resolved path is inside the
 service's folder `/srv/forge/apps/<environment>/<service>` or the host
@@ -263,7 +284,8 @@ history retentions: per-minute rows `node_metrics_days`, hourly rows
 
 ## Turn collection off
 
-Collection is on by default for every node. A node setting changes it,
+Collection is on by default for every node, for the services marked for
+it. A node setting changes it,
 on the node's **Details** tab as **Collect container logs and metrics** or through the
 API: `enabled` turns it off, for container output, native service
 journals and service log files alike, and `exclude` leaves containers out by name or by a

@@ -19,10 +19,12 @@ worker. An app outside the fleet sends them to the Forge server. For how
 this works, see [Analytics: node spools](/docs/concepts/analytics/#node-spools).
 
 :::note
-You don't need to set anything up for output. Nodes collect the output of
-every Docker container and the journal of every native (systemd) service
-Forge deployed or adopted, and attribute it to the service. An app that
-writes only to files needs one setting: see [Collect log files](#collect-log-files). Send
+To have nodes collect a service's output with no change to the app, tick
+**Collect output in Forge** in the service editor (or
+`forge services update <service> --collect-logs true --yes`). Nodes then
+collect its container output or its systemd journal and attribute it to
+the service. It is off by default. An app that writes only to files also
+lists them: see [Collect log files](#collect-log-files). Send
 structured logs when you want levels, properties and exceptions that plain
 output does not carry. See
 [Container log collection](/docs/concepts/container-logs/#native-service-journals).

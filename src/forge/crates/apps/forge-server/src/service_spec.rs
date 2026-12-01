@@ -123,6 +123,12 @@ pub struct AppInput {
     /// D-187). Never sent to a node as a setting.
     #[serde(default)]
     pub inject_log_key: bool,
+    /// Forge collects the service's console output (container output or
+    /// systemd journal) and its log files on its nodes. Off by default:
+    /// nodes collect only services marked for it. Never sent to a node as
+    /// a setting; nodes learn it from the heartbeat.
+    #[serde(default)]
+    pub collect_logs: bool,
     /// Update only: the `version` the editor loaded. A different stored
     /// version fails with 409 instead of overwriting someone else's change.
     #[serde(default)]
@@ -136,6 +142,29 @@ pub const INJECT_LOG_KEY: &str = "inject_log_key";
 #[must_use]
 pub fn injects_log_key(app: &Service) -> bool {
     app.spec.get(INJECT_LOG_KEY).and_then(Value::as_bool) == Some(true)
+}
+
+/// The stored spec key of [`AppInput::collect_logs`].
+pub const COLLECT_LOGS: &str = "collect_logs";
+
+/// Whether nodes collect `app`'s console output, journal and log files.
+#[must_use]
+pub fn collects_logs(app: &Service) -> bool {
+    app.spec.get(COLLECT_LOGS).and_then(Value::as_bool) == Some(true)
+}
+
+/// Copies the settings a deployment template has no field for
+/// ([`INJECT_LOG_KEY`], [`COLLECT_LOGS`]) from the stored service `from`
+/// into the spec `to` that replaces it.
+pub fn keep_server_settings(from: &Service, to: &mut Value) {
+    let Some(m) = to.as_object_mut() else { return };
+
+    for key in [INJECT_LOG_KEY, COLLECT_LOGS] {
+        match from.spec.get(key).filter(|v| v.as_bool() == Some(true)) {
+            Some(v) => m.insert(key.to_owned(), v.clone()),
+            None => m.remove(key),
+        };
+    }
 }
 
 /// The stored form of a service spec (`services.spec`): the runtime fields
@@ -185,6 +214,8 @@ struct StoredSpec<'a> {
     console: Option<&'a ConsoleLink>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     inject_log_key: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    collect_logs: bool,
 }
 
 const fn yes() -> bool {
@@ -297,6 +328,7 @@ pub fn apply_input(
         secret_files: &input.secret_files,
         console: input.console.as_ref(),
         inject_log_key: input.inject_log_key,
+        collect_logs: input.collect_logs,
     };
     app.spec = serde_json::to_value(&stored).map_err(DomainError::internal)?;
     app.updated_at = now;

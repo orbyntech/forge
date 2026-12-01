@@ -49,6 +49,9 @@ function Form({ server, saved, canEdit }: { server: string; saved: ContainerTele
         onChange={(enabled) => setForm((f) => ({ ...f, enabled }))}
         label={<span className="text-[13px]">Collect container logs and metrics</span>}
       />
+      <p className="text-xs text-faint">
+        Logs are collected only for services marked <span className="font-medium">Collect output in Forge</span>. Metrics cover every container that is not excluded.
+      </p>
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-muted">Excluded containers</p>
         {form.exclude.length === 0 ? (

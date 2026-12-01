@@ -7,7 +7,9 @@ use axum::response::{IntoResponse, Response};
 use forge_core::model::{AgentStatus, AuditEvent, AuditOutcome, NodeRole, Server};
 use forge_core::ports::{EnrollmentRepository, ServerRepository};
 use forge_core::{EntityKind, EntityRef, ServerId};
-use forge_proto::messages::{EnrollRequest, EnrollResponse, Heartbeat, HeartbeatResponse, RenewRequest, RenewResponse};
+use forge_proto::messages::{
+    ContainerTelemetryConfig, EnrollRequest, EnrollResponse, Heartbeat, HeartbeatResponse, RenewRequest, RenewResponse,
+};
 use prost::Message;
 
 use super::{AgentPeer, PeerAddr};
@@ -340,7 +342,7 @@ pub(super) async fn heartbeat(
     }
 
     let renew = peer.0.as_ref().is_some_and(|p| forge_pki::renewal_due(p.not_before, p.not_after, now));
-    let container_telemetry = Some(state.container_telemetry.config_for(server.id).await);
+    let container_telemetry = container_telemetry_config(&state, server.id).await;
 
     proto(&HeartbeatResponse {
         commands,
@@ -351,6 +353,21 @@ pub(super) async fn heartbeat(
         analytics: analytics_config(&state, server.id),
         server_keys: Some(state.agent_keys.announcement(&server.id.to_string(), state.clock.now())),
     })
+}
+
+/// What the node collects: its node settings plus the services whose
+/// logs it collects. `None` until the service list is first built, so the
+/// node keeps what it collects now rather than stop or widen collection.
+/// With analytics off the config turns collection off, and the list stays
+/// empty.
+async fn container_telemetry_config(state: &AppState, server: ServerId) -> Option<ContainerTelemetryConfig> {
+    let log = if state.analytics_enabled { state.analytics_maps.log_apps_for(server)? } else { Default::default() };
+    let mut cfg = state.container_telemetry.config_for(server).await;
+    cfg.per_service = true;
+    cfg.apps = log.apps.clone();
+    cfg.adopted = log.adopted.clone();
+
+    Some(cfg)
 }
 
 /// What the node needs for its spool and log listener (D-142); `None`

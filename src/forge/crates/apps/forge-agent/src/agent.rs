@@ -49,8 +49,10 @@ pub struct Agent {
     health: crate::health::Runner,
     /// Container shells this agent holds open (D-114).
     exec_shells: crate::container_exec::ShellCount,
-    /// Container log and metric collection, as the server last said.
-    containers: forge_proto::messages::ContainerTelemetryConfig,
+    /// Container log and metric collection, as the server last said;
+    /// `None` until the first answer that carries it, so a restarted agent
+    /// does not widen collection to every service before it hears back.
+    containers: Option<forge_proto::messages::ContainerTelemetryConfig>,
     /// The container log batch the spool holds, for the helper.
     container_ack: u64,
     /// Compose container rows last pushed (hash) and when: names follow
@@ -156,8 +158,7 @@ impl Agent {
             sampler: crate::metrics::Sampler::new(),
             health: crate::health::Runner::default(),
             exec_shells: crate::container_exec::ShellCount::default(),
-            // On until a server says otherwise.
-            containers: forge_proto::messages::ContainerTelemetryConfig { enabled: true, exclude: Vec::new() },
+            containers: None,
             container_ack: 0,
             stack_push: (0, None),
             app_push: (0, None),
@@ -241,7 +242,7 @@ impl Agent {
 
         let resp = HeartbeatResponse::decode(body.as_slice())?;
         if let Some(c) = &resp.container_telemetry {
-            self.containers = c.clone();
+            self.containers = Some(c.clone());
         }
 
         if let Some(signed) = &resp.server_keys {
@@ -301,14 +302,18 @@ impl Agent {
     async fn poll_containers(&mut self) -> Option<crate::container_telemetry::TelemetryResponse> {
         use crate::container_telemetry::{TelemetryRequest, TelemetryResponse};
 
+        let conf = self.containers.clone()?;
+
         if cfg!(not(unix)) || !tokio::fs::try_exists(crate::helper::SOCKET).await.unwrap_or(false) {
             return None;
         }
 
         let req = crate::helper::HelperRequest::ContainerTelemetry {
             telemetry: TelemetryRequest {
-                enabled: self.containers.enabled,
-                exclude: self.containers.exclude.clone(),
+                enabled: conf.enabled,
+                exclude: conf.exclude,
+                log_apps: conf.per_service.then_some(conf.apps),
+                adopted: conf.adopted.into_iter().map(|a| (a.container, a.app)).collect(),
                 ack: std::mem::take(&mut self.container_ack),
             },
         };

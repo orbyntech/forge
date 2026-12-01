@@ -483,6 +483,7 @@ export interface ServiceSpec {
   console?: ConsoleLink | null;
   /** Forge puts a managed log ingest key into the environment at deploy (D-187). */
   inject_log_key?: boolean;
+  collect_logs?: boolean;
   /** Log files the node tails for the service. */
   log_files?: string[];
 }
@@ -678,6 +679,7 @@ export interface ServiceInput {
   console?: ConsoleLink | null;
   /** Forge puts a managed log ingest key into the environment at deploy (`FORGE_LOG_KEY`, `OTEL_EXPORTER_OTLP_HEADERS`). */
   inject_log_key?: boolean;
+  collect_logs?: boolean;
   /** Log files the node tails for the service (absolute; `*` and `?` in the file name). */
   log_files?: string[];
   /** Update: the version the editor loaded (409 when it changed since). */

@@ -277,7 +277,36 @@ pub struct ContainerTelemetryConfig {
     /// [`MAX_CONTAINER_EXCLUDES`].
     #[prost(string, repeated, tag = "2")]
     pub exclude: Vec<String>,
+    /// Logs are collected only for the services in [`Self::apps`]; metrics
+    /// still cover every container. `false` (an older server) collects the
+    /// logs of every container and Forge service.
+    #[prost(bool, tag = "3")]
+    pub per_service: bool,
+    /// The `forge.app` labels (`<environment>/<name>`) of the services on
+    /// this node whose output, journal and log files are collected. At
+    /// most [`MAX_LOG_APPS`].
+    #[prost(string, repeated, tag = "4")]
+    pub apps: Vec<String>,
+    /// Marked services that still run an adopted container, which has no
+    /// `forge.app` label until its first deploy: the container's name and
+    /// the label its lines get. At most [`MAX_LOG_APPS`].
+    #[prost(message, repeated, tag = "5")]
+    pub adopted: Vec<AdoptedLogContainer>,
 }
+
+/// An adopted container whose logs are collected for a service.
+#[derive(Clone, PartialEq, Eq, prost::Message)]
+pub struct AdoptedLogContainer {
+    /// The container's name, without a leading `/`.
+    #[prost(string, tag = "1")]
+    pub container: String,
+    /// The service's `forge.app` label (`<environment>/<name>`).
+    #[prost(string, tag = "2")]
+    pub app: String,
+}
+
+/// Most services in [`ContainerTelemetryConfig::apps`].
+pub const MAX_LOG_APPS: usize = 4_096;
 
 /// Most health reports in one heartbeat.
 pub const MAX_HEALTH_REPORTS: usize = 256;
