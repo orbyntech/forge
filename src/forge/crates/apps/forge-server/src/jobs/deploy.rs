@@ -825,7 +825,8 @@ impl DeployJob {
         let retry = |e: forge_core::DomainError| StepError::Retryable(e.to_string());
 
         // The service now is the release.
-        let live = release_app(&app, &release);
+        let mut live = release_app(&app, &release);
+        crate::service_spec::keep_server_settings(&app, &mut live.spec);
         app.spec = live.spec;
         app.env = live.env;
         app.runtime = live.runtime;

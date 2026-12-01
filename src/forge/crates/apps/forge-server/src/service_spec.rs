@@ -153,6 +153,20 @@ pub fn collects_logs(app: &Service) -> bool {
     app.spec.get(COLLECT_LOGS).and_then(Value::as_bool) == Some(true)
 }
 
+/// Copies the settings a deployment template has no field for
+/// ([`INJECT_LOG_KEY`], [`COLLECT_LOGS`]) from the stored service `from`
+/// into the spec `to` that replaces it.
+pub fn keep_server_settings(from: &Service, to: &mut Value) {
+    let Some(m) = to.as_object_mut() else { return };
+
+    for key in [INJECT_LOG_KEY, COLLECT_LOGS] {
+        match from.spec.get(key).filter(|v| v.as_bool() == Some(true)) {
+            Some(v) => m.insert(key.to_owned(), v.clone()),
+            None => m.remove(key),
+        };
+    }
+}
+
 /// The stored form of a service spec (`services.spec`): the runtime fields
 /// of `forge_catalog::AppSpec` without name, runtime and environment
 /// variables, plus Forge's own `health`, `mesh`, `on_node_failure`,

@@ -5,7 +5,7 @@
 //! [`CHECK_EVERY`]; the result is hashed and only sent when the hash or the
 //! worker changed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -67,24 +67,57 @@ pub struct MapsPublisher {
     node_log_apps: std::sync::RwLock<Option<Arc<NodeLogApps>>>,
 }
 
-/// Per node: the `forge.app` labels of the services whose logs it collects.
-pub type NodeLogApps = HashMap<ServerId, Arc<Vec<String>>>;
+/// What a node collects logs for: the `forge.app` labels of its marked
+/// services, and the adopted containers among them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NodeLog {
+    pub apps: Vec<String>,
+    pub adopted: Vec<forge_proto::messages::AdoptedLogContainer>,
+}
 
-/// The services each node collects logs for: those marked with
-/// `collect_logs` and placed on it, sorted and bounded.
-fn node_log_apps(marked: &HashSet<ServiceId>, app_keys: &[AppKey]) -> NodeLogApps {
-    let mut out: HashMap<ServerId, Vec<String>> = HashMap::new();
+/// Per node: what it collects logs for.
+pub type NodeLogApps = HashMap<ServerId, Arc<NodeLog>>;
 
-    for k in app_keys.iter().filter(|k| marked.contains(&k.service_id)) {
-        out.entry(k.server_id).or_default().push(k.app.clone());
+/// One marked service placed on a node.
+#[derive(Debug, Clone)]
+struct LogTarget {
+    server_id: ServerId,
+    app: String,
+    /// The adopted container the service still runs, if any.
+    adopted: Option<String>,
+}
+
+/// Per node, the marked services placed on it, sorted and bounded. A node
+/// with more than [`forge_proto::messages::MAX_LOG_APPS`] is cut, with a
+/// warning.
+fn node_log_apps(targets: &[LogTarget]) -> NodeLogApps {
+    use forge_proto::messages::{AdoptedLogContainer, MAX_LOG_APPS};
+
+    let mut out: HashMap<ServerId, NodeLog> = HashMap::new();
+
+    for t in targets {
+        let n = out.entry(t.server_id).or_default();
+        n.apps.push(t.app.clone());
+
+        if let Some(c) = &t.adopted {
+            n.adopted.push(AdoptedLogContainer { container: c.clone(), app: t.app.clone() });
+        }
     }
 
     out.into_iter()
-        .map(|(n, mut v)| {
-            v.sort();
-            v.dedup();
-            v.truncate(forge_proto::messages::MAX_LOG_APPS);
-            (n, Arc::new(v))
+        .map(|(node, mut n)| {
+            n.apps.sort();
+            n.apps.dedup();
+            n.adopted.sort_by(|a, b| a.container.cmp(&b.container));
+            n.adopted.dedup();
+
+            if n.apps.len() > MAX_LOG_APPS || n.adopted.len() > MAX_LOG_APPS {
+                tracing::warn!(server = %node, limit = MAX_LOG_APPS, "too many services collect logs on one node; the list is cut");
+                n.apps.truncate(MAX_LOG_APPS);
+                n.adopted.truncate(MAX_LOG_APPS);
+            }
+
+            (node, Arc::new(n))
         })
         .collect()
 }
@@ -160,6 +193,9 @@ impl MapsPublisher {
         let key_services: Vec<KeyService> = self.d.keys.list_log_key_hashes(limit).await?;
         let by_id: HashMap<ServerId, &Server> = servers.iter().map(|s| (s.id, s)).collect();
         let apps: HashMap<_, Option<String>> = services.iter().map(|s| (s.id, app_key(s))).collect();
+        let marked: HashMap<ServiceId, &Service> =
+            services.iter().filter(|s| crate::service_spec::collects_logs(s)).map(|s| (s.id, s)).collect();
+        let mut log_targets = Vec::new();
         let active = || servers.iter().filter(|s| s.status != AgentStatus::Revoked);
         let mut maps = AnalyticsMaps {
             active_nodes: active().map(|s| s.id).collect(),
@@ -178,6 +214,12 @@ impl MapsPublisher {
 
         for i in &instances {
             let Some(server) = by_id.get(&i.server_id) else { continue };
+
+            // Built before the maps are cut to the worker's limit.
+            if let (Some(svc), Some(Some(app))) = (marked.get(&i.service_id), apps.get(&i.service_id)) {
+                let adopted = svc.adopted_from.clone().filter(|_| svc.runtime == "container");
+                log_targets.push(LogTarget { server_id: i.server_id, app: app.clone(), adopted });
+            }
 
             if let Some(Some(app)) = apps.get(&i.service_id) {
                 maps.app_keys.push(AppKey { server_id: i.server_id, app: app.clone(), service_id: i.service_id });
@@ -199,9 +241,7 @@ impl MapsPublisher {
             maps.node_certs.truncate(MAX_MAP_ENTRIES);
         }
 
-        let marked: HashSet<ServiceId> =
-            services.iter().filter(|s| crate::service_spec::collects_logs(s)).map(|s| s.id).collect();
-        let log_apps = node_log_apps(&marked, &maps.app_keys);
+        let log_apps = node_log_apps(&log_targets);
 
         Ok((maps, log_apps))
     }
@@ -215,7 +255,7 @@ impl MapsPublisher {
     /// The `forge.app` labels of the services whose logs `node` collects;
     /// `None` before the first build, when the node keeps what it has.
     #[must_use]
-    pub fn log_apps_for(&self, node: ServerId) -> Option<Arc<Vec<String>>> {
+    pub fn log_apps_for(&self, node: ServerId) -> Option<Arc<NodeLog>> {
         let g = self.node_log_apps.read().unwrap_or_else(PoisonError::into_inner);
 
         g.as_ref().map(|m| m.get(&node).cloned().unwrap_or_default())
@@ -291,16 +331,16 @@ mod tests {
     #[test]
     fn a_node_collects_logs_only_of_marked_services_placed_on_it() {
         let (a, b) = (ServerId::new(), ServerId::new());
-        let (api, web) = (ServiceId::new(), ServiceId::new());
-        let keys = vec![
-            AppKey { server_id: a, app: "prod/api".into(), service_id: api },
-            AppKey { server_id: a, app: "prod/web".into(), service_id: web },
-            AppKey { server_id: b, app: "prod/web".into(), service_id: web },
+        let targets = vec![
+            LogTarget { server_id: a, app: "prod/api".into(), adopted: None },
+            LogTarget { server_id: a, app: "prod/db".into(), adopted: Some("postgres".into()) },
+            LogTarget { server_id: a, app: "prod/api".into(), adopted: None },
         ];
-        let marked: HashSet<ServiceId> = [api].into();
-        let out = node_log_apps(&marked, &keys);
+        let out = node_log_apps(&targets);
+        let n = out.get(&a).unwrap();
 
-        assert_eq!(out.get(&a).unwrap().as_slice(), ["prod/api".to_owned()]);
+        assert_eq!(n.apps, ["prod/api".to_owned(), "prod/db".to_owned()]);
+        assert_eq!((n.adopted[0].container.as_str(), n.adopted[0].app.as_str()), ("postgres", "prod/db"));
         assert!(!out.contains_key(&b), "nothing marked on b");
     }
 }

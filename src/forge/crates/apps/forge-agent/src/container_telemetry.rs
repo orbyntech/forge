@@ -52,6 +52,10 @@ pub struct TelemetryRequest {
     /// `None` collects the logs of every container and service.
     #[serde(default)]
     pub log_apps: Option<Vec<String>>,
+    /// Adopted containers of those services, by container name, with the
+    /// `forge.app` label their lines get (they have none of their own).
+    #[serde(default)]
+    pub adopted: BTreeMap<String, String>,
     /// The `seq` the server stored; 0 for none.
     #[serde(default)]
     pub ack: u64,
@@ -67,16 +71,6 @@ impl TelemetryRequest {
 
         if self.exclude.iter().any(|e| e.is_empty() || e.len() > MAX_CONTAINER_FIELD_BYTES) {
             return Err("an exclude entry is 1 to 256 bytes".into());
-        }
-
-        let apps = self.log_apps.as_deref().unwrap_or_default();
-
-        if apps.len() > forge_proto::messages::MAX_LOG_APPS {
-            return Err(format!("at most {} log services", forge_proto::messages::MAX_LOG_APPS));
-        }
-
-        if apps.iter().any(|a| a.is_empty() || a.len() > MAX_CONTAINER_FIELD_BYTES) {
-            return Err("a log service is 1 to 256 bytes".into());
         }
 
         Ok(())
@@ -185,14 +179,41 @@ pub fn excluded(name: &str, labels: &HashMap<String, String>, exclude: &[String]
     })
 }
 
-/// The services whose logs are collected, by `forge.app` label; `None`
-/// collects the logs of everything.
-pub type LogApps = Option<Arc<HashSet<String>>>;
+/// The services whose logs are collected.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct LogSet {
+    /// `forge.app` labels.
+    apps: HashSet<String>,
+    /// Adopted container name to the `forge.app` label its lines get.
+    adopted: HashMap<String, String>,
+}
 
-/// [`LogApps`] from the request's list.
+/// The services whose logs are collected; `None` collects the logs of
+/// everything.
+pub type LogApps = Option<Arc<LogSet>>;
+
+/// Whether `s` can be a label or name: 1 to 256 bytes, no control characters.
+fn usable(s: &str) -> bool {
+    !s.is_empty() && s.len() <= forge_proto::messages::MAX_CONTAINER_FIELD_BYTES && !s.chars().any(char::is_control)
+}
+
+/// [`LogApps`] from the request. Unusable entries are dropped (they could
+/// match nothing) and the lists are bounded, so a bad entry never stops
+/// the collection of metrics and other logs.
 #[must_use]
-pub fn log_apps(list: Option<&[String]>) -> LogApps {
-    list.map(|l| Arc::new(l.iter().cloned().collect()))
+pub fn log_apps(list: Option<&[String]>, adopted: &BTreeMap<String, String>) -> LogApps {
+    use forge_proto::messages::MAX_LOG_APPS;
+
+    let list = list?;
+    let apps = list.iter().filter(|a| usable(a)).take(MAX_LOG_APPS).cloned().collect();
+    let adopted = adopted
+        .iter()
+        .filter(|(c, a)| usable(c) && usable(a))
+        .take(MAX_LOG_APPS)
+        .map(|(c, a)| (c.clone(), a.clone()))
+        .collect();
+
+    Some(Arc::new(LogSet { apps, adopted }))
 }
 
 /// Whether the logs of the service labelled `app` are collected. A
@@ -200,7 +221,13 @@ pub fn log_apps(list: Option<&[String]>) -> LogApps {
 /// when there is no list.
 #[must_use]
 pub fn logs_wanted(app: &str, apps: &LogApps) -> bool {
-    apps.as_ref().is_none_or(|a| !app.is_empty() && a.contains(app))
+    apps.as_ref().is_none_or(|a| !app.is_empty() && a.apps.contains(app))
+}
+
+/// The `forge.app` label an adopted container's lines get, by its name.
+#[must_use]
+pub fn adopted_app<'a>(name: &str, apps: &'a LogApps) -> Option<&'a str> {
+    apps.as_ref()?.adopted.get(name).map(String::as_str)
 }
 
 /// Epoch nanoseconds of Docker's RFC 3339 timestamp
@@ -669,6 +696,7 @@ mod collector {
                 r.enabled == req.enabled
                     && r.exclude == req.exclude
                     && r.log_apps == req.log_apps
+                    && r.adopted == req.adopted
                     && (!r.enabled || !h.is_finished())
             });
 
@@ -683,7 +711,7 @@ mod collector {
             if req.enabled {
                 let me = self.clone();
                 let exclude = req.exclude.clone();
-                let apps = super::log_apps(req.log_apps.as_deref());
+                let apps = super::log_apps(req.log_apps.as_deref(), &req.adopted);
                 *run = Some((req.clone(), tokio::spawn(async move { me.collect(exclude, apps).await })));
             } else {
                 self.with(|s| {
@@ -861,7 +889,15 @@ mod collector {
                 return Ok(());
             }
 
-            let meta = c.meta();
+            let mut meta = c.meta();
+
+            // An adopted container has no `forge.app` label until its first
+            // deploy: its lines get the service's.
+            if meta.labels.forge_app.is_empty()
+                && let Some(app) = super::adopted_app(&meta.name, sel.apps)
+            {
+                app.clone_into(&mut meta.labels.forge_app);
+            }
 
             // Only the services marked for log collection.
             if !super::logs_wanted(&meta.labels.forge_app, sel.apps) {
@@ -1170,17 +1206,19 @@ mod tests {
 
     #[test]
     fn logs_are_collected_only_for_listed_services() {
-        let all = log_apps(None);
+        let none = BTreeMap::new();
+        let all = log_apps(None, &none);
         assert!(logs_wanted("prod/api", &all) && logs_wanted("", &all), "no list: everything");
 
-        let some = log_apps(Some(&["prod/api".to_owned()]));
+        let adopted: BTreeMap<String, String> = [("postgres".to_owned(), "prod/db".to_owned())].into();
+        let list = ["prod/api".to_owned(), "prod/db".to_owned(), String::new()];
+        let some = log_apps(Some(&list), &adopted);
         assert!(logs_wanted("prod/api", &some));
         assert!(!logs_wanted("prod/web", &some), "not marked");
-        assert!(!logs_wanted("", &some), "not a Forge service");
-        assert!(!logs_wanted("prod/api", &log_apps(Some(&[]))), "empty list: nothing");
-
-        let long = TelemetryRequest { enabled: true, exclude: vec![], log_apps: Some(vec![String::new()]), ack: 0 };
-        assert!(long.validate().is_err());
+        assert!(!logs_wanted("", &some), "not a Forge service; the empty entry was dropped");
+        assert!(!logs_wanted("prod/api", &log_apps(Some(&[]), &none)), "empty list: nothing");
+        assert_eq!(adopted_app("postgres", &some), Some("prod/db"));
+        assert_eq!(adopted_app("redis", &some), None);
     }
 
     #[test]
@@ -1284,7 +1322,13 @@ mod tests {
 
     #[test]
     fn requests_are_bounded() {
-        let ok = TelemetryRequest { enabled: true, exclude: vec!["a".into()], log_apps: None, ack: 0 };
+        let ok = TelemetryRequest {
+            enabled: true,
+            exclude: vec!["a".into()],
+            log_apps: None,
+            adopted: BTreeMap::new(),
+            ack: 0,
+        };
         assert!(ok.validate().is_ok());
         let many = TelemetryRequest { exclude: (0..65).map(|i| format!("c{i}")).collect(), ..ok.clone() };
         assert!(many.validate().is_err());

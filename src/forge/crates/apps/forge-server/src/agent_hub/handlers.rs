@@ -361,10 +361,11 @@ pub(super) async fn heartbeat(
 /// With analytics off the config turns collection off, and the list stays
 /// empty.
 async fn container_telemetry_config(state: &AppState, server: ServerId) -> Option<ContainerTelemetryConfig> {
-    let apps = if state.analytics_enabled { state.analytics_maps.log_apps_for(server)? } else { Default::default() };
+    let log = if state.analytics_enabled { state.analytics_maps.log_apps_for(server)? } else { Default::default() };
     let mut cfg = state.container_telemetry.config_for(server).await;
     cfg.per_service = true;
-    cfg.apps = apps.as_ref().clone();
+    cfg.apps = log.apps.clone();
+    cfg.adopted = log.adopted.clone();
 
     Some(cfg)
 }

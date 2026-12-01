@@ -102,12 +102,22 @@ pub fn wanted_units(dir: &std::path::Path, apps: &LogApps) -> BTreeMap<String, S
     units
 }
 
+/// [`wanted_units`] of [`SPECS_DIR`], read on a blocking thread.
+async fn scan_units(apps: &LogApps) -> BTreeMap<String, String> {
+    let apps = apps.clone();
+
+    tokio::task::spawn_blocking(move || wanted_units(std::path::Path::new(SPECS_DIR), &apps))
+        .await
+        // A scan that panicked follows nothing until the next one.
+        .unwrap_or_default()
+}
+
 /// Follows the journal of the deployed units until aborted, restarting
 /// `journalctl` when the unit set changes. `resume` gives where a unit's
 /// lines resume (ns); the buffer drops lines at or before it.
 pub async fn run(apps: LogApps, push: impl Fn(Line) + Send + Sync, resume: impl Fn(&str) -> Option<i64> + Send + Sync) {
     loop {
-        let units = wanted_units(std::path::Path::new(SPECS_DIR), &apps);
+        let units = scan_units(&apps).await;
 
         if units.is_empty() {
             tokio::time::sleep(RESCAN).await;
@@ -175,7 +185,7 @@ async fn follow(
                 Err(e) => return Err(e.to_string()),
             },
             _ = check.tick() => {
-                if wanted_units(std::path::Path::new(SPECS_DIR), apps) != *units {
+                if scan_units(apps).await != *units {
                     return Ok(());
                 }
             }
@@ -244,9 +254,10 @@ mod tests {
         assert_eq!(units.get("forge-app-prod-api.service").map(String::as_str), Some("prod/api"));
         assert_eq!(units.len(), 1, "containers have no unit: {units:?}");
 
-        let marked = crate::container_telemetry::log_apps(Some(&["prod/api".to_owned()]));
+        let no_adopted = BTreeMap::new();
+        let marked = crate::container_telemetry::log_apps(Some(&["prod/api".to_owned()]), &no_adopted);
         assert_eq!(wanted_units(dir.path(), &marked).len(), 1);
-        let none = crate::container_telemetry::log_apps(Some(&["prod/other".to_owned()]));
+        let none = crate::container_telemetry::log_apps(Some(&["prod/other".to_owned()]), &no_adopted);
         assert!(wanted_units(dir.path(), &none).is_empty(), "only marked services");
     }
 }

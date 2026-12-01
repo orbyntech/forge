@@ -287,6 +287,22 @@ pub struct ContainerTelemetryConfig {
     /// most [`MAX_LOG_APPS`].
     #[prost(string, repeated, tag = "4")]
     pub apps: Vec<String>,
+    /// Marked services that still run an adopted container, which has no
+    /// `forge.app` label until its first deploy: the container's name and
+    /// the label its lines get. At most [`MAX_LOG_APPS`].
+    #[prost(message, repeated, tag = "5")]
+    pub adopted: Vec<AdoptedLogContainer>,
+}
+
+/// An adopted container whose logs are collected for a service.
+#[derive(Clone, PartialEq, Eq, prost::Message)]
+pub struct AdoptedLogContainer {
+    /// The container's name, without a leading `/`.
+    #[prost(string, tag = "1")]
+    pub container: String,
+    /// The service's `forge.app` label (`<environment>/<name>`).
+    #[prost(string, tag = "2")]
+    pub app: String,
 }
 
 /// Most services in [`ContainerTelemetryConfig::apps`].

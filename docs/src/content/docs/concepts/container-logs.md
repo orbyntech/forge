@@ -34,7 +34,9 @@ formats, reach Forge whether or not it is marked; see
 
 The server sends each node the `forge.app` labels of the marked services
 placed on it in every heartbeat answer, so marking or unmarking a service
-takes effect within one heartbeat, without a deploy. Containers Forge did
+takes effect within one heartbeat, without a deploy. A container adopted
+as a service has no `forge.app` label until its first deploy, so the server
+also sends its name, and its lines get the service's label. Other containers Forge did
 not deploy, and compose containers without a `forge.app` label, have no
 mark, so their output is not collected. Their resource use still is.
 
