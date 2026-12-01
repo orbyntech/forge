@@ -5,14 +5,22 @@ import starlightLinksValidator from "starlight-links-validator";
 import sitemap from "@astrojs/sitemap";
 import { satteri } from "@astrojs/markdown-satteri";
 import { diagrams } from "./src/plugins/diagrams.mjs";
+import { baseLinks } from "./src/plugins/base-links.mjs";
+
+// Where the site is served. Defaults: forge.orbyntech.com/docs/. The container
+// image (docs/Dockerfile) builds with DOCS_BASE=/docs/forge and
+// DOCS_SITE=https://orbyntech.com. Content links keep the /docs/ prefix;
+// base-links.mjs rewrites them when the base differs.
+const DEFAULT_BASE = "/docs";
+const base = (process.env.DOCS_BASE || DEFAULT_BASE).replace(/\/$/, "");
+const site = process.env.DOCS_SITE || "https://forge.orbyntech.com";
+const rebased = base !== DEFAULT_BASE;
 
 export default defineConfig({
-  // Served under forge.orbyntech.com/docs/ next to the website (website/).
-  // Links in content are written with the /docs/ prefix.
-  site: "https://forge.orbyntech.com",
-  base: "/docs",
+  site,
+  base,
   // ```diagram blocks become HTML diagrams (src/plugins/diagrams.mjs).
-  markdown: { processor: satteri({ mdastPlugins: [diagrams] }) },
+  markdown: { processor: satteri({ mdastPlugins: [diagrams], hastPlugins: rebased ? [baseLinks(base)] : [] }) },
   integrations: [
     sitemap(),
     starlight({
@@ -39,8 +47,9 @@ export default defineConfig({
       lastUpdated: false,
       // Code blocks are navy "screens" in both light and dark mode, so always use a dark syntax theme.
       expressiveCode: { themes: ["github-dark-default"], useStarlightUiThemeColors: false },
-      // Fails the build on a link to a page or heading that does not exist.
-      plugins: [starlightLinksValidator()],
+      // Fails the build on a link to a page or heading that does not exist. It checks
+      // the /docs/ links as written, so it runs on the default build (CI) only.
+      plugins: rebased ? [] : [starlightLinksValidator()],
       sidebar: [
         { label: "Getting started", items: [{ autogenerate: { directory: "getting-started" } }] },
         { label: "Concepts", items: [{ autogenerate: { directory: "concepts" } }] },
