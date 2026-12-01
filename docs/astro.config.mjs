@@ -19,13 +19,26 @@ export default defineConfig({
       title: "Orbyn Forge",
       logo: { src: "./src/assets/forge-mark.svg" },
       favicon: "/favicon.svg",
-      customCss: ["./src/styles/forge.css", "./src/styles/diagrams.css"],
+      customCss: [
+        // Self-hosted fonts (same type system as orbyntech.com).
+        "@fontsource/inter/400.css",
+        "@fontsource/inter/500.css",
+        "@fontsource/inter/600.css",
+        "@fontsource/plus-jakarta-sans/700.css",
+        "@fontsource/plus-jakarta-sans/800.css",
+        "@fontsource/jetbrains-mono/400.css",
+        "@fontsource/jetbrains-mono/600.css",
+        "./src/styles/forge.css",
+        "./src/styles/diagrams.css",
+      ],
       components: { SiteTitle: "./src/components/SiteTitle.astro", SocialIcons: "./src/components/SiteNav.astro" },
       social: [
         { icon: "github", label: "Releases on GitHub", href: "https://github.com/orbyntech/forge" },
       ],
       description: "One secure workspace to access, deploy and operate applications across Windows and Linux.",
       lastUpdated: false,
+      // Code blocks are navy "screens" in both light and dark mode, so always use a dark syntax theme.
+      expressiveCode: { themes: ["github-dark-default"], useStarlightUiThemeColors: false },
       // Fails the build on a link to a page or heading that does not exist.
       plugins: [starlightLinksValidator()],
       sidebar: [

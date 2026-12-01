@@ -1,0 +1,439 @@
+---
+// Docs home (rendered by src/content/docs/index.mdx). Hero with a quickstart
+// "screen", the documentation sections with live page counts, and what makes
+// Forge different. Copy follows docs/CLAUDE.md: plain words, no marketing.
+import { getCollection } from "astro:content";
+import { FORGE_PRODUCT_URL, RELEASES_URL } from "./links";
+
+const docs = await getCollection("docs");
+const count = (dir: string) => docs.filter((d) => d.id.startsWith(`${dir}/`)).length;
+
+const sections = [
+  { dir: "getting-started", title: "Getting started", text: "Install the control plane, add your first node and run a command.", href: "/docs/getting-started/quickstart/", color: "#2563eb", icon: "M5 12l5 5L20 7" },
+  { dir: "concepts", title: "Concepts", text: "How Forge works: clusters, agents, jobs, authorization and audit.", href: "/docs/concepts/architecture/", color: "#7c3aed", icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" },
+  { dir: "guides", title: "Guides", text: "Step-by-step tasks: add nodes, deploy stacks, set up alerts.", href: "/docs/guides/add-nodes/", color: "#059669", icon: "M4 6h16M4 12h16M4 18h10" },
+  { dir: "reference", title: "Reference", text: "Every CLI flag, API route, configuration key and default.", href: "/docs/reference/configuration/", color: "#d97706", icon: "M6 4h9l3 3v13H6zM9 11h6M9 15h6" },
+  { dir: "security", title: "Security", text: "The security model, hardening and what is still open.", href: "/docs/security/", color: "#db2777", icon: "M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z" },
+  { dir: "development", title: "Development", text: "Build, test and release Forge from source.", href: "/docs/development/contributing/", color: "#0891b2", icon: "M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" },
+];
+
+const traits = [
+  { title: "Secure by construction", text: "Cedar policies enforced at the API, the job runner, the agent and the plugin host. Hash-chained, signed audit log." },
+  { title: "Agents dial out", text: "Managed servers need no inbound ports. mTLS with per-agent certificates and signed, replay-protected commands." },
+  { title: "Durable jobs", text: "Every operation is a resumable job with leases and fencing tokens. Kill the control plane mid-job; it carries on." },
+  { title: "Light", text: "One binary plus SQLite. No Redis, no broker, no microservices." },
+  { title: "Sandboxed plugins", text: "Signed WebAssembly components with fuel, memory and time budgets. Effective permission = user ∩ plugin ∩ policy." },
+  { title: "One app, many panels", text: "/api/version and /api/capabilities let one desktop or mobile app manage panels of different versions." },
+];
+---
+
+<div class="home not-content">
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="kicker">Orbyn Forge documentation</span>
+      <h1>Run your servers from <em>one secure console.</em></h1>
+      <p class="lead">
+        Forge is a lightweight orchestration layer for Windows and Linux. It drives proven engines — Docker, Nginx,
+        Caddy, PowerDNS, guacd, database servers — instead of rewriting them.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="/docs/getting-started/quickstart/">Start the quickstart <span aria-hidden="true">→</span></a>
+        <a class="btn secondary" href="/docs/concepts/architecture/">Read the architecture</a>
+      </div>
+    </div>
+
+    <div class="screen" aria-label="Quickstart commands">
+      <div class="screen-bar">
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>lab-a · install</span>
+        <em>quickstart</em>
+      </div>
+      <pre><code><span class="c"># 1. Download the bootstrap script</span>
+<span class="p">$</span> curl -fsSLO https://github.com/orbyntech/forge/releases/latest/download/get-forge.sh
+
+<span class="c"># 2. Run the installer</span>
+<span class="p">$</span> sudo sh get-forge.sh
+
+<span class="c"># 3. Open the console</span>
+<span class="p">→</span> http://<span class="v">&lt;server&gt;</span>:3880<span class="cursor"></span></code></pre>
+      <div class="screen-foot">
+        <a href="/docs/getting-started/installation/">Windows &amp; production installs</a>
+        <a href={RELEASES_URL}>Latest release ↗</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <span class="kicker">Documentation</span>
+    <h2>Find what you need</h2>
+    <div class="sections">
+      {
+        sections.map((s) => (
+          <a class="section" href={s.href} style={`--c:${s.color}`}>
+            <span class="section-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={s.icon} />
+              </svg>
+            </span>
+            <span class="section-count">{count(s.dir)} pages</span>
+            <h3>{s.title}</h3>
+            <p>{s.text}</p>
+            <span class="section-go">Open {s.title.toLowerCase()} →</span>
+          </a>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="block">
+    <span class="kicker">Design</span>
+    <h2>What makes Forge different</h2>
+    <div class="traits">
+      {
+        traits.map((t, i) => (
+          <div class="trait">
+            <span class="trait-n">{String(i + 1).padStart(2, "0")}</span>
+            <h3>{t.title}</h3>
+            <p>{t.text}</p>
+          </div>
+        ))
+      }
+    </div>
+    <p class="more">
+      See the <a href="/docs/security/">Security overview</a> for how Forge protects your fleet and what is still open, or the{" "}
+      <a href={FORGE_PRODUCT_URL}>Forge page on orbyntech.com</a>.
+    </p>
+  </section>
+</div>
+
+<style>
+  .home {
+    padding-block: 1rem 2rem;
+  }
+  .kicker {
+    display: block;
+    font: 600 0.72rem/1 var(--forge-font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--forge-accent);
+  }
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+    font-family: var(--forge-font-display);
+    color: var(--sl-color-white);
+  }
+
+  /* Hero */
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    align-items: center;
+    gap: 2.5rem;
+    padding-block: 1.5rem 2.5rem;
+  }
+  .hero h1 {
+    margin-top: 0.9rem;
+    font-size: clamp(2.2rem, 4.4vw, 3.4rem);
+    font-weight: 800;
+    line-height: 1.04;
+    letter-spacing: -0.045em;
+  }
+  .hero h1 em {
+    font-style: normal;
+    background: var(--forge-grad-text);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .lead {
+    margin: 1rem 0 0;
+    font-size: 1.05rem;
+    line-height: 1.65;
+    color: var(--forge-text-muted);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.6rem;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2.85rem;
+    padding: 0 1.3rem;
+    font-weight: 600;
+    font-size: 0.92rem;
+    border-radius: 999px;
+    text-decoration: none;
+    transition: transform 0.2s ease;
+  }
+  .btn:hover {
+    transform: translateY(-2px);
+  }
+  .btn.primary {
+    color: #fff;
+    background: var(--forge-grad);
+    box-shadow: 0 10px 26px -12px #2563eb;
+  }
+  .btn.secondary {
+    color: var(--sl-color-white);
+    background: var(--forge-panel);
+    border: 1px solid var(--forge-border);
+  }
+
+  /* Navy screen */
+  .screen {
+    overflow: hidden;
+    color: #cbd5e1;
+    background: #07142f;
+    border-radius: 18px;
+    box-shadow: 0 40px 80px -40px rgba(37, 99, 235, 0.6), 0 0 0 1px rgba(127, 178, 255, 0.18);
+  }
+  .screen-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.65rem 0.9rem;
+    font: 400 0.72rem/1 var(--forge-font-mono);
+    color: #9db0d6;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .screen-bar em {
+    margin-left: auto;
+    padding: 0.2rem 0.45rem;
+    font: 600 0.62rem/1 var(--forge-font-mono);
+    font-style: normal;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.14);
+    border-radius: 5px;
+  }
+  .dots {
+    display: inline-flex;
+    gap: 5px;
+  }
+  .dots i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #f43f5e;
+  }
+  .dots i:nth-child(2) {
+    background: #f59e0b;
+  }
+  .dots i:nth-child(3) {
+    background: #10b981;
+  }
+  .screen pre {
+    margin: 0;
+    padding: 1.1rem 1.1rem 1.2rem;
+    overflow-x: auto;
+    font: 400 0.8rem/1.85 var(--forge-font-mono);
+    background: none;
+    border: 0;
+  }
+  .screen code {
+    color: #e2e8f0;
+    background: none;
+    padding: 0;
+    border: 0;
+  }
+  .c {
+    color: #6f80a3;
+  }
+  .p {
+    color: #38bdf8;
+  }
+  .v {
+    color: #fbbf24;
+  }
+  .cursor {
+    display: inline-block;
+    width: 0.55em;
+    height: 1.05em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    background: #38bdf8;
+    animation: blink 1.1s steps(1) infinite;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+  .screen-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.7rem 1rem;
+    font: 600 0.76rem/1 var(--forge-font-sans);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .screen-foot a {
+    color: #93c5fd;
+    text-decoration: none;
+  }
+  .screen-foot a:hover {
+    color: #fff;
+  }
+
+  /* Sections */
+  .block {
+    padding-block: 2rem;
+  }
+  .block h2 {
+    margin: 0.6rem 0 1.4rem;
+    font-size: clamp(1.5rem, 2.6vw, 2rem);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+  }
+  .sections {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+  .section {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 1.3rem;
+    text-decoration: none;
+    background: var(--forge-panel);
+    border: 1px solid var(--forge-border);
+    border-radius: 16px;
+    box-shadow: var(--forge-shadow);
+    backdrop-filter: blur(12px);
+    transition: transform 0.25s ease, border-color 0.2s ease, box-shadow 0.25s ease;
+  }
+  .section:hover {
+    transform: translateY(-4px);
+    border-color: var(--c);
+    box-shadow: 0 24px 50px -24px color-mix(in srgb, var(--c) 60%, transparent);
+  }
+  .section-icon {
+    display: grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    color: var(--c);
+    background: color-mix(in srgb, var(--c) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+    border-radius: 12px;
+  }
+  .section-icon svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .section-count {
+    position: absolute;
+    top: 1.3rem;
+    right: 1.3rem;
+    font: 600 0.66rem/1 var(--forge-font-mono);
+    letter-spacing: 0.06em;
+    color: var(--c);
+  }
+  .section h3 {
+    margin-top: 1rem;
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .section p {
+    margin: 0.4rem 0 1rem;
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: var(--forge-text-muted);
+  }
+  .section-go {
+    margin-top: auto;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--c);
+  }
+
+  /* Traits */
+  .traits {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--forge-border);
+  }
+  .trait {
+    padding: 1.3rem 1.3rem 1.3rem 0;
+    border-bottom: 1px solid var(--forge-border);
+  }
+  .trait:not(:nth-child(3n + 1)) {
+    padding-left: 1.3rem;
+    border-left: 1px solid var(--forge-border);
+  }
+  .trait-n {
+    font: 700 0.8rem/1 var(--forge-font-mono);
+    color: var(--forge-accent);
+  }
+  .trait h3 {
+    margin-top: 0.6rem;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .trait p {
+    margin: 0.35rem 0 0;
+    font-size: 0.86rem;
+    line-height: 1.55;
+    color: var(--forge-text-muted);
+  }
+  .more {
+    margin-top: 1.4rem;
+    font-size: 0.92rem;
+    color: var(--forge-text-muted);
+  }
+  .more a {
+    color: var(--forge-accent);
+  }
+
+  @media (max-width: 60rem) {
+    .hero {
+      grid-template-columns: 1fr;
+    }
+    .sections,
+    .traits {
+      grid-template-columns: 1fr 1fr;
+    }
+    .trait:not(:nth-child(3n + 1)) {
+      padding-left: 0;
+      border-left: 0;
+    }
+    .trait:nth-child(2n) {
+      padding-left: 1.3rem;
+      border-left: 1px solid var(--forge-border);
+    }
+  }
+  @media (max-width: 36rem) {
+    .sections,
+    .traits {
+      grid-template-columns: 1fr;
+    }
+    .trait:nth-child(2n) {
+      padding-left: 0;
+      border-left: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cursor {
+      animation: none;
+    }
+    .btn,
+    .section {
+      transition: none;
+    }
+  }
+</style>

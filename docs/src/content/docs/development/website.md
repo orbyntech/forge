@@ -13,11 +13,18 @@ repository; the documentation stays here, next to the code it describes.
 | --- | --- | --- |
 | Website (home, features, download, license pages) | `github.com/orbyntech/forge-website` | the repository root |
 | Documentation (Astro Starlight) | `github.com/orbyntech/forge` | `docs/` |
-| Brand tokens (colours, fonts, radii) | both | `src/styles/tokens.css` there, `docs/src/styles/tokens.css` here |
+| Docs theme (colours, fonts, radii) | `github.com/orbyntech/forge` | `docs/src/styles/tokens.css` and `docs/src/styles/forge.css` |
 
-The docs keep their own copy of the brand tokens. When you change the
-palette or fonts, change both copies, and the console's theme in
-`src/console/src/styles.css`, together.
+The docs follow the Orbyn website design: a light grid canvas, Orbyn blue,
+Plus Jakarta Sans headings, Inter body text and JetBrains Mono for code and
+labels, with a matching dark theme. The fonts are self-hosted through
+`@fontsource` packages. The header links back to the Forge page on
+`orbyntech.com` and to the latest release; those addresses live in
+`docs/src/components/links.ts`. The docs home page is
+`docs/src/components/DocsHome.astro`.
+
+The console keeps its own theme in `src/console/src/styles.css`; it does not
+share tokens with the docs.
 
 ## Build the docs
 
