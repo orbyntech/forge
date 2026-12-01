@@ -6,15 +6,18 @@ import { getCollection } from "astro:content";
 import { FORGE_PRODUCT_URL, RELEASES_URL } from "./links";
 
 const docs = await getCollection("docs");
+// Links follow the configured base (/docs by default), so the home page works wherever the docs are served.
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const to = (path: string) => base + path.replace(/^\/docs/, "");
 const count = (dir: string) => docs.filter((d) => d.id.startsWith(`${dir}/`)).length;
 
 const sections = [
-  { dir: "getting-started", title: "Getting started", text: "Install the control plane, add your first node and run a command.", href: "/docs/getting-started/quickstart/", color: "#2563eb", icon: "M5 12l5 5L20 7" },
-  { dir: "concepts", title: "Concepts", text: "How Forge works: clusters, agents, jobs, authorization and audit.", href: "/docs/concepts/architecture/", color: "#7c3aed", icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" },
-  { dir: "guides", title: "Guides", text: "Step-by-step tasks: add nodes, deploy stacks, set up alerts.", href: "/docs/guides/add-nodes/", color: "#059669", icon: "M4 6h16M4 12h16M4 18h10" },
-  { dir: "reference", title: "Reference", text: "Every CLI flag, API route, configuration key and default.", href: "/docs/reference/configuration/", color: "#d97706", icon: "M6 4h9l3 3v13H6zM9 11h6M9 15h6" },
-  { dir: "security", title: "Security", text: "The security model, hardening and what is still open.", href: "/docs/security/", color: "#db2777", icon: "M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z" },
-  { dir: "development", title: "Development", text: "Build, test and release Forge from source.", href: "/docs/development/contributing/", color: "#0891b2", icon: "M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" },
+  { dir: "getting-started", title: "Getting started", text: "Install the control plane, add your first node and run a command.", href: to("/docs/getting-started/quickstart/"), color: "#2563eb", icon: "M5 12l5 5L20 7" },
+  { dir: "concepts", title: "Concepts", text: "How Forge works: clusters, agents, jobs, authorization and audit.", href: to("/docs/concepts/architecture/"), color: "#7c3aed", icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" },
+  { dir: "guides", title: "Guides", text: "Step-by-step tasks: add nodes, deploy stacks, set up alerts.", href: to("/docs/guides/add-nodes/"), color: "#059669", icon: "M4 6h16M4 12h16M4 18h10" },
+  { dir: "reference", title: "Reference", text: "Every CLI flag, API route, configuration key and default.", href: to("/docs/reference/configuration/"), color: "#d97706", icon: "M6 4h9l3 3v13H6zM9 11h6M9 15h6" },
+  { dir: "security", title: "Security", text: "The security model, hardening and what is still open.", href: to("/docs/security/"), color: "#db2777", icon: "M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z" },
+  { dir: "development", title: "Development", text: "Build, test and release Forge from source.", href: to("/docs/development/contributing/"), color: "#0891b2", icon: "M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" },
 ];
 
 const traits = [
@@ -37,8 +40,8 @@ const traits = [
         Caddy, PowerDNS, guacd, database servers — instead of rewriting them.
       </p>
       <div class="actions">
-        <a class="btn primary" href="/docs/getting-started/quickstart/">Start the quickstart <span aria-hidden="true">→</span></a>
-        <a class="btn secondary" href="/docs/concepts/architecture/">Read the architecture</a>
+        <a class="btn primary" href={to("/docs/getting-started/quickstart/")}>Start the quickstart <span aria-hidden="true">→</span></a>
+        <a class="btn secondary" href={to("/docs/concepts/architecture/")}>Read the architecture</a>
       </div>
     </div>
 
@@ -57,7 +60,7 @@ const traits = [
 <span class="c"># 3. Open the console</span>
 <span class="p">→</span> http://<span class="v">&lt;server&gt;</span>:3880<span class="cursor"></span></code></pre>
       <div class="screen-foot">
-        <a href="/docs/getting-started/installation/">Windows &amp; production installs</a>
+        <a href={to("/docs/getting-started/installation/")}>Windows &amp; production installs</a>
         <a href={RELEASES_URL}>Latest release ↗</a>
       </div>
     </div>
@@ -100,7 +103,7 @@ const traits = [
       }
     </div>
     <p class="more">
-      See the <a href="/docs/security/">Security overview</a> for how Forge protects your fleet and what is still open, or the{" "}
+      See the <a href={to("/docs/security/")}>Security overview</a> for how Forge protects your fleet and what is still open, or the{" "}
       <a href={FORGE_PRODUCT_URL}>Forge page on orbyntech.com</a>.
     </p>
   </section>
