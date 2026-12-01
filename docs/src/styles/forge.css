@@ -1,100 +1,363 @@
 /*
- * Applies the Orbyn Forge brand (docs/src/styles/tokens.css) to Starlight
- * so the docs and forge.orbyntech.com look like one site.
+ * Orbyn Forge docs theme. Applies the Orbyn website design (light grid canvas,
+ * Orbyn blue, Plus Jakarta Sans headings, JetBrains Mono labels, navy code
+ * "screens") to Starlight. Tokens: ./tokens.css.
  */
 @import "./tokens.css";
 
 :root {
   --sl-font: var(--forge-font-sans);
   --sl-font-mono: var(--forge-font-mono);
-  --sl-content-width: 48rem;
+  --sl-content-width: 46rem;
   --sl-nav-height: 4rem;
+  /* Compact type scale: 15px body, tighter headings. */
+  --sl-text-body: 0.9375rem;
+  --sl-text-body-sm: 0.8125rem;
+  --sl-text-sm: 0.8125rem;
+  --sl-text-xs: 0.75rem;
+  --sl-text-h1: 2rem;
+  --sl-text-h2: 1.4rem;
+  --sl-text-h3: 1.15rem;
+  --sl-text-h4: 1rem;
+  --sl-text-h5: 0.9375rem;
+  --sl-text-code: 0.8125rem;
+  --sl-text-code-sm: 0.75rem;
+  --sl-line-height: 1.65;
+}
+/* Body text, set on the content itself (Starlight sizes it from html/body). */
+body {
+  font-size: 0.9375rem;
+}
+.sl-markdown-content {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+.sl-markdown-content :is(h1, h2) + p,
+main .content-panel:first-child p {
+  font-size: 0.9375rem;
+}
+/* Tables and code read slightly smaller than body text. */
+.sl-markdown-content table {
+  font-size: 0.84rem;
+}
+.sl-markdown-content .expressive-code {
+  --ec-codeFontSize: 0.8125rem;
+}
+.sidebar-content a,
+.sidebar-content summary span:not(.large):not(.group-label) {
+  font-size: 0.84rem;
+}
+.sidebar-content a {
+  padding-block: 0.28em;
+}
+.right-sidebar-panel a {
+  font-size: 0.8rem;
 }
 
-/* Dark (Starlight's default palette names). */
+/* ── Starlight palette ─────────────────────────────────────────────────── */
 :root,
 ::backdrop {
-  --sl-color-accent-low: #0f3346;
-  --sl-color-accent: #2aa5c2;
-  --sl-color-accent-high: #8fdcf0;
+  /* dark */
+  --sl-color-accent-low: #102a5c;
+  --sl-color-accent: #60a5fa;
+  --sl-color-accent-high: #bfdbfe;
   --sl-color-white: #ffffff;
-  --sl-color-gray-1: #e6f1f7;
-  --sl-color-gray-2: #c0d2dd;
-  --sl-color-gray-3: #93a9b8;
-  --sl-color-gray-4: #5d7486;
-  --sl-color-gray-5: #1b3446;
-  --sl-color-gray-6: #0c1f2e;
-  --sl-color-black: #07141f;
+  --sl-color-gray-1: #e6eeff;
+  --sl-color-gray-2: #c3d0ea;
+  --sl-color-gray-3: #9db0d6;
+  --sl-color-gray-4: #6f80a3;
+  --sl-color-gray-5: #22305c;
+  --sl-color-gray-6: #0b1f45;
+  --sl-color-black: #07142f;
 }
-
 :root[data-theme="light"],
 [data-theme="light"] ::backdrop {
-  --sl-color-accent-low: #dff4f9;
-  --sl-color-accent: #0b8fac;
-  --sl-color-accent-high: #0a4f62;
-  --sl-color-white: #0d2233;
-  --sl-color-gray-1: #172c3d;
-  --sl-color-gray-2: #2c4254;
-  --sl-color-gray-3: #4b6072;
-  --sl-color-gray-4: #7d91a2;
-  --sl-color-gray-5: #e1e9ef;
-  --sl-color-gray-6: #f0f5f8;
-  --sl-color-gray-7: #f9fbfc;
+  --sl-color-accent-low: #dbe8ff;
+  --sl-color-accent: #2563eb;
+  --sl-color-accent-high: #1747c8;
+  --sl-color-white: #07142f;
+  --sl-color-gray-1: #0f1c3d;
+  --sl-color-gray-2: #2a3758;
+  --sl-color-gray-3: #55627f;
+  --sl-color-gray-4: #8291ae;
+  --sl-color-gray-5: #dde6f5;
+  --sl-color-gray-6: #eef4ff;
+  --sl-color-gray-7: #f8fbff;
   --sl-color-black: #ffffff;
 }
 
-header.header {
-  backdrop-filter: blur(12px);
-  background: color-mix(in srgb, var(--sl-color-bg-nav) 85%, transparent);
-  border-bottom-color: var(--forge-border);
+/* ── Canvas: soft gradient + fine grid, on every page ──────────────────── */
+body {
+  background-color: var(--forge-bg);
+  background-image: linear-gradient(to right, var(--forge-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--forge-grid) 1px, transparent 1px), var(--forge-canvas);
+  background-size: 40px 40px, 40px 40px, 100% 100%;
+  background-attachment: scroll, scroll, fixed;
+}
+::selection {
+  background: var(--forge-accent-soft);
 }
 
-.site-title {
+/* ── Header ────────────────────────────────────────────────────────────── */
+header.header {
+  background: color-mix(in srgb, var(--forge-bg) 78%, transparent);
+  border-bottom: 1px solid var(--forge-border);
+  backdrop-filter: saturate(170%) blur(16px);
+}
+header.header .sl-flex {
+  gap: 0.75rem;
+}
+/* Search box: a frosted pill. */
+site-search button[data-open-modal] {
+  border-radius: 999px;
+  border-color: var(--forge-border);
+  background: var(--forge-panel);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+site-search button[data-open-modal]:hover {
+  border-color: var(--forge-accent);
+  box-shadow: 0 6px 18px -12px var(--forge-accent);
+}
+
+/* ── Sidebar ───────────────────────────────────────────────────────────── */
+.sidebar-pane {
+  background: color-mix(in srgb, var(--forge-bg) 70%, transparent);
+  border-inline-end: 1px solid var(--forge-border);
+  backdrop-filter: blur(12px);
+}
+/* Group labels as mono kickers. */
+.sidebar-content .top-level > li > details > summary .large,
+.sidebar-content .top-level > li > details > summary .group-label {
+  font: 600 0.7rem/1.2 var(--forge-font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--forge-accent);
+}
+.sidebar-content a {
+  border-radius: 8px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.sidebar-content a:hover {
+  background: var(--forge-accent-soft);
+}
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:hover {
+  color: var(--forge-on-accent);
+  background: var(--forge-grad);
   font-weight: 600;
+}
+
+/* ── Content type ──────────────────────────────────────────────────────── */
+h1#_top,
+.sl-markdown-content :is(h1, h2, h3, h4) {
+  font-family: var(--forge-font-display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--sl-color-white);
+}
+h1#_top {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.content-panel + .content-panel {
+  border-top-color: var(--forge-border);
+}
+/* Page description under the title. */
+.sl-container > p:first-of-type,
+main .content-panel:first-child p {
+  color: var(--forge-text-muted);
+}
+.sl-markdown-content a:not(:where(.not-content *)) {
+  color: var(--forge-accent);
+  text-decoration-color: color-mix(in srgb, var(--forge-accent) 35%, transparent);
+  text-underline-offset: 3px;
+}
+.sl-markdown-content a:not(:where(.not-content *)):hover {
+  text-decoration-color: currentColor;
+}
+/* Inline code: a tinted chip. */
+.sl-markdown-content :not(pre) > code {
+  padding: 0.12em 0.4em;
+  font-size: 0.86em;
+  color: var(--forge-accent-strong);
+  background: var(--forge-accent-soft);
+  border: 1px solid var(--forge-border);
+  border-radius: 6px;
+}
+
+/* ── Code blocks: navy "screens" with terminal chrome ──────────────────── */
+.expressive-code {
+  --ec-brdRad: 14px;
+}
+.sl-markdown-content .expressive-code .frame {
+  border-radius: 14px;
+  box-shadow: 0 18px 40px -26px rgba(7, 20, 47, 0.6);
+}
+.sl-markdown-content .expressive-code .frame pre {
+  background: #07142f;
+  border-color: #07142f;
+}
+.sl-markdown-content .expressive-code .frame .header {
+  background: #0b1f45;
+  border-color: #0b1f45;
+}
+/* Terminal dots in red, amber, green (Starlight masks this into three dots). */
+.sl-markdown-content .expressive-code .frame.is-terminal .header::before {
+  background: linear-gradient(90deg, #f43f5e 0 33%, #f59e0b 33% 66%, #10b981 66%);
+  opacity: 1;
+}
+
+/* The docs home draws its own hero, so hide the default title band there. */
+.content-panel:has(+ .content-panel .home) {
+  display: none;
+}
+.content-panel:has(.home) {
+  border-top: 0;
+}
+
+/* ── Tables ────────────────────────────────────────────────────────────── */
+/* Tables hug their content up to the column width; anything wider scrolls
+   sideways inside its own border instead of crushing the text. */
+.sl-markdown-content table {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  background: var(--forge-panel);
+  border: 1px solid var(--forge-border);
+  border-radius: var(--forge-radius-sm);
+}
+/* Even padding on every cell (Starlight zeroes the first column's start padding). */
+.sl-markdown-content :is(th, td),
+.sl-markdown-content :is(th, td):is(:first-child, :last-child) {
+  padding: 0.7rem 1rem;
+  border: 0;
+  border-bottom: 1px solid var(--forge-border);
+  vertical-align: top;
+  line-height: 1.55;
+}
+.sl-markdown-content td + td,
+.sl-markdown-content th + th {
+  border-inline-start: 1px solid var(--forge-border);
+}
+.sl-markdown-content tbody tr {
+  transition: background 0.15s ease;
+}
+.sl-markdown-content tbody tr:hover {
+  background: var(--forge-accent-soft);
+}
+/* Code in cells wraps at spaces; a single token only breaks if it cannot fit at all
+   (break-word, unlike "anywhere", never splits short names such as --server). */
+.sl-markdown-content td code {
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+/* Every column keeps a readable minimum width, so wide reference tables
+   (name / type / default / required / description / example) don't crush one column. */
+.sl-markdown-content :is(th, td) {
+  min-width: 7rem;
+}
+/* The first column usually holds names and flags (--ca-file): give them room
+   so they don't break at their hyphens. */
+.sl-markdown-content :is(th, td):first-child {
+  min-width: 8.5rem;
+}
+.sl-markdown-content th {
+  white-space: nowrap;
+}
+.sl-markdown-content tr:last-child td {
+  border-bottom: 0;
+}
+.sl-markdown-content th {
+  font: 600 0.72rem/1.2 var(--forge-font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--forge-text-muted);
+  background: var(--forge-accent-soft);
+}
+
+/* ── Asides ────────────────────────────────────────────────────────────── */
+.starlight-aside {
+  border: 1px solid var(--forge-border);
+  border-inline-start: 4px solid var(--sl-color-asides-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sl-color-asides-border) 7%, var(--forge-panel));
+}
+.starlight-aside__title {
+  font-family: var(--forge-font-display);
   letter-spacing: -0.01em;
 }
 
-.sl-markdown-content h1,
-.sl-markdown-content h2,
-.sl-markdown-content h3,
-h1#_top {
-  letter-spacing: -0.02em;
-}
-
-.sl-markdown-content :is(pre, .expressive-code .frame) {
-  border-radius: var(--forge-radius-sm);
-}
-
-.sl-markdown-content table {
-  border-radius: var(--forge-radius-sm);
-  overflow: hidden;
-}
-
-.card {
+/* ── Cards (Card, LinkCard) ────────────────────────────────────────────── */
+.card,
+.sl-link-card {
+  background: var(--forge-panel);
+  border: 1px solid var(--forge-border);
   border-radius: var(--forge-radius);
+  box-shadow: var(--forge-shadow);
+  backdrop-filter: blur(12px);
+  transition: transform 0.25s ease, border-color 0.2s ease;
+}
+.sl-link-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--forge-accent);
+}
+.card .title {
+  font-family: var(--forge-font-display);
+}
+.card .icon {
+  color: var(--forge-on-accent);
+  background: var(--forge-grad);
+  border-radius: 10px;
+  padding: 0.3rem;
 }
 
-/* Splash (docs home) hero glow, matching the website hero. */
-.hero {
-  position: relative;
-}
-.hero::before {
-  content: "";
-  position: absolute;
-  inset: -4rem -50vw 0;
-  background: radial-gradient(600px 300px at 50% 0%, var(--forge-glow), transparent 70%);
-  pointer-events: none;
-  z-index: -1;
-}
-
-.sl-link-button.primary {
-  border-radius: 999px;
-}
+/* ── Buttons ───────────────────────────────────────────────────────────── */
 .sl-link-button {
   border-radius: 999px;
+  font-weight: 600;
+}
+.sl-link-button.primary {
+  color: #fff;
+  background: var(--forge-grad);
+  border-color: transparent;
+  box-shadow: 0 10px 26px -12px #2563eb;
 }
 
-/* Match the website header: 4rem tall, same muted nav links. */
-:root {
-  --sl-nav-height: 4rem;
+/* ── Pagination (previous / next) ──────────────────────────────────────── */
+.pagination-links a {
+  background: var(--forge-panel);
+  border-color: var(--forge-border);
+  border-radius: var(--forge-radius-sm);
+  box-shadow: none;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.pagination-links a:hover {
+  border-color: var(--forge-accent);
+  transform: translateY(-2px);
+}
+
+/* ── Right-hand "On this page" ─────────────────────────────────────────── */
+.right-sidebar-panel h2 {
+  font: 600 0.7rem/1.2 var(--forge-font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--forge-accent);
+}
+.right-sidebar-panel a[aria-current="true"] {
+  color: var(--forge-accent);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-link-card,
+  .pagination-links a {
+    transition: none;
+  }
 }

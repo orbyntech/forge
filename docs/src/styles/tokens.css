@@ -1,72 +1,62 @@
 /*
- * Orbyn Forge brand tokens. Shared by the website (website/) and the
- * documentation (docs/src/styles/forge.css). Change colours here only.
- * Palette comes from design/branding/forge-mark.svg: deep navy and glacier cyan.
+ * Orbyn Forge docs — brand tokens, aligned with the Orbyn website design
+ * (orbyntech-web: src/ui/portal/DESIGN.md). Light: white-to-pale-blue canvas,
+ * navy ink, Orbyn blue. Dark: the same palette inverted onto deep navy.
+ * Variable names are kept stable: diagrams.css and forge.css depend on them.
  */
 :root {
+  --forge-font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   --forge-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --forge-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-  --forge-radius: 14px;
-  --forge-radius-sm: 8px;
+  --forge-radius: 16px;
+  --forge-radius-sm: 10px;
 
-  /* light: airy paper, ink navy, glacier cyan, an ember spark */
-  --forge-bg: #f9fbfc;
+  /* light */
+  --forge-bg: #f8fbff;
   --forge-bg-raised: #ffffff;
-  --forge-bg-sunken: #f0f5f8;
-  --forge-border: #e1e9ef;
-  --forge-text: #0f2437;
-  --forge-text-muted: #56697a;
-  --forge-accent: #0b8fac;
-  --forge-accent-strong: #08738b;
-  --forge-accent-soft: #e2f5fa;
+  --forge-bg-sunken: #eef4ff;
+  --forge-border: rgba(37, 99, 235, 0.14);
+  --forge-text: #07142f;
+  --forge-text-muted: #55627f;
+  --forge-accent: #2563eb;
+  --forge-accent-strong: #1747c8;
+  --forge-accent-soft: rgba(37, 99, 235, 0.08);
   --forge-on-accent: #ffffff;
-  --forge-navy: #10314b;
-  --forge-ember: #f0743e;
-  --forge-ember-soft: #fdeee6;
-  --forge-glow: rgba(76, 195, 221, 0.20);
-  --forge-success: #13926a;
-  --forge-warning: #c07a12;
-  --forge-shadow: 0 1px 2px rgb(16 49 75 / 0.04), 0 8px 24px -12px rgb(16 49 75 / 0.12);
+  --forge-navy: #07142f;
+  --forge-sky: #38bdf8;
+  --forge-ember: #d97706;
+  --forge-ember-soft: rgba(217, 119, 6, 0.1);
+  --forge-glow: rgba(37, 99, 235, 0.16);
+  --forge-success: #059669;
+  --forge-warning: #d97706;
+  --forge-shadow: 0 1px 2px rgba(7, 20, 47, 0.05), 0 16px 36px -18px rgba(37, 99, 235, 0.28);
+  --forge-grid: rgba(37, 99, 235, 0.06);
+  --forge-canvas: linear-gradient(180deg, #ffffff 0%, #f3f8ff 40%, #eaf2ff 100%);
+  --forge-panel: rgba(255, 255, 255, 0.82);
+  --forge-grad: linear-gradient(135deg, #2563eb, #1747c8);
+  --forge-grad-text: linear-gradient(95deg, #1747c8, #2563eb 45%, #38bdf8);
 }
 
 :root[data-theme="dark"] {
-  --forge-bg: #07141f;
-  --forge-bg-raised: #0c1f2e;
-  --forge-bg-sunken: #051019;
-  --forge-border: #1b3446;
-  --forge-text: #e6f1f7;
-  --forge-text-muted: #93a9b8;
-  --forge-accent: #4cc3dd;
-  --forge-accent-strong: #8fdcf0;
-  --forge-accent-soft: #0f3346;
-  --forge-on-accent: #04202b;
-  --forge-navy: #10314b;
-  --forge-glow: rgba(76, 195, 221, 0.18);
-  --forge-success: #4cd6a3;
-  --forge-warning: #f3b95f;
-  --forge-ember: #ff8a55;
-  --forge-ember-soft: #3a2117;
-  --forge-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.5);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --forge-bg: #07141f;
-    --forge-bg-raised: #0c1f2e;
-    --forge-bg-sunken: #051019;
-    --forge-border: #1b3446;
-    --forge-text: #e6f1f7;
-    --forge-text-muted: #93a9b8;
-    --forge-accent: #4cc3dd;
-    --forge-accent-strong: #8fdcf0;
-    --forge-accent-soft: #0f3346;
-    --forge-on-accent: #04202b;
-    --forge-glow: rgba(76, 195, 221, 0.18);
-    --forge-success: #4cd6a3;
-    --forge-warning: #f3b95f;
-    --forge-ember: #ff8a55;
-    --forge-ember-soft: #3a2117;
-    --forge-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.5);
-  }
+  --forge-bg: #07142f;
+  --forge-bg-raised: #0b1f45;
+  --forge-bg-sunken: #050d20;
+  --forge-border: rgba(148, 180, 255, 0.16);
+  --forge-text: #e6eeff;
+  --forge-text-muted: #9db0d6;
+  --forge-accent: #60a5fa;
+  --forge-accent-strong: #93c5fd;
+  --forge-accent-soft: rgba(96, 165, 250, 0.12);
+  --forge-on-accent: #07142f;
+  --forge-ember: #fbbf24;
+  --forge-ember-soft: rgba(251, 191, 36, 0.12);
+  --forge-glow: rgba(37, 99, 235, 0.3);
+  --forge-success: #34d399;
+  --forge-warning: #fbbf24;
+  --forge-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 40px -18px rgba(0, 0, 0, 0.8);
+  --forge-grid: rgba(148, 180, 255, 0.05);
+  --forge-canvas: linear-gradient(180deg, #0b1f52 0%, #07142f 45%, #050d20 100%);
+  --forge-panel: rgba(11, 31, 69, 0.72);
+  --forge-grad-text: linear-gradient(95deg, #93c5fd, #60a5fa 45%, #38bdf8);
 }

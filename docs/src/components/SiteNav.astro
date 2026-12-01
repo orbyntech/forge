@@ -1,18 +1,17 @@
 ---
-// Replaces Starlight's SocialIcons slot in the header with links back to the
-// website (forge.orbyntech.com), so the docs read as part of one site.
+// Replaces Starlight's SocialIcons slot in the header: links back to the Forge
+// page on orbyntech.com and to the latest release, then the default icons.
 import Default from "@astrojs/starlight/components/SocialIcons.astro";
-
-const links = [
-  { href: "/", label: "Home" },
-  { href: "/features/", label: "Features" },
-  { href: "/use-cases/", label: "Use cases" },
-];
+import { FORGE_PRODUCT_URL, RELEASES_URL, WEBSITE_URL } from "./links";
 ---
 
 <nav class="forge-site-nav" aria-label="Website">
-  {links.map((l) => <a href={l.href}>{l.label}</a>)}
-  <a class="forge-download" href="/download/">Download</a>
+  <a href={FORGE_PRODUCT_URL}>Forge</a>
+  <a href={WEBSITE_URL}>Orbyn</a>
+  <a class="forge-download" href={RELEASES_URL}>
+    Download
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0 3-3m-3 3L5 7M3 13h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+  </a>
 </nav>
 <Default />
 
@@ -20,25 +19,43 @@ const links = [
   .forge-site-nav {
     display: none;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.2rem;
     margin-inline-end: 0.5rem;
   }
   @media (min-width: 72rem) {
-    .forge-site-nav { display: flex; }
+    .forge-site-nav {
+      display: flex;
+    }
   }
   .forge-site-nav a {
-    color: var(--sl-color-gray-2);
-    text-decoration: none;
+    padding: 0.45rem 0.8rem;
     font-size: var(--sl-text-sm);
-    padding: 0.35rem 0.7rem;
+    font-weight: 500;
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
     border-radius: 999px;
+    transition: color 0.15s ease, background 0.15s ease;
   }
-  .forge-site-nav a:hover { color: var(--sl-color-white); }
+  .forge-site-nav a:hover {
+    color: var(--sl-color-white);
+    background: var(--forge-accent-soft);
+  }
   .forge-site-nav a.forge-download {
-    background: var(--forge-accent);
-    color: var(--forge-on-accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-inline-start: 0.3rem;
     font-weight: 600;
-    margin-inline-start: 0.25rem;
+    color: #fff;
+    background: var(--forge-grad);
+    box-shadow: 0 8px 20px -10px #2563eb;
   }
-  .forge-site-nav a.forge-download:hover { background: var(--forge-accent-strong); }
+  .forge-site-nav a.forge-download:hover {
+    background: var(--forge-grad);
+    transform: translateY(-1px);
+  }
+  .forge-download svg {
+    width: 14px;
+    height: 14px;
+  }
 </style>
