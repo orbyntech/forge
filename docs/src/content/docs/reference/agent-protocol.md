@@ -95,7 +95,7 @@ forwards nothing. The fields stay for agents of the previous release.
 | --- | --- | --- |
 | `Heartbeat` | `container_logs` (9) | Old agents only. `ContainerLogBatch {seq, lines, dropped}`: up to 2,000 `ContainerLogLine {container_id, container_name, image, labels, stream, ts_ms, line}` (a line at most 16 KiB). Re-sent until acknowledged; `dropped` counts lines the node dropped since the last batch |
 | `NodeMetrics` | `containers` (16) | Old agents only. Up to 256 `ContainerSample {container_id, container_name, image, labels, cpu_percent, mem_used_bytes, mem_limit_bytes, net_rx_bytes_per_sec, net_tx_bytes_per_sec, block_read_bytes_per_sec, block_write_bytes_per_sec, restarts}`, once a minute; empty in the heartbeats in between |
-| `HeartbeatResponse` | `container_telemetry` (4) | `ContainerTelemetryConfig {enabled, exclude}`: what the node collects (at most 64 excludes). Applies to every agent |
+| `HeartbeatResponse` | `container_telemetry` (4) | `ContainerTelemetryConfig {enabled, exclude, per_service (3), apps (4)}`: what the node collects (at most 64 excludes). With `per_service`, logs (container output, journals, log files) are collected only for the services whose `forge.app` label is in `apps` (at most 4,096); metrics still cover every container. Absent until the server has built its service list, when the node keeps what it has. Applies to every agent |
 | `HeartbeatResponse` | `container_logs_ack` (5) | The `seq` of the batch the server stored; `0` for none, and always `0` for a spooling agent |
 
 `ContainerLabels` carries `forge_app` (`forge.app`), `forge_stack`,

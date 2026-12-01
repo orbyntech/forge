@@ -20,8 +20,14 @@
 //! The request is allowed without a signed command: it only reads, and what
 //! it reads goes to Forge through the agent anyway. Turning collection off
 //! or excluding containers only collects less.
+//!
+//! Logs (container output, journals and log files) are collected only for
+//! the services the server lists in `log_apps` (by `forge.app` label);
+//! metrics still cover every container not excluded. Without a list (an
+//! older server) the logs of everything are collected.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +48,10 @@ pub struct TelemetryRequest {
     /// A container name, or `key=value` for a label.
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// The `forge.app` labels of the services whose logs are collected;
+    /// `None` collects the logs of every container and service.
+    #[serde(default)]
+    pub log_apps: Option<Vec<String>>,
     /// The `seq` the server stored; 0 for none.
     #[serde(default)]
     pub ack: u64,
@@ -57,6 +67,16 @@ impl TelemetryRequest {
 
         if self.exclude.iter().any(|e| e.is_empty() || e.len() > MAX_CONTAINER_FIELD_BYTES) {
             return Err("an exclude entry is 1 to 256 bytes".into());
+        }
+
+        let apps = self.log_apps.as_deref().unwrap_or_default();
+
+        if apps.len() > forge_proto::messages::MAX_LOG_APPS {
+            return Err(format!("at most {} log services", forge_proto::messages::MAX_LOG_APPS));
+        }
+
+        if apps.iter().any(|a| a.is_empty() || a.len() > MAX_CONTAINER_FIELD_BYTES) {
+            return Err("a log service is 1 to 256 bytes".into());
         }
 
         Ok(())
@@ -163,6 +183,24 @@ pub fn excluded(name: &str, labels: &HashMap<String, String>, exclude: &[String]
         Some((k, v)) => labels.get(k).is_some_and(|l| l == v),
         None => e == name,
     })
+}
+
+/// The services whose logs are collected, by `forge.app` label; `None`
+/// collects the logs of everything.
+pub type LogApps = Option<Arc<HashSet<String>>>;
+
+/// [`LogApps`] from the request's list.
+#[must_use]
+pub fn log_apps(list: Option<&[String]>) -> LogApps {
+    list.map(|l| Arc::new(l.iter().cloned().collect()))
+}
+
+/// Whether the logs of the service labelled `app` are collected. A
+/// container without a `forge.app` label (`app` empty) is collected only
+/// when there is no list.
+#[must_use]
+pub fn logs_wanted(app: &str, apps: &LogApps) -> bool {
+    apps.as_ref().is_none_or(|a| !app.is_empty() && a.contains(app))
 }
 
 /// Epoch nanoseconds of Docker's RFC 3339 timestamp
@@ -628,7 +666,10 @@ mod collector {
         async fn configure(&self, req: &TelemetryRequest) {
             let mut run = self.run.lock().await;
             let same = run.as_ref().is_some_and(|(r, h)| {
-                r.enabled == req.enabled && r.exclude == req.exclude && (!r.enabled || !h.is_finished())
+                r.enabled == req.enabled
+                    && r.exclude == req.exclude
+                    && r.log_apps == req.log_apps
+                    && (!r.enabled || !h.is_finished())
             });
 
             if same {
@@ -642,7 +683,8 @@ mod collector {
             if req.enabled {
                 let me = self.clone();
                 let exclude = req.exclude.clone();
-                *run = Some((req.clone(), tokio::spawn(async move { me.collect(exclude).await })));
+                let apps = super::log_apps(req.log_apps.as_deref());
+                *run = Some((req.clone(), tokio::spawn(async move { me.collect(exclude, apps).await })));
             } else {
                 self.with(|s| {
                     s.buffer.clear();
@@ -670,7 +712,8 @@ mod collector {
         }
 
         /// Follows every running container and samples them, until aborted.
-        async fn collect(self, exclude: Vec<String>) {
+        /// Only the logs of the services in `apps` are followed.
+        async fn collect(self, exclude: Vec<String>, apps: super::LogApps) {
             let mut stats = tokio::time::interval(STATS_EVERY);
             stats.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut wait = RETRY;
@@ -681,14 +724,16 @@ mod collector {
             let mut side = JoinSet::new();
             let (push_to, resume_from) = (self.clone(), self.clone());
             let (file_push, dir) = (self.clone(), self.dir.clone());
+            let (file_apps, journal_apps) = (apps.clone(), apps.clone());
             side.spawn(async move {
-                crate::file_tail::run(dir, move |l| {
+                crate::file_tail::run(dir, file_apps, move |l| {
                     file_push.with(|s| s.buffer.push(l));
                 })
                 .await;
             });
             side.spawn(async move {
                 crate::journal_follow::run(
+                    journal_apps,
                     move |l| {
                         push_to.with(|s| s.buffer.push(l));
                     },
@@ -702,7 +747,9 @@ mod collector {
                 let mut tasks = JoinSet::new();
                 let started = Instant::now();
 
-                if let Err(e) = self.watch(&exclude, &mut followers, &mut tasks, &mut stats).await {
+                let sel = Selection { exclude: &exclude, apps: &apps };
+
+                if let Err(e) = self.watch(sel, &mut followers, &mut tasks, &mut stats).await {
                     // Said once, not every retry (a node without Docker).
                     if e != last_error {
                         eprintln!("forge-agent-helper: container telemetry: {e}");
@@ -719,7 +766,7 @@ mod collector {
 
         async fn watch(
             &self,
-            exclude: &[String],
+            sel: Selection<'_>,
             followers: &mut HashMap<String, tokio::task::AbortHandle>,
             tasks: &mut JoinSet<()>,
             stats: &mut tokio::time::Interval,
@@ -742,7 +789,7 @@ mod collector {
             let running: Vec<Listed> = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
 
             for c in running {
-                self.follow(c.id, exclude, followers, tasks);
+                self.follow(c.id, sel, followers, tasks);
             }
 
             let mut partial: Vec<u8> = Vec::new();
@@ -757,7 +804,7 @@ mod collector {
                         while let Some(nl) = partial.iter().position(|b| *b == b'\n') {
                             let rec: Vec<u8> = partial.drain(..=nl).collect();
                             match serde_json::from_slice::<Event>(&rec) {
-                                Ok(ev) if ev.action == "start" => self.follow(ev.actor.id, exclude, followers, tasks),
+                                Ok(ev) if ev.action == "start" => self.follow(ev.actor.id, sel, followers, tasks),
                                 Ok(ev) if ev.action == "destroy" => self.forget(&ev.actor.id).await,
                                 Ok(_) => {}
                                 Err(e) => eprintln!("forge-agent-helper: unreadable Docker event: {e}"),
@@ -767,7 +814,7 @@ mod collector {
                             partial.clear();
                         }
                     }
-                    _ = stats.tick() => self.sample(exclude).await,
+                    _ = stats.tick() => self.sample(sel.exclude).await,
                     Some(_) = tasks.join_next() => {}
                 }
                 followers.retain(|_, h| !h.is_finished());
@@ -777,7 +824,7 @@ mod collector {
         fn follow(
             &self,
             id: String,
-            exclude: &[String],
+            sel: Selection<'_>,
             followers: &mut HashMap<String, tokio::task::AbortHandle>,
             tasks: &mut JoinSet<()>,
         ) {
@@ -786,10 +833,11 @@ mod collector {
             }
 
             let me = self.clone();
-            let exclude = exclude.to_vec();
+            let exclude = sel.exclude.to_vec();
+            let apps = sel.apps.clone();
             let key = id.clone();
             let h = tasks.spawn(async move {
-                if let Err(e) = me.follow_one(&id, &exclude).await {
+                if let Err(e) = me.follow_one(&id, Selection { exclude: &exclude, apps: &apps }).await {
                     eprintln!("forge-agent-helper: following container {}: {e}", super::short_id(&id));
                 }
             });
@@ -807,13 +855,19 @@ mod collector {
             }
         }
 
-        async fn follow_one(&self, id: &str, exclude: &[String]) -> Result<(), String> {
+        async fn follow_one(&self, id: &str, sel: Selection<'_>) -> Result<(), String> {
             let Some(c) = self.inspect(id).await? else { return Ok(()) };
-            if c.excluded(exclude) {
+            if c.excluded(sel.exclude) {
                 return Ok(());
             }
 
             let meta = c.meta();
+
+            // Only the services marked for log collection.
+            if !super::logs_wanted(&meta.labels.forge_app, sel.apps) {
+                return Ok(());
+            }
+
             let after = self.with(|s| s.buffer.resume_after(&meta.id));
 
             // `since` is whole seconds at most this precise; lines up to the
@@ -893,6 +947,14 @@ mod collector {
 
             self.with(|s| s.samples = out);
         }
+    }
+
+    /// What the collection follows: the exclude list and the services
+    /// whose logs are collected.
+    #[derive(Clone, Copy)]
+    struct Selection<'a> {
+        exclude: &'a [String],
+        apps: &'a super::LogApps,
     }
 
     fn load_cursors(dir: &Path) -> Cursors {
@@ -1107,6 +1169,21 @@ mod tests {
     }
 
     #[test]
+    fn logs_are_collected_only_for_listed_services() {
+        let all = log_apps(None);
+        assert!(logs_wanted("prod/api", &all) && logs_wanted("", &all), "no list: everything");
+
+        let some = log_apps(Some(&["prod/api".to_owned()]));
+        assert!(logs_wanted("prod/api", &some));
+        assert!(!logs_wanted("prod/web", &some), "not marked");
+        assert!(!logs_wanted("", &some), "not a Forge service");
+        assert!(!logs_wanted("prod/api", &log_apps(Some(&[]))), "empty list: nothing");
+
+        let long = TelemetryRequest { enabled: true, exclude: vec![], log_apps: Some(vec![String::new()]), ack: 0 };
+        assert!(long.validate().is_err());
+    }
+
+    #[test]
     fn a_batch_is_resent_until_acknowledged_and_only_then_moves_the_cursor() {
         let mut b = Buffer::new(Cursors::default());
         assert!(b.push(line("c1", 10)));
@@ -1207,7 +1284,7 @@ mod tests {
 
     #[test]
     fn requests_are_bounded() {
-        let ok = TelemetryRequest { enabled: true, exclude: vec!["a".into()], ack: 0 };
+        let ok = TelemetryRequest { enabled: true, exclude: vec!["a".into()], log_apps: None, ack: 0 };
         assert!(ok.validate().is_ok());
         let many = TelemetryRequest { exclude: (0..65).map(|i| format!("c{i}")).collect(), ..ok.clone() };
         assert!(many.validate().is_err());

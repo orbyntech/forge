@@ -11,6 +11,22 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Service output is collected only for marked services
+
+- **Nodes stop collecting service output after the update.** Container
+  output, systemd journals and listed log files are collected only for
+  services marked **Collect output in Forge** (`collect_logs`). Every
+  existing service starts unmarked. Mark the services whose output you
+  want in Forge, in the service editor or with
+  `forge services update <service> --collect-logs true --yes`.
+- Containers Forge did not deploy no longer have their output collected.
+  Container metrics are unchanged.
+- Logs that services send themselves with an ingest key are not affected.
+- An agent that is not updated yet keeps collecting everything until it
+  is.
+
+See [Container log collection](/docs/concepts/container-logs/#choose-which-services-are-collected).
+
 ## Container log lines: messages, exceptions and log signals
 
 - **New container lines are joined differently.** Indented lines that are

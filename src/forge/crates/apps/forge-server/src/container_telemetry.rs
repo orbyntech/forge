@@ -179,7 +179,11 @@ impl ContainerTelemetry {
             }
         };
 
-        ContainerTelemetryConfig { enabled: s.enabled && self.analytics_enabled, exclude: s.exclude }
+        ContainerTelemetryConfig {
+            enabled: s.enabled && self.analytics_enabled,
+            exclude: s.exclude,
+            ..Default::default()
+        }
     }
 }
 

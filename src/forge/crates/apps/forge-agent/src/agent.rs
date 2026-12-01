@@ -157,7 +157,7 @@ impl Agent {
             health: crate::health::Runner::default(),
             exec_shells: crate::container_exec::ShellCount::default(),
             // On until a server says otherwise.
-            containers: forge_proto::messages::ContainerTelemetryConfig { enabled: true, exclude: Vec::new() },
+            containers: forge_proto::messages::ContainerTelemetryConfig { enabled: true, ..Default::default() },
             container_ack: 0,
             stack_push: (0, None),
             app_push: (0, None),
@@ -309,6 +309,7 @@ impl Agent {
             telemetry: TelemetryRequest {
                 enabled: self.containers.enabled,
                 exclude: self.containers.exclude.clone(),
+                log_apps: self.containers.per_service.then(|| self.containers.apps.clone()),
                 ack: std::mem::take(&mut self.container_ack),
             },
         };

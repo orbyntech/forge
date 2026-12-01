@@ -700,6 +700,7 @@ fn input_from(fs: &FileService, existing: Option<&Service>) -> AppInput {
         console: fs.console.clone(),
         // A services file has no field for it: keep the service's choice.
         inject_log_key: existing.is_some_and(crate::service_spec::injects_log_key),
+        collect_logs: existing.is_some_and(crate::service_spec::collects_logs),
         // Nor for log files: keep the stored list.
         log_files: existing
             .and_then(|e| e.spec.get("log_files"))

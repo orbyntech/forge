@@ -115,6 +115,10 @@ pub struct AppFlags {
     /// deploy (`FORGE_LOG_KEY`, `OTEL_EXPORTER_OTLP_HEADERS`): true or false.
     #[arg(long, value_name = "BOOL")]
     pub inject_log_key: Option<bool>,
+    /// Have nodes collect the service's console output (container output
+    /// or systemd journal) and log files into Forge: true or false.
+    #[arg(long, value_name = "BOOL")]
+    pub collect_logs: Option<bool>,
     /// A log file the node tails for the service (absolute; `*` and `?` in
     /// the file name); repeat for more. Given at all, it replaces the list;
     /// `--log-file ''` clears it.
@@ -530,6 +534,10 @@ pub fn apply(body: &mut Value, changes: Changes<'_>) -> Result<()> {
 
     if let Some(on) = f.inject_log_key {
         b.insert("inject_log_key".into(), Value::Bool(on));
+    }
+
+    if let Some(on) = f.collect_logs {
+        b.insert("collect_logs".into(), Value::Bool(on));
     }
 
     if !f.log_files.is_empty() {

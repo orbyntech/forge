@@ -213,6 +213,15 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
           </span>
         </span>
       </label>
+      <label className="flex items-start gap-2 border-t border-line pt-3 text-xs">
+        <input type="checkbox" className="mt-0.5" checked={value.collect_logs === true} onChange={(e) => set({ collect_logs: e.target.checked })} />
+        <span>
+          <span className="font-medium">Collect output in Forge</span>
+          <span className="block text-faint">
+            Nodes send the service's console output (container output or systemd journal) and its log files to the <span className="font-medium">Logs</span> page. Off, only logs the service sends itself reach Forge. The service's own output is kept either way.
+          </span>
+        </span>
+      </label>
       <div className="border-t border-line pt-3">
         <p className="mb-1.5 text-xs font-medium text-muted">Package variables</p>
         <p className="mb-2 text-xs text-faint">

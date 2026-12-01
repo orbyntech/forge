@@ -344,6 +344,7 @@ export function toInput(a: Service): ServiceInput {
     networks: arr(s.networks).filter(isStr),
     secret_files: arr(s.secret_files).filter((f) => f && typeof f.item === "string" && typeof f.target === "string"),
     ...(s.inject_log_key === true ? { inject_log_key: true } : {}),
+    ...(s.collect_logs === true ? { collect_logs: true } : {}),
     ...(Array.isArray(s.log_files) && s.log_files.length ? { log_files: s.log_files.filter(isStr) } : {}),
     ...(s.console && typeof s.console.port === "number" ? { console: { port: s.console.port, path: s.console.path ?? "/", scheme: s.console.scheme === "https" ? "https" : "http" } } : {}),
     ...(typeof a.version === "number" ? { version: a.version } : {}),

@@ -5,14 +5,14 @@
 //! [`CHECK_EVERY`]; the result is hashed and only sent when the hash or the
 //! worker changed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use forge_core::analytics::{AnalyticsMaps, AppKey, KeyService, MAX_MAP_ENTRIES, NodeCert, Placement};
 use forge_core::model::{AgentStatus, Server, Service};
 use forge_core::ports::{LogKeyRepository, ServerRepository, ServiceRepository};
-use forge_core::{DomainResult, ServerId};
+use forge_core::{DomainResult, ServerId, ServiceId};
 use tokio::sync::{Notify, watch};
 
 use super::client::{CallError, WorkerClient};
@@ -62,6 +62,31 @@ pub struct MapsPublisher {
     /// Per node: the ingest keys of the services placed there, sent to the
     /// node's log listener in heartbeat responses (D-142).
     node_keys: std::sync::RwLock<Arc<NodeKeys>>,
+    /// Per node: the `forge.app` labels of the services placed there whose
+    /// logs the node collects. `None` until the first build.
+    node_log_apps: std::sync::RwLock<Option<Arc<NodeLogApps>>>,
+}
+
+/// Per node: the `forge.app` labels of the services whose logs it collects.
+pub type NodeLogApps = HashMap<ServerId, Arc<Vec<String>>>;
+
+/// The services each node collects logs for: those marked with
+/// `collect_logs` and placed on it, sorted and bounded.
+fn node_log_apps(marked: &HashSet<ServiceId>, app_keys: &[AppKey]) -> NodeLogApps {
+    let mut out: HashMap<ServerId, Vec<String>> = HashMap::new();
+
+    for k in app_keys.iter().filter(|k| marked.contains(&k.service_id)) {
+        out.entry(k.server_id).or_default().push(k.app.clone());
+    }
+
+    out.into_iter()
+        .map(|(n, mut v)| {
+            v.sort();
+            v.dedup();
+            v.truncate(forge_proto::messages::MAX_LOG_APPS);
+            (n, Arc::new(v))
+        })
+        .collect()
 }
 
 /// Per node: the hashes of the ingest keys its listener accepts.
@@ -107,7 +132,13 @@ fn node_keys(maps: &AnalyticsMaps) -> NodeKeys {
 impl MapsPublisher {
     #[must_use]
     pub fn new(d: MapsDeps) -> Self {
-        Self { d, last: Mutex::new(None), wake: Notify::new(), node_keys: std::sync::RwLock::default() }
+        Self {
+            d,
+            last: Mutex::new(None),
+            wake: Notify::new(),
+            node_keys: std::sync::RwLock::default(),
+            node_log_apps: std::sync::RwLock::default(),
+        }
     }
 
     /// Pushes on the next turn of the loop, whether or not anything changed.
@@ -117,6 +148,11 @@ impl MapsPublisher {
 
     /// The maps from the operational database.
     pub async fn build(&self) -> DomainResult<AnalyticsMaps> {
+        Ok(self.build_with_log_apps().await?.0)
+    }
+
+    /// The maps and, per node, the services whose logs it collects.
+    async fn build_with_log_apps(&self) -> DomainResult<(AnalyticsMaps, NodeLogApps)> {
         let servers = self.d.servers.list_servers(None).await?;
         let services = self.d.services.list_services(None).await?;
         let instances = self.d.services.list_all_instances(None).await?;
@@ -163,7 +199,11 @@ impl MapsPublisher {
             maps.node_certs.truncate(MAX_MAP_ENTRIES);
         }
 
-        Ok(maps)
+        let marked: HashSet<ServiceId> =
+            services.iter().filter(|s| crate::service_spec::collects_logs(s)).map(|s| s.id).collect();
+        let log_apps = node_log_apps(&marked, &maps.app_keys);
+
+        Ok((maps, log_apps))
     }
 
     /// The ingest keys `node`'s listener accepts.
@@ -172,11 +212,21 @@ impl MapsPublisher {
         self.node_keys.read().unwrap_or_else(PoisonError::into_inner).get(&node).cloned().unwrap_or_default()
     }
 
+    /// The `forge.app` labels of the services whose logs `node` collects;
+    /// `None` before the first build, when the node keeps what it has.
+    #[must_use]
+    pub fn log_apps_for(&self, node: ServerId) -> Option<Arc<Vec<String>>> {
+        let g = self.node_log_apps.read().unwrap_or_else(PoisonError::into_inner);
+
+        g.as_ref().map(|m| m.get(&node).cloned().unwrap_or_default())
+    }
+
     /// Rebuilds the maps and the per-node keys, and pushes the maps when
     /// they or the worker changed since the last push.
     pub async fn sync(&self, client: &WorkerClient) -> Result<bool, SyncError> {
-        let maps = self.build().await?;
+        let (maps, log_apps) = self.build_with_log_apps().await?;
         *self.node_keys.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(node_keys(&maps));
+        *self.node_log_apps.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(log_apps));
 
         if !client.connected() {
             return Ok(false);
@@ -230,5 +280,27 @@ pub async fn run(publisher: Arc<MapsPublisher>, client: Arc<WorkerClient>, mut s
             () = publisher.wake.notified() => {}
             _ = shutdown.changed() => return,
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // reason: tests
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_node_collects_logs_only_of_marked_services_placed_on_it() {
+        let (a, b) = (ServerId::new(), ServerId::new());
+        let (api, web) = (ServiceId::new(), ServiceId::new());
+        let keys = vec![
+            AppKey { server_id: a, app: "prod/api".into(), service_id: api },
+            AppKey { server_id: a, app: "prod/web".into(), service_id: web },
+            AppKey { server_id: b, app: "prod/web".into(), service_id: web },
+        ];
+        let marked: HashSet<ServiceId> = [api].into();
+        let out = node_log_apps(&marked, &keys);
+
+        assert_eq!(out.get(&a).unwrap().as_slice(), ["prod/api".to_owned()]);
+        assert!(!out.contains_key(&b), "nothing marked on b");
     }
 }
