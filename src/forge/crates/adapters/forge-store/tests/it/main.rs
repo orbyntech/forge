@@ -11,5 +11,6 @@ mod migrations;
 mod notifications;
 mod observations;
 mod permissions;
+mod sites;
 mod stacks;
 mod store;

@@ -55,10 +55,6 @@ pub struct Services {
     /// assignment never stays linked to a revision or profile that changed
     /// under it (D-086).
     pub access_lock: tokio::sync::Mutex<()>,
-    /// Serializes the name and domain checks of saving a site with the
-    /// write, so two saves at once cannot both claim one domain. Per server:
-    /// sites are written by the one control plane process.
-    pub sites_lock: tokio::sync::Mutex<()>,
     /// Users whose every open stream (events) must end now, e.g. a disabled
     /// service account.
     pub signed_out: broadcast::Sender<forge_core::UserId>,
@@ -194,6 +190,16 @@ impl Services {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
 
         let store = Store::connect(&config.database_url()).await.context("opening database")?;
+
+        // Sites from before D-203 claim their domains; earlier conflicts
+        // are reported and left for an administrator to resolve.
+        for t in forge_core::ports::SiteRepository::claim_all_site_domains(&store).await? {
+            tracing::warn!(
+                domain = %t.domain,
+                site = %t.site_id,
+                "two sites of a workspace serve this domain; change one of them (this one keeps it)"
+            );
+        }
 
         // Analytics settings: forge.toml plus the administrators' overrides (D-136).
         if config.analytics.removed_memory_limit_mb.is_some() {
@@ -792,7 +798,6 @@ impl Services {
             mcp_limits: crate::api::mcp::McpLimits::default(),
             remote_sessions: crate::api::remote_sessions::RemoteSessions::default(),
             access_lock: tokio::sync::Mutex::new(()),
-            sites_lock: tokio::sync::Mutex::new(()),
             signed_out,
             tunnels: crate::tunnels::Tunnels::default(),
             docker,

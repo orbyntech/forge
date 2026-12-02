@@ -1132,6 +1132,21 @@ pub struct ClusterProfileRecord {
     pub updated_at: Timestamp,
 }
 
+/// A domain as compared between sites: lower case, without a trailing dot.
+#[must_use]
+pub fn domain_key(d: &str) -> String {
+    d.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
+/// A domain another site of the workspace already serves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DomainTaken {
+    /// The domain, as [`domain_key`] gives it.
+    pub domain: String,
+    /// The site that serves it.
+    pub site_id: String,
+}
+
 /// A reverse-proxy site served by one or more edge nodes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Site {

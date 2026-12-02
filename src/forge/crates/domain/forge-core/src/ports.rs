@@ -475,6 +475,14 @@ pub trait LogKeyRepository: Send + Sync + std::fmt::Debug {
 #[async_trait]
 pub trait SiteRepository: Send + Sync + std::fmt::Debug {
     async fn put_site(&self, site: &Site) -> DomainResult<()>;
+    /// Writes the site and claims its domains (`config.spec.domains`) in
+    /// one transaction. A domain another site of the workspace serves
+    /// leaves nothing written and returns who serves it. Domains the site
+    /// already listed are kept even when an older conflict exists.
+    async fn save_site_claiming(&self, site: &Site) -> DomainResult<Result<(), crate::model::DomainTaken>>;
+    /// Claims the domains of every site (startup backfill); returns the
+    /// conflicts found, which are left unclaimed.
+    async fn claim_all_site_domains(&self) -> DomainResult<Vec<crate::model::DomainTaken>>;
     async fn get_site(&self, id: &str) -> DomainResult<Option<Site>>;
     async fn list_sites(&self) -> DomainResult<Vec<Site>>;
     async fn delete_site(&self, id: &str) -> DomainResult<()>;

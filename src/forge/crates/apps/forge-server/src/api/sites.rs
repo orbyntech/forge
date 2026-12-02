@@ -627,8 +627,6 @@ pub async fn create(
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
 
-    // Checked and written under one lock, so no other save claims them between.
-    let _serial = state.sites_lock.lock().await;
     let sites = state.store.list_sites().await?;
     if sites.iter().any(|s| s.name == input.spec.name) {
         return Err(ApiError::conflict(format!("a site named `{}` exists", input.spec.name)));
@@ -646,7 +644,7 @@ pub async fn create(
         created_at: now,
         updated_at: now,
     };
-    state.store.put_site(&site).await?;
+    save_claiming(&state, &site).await?;
     caller.audit("site.create", &ws_ref(ws), Some(ws), audit_detail(&input)).await;
 
     Ok((StatusCode::CREATED, Json(redacted(site))))
@@ -670,13 +668,10 @@ pub async fn update(
     check_certificate(&state, ws, &input).await?;
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
-
-    // Checked and written under one lock, so no other save claims them between.
-    let _serial = state.sites_lock.lock().await;
     check_domains_free(&state.store.list_sites().await?, ws, Some(&site.id), &input.spec.domains)?;
     site.config = config_of(&input)?;
     site.updated_at = state.clock.now();
-    state.store.put_site(&site).await?;
+    save_claiming(&state, &site).await?;
 
     // Custom configurations are versioned in the audit log.
     caller.audit("site.update", &ws_ref(ws), Some(ws), audit_detail(&input)).await;
@@ -721,9 +716,19 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A domain as compared between sites: lower case, without a trailing dot.
-fn domain_key(d: &str) -> String {
-    d.trim().trim_end_matches('.').to_ascii_lowercase()
+use forge_core::model::domain_key;
+
+/// Writes `site` and claims its domains in one transaction (D-203): the
+/// database refuses a domain another save claimed after the check above.
+async fn save_claiming(state: &AppState, site: &Site) -> ApiResult<()> {
+    let Err(taken) = state.store.save_site_claiming(site).await? else { return Ok(()) };
+    let owner = state.store.get_site(&taken.site_id).await?.map_or(taken.site_id.clone(), |s| s.name);
+
+    Err(ApiError::new(
+        StatusCode::CONFLICT,
+        crate::error::ERR_DOMAIN_TAKEN,
+        format!("the site `{owner}` already serves `{}`", taken.domain),
+    ))
 }
 
 /// The first other site of workspace `ws` (not `except`) that lists one of
