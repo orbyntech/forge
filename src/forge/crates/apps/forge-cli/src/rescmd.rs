@@ -325,7 +325,7 @@ async fn stack_edit(g: &Global, api: &mut Api, server: &str, cmd: StackEditCmd) 
             let v = api.get(&format!("/api/v1/stacks/{id}/revisions/{revision}")).await?;
             match (g.output, v["content"].as_str()) {
                 (out::Format::Table, Some(text)) => {
-                    print!("{text}");
+                    crate::outp!("{text}");
                     Ok(())
                 }
                 _ => show(g, &v, None),
@@ -551,7 +551,7 @@ pub async fn stacks(g: &Global, cmd: StacksCmd) -> Result<()> {
 
             match (g.output, v["logs"].as_str()) {
                 (out::Format::Table, Some(text)) => {
-                    print!("{text}");
+                    crate::outp!("{text}");
                     Ok(())
                 }
                 _ => show(g, &v, None),
@@ -1108,10 +1108,10 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
             if !g.output.is_machine() {
                 match (&container, &unit) {
-                    (Some(c), _) => eprintln!(
+                    (Some(c), _) => crate::errln!(
                         "{c} on {node} is now the service {service}. It keeps running as it is; the first deploy replaces it."
                     ),
-                    (None, Some(u)) => eprintln!(
+                    (None, Some(u)) => crate::errln!(
                         "{u} on {node} is now the service {service}. Forge starts, stops and checks it, and never deploys over it."
                     ),
                     (None, None) => {}
@@ -1351,7 +1351,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             let v = api.post(&format!("/api/v1/services/{id}/convert-to-stack"), &body).await?;
 
             if !g.output.is_machine() {
-                eprintln!(
+                crate::errln!(
                     "Stack {stack} is created and not deployed. Deploy it with `forge stacks deploy {stack} --yes`, then delete the service."
                 );
             }
@@ -1364,7 +1364,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             confirm(g, yes, &format!("Deploy service {app} on its nodes ({})?", t.server))?;
             let started = api.post(&format!("/api/v1/services/{id}/deploy"), &json!({})).await?;
             if let Some(note) = install_note(&started).filter(|_| !g.output.is_machine()) {
-                eprintln!("{note}");
+                crate::errln!("{note}");
             }
 
             jobs_result(g, &mut api, started, wait, wait_timeout_secs).await
@@ -1659,7 +1659,7 @@ async fn follow_logs(g: &Global, api: &mut Api, path: &str, tail: u32) -> Result
             if let Some(text) = live["output"].as_str()
                 && text.len() > printed
             {
-                print!("{}", text.get(printed..).unwrap_or_default());
+                crate::outp!("{}", text.get(printed..).unwrap_or_default());
                 let _ = std::io::stdout().flush();
                 printed = text.len();
             }
@@ -1672,7 +1672,7 @@ async fn follow_logs(g: &Global, api: &mut Api, path: &str, tail: u32) -> Result
                     // The final result is authoritative: print what the live view missed.
                     let all = log_text(o);
                     if all.len() > printed {
-                        print!("{}", all.get(printed..).unwrap_or_default());
+                        crate::outp!("{}", all.get(printed..).unwrap_or_default());
                         let _ = std::io::stdout().flush();
                     }
 
@@ -1756,7 +1756,7 @@ async fn app_files(g: &Global, api: &mut Api, app: &Value, nodes: &[String], op:
         };
 
         if !g.output.is_machine() && targets.len() > 1 {
-            eprintln!("== {label}");
+            crate::errln!("== {label}");
         }
 
         let root = Some(root);

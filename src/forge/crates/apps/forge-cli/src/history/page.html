@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>forge history</title>
+<style>
+:root{--bg:#f7f7f8;--panel:#fff;--fg:#17181c;--muted:#636672;--line:#e3e4e8;--accent:#4f46e5;--ok:#15803d;--okbg:#dcfce7;--bad:#b91c1c;--badbg:#fee2e2;--code:#f1f2f5;--mark:#fde68a}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1014;--panel:#17181d;--fg:#e7e8ec;--muted:#9a9dab;--line:#2a2c34;--accent:#818cf8;--ok:#4ade80;--okbg:#12301d;--bad:#f87171;--badbg:#3a1416;--code:#0b0c0f;--mark:#854d0e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);padding:12px 16px}
+.bar{max-width:1100px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+h1{font-size:16px;margin:0 12px 0 0;font-weight:650;letter-spacing:-.01em}
+h1 span{color:var(--muted);font-weight:500}
+input[type=search],select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit}
+input[type=search]{flex:1;min-width:180px}
+label.chk{display:flex;gap:6px;align-items:center;color:var(--muted);user-select:none}
+.live{display:none;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+.live.on{display:flex}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 var(--ok);animation:pulse 2s infinite}
+.live.off .dot{background:var(--bad);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+main{max-width:1100px;margin:0 auto;padding:12px 16px 40px}
+.count{color:var(--muted);font-size:12px;margin:4px 2px 10px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:0 0 8px;overflow:hidden}
+details.new{animation:flash 1.6s ease-out}
+@keyframes flash{from{border-color:var(--accent)}}
+summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;padding:10px 14px}
+summary::-webkit-details-marker{display:none}
+summary:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.badge{font:600 12px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:4px 7px;border-radius:6px;min-width:34px;text-align:center}
+.badge.ok{color:var(--ok);background:var(--okbg)}.badge.bad{color:var(--bad);background:var(--badbg)}
+.cmd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{color:var(--muted);font-size:12px;white-space:nowrap}
+.body{border-top:1px solid var(--line);padding:12px 14px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px;font-size:13px}
+dt{color:var(--muted)}dd{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}
+pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px;max-height:60vh;overflow:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+mark{background:var(--mark);color:inherit;border-radius:2px}
+.empty{color:var(--muted);text-align:center;padding:48px 0}
+.note{color:var(--muted);font-size:12px;margin-top:8px}
+@media (max-width:640px){summary{grid-template-columns:auto 1fr}.meta{grid-column:2}}
+</style>
+</head>
+<body>
+<header><div class="bar">
+<h1>forge history <span id="host"></span></h1>
+<input type="search" id="q" placeholder="Search commands and output" autofocus>
+<select id="since" aria-label="Since">
+<option value="0">Any time</option><option value="3600000">Last hour</option><option value="86400000">Last 24 hours</option><option value="172800000">Last 2 days</option><option value="604800000">Last 7 days</option>
+</select>
+<label class="chk"><input type="checkbox" id="failed"> Failed only</label>
+<span class="live" id="live"><span class="dot"></span><span id="livetxt">Live</span></span>
+</div></header>
+<main>
+<div class="count" id="count"></div>
+<div id="list"></div>
+</main>
+<script type="application/json" id="data">__FORGE_DATA__</script>
+<script>
+(function(){
+"use strict";
+var cfg=JSON.parse(document.getElementById("data").textContent);
+var entries=cfg.entries||[];
+var next=cfg.next||0;
+var $=function(id){return document.getElementById(id)};
+var list=$("list"),q=$("q"),since=$("since"),failed=$("failed");
+var open={};
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function fmtTime(ms){var d=new Date(ms);return d.toLocaleString(undefined,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"})}
+function fmtDur(ms){if(ms<1000)return ms+" ms";var s=ms/1000;if(s<60)return s.toFixed(1)+" s";var m=Math.floor(s/60);return m+" min "+Math.round(s%60)+" s"}
+function highlight(parent,text,needle){
+  if(!needle){parent.textContent=text;return}
+  var lower=text.toLowerCase(),i=0,j;
+  while((j=lower.indexOf(needle,i))>=0){parent.appendChild(document.createTextNode(text.slice(i,j)));parent.appendChild(el("mark",null,text.slice(j,j+needle.length)));i=j+needle.length}
+  parent.appendChild(document.createTextNode(text.slice(i)));
+}
+function matches(e,needle,cut){
+  if(failed.checked&&e.exit_code===0)return false;
+  if(cut&&e.started_at<cut)return false;
+  if(!needle)return true;
+  return e.argv.join(" ").toLowerCase().indexOf(needle)>=0||e.output.toLowerCase().indexOf(needle)>=0;
+}
+function card(e,needle,fresh){
+  var d=el("details");if(fresh)d.classList.add("new");
+  d.open=!!open[e.id];
+  d.addEventListener("toggle",function(){open[e.id]=d.open;if(d.open&&!d.querySelector(".body"))d.appendChild(body(e,needle))});
+  var s=el("summary");
+  s.appendChild(el("span","badge "+(e.exit_code===0?"ok":"bad"),String(e.exit_code)));
+  var c=el("span","cmd");highlight(c,e.argv.join(" "),needle);c.title=e.argv.join(" ");s.appendChild(c);
+  s.appendChild(el("span","meta",fmtDur(e.duration_ms)));
+  s.appendChild(el("span","meta",fmtTime(e.started_at)));
+  d.appendChild(s);
+  if(d.open)d.appendChild(body(e,needle));
+  return d;
+}
+function body(e,needle){
+  var b=el("div","body"),dl=el("dl");
+  [["id",e.id],["started",new Date(e.started_at).toString()],["duration",fmtDur(e.duration_ms)],["exit code",String(e.exit_code)],["directory",e.cwd],["context",e.context||"-"],["server",e.server||"-"],["argv",JSON.stringify(e.argv)],["forge",e.version]].forEach(function(r){dl.appendChild(el("dt",null,r[0]));dl.appendChild(el("dd",null,r[1]))});
+  b.appendChild(dl);
+  var p=el("pre");highlight(p,e.output||"(no output)",needle);b.appendChild(p);
+  if(e.truncated_bytes>0)b.appendChild(el("div","note","Output truncated: "+e.truncated_bytes+" more bytes were not kept."));
+  return b;
+}
+function render(freshIds){
+  var needle=q.value.trim().toLowerCase(),cut=+since.value?Date.now()-(+since.value):0;
+  var shown=entries.filter(function(e){return matches(e,needle,cut)}).slice().reverse();
+  list.textContent="";
+  if(!shown.length){list.appendChild(el("div","empty",entries.length?"No commands match.":"No commands recorded yet."))}
+  var frag=document.createDocumentFragment();
+  shown.forEach(function(e){frag.appendChild(card(e,needle,freshIds&&freshIds[e.id]))});
+  list.appendChild(frag);
+  $("count").textContent=shown.length+" of "+entries.length+" commands";
+}
+var t;[q,since,failed].forEach(function(x){x.addEventListener("input",function(){clearTimeout(t);t=setTimeout(render,80)})});
+if(cfg.host)$("host").textContent="· "+cfg.host;
+render();
+if(cfg.live){
+  var live=$("live");live.classList.add("on");
+  var poll=function(){
+    fetch("entries?from="+next,{cache:"no-store"}).then(function(r){if(!r.ok)throw r;return r.json()}).then(function(r){
+      live.classList.remove("off");$("livetxt").textContent="Live";
+      if(r.entries.length){var fresh={};r.entries.forEach(function(e){fresh[e.id]=1;entries.push(e)});render(fresh)}
+      next=r.next;setTimeout(poll,1000);
+    }).catch(function(){live.classList.add("off");$("livetxt").textContent="Disconnected";setTimeout(poll,3000)});
+  };
+  setTimeout(poll,1000);
+}
+})();
+</script>
+</body>
+</html>

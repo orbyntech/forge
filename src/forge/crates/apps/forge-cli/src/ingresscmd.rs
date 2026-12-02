@@ -374,7 +374,7 @@ pub async fn run(g: &Global, cmd: IngressCmd) -> Result<()> {
             let v = api.call(Method::PUT, &path, Some(&body)).await?;
 
             if !g.output.is_machine() {
-                eprintln!("Saved. Run `forge clusters ingress apply {cluster}` to push it to the edge nodes.");
+                crate::errln!("Saved. Run `forge clusters ingress apply {cluster}` to push it to the edge nodes.");
             }
 
             out::result(g.output, &v, None);

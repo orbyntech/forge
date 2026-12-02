@@ -504,8 +504,8 @@ async fn stacks(g: &Global, api: &mut Api, cmd: StackCmd) -> Result<()> {
 
             match g.output {
                 out::Format::Table => {
-                    println!("--- revision {from}\n+++ revision {to}");
-                    d.iter().for_each(|l| println!("{l}"));
+                    crate::outln!("--- revision {from}\n+++ revision {to}");
+                    d.iter().for_each(|l| crate::outln!("{l}"));
                     Ok(())
                 }
                 _ => show(g, &json!({ "from": from, "to": to, "lines": d }), None),
@@ -526,7 +526,7 @@ async fn stacks(g: &Global, api: &mut Api, cmd: StackCmd) -> Result<()> {
             let v = api.get(&format!("/api/v1/stacks/{id}/swarm/services/{}/logs?tail={tail}", enc(&service))).await?;
             match (g.output, v["logs"].as_str()) {
                 (out::Format::Table, Some(text)) => {
-                    print!("{text}");
+                    crate::outp!("{text}");
                     Ok(())
                 }
                 _ => show(g, &v, None),

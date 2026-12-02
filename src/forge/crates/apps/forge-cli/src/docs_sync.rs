@@ -50,6 +50,7 @@ pub fn page_of(path: &[&str]) -> &'static str {
             "packages" => "packages",
             "sessions" => "sessions",
             "update" => "update",
+            "history" => "history",
             "parity" => "parity",
             "api" => "api",
             _ => "unknown",

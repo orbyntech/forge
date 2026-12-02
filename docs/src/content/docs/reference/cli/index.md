@@ -152,6 +152,7 @@ Anyone with root or your account on that machine can read the tokens.
 | [api](/docs/reference/cli/api/) | `operations`, `describe`, `call`, `request` | Any API operation |
 | [parity](/docs/reference/cli/parity/) | `parity` | How the CLI covers the API |
 | [update](/docs/reference/cli/update/) | `update` | Updating the CLI itself |
+| [history](/docs/reference/cli/history/) | `history`, `show`, `clear` | This machine's record of `forge` commands and their output |
 
 This page also covers [`forge version`](#forge-version),
 [`forge capabilities`](#forge-capabilities),
@@ -182,6 +183,7 @@ name.
 | `--output`, `-o <format>` | | `table`, `json`, `yaml` or `xml` | `table` | `json`, `yaml` and `xml` print the same versioned envelope for scripts; see [Output](#output) |
 | `--color <when>` | `NO_COLOR` | `auto`, `always` or `never` | `auto` | Colour for status words, table headers and the `error:` prefix. `auto` colours only on a terminal and never when `NO_COLOR` is set, `TERM=dumb`, output is piped or the format is not `table` |
 | `--no-pager` | | flag | off | Print long output directly instead of opening a pager. See [Paging](#paging) |
+| `--no-history` | | flag | off | Do not record this command in the local [history](/docs/reference/cli/history/) |
 | `--non-interactive` | | flag | off | Never prompt. A command that would ask fails with a typed error instead |
 | `--expected-instance-id <id>` | | id | none | Refuse to run unless the server's workspace id matches (exit `7`, `instance_mismatch`) |
 | `--help`, `-h` | | flag | | Print the command's help |
@@ -338,6 +340,8 @@ server answers it with the stored result.
 | `FORGE_ALLOW_HTTP` | Any value allows plain `http://` server URLs that are not on the loopback address. For test labs without TLS only |
 | `FORGE_UPDATE_FEED` | Release feed for [`forge update`](/docs/reference/cli/update/), for a mirror |
 | `FORGE_UPDATE_PUBLIC_KEY` | Release signing key for that mirror |
+| `FORGE_HISTORY` | `off` (or `0`, `false`, `no`) stops recording commands in the local [history](/docs/reference/cli/history/) |
+| `FORGE_HISTORY_DIR` | Directory for the local history, instead of the OS default |
 | `FORGE_URL` | Deprecated: use `FORGE_SERVER` or a context |
 
 :::caution

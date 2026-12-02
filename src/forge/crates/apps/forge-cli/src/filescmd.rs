@@ -482,12 +482,12 @@ const ENTRY_COLS: &[Col] = &[
 fn print_connection(output: Format, v: &Value) {
     if output == Format::Table {
         let c = &v["connection"];
-        println!("host        {}", c["host"].as_str().unwrap_or_default());
-        println!("port        {}", c["port"]);
-        println!("username    {}", c["username"].as_str().unwrap_or_default());
-        println!("password    {}", c["password"].as_str().unwrap_or_default());
-        println!("fingerprint {}", c["fingerprint"].as_str().unwrap_or_default());
-        eprintln!("(the password is shown only once)");
+        crate::outln!("host        {}", c["host"].as_str().unwrap_or_default());
+        crate::outln!("port        {}", c["port"]);
+        crate::outln!("username    {}", c["username"].as_str().unwrap_or_default());
+        crate::outln!("password    {}", c["password"].as_str().unwrap_or_default());
+        crate::outln!("fingerprint {}", c["fingerprint"].as_str().unwrap_or_default());
+        crate::errln!("(the password is shown only once)");
     } else {
         out::result(output, v, None);
     }
@@ -739,7 +739,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
                 out::result(g.output, &entries, Some(ENTRY_COLS));
 
                 if let Some(total) = v["total"].as_u64().filter(|n| *n > u64::from(offset) + u64::from(limit)) {
-                    eprintln!(
+                    crate::errln!(
                         "showing {}–{} of {total} · next: --offset {}",
                         offset + 1,
                         offset + limit,
@@ -779,6 +779,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
                     .decode(v["content_b64"].as_str().unwrap_or_default())
                     .map_err(|_| CliError::new(Exit::General, "bad content from the server"))?;
                 let room = usize::try_from(max_bytes.saturating_sub(offset)).unwrap_or(usize::MAX);
+                crate::history::capture::tee(&data[..data.len().min(room)]);
                 stdout.write_all(&data[..data.len().min(room)])?;
                 offset += data.len() as u64;
                 version = v["version"].as_str().map(str::to_owned);
@@ -788,7 +789,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
                 }
 
                 if offset >= max_bytes {
-                    eprintln!("forge: stopped at {max_bytes} bytes (use --max-bytes or `files download`)");
+                    crate::errln!("forge: stopped at {max_bytes} bytes (use --max-bytes or `files download`)");
                     break;
                 }
             }
@@ -854,7 +855,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
                     offset += n as u64;
 
                     if size > 0 && g.output == Format::Table {
-                        eprint!("\r{:>3}%  {offset}/{size} bytes", offset * 100 / size);
+                        crate::errp!("\r{:>3}%  {offset}/{size} bytes", offset * 100 / size);
                     }
                 }
 
@@ -863,7 +864,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             .await;
 
             if g.output == Format::Table {
-                eprintln!();
+                crate::errln!();
             }
 
             if let Err(e) = result {
@@ -1032,7 +1033,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             let id = node_id(&mut api, &node).await?;
             let v = api.get(&format!("{}/acl{}", base(&id), query(root.as_deref(), &path, &[]))).await?;
             match (g.output, v["acl"].as_str()) {
-                (Format::Table, Some(acl)) => println!("{acl}"),
+                (Format::Table, Some(acl)) => crate::outln!("{acl}"),
                 _ => out::result(g.output, &v, None),
             }
         }

@@ -419,16 +419,17 @@ pub async fn run(g: &Global, cmd: NetworkCmd) -> Result<()> {
             let raw = api.call(Method::PUT, &format!("/api/v1/clusters/{}/fabric", enc(&id)), Some(&body)).await?;
 
             if !g.output.is_machine() {
-                eprintln!(
+                crate::errln!(
                     "Saved {} ({}). Run `forge clusters network apply {cluster}` to bring the nodes to it.",
-                    spec.subnet, spec.domain
+                    spec.subnet,
+                    spec.domain
                 );
 
                 // The answer is informative only; an unreadable one changes nothing.
                 if let Ok(saved) = serde_json::from_value::<FabricSaved>(raw.clone())
                     && saved.restarts_containers
                 {
-                    eprintln!(
+                    crate::errln!(
                         "The subnet moved: the container networks on {} are recreated on apply; redeploy their stacks afterwards.",
                         saved.redeploy_nodes.join(", ")
                     );
@@ -467,7 +468,7 @@ pub async fn run(g: &Global, cmd: NetworkCmd) -> Result<()> {
             }
 
             if !g.output.is_machine() {
-                eprintln!("Applying. Follow it with `forge clusters network get {cluster}`.");
+                crate::errln!("Applying. Follow it with `forge clusters network get {cluster}`.");
             }
 
             out::result(g.output, &raw, None);
@@ -483,7 +484,7 @@ pub async fn run(g: &Global, cmd: NetworkCmd) -> Result<()> {
             if g.output.is_machine() {
                 out::result(g.output, &json!({ "cluster_id": id, "server_id": server, "resync": "started" }), None);
             } else {
-                eprintln!("Retrying {node} now. Follow it with `forge clusters network get {cluster}`.");
+                crate::errln!("Retrying {node} now. Follow it with `forge clusters network get {cluster}`.");
             }
 
             Ok(())

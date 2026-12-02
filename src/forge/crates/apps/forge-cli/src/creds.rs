@@ -65,7 +65,7 @@ pub fn save(context: &str, t: &Tokens) -> Result<Store> {
                 return Ok(Store::Keyring);
             }
             Err(e) => {
-                eprintln!("forge: OS credential store unavailable ({e}); using an owner-only file instead");
+                crate::errln!("forge: OS credential store unavailable ({e}); using an owner-only file instead");
             }
         }
     }

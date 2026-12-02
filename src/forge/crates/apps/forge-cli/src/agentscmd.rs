@@ -121,7 +121,7 @@ pub async fn run(g: &Global, cmd: AgentsCmd) -> Result<()> {
             }
 
             if g.output == Format::Table {
-                eprintln!("control plane: {} · {} outdated", v["target"].as_str().unwrap_or("?"), v["outdated"]);
+                crate::errln!("control plane: {} · {} outdated", v["target"].as_str().unwrap_or("?"), v["outdated"]);
                 out::result(
                     g.output,
                     &nodes,
