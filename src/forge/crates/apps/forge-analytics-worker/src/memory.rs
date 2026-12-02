@@ -336,6 +336,17 @@ impl AnalyticsStore for MemoryStore {
         })
     }
 
+    async fn purge_logs(&self, p: forge_core::analytics::LogPurge) -> DomainResult<u64> {
+        let gone =
+            |e: &LogEvent| p.service.is_none_or(|s| e.service_id == Some(s)) && p.before.is_none_or(|b| e.ts.0 < b.0);
+
+        Ok(self.with(|t| {
+            let before = t.logs.len();
+            t.logs.retain(|e| !gone(e));
+            (before - t.logs.len()) as u64
+        }))
+    }
+
     async fn log_histogram(&self, q: &LogQuery, step_ms: i64) -> DomainResult<Vec<LogBucket>> {
         let step = step_ms.max(1);
         let mut counts: BTreeMap<(i64, forge_core::logs::LogLevel), u64> = BTreeMap::new();

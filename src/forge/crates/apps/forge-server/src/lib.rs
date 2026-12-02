@@ -73,6 +73,7 @@ pub mod store_upgrade;
 pub mod swarm;
 pub mod swarm_stacks;
 pub mod system_email;
+pub mod tag_watch;
 mod tasks;
 mod throttle;
 pub mod tunnels;
@@ -166,6 +167,7 @@ impl App {
         tasks.push(tokio::spawn(alerting::run(state.clone(), rx.clone())));
         tasks.push(tokio::spawn(notifying::run(state.clone(), rx.clone())));
         tasks.push(tokio::spawn(access::run(state.clone(), rx.clone())));
+        tasks.push(tokio::spawn(tag_watch::run(state.clone(), rx.clone())));
 
         // The analytics worker (D-141) and the maps it is fed.
         tasks.push(tokio::spawn(state.analytics_worker.clone().run(rx.clone())));

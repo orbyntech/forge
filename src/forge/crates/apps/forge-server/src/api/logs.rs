@@ -8,6 +8,9 @@
 //! - `GET  /api/v1/logs/histogram`: counts per level over a window.
 //! - `GET|POST /api/v1/services/{id}/log-keys`, `DELETE
 //!   /api/v1/log-keys/{id}`: ingest keys. `log.manage`, audited.
+//! - `POST /api/v1/logs/purge`: deletes stored events (issue #93).
+//!   `log.manage` on the service, or `analytics.configure` for the whole
+//!   store; an MFA-verified session; audited.
 
 use std::collections::HashMap;
 
@@ -35,6 +38,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/logs", get(events))
         .route("/logs/histogram", get(histogram))
+        .route("/logs/purge", post(purge))
         .route("/services/{id}/log-keys", get(list_keys).post(create_key))
         .route("/log-keys/{id}", delete(revoke_key))
         .route("/log-keys/{id}/reveal", post(reveal_key))
@@ -397,6 +401,69 @@ pub async fn histogram(
 ) -> ApiResult<Json<Histogram>> {
     let (query, _) = build_query(&state, &caller, &q).await?;
     Ok(Json(state.analytics.log_histogram(&query).await?))
+}
+
+/// Audit action of [`purge`].
+pub const AUDIT_PURGE: &str = "logs.purge";
+
+/// Body of `POST /api/v1/logs/purge`.
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PurgeInput {
+    /// Only this service's events. Without it every stored event goes,
+    /// node and container lines included.
+    #[serde(default)]
+    #[schemars(with = "Option<String>")]
+    pub service_id: Option<ServiceId>,
+    /// Only events before this time, epoch milliseconds.
+    #[serde(default)]
+    pub before: Option<i64>,
+}
+
+/// What a purge deleted.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct Purged {
+    pub deleted: u64,
+}
+
+/// `POST /api/v1/logs/purge`: deletes stored log events. One service needs
+/// `log.manage` on it; the whole store needs `analytics.configure` on the
+/// platform. Either way an MFA-verified session, since nothing brings the
+/// events back.
+pub async fn purge(
+    State(state): State<AppState>,
+    caller: Caller,
+    Json(input): Json<PurgeInput>,
+) -> ApiResult<Json<Purged>> {
+    let (target, workspace, service) = match input.service_id {
+        Some(id) => {
+            let app = state.logs.services(Some(id)).await.map_err(logs_error)?.into_iter().next();
+            let app = app.ok_or_else(|| ApiError::not_found("service not found"))?;
+            caller.authorize(Action::LogManage, app_ref(id)).await?;
+
+            (app_ref(id), Some(app.workspace_id), Some(app.name))
+        }
+        None => {
+            caller.authorize(Action::AnalyticsConfigure, EntityRef::platform()).await?;
+
+            (EntityRef::platform(), None, None)
+        }
+    };
+
+    caller.require_mfa(AUDIT_PURGE, &target).await?;
+
+    let p = forge_core::analytics::LogPurge { service: input.service_id, before: input.before.map(Timestamp) };
+    let deleted = state.analytics.purge_logs(p).await?;
+    caller
+        .audit(
+            AUDIT_PURGE,
+            &target,
+            workspace,
+            json!({ "service": service, "before": input.before, "deleted": deleted }),
+        )
+        .await;
+
+    Ok(Json(Purged { deleted }))
 }
 
 /// `GET /api/v1/services/{id}/log-keys`

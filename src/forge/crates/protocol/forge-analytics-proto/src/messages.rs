@@ -88,6 +88,8 @@ pub enum Request {
         query: LogQuery,
         now: Timestamp,
     },
+    /// Deletes stored log events (issue #93); answered with [`Reply::Purged`].
+    PurgeLogs(forge_core::analytics::LogPurge),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -111,6 +113,10 @@ pub enum Reply {
     ContainerHistory(ContainerHistory),
     Logs(Vec<LogEvent>),
     Histogram(Histogram),
+    /// Log events a [`Request::PurgeLogs`] deleted.
+    Purged {
+        rows: u64,
+    },
 }
 
 /// Why the worker refused a request. A closed set of codes; free text only

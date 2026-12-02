@@ -635,6 +635,26 @@ pub enum ServicesCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Follow the image's tag (`:latest`, `:stable`): the server asks the
+    /// registry every `--every` minutes and redeploys the service when the
+    /// tag points at a new digest. Without flags, shows the watch.
+    Watch {
+        #[arg(id = "service", value_name = "SERVICE")]
+        app: String,
+        /// Minutes between checks, 5 to 1440.
+        #[arg(long, value_name = "MINUTES")]
+        every: Option<u32>,
+        /// Redeploy only inside this daily window, `HH:MM-HH:MM` in UTC.
+        #[arg(long, value_name = "HH:MM-HH:MM", requires = "every")]
+        window: Option<String>,
+        /// Stop following the tag.
+        #[arg(long, conflicts_with_all = ["every", "window"])]
+        off: bool,
+        #[arg(long)]
+        environment: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// The service's health checks: one line per check.
     Health {
         #[arg(id = "service", value_name = "SERVICE")]
@@ -1190,6 +1210,26 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             }
 
             show(g, &v, None)
+        }
+        ServicesCmd::Watch { app, every, window, off, environment, yes } => {
+            let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
+            let path = format!("/api/v1/services/{}/watch", service_id(&a));
+
+            if off {
+                confirm(g, yes, &format!("Stop following the image tag of {app} ({})?", t.server))?;
+                api.call(reqwest::Method::DELETE, &path, None).await?;
+                return Ok(());
+            }
+
+            let Some(every) = every else { return show(g, &api.get(&path).await?, None) };
+            let image = a["spec"]["image"].as_str().unwrap_or("its image");
+            confirm(
+                g,
+                yes,
+                &format!("Check {image} every {every} minutes and redeploy {app} when the tag moves ({})?", t.server),
+            )?;
+            let body = json!({ "interval_minutes": every, "window": window });
+            show(g, &api.call(reqwest::Method::PUT, &path, Some(&body)).await?, None)
         }
         ServicesCmd::ConvertToStack { app, name, node, environment, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;

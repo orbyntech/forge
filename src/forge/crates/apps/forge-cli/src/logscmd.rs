@@ -15,7 +15,10 @@ use crate::{Global, connect, target};
 const FOLLOW_EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Args, Debug)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct LogsArgs {
+    #[command(subcommand)]
+    cmd: Option<LogsSub>,
     /// Only these services (name or id; repeat for more).
     #[arg(long = "service", short = 's')]
     services: Vec<String>,
@@ -56,10 +59,80 @@ pub struct LogsArgs {
     follow: bool,
 }
 
+/// What `forge logs` does besides searching.
+#[derive(Subcommand, Debug)]
+pub enum LogsSub {
+    /// Delete stored log events, for one service or the whole store, all of
+    /// them or those before a time. Cannot be undone. One service needs
+    /// `log.manage` on it, the whole store `analytics.configure`; both an
+    /// MFA-verified session. Audited.
+    Purge {
+        /// Only this service's events (name or id). Without it every stored
+        /// event goes, node and container lines included.
+        #[arg(long)]
+        service: Option<String>,
+        /// The environment the service name is in (id or name).
+        #[arg(long)]
+        environment: Option<String>,
+        /// Only events before this time: RFC 3339, epoch ms, or back from
+        /// now (`7d`, `12h`).
+        #[arg(long)]
+        before: Option<String>,
+        /// Delete without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// `--before`: back from now (`7d`), epoch ms or RFC 3339.
+fn before_ms(s: &str) -> Result<i64> {
+    crate::cmds::parse_time_back("--before", s).or_else(|_| crate::silencecmd::parse_time("before", s))
+}
+
+async fn purge(
+    g: &Global,
+    service: Option<String>,
+    environment: Option<String>,
+    before: Option<String>,
+    yes: bool,
+) -> Result<()> {
+    let t = target(g)?;
+    let mut api = connect(g, &t).await?;
+    let before = before.as_deref().map(before_ms).transpose()?;
+    let id = match &service {
+        Some(s) => Some(
+            crate::rescmd::resolve_app(&mut api, s, environment.as_deref()).await?["id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        ),
+        None => None,
+    };
+
+    let scope =
+        service.as_deref().map_or_else(|| "every stored log event".to_owned(), |s| format!("the log events of {s}"));
+    let when = before.map_or_else(String::new, |b| format!(" before {}", out::local_datetime(b)));
+    crate::cmds::confirm(g, yes, &format!("Delete {scope}{when} ({})? This cannot be undone.", t.server))?;
+
+    let v = api.post("/api/v1/logs/purge", &json!({ "service_id": id, "before": before })).await?;
+
+    if !g.output.is_machine() {
+        eprintln!("Deleted {} log events.", v["deleted"]);
+        return Ok(());
+    }
+
+    out::result(g.output, &v, None);
+    Ok(())
+}
+
 const COLS: &[Col] =
     &[("TIME", "/ts"), ("LEVEL", "/level"), ("SERVICE", "/service"), ("NODE", "/node"), ("MESSAGE", "/message")];
 
 pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
+    if let Some(LogsSub::Purge { service, environment, before, yes }) = a.cmd {
+        return purge(g, service, environment, before, yes).await;
+    }
+
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
     let mut params: Vec<(&str, String)> = Vec::new();

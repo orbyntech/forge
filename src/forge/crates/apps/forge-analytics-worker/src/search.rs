@@ -130,6 +130,13 @@ impl Search {
         store.query_logs(&q).await.map_err(|e| WorkerError::Unavailable { reason: e.to_string() })
     }
 
+    /// Deletes the stored log events `p` selects (issue #93); returns how many.
+    pub async fn purge(&self, p: forge_core::analytics::LogPurge) -> Result<u64, WorkerError> {
+        let store = self.analytics.usable()?;
+
+        store.purge_logs(p).await.map_err(|e| WorkerError::Unavailable { reason: e.to_string() })
+    }
+
     /// Counts per level over `q.from..q.to` (default: the last 24 hours).
     pub async fn histogram(&self, q: LogQuery, now: Timestamp) -> Result<Histogram, WorkerError> {
         let store = self.analytics.usable()?;

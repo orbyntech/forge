@@ -309,6 +309,14 @@ impl AnalyticsReader for WorkerClient {
             _ => Err(CallError::Unexpected.into()),
         }
     }
+
+    async fn purge_logs(&self, p: forge_core::analytics::LogPurge) -> Result<u64, AnalyticsError> {
+        // A purge rewrites stored rows: it may take as long as a search.
+        match self.call(&Request::PurgeLogs(p), &[], self.search_wait()).await? {
+            Reply::Purged { rows } => Ok(rows),
+            _ => Err(CallError::Unexpected.into()),
+        }
+    }
 }
 
 #[async_trait]

@@ -300,6 +300,7 @@ pub fn router(state: AppState) -> Router {
         .route("/services/{id}", get(services::get).put(services::update).delete(services::delete))
         .route("/services/{id}/env/{key}/reveal", post(services::reveal_env))
         .route("/services/{id}/convert-to-stack", post(services::convert_to_stack))
+        .route("/services/{id}/watch", get(services::get_watch).put(services::set_watch).delete(services::delete_watch))
         .route("/services/{id}/instances", axum::routing::put(services::place))
         .route("/services/plan", post(service_files::plan))
         .route("/services/apply", post(service_files::apply))
