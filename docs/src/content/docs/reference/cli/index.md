@@ -342,6 +342,7 @@ server answers it with the stored result.
 | `FORGE_UPDATE_PUBLIC_KEY` | Release signing key for that mirror |
 | `FORGE_HISTORY` | `off` (or `0`, `false`, `no`) stops recording commands in the local [history](/docs/reference/cli/history/) |
 | `FORGE_HISTORY_DIR` | Directory for the local history, instead of the OS default |
+| `FORGE_HISTORY_MAX_MB` | Total size of the local history in MiB before the oldest days are deleted (default `100`) |
 | `FORGE_URL` | Deprecated: use `FORGE_SERVER` or a context |
 
 :::caution
