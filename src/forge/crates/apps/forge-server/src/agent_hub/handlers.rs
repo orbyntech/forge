@@ -273,8 +273,8 @@ pub(super) async fn heartbeat(
     // Native service containers that changed since the last push: the
     // reconciler records their state and drift (D-177).
     if let Some(st) = &hb.app_states {
-        let (reconciler, id, json) = (state.reconciler.clone(), server.id, st.states_json.clone());
-        tokio::spawn(async move { reconciler.observe_node(id, &json).await });
+        let (reconciler, id, json, names) = (state.reconciler.clone(), server.id, st.states_json.clone(), st.names);
+        tokio::spawn(async move { reconciler.observe_node(id, &json, names).await });
     }
 
     // The fleet's names (D-084): on change, on reconnect and every few minutes.

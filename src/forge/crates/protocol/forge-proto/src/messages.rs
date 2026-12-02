@@ -152,6 +152,11 @@ pub struct AppStates {
     /// (`<environment>/<service>`).
     #[prost(string, tag = "1")]
     pub states_json: String,
+    /// The rows name every container on the node, including those without
+    /// `forge.app`, so a container missing from them is gone. `false` from
+    /// older agents, whose rows say nothing about adopted containers.
+    #[prost(bool, tag = "2")]
+    pub names: bool,
 }
 
 /// The node's compose containers, grouped by stack.

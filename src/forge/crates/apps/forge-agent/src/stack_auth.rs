@@ -20,6 +20,9 @@ const AUTH_BASE: &str = "/run/forge-stack-auth";
 /// Root's Compose plugin folder, linked into the temporary config so a
 /// plugin installed per user is still found.
 const ROOT_PLUGINS: &str = "/root/.docker/cli-plugins";
+/// Age after which a leftover config folder (a helper that crashed mid
+/// command) is removed; far longer than any Compose command runs.
+const STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
 /// The key Docker uses for Docker Hub in `config.json`.
 const DOCKER_HUB_KEY: &str = "https://index.docker.io/v1/";
 
@@ -76,6 +79,7 @@ impl DockerConfig {
         let err = |e: std::io::Error| format!("registry credentials: {e}");
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(base).map_err(err)?;
         std::fs::set_permissions(base, std::fs::Permissions::from_mode(0o700)).map_err(err)?;
+        sweep_stale(base, STALE_AFTER);
 
         // A fresh, unguessable folder: `create` fails rather than reuse one.
         let dir = base.join(forge_secrets::crypto::random_token::<12>());
@@ -104,6 +108,28 @@ impl Drop for DockerConfig {
         // Best effort: a leftover folder is root-only and replaced next time.
         if let Err(e) = std::fs::remove_dir_all(&self.dir) {
             tracing::warn!(error = %e, "could not remove a temporary registry credential folder");
+        }
+    }
+}
+
+/// Removes config folders below `base` older than `max_age`: a helper that
+/// crashed or was killed mid command never dropped its [`DockerConfig`].
+/// Best effort: a folder that cannot be read or removed is logged and left.
+pub(crate) fn sweep_stale(base: &Path, max_age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(base) else { return };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+
+        // A time in the future (clock set back) counts as new: kept.
+        let age = entry.metadata().and_then(|m| m.modified()).map(|t| t.elapsed().unwrap_or_default());
+
+        if !matches!(age, Ok(a) if a > max_age) {
+            continue;
+        }
+
+        if let Err(e) = std::fs::remove_dir_all(&path) {
+            tracing::warn!(error = %e, "could not remove a stale registry credential folder");
         }
     }
 }
@@ -148,5 +174,19 @@ mod tests {
 
         drop(cfg);
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn stale_folders_are_swept() {
+        let base = tempfile::tempdir().unwrap();
+        let left = base.path().join("leftover");
+        std::fs::create_dir(&left).unwrap();
+        std::fs::write(left.join("config.json"), "{}").unwrap();
+
+        sweep_stale(base.path(), std::time::Duration::from_secs(3600));
+        assert!(left.exists(), "a recent folder may belong to a running command");
+
+        sweep_stale(base.path(), std::time::Duration::ZERO);
+        assert!(!left.exists());
     }
 }

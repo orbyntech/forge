@@ -293,7 +293,7 @@ impl Agent {
     async fn poll_app_states(&mut self) -> Option<(forge_proto::messages::AppStates, u64)> {
         let (states_json, h) = poll_states(crate::helper::HelperRequest::AppStates {}, self.app_push).await?;
 
-        Some((forge_proto::messages::AppStates { states_json }, h))
+        Some((forge_proto::messages::AppStates { states_json, names: true }, h))
     }
 
     /// Asks the helper for container lines and samples, acknowledging the

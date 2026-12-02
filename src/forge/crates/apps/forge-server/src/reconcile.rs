@@ -107,11 +107,13 @@ pub struct AppStateRow {
 }
 
 /// What a push says about an adopted service's container (D-180), matched
-/// by name. `None` when the agent does not report names, so nothing is
-/// concluded from an older agent's push.
+/// by name. `names` is the agent's word that the rows name every container
+/// (an empty push then means the container is gone). Without it, `None`
+/// unless some row carries a name, so nothing is concluded from an older
+/// agent's push.
 #[must_use]
-pub fn observe_adopted(rows: &[AppStateRow], container: &str) -> Option<Observed> {
-    if !rows.iter().any(|r| r.name.is_some()) {
+pub fn observe_adopted(rows: &[AppStateRow], container: &str, names: bool) -> Option<Observed> {
+    if !names && !rows.iter().any(|r| r.name.is_some()) {
         return None;
     }
 
@@ -395,18 +397,18 @@ impl ServiceReconciler {
 
     /// Records one node's push of its service containers: each instance's
     /// state and exit code, and drift. Never fails the heartbeat.
-    pub async fn observe_node(&self, server: ServerId, states_json: &str) {
+    pub async fn observe_node(&self, server: ServerId, states_json: &str, names: bool) {
         let rows: Vec<AppStateRow> = match serde_json::from_str(states_json) {
             Ok(r) => r,
             Err(e) => return tracing::debug!(%server, error = %e, "malformed service container states"),
         };
 
-        if let Err(e) = self.apply_observation(server, &rows).await {
+        if let Err(e) = self.apply_observation(server, &rows, names).await {
             tracing::warn!(%server, error = %e, "recording service container states failed");
         }
     }
 
-    async fn apply_observation(&self, server: ServerId, rows: &[AppStateRow]) -> DomainResult<()> {
+    async fn apply_observation(&self, server: ServerId, rows: &[AppStateRow], names: bool) -> DomainResult<()> {
         let now = self.clock.now();
 
         for app in self.services.list_server_services(server).await? {
@@ -418,7 +420,7 @@ impl ServiceReconciler {
             // its running or stopped state is recorded, by name. It is
             // never restarted or redeployed, and has no drift.
             if let Some(container) = &app.adopted_from {
-                let Some(seen) = observe_adopted(rows, container) else { continue };
+                let Some(seen) = observe_adopted(rows, container, names) else { continue };
                 let report = InstanceObservation { state: Some(seen.state), exit_code: seen.exit_code, at: now };
                 self.services.observe_instance(app.id, server, &report).await?;
 
@@ -1107,12 +1109,22 @@ mod tests {
             name: name.map(str::to_owned),
         };
 
-        let seen = observe_adopted(&[row(Some("shop-web-1"), "exited"), row(Some("db"), "running")], "shop-web-1");
+        let seen =
+            observe_adopted(&[row(Some("shop-web-1"), "exited"), row(Some("db"), "running")], "shop-web-1", false);
         assert_eq!(seen.map(|s| s.state), Some("exited".to_owned()));
 
-        let seen = observe_adopted(&[row(Some("db"), "running")], "shop-web-1");
+        let seen = observe_adopted(&[row(Some("db"), "running")], "shop-web-1", false);
         assert_eq!(seen.map(|s| s.state), Some(STATE_MISSING.to_owned()));
 
-        assert_eq!(observe_adopted(&[row(None, "running")], "shop-web-1"), None, "an older agent sends no names");
+        assert_eq!(
+            observe_adopted(&[row(None, "running")], "shop-web-1", false),
+            None,
+            "an older agent sends no names"
+        );
+
+        // A newer agent's empty push: no containers at all, so it is gone.
+        let seen = observe_adopted(&[], "shop-web-1", true);
+        assert_eq!(seen.map(|s| s.state), Some(STATE_MISSING.to_owned()));
+        assert_eq!(observe_adopted(&[], "shop-web-1", false), None);
     }
 }
