@@ -305,6 +305,8 @@ async fn service_id(api: &mut crate::api::Api, app: &str, environment: Option<&s
 
 /// People get the bare token, for pipes; machine formats the whole answer.
 fn token_out(g: &Global, v: &Value, pointer: &str) {
+    crate::history::capture::sensitive();
+
     match v.pointer(pointer).and_then(Value::as_str) {
         Some(token) if !g.output.is_machine() => out::emit(&format!("{token}\n")),
         _ => out::result(g.output, v, None),

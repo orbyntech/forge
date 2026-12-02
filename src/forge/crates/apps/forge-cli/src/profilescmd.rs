@@ -482,6 +482,7 @@ pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()>
             }
 
             let v = api.post(&format!("/api/v1/service-accounts/{}/tokens", enc(&id)), &body).await?;
+            crate::history::capture::sensitive();
 
             if g.output == out::Format::Table {
                 crate::errln!("Store this secret now; Forge shows it only once.");

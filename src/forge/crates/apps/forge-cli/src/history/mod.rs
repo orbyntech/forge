@@ -290,14 +290,12 @@ fn duration(ms: u64) -> String {
 async fn list(g: &Global, store: Store, a: ListArgs) -> Result<()> {
     let f = filter_of(&a)?;
 
-    let loaded = {
+    let matching = {
         let store = store.clone();
-        blocking(move || store.load()).await?
+        let f = f.clone();
+        let limit = a.limit.max(1);
+        blocking(move || store.load_matching(now_ms(), |e| f.matches(e), limit)).await?
     };
-
-    let mut matching: Vec<Entry> = loaded.into_iter().filter(|e| f.matches(e)).collect();
-    let skip = matching.len().saturating_sub(a.limit.max(1));
-    matching.drain(..skip);
 
     match (a.html, a.tail) {
         (true, true) => serve_live(store, matching).await,
@@ -409,7 +407,8 @@ async fn serve_live(store: Store, entries: Vec<Entry>) -> Result<()> {
 }
 
 async fn show(g: &Global, store: Store, id: &str) -> Result<()> {
-    let all = blocking(move || store.load()).await?;
+    let wanted = id.to_owned();
+    let all = blocking(move || store.load_matching(now_ms(), |e| e.id.starts_with(&wanted), usize::MAX)).await?;
     let found: Vec<&Entry> = all.iter().filter(|e| e.id == id || e.id.starts_with(id)).collect();
     let e = match found.as_slice() {
         [] => return Err(CliError::new(Exit::NotFound, format!("no history entry `{id}`")).with_code("not_found")),

@@ -1,9 +1,11 @@
 //! The history files: one JSON-lines file per UTC day in a per-user data
 //! directory (owner-only), appended under an exclusive file lock so several
-//! terminals can record at once, and pruned to [`RETENTION_DAYS`].
+//! terminals can record at once, and pruned to [`RETENTION_DAYS`] and to a
+//! total size cap ([`DEFAULT_MAX_TOTAL_BYTES`], `FORGE_HISTORY_MAX_MB`).
 
+use std::collections::VecDeque;
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +16,22 @@ use crate::error::{CliError, Exit, Result};
 pub const RETENTION_DAYS: i64 = 7;
 
 const DAY_MS: i64 = 86_400_000;
+
+/// Total size the day files may reach before the oldest are deleted.
+pub const DEFAULT_MAX_TOTAL_BYTES: u64 = 100 * 1024 * 1024;
+
+/// Environment variable that overrides the total size cap, in MiB.
+pub const ENV_MAX_MB: &str = "FORGE_HISTORY_MAX_MB";
+
+/// The total size cap: `FORGE_HISTORY_MAX_MB` when it is a positive number,
+/// else [`DEFAULT_MAX_TOTAL_BYTES`].
+fn max_total_bytes() -> u64 {
+    std::env::var(ENV_MAX_MB)
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|mb| *mb > 0)
+        .map_or(DEFAULT_MAX_TOTAL_BYTES, |mb| mb.saturating_mul(1024 * 1024))
+}
 
 /// One recorded `forge` invocation (already redacted).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,13 +68,21 @@ impl Entry {
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
+    max_total_bytes: u64,
 }
 
 impl Store {
     /// The store at `dir`.
     #[must_use]
     pub fn at(dir: PathBuf) -> Self {
-        Self { dir }
+        Self { dir, max_total_bytes: max_total_bytes() }
+    }
+
+    /// The same store with another total size cap.
+    #[must_use]
+    pub fn with_max_total_bytes(mut self, max: u64) -> Self {
+        self.max_total_bytes = max;
+        self
     }
 
     /// The per-user store: `FORGE_HISTORY_DIR`, else the platform data dir.
@@ -70,12 +96,27 @@ impl Store {
         &self.dir
     }
 
-    /// Appends `e` to the day file of `now_ms` and prunes old files.
+    /// Appends `e` to the day file of `now_ms` and prunes old files. When
+    /// today's file alone already fills the size cap the entry is dropped.
     pub fn append(&self, e: &Entry, now_ms: i64) -> Result<()> {
         ensure_private_dir(&self.dir)?;
+        self.prune(now_ms)?;
         let path = self.dir.join(day_file(now_ms));
         let mut line = serde_json::to_vec(e).map_err(|x| CliError::new(Exit::General, x.to_string()))?;
         line.push(b'\n');
+
+        let today = match fs::metadata(&path) {
+            Ok(m) => m.len(),
+            Err(x) if x.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(x) => return Err(x.into()),
+        };
+
+        if today.saturating_add(line.len() as u64) > self.max_total_bytes {
+            return Err(CliError::new(
+                Exit::General,
+                format!("history is full for today (cap {} MiB, {ENV_MAX_MB})", self.max_total_bytes / (1024 * 1024)),
+            ));
+        }
 
         let mut opts = fs::OpenOptions::new();
         opts.create(true).append(true);
@@ -93,21 +134,38 @@ impl Store {
         written?;
         unlocked?;
 
-        self.prune(now_ms)?;
-
         Ok(())
     }
 
-    /// Deletes day files older than the retention window; returns how many.
+    /// Deletes day files older than the retention window, then the oldest
+    /// files until the total fits the size cap (today's file is kept);
+    /// returns how many were deleted.
     pub fn prune(&self, now_ms: i64) -> Result<usize> {
         let oldest = day_number(now_ms) - RETENTION_DAYS;
+        let today = day_number(now_ms);
         let mut removed = 0;
+        let mut kept = Vec::new();
 
         for (path, day) in self.day_files()? {
             if day < oldest {
-                fs::remove_file(&path)?;
+                remove_if_present(&path)?;
                 removed += 1;
+            } else {
+                let len = file_len(&path)?;
+                kept.push((path, day, len));
             }
+        }
+
+        let mut total: u64 = kept.iter().map(|(_, _, len)| len).sum();
+
+        for (path, day, len) in kept {
+            if total <= self.max_total_bytes || day >= today {
+                break;
+            }
+
+            remove_if_present(&path)?;
+            total = total.saturating_sub(len);
+            removed += 1;
         }
 
         Ok(removed)
@@ -124,15 +182,55 @@ impl Store {
         Ok(files.len())
     }
 
-    /// Every entry, oldest first (in the order they were written).
-    pub fn load(&self) -> Result<Vec<Entry>> {
-        let mut out = Vec::new();
+    /// Every entry within the retention window, oldest first (in the order
+    /// they were written).
+    pub fn load(&self, now_ms: i64) -> Result<Vec<Entry>> {
+        self.load_matching(now_ms, |_| true, usize::MAX)
+    }
 
-        for (path, _) in self.day_files()? {
-            out.extend(parse_lines(&fs::read(&path)?));
+    /// The newest `limit` entries that `keep` accepts, oldest first. Files
+    /// are read line by line, so only those entries are held in memory, and
+    /// files past the retention window are skipped (and pruned).
+    pub fn load_matching(&self, now_ms: i64, keep: impl Fn(&Entry) -> bool, limit: usize) -> Result<Vec<Entry>> {
+        let oldest = day_number(now_ms) - RETENTION_DAYS;
+        let mut out = VecDeque::new();
+
+        // A reader may not be able to delete (another user's dir, a read-only
+        // mount); expired files are skipped below either way.
+        let _ = self.prune(now_ms);
+
+        for (path, day) in self.day_files()? {
+            if day < oldest {
+                continue;
+            }
+
+            let f = match fs::File::open(&path) {
+                Ok(f) => f,
+                Err(x) if x.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(x) => return Err(x.into()),
+            };
+
+            for line in BufReader::new(f).split(b'\n') {
+                let line = line?;
+
+                // A damaged line (a crash mid-write, a newer format) is skipped.
+                let Some(e) = parse_line(&line) else { continue };
+
+                if !keep(&e) {
+                    continue;
+                }
+
+                if out.len() == limit {
+                    out.pop_front();
+                }
+
+                if limit > 0 {
+                    out.push_back(e);
+                }
+            }
         }
 
-        Ok(out)
+        Ok(out.into())
     }
 
     /// Day files with their day number, oldest first.
@@ -164,7 +262,37 @@ impl Store {
 #[derive(Debug)]
 pub struct Tailer {
     store: Store,
-    offsets: std::collections::HashMap<PathBuf, u64>,
+    offsets: std::collections::HashMap<PathBuf, Position>,
+}
+
+/// How far a file has been read, and which file that was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Position {
+    offset: u64,
+    identity: Option<FileIdentity>,
+}
+
+/// What tells a recreated file (after `forge history clear`) from the old one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileIdentity {
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    created: Option<std::time::SystemTime>,
+}
+
+fn identity_of(m: &fs::Metadata) -> Option<FileIdentity> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        Some(FileIdentity { dev: m.dev(), ino: m.ino(), created: m.created().ok() })
+    }
+    #[cfg(not(unix))]
+    {
+        m.created().ok().map(|c| FileIdentity { created: Some(c) })
+    }
 }
 
 impl Tailer {
@@ -173,23 +301,39 @@ impl Tailer {
         let mut offsets = std::collections::HashMap::new();
 
         for (path, _) in store.day_files()? {
-            offsets.insert(path.clone(), fs::metadata(&path)?.len());
+            let m = fs::metadata(&path)?;
+            offsets.insert(path.clone(), Position { offset: m.len(), identity: identity_of(&m) });
         }
 
         Ok(Self { store, offsets })
     }
 
     /// Entries completed since the last poll. A line still being written is
-    /// left for the next poll.
+    /// left for the next poll. A file that shrank or was replaced (`forge
+    /// history clear`, then a new command) is read again from the start.
     pub fn poll(&mut self) -> Result<Vec<Entry>> {
         let mut out = Vec::new();
+        let files = self.store.day_files()?;
 
-        for (path, _) in self.store.day_files()? {
-            let from = self.offsets.get(&path).copied().unwrap_or(0);
-            let mut f = fs::File::open(&path)?;
-            let len = f.metadata()?.len();
+        // Forget files that are gone, so a recreated one starts at zero.
+        self.offsets.retain(|p, _| files.iter().any(|(f, _)| f == p));
+
+        for (path, _) in files {
+            let mut f = match fs::File::open(&path) {
+                Ok(f) => f,
+                Err(x) if x.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(x) => return Err(x.into()),
+            };
+            let meta = f.metadata()?;
+            let len = meta.len();
+            let identity = identity_of(&meta);
+            let from = match self.offsets.get(&path) {
+                Some(p) if p.identity == identity && p.offset <= len => p.offset,
+                _ => 0,
+            };
 
             if len <= from {
+                self.offsets.insert(path, Position { offset: from, identity });
                 continue;
             }
 
@@ -198,7 +342,7 @@ impl Tailer {
             f.read_to_end(&mut buf)?;
             let complete = buf.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
             out.extend(parse_lines(&buf[..complete]));
-            self.offsets.insert(path, from + complete as u64);
+            self.offsets.insert(path, Position { offset: from + complete as u64, identity });
         }
 
         Ok(out)
@@ -208,7 +352,32 @@ impl Tailer {
 /// Parses JSON lines; a damaged line (a crash mid-write, a newer format) is
 /// skipped so the rest of the history stays readable.
 fn parse_lines(bytes: &[u8]) -> Vec<Entry> {
-    bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()).filter_map(|l| serde_json::from_slice(l).ok()).collect()
+    bytes.split(|b| *b == b'\n').filter_map(parse_line).collect()
+}
+
+/// One JSON line, or `None` for an empty or damaged one.
+fn parse_line(line: &[u8]) -> Option<Entry> {
+    if line.is_empty() {
+        return None;
+    }
+
+    serde_json::from_slice(line).ok()
+}
+
+fn file_len(path: &Path) -> Result<u64> {
+    match fs::metadata(path) {
+        Ok(m) => Ok(m.len()),
+        Err(x) if x.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(x) => Err(x.into()),
+    }
+}
+
+/// Deletes `path`; another terminal pruning at once may have done so already.
+fn remove_if_present(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(x) if x.kind() != std::io::ErrorKind::NotFound => Err(x.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Days since the epoch (UTC) of `ms`.
@@ -306,10 +475,10 @@ pub(crate) mod tests {
 
         store.append(&entry("old", now - 9 * DAY_MS, 0, ""), now - 9 * DAY_MS).expect("old");
         store.append(&entry("edge", now - 7 * DAY_MS, 0, ""), now - 7 * DAY_MS).expect("edge");
-        assert_eq!(store.load().expect("load").len(), 2, "nothing pruned relative to its own day");
+        assert_eq!(store.load(now - 7 * DAY_MS).expect("load").len(), 2, "nothing pruned relative to its own day");
 
         store.append(&entry("new", now, 1, "boom"), now).expect("new");
-        let ids: Vec<String> = store.load().expect("load").into_iter().map(|e| e.id).collect();
+        let ids: Vec<String> = store.load(now).expect("load").into_iter().map(|e| e.id).collect();
         assert_eq!(ids, ["edge", "new"], "files older than 7 days are pruned on write");
 
         #[cfg(unix)]
@@ -321,7 +490,7 @@ pub(crate) mod tests {
         }
 
         assert_eq!(store.clear().expect("clear"), 2);
-        assert!(store.load().expect("load").is_empty());
+        assert!(store.load(now).expect("load").is_empty());
     }
 
     #[test]
@@ -347,7 +516,7 @@ pub(crate) mod tests {
             h.join().expect("thread");
         }
 
-        let all = store.load().expect("load");
+        let all = store.load(now).expect("load");
         assert_eq!(all.len(), 80, "every line parses: none interleaved");
         assert!(all.iter().all(|e| e.output.len() == 200_000));
     }
@@ -370,5 +539,60 @@ pub(crate) mod tests {
         let got: Vec<String> = tail.poll().expect("poll").into_iter().map(|e| e.id).collect();
         assert_eq!(got, ["after"]);
         assert!(tail.poll().expect("poll").is_empty(), "a half-written line waits");
+    }
+
+    #[test]
+    fn reads_skip_expired_files_and_keep_only_the_newest_matches() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let store = Store::at(tmp.path().to_path_buf());
+        let now = 1_764_633_600_000;
+        store.append(&entry("old", now - 9 * DAY_MS, 0, ""), now - 9 * DAY_MS).expect("old");
+
+        for i in 0..5 {
+            store.append(&entry(&format!("n{i}"), now, i % 2, ""), now).expect("append");
+        }
+
+        let ids: Vec<String> = store.load(now).expect("load").into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["n0", "n1", "n2", "n3", "n4"], "expired files are not read");
+        assert!(!store.dir().join(day_file(now - 9 * DAY_MS)).exists(), "and pruned on read");
+
+        let failed: Vec<String> =
+            store.load_matching(now, |e| e.exit_code != 0, 1).expect("load").into_iter().map(|e| e.id).collect();
+        assert_eq!(failed, ["n3"], "the newest match within the limit");
+    }
+
+    #[test]
+    fn total_size_cap_drops_the_oldest_days() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let store = Store::at(tmp.path().to_path_buf()).with_max_total_bytes(3_000);
+        let now = 1_764_633_600_000;
+        let body = "x".repeat(1_000);
+
+        for d in (1..=3).rev() {
+            store.append(&entry(&format!("d{d}"), now - d * DAY_MS, 0, &body), now - d * DAY_MS).expect("append");
+        }
+
+        store.append(&entry("today", now, 0, &body), now).expect("append");
+        let ids: Vec<String> = store.load(now).expect("load").into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["d1", "today"], "oldest days go first until the total fits");
+
+        assert!(store.append(&entry("big", now, 0, &"y".repeat(5_000)), now).is_err(), "today's file is capped too");
+    }
+
+    #[test]
+    fn tailer_follows_a_file_recreated_after_clear() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let store = Store::at(tmp.path().to_path_buf());
+        let now = 1_764_633_600_000;
+        store.append(&entry("a", now, 0, "long output before the clear"), now).expect("append");
+        store.append(&entry("b", now, 0, "long output before the clear"), now).expect("append");
+
+        let mut tail = Tailer::from_end(store.clone()).expect("tailer");
+        store.clear().expect("clear");
+        assert!(tail.poll().expect("poll").is_empty());
+
+        store.append(&entry("c", now, 0, ""), now).expect("append");
+        let got: Vec<String> = tail.poll().expect("poll").into_iter().map(|e| e.id).collect();
+        assert_eq!(got, ["c"], "the new, shorter file is read from its start");
     }
 }

@@ -480,6 +480,8 @@ const ENTRY_COLS: &[Col] = &[
 
 /// Prints SFTP connection details with the one-time password.
 fn print_connection(output: Format, v: &Value) {
+    crate::history::capture::sensitive();
+
     if output == Format::Table {
         let c = &v["connection"];
         crate::outln!("host        {}", c["host"].as_str().unwrap_or_default());

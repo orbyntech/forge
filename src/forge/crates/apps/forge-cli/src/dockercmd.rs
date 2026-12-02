@@ -186,6 +186,12 @@ pub async fn run(g: &Global, cmd: DockerCmd) -> Result<()> {
             let id = node_id(&mut api, &node).await?;
             let body = json!({ "op": "inspect", "id": container, "reveal_env": reveal_env });
             let v = api.post(&format!("/api/v1/servers/{}/containers", enc(&id)), &body).await?;
+
+            // Environment values are often secrets.
+            if reveal_env {
+                crate::history::capture::sensitive();
+            }
+
             out::result(g.output, &v, None);
             Ok(())
         }

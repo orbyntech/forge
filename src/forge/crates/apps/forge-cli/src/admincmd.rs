@@ -515,6 +515,7 @@ pub async fn api_keys(g: &Global, cmd: ApiKeysCmd) -> Result<()> {
             }
 
             let v = api.post("/api/v1/api-keys", &body).await?;
+            crate::history::capture::sensitive();
 
             if g.output == out::Format::Table {
                 crate::errln!("Store this secret now; Forge shows it only once.");
@@ -1515,6 +1516,7 @@ pub async fn vault(g: &Global, cmd: VaultCmd) -> Result<()> {
         VaultCmd::Reveal { item } => {
             let id = id_of(&resolve(&mut api, base, "", &["name"], "vault item", &item).await?);
             let v = api.post(&format!("{base}/{id}/reveal"), &json!({})).await?;
+            crate::history::capture::sensitive();
             match (g.output, v["password"].as_str()) {
                 (out::Format::Table, Some(p)) => {
                     crate::outln!("{p}");
@@ -2136,6 +2138,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
 
             let body = json!({ "cluster_id": cid, "hostname": hostname, "ttl_minutes": ttl_minutes });
             let v = api.post("/api/v1/enrollment-tokens", &body).await?;
+            crate::history::capture::sensitive();
 
             if g.output == out::Format::Table {
                 crate::errln!("This token is shown once; it enrolls one node.");
