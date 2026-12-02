@@ -29,7 +29,9 @@ calling a secret URL. It works for Default and Docker Swarm clusters.
 3. Optionally set a **Tag pattern** such as `v*`. A delivery can then deploy
    a matching image tag, sent as `{"tag": "…"}` in the JSON body. Without a
    pattern, the tag cannot be changed. A signed webhook refuses `?tag=` in
-   the URL, because the signature does not cover the query.
+   the URL, because the signature does not cover the query. For a stack,
+   reference the tag in the compose file first (see
+   [Deploy a tag to a stack](#deploy-a-tag-to-a-stack)).
 4. Select **Create**. Copy the **URL** and the **Secret** now: they are shown
    only once.
 
@@ -69,12 +71,75 @@ deploy:
 curl -fsS -X POST "https://<forge-host>/hooks/<token>?tag=v1.4.0"
 ```
 
+**Forge CLI**: `forge webhooks create` takes the name as a positional
+argument or as `--name`:
+
+```sh
+forge webhooks create --name ci --service <service> --signature forge --tag-pattern 'v*'
+```
+
 The answer is `202` with the jobs started and a `status_url`. To wait in CI,
 poll it until `status` is `succeeded` or `failed`:
 
 ```sh
 curl -fsS "https://<forge-host>/hooks/<token>/jobs/<job-id>"
 ```
+
+## Deploy a tag to a stack
+
+A stack has no single image, so a stack webhook writes the delivery's tag
+into the stack's sealed `.env` as `FORGE_TAG`, as a new revision, and then
+deploys the stack. Use the variable where an image should follow the tag:
+
+```yaml
+services:
+  api:
+    image: ghcr.io/<org>/<app>:${FORGE_TAG}
+  worker:
+    image: ghcr.io/<org>/<app>-worker:${FORGE_TAG:-latest}
+```
+
+- A compose file that does not reference `FORGE_TAG` (`${FORGE_TAG}`,
+  `${FORGE_TAG:-…}` or `$FORGE_TAG`) refuses a delivery with a tag (`422`)
+  and nothing changes.
+- When the deploy is refused, the previous `FORGE_TAG` is put back, so the
+  stack runs as before.
+- A delivery without a tag deploys the current revision.
+
+## Privileged settings
+
+A deploy needs `stack.privileged` with MFA when the service has a host
+folder outside its own folder and the node's approved read-write directory
+roots, a read-only mount inside `/etc`, or an added capability, device or
+sysctl. A webhook delivery never carries MFA, so for a single-container
+service (not Swarm, not a stack) it can reuse an earlier approval:
+
+1. An administrator deploys the service once with an MFA-verified session.
+   That deploy approves the service's definition on each node, except for
+   the image tag.
+2. Later deliveries deploy without MFA while the definition is unchanged
+   apart from the tag they set. Each such job runs as the approving
+   deploy's principal and context, and the job engine re-checks
+   `stack.privileged` at every step. The `service.deploy` audit record lists
+   the reused approvals in `approved_by_jobs`.
+3. Any other change to the service (another image repository, port, volume,
+   variable or privileged setting), or a new node, voids the approval.
+   Until an administrator deploys again with MFA, the delivery answers
+   `403`, and the message lists the service's privileged settings.
+
+To see whether an approval still holds, open
+`GET /api/v1/services/{id}/privileged-approvals`: `current` is `true` per
+node while the definition matches.
+
+```sh
+forge api get /api/v1/services/<service-id>/privileged-approvals
+```
+
+:::note
+Only read-write **directory** file roots approve bind mounts. A read-only
+root, and the whole-node root (`/`), approve none: a mount there stays
+privileged. See [Approve file roots](/docs/guides/approve-file-roots/).
+:::
 
 ## Replays
 
@@ -91,6 +156,29 @@ its database for 30 days, so a restart does not forget it:
 A GitHub signature has no timestamp: a captured delivery becomes acceptable
 again after 30 days. Rotate the secret if one may have leaked.
 
+A replayed delivery answers `409` with a message that says how to send a new
+one for the webhook's signature. See
+[REST API: deploy webhooks](/docs/reference/rest-api/#deploy-webhooks).
+
+### Redeploy the same tag
+
+With the **Forge** signature, sign the same body again with the current
+time. The new `X-Forge-Timestamp` makes the delivery new:
+
+```sh
+body='{"tag":"v1.4.0"}'
+ts=$(date +%s)
+sig=$(printf '%s.%s' "$ts" "$body" | openssl dgst -sha256 -hmac "$FORGE_WEBHOOK_SECRET" -hex | sed 's/^.* //')
+curl -fsS -X POST "$FORGE_WEBHOOK_URL" -H "X-Forge-Timestamp: $ts" -H "X-Forge-Signature: sha256=$sig" -d "$body"
+```
+
+A **GitHub** signature covers only the body, so the same body is always the
+same delivery. To redeploy a tag, change the body, for example by adding the
+CI run id (`{"tag":"v1.4.0","run":"<run-id>"}`); Forge reads only `tag`. Or
+switch the webhook to the **Forge** signature.
+
+With **GitLab**, send a new `X-Gitlab-Event-UUID`.
+
 ## Verify
 
 - The webhook's **Deliveries** list shows the call as **accepted** with its
@@ -103,15 +191,19 @@ again after 30 days. Rotate the secret if one may have leaked.
 | Answer | Cause | Fix |
 | --- | --- | --- |
 | `400` | A GitLab delivery without `X-Gitlab-Event-UUID` | Send a unique id with each call |
-| `409` | The same signed delivery was already received | Send a new delivery (a new body or timestamp) |
+| `409` `this delivery was already received: …` | The same signed delivery was already received | Follow the message: sign again with a new `X-Forge-Timestamp`, change the body for GitHub, or send a new `X-Gitlab-Event-UUID` (see [Redeploy the same tag](#redeploy-the-same-tag)) |
 | `401` | Signature missing or wrong, or the timestamp is more than 5 minutes off | Sign the exact body; sync the CI clock |
 | `404` | Wrong or rotated URL | Use the current URL |
 | `422` | A tag was sent but the webhook has no pattern, the tag does not match, or a signed webhook got `?tag=` | Set a tag pattern, send a matching tag, and put it in the JSON body |
 | `503` | Forge could not record the replay marker | Try again; check the server log and database |
 | `403` | The webhook is disabled, or its creator can no longer deploy | Enable it, or recreate it as someone who can |
+| `403` `…; privileged settings of this service: …` | The service needs `stack.privileged` and no MFA-approved deploy of the current definition exists on that node (the service changed since, or was never deployed with MFA) | Have an administrator deploy the service once with MFA (see [Privileged settings](#privileged-settings)) |
+| `422` `the stack's compose file does not use ${FORGE_TAG}` | A stack delivery sent a tag, and no image uses it | Write the images as `image: <repo>:${FORGE_TAG}` (see [Deploy a tag to a stack](#deploy-a-tag-to-a-stack)) |
 | `429` | Too many calls | Slow down; at most 10 per minute per webhook |
 
 ## Next steps
 
 - [Run a Docker Swarm cluster](/docs/guides/docker-swarm/)
+- [Redeploy when an image tag moves](/docs/guides/services/#redeploy-when-an-image-tag-moves),
+  when the registry, not CI, should trigger the deploy
 - [REST API: deploy webhooks](/docs/reference/rest-api/#deploy-webhooks)

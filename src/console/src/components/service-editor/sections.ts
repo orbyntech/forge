@@ -93,7 +93,7 @@ export const sectionDomId = (id: SectionId) => `service-section-${id}`;
 export const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const PORT_RE = /^((\d{1,3}\.){3}\d{1,3}:)?\d{1,5}:\d{1,5}(\/(tcp|udp))?$/;
 export const VOL_RE = /^\/[^:\s]*:\/[^:\s]*(:(ro|rw))?$/;
-export const HOST_RE = /^[A-Za-z0-9.-]+:(\d{1,3}\.){3}\d{1,3}$/;
+export const HOST_RE = /^[A-Za-z0-9.-]+:((\d{1,3}\.){3}\d{1,3}|host-gateway)$/;
 /** Server rule for service names. */
 export const NAME_RE = /^[a-z][a-z0-9-]{0,39}$/;
 /** Mirrors forge_catalog::container_opts (the server is authoritative). */
@@ -185,7 +185,7 @@ export function sectionIssues(id: SectionId, v: ServiceInput, b: BasicsState): {
       break;
     case "network":
       if (v.ports.some((p) => p && !PORT_RE.test(p))) errors.push("Ports: use host:container or ip:host:container[/udp].");
-      if (v.extra_hosts.some((h) => h && !HOST_RE.test(h))) errors.push("Extra hosts: use name:ipv4.");
+      if (v.extra_hosts.some((h) => h && !HOST_RE.test(h))) errors.push("Extra hosts: use name:ipv4 or name:host-gateway.");
       if (v.dns.some((d) => d && !ipOk(d))) errors.push("DNS servers: IP addresses only.");
       if (v.dns.filter(Boolean).length > 8) errors.push("DNS servers: at most 8.");
       if (v.networks.some((n) => n && (!NETWORK_RE.test(n) || n === "host"))) errors.push("Networks: existing Docker network names (letters, digits, _ . -; not host).");

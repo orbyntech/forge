@@ -108,7 +108,14 @@ export function formFromSite(site: Site): EndpointForm {
     },
     targets,
     standby_targets: standby,
-    rules: (rules ?? []).map((r) => ({ ...r, _k: newKey() })),
+    // A rule saved with plain `upstreams` keeps them as Address targets, so
+    // saving the form does not drop them.
+    rules: (rules ?? []).map((r) => ({
+      ...r,
+      targets: targetsOf(r.targets, r.upstreams ?? []),
+      standby_targets: targetsOf(r.standby_targets, r.standby ?? []),
+      _k: newKey(),
+    })),
     redirects: (redirects ?? []).map((r) => ({ ...r, _k: newKey() })),
     users: (raw.access?.basic_auth?.users ?? []).map((u) => ({
       user: u.user,

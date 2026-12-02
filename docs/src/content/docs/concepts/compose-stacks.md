@@ -26,6 +26,19 @@ paths share the same checks, jobs, revisions and registration.
   `.env` and, because Forge interpolates before it checks, in
   `compose.yaml`. Both files are `0600` and owned by `root`. Anyone who can
   run `docker inspect` on the node can also read a container's environment.
+- **Masking.** Previews, policy messages, port lists and job errors are
+  computed after interpolation, so Forge puts `${KEY}` back in place of
+  `.env` values before it shows them. A value of a secret-looking key
+  (its name contains `PASS`, `SECRET`, `TOKEN`, `KEY`, `CREDENTIAL`,
+  `PRIVATE`, `AUTH` or `PWD`) is replaced wherever it appears, even inside
+  a word such as `-p<password>`. Other values, and numbers under any key,
+  are replaced only as whole tokens, not where they touch a letter, digit,
+  `_` or `.`. Values shorter than three characters and IP addresses are
+  never replaced, so ports and addresses stay readable.
+- **`FORGE_TAG`.** A [deploy webhook](/docs/guides/deploy-webhooks/) on a
+  stack writes a delivery's tag into the `.env` as `FORGE_TAG` (a new
+  revision) and deploys. The compose file decides which images follow it,
+  such as `image: ghcr.io/<org>/<app>:${FORGE_TAG}`.
 - **Folder.** By default `/opt/forge/stacks/<environment>/<stack>/` on each
   node, or a folder inside an [approved file root](/docs/guides/approve-file-roots/).
 

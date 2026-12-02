@@ -1062,14 +1062,23 @@ pub enum SitesCmd {
         #[command(flatten)]
         paging: out::Paging,
     },
-    /// One site.
-    Get { site: String },
-    /// Create a site from a JSON spec (`--file site.json`, `@-` for stdin).
+    /// One site. `--spec` prints only what `sites update --file` and
+    /// `sites create --file` take, so it can be edited and sent back.
+    Get {
+        site: String,
+        #[arg(long)]
+        spec: bool,
+    },
+    /// Create a site from a JSON spec (`--file site.json`, `@-` for stdin):
+    /// the spec fields (`name`, `domains`, `kind`, `rules`, …) at the top
+    /// level with `placement`, `targets`, `standby_targets` and `dns`, as
+    /// `sites get --spec` prints them. The output of `sites get` is accepted too.
     Create {
         #[arg(long)]
         file: String,
     },
-    /// Replace a site's spec.
+    /// Replace a site's spec (the shape of `sites get --spec`; the output of
+    /// `sites get` is accepted too).
     Update {
         site: String,
         #[arg(long)]
@@ -1228,6 +1237,37 @@ fn preview_text(input: &Value, v: &Value) -> String {
     out
 }
 
+/// The body `POST /sites` and `PUT /sites/{id}` take, from a site as
+/// `GET /sites/{id}` returns it (`{name, config: {spec, placement, …}}`,
+/// possibly under `result`). A body already in that shape is returned as is.
+fn site_spec(v: Value) -> Value {
+    let site = if v.get("result").is_some_and(|r| r.get("config").is_some()) { v["result"].clone() } else { v };
+    let Some(config) = site.get("config").and_then(Value::as_object) else { return site };
+
+    let mut out = config.get("spec").and_then(Value::as_object).cloned().unwrap_or_default();
+
+    if let Some(name) = site.get("name") {
+        out.insert("name".into(), name.clone());
+    }
+
+    // `placement` replaces the older `edges` / `cluster_id` fields.
+    for key in ["placement", "targets", "standby_targets", "dns"] {
+        if let Some(x) = config.get(key).filter(|x| !x.is_null()) {
+            out.insert(key.into(), x.clone());
+        }
+    }
+
+    Value::Object(out)
+}
+
+/// A site body from `--file`, in either shape (see [`site_spec`]).
+async fn site_file(api: &mut Api, method: &str, path: &str, file: &str) -> Result<Value> {
+    let body = site_spec(read_json(file)?);
+    check_body(api, method, path, &body).await?;
+
+    Ok(body)
+}
+
 async fn site_id(api: &mut Api, s: &str) -> Result<String> {
     Ok(id_of(&resolve(api, "/api/v1/sites", "", &["name"], "site", s).await?))
 }
@@ -1248,9 +1288,16 @@ pub async fn sites(g: &Global, cmd: SitesCmd) -> Result<()> {
             );
             Ok(())
         }
-        SitesCmd::Get { site } => {
+        SitesCmd::Get { site, spec } => {
             let id = site_id(&mut api, &site).await?;
-            show(g, &api.get(&format!("/api/v1/sites/{id}")).await?, None)
+            let v = api.get(&format!("/api/v1/sites/{id}")).await?;
+
+            if spec {
+                out::emit(&serde_json::to_string_pretty(&site_spec(v)).unwrap_or_default());
+                return Ok(());
+            }
+
+            show(g, &v, None)
         }
         SitesCmd::Logs { site, node, error } => {
             let id = site_id(&mut api, &site).await?;
@@ -1267,17 +1314,17 @@ pub async fn sites(g: &Global, cmd: SitesCmd) -> Result<()> {
             Ok(())
         }
         SitesCmd::Create { file } => {
-            let body = file_body(&mut api, "POST", "/api/v1/sites", &file).await?;
+            let body = site_file(&mut api, "POST", "/api/v1/sites", &file).await?;
             show(g, &api.post("/api/v1/sites", &body).await?, None)
         }
         SitesCmd::Update { site, file, yes } => {
             let id = site_id(&mut api, &site).await?;
-            let body = file_body(&mut api, "PUT", &format!("/api/v1/sites/{id}"), &file).await?;
+            let body = site_file(&mut api, "PUT", &format!("/api/v1/sites/{id}"), &file).await?;
             confirm(g, yes, &format!("Replace the spec of site {site}?"))?;
             show(g, &api.call(Method::PUT, &format!("/api/v1/sites/{id}"), Some(&body)).await?, None)
         }
         SitesCmd::Preview { file } => {
-            let body = file_body(&mut api, "POST", "/api/v1/sites/preview", &file).await?;
+            let body = site_file(&mut api, "POST", "/api/v1/sites/preview", &file).await?;
             let v = api.post("/api/v1/sites/preview", &body).await?;
 
             if g.output.is_machine() {
@@ -2206,6 +2253,34 @@ mod value_text_tests {
             json!("unknown")
         );
         assert_eq!(value_text(&json!({"type": "health", "state": "failing"})), json!("failing"));
+    }
+}
+
+#[cfg(test)]
+mod site_tests {
+    use super::*;
+
+    /// Issue #86: `sites get` output goes back into `sites update --file`.
+    #[test]
+    fn a_fetched_site_becomes_its_update_body() {
+        let got = json!({
+            "id": "s1", "name": "web",
+            "config": {
+                "spec": { "domains": ["app.example.test"], "kind": "proxy", "rules": [] },
+                "placement": { "kind": "cluster", "cluster_id": "c1" },
+                "edges": ["n1"], "cluster_id": "c1",
+                "targets": [{ "kind": "external", "address": "192.0.2.5:8080" }],
+                "standby_targets": [], "dns": null
+            }
+        });
+        let want = json!({
+            "name": "web", "domains": ["app.example.test"], "kind": "proxy", "rules": [],
+            "placement": { "kind": "cluster", "cluster_id": "c1" },
+            "targets": [{ "kind": "external", "address": "192.0.2.5:8080" }], "standby_targets": []
+        });
+        assert_eq!(site_spec(got.clone()), want);
+        assert_eq!(site_spec(json!({ "result": got })), want, "a machine-format answer");
+        assert_eq!(site_spec(want.clone()), want, "the update shape is kept");
     }
 }
 

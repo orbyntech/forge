@@ -1005,6 +1005,40 @@ impl AnalyticsStore for ClickHouse {
             .filter_map(|b| LogLevel::parse_lenient(&b.level).map(|level| LogBucket { t: b.t, level, count: b.count }))
             .collect())
     }
+
+    /// Counts the rows, then deletes them with a mutation the answer waits
+    /// for (`mutations_sync`), so a following search no longer finds them.
+    async fn purge_logs(&self, p: forge_core::analytics::LogPurge) -> DomainResult<u64> {
+        #[derive(Deserialize)]
+        struct N {
+            n: u64,
+        }
+
+        let mut wh = String::from("1");
+        let mut params: Vec<(&str, String)> = Vec::new();
+
+        if let Some(s) = p.service {
+            wh.push_str(" AND service_id = {svc:UUID}");
+            params.push(("svc", s.to_string()));
+        }
+
+        if let Some(b) = p.before {
+            wh.push_str(" AND ts < fromUnixTimestamp64Milli({before:Int64})");
+            params.push(("before", b.0.to_string()));
+        }
+
+        let sql = format!("SELECT count() AS n FROM {APP_LOGS} WHERE {wh}");
+        let n: Vec<N> = self.rows(Query { sql, params: params.clone() }).await?;
+        let rows = n.first().map_or(0, |x| x.n);
+
+        if rows > 0 {
+            let sql = format!("ALTER TABLE {APP_LOGS} DELETE WHERE {wh}");
+            let settings = [("mutations_sync", "1".to_owned())];
+            self.send_with(Some(&self.target.database), Query { sql, params }, None, &settings).await?;
+        }
+
+        Ok(rows)
+    }
 }
 
 #[cfg(test)]

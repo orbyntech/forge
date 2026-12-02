@@ -238,6 +238,32 @@ pub fn protected_host_path(path: &str) -> Option<&'static str> {
     }
 }
 
+/// Files under `/etc` that hold credentials or Forge's own settings: never
+/// mounted, not even read-only.
+const ETC_CREDENTIALS: &[&str] = &[
+    "/etc/shadow",
+    "/etc/gshadow",
+    "/etc/shadow-",
+    "/etc/gshadow-",
+    "/etc/sudoers",
+    "/etc/sudoers.d",
+    "/etc/ssh",
+    "/etc/forge",
+];
+
+/// A system path a single-container service may still mount read-only as a
+/// privileged setting (`stack.privileged`, MFA): a folder or file inside
+/// `/etc` such as `/etc/letsencrypt` or `/etc/ssl/certs`, but not `/etc`
+/// itself, credential files or Forge's settings. Compose stacks treat
+/// every system path as privileged already; this is the narrower rule for
+/// services, whose other system paths stay refused.
+#[must_use]
+pub fn read_only_system_mount_ok(path: &str) -> bool {
+    let Some(p) = normalize_abs(path) else { return false };
+
+    p.starts_with("/etc/") && !ETC_CREDENTIALS.iter().any(|c| within(&p, c))
+}
+
 /// Resolves a bind source relative to the stack directory.
 fn resolve_source(src: &str, stack_dir: &str) -> Option<String> {
     if src.starts_with('/') {
@@ -380,8 +406,14 @@ pub fn host_paths(tree: &Value, stack_dir: &str) -> Vec<String> {
 }
 
 /// Replaces `.env` values in text shown to users (finding messages, port
-/// lists, errors) with `${KEY}`. Values of secret-looking keys are always
-/// replaced; other values from three characters on.
+/// lists, errors) with `${KEY}` (issue #91):
+/// - values shorter than three characters, IP addresses and numbers are
+///   never secrets worth hiding, and replacing them corrupts ports and
+///   addresses, so short ones and addresses stay and numbers are replaced
+///   only where they stand alone;
+/// - other values of secret-looking keys are replaced wherever they appear,
+///   even inside a word (`-p<password>`);
+/// - other values are replaced where they stand alone.
 #[must_use]
 pub fn redact(text: &str, env: &BTreeMap<String, String>) -> String {
     let secretish = |k: &str| {
@@ -389,17 +421,48 @@ pub fn redact(text: &str, env: &BTreeMap<String, String>) -> String {
         ["PASS", "SECRET", "TOKEN", "KEY", "CREDENTIAL", "PRIVATE", "AUTH", "PWD"].iter().any(|s| k.contains(s))
     };
     let mut vals: Vec<(&String, &String)> =
-        env.iter().filter(|(k, v)| !v.is_empty() && (v.chars().count() >= 3 || secretish(k))).collect();
+        env.iter().filter(|(_, v)| v.chars().count() >= 3 && v.trim().parse::<std::net::IpAddr>().is_err()).collect();
 
     // Longest first, so a value inside another is not replaced first.
     vals.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
     let mut out = text.to_owned();
 
     for (k, v) in vals {
-        if out.contains(v.as_str()) {
-            out = out.replace(v.as_str(), &format!("${{{k}}}"));
+        if !out.contains(v.as_str()) {
+            continue;
         }
+
+        let numeric = v.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+        let with = format!("${{{k}}}");
+
+        out = if secretish(k) && !numeric { out.replace(v.as_str(), &with) } else { replace_token(&out, v, &with) };
     }
+
+    out
+}
+
+/// `text` with every stand-alone `needle` (not touching a letter, digit,
+/// `_` or `.` on either side) replaced by `with`.
+fn replace_token(text: &str, needle: &str, with: &str) -> String {
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some(at) = rest.find(needle) {
+        let before = if at == 0 { out.chars().next_back() } else { rest[..at].chars().next_back() };
+        let after = rest[at + needle.len()..].chars().next();
+        out.push_str(&rest[..at]);
+
+        if part(before) || part(after) {
+            out.push_str(needle);
+        } else {
+            out.push_str(with);
+        }
+
+        rest = &rest[at + needle.len()..];
+    }
+
+    out.push_str(rest);
 
     out
 }

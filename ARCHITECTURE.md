@@ -201,6 +201,14 @@ phases add adapters (PostgreSQL, OpenBao, KMS) without touching services.
    24 h in memory. The port is root-equivalent: only calls in the
    deny-by-default catalog are forwarded, after Cedar and a body guard on
    the control plane. See D-125.
+10. **Control plane → container registries (watched tags).** For a service
+   that follows its image tag, the control plane asks the registry over
+   HTTPS for the tag's digest (`HEAD /v2/<repo>/manifests/<tag>`, with a
+   bearer token from the realm the registry names, HTTPS only). Only Docker
+   Hub, `ghcr.io`, `quay.io` and registries stored in Forge are asked; the
+   stored credential is opened in memory for the call and never logged. A
+   changed digest submits deploy jobs as the person who set the watch. See
+   D-195.
 
 ### Enforcement points
 

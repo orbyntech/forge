@@ -209,5 +209,5 @@ async fn a_gitlab_delivery_needs_its_event_id() {
     assert_eq!(s, StatusCode::CONFLICT, "{out}");
     let (s, out) = post(&h.base, &path, &headers, "{}").await;
     assert_eq!(s, StatusCode::CONFLICT, "replayed: {out}");
-    assert_eq!(out["error"], "this delivery was already received");
+    assert_eq!(out["error"], "this delivery was already received: send a new X-Gitlab-Event-UUID");
 }

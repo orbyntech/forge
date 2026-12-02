@@ -30,6 +30,8 @@ pub const PACKAGE_STATE: &str = "package.state";
 pub const PACKAGE_STATUS: &str = "package.status";
 /// Days until an uploaded ingress certificate expires.
 pub const TLS_CERT_EXPIRES: &str = "tls.cert.expires_in_days";
+/// Registry checks of a watched image tag that failed in a row.
+pub const TAG_WATCH_FAILURES: &str = "app.tag_watch.failures";
 
 /// Subjects the control plane computes itself on every evaluation pass.
 pub const CONTROL_PLANE_SUBJECTS: &[&str] = &[
@@ -40,6 +42,7 @@ pub const CONTROL_PLANE_SUBJECTS: &[&str] = &[
     PACKAGE_STATE,
     PACKAGE_STATUS,
     TLS_CERT_EXPIRES,
+    TAG_WATCH_FAILURES,
 ];
 
 /// Health purposes a probe reports (`health.<purpose>.<check>`).
@@ -199,6 +202,15 @@ const DEFS: &[Def] = &[
             "days",
             ScopeKind::Certificates,
             "Days until an uploaded ingress TLS certificate expires (negative once expired).",
+        )
+    },
+    Def {
+        source: SubjectSource::ControlPlane,
+        ..num(
+            TAG_WATCH_FAILURES,
+            "checks",
+            ScopeKind::Services,
+            "Registry checks of a service's watched image tag that failed in a row (0 after a good check).",
         )
     },
 ];
@@ -725,6 +737,16 @@ fn build() -> Vec<AlertTemplate> {
             "node.mem.used_percent",
             Servers,
             mem_pressure,
+        ),
+        t(
+            "service-tag-watch-failing",
+            Service,
+            "Watched tag cannot be checked",
+            "Three registry checks of a watched image tag failed in a row; no redeploy happens until one succeeds.",
+            Major,
+            TAG_WATCH_FAILURES,
+            Services,
+            spec(th(Cmp::Ge, 3.0), Mode::Immediate, plain()),
         ),
         // Certificates.
         t(

@@ -52,6 +52,7 @@ pub mod notifying;
 pub mod password_recovery;
 pub mod perms;
 pub mod pins;
+pub mod privileged_approval;
 pub mod public_address;
 pub mod rate_limit;
 pub mod reconcile;
@@ -59,6 +60,7 @@ pub mod registries;
 pub mod request_origin;
 pub mod service_adopt;
 pub mod service_console;
+pub mod service_convert;
 pub mod service_files;
 pub mod service_jobs;
 pub mod service_ports;
@@ -71,6 +73,7 @@ pub mod store_upgrade;
 pub mod swarm;
 pub mod swarm_stacks;
 pub mod system_email;
+pub mod tag_watch;
 mod tasks;
 mod throttle;
 pub mod tunnels;
@@ -164,6 +167,7 @@ impl App {
         tasks.push(tokio::spawn(alerting::run(state.clone(), rx.clone())));
         tasks.push(tokio::spawn(notifying::run(state.clone(), rx.clone())));
         tasks.push(tokio::spawn(access::run(state.clone(), rx.clone())));
+        tasks.push(tokio::spawn(tag_watch::run(state.clone(), rx.clone())));
 
         // The analytics worker (D-141) and the maps it is fed.
         tasks.push(tokio::spawn(state.analytics_worker.clone().run(rx.clone())));

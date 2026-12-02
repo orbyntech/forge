@@ -401,6 +401,22 @@ impl WebhookService {
     }
 }
 
+/// How to send a new delivery after a [`Rejection::Replayed`], for the
+/// webhook's signature kind: the marker is what the signature covers.
+#[must_use]
+pub const fn replay_hint(signature: Signature) -> &'static str {
+    match signature {
+        Signature::Github => {
+            "this delivery was already received: a GitHub signature covers only the body, so a redeploy needs a different body (for example a run id), or use the Forge signature, whose timestamp makes each call new"
+        }
+        Signature::Forge => {
+            "this delivery was already received: sign it again with the current time in X-Forge-Timestamp"
+        }
+        Signature::Gitlab => "this delivery was already received: send a new X-Gitlab-Event-UUID",
+        Signature::None => "this delivery was already received",
+    }
+}
+
 /// A JSON body's `"tag"`, if any. A body that is not JSON (or has no tag)
 /// chooses no tag; that is the expected case for plain CI pings.
 #[must_use]

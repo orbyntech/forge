@@ -289,13 +289,21 @@ runtimes expect:
 `/etc/forge/pkgs/<package>.env` first, e.g. `FORGE_PKG_POSTGRESQL_URL` or
 `FORGE_PKG_REDIS_URL` — generated passwords never have to be copied anywhere.
 
-**Secrets:** mark a variable as secret. A name that contains `PASS`,
-`SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL` (in any case, for
-example `DB_PASSWORD` or `api_key`) is marked automatically. The same rule
-applies in the console, to `forge services create` and `update --env`, and
-when you [adopt a container](/docs/guides/adopt-container/). `--env` also
-keeps a variable that is already secret sealed. Untick **secret** in the
-editor to store such a variable in plain text.
+**Secrets:** mark a variable as secret. A new variable whose name contains
+`PASS`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL` (in any case,
+for example `DB_PASSWORD` or `api_key`) is marked automatically. An existing
+variable keeps the choice it was saved with:
+
+| Where | A variable that exists | A new variable |
+| --- | --- | --- |
+| Console grid, **Paste .env** | Keeps its secret or plain choice; a pasted value replaces the value only | Secret when the name looks like a secret |
+| `forge services create` / `update --env KEY=VALUE` | Keeps its sealed or plain choice | Sealed when the name looks like a secret, with a warning on stderr: `` warning: `KEY` looks like a secret and is stored sealed; use --plain-env KEY=… to keep it readable `` |
+| `forge services create` / `update --plain-env KEY=VALUE` | Stored plain | Stored plain |
+| `--secret-env KEY` | Sealed | Sealed |
+| [Adopting a container](/docs/guides/adopt-container/) | — | Sealed when the name looks like a secret and the value is not empty; an empty value stays a plain, empty variable |
+
+Untick **secret** in the editor, or use `--plain-env`, to store a
+secret-looking variable in plain text.
 
 A secret's value is sealed with the vault envelope, left out of every read
 of the service, and only unsealed into the signed command that deploys it.
@@ -381,6 +389,146 @@ deploy, until the next successful one. Swarm services use Swarm secrets
 instead. Nodes need an agent of this release or later; older agents fail the
 deploy with "update the agent first".
 :::
+
+## Reach services on the node
+
+Every container gets the host name `forge-node`, which resolves to the node
+itself (Docker's `host-gateway`, the bridge gateway address). Use it to
+reach a database or cache that runs natively on the same node, such as an
+App Store PostgreSQL or Redis.
+
+1. Make the host service listen where containers can reach it: on the
+   Docker bridge gateway address (`docker network inspect bridge` shows it,
+   usually `172.17.0.1`) or on `0.0.0.0`. A service that listens only on
+   `127.0.0.1` is not reachable from a container.
+2. Allow the container's source range through the node's firewall to that
+   port. Containers on the default bridge come from `172.17.0.0/16`;
+   containers on another Docker network come from that network's subnet.
+   With `ufw`, for example:
+
+   ```sh
+   sudo ufw allow from 172.17.0.0/16 to any port 5432 proto tcp
+   ```
+
+3. Point the service at `forge-node`, for example
+   `DATABASE_URL=postgres://app:<password>@forge-node:5432/app`.
+
+To give the node another name inside the container, add an extra host
+`NAME:host-gateway` under **Network** → **Extra hosts**, or from the command
+line:
+
+```sh
+forge services update <service> --add-host db:host-gateway --yes
+```
+
+`--add-host` also takes `NAME:IPV4`, such as `db:192.0.2.10`. Given at all,
+the flags replace the list; `--add-host ''` clears it.
+
+:::caution
+Opening the port to the bridge range lets every container on that network
+connect. Keep the database's own authentication on, and do not open the
+port to other addresses.
+:::
+
+## Redeploy when an image tag moves
+
+A single-container service can follow a moving image tag such as `:latest`
+or `:stable`: Forge asks the registry which digest the tag points at and
+deploys the service when it changes. This needs `deploy` on the service.
+
+1. Turn the watch on, with the minutes between checks (5 to 1440) and,
+   optionally, a daily window in UTC:
+
+   ```sh
+   forge services watch <service> --every 15 --window 02:00-05:00 --yes
+   ```
+
+2. Check it. Without flags the command shows the watch: the digest seen on
+   the last check, when that was, and any error.
+
+   ```sh
+   forge services watch <service>
+   ```
+
+3. To stop following the tag:
+
+   ```sh
+   forge services watch <service> --off --yes
+   ```
+
+What happens:
+
+- The first check only records the digest. A later change deploys the
+  service on all its nodes, as you (the person who set the watch). Forge
+  checks your `deploy` right at every job step, so losing it stops the
+  redeploys.
+- With a window, a change found outside it waits and deploys at the first
+  check inside the window.
+- Forge asks only Docker Hub, `ghcr.io`, `quay.io` and registries stored
+  in Forge (see [Add a container registry](/docs/guides/registries/)), over
+  HTTPS, with the stored credential.
+- A deploy by hand counts: once a deploy reported the digest it pulled,
+  the watch compares the registry with what runs, and it never deploys
+  twice for the same digest.
+- If the service has privileged settings, an administrator must have
+  deployed it once with MFA. The watch reuses that approval while the
+  definition stays the same except for the image tag. Otherwise the change
+  is held, the watch's `last_error` names the settings, and the audit log
+  records `service.tag_watch.held`.
+- When the registry cannot be read, nothing deploys. After three failed
+  checks in a row the audit log records `service.tag_watch.failing`; the
+  alert template `service-tag-watch-failing` fires at the same count (see
+  [Alert rule templates](/docs/reference/alert-rule-templates/#service-templates)).
+- The audit log records `service.tag_watch.set`, `service.tag_watch.off`
+  and each `service.tag_watch.redeploy`.
+
+:::note
+Native services, Swarm services and compose stacks cannot watch a tag, and
+an image pinned to a digest (`…@sha256:…`) is refused. For a stack, use a
+[deploy webhook](/docs/guides/deploy-webhooks/#deploy-a-tag-to-a-stack).
+:::
+
+## Turn a service into a compose stack
+
+When a container service outgrows the form, convert it into a
+[compose stack](/docs/guides/compose-stacks/). Forge writes a compose file
+with one service named after the stack and references every variable as
+`${KEY}`. The values, sealed ones included, move into the stack's sealed
+`.env` on the server; they never pass through your terminal or browser.
+
+You need `deploy` on the service and `stack.manage` on its environment.
+When the service has sealed variables you also need `secret.read`
+(**Platform admin** or **Workspace admin**) with an MFA-verified session;
+an API key is refused, because anyone who manages the stack can edit its
+`.env`.
+
+1. Optionally, look at the compose file and the variable names first.
+   This needs only `deploy` and creates nothing:
+
+   ```sh
+   forge services convert-to-stack <service> --dry-run
+   ```
+
+2. Create the stack. Nothing is deployed and the service keeps running.
+
+   ```sh
+   forge services convert-to-stack <service> --name <stack> --yes
+   ```
+
+   `--node` picks the node when the service runs on several.
+
+3. Review the compose file and preview, then deploy the stack:
+
+   ```sh
+   forge stacks deploy <stack> --yes
+   ```
+
+4. When the stack runs, remove the service from its nodes and delete it,
+   so the two do not compete for the same ports.
+
+Conversion is refused for native services, Swarm services and services
+that mount credential vault files. The audit log records
+`service.convert_to_stack` with the variable names, never their values.
 
 ## Layout and isolation
 
@@ -611,7 +759,11 @@ kind asks first and clears the other kind's fields.
 **Privileged settings.** Added capabilities, devices and sysctls, like host
 paths outside the app's folder, carry a **needs stack.privileged** badge.
 You can save them; deploying needs `stack.privileged` (**Admin** or
-**Platform admin**) with an MFA-verified session.
+**Platform admin**) with an MFA-verified session. A refused deploy lists the
+service's privileged settings in its message. An MFA-approved deploy also
+approves later [webhook deliveries](/docs/guides/deploy-webhooks/#privileged-settings)
+and [tag watches](#redeploy-when-an-image-tag-moves), as long as the
+definition stays the same except for the image tag.
 
 **Concurrent edits.** The editor saves against the version it loaded. If
 someone else saved the service in the meantime, **Save** stops with a notice
@@ -623,9 +775,10 @@ Which host paths you can mount depends on your rights:
 
 | Host path | Who can deploy it |
 | --- | --- |
-| Inside the app's folder `/srv/forge/apps/<environment>/<service>/`, or inside an [approved file root](/docs/guides/approve-file-roots/) of the node | Anyone with `deploy` on the environment (**Developer** and up) |
-| Anywhere else, such as `/home`, `/opt/<vendor>` or another app's folder | `stack.privileged` (**Admin** or **Platform admin**) with an MFA-verified session |
-| The Docker socket, system paths (`/`, `/etc`, `/root`, `/usr`, `/var/lib/docker`, …) and Forge's folders (`/opt/forge`, `/etc/forge`, `/var/lib/forge-agent`) | No one. Saving the app returns an error |
+| Inside the app's folder `/srv/forge/apps/<environment>/<service>/`, or inside a read-write directory [file root](/docs/guides/approve-file-roots/) of the node | Anyone with `deploy` on the environment (**Developer** and up) |
+| Anywhere else, such as `/home`, `/opt/<vendor>` or another app's folder, including folders under a read-only root or only under the whole-node root (`/`) | `stack.privileged` (**Admin** or **Platform admin**) with an MFA-verified session |
+| A folder or file inside `/etc`, mounted read-only, such as `/etc/letsencrypt:/certs:ro` or `/etc/ssl/certs:/certs:ro` | `stack.privileged` with an MFA-verified session, even inside an approved root |
+| The Docker socket, other system paths (`/`, `/etc` itself, `/root`, `/usr`, `/var/lib/docker`, …), credentials under `/etc` (`/etc/shadow*`, `/etc/gshadow*`, `/etc/sudoers*`, `/etc/ssh`) and Forge's folders (`/opt/forge`, `/etc/forge`, `/var/lib/forge-agent`) | No one. Saving the service returns an error that says what to change |
 
 :::caution
 A container usually runs as root. A writable mount of a host folder lets it
@@ -686,6 +839,10 @@ the form as you type.
 | --- | --- | --- |
 | **Deploy** is disabled with "Save changes first" | The configuration has unsaved changes | Select **Save** or **Save and deploy** in the unsaved-changes bar |
 | **Deploy** is disabled with "Choose nodes first" | No node is placed | Add a node under **Add node:** |
+| A deploy answers `the service is not placed on any node yet: choose its nodes first …` | No node is placed | Run `forge services place <service> --node <node-name>`, or use **Placement** |
+| Saving answers `` volume `/etc/…` is not allowed: …; mount it read-only (`:ro`) … `` | A writable mount inside `/etc` | Add `:ro`; deploying it then needs an administrator with MFA |
+| Saving answers `` volume `…` is not allowed: …; copy what the service needs into its own folder or an approved file root, or use a compose stack `` | A system path, a credential file under `/etc`, or a Forge folder | Copy the files into the service's folder or an approved root, or [convert the service into a stack](#turn-a-service-into-a-compose-stack) |
+| A container cannot connect to `forge-node:<port>` | The host service listens only on `127.0.0.1`, or the node's firewall blocks the bridge range | See [Reach services on the node](#reach-services-on-the-node) |
 | Deploy fails with `… is a symlink or not a directory` or `… is not owned by root` | `<app>/.forge` was replaced by the app's user | Remove `<app>/.forge` as root and deploy again |
 | Deploy fails with "the account names for `<environment>-<service>` (…) belong to accounts Orbyn Forge did not create" | Accounts with both the readable and the shortened name already exist on the node, without Forge's comment | Rename or remove those accounts on the node, or rename the app, then deploy again |
 | Deploy fails with `usermod: user fa-… is currently used by process …` | A process outside the app's service still runs as the old account while Forge renames it | Stop that process, then deploy again |

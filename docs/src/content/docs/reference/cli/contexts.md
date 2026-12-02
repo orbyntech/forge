@@ -22,6 +22,9 @@ lists and forgets them.
 These commands work on your machine only. `forge contexts remove` is the one
 command that contacts the server, to revoke the stored login.
 
+`forge context` is an alias of `forge contexts`: `forge context use lab`
+and `forge contexts use lab` do the same.
+
 ## Commands
 
 | Command | What it does |

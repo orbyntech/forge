@@ -44,13 +44,19 @@ pub struct AppFlags {
     #[arg(long)]
     pub command: Option<String>,
     /// Container port mapping `[IP:]HOST:CONTAINER[/tcp|udp]`; repeat for
-    /// more. Given at all, the flags replace the whole list.
+    /// more. Given at all, the flags replace the whole list; `--port ''`
+    /// clears it.
     #[arg(long = "port", value_name = "PORT")]
     pub ports: Vec<String>,
     /// A variable `KEY=VALUE`; repeat for more. Sets or replaces that
     /// variable and keeps the others.
     #[arg(long = "env", value_name = "KEY=VALUE")]
     pub env: Vec<String>,
+    /// A plain (readable) variable `KEY=VALUE`, even when its name looks
+    /// like a secret's (`--env` seals a new variable such as `API_KEY`);
+    /// repeat for more.
+    #[arg(long = "plain-env", value_name = "KEY=VALUE")]
+    pub plain_env: Vec<String>,
     /// A secret variable. `KEY` reads its value from stdin (several: one
     /// `KEY=VALUE` line each); `KEY=@FILE` reads it from a file. A value on
     /// the command line is refused.
@@ -60,7 +66,7 @@ pub struct AppFlags {
     #[arg(long)]
     pub listen_port: Option<u16>,
     /// Container volume `HOST_PATH:CONTAINER_PATH[:ro]`; repeat for more.
-    /// Given at all, the flags replace the whole list.
+    /// Given at all, the flags replace the whole list; `--volume ''` clears it.
     #[arg(long = "volume", value_name = "VOLUME")]
     pub volumes: Vec<String>,
     /// Restart it when it stops: true or false (the server's default is true).
@@ -91,6 +97,12 @@ pub struct AppFlags {
     /// Existing Docker network to connect to as well; repeat for more.
     #[arg(long = "network", value_name = "NAME")]
     pub networks: Vec<String>,
+    /// A host name the container resolves, `NAME:IPV4` or
+    /// `NAME:host-gateway` (the node itself); repeat for more. Given at all,
+    /// replaces the list; `--add-host ''` clears it. `forge-node` already
+    /// points at the node.
+    #[arg(long = "add-host", value_name = "NAME:IP")]
+    pub extra_hosts: Vec<String>,
     /// Mount credential vault item ITEM as a secret file, at TARGET
     /// (default `/run/secrets/<ITEM>`; a relative TARGET goes under
     /// `/run/secrets`); repeat for more. Only the name is sent, never a
@@ -263,6 +275,7 @@ impl AppFlags {
             || self.command.is_some()
             || !self.ports.is_empty()
             || !self.env.is_empty()
+            || !self.plain_env.is_empty()
             || !self.secret_env.is_empty()
             || self.listen_port.is_some()
             || !self.volumes.is_empty()
@@ -275,6 +288,7 @@ impl AppFlags {
             || !self.tmpfs.is_empty()
             || self.init.is_some()
             || !self.networks.is_empty()
+            || !self.extra_hosts.is_empty()
             || !self.secrets.is_empty()
             || !self.configs.is_empty()
             || self.console_port.is_some()
@@ -336,8 +350,19 @@ pub fn parse_secret_env(specs: &[String]) -> Result<Vec<(String, SecretSource)>>
         .collect()
 }
 
+/// Trailing line breaks, including Windows' CR LF and a pipe's extra blank line.
 fn trim_newline(s: &str) -> &str {
-    s.strip_suffix('\n').map_or(s, |t| t.strip_suffix('\r').unwrap_or(t))
+    s.trim_end_matches(['\n', '\r'])
+}
+
+/// The value without a leading `KEY=`: `echo "KEY=value" | … --secret-env KEY`
+/// means the value, not the line (warned, since it is a guess).
+fn strip_key_prefix<'a>(key: &str, value: &'a str) -> &'a str {
+    let Some(rest) = value.strip_prefix(key).and_then(|r| r.strip_prefix('=')) else { return value };
+
+    eprintln!("warning: the value piped for secret `{key}` started with `{key}=`; that prefix was removed");
+
+    rest
 }
 
 /// Resolves every secret's value. `stdin` is read at most once: one key
@@ -358,7 +383,7 @@ pub fn read_secrets(
                     std::fs::read_to_string(path).map_err(|e| CliError::usage(format!("{}: {e}", path.display())))?;
                 trim_newline(&text).to_owned()
             }
-            SecretSource::Stdin if from_stdin.len() == 1 => trim_newline(&piped).to_owned(),
+            SecretSource::Stdin if from_stdin.len() == 1 => strip_key_prefix(key, trim_newline(&piped)).to_owned(),
             SecretSource::Stdin => piped
                 .lines()
                 .find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == key).map(|(_, v)| v.to_owned()))
@@ -421,8 +446,53 @@ pub fn definition(app: &Value) -> Value {
 }
 
 /// Whether the definition already holds `key` as a sealed variable.
-fn is_secret(body: &Map<String, Value>, key: &str) -> bool {
-    body.get("env").and_then(Value::as_array).is_some_and(|l| l.iter().any(|e| e["key"] == key && e["secret"] == true))
+/// Whether the stored variable `key` is sealed; `None` when there is none.
+fn env_secret(body: &Map<String, Value>, key: &str) -> Option<bool> {
+    let list = body.get("env").and_then(Value::as_array)?;
+
+    list.iter().find(|e| e["key"] == key).map(|e| e["secret"] == true)
+}
+
+/// `stored` (a [`definition`]) with the fields of `patch` put over it:
+/// top-level fields are replaced, `env` entries are set by `key` and the
+/// other variables stay. A `version` in the patch is ignored, so the stored
+/// one still guards against a concurrent save.
+pub fn merge_definition(stored: Value, patch: Value) -> Result<Value> {
+    let Value::Object(patch) = patch else {
+        return Err(CliError::usage("the --merge file must be a JSON object"));
+    };
+
+    let mut out = stored;
+
+    let Some(b) = out.as_object_mut() else {
+        return Err(CliError::usage("the stored definition is not a JSON object"));
+    };
+
+    for (k, v) in patch {
+        match k.as_str() {
+            "version" => {}
+            "env" => {
+                let Value::Array(list) = v else {
+                    return Err(CliError::usage("`env` must be a list of {key, value, secret}"));
+                };
+
+                for e in list {
+                    set_env(b, e);
+                }
+            }
+            _ => {
+                b.insert(k, v);
+            }
+        }
+    }
+
+    Ok(out)
+}
+
+/// A repeatable list flag without its empty values: `--volume ''` alone
+/// clears the list.
+fn list_flag(values: &[String]) -> Vec<String> {
+    values.iter().map(|v| v.trim()).filter(|v| !v.is_empty()).map(str::to_owned).collect()
 }
 
 fn set_env(body: &mut Map<String, Value>, entry: Value) {
@@ -475,12 +545,10 @@ pub fn apply(body: &mut Value, changes: Changes<'_>) -> Result<()> {
         b.insert("command".into(), json!(c));
     }
 
-    if !f.ports.is_empty() {
-        b.insert("ports".into(), json!(f.ports));
-    }
-
-    if !f.volumes.is_empty() {
-        b.insert("volumes".into(), json!(f.volumes));
+    for (key, list) in [("ports", &f.ports), ("volumes", &f.volumes)] {
+        if !list.is_empty() {
+            b.insert(key.into(), json!(list_flag(list)));
+        }
     }
 
     if let Some(p) = f.listen_port {
@@ -514,15 +582,22 @@ pub fn apply(body: &mut Value, changes: Changes<'_>) -> Result<()> {
         b.remove("restart_max_attempts");
     }
 
-    for (key, list) in [("cap_add", &f.cap_add), ("cap_drop", &f.cap_drop), ("dns", &f.dns), ("networks", &f.networks)]
-    {
+    let lists = [
+        ("cap_add", &f.cap_add),
+        ("cap_drop", &f.cap_drop),
+        ("dns", &f.dns),
+        ("networks", &f.networks),
+        ("extra_hosts", &f.extra_hosts),
+    ];
+
+    for (key, list) in lists {
         if !list.is_empty() {
-            b.insert(key.into(), json!(list));
+            b.insert(key.into(), json!(list_flag(list)));
         }
     }
 
     if !f.tmpfs.is_empty() {
-        let t = f.tmpfs.iter().map(|t| parse_tmpfs(t)).collect::<Result<Vec<_>>>()?;
+        let t = list_flag(&f.tmpfs).iter().map(|t| parse_tmpfs(t)).collect::<Result<Vec<_>>>()?;
         b.insert("tmpfs".into(), Value::Array(t));
     }
 
@@ -578,16 +653,32 @@ pub fn apply(body: &mut Value, changes: Changes<'_>) -> Result<()> {
         }
     }
 
-    // `--env` keeps a variable sealed when it already is, or when its name
-    // says it holds a secret: the same rule as the console's editor.
+    // `--env` keeps a stored variable as it is (sealed or plain). A new one
+    // is sealed when its name says it holds a secret, the console's default;
+    // `--plain-env` overrides that guess.
     for (key, value) in parse_env(&f.env)? {
-        let entry = if looks_secret_env(&key) || is_secret(b, &key) {
+        let sealed = match env_secret(b, &key) {
+            Some(stored) => stored,
+            None if looks_secret_env(&key) => {
+                eprintln!(
+                    "warning: `{key}` looks like a secret and is stored sealed; use --plain-env {key}=… to keep it readable"
+                );
+                true
+            }
+            None => false,
+        };
+
+        let entry = if sealed {
             json!({ "key": key, "value": value, "secret": true })
         } else {
             json!({ "key": key, "value": value })
         };
 
         set_env(b, entry);
+    }
+
+    for (key, value) in parse_env(&f.plain_env)? {
+        set_env(b, json!({ "key": key, "value": value, "secret": false }));
     }
 
     for (key, value) in changes.secrets {
@@ -935,6 +1026,17 @@ mod tests {
         );
         assert!(read_secrets(&two, || Ok("A=1\n".into())).is_err_and(|e| e.message.contains("`B=<value>`")));
         assert!(read_secrets(&one, || Ok("\n".into())).is_err(), "an empty secret is refused");
+
+        // A piped `KEY=value` line for that one key: the value only.
+        assert_eq!(
+            read_secrets(&one, || Ok("TOKEN=flk_abc\r\n\r\n".into())).ok(),
+            Some(vec![("TOKEN".into(), "flk_abc".into())])
+        );
+        assert_eq!(
+            read_secrets(&one, || Ok("TOKENX=1\n".into())).ok(),
+            Some(vec![("TOKEN".into(), "TOKENX=1".into())]),
+            "another name is part of the value"
+        );
 
         // A file: stdin is not touched.
         let dir = tempfile::tempdir().ok();

@@ -153,6 +153,17 @@ impl RegistryService {
 
         Ok(Some(RegistryAuth(b64url_padded(body.to_string().as_bytes()))))
     }
+
+    /// The user name and secret of the registry serving `image` in `ws`,
+    /// for the server's own registry calls (`tag_watch`); `None` when none
+    /// is stored. A credential: never logged.
+    pub async fn basic_for(&self, ws: WorkspaceId, image: &str) -> DomainResult<Option<(String, String)>> {
+        let Some(r) = self.for_image(ws, image).await? else { return Ok(None) };
+        let secret = self.envelope.open(&r.secret_sealed, &aad(&r)).map_err(DomainError::internal)?;
+        let secret = String::from_utf8(secret).map_err(DomainError::internal)?;
+
+        Ok(Some((r.username, secret)))
+    }
 }
 
 #[cfg(test)]

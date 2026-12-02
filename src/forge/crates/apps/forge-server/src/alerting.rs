@@ -16,7 +16,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_alerts::catalog::{
     APP_DEPLOY_STATUS, NODE_AGENT_STATUS, NODE_CERT_EXPIRES, PACKAGE_STATE, PACKAGE_STATUS, SERVICE_INSTANCE_STATE,
-    TLS_CERT_EXPIRES,
+    TAG_WATCH_FAILURES, TLS_CERT_EXPIRES,
 };
 use forge_alerts::{Evaluator, SeriesSample, SeriesSource};
 use forge_core::model::{AgentStatus, Installation, Server, ServiceInstance, TlsCertificate};
@@ -131,6 +131,13 @@ impl SeriesSource for ControlPlaneSource {
                 Ok(installation_samples(&self.store.list_installations(None).await?, subject, p))
             }
             TLS_CERT_EXPIRES => Ok(certificate_samples(&self.store.list_certificates(None).await?, p)),
+            TAG_WATCH_FAILURES => Ok(crate::tag_watch::all(self.store.as_ref())
+                .await?
+                .into_iter()
+                .map(|(id, w)| {
+                    p.sample(EntityRef::new(EntityKind::Service, id), None, Some(Value::Num(f64::from(w.failures))))
+                })
+                .collect()),
             _ => observed(&self.store, subject).await,
         }
     }

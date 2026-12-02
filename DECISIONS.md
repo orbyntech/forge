@@ -6205,3 +6205,51 @@ hand.
 **Why.** Docker picks a container's default gateway by the highest `gw_priority`, then by network name, and sets up published ports only on the gateway network. The cluster network is routed and has no NAT, so when its name (`forge-forge…`) sorted before the stack's (`forge-<environment>-<stack>_default`) Docker dropped every published port with "Host port ignored, because NAT is disabled", and ingress Service targets, which use the node's address and the published port, timed out (issue #79). Below the default priority 0, the stack's own network always wins, which is also how native containers behave (Docker's `bridge` stays their gateway). A container reaches `forge-node` through its gateway network, so a stack container's traffic never arrived on `docker0` and the old rule missed it.
 
 **Trade-offs.** Outbound connections from stack containers to other nodes leave through the stack's NAT network and arrive from the node's address; connections into a container over the cluster network keep the caller's container address. Compose must know `gw_priority` (Docker Compose shipped with Docker 28 does). Stacks pick the change up on their next deploy, which recreates their containers. Ingress still targets the node and the published port; following containers directly (their `mesh_ip`, or Nginx resolving the local names) is left for later.
+
+## D-193 A webhook may reuse an earlier MFA approval of a service's privileged settings
+
+**Decision.** When a deploy of a single-container service with privileged settings (host mounts outside its folder and the approved read-write directory roots, added capabilities, devices, sysctls) is authorized with `stack.privileged` in an MFA-verified session, the server records that deploy job per node with who approved it, when, and a fingerprint of the whole definition except the image tag (runtime, every spec field with the image repository, every variable with sealed ones by their sealed value; settings key `service.privileged_approval.<service>.<node>`). A deploy through a webhook or a watched tag (D-195), whose caller never has MFA, may submit its job with that earlier job's principal and context only while the definition has the same fingerprint and every privileged setting it needs was in the approved job's `privileged_mounts`. Any other change voids the approval. `GET /services/{id}/privileged-approvals` and `forge services show` list each node's approver, time and whether it still matches. The job engine still checks `stack.privileged` against them at every step. Anything not covered gets the usual `step_up_required`, whose message now names the settings. The service reconciler already reuses a last job's principal and context for restarts (D-177); this applies the same idea to webhook redeploys.
+
+**Why.** A container with one host bind under `/home` made every CI deploy fail with `403 step_up_required`, because a webhook cannot step up (issue #83). The owner wanted a webhook to redeploy an already-approved definition when only the tag changes.
+
+**Trade-offs.** The owner asked for tight limits: only the tag may differ (still inside the webhook's tag pattern), so editing a port or a variable means one deploy from a verified session before CI can release again. The deploy's audit names the approving job and approver (`approved_by_jobs`). A disabled approver makes the job fail at its first step. Swarm services keep requiring a fresh approval.
+
+## D-194 Converting a service into a compose stack moves its variables on the server
+
+**Decision.** `POST /services/{id}/convert-to-stack` (`forge services convert-to-stack`) creates a compose stack from a single-container service: the compose file is the service as Compose (`compose_native::compose_service`: no `x-forge`, `deploy` reduced to resource limits) with every variable written as `${KEY}`, and the values, sealed ones opened on the server, become the stack's sealed `.env`. Nothing is deployed and the service stays; the stack's first revision note names the service. `dry_run` (`--dry-run`) returns the compose file and the variable names and creates nothing. It needs `deploy` on the service and `stack.manage` (through stack creation); with sealed variables also `secret.read` and a session, not an API key, because stack managers can edit the `.env`. Audited as `service.convert_to_stack` with variable names only.
+
+**Why.** Moving a service with dozens of sealed variables into a stack meant rebuilding them from backups (issue #88); a per-variable reveal sends every value through a terminal. A server-side conversion was preferred over a bulk reveal, so the values never pass through a client.
+
+**Trade-offs.** Native, Swarm and vault-file services are refused (stacks have no vault files). The operator deploys the stack and deletes the service; doing both in one step would stop the service before the stack is checked.
+
+## D-195 The server follows moving image tags itself
+
+**Decision.** `PUT /services/{id}/watch` (`forge services watch`) stores a watch per single-container service (settings key `service.tag_watch.<service>`): interval (5 to 1,440 minutes), an optional daily UTC window and who set it. A server loop asks the image's registry over HTTPS for the digest the tag points at (`HEAD /v2/<repo>/manifests/<tag>`, bearer token from the realm the registry names, basic auth with the stored registry credential). The reference is the digest the last successful deploy pulled (any deploy, by hand too, as the node reports it); until a deploy reported one, the previous registry answer. A different digest submits a deploy job per node as the person who set the watch, inside the window if one is set, and the watch never deploys twice for the same registry digest. A registry that cannot be read skips the check (never a deploy) and counts a failure; `app.tag_watch.failures` is an alert subject, the template `service-tag-watch-failing` fires at three in a row, and the third is audited (`service.tag_watch.failing`). The watch keeps the last check, its result and error for `forge services show`. Privileged settings need an approval as in D-193, else the change is held and audited (`service.tag_watch.held`).
+
+**Why.** Following `:latest` needed a systemd timer per service with its own Docker login (issue #94). The owner asked for Forge to poll with its stored credential.
+
+**Trade-offs.** The server now makes outbound calls to registries. To keep that from becoming a way to probe other hosts, only Docker Hub, `ghcr.io`, `quay.io` and registries stored in Forge are asked, HTTPS only, and a token realm must be HTTPS. The digest compared is the registry's, not the running container's, so a manual deploy of an older tag is not undone. Stacks and Swarm services are not watched; a stack can follow a tag through its webhook (D-197).
+
+## D-196 Stored logs can be purged
+
+**Decision.** `POST /logs/purge` (`forge logs purge`) deletes stored log events of one service or of the whole store, optionally only those before a time. One service needs `log.manage` on it; the whole store needs `all: true` (`--all`), so leaving out `--service` never purges everything by accident, and `analytics.configure` on the platform; both an MFA-verified session; audited as `logs.purge` with the service, the time limit and the count. The audit log lives in the control-plane database and is never touched. The analytics worker answers a new `PurgeLogs` request: DuckDB deletes the rows from every day file that may hold them (on the writer, between batches), ClickHouse counts them and runs `ALTER TABLE app_logs DELETE` with `mutations_sync`.
+
+**Why.** Starting the log store fresh meant stopping the agent and moving DuckDB files aside by hand (issue #93).
+
+**Trade-offs.** DuckDB keeps its day files; their space is reused by later writes and freed when the retention drops them. A ClickHouse mutation rewrites parts and can take a while on a large table.
+
+## D-197 A stack webhook's tag is the stack's `FORGE_TAG`
+
+**Decision.** A delivery to a stack webhook that carries a tag (allowed by the webhook's tag pattern) sets `FORGE_TAG` in the stack's sealed `.env` as a new revision, then deploys. The compose file decides which images follow it (`image: <repo>:${FORGE_TAG}`); a tag is refused when the compose file does not reference `FORGE_TAG`. A refused deploy puts the previous value back.
+
+**Why.** A stack has many images, so a tag must say where it applies; a variable lets the compose file choose, with no Forge-specific label (issue #95).
+
+**Trade-offs.** Each tagged delivery adds a revision (two when it is rolled back). The tag stays in `.env`, so a later deploy keeps it.
+
+## D-198 Single-container services may mount `/etc` folders read-only as a privileged setting
+
+**Decision.** A single-container service may mount a folder or file inside `/etc` read-only (`/etc/letsencrypt:/certs:ro`). It is a privileged setting (`stack.privileged`, MFA), even inside an approved file root. `/etc` itself, `/etc/ssh`, the shadow and sudoers files and `/etc/forge` stay refused, as do the other system paths, the Docker sockets and Forge's folders. Refusals say what to change. Adoption keeps empty secret-looking variables as plain empty variables.
+
+**Why.** Adopting a mail server failed on its `/etc/letsencrypt` mount with no way forward, while compose stacks already accept system paths as privileged (issue #89).
+
+**Trade-offs.** Narrower than stacks on purpose: a service form is quicker to fill than a compose file, so only the case that comes up (certificates and other configuration under `/etc`) is allowed, read-only.

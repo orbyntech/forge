@@ -460,6 +460,19 @@ impl AnalyticsStore for DuckDb {
             .await
             .map_err(search_err)
     }
+
+    /// Runs on the writer, between batches (see [`jobs::purge_logs`]).
+    async fn purge_logs(&self, p: forge_core::analytics::LogPurge) -> DomainResult<u64> {
+        let (tx, rx) = oneshot::channel();
+        self.job(Box::new(move |w| {
+            let _ = tx.send(jobs::purge_logs(w, p));
+            Ok(())
+        }))
+        .await
+        .map_err(domain)?;
+
+        rx.await.map_err(|_| domain(Error::Stopped))?.map_err(domain)
+    }
 }
 
 fn search_timeout(q: &LogQuery) -> Duration {

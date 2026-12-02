@@ -846,14 +846,16 @@ pub enum WebhooksCmd {
     List,
     /// Create one; its URL and signing secret are printed once.
     Create {
-        name: String,
+        #[command(flatten)]
+        name: WebhookName,
         #[command(flatten)]
         flags: WebhookFlags,
     },
     /// Change a webhook's name, target, signature or tag pattern.
     Update {
         webhook: String,
-        name: String,
+        #[command(flatten)]
+        name: WebhookName,
         #[command(flatten)]
         flags: WebhookFlags,
     },
@@ -871,6 +873,24 @@ pub enum WebhooksCmd {
     },
     /// Recent deliveries and their outcome.
     Deliveries { webhook: String },
+}
+
+/// A webhook's name, as a positional argument or `--name` (like the other
+/// create commands).
+#[derive(Args, Debug)]
+pub struct WebhookName {
+    /// The webhook's name.
+    #[arg(value_name = "NAME", required_unless_present = "name_flag")]
+    name: Option<String>,
+    /// The webhook's name (instead of the positional NAME).
+    #[arg(long = "name", id = "name_flag", value_name = "NAME", conflicts_with = "name")]
+    flag: Option<String>,
+}
+
+impl WebhookName {
+    fn get(self) -> String {
+        self.flag.or(self.name).unwrap_or_default()
+    }
 }
 
 const WEBHOOK_COLS: &[Col] = &[
@@ -916,7 +936,7 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
     match cmd {
         WebhooksCmd::List => show(g, &api.get(PATH).await?, Some(WEBHOOK_COLS)),
         WebhooksCmd::Create { name, flags } => {
-            let b = webhook_body(api, name, flags).await?;
+            let b = webhook_body(api, name.get(), flags).await?;
             let v = api.post(PATH, &b).await?;
 
             if !g.output.is_machine() {
@@ -927,7 +947,7 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
         }
         WebhooksCmd::Update { webhook, name, flags } => {
             let id = by_name(api, PATH, "webhook", &webhook).await?;
-            let b = webhook_body(api, name, flags).await?;
+            let b = webhook_body(api, name.get(), flags).await?;
             show(g, &api.call(Method::PUT, &format!("{PATH}/{}", enc(&id)), Some(&b)).await?, None)
         }
         WebhooksCmd::Delete { webhook, yes } => {

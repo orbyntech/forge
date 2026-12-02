@@ -237,6 +237,17 @@ pub trait AnalyticsStore: Send + Sync {
     /// Event counts per level in buckets of `step_ms` over `q.from..q.to`.
     async fn log_histogram(&self, q: &crate::logs::LogQuery, step_ms: i64)
     -> DomainResult<Vec<crate::logs::LogBucket>>;
+    /// Deletes the stored log events `p` selects; returns how many.
+    async fn purge_logs(&self, p: LogPurge) -> DomainResult<u64>;
+}
+
+/// Which stored log events a purge deletes (issue #93).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogPurge {
+    /// Only this service's events; `None`: every event, node lines included.
+    pub service: Option<crate::ServiceId>,
+    /// Only events with an event time before this; `None`: whatever their time.
+    pub before: Option<Timestamp>,
 }
 
 /// Longest node or container history window one request may ask for.
@@ -428,6 +439,8 @@ pub trait AnalyticsReader: Send + Sync + std::fmt::Debug {
     async fn query_logs(&self, q: &crate::logs::LogQuery) -> Result<Vec<crate::logs::LogEvent>, AnalyticsError>;
     /// Counts per level over `q.from..q.to` (default: the last 24 hours).
     async fn log_histogram(&self, q: &crate::logs::LogQuery) -> Result<Histogram, AnalyticsError>;
+    /// Deletes the stored log events `p` selects; returns how many.
+    async fn purge_logs(&self, p: LogPurge) -> Result<u64, AnalyticsError>;
 }
 
 /// Hands data to the analytics database without decoding it.

@@ -1,6 +1,6 @@
 ---
 title: forge logs
-description: Search the structured logs services send, the container output, journals and log files nodes collect and the syslog and GELF messages they receive, and follow new events, from the command line.
+description: Search the structured logs services send, the container output, journals and log files nodes collect and the syslog and GELF messages they receive, follow new events, and purge stored events, from the command line.
 sidebar:
   order: 7.5
 ---
@@ -24,10 +24,13 @@ To manage the ingest keys that services send with, use
 | Events of a service named in `--service` | `log.read` | the service (or its environment) | no |
 | Without `--service`: every service you may read | `log.read` | each service | no |
 | Container lines that belong to no service | `view` | the node | no |
+| `purge --service`: delete one service's events | `log.manage` | the service | yes |
+| `purge` without `--service`: delete every stored event | `analytics.configure` | the platform | yes |
 
 `log.read` is in the `platform_admin`, `workspace_admin`, `operator`,
 `developer`, `dba` and `auditor` roles. A `--service` you cannot read exits
-with `6`. See the [Cedar schema](/docs/reference/cedar-schema/).
+with `6`. `log.manage` is in `platform_admin`, `workspace_admin`, `operator`
+and `developer`; `analytics.configure` is in `platform_admin`. See the [Cedar schema](/docs/reference/cedar-schema/).
 
 The server must run an analytics engine (`[analytics] engine` is not
 `off`); otherwise the command exits with `9` (`503 analytics_off`).
@@ -37,6 +40,7 @@ The server must run an analytics engine (`[analytics] engine` is not
 | Command | What it does |
 | --- | --- |
 | [`forge logs`](#forge-logs) | Prints one page of matching events, oldest first, and with `--follow` keeps printing new ones |
+| [`forge logs purge`](#forge-logs-purge) | Deletes stored events of one service or of the whole store, all of them or those before a time |
 
 ### forge logs
 
@@ -123,3 +127,79 @@ analytics is off, busy or unreachable (`503`).
 [`forge services logs`](/docs/reference/cli/services/#forge-services-logs) (one
 instance's journal or Docker log, read live from the node),
 [Send and search service logs](/docs/guides/application-logs/).
+
+### forge logs purge
+
+Deletes stored log events (`POST /api/v1/logs/purge`): one service's
+events with `--service`, or every stored event, node and container lines
+included, with `--all`. Pass exactly one of the two. With `--before`, only
+events whose event time is earlier. It asks first unless you pass `--yes`,
+and it cannot be undone. The audit log is never touched. Works on DuckDB
+and ClickHouse.
+
+With `--service`, it needs `log.manage` on the service; with `--all`,
+`analytics.configure` on the platform. Both need an MFA-verified session:
+in a script, run [`forge auth step-up`](/docs/reference/cli/auth/) first. Audited
+as `logs.purge` with the service, `before` and the number deleted.
+
+**Synopsis**
+
+```text
+forge logs purge [OPTIONS] <--service <SERVICE>|--all>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--service <SERVICE>` | service name or id | none | one of `--service` and `--all` | Only this service's events. A name must match exactly one service you can see | `--service api` |
+| `--all` | flag | off | one of `--service` and `--all` | Every stored event, of all services and nodes | `--all` |
+| `--environment <ENVIRONMENT>` | environment id or name | none | no | The environment the `--service` name is looked up in | `--environment shop-prod` |
+| `--before <TIME>` | RFC 3339, epoch ms, or a duration back from now (`90s`, `15m`, `12h`, `7d`) | none (whatever their time) | no | Only events before this time. A duration counts back from your machine's clock | `--before 7d` |
+| `--yes` | flag | off | no | Delete without asking | `--yes` |
+
+**Examples**
+
+```sh
+# Delete one service's events older than a week
+forge logs purge --service api --environment shop-prod --before 7d --yes
+
+# Delete one service's events before a fixed time
+forge logs purge --service api --before 2026-11-01T00:00:00Z
+
+# Delete every stored event (asks first)
+forge logs purge --all
+```
+
+**Output**
+
+```text
+$ forge logs purge --service api --environment shop-prod --before 7d
+Delete the log events of api before 2026-11-25 10:02:11 UTC (https://forge.example.test)? This cannot be undone.
+Type `yes` to continue: yes
+Deleted 1832 log events.
+```
+
+The prompt names the server you are signed in to. In an interactive
+session without MFA, the command asks for your code first and then
+retries. With `-o json`,
+`result` is `{"deleted": <n>}` and the `Deleted` line is not printed:
+
+```json
+{
+  "result": { "deleted": 1832 },
+  "schema": "forge.cli/v1"
+}
+```
+
+On DuckDB, the day files stay and their space is reused by later writes;
+empty ones go with the retention.
+
+Exit codes: `0` success; `1` you did not answer `yes`; `2` neither or
+both of `--service` and `--all`, an invalid `--before`, an ambiguous service name, or no `--yes` where no prompt is
+possible; `3` not signed in; `4` no `log.manage` or `analytics.configure`;
+`5` an MFA-verified session is required (`step_up_required`); `6` no such
+service; `9` analytics is off, busy or unreachable (`503`).
+
+**See also**: [`forge logs`](#forge-logs),
+[Analytics settings](/docs/guides/analytics-settings/) (retention).

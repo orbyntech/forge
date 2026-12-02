@@ -1869,13 +1869,53 @@ seconds). A delivery's tag comes from a JSON body's `"tag"`, only when
 `tag_pattern` is set (`*` matches any characters); `?tag=` is accepted only
 by an unsigned (`none`) webhook, since no signature covers the query. Each
 signed delivery is accepted once: its marker (the `github` or `forge`
-signature, or the GitLab event id) is kept in the database for 30 days. If
-the deploy fails after a tag change, the previous image is restored.
+signature, or the GitLab event id) is kept in the database for 30 days.
+
+What a delivery's tag does depends on the target:
+
+- **Service**: the tag replaces the tag of the service's image, then the
+  service deploys. If the deploy is refused, the previous image is restored.
+- **Stack**: the tag is written to `FORGE_TAG` in the stack's sealed `.env`
+  as a new revision (audited as `stack.update`, note `webhook:
+  FORGE_TAG=<tag>`), then the stack deploys. The compose file chooses which
+  images follow it, such as `image: ghcr.io/<org>/<app>:${FORGE_TAG}`
+  (`${FORGE_TAG:-latest}` and `$FORGE_TAG` count too). A compose file that
+  does not reference `FORGE_TAG` answers `422` and nothing changes. If the
+  deploy is refused, the previous `FORGE_TAG` is put back.
+
+A service delivery whose deploy has privileged settings (see
+`POST /services/{id}/deploy`) may reuse an earlier approval. A deploy that
+an administrator runs with MFA records, per node, the approving job, who
+approved and a fingerprint of the whole definition except the image tag
+(the runtime, every spec field including the image repository, and every
+variable). A later delivery reuses it on a node when the definition still
+has that fingerprint and the approving job covered every privileged
+setting the node needs. The node's job then runs as that approving
+deploy's principal and context, and the job engine re-checks
+`stack.privileged` against them at every step. Any other change to the
+service (another repository, port, volume or variable) voids the approval:
+the delivery answers `403` until someone deploys again with MFA. The
+`service.deploy` audit record lists the reused approvals in
+`approved_by_jobs` as `{job, by, server_id}`. Swarm services and stacks do
+not reuse approvals. `GET /services/{id}/privileged-approvals` shows each
+node's approval and whether it still matches.
+
 Answers: `400` GitLab delivery without `X-Gitlab-Event-UUID`, `401` bad
-signature, `403` disabled or the creator can no longer deploy, `404` unknown
-URL, `409` replayed delivery, `422` refused tag (including `?tag=` on a
-signed webhook), `429` rate limit (10 per minute per webhook, 60 per
-source address), `503` the replay marker could not be recorded.
+signature, `403` disabled, the creator can no longer deploy, or a privileged
+setting without an approval, `404` unknown URL, `409` replayed delivery,
+`422` refused tag (including `?tag=` on a signed webhook, and a stack whose
+compose file does not use `FORGE_TAG`), `429` rate limit (10 per minute per
+webhook, 60 per source address), `503` the replay marker could not be
+recorded.
+
+The `409` message says how to send a new delivery for the webhook's
+signature:
+
+| Signature | `409` message |
+| --- | --- |
+| `github` | `this delivery was already received: a GitHub signature covers only the body, so a redeploy needs a different body (for example a run id), or use the Forge signature, whose timestamp makes each call new` |
+| `forge` | `this delivery was already received: sign it again with the current time in X-Forge-Timestamp` |
+| `gitlab` | `this delivery was already received: send a new X-Gitlab-Event-UUID` |
 
 ### Compose app templates
 
@@ -2122,12 +2162,15 @@ rm -f report-header
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/services?environment_id=&cluster_id=` | `view` (filtered: on the environment, or on the service itself for a grant at one service) — with instances and `can_deploy`; secret values never included. `cluster_id` keeps services in that cluster's environments and is ignored when `environment_id` is given |
-| POST | `/services` | `deploy` on the environment — `{environment_id, name, runtime, command, working_dir, listen_port, image, ports, volumes, env_files, restart, env:[{key, value, secret}], dependencies:[{package, version, params}], cpu_millis, memory_mb, entrypoint, user, hostname, labels, extra_hosts, healthcheck, stop_timeout_secs, read_only, log_max_mb, restart_policy, restart_max_attempts, cap_add, cap_drop, ulimits, tmpfs, dns, sysctls, devices, init, networks, secret_files:[{kind: secret\|config, item, target, mode?, uid?, gid?}], console?, inject_log_key?, collect_logs?, log_files?}`; only `environment_id`, `name` and `runtime` are required. `runtime` is `systemd` or `container` (`400` otherwise). Every field, with its type and default, is listed under [Service definition](/docs/reference/cli/services/#service-definition). `listen_port` (integer 1–65535, optional) is the TCP port a `systemd` service listens on; Forge's default health check connects to it. It is refused for containers (containers publish `ports`). Container `volumes` may not mount the Docker socket, system paths (`/`, `/etc`, `/var/lib/docker`, …) or Forge's folders (`/opt/forge`, `/var/lib/forge-agent`, `/etc/forge`); the node checks the resolved path again. `secret_files` names credential vault items (never values) mounted as files ([secrets and configs](/docs/reference/services-yaml/#secrets-and-configs)); each item not referenced before needs the vault attach rules (platform administrator and `secret.read` with MFA, from a browser session or an elevated API key; a plain API key answers `403`, with a message naming both ways), else `403` audited as a denial. The same rules apply to `PUT /services/{id}` and `POST /services/apply`; an unknown name answers `400`. Refused for Swarm services. Audit records list the items as `vault_items` |
+| POST | `/services` | `deploy` on the environment — `{environment_id, name, runtime, command, working_dir, listen_port, image, ports, volumes, env_files, restart, env:[{key, value, secret}], dependencies:[{package, version, params}], cpu_millis, memory_mb, entrypoint, user, hostname, labels, extra_hosts, healthcheck, stop_timeout_secs, read_only, log_max_mb, restart_policy, restart_max_attempts, cap_add, cap_drop, ulimits, tmpfs, dns, sysctls, devices, init, networks, secret_files:[{kind: secret\|config, item, target, mode?, uid?, gid?}], console?, inject_log_key?, collect_logs?, log_files?}`; only `environment_id`, `name` and `runtime` are required. `runtime` is `systemd` or `container` (`400` otherwise). Every field, with its type and default, is listed under [Service definition](/docs/reference/cli/services/#service-definition). `listen_port` (integer 1–65535, optional) is the TCP port a `systemd` service listens on; Forge's default health check connects to it. It is refused for containers (containers publish `ports`). Container `volumes` may not mount the Docker socket, system paths (`/`, `/etc`, `/var/lib/docker`, …) or Forge's folders (`/opt/forge`, `/var/lib/forge-agent`, `/etc/forge`); the node checks the resolved path again. The one exception is a folder or file inside `/etc` mounted read-only (`/etc/letsencrypt:/certs:ro`), which is a privileged setting (`stack.privileged`, MFA, at deploy). `/etc` itself, `/etc/shadow*`, `/etc/gshadow*`, `/etc/sudoers*`, `/etc/ssh` and `/etc/forge` stay refused, even read-only. A refusal says what to change: mount a writable `/etc` folder read-only (`:ro`); for other paths, copy what the service needs into its own folder or an approved file root, or use a compose stack. `extra_hosts` entries are `NAME:IPV4` or `NAME:host-gateway` (the node itself, through Docker's bridge gateway); another form answers `400` (`invalid host entry … (name:ipv4 or name:host-gateway)`). `secret_files` names credential vault items (never values) mounted as files ([secrets and configs](/docs/reference/services-yaml/#secrets-and-configs)); each item not referenced before needs the vault attach rules (platform administrator and `secret.read` with MFA, from a browser session or an elevated API key; a plain API key answers `403`, with a message naming both ways), else `403` audited as a denial. The same rules apply to `PUT /services/{id}` and `POST /services/apply`; an unknown name answers `400`. Refused for Swarm services. Audit records list the items as `vault_items` |
 | POST | `/services/adopt` | `deploy` on the environment, `server.manage` on the node, and for a container `container.inspect_env` (MFA) on the node — `{environment_id, server_id, container?, unit?, listen_port?, name?}`, with exactly one of `container` and `unit`. With `container`: reads a running container on the node into a new `container` service and records an instance on that node, deployed and running, without recreating or restarting the container. With `unit` (a systemd unit such as `postgresql.service`; `.service` is added when missing, `forge-…` units are refused): records a native `systemd` service whose actions and default health check act on that unit; `listen_port` (integer) adds a TCP check. Forge never deploys over an adopted unit (`409`) and removing the service leaves the unit alone. → `201 {service, instance}`. See [Adopt a container as a service](/docs/guides/adopt-container/). `409 agent_update_required` when the node's agent does not report the `adopted_containers` (container) or `adopted_units` (unit) fact; `409` when the unit does not exist. Audited as `service.adopt` |
 | GET / PUT / DELETE | `/services/{id}` | `GET`: `view` on the service (a grant on its environment covers it); includes `can_deploy` and `version`. `PUT` / `DELETE`: `deploy` on the environment. In a PUT, an empty secret value keeps the stored one. A PUT that carries `version` saves only when the stored version still matches; otherwise it answers `409` (`this service changed since you opened it; reload to see the latest version`) and changes nothing. Every save increases `version` by one. `secrets_changed_at` (epoch ms or `null`) is set when a vault item the service mounts as a file is rotated or renamed (`PUT /vault/items/{id}`, audited with `services_to_redeploy`) and cleared by the next successful deploy that started after it |
+| POST | `/services/{id}/convert-to-stack` | `deploy` on the service, `stack.manage` on its environment and, when the service has sealed variables, `secret.read` on the environment (MFA step-up; refused with an API key, `403` audited as a denial) — `{name?, server_id?, dry_run?}` → `201 {stack, preview}`. With `dry_run: true` (default `false`), only `deploy` on the service is checked and nothing is created: → `200 {stack, compose, variables, sealed}`, the stack name, the compose file and the variable names (all, and the sealed ones), never values. Creates a compose stack from a single-container service: the compose file has one service named after the stack, with the image, ports, volumes and other settings, and references every variable as `${KEY}`. The values, sealed ones included, go into the stack's sealed `.env` on the server and never into the answer. `name` defaults to the service's name; `server_id` defaults to the one node the service is placed on (`400` when it is on no node or on several). The first revision's note is `converted from service <name>`. Nothing is deployed and the service stays. Refused (`400`) for a native service, a Swarm service and a service that mounts credential vault files (`secret_files`). Audited as `service.convert_to_stack` with `service`, `stack`, `variables` and `sealed` (names only) |
+| GET | `/services/{id}/privileged-approvals` | `view` on the service → `[{server_id, job, fingerprint, by, at, current}]`: per node, the MFA-approved deploy job that approved the service's privileged settings, who approved (`{type, id}`), when (epoch ms), the definition's fingerprint (SHA-256, hex) and `current`, `true` while the definition still matches except for the image tag, so a webhook or watched tag may deploy it. Empty when no deploy with privileged settings ran with MFA |
+| GET / PUT / DELETE | `/services/{id}/watch` | `GET`: `view` on the service → the [watch object](#watched-image-tags) or `null`. `PUT`: `deploy` on the service — `{interval_minutes, window?}` → the watch object; audited as `service.tag_watch.set`. `DELETE`: `deploy` on the service → `204`; audited as `service.tag_watch.off`. See [Watched image tags](#watched-image-tags) |
 | POST | `/services/{id}/env/{key}/reveal` | `secret.read` on the service's environment (`platform_admin`, `workspace_admin`), MFA step-up; refused with an API key (`403`, audited as a denial) — no body → `{key, value}`: the stored value of the variable `key`. A secret variable's sealed value is opened; a plain variable returns its value. `404` when the service has no such variable. Every reveal is audited as `service.env_reveal` with the service and variable name, never the value |
 | PUT | `/services/{id}/instances` | `deploy` + `server.manage` on each node — `[{server_id, role: active\|standby}]`. For a `systemd` service, each newly added Linux node gets an `app.action` job with action `prepare`: the node creates the service's account and folder `/srv/forge/apps/<environment>/<service>`, and Forge approves a writable service file root on it, so you can upload code before the first deploy. Removing a placement that was never deployed removes that root |
-| POST | `/services/{id}/deploy` | `deploy` on the service (a grant on its environment covers it) → `202` with the array of jobs started: first the `package.action` install jobs, then one `app.action` job per node. Installs: for a container, Docker Engine (package `docker`) on each Linux node that has no Docker Engine installation from the App Store (installed or being installed) and that answers that Docker is not available (the server asks the connected node, read-only, and waits up to 15 seconds; an engine installed outside Forge, or a node that does not answer, gets no install); then one per node and runtime of the definition's `dependencies` that the node lacks (not installed in that version, and not being installed). Starting an install needs `package.manage` (MFA) on that node; otherwise `403` and nothing starts. Each `app.action` job waits for its node's installs. `409` when the service is placed on no node. Audited as `service.deploy` with `nodes`, `privileged_mounts` and `runtime_installs` (the number of install jobs started). A container volume whose host path lies outside `/srv/forge/apps/<environment>/<service>/` and the node's approved file roots also needs `stack.privileged` (MFA); otherwise `403` and no job starts. The same applies to added capabilities (`cap_add`), `devices` and `sysctls`. The job payload lists all of these in `privileged_mounts` (`cap_add:NET_ADMIN`, `device:/dev/fuse`, `sysctl:net.core.somaxconn`). A deploy of a service that uses `restart_policy` or any container option fails on a node whose agent does not report the `container_options` fact (agents older than this release). Likewise a service with `secret_files` fails on an agent without the `service_files` fact ("update the agent first"). The deploy step unseals the vault items and sends the values only in the signed command; no response, job or audit record carries them |
+| POST | `/services/{id}/deploy` | `deploy` on the service (a grant on its environment covers it) → `202` with the array of jobs started: first the `package.action` install jobs, then one `app.action` job per node. Installs: for a container, Docker Engine (package `docker`) on each Linux node that has no Docker Engine installation from the App Store (installed or being installed) and that answers that Docker is not available (the server asks the connected node, read-only, and waits up to 15 seconds; an engine installed outside Forge, or a node that does not answer, gets no install); then one per node and runtime of the definition's `dependencies` that the node lacks (not installed in that version, and not being installed). Starting an install needs `package.manage` (MFA) on that node; otherwise `403` and nothing starts. Each `app.action` job waits for its node's installs. `409` when the service is placed on no node (`the service is not placed on any node yet: choose its nodes first (forge services place <service> --node <node>, or Placement in the console)`). Audited as `service.deploy` with `nodes`, `privileged_mounts`, `runtime_installs` (the number of install jobs started) and `approved_by_jobs` (the earlier approvals a webhook delivery reused, `[{job, by, server_id}]`; see [Deploy webhooks](#deploy-webhooks)). A container volume whose host path lies outside `/srv/forge/apps/<environment>/<service>/` and the node's approved file roots also needs `stack.privileged` (MFA); otherwise `403` and no job starts. Only read-write directory roots count here: a read-only root and the whole-node root (`/`) approve no bind mount. A read-only mount inside `/etc` is privileged even inside an approved root. The `403` message lists the settings: `…; privileged settings of this service: <list> (a host path outside its folder and the approved read-write directory roots, or an added capability, device or sysctl). A webhook or watched tag can deploy them only while the definition matches an MFA-approved deploy except for the image tag: deploy it once from a verified session`. The same applies to added capabilities (`cap_add`), `devices` and `sysctls`. The job payload lists all of these in `privileged_mounts` (`cap_add:NET_ADMIN`, `device:/dev/fuse`, `sysctl:net.core.somaxconn`). A deploy of a service that uses `restart_policy` or any container option fails on a node whose agent does not report the `container_options` fact (agents older than this release). Likewise a service with `secret_files` fails on an agent without the `service_files` fact ("update the agent first"). The deploy step unseals the vault items and sends the values only in the signed command; no response, job or audit record carries them |
 | POST | `/services/{id}/instances/{server_id}/actions` | `{action, tail?, cursor?}`: `prepare`, `deploy`, `start`, `stop`, `restart`, `remove` (`deploy`); `status`, `logs`, `follow` (`view`), checked on the service, so a grant at one service is enough. Another action answers `400`. Each action runs as an `app.action` job on the service, which also needs `job.create` there. `tail` is clamped to 0–5000. `follow` returns one segment of new lines (about 50 s) and the `cursor` to pass to the next call. `deploy` has the same volume rule as `/services/{id}/deploy` and installs nothing |
 | POST | `/services/plan` | `deploy` on the environment — `{environment_id, file, prune?}`: what applying the [services file](/docs/reference/services-yaml/) `file` (YAML text) would do. Writes nothing; audited as `services.plan`. Answers `{environment, source, changes:[{service, action: create\|update\|move\|remove\|unchanged, fields, nodes, added_nodes, removed_nodes, privileged, deploys}]}`. A refused file answers `422` with the dotted key path (`services.web.build: …`) |
 | POST | `/services/apply` | as `/services/plan`, plus `server.manage` on every node a service is added to and `stack.privileged` (MFA) for privileged settings or mounts. Creates and changes the services, places them (one copy per node), submits one `app.action` `deploy` job per node that needs it and a `remove` job per node a service leaves. With `prune` (default `true`), services this file applied before and no longer lists are removed. Answers the plan plus `jobs`. `409` when a service changed since the plan or is managed by another file, a stack or Swarm. Audited as `services.apply` |
@@ -2218,6 +2261,84 @@ idempotent. A successful `prepare` or `deploy` also approves a writable
 the service remove it. These roots are audited as `file.root.create` /
 `file.root.delete` with `automatic: true`, and the account as
 `service.instance.prepared` (a deploy as `service.instance.deployed`).
+
+### Watched image tags
+
+A single-container service can follow a moving image tag such as `:latest`
+or `:stable`. The server asks the image's registry which digest the tag
+points at every `interval_minutes`, and deploys the service on its nodes
+when the digest changes. See
+[Redeploy when an image tag moves](/docs/guides/services/#redeploy-when-an-image-tag-moves).
+
+**PUT body** (`PUT /services/{id}/watch`, `deploy` on the service):
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `interval_minutes` | integer, minutes | required | 5 to 1440 (`400` otherwise) |
+| `window` | string `HH:MM-HH:MM`, UTC | none (any time) | Deploy only inside this daily window. A window that ends before it starts wraps past midnight (`22:00-04:00`). Equal start and end, or a bad time, answers `400` (`` window `…`: use HH:MM-HH:MM in UTC, such as 02:00-05:00 ``) |
+
+Unknown fields answer `400`. Changing a watch keeps the digest seen so far,
+so the change itself deploys nothing.
+
+**Watch object** (`GET` and `PUT` answer):
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `interval_minutes` | integer | Minutes between checks |
+| `window` | `{start, end}` or `null` | The window in minutes after midnight UTC (`02:00-05:00` is `{"start": 120, "end": 300}`) |
+| `by` | object `{type, id}` | The principal who set the watch, such as `{"type": "user", "id": "<user-id>"}`. Deploys run as them |
+| `digest` | string or `null` | The digest the tag pointed at on the last check (`sha256:…`) |
+| `checked_at` | epoch ms or `null` | The last check |
+| `last_error` | string or `null` | Why the last check or deploy did not happen, such as the registry's answer or `privileged settings without an MFA-approved deploy: …` |
+| `pending` | boolean | A changed digest waits for the window, or for a deploy that was held |
+| `deployed_digest` | string or `null` | The digest the last successful deploy pulled, as its node reported it. Any deploy counts, also one by hand |
+| `triggered` | string or `null` | The registry digest the watch last started a deploy for. The watch never deploys twice for the same digest |
+| `result` | string or `null` | What the last check did: `unchanged`, `redeployed`, `held` (outside the window, or no approval for privileged settings) or `registry error` |
+| `failures` | integer | Registry checks that failed in a row; `0` after a good check. Alert subject `app.tag_watch.failures` |
+
+```json
+{ "interval_minutes": 15, "window": "02:00-05:00" }
+```
+
+How a watch behaves:
+
+- **Which services.** `runtime` `container`, not a Swarm service, with an
+  image that names a tag. Native services, Swarm services and compose stacks
+  answer `400` (`only a single-container service (not a Swarm service) can watch its tag`).
+  An image pinned to a digest (`…@sha256:…`) answers `400`.
+- **Which registries.** Docker Hub, `ghcr.io`, `quay.io`, and registries
+  stored in Forge for the workspace, with their credential. Any other host
+  answers `400` (`… add <host> under Registries first`). Requests are HTTPS
+  `HEAD` on `/v2/<repository>/manifests/<tag>`; a bearer token is fetched
+  from the realm the registry names, HTTPS only. The credential is never
+  logged.
+- **First check.** The first digest is only recorded.
+- **What counts as a change.** Once a deploy has reported the digest it
+  pulled (`deployed_digest`), the registry's digest is compared with that,
+  so a deploy by hand that already runs the new image starts nothing. Before
+  that, it is compared with the last answer.
+- **A change.** The server submits one `app.action` deploy job per node, as
+  the person who set the watch. The job engine checks `deploy` for them at
+  every step. With a `window`, a change outside it is held (`pending`) and
+  deploys at the first check inside it. Audited as
+  `service.tag_watch.redeploy` (actor `system:tag-watch`) with `image`,
+  `digest` and `jobs`.
+- **Privileged settings.** A deploy with privileged settings (see
+  `POST /services/{id}/deploy`) reuses an earlier deploy of the same service
+  that an administrator ran with MFA and that approved every setting the
+  node needs; the job runs as that deploy's principal and context. Without
+  one, nothing starts on any node: the change stays `pending`, `last_error`
+  names the settings, and the server audits `service.tag_watch.held` (denied).
+  Deploy once with MFA to approve them. The approval holds only while the
+  definition matches except for the image tag; see
+  [Deploy webhooks](#deploy-webhooks).
+- **Registry errors.** A failed check deploys nothing and counts in
+  `failures`. The third failure in a row is audited once as
+  `service.tag_watch.failing` (failure) with `image`, `failures` and
+  `error`; the alert template `service-tag-watch-failing` fires at the same
+  count.
+- **Checks** run once a minute for the watches that are due. A deleted
+  service takes its watch with it.
 
 ### Service health checks
 
@@ -3212,6 +3333,7 @@ Field mappings for every format are in
 | POST | `/_bulk`, `/{index}/_bulk` | Ingest key. An Elasticsearch `_bulk` body; `index` and `create` actions are stored, `delete` and `update` skipped → `200` `{"took":0,"errors":false,"items":[…]}` with one item per action (`status` `201` for `index`/`create`, `200` otherwise) |
 | GET | `/logs?services=&instances=&node=&container=&stack=&source=&levels=&q=&from=&to=&before=&after=&limit=` | `log.read` on each named service (`404` when one is unknown or not readable); without a service selection, the services on which the caller holds it, plus the [container lines](/docs/concepts/container-logs/) that belong to no service on nodes where the caller holds `view` → `{events, next, newest}` |
 | GET | `/logs/histogram?services=&instances=&node=&container=&stack=&source=&levels=&q=&from=&to=` | `log.read`, as for `/logs` → `{from, to, step_ms, buckets}` |
+| POST | `/logs/purge` | With `service_id`: `log.manage` on the service. With `all: true`: `analytics.configure` on the platform. Either way an MFA-verified session (`403 step_up_required` otherwise) — `{service_id?, all?, before?}` → `{deleted}`, the number of events deleted. `service_id` limits the purge to that service's events (`404` when unknown). `all` (default `false`) must be `true` to purge without `service_id`: every stored event goes, node and container lines included; neither answers `400` (`name a service (service_id), or set all to purge every stored log event`). The audit log is never touched: it lives in the control-plane database. `before` (epoch ms) keeps events whose event time is at or after it. Works on DuckDB and ClickHouse (a ClickHouse purge waits for its delete mutation, so a following search no longer finds the events). Cannot be undone. Unknown fields answer `400`. Audited as `logs.purge` with `service`, `before` and `deleted` |
 | GET | `/services/{id}/log-keys` | `log.manage` on the service → array of key objects |
 | POST | `/services/{id}/log-keys` | `log.manage` on the service — `{name}` (1 to 80 characters, no control characters) → `201` `{key, token}`. Audited as `service.log_key.create` |
 | DELETE | `/log-keys/{id}` | `log.manage` on the key's service → `204`. Audited as `service.log_key.revoke` |

@@ -31,9 +31,9 @@ container until you deploy the service.
 | Read | How it is stored |
 | --- | --- |
 | Image | `image` |
-| Environment | Plain variables. Variables whose names contain `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL`, or are `PASS` or end with `_PASS` (any case), are sealed as secret variables, the same rule as the service editor and `forge services create --env`. `PATH` is skipped |
+| Environment | Plain variables. Variables whose names contain `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL`, or are `PASS` or end with `_PASS` (any case), are sealed as secret variables, the same rule as the service editor and `forge services create --env`. Such a variable with an empty value is adopted as a plain, empty variable, since a sealed variable needs a value. `PATH` is skipped |
 | Published ports | `ports` |
-| Bind mounts and named volumes | `volumes` |
+| Bind mounts and named volumes | `volumes`. A folder or file inside `/etc` mounted read-only, such as `/etc/letsencrypt:/certs:ro`, is kept; it is a privileged setting, so the first deploy needs an administrator with MFA |
 | Restart policy, user, hostname | `restart_policy`, `user`, `hostname` |
 | Labels | `labels`, without Docker and Compose labels |
 
@@ -111,6 +111,8 @@ The container keeps running under its old name until the first deploy.
 | `409 agent_update_required` | The node's agent does not report `adopted_containers`, or the server is older than the agent and dropped that fact from the stored node facts | [Update the agent](/docs/guides/update-agents/) and [Forge](/docs/guides/update-forge/), then adopt again |
 | The container is refused as already a service | Its name starts with `forge-app-` | It is already a Forge service; open it under **Services** |
 | `the container uses the host network` | Host networking cannot be represented as a Forge service | Run it with published ports first, or keep it unmanaged |
+| `` volume `/etc/…` is not allowed: …; mount it read-only (`:ro`), which needs an administrator with MFA to deploy `` | The container mounts a folder inside `/etc` writable | Recreate the container with the mount read-only, then adopt it |
+| `` volume `…` is not allowed: …; copy what the service needs into its own folder or an approved file root, or use a compose stack `` | The container mounts `/etc` itself, a credential path (`/etc/shadow*`, `/etc/gshadow*`, `/etc/sudoers*`, `/etc/ssh`), `/etc/forge`, another system path or the Docker socket | Move the files elsewhere, or run the container as a [compose stack](/docs/guides/compose-stacks/) |
 | `403` | `server.manage` or `container.inspect_env` missing on the node, or `deploy` missing on the environment | Ask an operator or administrator for the role |
 | `403 step_up_required` | `container.inspect_env` needs an MFA-verified session | Run `forge auth step-up`, or sign in again with MFA |
 | The new container does not start on the first deploy | A setting Forge does not read, such as an entrypoint override, is missing | Forge started the old container again. Add the setting to the service and deploy again |

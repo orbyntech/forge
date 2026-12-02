@@ -119,6 +119,35 @@ pub fn rollups(w: &mut Writer) -> Result<u64, Error> {
     Ok(folded)
 }
 
+/// Deletes the log rows `p` selects from every day file that may hold them
+/// (issue #93); returns how many. The files stay (empty ones go with the
+/// retention); their space is reused by later writes.
+pub fn purge_logs(w: &mut Writer, p: forge_core::analytics::LogPurge) -> Result<u64, Error> {
+    let before = p.before.map_or(i64::MAX, |t| t.0);
+    let service = p.service.map(|s| s.to_string());
+    let mut deleted = 0u64;
+
+    for part in w.catalog.overlapping(Family::Logs, i64::MIN, before) {
+        let lease = w.catalog.lease(&[part], false)?;
+        if lease.parts().is_empty() {
+            continue;
+        }
+
+        let t = part.alias();
+
+        let n = match &service {
+            Some(s) => w
+                .conn
+                .execute(&format!("DELETE FROM {t}.app_logs WHERE service_id = ? AND ts < ?"), params![s, before])?,
+            None => w.conn.execute(&format!("DELETE FROM {t}.app_logs WHERE ts < ?"), params![before])?,
+        };
+
+        deleted += u64::try_from(n).unwrap_or(0);
+    }
+
+    Ok(deleted)
+}
+
 /// The first part of `family` kept under `r`.
 #[must_use]
 pub fn keep_from(family: Family, r: &Retention, now: i64) -> i64 {

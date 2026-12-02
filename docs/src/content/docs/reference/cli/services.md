@@ -42,6 +42,11 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 | `adopt` | `server.manage`, `container.inspect_env` | the node | `container.inspect_env`: yes |
 | `log-keys list`, `log-keys create`, `log-keys revoke` | `log.manage` | the service | no |
 | `log-keys reveal`, `reveal-env` | `secret.read`; refused with an API key | the service's environment | yes |
+| `convert-to-stack` | `deploy` | the service | no |
+| `convert-to-stack` | `stack.manage` | the service's environment | no |
+| `convert-to-stack` of a service with sealed variables | `secret.read`; refused with an API key | the service's environment | yes |
+| `watch` (show) | `view` | the service | no |
+| `watch --every`, `watch --off` | `deploy` | the service | no |
 
 `deploy` is in the `platform_admin`, `workspace_admin`, `operator` and
 `developer` roles. `package.manage` is in
@@ -80,6 +85,8 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 | [`forge services apply`](#forge-services-apply) | Applies a Compose-format services file |
 | [`forge services scale`](#forge-services-scale) | Changes the number of nodes a service runs on |
 | [`forge services export`](#forge-services-export) | Prints services as a Compose-format services file |
+| [`forge services convert-to-stack`](#forge-services-convert-to-stack) | Creates a compose stack from a container service, with its variables in the stack's sealed `.env` |
+| [`forge services watch`](#forge-services-watch) | Shows, sets or stops the watch that redeploys the service when its image tag moves |
 
 ### forge services list
 
@@ -159,6 +166,22 @@ hidden; and one line per instance with the node's name, role, status and
 state. When a vault item the service mounts as a file was rotated after its last deploy, a `redeploy` line says it needs a deploy (in JSON: `secrets_changed_at`, epoch ms, `null` otherwise). `forge services get` is an alias. Needs `view` on the service's
 environment.
 
+The table output adds two blocks when they apply:
+
+- `privileged_approvals`: one line per node where a deploy with MFA approved
+  the service's privileged settings, `<node>: approved by <principal> at
+  <time> (matches the definition)`, or `(void: the definition changed)` once
+  the definition changed in anything but the image tag. Only a matching
+  approval lets a [webhook](/docs/guides/deploy-webhooks/#privileged-settings)
+  or [watched tag](#forge-services-watch) deploy without MFA. From
+  `GET /api/v1/services/{id}/privileged-approvals`.
+- `tag_watch`: the [watched image tag](#forge-services-watch), as
+  `every_minutes`, `window` (`HH:MM-HH:MM UTC`), `last_check`, `result`,
+  `registry_digest`, `deployed_digest`, `failures` and `error`.
+
+A server without these endpoints leaves the blocks out. `-o json` prints
+the service record only.
+
 **Synopsis**
 
 ```text
@@ -202,6 +225,23 @@ instances:
   lab-b  active  deployed  active  -
   lab-c  active  deployed  active  -
 updated_at  2026-11-14 18:20:25
+```
+
+A container service with privileged settings and a watched tag also
+shows, for example:
+
+```text
+privileged_approvals:
+  lab-b: approved by user:<user-id> at 2026-11-30 09:12:40 UTC (matches the definition)
+tag_watch:
+  every_minutes    15
+  window           02:00-05:00 UTC
+  last_check       2026-12-01 03:15:02 UTC
+  result           unchanged
+  registry_digest  sha256:<digest>
+  deployed_digest  sha256:<digest>
+  failures         0
+  error            null
 ```
 
 The account is the readable name Forge tries first; a node gives the app a
@@ -309,7 +349,7 @@ environment. `status` does not ask and needs `view`.
 **Synopsis**
 
 ```text
-forge services action [OPTIONS] --node <NODE> <SERVICE> <ACTION>
+forge services action [OPTIONS] <SERVICE> <ACTION>
 ```
 
 **Arguments and flags**
@@ -318,7 +358,7 @@ forge services action [OPTIONS] --node <NODE> <SERVICE> <ACTION>
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | — | yes | The service | `billing-api` |
 | `<action>` | enum: `start`, `stop`, `restart`, `status`, `prepare` | — | yes | What to do. `prepare` creates the app folder, its user and the app root on the node before the first deploy, so you can upload code first | `restart` |
-| `--node <NODE>` | node id, hostname or display name | — | yes | The node of the instance | `--node web-01` |
+| `--node <NODE>` | node id, hostname or display name | the service's one node | when the service is placed on several nodes | The node of the instance. Without it, a service placed on one node uses that node; a service on no node exits with `2` (`service <service> is not placed on any node; run forge services place <service> --node <node> first`), on several with `2` (`service <service> runs on <n> nodes; pass --node`) | `--node web-01` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab` |
 | `--yes` | flag | off | no | Skip the confirmation prompt for `start`, `stop` and `restart` | `--yes` |
 
@@ -329,6 +369,8 @@ forge services action [OPTIONS] --node <NODE> <SERVICE> <ACTION>
 forge services action <service> status --node <node-name>
 # Restart the instance without a prompt
 forge services action <service> restart --node <node-name> --yes
+# A service placed on one node: --node can be left out
+forge services action <service> restart --yes
 ```
 
 **Output**
@@ -457,8 +499,16 @@ Exit codes: `0` success; `1` you did not answer `yes`; `2` an invalid
 service spec, an ambiguous name, or a change without `--yes` where no
 prompt is possible; `3` not signed in; `4` no `deploy` or `package.manage`;
 `5` a runtime install needs an MFA-verified session; `6` no such
-service; `7` the service is placed on no node, or belongs to a
+service; `7` the service is placed on no node (`the service is not placed
+on any node yet: choose its nodes first (forge services place <service>
+--node <node>, or Placement in the console)`), or belongs to a
 Compose stack; `8` `--wait` timed out; `10` a job failed or was cancelled.
+
+A deploy with privileged settings that you may not approve exits with `4`
+or `5`, and the message lists them after `privileged settings of this
+service:` (host paths outside the service's folder and the node's approved
+read-write directory roots, read-only mounts inside `/etc`, added
+capabilities, devices and sysctls).
 
 **See also**: [`forge jobs watch`](/docs/reference/cli/jobs/#forge-jobs-watch),
 [Services](/docs/guides/services/).
@@ -507,8 +557,9 @@ still runs on a node, or belongs to a Compose stack.
 Creates a service (a service) in an environment. Give the definition
 as flags, as a JSON file, or both: the file is the base and each flag
 changes one of its fields. The CLI checks the body against the server's
-schema before sending it. The command does not ask first. Needs `deploy` on
-the environment.
+schema before sending it. The command does not ask first; `--yes` is
+accepted, so scripts can pass it to `create`, `update` and `deploy` alike.
+Needs `deploy` on the environment.
 
 Creating does not run anything. Next, pick the nodes with
 [`forge services place`](#forge-services-place) and run
@@ -534,11 +585,12 @@ missing one exits with `2` and names the flag.
 | `--runtime <RUNTIME>` | enum: `systemd`, `container` | the file's `runtime` | yes, without `--file` | What runs: `systemd` is a native systemd service from `--command`, `container` runs `--image` | `--runtime container` |
 | `--image <IMAGE>` | string | none | for a container | The container image | `--image nginx:1.27` |
 | `--command <COMMAND>` | string | none | for a systemd service | The command to run. For a container it replaces the image's command | `--command "python3 -m http.server 8080"` |
-| `--port <PORT>` | `[IP:]HOST:CONTAINER[/tcp\|udp]`; repeatable | none | no | A container port mapping. Given at all, the flags replace the file's whole `ports` list | `--port 8080:80` |
-| `--env <KEY=VALUE>` | `KEY=VALUE`; repeatable | none | no | A variable. `KEY` is letters, digits and `_` and does not start with a digit. The value may be empty and may contain `=`. Sets or replaces that variable and keeps the file's others. A name that contains `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL`, or is `PASS` or ends with `_PASS` (any case), is stored sealed, as in the console. Use `--secret-env` to keep the value off the command line | `--env MODE=prod` |
+| `--port <PORT>` | `[IP:]HOST:CONTAINER[/tcp\|udp]`; repeatable | none | no | A container port mapping. Given at all, the flags replace the file's whole `ports` list; `--port ''` clears it | `--port 8080:80` |
+| `--env <KEY=VALUE>` | `KEY=VALUE`; repeatable | none | no | A variable. `KEY` is letters, digits and `_` and does not start with a digit. The value may be empty and may contain `=`. Sets or replaces that variable and keeps the file's others. A variable the file already has keeps its sealed or plain choice. A new variable whose name contains `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL`, or is `PASS` or ends with `_PASS` (any case), is stored sealed, as in the console, and the command warns on stderr. Use `--secret-env` to keep the value off the command line | `--env MODE=prod` |
+| `--plain-env <KEY=VALUE>` | `KEY=VALUE`; repeatable | none | no | A plain (readable) variable, even when its name looks like a secret's. Same rules for `KEY` and the value as `--env` | `--plain-env CACHE_KEY_PREFIX=shop` |
 | `--secret-env <KEY[=@FILE]>` | `KEY` or `KEY=@<path>`; repeatable | none | no | A secret variable. See [Secret variables](#secret-variables) | `--secret-env API_TOKEN` |
 | `--listen-port <LISTEN_PORT>` | integer, 1 to 65535 | none | no | The TCP port a native service listens on. Forge's default health check connects to it | `--listen-port 8080` |
-| `--volume <VOLUME>` | `HOST_PATH:CONTAINER_PATH[:ro]` or `VOLUME_NAME:CONTAINER_PATH[:ro]`; repeatable | none | no | A container volume. Given at all, the flags replace the file's whole `volumes` list | `--volume /srv/forge/apps/shop-prod/web/html:/usr/share/nginx/html:ro` |
+| `--volume <VOLUME>` | `HOST_PATH:CONTAINER_PATH[:ro]` or `VOLUME_NAME:CONTAINER_PATH[:ro]`; repeatable | none | no | A container volume. Given at all, the flags replace the file's whole `volumes` list; `--volume ''` clears it. A read-only folder inside `/etc` is allowed as a privileged setting; see [Volumes](/docs/guides/services/#configuration-sections) | `--volume /srv/forge/apps/shop-prod/web/html:/usr/share/nginx/html:ro` |
 | `--restart <BOOL>` | `true` or `false` | the server's default, `true` | no | Restart it when it stops. Sets the restart policy to `unless-stopped` (`true`) or `no` (`false`) | `--restart false` |
 | `--restart-policy <POLICY>` | enum: `no`, `always`, `unless-stopped`, `on-failure` | none | no | When the service is restarted. Overrides `--restart` | `--restart-policy on-failure` |
 | `--restart-max-attempts <N>` | integer, 0 to 1000 | none | no | With `on-failure` only: stop restarting after N restarts. `0` means no limit. Under any other policy the command exits with `2`. A stored count is cleared when you switch to another policy | `--restart-max-attempts 5` |
@@ -548,6 +600,7 @@ missing one exits with `2` and names the flag.
 | `--tmpfs <PATH[:SIZE_MB]>` | container path with an optional size; repeatable | none | no | A tmpfs mount. Without a size, Docker's default applies | `--tmpfs /tmp:64` |
 | `--init <BOOL>` | `true` or `false` | none | no | Run Docker's init as PID 1, which reaps zombie processes and forwards signals; `--init` alone means `true` | `--init` |
 | `--network <NAME>` | Docker network name; repeatable | none | no | An existing Docker network on the node to connect the container to as well | `--network backend` |
+| `--add-host <NAME:IP>` | `NAME:IPV4` or `NAME:host-gateway`; repeatable | none | no | A host name the container resolves (`extra_hosts`). `host-gateway` is the node itself. Given at all, the flags replace the whole list; `--add-host ''` clears it. `forge-node` already points at the node in every container | `--add-host db:host-gateway` |
 | `--secret <ITEM[:TARGET]>` | vault item name with an optional path; repeatable | none | no | Mount credential vault item ITEM as a secret file at TARGET (default `/run/secrets/<ITEM>`; a relative TARGET goes under `/run/secrets`). Only the name is sent. Given at all, `--secret` and `--config` together replace the whole list. Referencing a new item needs a platform administrator with MFA: a signed-in session (`forge auth login`) or an elevated API key; a plain API key gets `403` | `--secret "DB password:db_password"` |
 | `--config <ITEM[:TARGET]>` | vault item name with an optional absolute path; repeatable | none | no | Mount credential vault item ITEM as a config file (mode `0444`) at TARGET (default `/<ITEM>`). The last `:` separates the target | `--config "api-config:/etc/api/app.conf"` |
 | `--console-port <PORT>` | integer, 0 to 65535 | none | no | The port of the service's web console, for **Open console** on the service page (a container: the published host port). `0` removes the link | `--console-port 9001` |
@@ -556,6 +609,7 @@ missing one exits with `2` and names the flag.
 | `--inject-log-key <BOOL>` | `true` or `false` | `false` | no | Have Forge make a managed log ingest key and put it into the environment at each deploy, as `FORGE_LOG_KEY` and in `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer%20<key>`, the space URL-encoded as the OpenTelemetry spec reads it). A variable of the same name that you set wins. See [Send and search service logs](/docs/guides/application-logs/#2-give-the-key-and-the-url-to-the-service) | `--inject-log-key true` |
 | `--collect-logs <BOOL>` | `true` or `false` | `false` | no | Have the service's nodes collect its console output (container output or systemd journal) and its log files into Logs. See [Container log collection](/docs/concepts/container-logs/#choose-which-services-are-collected) | `--collect-logs true` |
 | `--log-file <PATH>` | absolute path, `*` and `?` in the file name only; repeatable | none | no | A log file the node tails into Logs (source `file`). At most 16 patterns of up to 512 characters, no `..`. The node reads only files inside `/srv/forge/apps/<environment>/<service>` or the host side of one of the service's bind mounts. Given at all, the flags replace the whole list. See [Collect log files](/docs/guides/application-logs/#collect-log-files) | `--log-file /srv/forge/apps/lab/api/logs/*.log` |
+| `--yes` | flag | off | no | Accepted for symmetry with `update` and `deploy`. `create` changes nothing that runs, so it never asks | `--yes` |
 
 **Examples**
 
@@ -574,11 +628,22 @@ forge services create --environment lab --name minio --runtime container --image
 forge services create --environment lab --name api --runtime container --image registry.example/api:2 --inject-log-key true
 # A native service whose log files the node tails into Logs
 forge services create --environment lab --name api --runtime systemd --command "python3 app.py" --log-file '/srv/forge/apps/lab/api/logs/*.log'
+# A container that reaches PostgreSQL on its node as `db`
+forge services create --environment lab --name api --runtime container --image registry.example/api:2 --add-host db:host-gateway --env DATABASE_HOST=db --yes
+# A variable whose name looks secret, kept readable
+forge services create --environment lab --name web --runtime container --image nginx:1.27 --plain-env CACHE_KEY_PREFIX=shop
+```
+
+A new variable that `--env` seals because of its name prints a warning on
+stderr:
+
+```text
+warning: `API_KEY` looks like a secret and is stored sealed; use --plain-env API_KEY=… to keep it readable
 ```
 
 Fields without a flag need `--file`: `working_dir`, `env_files`,
 `dependencies`, `cpu_millis`, `memory_mb`, `entrypoint`, `user`, `hostname`,
-`labels`, `extra_hosts`, `healthcheck`, `stop_timeout_secs`, `read_only`,
+`labels`, `healthcheck`, `stop_timeout_secs`, `read_only`,
 `log_max_mb`, `ulimits`, `sysctls` and `devices`. See
 [Service definition](#service-definition).
 
@@ -589,10 +654,20 @@ stays out of your shell history and the process list.
 
 | Form | Where the value comes from |
 | --- | --- |
-| `--secret-env KEY` (one such key) | All of stdin, without one trailing line break |
+| `--secret-env KEY` (one such key) | All of stdin, without its trailing line breaks (`\n` and `\r\n`). When stdin starts with `KEY=`, that prefix is removed and the command warns |
 | `--secret-env KEY` (several such keys) | One `KEY=VALUE` line per key on stdin |
-| `--secret-env KEY=@<path>` | The file, without one trailing line break |
+| `--secret-env KEY=@<path>` | The file, without its trailing line breaks |
 | `--secret-env KEY=@-` | Stdin, as for `KEY` |
+
+So `echo "API_TOKEN=<value>" | forge services update <service> --secret-env API_TOKEN`
+stores `<value>`, and prints:
+
+```text
+warning: the value piped for secret `API_TOKEN` started with `API_TOKEN=`; that prefix was removed
+```
+
+Only the exact key followed by `=` is removed: `API_TOKENX=1` piped for
+`API_TOKEN` is stored as it is.
 
 A value may not be empty and may not contain a line break.
 
@@ -691,7 +766,8 @@ first unless you pass `--yes`. Needs `deploy` on the environment.
 | --- | --- |
 | Flags only | The CLI reads the stored definition and changes only the fields the flags name. Everything else stays, including stored secrets and the health policy |
 | `--file` | The file replaces the whole definition. A field the file leaves out goes back to its default; a secret variable listed without a value keeps its stored value |
-| `--file` and flags | The file replaces the definition, then the flags change its fields |
+| `--file` and `--merge` | The file changes only the fields it names. Top-level fields are replaced; `env` entries are set by `key`, and the other stored variables stay. A `version` in the file is ignored, so the stored version still guards against a concurrent save |
+| `--file` and flags | The file replaces (or, with `--merge`, changes) the definition, then the flags change its fields |
 
 The CLI sends back the version of the service it read. If someone else
 saved the service in between, the server refuses the update with `409`
@@ -714,24 +790,27 @@ forge services update [OPTIONS] <SERVICE>
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | — | yes | The service | `web` |
 | `--file <FILE>` | path, `@<path>` or `@-` | none | no | A full [definition](#service-definition) as JSON; `@-` reads stdin. It replaces the stored one | `--file app.json` |
+| `--merge` | flag; needs `--file` | off | no | Change only the fields the file names and keep the rest of the stored definition. The file must be a JSON object (exit `2` otherwise); its `env` must be a list of `{key, value, secret}` | `--file patch.json --merge` |
 | `--runtime <RUNTIME>` | enum: `systemd`, `container` | keep | no | What runs | `--runtime container` |
 | `--image <IMAGE>` | string | keep | no | The container image | `--image nginx:1.28` |
 | `--command <COMMAND>` | string | keep | no | The command to run. For a container it replaces the image's command | `--command "node server.js"` |
-| `--port <PORT>` | `[IP:]HOST:CONTAINER[/tcp\|udp]`; repeatable | keep | no | Container port mappings. Given at all, the flags replace the whole list | `--port 8080:80 --port 8443:443` |
-| `--env <KEY=VALUE>` | `KEY=VALUE`; repeatable | keep | no | Sets or replaces one variable and keeps the others. A variable that is already secret stays sealed, and a name that contains `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL`, or is `PASS` or ends with `_PASS`, is sealed | `--env MODE=uat` |
+| `--port <PORT>` | `[IP:]HOST:CONTAINER[/tcp\|udp]`; repeatable | keep | no | Container port mappings. Given at all, the flags replace the whole list; `--port ''` clears it | `--port 8080:80 --port 8443:443` |
+| `--env <KEY=VALUE>` | `KEY=VALUE`; repeatable | keep | no | Sets or replaces one variable and keeps the others. A stored variable keeps its sealed or plain choice. A new variable whose name contains `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `KEY`, `PRIVATE` or `CREDENTIAL`, or is `PASS` or ends with `_PASS`, is sealed, with a warning on stderr | `--env MODE=uat` |
+| `--plain-env <KEY=VALUE>` | `KEY=VALUE`; repeatable | keep | no | Sets or replaces one variable and stores it plain (readable), even when its name looks like a secret's or it was sealed | `--plain-env CACHE_KEY_PREFIX=shop` |
 | `--secret-env <KEY[=@FILE]>` | `KEY` or `KEY=@<path>`; repeatable | keep | no | Sets or replaces one secret variable; the value comes from stdin or a file, never from the command line. See [Secret variables](#secret-variables) | `--secret-env API_TOKEN=@token.txt` |
 | `--unset-env <KEY>` | variable name; repeatable | none | no | Removes one variable. Exits with `2` when the service has no such variable | `--unset-env OLD_FLAG` |
 | `--listen-port <LISTEN_PORT>` | integer, 1 to 65535 | keep | no | The TCP port a native service listens on | `--listen-port 8080` |
-| `--volume <VOLUME>` | `HOST_PATH:CONTAINER_PATH[:ro]` or `VOLUME_NAME:CONTAINER_PATH[:ro]`; repeatable | keep | no | Container volumes. Given at all, the flags replace the whole list | `--volume /srv/data:/data` |
+| `--volume <VOLUME>` | `HOST_PATH:CONTAINER_PATH[:ro]` or `VOLUME_NAME:CONTAINER_PATH[:ro]`; repeatable | keep | no | Container volumes. Given at all, the flags replace the whole list; `--volume ''` clears it | `--volume /srv/data:/data` |
 | `--restart <BOOL>` | `true` or `false` | keep | no | Restart it when it stops. Replaces a stored restart policy with `unless-stopped` (`true`) or `no` (`false`) | `--restart false` |
 | `--restart-policy <POLICY>` | enum: `no`, `always`, `unless-stopped`, `on-failure` | keep | no | When the service is restarted. Overrides `--restart` | `--restart-policy on-failure` |
 | `--restart-max-attempts <N>` | integer, 0 to 1000 | keep | no | With `on-failure` only: stop restarting after N restarts. `0` means no limit. Under any other policy the command exits with `2`. A stored count is cleared when you switch to another policy | `--restart-max-attempts 5` |
-| `--cap-add <CAP>` | capability name; repeatable | keep | no | A Linux capability to add (container only). Deploying then needs `stack.privileged`. Given at all, the flags replace the whole list | `--cap-add NET_ADMIN` |
-| `--cap-drop <CAP>` | capability name or `ALL`; repeatable | keep | no | A Linux capability to drop (container only) | `--cap-drop ALL` |
-| `--dns <IP>` | IP address; repeatable | keep | no | A DNS server for the container, at most 8 | `--dns 192.0.2.53` |
-| `--tmpfs <PATH[:SIZE_MB]>` | container path with an optional size; repeatable | keep | no | A tmpfs mount. Without a size, Docker's default applies | `--tmpfs /tmp:64` |
+| `--cap-add <CAP>` | capability name; repeatable | keep | no | A Linux capability to add (container only). Deploying then needs `stack.privileged`. Given at all, the flags replace the whole list; `--cap-add ''` clears it | `--cap-add NET_ADMIN` |
+| `--cap-drop <CAP>` | capability name or `ALL`; repeatable | keep | no | A Linux capability to drop (container only). Given at all, the flags replace the whole list; `--cap-drop ''` clears it | `--cap-drop ALL` |
+| `--dns <IP>` | IP address; repeatable | keep | no | A DNS server for the container, at most 8. Given at all, the flags replace the whole list; `--dns ''` clears it | `--dns 192.0.2.53` |
+| `--tmpfs <PATH[:SIZE_MB]>` | container path with an optional size; repeatable | keep | no | A tmpfs mount. Without a size, Docker's default applies. Given at all, the flags replace the whole list; `--tmpfs ''` clears it | `--tmpfs /tmp:64` |
 | `--init <BOOL>` | `true` or `false` | keep | no | Run Docker's init as PID 1, which reaps zombie processes and forwards signals; `--init` alone means `true` | `--init` |
-| `--network <NAME>` | Docker network name; repeatable | keep | no | An existing Docker network on the node to connect the container to as well | `--network backend` |
+| `--network <NAME>` | Docker network name; repeatable | keep | no | An existing Docker network on the node to connect the container to as well. Given at all, the flags replace the whole list; `--network ''` clears it | `--network backend` |
+| `--add-host <NAME:IP>` | `NAME:IPV4` or `NAME:host-gateway`; repeatable | keep | no | A host name the container resolves. `host-gateway` is the node itself. Given at all, the flags replace the whole list; `--add-host ''` clears it. `forge-node` already points at the node | `--add-host db:host-gateway` |
 | `--secret <ITEM[:TARGET]>` | vault item name with an optional path; repeatable | keep | no | Mount credential vault item ITEM as a secret file at TARGET (default `/run/secrets/<ITEM>`; a relative TARGET goes under `/run/secrets`). Only the name is sent. Given at all, `--secret` and `--config` together replace the whole list. Referencing a new item needs a platform administrator with MFA | `--secret "DB password:db_password"` |
 | `--config <ITEM[:TARGET]>` | vault item name with an optional absolute path; repeatable | keep | no | Mount credential vault item ITEM as a config file (mode `0444`) at TARGET (default `/<ITEM>`). The last `:` separates the target | `--config "api-config:/etc/api/app.conf"` |
 | `--console-port <PORT>` | integer, 0 to 65535 | keep | no | The port of the service's web console, for **Open console** on the service page. `0` removes the link | `--console-port 9001` |
@@ -769,6 +848,18 @@ printf '%s' "$TOKEN" | forge services update web --secret-env API_TOKEN --yes
 # Replace the whole definition from a file
 forge services update web --file app.json --yes
 
+# Change only the image and one variable from a file; everything else stays
+cat > patch.json <<'EOF'
+{ "image": "nginx:1.28", "env": [{ "key": "MODE", "value": "uat", "secret": false }] }
+EOF
+forge services update web --file patch.json --merge --yes
+
+# Remove every published port and every extra host
+forge services update web --port '' --add-host '' --yes
+
+# Store a variable plain although its name looks secret
+forge services update web --plain-env CACHE_KEY_PREFIX=shop --yes
+
 # Add an Open console link at https://<address>:9001/admin
 forge services update minio --console-port 9001 --console-path /admin --console-scheme https --yes
 
@@ -791,8 +882,12 @@ The updated service record, in the shape shown under
 [`forge services create`](#forge-services-create): a key/value list, or the record
 under `result` with `-o json`.
 
+With `--merge`, the prompt says `Change the definition of service …`
+instead of `Replace …`.
+
 Exit codes: `0` success; `1` you did not answer `yes`; `2` nothing to change
-(no `--file`, definition flag or `--unset-env`), `--unset-env` names a
+(no `--file`, definition flag or `--unset-env`), `--merge` without `--file`
+or with a file that is not a JSON object, `--unset-env` names a
 variable the service does not have, a bad `--env` or `--secret-env`, a
 secret value on the command line (`secret_on_command_line`), an invalid file
 or definition (`invalid_body`), an ambiguous name, or no `--yes` where no
@@ -1513,6 +1608,234 @@ forge services export --environment prod > compose.yaml
 Exit codes: `0` success; `2` neither a service nor `--environment`; `4` no
 `view`; `6` no such service.
 
+### forge services convert-to-stack
+
+Creates a [compose stack](/docs/reference/cli/stacks/) from a
+single-container service (`POST /api/v1/services/{id}/convert-to-stack`).
+The compose file has one service named after the stack, with the image,
+ports, volumes and other container settings, and references every variable
+as `${KEY}`. The values, sealed ones included, move into the stack's sealed
+`.env` on the server, never through your terminal. The stack's first revision has the note
+`converted from service <name>`. Nothing is deployed and
+the service stays: deploy the stack, then remove and delete the service. It
+asks first unless you pass `--yes`.
+
+Needs `deploy` on the service and `stack.manage` on its environment. When
+the service has sealed variables it also needs `secret.read` with an
+MFA-verified session; an API key is refused, because anyone who manages the
+stack can edit its `.env`. Native services, Swarm services and services
+that mount credential vault files (`--secret`, `--config`) are refused.
+Audited as `service.convert_to_stack` with the variable names, never the
+values.
+
+**Synopsis**
+
+```text
+forge services convert-to-stack [OPTIONS] <SERVICE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | — | yes | The container service | `api` |
+| `--name <NAME>` | stack name | the service's name | no | The new stack's name, unique in the environment | `--name api-stack` |
+| `--node <NODE>` | node id, hostname or display name | the one node the service is placed on | when the service is on no node or on several | The node the stack is created on | `--node lab-b` |
+| `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the service name up in this environment only. The stack is created in the service's environment | `--environment shop-prod` |
+| `--dry-run` | flag | off | no | Print the compose file and the variable names; create nothing and do not ask. Needs only `deploy` on the service | `--dry-run` |
+| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
+
+**Examples**
+
+```sh
+# Create the stack, deploy it, then retire the service
+forge services convert-to-stack api --environment shop-prod --yes
+forge stacks deploy api --environment shop-prod --yes
+forge services remove api --node lab-b --yes
+forge services delete api --environment shop-prod --yes
+
+# A service on two nodes: choose the stack's node
+forge services convert-to-stack api --name api-stack --node lab-b --yes
+
+# See the compose file and the variable names first
+forge services convert-to-stack api --environment shop-prod --dry-run
+```
+
+**Output**
+
+```text
+$ forge services convert-to-stack api --environment shop-prod --yes
+Stack api is created and not deployed. Deploy it with `forge stacks deploy api --yes`, then delete the service.
+preview  {"blocked":false,"findings":[],"nodes":[…],"privileged":false,"services":[…]}
+stack    {"deployed_revision":0,"id":"<stack-id>","name":"api","revision":1,…}
+```
+
+For example, the compose file for a service with a published port, the
+default restart policy and two variables, one of them sealed:
+
+```yaml
+services:
+  api:
+    environment:
+      API_KEY: ${API_KEY}
+      MODE: ${MODE}
+    image: ghcr.io/<org>/api:1.2
+    ports:
+    - 8080:8080
+```
+
+The stack's `.env` holds `API_KEY` and `MODE` with their values. The
+compose file carries no `x-forge` extension and, of `deploy`, only the
+resource limits.
+
+With `--dry-run`, the compose file and the names, never the values:
+
+```text
+$ forge services convert-to-stack api --environment shop-prod --dry-run
+# Stack api: compose file
+services:
+  api:
+    environment:
+      API_KEY: ${API_KEY}
+      MODE: ${MODE}
+    image: ghcr.io/<org>/api:1.2
+    ports:
+    - 8080:8080
+# Variables (into the sealed .env): API_KEY, MODE
+# Sealed on the service: API_KEY
+```
+
+With `-o json` and `--dry-run`, `result` is `{stack, compose, variables, sealed}`.
+
+With `-o json`, `result` is `{ "stack": { … }, "preview": { … } }`, as for
+[`forge stacks create`](/docs/reference/cli/stacks/#forge-stacks-create);
+the stderr line is not printed. Shape from the server's schema; not
+captured on a live system.
+
+Exit codes: `0` success; `1` you did not answer `yes`; `2` an ambiguous
+name, the service is on no node or several and `--node` is missing, a
+native, Swarm or vault-file service, or no `--yes` where no prompt is
+possible; `3` not signed in; `4` no `deploy`, `stack.manage` or
+`secret.read`, or an API key for a service with sealed variables; `5`
+`secret.read` needs an MFA-verified session; `6` no such service or node;
+`7` a stack with that name exists.
+
+**See also**: [Turn a service into a compose stack](/docs/guides/services/#turn-a-service-into-a-compose-stack),
+[`forge stacks deploy`](/docs/reference/cli/stacks/#forge-stacks-deploy).
+
+### forge services watch
+
+Shows, sets or stops the watch that follows the service's image tag
+(`/api/v1/services/{id}/watch`). With a watch, the server asks the
+registry every `--every` minutes which digest the tag points at, and
+deploys the service on its nodes when it changes. The first check only
+records the digest. Deploys run as the person who set the watch, and
+`deploy` is checked for them at every job step. With `--window`, a change
+waits for the window. Without flags, the command shows the watch.
+
+Only single-container services can watch a tag: not native services, not
+Swarm services, not stacks, and not an image pinned to a digest. The
+server asks only Docker Hub, `ghcr.io`, `quay.io` and registries stored in
+Forge (with their credential), over HTTPS. A service with privileged
+settings redeploys only when an earlier deploy with MFA approved those
+settings on each node; otherwise the change is held and audited as
+`service.tag_watch.held`. That approval holds only while the definition
+is unchanged except for the image tag. Once a deploy reported the digest
+it pulled, the watch compares the registry with that, so a deploy by hand
+counts, and it never deploys twice for the same digest. See
+[Watched image tags](/docs/reference/rest-api/#watched-image-tags).
+
+Showing needs `view` on the service; `--every` and `--off` need `deploy`
+and ask first unless you pass `--yes`. Audited as `service.tag_watch.set`,
+`service.tag_watch.off` and, for each redeploy, `service.tag_watch.redeploy`.
+
+**Synopsis**
+
+```text
+forge services watch [OPTIONS] <SERVICE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | — | yes | The container service | `web` |
+| `--every <MINUTES>` | integer, minutes, 5 to 1440 | none | no | Turn the watch on (or change it) with this interval between checks | `--every 15` |
+| `--window <HH:MM-HH:MM>` | daily time range in UTC; needs `--every` | none (any time) | no | Redeploy only inside this window. A range that ends before it starts wraps past midnight | `--window 02:00-05:00` |
+| `--off` | flag; not with `--every` or `--window` | off | no | Stop following the tag | `--off` |
+| `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment shop-prod` |
+| `--yes` | flag | off | no | Skip the confirmation prompt of `--every` and `--off` | `--yes` |
+
+**Examples**
+
+```sh
+# Check every 15 minutes; redeploy only between 02:00 and 05:00 UTC
+forge services watch web --every 15 --window 02:00-05:00 --yes
+
+# Show the watch: last digest, last check, last error
+forge services watch web
+
+# Stop following the tag
+forge services watch web --off --yes
+```
+
+**Output**
+
+```text
+$ forge services watch web
+by                {"id":"<user-id>","type":"user"}
+checked_at        1794590549602
+deployed_digest   sha256:<digest>
+digest            sha256:<digest>
+failures          0
+interval_minutes  15
+last_error        null
+pending           false
+result            unchanged
+triggered         null
+window            {"end":300,"start":120}
+```
+
+A service without a watch prints `null`. `--every` prints the stored
+watch; `--off` prints nothing. With `-o json`, `result` is the watch object
+or `null`:
+
+```json
+{
+  "result": {
+    "interval_minutes": 15,
+    "window": { "start": 120, "end": 300 },
+    "by": { "type": "user", "id": "<user-id>" },
+    "digest": "sha256:<digest>",
+    "checked_at": 1794590549602,
+    "last_error": null,
+    "pending": false,
+    "deployed_digest": "sha256:<digest>",
+    "triggered": null,
+    "result": "unchanged",
+    "failures": 0
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+`window` is in minutes after midnight UTC. `result` is `unchanged`,
+`redeployed`, `held` or `registry error`; `failures` counts failed
+registry checks in a row (an alert template fires at `3`). `pending` is `true` while a
+changed digest waits for the window or for an MFA-approved deploy;
+`last_error` then says why. Shape from the server's schema; not captured
+on a live system.
+
+Exit codes: `0` success; `1` you did not answer `yes`; `2` an interval
+outside 5 to 1440, a bad `--window`, `--window` without `--every`, `--off`
+with `--every`, a service that cannot watch its tag, a registry Forge may
+not ask (`… add <host> under Registries first`), an ambiguous name, or no
+`--yes` where no prompt is possible; `3` not signed in; `4` no `view` or
+`deploy`; `6` no such service.
+
+**See also**: [Redeploy when an image tag moves](/docs/guides/services/#redeploy-when-an-image-tag-moves),
+[`forge registries`](/docs/reference/cli/registries/).
+
 ## Service definition
 
 `forge services create --file` and `forge services update --file` read the body of
@@ -1529,10 +1852,10 @@ mismatch.
 | `command` | string | `""` | `--command` | One line. Required for a systemd service; for a container it replaces the image's command |
 | `image` | string | `""` | `--image` | Required for a container |
 | `ports` | list of strings | `[]` | `--port` | Container: `[IP:]HOST:CONTAINER[/tcp\|udp]` |
-| `volumes` | list of strings | `[]` | `--volume` | Container: `HOST_PATH:CONTAINER_PATH[:ro]` (a host folder) or `VOLUME_NAME:CONTAINER_PATH[:ro]` (a named Docker volume, which never needs `stack.privileged`). See [Configuration sections](/docs/guides/services/#configuration-sections) for which host paths need `stack.privileged` |
+| `volumes` | list of strings | `[]` | `--volume` | Container: `HOST_PATH:CONTAINER_PATH[:ro]` (a host folder) or `VOLUME_NAME:CONTAINER_PATH[:ro]` (a named Docker volume, which never needs `stack.privileged`). A folder or file inside `/etc` is allowed only read-only, as a privileged setting. See [Configuration sections](/docs/guides/services/#configuration-sections) for which host paths need `stack.privileged` |
 | `listen_port` | integer, 1 to 65535, or `null` | `null` | `--listen-port` | Native service only: the TCP port it listens on |
 | `restart` | bool | `true` | `--restart` | Restart it when it stops |
-| `env` | list of `{key, value, secret}` | `[]` | `--env`, `--secret-env`, `--unset-env` | Variables. `secret` defaults to `false`. In an update, a secret without a `value` keeps its stored value |
+| `env` | list of `{key, value, secret}` | `[]` | `--env`, `--plain-env`, `--secret-env`, `--unset-env` | Variables. `secret` defaults to `false`. In an update, a secret without a `value` keeps its stored value |
 | `working_dir` | string | `""` | none | Systemd service: the working directory |
 | `env_files` | list of package ids | `[]` | none | Installed App Store packages whose `/etc/forge/pkgs/<package>.env` is loaded first |
 | `dependencies` | list of `{package, version, params}` | `[]` | none | Runtimes the service needs, at most 10. `forge services deploy` installs the missing ones |
@@ -1542,7 +1865,7 @@ mismatch.
 | `user` | string | `""` | none | Container only: a name, `uid` or `uid:gid` |
 | `hostname` | string | `""` | none | Container only: letters, digits and dashes |
 | `labels` | list of `[key, value]` pairs | `[]` | none | Container only, at most 50. `forge.*` is reserved |
-| `extra_hosts` | list of `name:ipv4` | `[]` | none | Container only: extra `/etc/hosts` entries |
+| `extra_hosts` | list of `name:ipv4` or `name:host-gateway` | `[]` | `--add-host` | Container only: extra `/etc/hosts` entries. `host-gateway` is the node itself (Docker's bridge gateway). Every container also gets `forge-node:host-gateway` unless it sets `forge-node` itself |
 | `healthcheck` | `{command, interval_secs, timeout_secs, retries, start_period_secs}` or `null` | `null` | none | Container only: Docker `HEALTHCHECK`. Defaults: every 30 s, timeout 5 s, 3 retries, start period 0 |
 | `stop_timeout_secs` | integer, seconds | `0` (not set) | none | Container only: the stop timeout |
 | `read_only` | bool | `false` | none | Container only: read-only root filesystem |

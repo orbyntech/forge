@@ -102,8 +102,8 @@ async fn resolve_through(iface: &str, mesh_ip: Ipv4Addr) {
     }
 }
 
-/// Starts forge-dns after the first `names.json` arrives, when the network
-/// already configured it.
+/// Enables and starts forge-dns after the first `names.json` arrives, when
+/// the network already configured it.
 /// Also points the cluster interface at it, as [`configure`] does, so the
 /// node resolves the zone without waiting for the repair pass.
 pub async fn on_records_written() {
@@ -112,7 +112,12 @@ pub async fn on_records_written() {
     }
 
     let Ok(env) = tokio::fs::read_to_string(ENV_FILE).await else { return };
-    let _ = run("systemctl", &["start", UNIT]).await;
+
+    // Enabled as well as started, so it comes back after a reboot: the
+    // network apply skipped `enable` while it waited for these records.
+    if let Err(e) = run("systemctl", &["enable", "--now", UNIT]).await {
+        tracing::warn!(error = %e, "starting forge-dns failed; the hosts file still serves names");
+    }
 
     let Some(mesh_ip) = listen_ip(&env) else { return };
 

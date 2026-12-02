@@ -596,7 +596,8 @@ pub struct SwarmNode {
 mod tests {
     use super::*;
 
-    const TOKEN: &str = "SWMTKN-1-3pu6hszjas19xyp7ghgosyx9k8atbfcr8p2is99znpy26u2lkl-1awxwuwd3z9j1z3puu7rcgdbx";
+    // A placeholder in the real token shape; never a real or published token.
+    const TOKEN: &str = "SWMTKN-1-placeholderhash0000000000000000000000000000-placeholdersecret00000";
 
     #[test]
     fn init_checks_address_port_and_pools() {

@@ -98,7 +98,7 @@ pub struct Global {
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
     /// Manage local connection profiles (contexts).
-    #[command(subcommand)]
+    #[command(subcommand, alias = "context")]
     Contexts(cmds::ContextsCmd),
     /// Sign in, sign out and show the current identity.
     #[command(subcommand)]

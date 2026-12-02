@@ -87,8 +87,11 @@ unreachable.
 ### forge sites get
 
 Shows one site: its stored spec, edges, targets, DNS settings and the status
-on each edge. Needs `view` on the workspace. Basic-auth users show only
-their `user`; Forge never returns password hashes.
+on each edge. With `--spec`, it prints only the body that
+`sites create --file`, `sites update --file` and `sites preview --file`
+take, so you can edit it and send it back. Needs `view` on the workspace.
+Basic-auth users show only their `user`; Forge never returns password
+hashes.
 
 **Synopsis**
 
@@ -101,6 +104,7 @@ forge sites get [OPTIONS] <SITE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<site>` | site id or name | — | yes | The site to show | `shop` |
+| `--spec` | flag | off | no | Print only the [site spec](#site-spec) as JSON, in the shape `create`, `update` and `preview` take: the spec fields at the top level with the site's `name`, `placement`, `targets`, `standby_targets` and `dns`. The older `edges` and `cluster_id` fields are left out (`placement` replaces them), and so is `edge_status`. Ignores `-o` | `--spec` |
 
 **Examples**
 
@@ -109,6 +113,9 @@ forge sites get [OPTIONS] <SITE>
 forge sites get shop
 # Status of the site on each edge node
 forge -o json sites get shop | jq '.result.edge_status'
+# Edit the spec and send it back
+forge sites get shop --spec > site.json
+forge sites update shop --file site.json --yes
 ```
 
 **Output**
@@ -150,6 +157,23 @@ Shape from the server's schema; not captured on a live system. Per edge,
 `status` is `applied`, `removed`, `failed` or `pending`. `cert` appears only
 for Let's Encrypt sites, once Forge has checked the certificate.
 
+With `--spec`:
+
+```json
+{
+  "name": "shop",
+  "domains": ["shop.example.com"],
+  "upstreams": ["192.0.2.11:8080"],
+  "tls": "acme",
+  "…": "…",
+  "placement": { "kind": "cluster", "cluster_id": "<cluster-id>" },
+  "targets": [],
+  "standby_targets": []
+}
+```
+
+`dns` is printed only when the site has DNS settings.
+
 Exit codes: `0` success; `2` the name matches more than one site; `3` not
 signed in; `4` permission denied; `6` no such site; `9` server unreachable.
 
@@ -175,7 +199,7 @@ forge sites create [OPTIONS] --file <FILE>
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `--file <FILE>` | path, `@<path>` or `@-` | — | yes | The [site spec](#site-spec) as JSON. `@-` reads it from stdin | `--file site.json` |
+| `--file <FILE>` | path, `@<path>` or `@-` | — | yes | The [site spec](#site-spec) as JSON, as `sites get --spec` prints it. The plain `sites get` output (the site with its `config`) is accepted too. `@-` reads it from stdin | `--file site.json` |
 
 **Examples**
 
@@ -226,7 +250,7 @@ forge sites update [OPTIONS] --file <FILE> <SITE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<site>` | site id or name | — | yes | The site to change | `shop` |
-| `--file <FILE>` | path, `@<path>` or `@-` | — | yes | The complete new [site spec](#site-spec). The site keeps its name | `--file site.json` |
+| `--file <FILE>` | path, `@<path>` or `@-` | — | yes | The complete new [site spec](#site-spec), as `sites get --spec` prints it. The plain `sites get` output is accepted too. The site keeps its name | `--file site.json` |
 | `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 :::caution
@@ -234,7 +258,7 @@ forge sites update [OPTIONS] --file <FILE> <SITE>
 default; it does not keep its current value. Start from the stored spec:
 
 ```sh
-forge -o json sites get <site> | jq '.result.config | .spec + del(.spec)' > site.json
+forge sites get <site> --spec > site.json
 ```
 :::
 
@@ -281,7 +305,7 @@ forge sites preview [OPTIONS] --file <FILE>
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `--file <FILE>` | path, `@<path>` or `@-` | — | yes | A [site spec](#site-spec) as JSON, the same body as `create`. The placement and targets are resolved as on save | `--file site.json` |
+| `--file <FILE>` | path, `@<path>` or `@-` | — | yes | A [site spec](#site-spec) as JSON, the same body as `create` (or the plain `sites get` output). The placement and targets are resolved as on save | `--file site.json` |
 
 **Examples**
 
@@ -847,7 +871,16 @@ server unreachable.
 
 `forge sites create`, `forge sites update` and `forge sites preview` read a
 JSON spec from `--file`. `--file` takes a path, `@<path>`, or `@-` to read
-from stdin. Before sending, the CLI checks the body of `create` and `update`
+from stdin.
+
+The body has the fields below at the top level, plus `placement`,
+`targets`, `standby_targets` and `dns`: exactly what
+[`forge sites get <site> --spec`](#forge-sites-get) prints. The CLI also
+accepts the plain `sites get` output, `{name, config: {spec, placement,
+targets, standby_targets, dns, …}}` (with or without the `-o json`
+`result` wrapper), and turns it into that body: the fields of
+`config.spec`, the site's `name`, and the four `config` fields that are
+not `null`. Before sending, the CLI checks the body of `create` and `update`
 against the server's schema and exits with `2` (`invalid_body`) on a
 mismatch; see [`forge api`](/docs/reference/cli/api/). The `preview` body has no
 field schema and is checked by the server only.
