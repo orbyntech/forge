@@ -201,6 +201,7 @@ async fn seeded() -> (Store, tempfile::TempDir, ServerId, ServiceId) {
         source: String::new(),
         secrets_changed_at: None,
         adopted_from: None,
+        adopted_id: None,
     };
     s.put_service(&app).await.unwrap();
     s.put_instance(&ServiceInstance {

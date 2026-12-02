@@ -626,6 +626,7 @@ fn new_service(env: &Environment, name: &str, by: &Principal, now: forge_core::T
         source: String::new(),
         secrets_changed_at: None,
         adopted_from: None,
+        adopted_id: None,
     }
 }
 

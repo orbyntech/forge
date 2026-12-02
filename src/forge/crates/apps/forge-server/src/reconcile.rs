@@ -113,15 +113,31 @@ pub struct AppStateRow {
 /// agent's push.
 #[must_use]
 pub fn observe_adopted(rows: &[AppStateRow], container: &str, names: bool) -> Option<Observed> {
+    adopted_row(rows, container, None, names).map(|(o, _)| o)
+}
+
+/// [`observe_adopted`], matching the container by its last known `id`
+/// first, then by name; also returns the matched row's container id.
+#[must_use]
+pub fn adopted_row(
+    rows: &[AppStateRow],
+    container: &str,
+    id: Option<&str>,
+    names: bool,
+) -> Option<(Observed, Option<String>)> {
     if !names && !rows.iter().any(|r| r.name.is_some()) {
         return None;
     }
 
-    let seen = rows.iter().find(|r| r.name.as_deref() == Some(container));
+    let by_id = id.filter(|i| !i.is_empty()).and_then(|i| rows.iter().find(|r| r.container_id == i));
+    let seen = by_id.or_else(|| rows.iter().find(|r| r.name.as_deref() == Some(container)));
 
     Some(match seen {
-        Some(r) => Observed { state: r.state.clone(), exit_code: r.exit_code, drifted: None },
-        None => Observed { state: STATE_MISSING.into(), exit_code: None, drifted: None },
+        Some(r) => (
+            Observed { state: r.state.clone(), exit_code: r.exit_code, drifted: None },
+            Some(r.container_id.clone()).filter(|c| !c.is_empty()),
+        ),
+        None => (Observed { state: STATE_MISSING.into(), exit_code: None, drifted: None }, None),
     })
 }
 
@@ -420,7 +436,20 @@ impl ServiceReconciler {
             // its running or stopped state is recorded, by name. It is
             // never restarted or redeployed, and has no drift.
             if let Some(container) = &app.adopted_from {
-                let Some(seen) = observe_adopted(rows, container, names) else { continue };
+                let Some((seen, cid)) = adopted_row(rows, container, app.adopted_id.as_deref(), names) else {
+                    continue;
+                };
+
+                // A new id under the adopted name is a replaced container
+                // (recreated by hand or by Compose): followed from now on.
+                if let Some(cid) = cid.filter(|c| app.adopted_id.as_deref() != Some(c.as_str())) {
+                    if let Some(old) = &app.adopted_id {
+                        tracing::info!(service = %app.id, %server, old = %old, new = %cid, "adopted container was replaced");
+                    }
+
+                    self.services.set_adopted_id(app.id, &cid).await?;
+                }
+
                 let report = InstanceObservation { state: Some(seen.state), exit_code: seen.exit_code, at: now };
                 self.services.observe_instance(app.id, server, &report).await?;
 
@@ -1035,6 +1064,7 @@ mod tests {
             source: String::new(),
             secrets_changed_at: None,
             adopted_from: None,
+            adopted_id: None,
         };
         assert_eq!(policy(&app), NodeFailurePolicy::Move);
 
@@ -1129,5 +1159,26 @@ mod tests {
         let seen = observe_adopted(&[], "shop-web-1", true);
         assert_eq!(seen.map(|s| s.state), Some(STATE_MISSING.to_owned()));
         assert_eq!(observe_adopted(&[], "shop-web-1", false), None);
+    }
+
+    #[test]
+    fn an_adopted_container_is_matched_by_id_first() {
+        let row = |id: &str, name: &str, state: &str| AppStateRow {
+            app: String::new(),
+            slot: String::new(),
+            release: String::new(),
+            state: state.into(),
+            exit_code: None,
+            container_id: id.into(),
+            name: Some(name.into()),
+        };
+
+        // Renamed: still the same container.
+        let (seen, cid) = adopted_row(&[row("c1", "renamed", "running")], "web", Some("c1"), true).unwrap();
+        assert_eq!((seen.state.as_str(), cid.as_deref()), ("running", Some("c1")));
+
+        // Replaced: same name, new id, reported so it is recorded.
+        let (seen, cid) = adopted_row(&[row("c2", "web", "exited")], "web", Some("c1"), true).unwrap();
+        assert_eq!((seen.state.as_str(), cid.as_deref()), ("exited", Some("c2")));
     }
 }

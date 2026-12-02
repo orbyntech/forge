@@ -52,6 +52,7 @@ fn app_row(r: &AnyRow) -> DomainResult<Service> {
         source: text(r, "source")?,
         secrets_changed_at: opt_ts(r, "secrets_changed_at")?,
         adopted_from: opt_text(r, "adopted_from")?,
+        adopted_id: opt_text(r, "adopted_id")?,
     })
 }
 
@@ -99,8 +100,19 @@ impl ServiceRepository for Store {
         Ok(())
     }
 
+    async fn set_adopted_id(&self, id: ServiceId, container_id: &str) -> DomainResult<()> {
+        sqlx::query("UPDATE services SET adopted_id = $1 WHERE id = $2 AND adopted_from IS NOT NULL")
+            .bind(container_id)
+            .bind(id.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        Ok(())
+    }
+
     async fn clear_adopted(&self, id: ServiceId) -> DomainResult<()> {
-        sqlx::query("UPDATE services SET adopted_from = NULL WHERE id = $1")
+        sqlx::query("UPDATE services SET adopted_from = NULL, adopted_id = NULL WHERE id = $1")
             .bind(id.to_string())
             .execute(self.pool())
             .await

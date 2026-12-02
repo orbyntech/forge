@@ -466,6 +466,7 @@ impl AdoptService {
             source: String::new(),
             secrets_changed_at: None,
             adopted_from: Some(adopted_from.to_owned()),
+            adopted_id: None,
         };
         crate::service_spec::apply_input(
             &self.envelope,

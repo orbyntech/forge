@@ -590,6 +590,11 @@ pub trait ServiceRepository: Send + Sync + std::fmt::Debug {
         let _ = id;
         Err(crate::error::DomainError::Internal("adopted services are not supported by this store".into()))
     }
+    /// Records the id of an adopted service's container (D-180).
+    async fn set_adopted_id(&self, id: ServiceId, container_id: &str) -> DomainResult<()> {
+        let _ = (id, container_id);
+        Err(crate::error::DomainError::Internal("adopted services are not supported by this store".into()))
+    }
     /// Clears that mark when it is no later than `deploy_started` (a deploy
     /// that began before the change does not carry the new value).
     async fn clear_secrets_changed(&self, id: ServiceId, deploy_started: Timestamp) -> DomainResult<()> {

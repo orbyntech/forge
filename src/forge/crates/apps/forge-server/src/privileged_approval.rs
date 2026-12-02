@@ -277,6 +277,7 @@ mod tests {
             source: String::new(),
             secrets_changed_at: None,
             adopted_from: None,
+            adopted_id: None,
         };
         let base = fingerprint(&app("ghcr.io/acme/api:v1", "8080:8080"));
         assert_eq!(base, fingerprint(&app("ghcr.io/acme/api:v2", "8080:8080")), "a new tag keeps it");

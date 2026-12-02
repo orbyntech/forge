@@ -961,6 +961,10 @@ pub struct Service {
     /// container. `None` for every other service.
     #[serde(default)]
     pub adopted_from: Option<String>,
+    /// The id of that container as the node last reported it. `None` until
+    /// the first push after adoption.
+    #[serde(default)]
+    pub adopted_id: Option<String>,
 }
 
 /// Placement of a service on a node.

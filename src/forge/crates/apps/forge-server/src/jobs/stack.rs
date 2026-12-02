@@ -564,6 +564,7 @@ impl StackJob {
                     source: String::new(),
                     secrets_changed_at: None,
                     adopted_from: None,
+                    adopted_id: None,
                 },
             };
 
