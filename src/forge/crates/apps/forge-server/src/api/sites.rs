@@ -627,6 +627,8 @@ pub async fn create(
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
 
+    // Checked and written under one lock, so no other save claims them between.
+    let _serial = state.sites_lock.lock().await;
     let sites = state.store.list_sites().await?;
     if sites.iter().any(|s| s.name == input.spec.name) {
         return Err(ApiError::conflict(format!("a site named `{}` exists", input.spec.name)));
@@ -668,6 +670,9 @@ pub async fn update(
     check_certificate(&state, ws, &input).await?;
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
+
+    // Checked and written under one lock, so no other save claims them between.
+    let _serial = state.sites_lock.lock().await;
     check_domains_free(&state.store.list_sites().await?, ws, Some(&site.id), &input.spec.domains)?;
     site.config = config_of(&input)?;
     site.updated_at = state.clock.now();
