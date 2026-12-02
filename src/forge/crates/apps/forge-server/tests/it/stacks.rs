@@ -349,3 +349,52 @@ async fn stacks_come_from_templates_with_generated_secrets() {
         .await;
     assert_eq!(s, reqwest::StatusCode::BAD_REQUEST, "{e}");
 }
+
+/// Stack tag watches (D-201): set, shown, refused for an unknown registry,
+/// audited and removed. No registry is contacted here.
+#[tokio::test]
+async fn a_stack_watches_the_tags_of_its_images() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, cl) = admin.post("/api/v1/clusters", json!({"name": "lab"})).await;
+    let (_, ag) = admin.post("/api/v1/projects", json!({"name": "grp-w"})).await;
+    let (_, ns) = admin
+        .post("/api/v1/environments", json!({"name": "Web", "cluster_id": cl["id"], "project_id": ag["id"]}))
+        .await;
+    let b = enroll_and_run(&h, &admin, "lab-b").await;
+    let content = "services:\n  web:\n    image: ghcr.io/acme/web:${FORGE_TAG}\n  cache:\n    image: redis:7\n";
+    let (s, created) = admin
+        .post(
+            "/api/v1/stacks",
+            json!({ "environment_id": ns["id"], "server_id": b.server_id, "name": "shop", "content": content, "env": "FORGE_TAG=v1\n" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    let id = created["stack"]["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/v1/stacks/{id}/watch");
+
+    let (s, w) = admin.get(&path).await;
+    assert_eq!((s, w), (StatusCode::OK, serde_json::Value::Null));
+
+    let (s, e) = admin.put(&path, json!({ "interval_minutes": 1 })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+
+    let (s, w) = admin.put(&path, json!({ "interval_minutes": 15, "window": "02:00-05:00" })).await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["interval_minutes"], 15);
+    assert_eq!(w["window"], json!({ "start": 120, "end": 300 }));
+    assert!(audit_actions(&admin).await.contains(&"stack.tag_watch.set".to_owned()));
+
+    // An image moved to a registry Forge may not ask is refused.
+    let other = "services:\n  web:\n    image: registry.example.test/team/web:1\n";
+    let (s, u) = admin.put(&format!("/api/v1/stacks/{id}"), json!({ "content": other })).await;
+    assert_eq!(s, StatusCode::OK, "{u}");
+    let (s, e) = admin.put(&path, json!({ "interval_minutes": 15 })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(e.to_string().contains("registry.example.test"), "{e}");
+
+    let (s, _) = admin.call(reqwest::Method::DELETE, &path, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(admin.get(&path).await.1, serde_json::Value::Null);
+    assert!(audit_actions(&admin).await.contains(&"stack.tag_watch.off".to_owned()));
+}

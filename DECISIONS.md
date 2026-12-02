@@ -6270,6 +6270,14 @@ hand.
 
 **Trade-offs.** An older helper receiving credentials refuses the command (unknown field) and must be updated. The state push grows by the node's unlabelled containers.
 
+## D-201 Compose stacks can watch their image tags
+
+**Decision.** `PUT /stacks/{id}/watch` (`forge stacks watch`) stores a watch per stack under `stack.tag_watch.<stack>`, with the same `Watch` object, loop, registry allowlist, trusted token realm, failure counting, deploy following and merge-on-save as service watches (D-195, D-199). A check reads the images of the latest revision with the `.env` applied, asks each registry for its tag's digest and compares one combined fingerprint (`sha256` of the sorted `image digest` lines). A change submits a `stack.action` deploy with `pull` per node of the plan, as the person who set the watch, keyed `stack-tag-watch:<stack>:<node>:<fingerprint>:<attempt>`. A `FORGE_TAG`-driven image follows the value in `.env`: the watch does not pick new tags by itself; a webhook (D-197) or an edit changes `FORGE_TAG`, and the watch follows that tag's digest.
+
+**Why.** Stacks could follow a tag only through a webhook (issue #95); a registry without webhooks needed a manual deploy.
+
+**Trade-offs.** Stacks have no stored privileged approval (D-193 is per service), so a privileged stack is held and audited instead of reusing an approval. Picking the "newest" tag for `FORGE_TAG` was left out: tag order is not defined by registries. Swarm stacks are not watched.
+
 ## D-202 The CLI keeps a local, redacted command history
 
 **Decision.** `forge` records every invocation on the machine where it runs: start time, directory, argv, exit code, duration, context and server, and its stdout and stderr (copied as printed, colours removed, capped at 1 MiB per entry with a marker). Entries go to one JSON-lines file per UTC day in the per-user data directory (`$XDG_DATA_HOME/forge/history`, `%LOCALAPPDATA%\forge\history`, `~/Library/Application Support/forge/history`; directory `0700`, files `0600`), appended under an exclusive `std` file lock, and files older than 7 days are deleted on each write. Redaction runs before the write: values of secret-named flags and arguments (resolved against the clap definitions), Forge one-time tokens (`fk_`, `flk_`, `whk_`), bearer tokens, JWTs and secret-named JSON/YAML/XML/key-value fields in output; stdin is never captured. `FORGE_HISTORY=off` and `--no-history` opt out, and `forge history` is not recorded. `forge history --html --tail` serves the page from a hand-written HTTP listener on `127.0.0.1` with a random port, a per-run 24-byte path token compared in constant time, a `Host` check and a strict CSP; the page polls for new entries.

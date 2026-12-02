@@ -67,6 +67,7 @@ pub mod service_ports;
 pub mod service_spec;
 pub mod stack_apply;
 pub mod stack_states;
+pub mod stack_tag_watch;
 pub mod stacks;
 pub mod state;
 pub mod store_upgrade;

@@ -1128,3 +1128,94 @@ pub async fn expose(
 
     Ok((status, Json(json!({ "site": created, "next": "Apply the site on its edges from Sites" }))))
 }
+
+/// `GET /stacks/{id}/watch`: the stack's tag watch, or `null`.
+pub async fn get_watch(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<StackId>,
+) -> ApiResult<Json<Option<crate::tag_watch::Watch>>> {
+    let stack = load(&state, id).await?;
+    caller.authorize(Action::View, ns_ref(stack.environment_id)).await?;
+
+    Ok(Json(crate::stack_tag_watch::get(&state.store, id).await?))
+}
+
+/// `PUT /stacks/{id}/watch`: follow the tags of the stack's images (D-201).
+/// The server checks their registries every `interval_minutes` and deploys
+/// the stack again with `pull` when one moves, as the caller.
+pub async fn set_watch(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<StackId>,
+    Json(input): Json<super::services::WatchInput>,
+) -> ApiResult<Json<crate::tag_watch::Watch>> {
+    let stack = load(&state, id).await?;
+    caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
+
+    if state.swarm.swarm_of_environment(stack.environment_id).await?.is_some() {
+        return Err(ApiError::bad_request("a stack in a Swarm cluster cannot watch its tags"));
+    }
+
+    let images = crate::stack_tag_watch::images(&state, &stack).await?;
+    let mut known = BTreeMap::new();
+
+    for image in &images {
+        known.insert(image.clone(), state.registries.for_image(stack.workspace_id, image).await?.is_some());
+    }
+
+    let is_known = |i: &str| known.get(i).copied().unwrap_or(false);
+    crate::stack_tag_watch::check(&images, input.interval_minutes, &is_known).map_err(ApiError::bad_request)?;
+    let window =
+        input.window.as_deref().map(crate::tag_watch::Window::parse).transpose().map_err(ApiError::bad_request)?;
+
+    // A changed setting keeps the digest seen so far: no deploy for it.
+    let previous = crate::stack_tag_watch::get(&state.store, id).await?;
+    let w = crate::tag_watch::Watch {
+        interval_minutes: input.interval_minutes,
+        window,
+        by: caller.principal(),
+        digest: previous.as_ref().and_then(|p| p.digest.clone()),
+        checked_at: None,
+        last_error: None,
+        pending: false,
+        deployed_digest: None,
+        triggered: previous.as_ref().and_then(|p| p.triggered.clone()),
+        result: None,
+        failures: 0,
+        triggered_jobs: Vec::new(),
+        deploy_failures: 0,
+    };
+    crate::stack_tag_watch::put(&state.store, id, &w, state.clock.now()).await?;
+    caller
+        .audit(
+            crate::stack_tag_watch::AUDIT_SET,
+            &ns_ref(stack.environment_id),
+            Some(stack.workspace_id),
+            json!({ "stack": stack.name, "images": images, "interval_minutes": w.interval_minutes, "window": input.window }),
+        )
+        .await;
+
+    Ok(Json(w))
+}
+
+/// `DELETE /stacks/{id}/watch`: stop following the tags.
+pub async fn delete_watch(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<StackId>,
+) -> ApiResult<StatusCode> {
+    let stack = load(&state, id).await?;
+    caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
+    crate::stack_tag_watch::remove(&state.store, id).await?;
+    caller
+        .audit(
+            crate::stack_tag_watch::AUDIT_OFF,
+            &ns_ref(stack.environment_id),
+            Some(stack.workspace_id),
+            json!({ "stack": stack.name }),
+        )
+        .await;
+
+    Ok(StatusCode::NO_CONTENT)
+}
