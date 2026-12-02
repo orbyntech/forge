@@ -463,6 +463,7 @@ pub fn merge_definition(stored: Value, patch: Value) -> Result<Value> {
     };
 
     let mut out = stored;
+
     let Some(b) = out.as_object_mut() else {
         return Err(CliError::usage("the stored definition is not a JSON object"));
     };

@@ -137,8 +137,11 @@ A target is one of:
 - **Service:** a Forge service, picked by environment and name. Forge sends
   traffic to every node the service runs on (see
   [Which node address the edges use](#which-node-address-the-edges-use)).
-  For a compose stack service, the port is the port the stack publishes on
-  the node, not the container port.
+  The port is the one the service answers on at each node's address. For a
+  container service, the editor fills in its first published host port
+  (`8080` for `8080:80`), else its `PORT` variable, else `80`. For a compose
+  stack service, the port is the port the stack publishes on the node, not
+  the container port.
   Replicas are active upstreams; standby placements are used only when every
   replica is down.
 - **Node port:** a node and a port.
@@ -208,6 +211,11 @@ target is down) and **Balancing**: round robin, least connections or IP hash.
 
 A redirect rule has **Redirect to** (an `http://` or `https://` URL), a
 **Code** (301, 302, 307 or 308) and **Keep the path and query**.
+
+A path rule saved with plain upstreams (`upstreams` and `standby` in the
+[site spec](/docs/reference/cli/sites-certificates/#site-spec), for example
+from the CLI) opens with each upstream as an **Address** target, and saving
+the endpoint keeps them.
 
 ### Serve static files
 

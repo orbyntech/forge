@@ -68,6 +68,11 @@ In the console: the service's **Health Checks** tab, **Add alert**, or
 | `service-instance-failed` | Instance failed | critical | `app.instance.state` | state in `failed` | sustained, `for_ms` `60000` | trigger no longer holds, hold `0` |
 | `service-deploy-failed` | Deployment failed | major | `app.deploy.status` | state in `failed` | immediate | trigger no longer holds, hold `0` |
 | `service-stranded` | Service stranded | critical | `app.deploy.status` | state in `stranded` | immediate | trigger no longer holds, hold `0` |
+| `service-tag-watch-failing` | Watched tag cannot be checked | major | `app.tag_watch.failures` | `ge` `3` | immediate | trigger no longer holds, hold `0` |
+
+`service-tag-watch-failing` has one series per service, not per instance:
+the registry checks of a [watched image tag](/docs/guides/services/#redeploy-when-an-image-tag-moves)
+that failed in a row. No redeploy happens until a check succeeds.
 
 ## Database templates
 

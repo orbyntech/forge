@@ -15,6 +15,10 @@ secret are printed once, at creation and rotation. Changes need
 forge webhooks create ci --service web --signature github --tag-pattern 'v*'
 ```
 
+A stack webhook's tag is written to the stack's sealed `.env` as
+`FORGE_TAG`, so the compose file must use it (`image: <repo>:${FORGE_TAG}`);
+see [Deploy a tag to a stack](/docs/guides/deploy-webhooks/#deploy-a-tag-to-a-stack).
+
 ### forge webhooks list
 
 Deploy webhooks of the workspace
@@ -39,14 +43,16 @@ Create one; its URL and signing secret are printed once
 **Synopsis**
 
 ```text
-forge webhooks create [OPTIONS] --service <SERVICE> <NAME>
+forge webhooks create [OPTIONS] <NAME>
+forge webhooks create [OPTIONS] --name <NAME>
 ```
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<name>` | string | - | yes | Name | - |
+| `<name>` | string | - | yes, unless `--name` is given | The webhook's name | `gh-release` |
+| `--name <NAME>` | string | - | no | The webhook's name, instead of the positional `<name>`. Not both | `--name gh-release` |
 | `--service` | string | - | no | Redeploy this service (id or name) … | - |
 | `--stack` | string | - | no | … or this compose stack (id) | - |
 | `--signature` | string | `none` | no | none, github, gitlab or forge | - |
@@ -60,6 +66,10 @@ forge webhooks create [OPTIONS] --service <SERVICE> <NAME>
 forge webhooks create gh-release --service <service> --signature github --tag-pattern 'v*'
 # Create it disabled
 forge webhooks create staging-hook --service <service> --disabled
+# The name as a flag, like the other create commands
+forge webhooks create --name ci --service <service> --signature forge
+# A stack webhook whose deliveries set FORGE_TAG
+forge webhooks create --name stack-release --stack <stack-id> --signature forge --tag-pattern 'v*'
 ```
 
 ### forge webhooks update
@@ -69,7 +79,8 @@ Change a webhook's name, target, signature or tag pattern
 **Synopsis**
 
 ```text
-forge webhooks update [OPTIONS] --service <SERVICE> <WEBHOOK> <NAME>
+forge webhooks update [OPTIONS] <WEBHOOK> <NAME>
+forge webhooks update [OPTIONS] <WEBHOOK> --name <NAME>
 ```
 
 **Arguments and flags**
@@ -77,7 +88,8 @@ forge webhooks update [OPTIONS] --service <SERVICE> <WEBHOOK> <NAME>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<webhook>` | string | - | yes | Webhook id or name | - |
-| `<name>` | string | - | yes | Name | - |
+| `<name>` | string | - | yes, unless `--name` is given | The webhook's name | `gh-release` |
+| `--name <NAME>` | string | - | no | The webhook's name, instead of the positional `<name>`. Not both | `--name gh-release` |
 | `--service` | string | - | no | Redeploy this service (id or name) … | - |
 | `--stack` | string | - | no | … or this compose stack (id) | - |
 | `--signature` | string | `none` | no | none, github, gitlab or forge | - |
@@ -91,6 +103,8 @@ forge webhooks update [OPTIONS] --service <SERVICE> <WEBHOOK> <NAME>
 forge webhooks update <webhook> gh-release --service <service> --signature github --tag-pattern 'v*'
 # Disable a webhook
 forge webhooks update <webhook> gh-release --service <service> --disabled
+# Rename it with --name
+forge webhooks update <webhook> --name gh-release-v2 --service <service> --signature github --tag-pattern 'v*'
 ```
 
 ### forge webhooks delete

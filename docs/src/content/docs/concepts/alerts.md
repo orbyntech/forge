@@ -115,6 +115,7 @@ that never fires.
 | `app.deploy.status` | `pending`, `deploying`, `deployed`, `failed`, `drifted`, `stranded` | services | Control plane: the deployment status of each instance. One series per node |
 | `package.state` | `running`, `stopped`, `not-installed` | databases and packages | Control plane: the service state the package recipe last reported, per installation |
 | `package.status` | `pending`, `installing`, `installed`, `updating`, `starting`, `stopping`, `restarting`, `removing`, `checking`, `failed` | databases and packages | Control plane: the lifecycle status of each installation. `failed` after a failed install, upgrade or other package job |
+| `app.tag_watch.failures` | number, checks | services | Control plane: registry checks of a service's [watched image tag](/docs/guides/services/#redeploy-when-an-image-tag-moves) that failed in a row; `0` after a good check. One series per watched service |
 | `tls.cert.expires_in_days` | number, days (negative once expired) | certificates | Control plane: days until an uploaded ingress certificate expires. Let's Encrypt certificates renew themselves and are not covered |
 | `health.readiness.<check>` | `pending`, `passing`, `failing`, `disabled` | services | Health probes, per instance |
 | `health.liveness.<check>` | `pending`, `passing`, `failing`, `disabled` | services | Health probes, per instance |

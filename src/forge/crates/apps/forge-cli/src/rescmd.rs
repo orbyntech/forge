@@ -632,6 +632,9 @@ pub enum ServicesCmd {
         node: Option<String>,
         #[arg(long)]
         environment: Option<String>,
+        /// Print the compose file and the variable names; create nothing.
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long)]
         yes: bool,
     },
@@ -986,7 +989,21 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
             let names = crate::admincmd::node_names(&mut api).await;
             let ns_names = environment_names(&mut api).await;
-            show(g, &app_summary(&v, &names, &ns_names), None)
+            let mut summary = app_summary(&v, &names, &ns_names);
+            let id = service_id(&v);
+
+            // Older servers have neither route: the summary just lacks them.
+            if let Ok(a) = api.get(&format!("/api/v1/services/{id}/privileged-approvals")).await {
+                summary["privileged_approvals"] = json!(approval_lines(&a, &names));
+            }
+
+            if let Ok(w) = api.get(&format!("/api/v1/services/{id}/watch")).await
+                && !w.is_null()
+            {
+                summary["tag_watch"] = watch_summary(&w);
+            }
+
+            show(g, &summary, None)
         }
         ServicesCmd::Create { file, environment, name, flags, yes: _ } => {
             if file.is_none() && !flags.any() {
@@ -1183,10 +1200,12 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned();
+
             let server = match &node {
                 Some(n) => resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned(),
                 None => only_node(&a, &app)?,
             };
+
             let node = node.unwrap_or_else(|| server.clone());
 
             if action != "status" {
@@ -1218,6 +1237,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             if off {
                 confirm(g, yes, &format!("Stop following the image tag of {app} ({})?", t.server))?;
                 api.call(reqwest::Method::DELETE, &path, None).await?;
+
                 return Ok(());
             }
 
@@ -1231,14 +1251,42 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             let body = json!({ "interval_minutes": every, "window": window });
             show(g, &api.call(reqwest::Method::PUT, &path, Some(&body)).await?, None)
         }
-        ServicesCmd::ConvertToStack { app, name, node, environment, yes } => {
+        ServicesCmd::ConvertToStack { app, name, node, environment, dry_run, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = service_id(&a);
+
             let server = match &node {
                 Some(n) => Some(resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned()),
                 None => None,
             };
+
             let stack = name.clone().unwrap_or_else(|| app.clone());
+
+            if dry_run {
+                let body = json!({ "name": name, "server_id": server, "dry_run": true });
+                let v = api.post(&format!("/api/v1/services/{id}/convert-to-stack"), &body).await?;
+
+                if g.output.is_machine() {
+                    return show(g, &v, None);
+                }
+
+                let names = |k: &str| {
+                    v[k].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
+                };
+                out::emit(&format!(
+                    "# Stack {stack}: compose file
+{}
+# Variables (into the sealed .env): {}
+# Sealed on the service: {}
+",
+                    v["compose"].as_str().unwrap_or_default().trim_end(),
+                    names("variables"),
+                    names("sealed"),
+                ));
+
+                return Ok(());
+            }
+
             confirm(
                 g,
                 yes,
@@ -1398,6 +1446,48 @@ const CONTAINER_ONLY: &[&str] = &[
 
 /// `forge services show` for people: what runs, where it lives on the node and
 /// one line per instance with the node's name.
+/// One line per node: "approved privileged by X at T", and whether a
+/// webhook or watched tag may still deploy with it.
+fn approval_lines(a: &Value, names: &std::collections::HashMap<String, String>) -> Vec<String> {
+    a.as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let node = r["server_id"].as_str().unwrap_or("?");
+            let node = names.get(node).map_or(node, String::as_str);
+            let at = r["at"].as_i64().map_or_else(|| "?".to_owned(), out::local_datetime);
+            let state = if r["current"] == true { "matches the definition" } else { "void: the definition changed" };
+
+            // `by` is a principal: `{"type": "user", "id": …}`.
+            let by = match (r["by"]["type"].as_str(), r["by"]["id"].as_str()) {
+                (Some(t), Some(id)) => format!("{t}:{id}"),
+                _ => r["by"].as_str().unwrap_or("?").to_owned(),
+            };
+
+            format!("{node}: approved by {by} at {at} ({state})")
+        })
+        .collect()
+}
+
+/// A watched tag as people read it: interval, window, last check and result.
+fn watch_summary(w: &Value) -> Value {
+    let window = w["window"].as_object().map(|o| {
+        let hm = |m: &Value| m.as_u64().map_or_else(String::new, |m| format!("{:02}:{:02}", m / 60, m % 60));
+        format!("{}-{} UTC", hm(&o["start"]), hm(&o["end"]))
+    });
+
+    json!({
+        "every_minutes": w["interval_minutes"],
+        "window": window,
+        "last_check": w["checked_at"].as_i64().map(out::local_datetime),
+        "result": w["result"],
+        "registry_digest": w["digest"],
+        "deployed_digest": w["deployed_digest"],
+        "failures": w["failures"],
+        "error": w["last_error"],
+    })
+}
+
 fn app_summary(
     v: &Value,
     names: &std::collections::HashMap<String, String>,

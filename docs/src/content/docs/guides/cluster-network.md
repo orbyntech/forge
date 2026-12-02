@@ -253,8 +253,10 @@ and per replica (`<svc>-<n>...`), plus SRV and PTR records. Forge sets it
 up when the network is applied:
 
 1. It writes `/etc/forge/forge-dns.env` with `--listen <mesh ip>:53`.
-2. It enables and starts `forge-dns.service` once the node has its first
-   `/var/lib/forge-dns/names.json`.
+2. Once the node has its first `/var/lib/forge-dns/names.json`, the agent
+   runs `systemctl enable --now forge-dns`, so the service also starts
+   after a reboot. If that fails, the agent logs a warning and the hosts
+   file still serves the names.
 3. With systemd-resolved, it points the cluster interface at forge-dns for
    the cluster zone and its reverse zones. Without it, the node keeps using
    the hosts file.

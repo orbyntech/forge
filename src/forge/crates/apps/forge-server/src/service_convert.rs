@@ -1,4 +1,4 @@
-//! A single-container service as a compose stack (issue #88, D-190).
+//! A single-container service as a compose stack (issue #88, D-194).
 //!
 //! The compose file references every variable as `${KEY}`; the values,
 //! sealed ones included, go into the stack's sealed `.env` on the server,

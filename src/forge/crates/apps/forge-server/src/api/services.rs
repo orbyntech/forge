@@ -341,6 +341,20 @@ pub async fn reveal_env(
     Ok(Json(RevealedEnv { key, value }))
 }
 
+/// `GET /services/{id}/privileged-approvals`: per node, who approved the
+/// service's privileged settings with MFA, when, and whether the definition
+/// still matches (so a webhook or watched tag may deploy it).
+pub async fn privileged_approvals(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<ServiceId>,
+) -> ApiResult<Json<Vec<crate::privileged_approval::NodeApproval>>> {
+    let app = load_own(&state, id).await?;
+    caller.authorize(Action::View, svc_ref(app.id)).await?;
+
+    Ok(Json(crate::privileged_approval::list(&state.store, &app).await?))
+}
+
 /// Body of `PUT /services/{id}/watch`.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -392,6 +406,10 @@ pub async fn set_watch(
         checked_at: None,
         last_error: None,
         pending: false,
+        deployed_digest: previous.as_ref().and_then(|p| p.deployed_digest.clone()),
+        triggered: previous.as_ref().and_then(|p| p.triggered.clone()),
+        result: None,
+        failures: 0,
     };
     crate::tag_watch::put(&state.store, id, &w, state.clock.now()).await?;
     caller
@@ -437,6 +455,9 @@ pub struct ConvertInput {
     #[serde(default)]
     #[schemars(with = "Option<String>")]
     pub server_id: Option<ServerId>,
+    /// Only show the compose file and the variable names; create nothing.
+    #[serde(default)]
+    pub dry_run: bool,
 }
 
 /// `POST /services/{id}/convert-to-stack`: creates a compose stack from a
@@ -454,6 +475,20 @@ pub async fn convert_to_stack(
     let app = load_own(&state, id).await?;
     let target = ns_ref(app.environment_id);
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
+
+    // A dry run shows names and the compose file (values stay `${KEY}`).
+    if input.dry_run {
+        let name = input.name.clone().unwrap_or_else(|| app.name.clone());
+        let (content, env) = crate::service_convert::stack_of(&app, &state.envelope, &name)?;
+        let sealed: Vec<&String> = app.env.iter().filter(|e| e.secret).map(|e| &e.key).collect();
+
+        return Ok((
+            StatusCode::OK,
+            Json(
+                json!({ "stack": name, "compose": content, "variables": env.keys().collect::<Vec<_>>(), "sealed": sealed }),
+            ),
+        ));
+    }
 
     if app.env.iter().any(|e| e.secret) {
         if caller.via_api_key() {
@@ -536,6 +571,7 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     if let Err(e) = crate::privileged_approval::forget(&state.store, id).await {
         tracing::warn!(service = %id, error = %e, "forgetting the privileged approvals failed");
     }
+
     caller
         .audit("service.delete", &ns_ref(app.environment_id), Some(app.workspace_id), json!({ "service": app.name }))
         .await;
@@ -674,7 +710,7 @@ async fn authorize_privileged(caller: &Caller, app: &Service, mounts: &[String])
 
     caller.authorize(Action::StackPrivileged, ns_ref(app.environment_id)).await.map_err(|mut e| {
         e.message = format!(
-            "{}; privileged settings of this service: {} (a host path outside its folder and the approved read-write directory roots, or an added capability, device or sysctl)",
+            "{}; privileged settings of this service: {} (a host path outside its folder and the approved read-write directory roots, or an added capability, device or sysctl). A webhook or watched tag can deploy them only while the definition matches an MFA-approved deploy except for the image tag: deploy it once from a verified session",
             e.message,
             mounts.join(", ")
         );
@@ -776,9 +812,10 @@ pub(crate) async fn deploy_service(
 
     for i in &instances {
         let m = mounts_needing_approval(&state, &app, i.server_id).await?;
+
         let reused = match approvals {
             Approvals::Earlier if !m.is_empty() => {
-                crate::privileged_approval::covering(&state.store, &state.store, app.id, i.server_id, &m).await?
+                crate::privileged_approval::covering(&state.store, &state.store, &app, i.server_id, &m).await?
             }
             _ => None,
         };
@@ -802,7 +839,7 @@ pub(crate) async fn deploy_service(
             // The approving deploy's principal and context: the job engine
             // re-checks `stack.privileged` against them at every step.
             Some(a) => {
-                approved_by.push(a.job);
+                approved_by.push(json!({ "job": a.job, "by": a.principal.to_string(), "server_id": i.server_id }));
                 state
                     .jobs
                     .submit(crate::service_jobs::app_action_job(crate::service_jobs::AppActionRequest {
@@ -813,7 +850,7 @@ pub(crate) async fn deploy_service(
                         cursor: "",
                         privileged_mounts: m,
                         principal: a.principal.clone(),
-                        context: a.context.clone(),
+                        context: a.context,
                         idempotency_key: None,
                     }))
                     .await?
@@ -828,8 +865,15 @@ pub(crate) async fn deploy_service(
 
                 // This approval may stand in for a later webhook deploy.
                 if !m.is_empty() && caller.ctx().mfa {
-                    crate::privileged_approval::record(&state.store, app.id, i.server_id, job.id, state.clock.now())
-                        .await?;
+                    crate::privileged_approval::record(
+                        &state.store,
+                        &app,
+                        i.server_id,
+                        job.id,
+                        caller.principal(),
+                        state.clock.now(),
+                    )
+                    .await?;
                 }
 
                 job

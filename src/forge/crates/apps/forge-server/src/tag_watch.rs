@@ -1,4 +1,4 @@
-//! Watched image tags (issue #94, D-190).
+//! Watched image tags (issue #94, D-195).
 //!
 //! A container service can follow a moving tag (`:latest`, `:stable`): the
 //! server asks the image's registry for the digest the tag points at, every
@@ -41,6 +41,10 @@ pub const AUDIT_SET: &str = "service.tag_watch.set";
 pub const AUDIT_OFF: &str = "service.tag_watch.off";
 pub const AUDIT_REDEPLOY: &str = "service.tag_watch.redeploy";
 pub const AUDIT_HELD: &str = "service.tag_watch.held";
+pub const AUDIT_FAILING: &str = "service.tag_watch.failing";
+/// Failed checks in a row that are audited once (the alert template uses
+/// the same count).
+const FAILURES_REPORTED: u32 = 3;
 /// The actor of the loop's own audit records.
 const ACTOR: &str = "system:tag-watch";
 /// Registries the server may ask without a stored credential.
@@ -112,11 +116,28 @@ pub struct Watch {
     /// A changed digest waiting for the window.
     #[serde(default)]
     pub pending: bool,
+    /// The digest the last successful deploy pulled (any deploy, by hand
+    /// too), as its node reported it.
+    #[serde(default)]
+    pub deployed_digest: Option<String>,
+    /// The registry digest the watch last started a deploy for: never twice
+    /// for the same one, even if the node reports another form of it.
+    #[serde(default)]
+    pub triggered: Option<String>,
+    /// What the last check did: `unchanged`, `redeployed`, `held` (outside
+    /// the window or not approved) or `registry error`.
+    #[serde(default)]
+    pub result: Option<String>,
+    /// Registry checks that failed in a row (alert subject
+    /// `app.tag_watch.failures`).
+    #[serde(default)]
+    pub failures: u32,
 }
 
 /// The watch of `id`, if any.
 pub async fn get(settings: &dyn SettingsRepository, id: ServiceId) -> DomainResult<Option<Watch>> {
     let k = key(id);
+
     let Some(v) = settings.all_settings().await?.into_iter().find(|(x, _)| *x == k).map(|(_, v)| v) else {
         return Ok(None);
     };
@@ -128,6 +149,38 @@ pub async fn put(settings: &dyn SettingsRepository, id: ServiceId, w: &Watch, no
     let v = serde_json::to_string(w).map_err(DomainError::internal)?;
 
     settings.put_setting(&key(id), &v, now).await
+}
+
+/// Every watch, for the alert subject `app.tag_watch.failures`.
+pub async fn all(settings: &dyn SettingsRepository) -> DomainResult<Vec<(ServiceId, Watch)>> {
+    Ok(settings
+        .all_settings()
+        .await?
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let id = k.strip_prefix(KEY_PREFIX)?.parse().ok()?;
+            serde_json::from_str(&v).ok().map(|w| (id, w))
+        })
+        .collect())
+}
+
+/// Records the digest a deploy of `id` pulled, when the service is
+/// watched; called by the deploy job on success.
+pub async fn deployed(
+    settings: &dyn SettingsRepository,
+    id: ServiceId,
+    digest: &str,
+    now: Timestamp,
+) -> DomainResult<()> {
+    let Some(mut w) = get(settings, id).await? else { return Ok(()) };
+
+    if w.deployed_digest.as_deref() == Some(digest) {
+        return Ok(());
+    }
+
+    w.deployed_digest = Some(digest.to_owned());
+
+    put(settings, id, &w, now).await
 }
 
 pub async fn remove(settings: &dyn SettingsRepository, id: ServiceId) -> DomainResult<()> {
@@ -175,14 +228,17 @@ impl ImageRef {
         }
 
         let host = image_host(image);
+
         let rest = match image.split_once('/') {
             Some((first, r)) if first.contains('.') || first.contains(':') || first == "localhost" => r,
             _ => image,
         };
+
         let (repo, tag) = match rest.rsplit_once(':') {
             Some((r, t)) if !t.contains('/') => (r, t),
             _ => (rest, "latest"),
         };
+
         let repo = if host == DOCKER_HUB && !repo.contains('/') { format!("library/{repo}") } else { repo.to_owned() };
 
         if repo.is_empty() || !forge_core::webhooks::tag_ok(tag) {
@@ -302,7 +358,13 @@ pub enum Step {
 /// The decision for a watch that just read `digest` at `now`.
 #[must_use]
 pub fn decide(w: &Watch, digest: &str, now: Timestamp) -> Step {
-    let changed = w.digest.as_deref().is_some_and(|d| d != digest) || w.pending;
+    // Against what runs when a deploy reported it (a deploy by hand counts),
+    // else against the last answer; a digest already deployed for is never
+    // deployed for again, so a mismatch in how a node names it cannot loop.
+    let changed = match &w.deployed_digest {
+        Some(running) => running != digest && w.triggered.as_deref() != Some(digest),
+        None => w.digest.as_deref().is_some_and(|d| d != digest) || w.pending,
+    };
 
     match (changed, w.window) {
         (false, _) => Step::Same,
@@ -330,6 +392,7 @@ pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
         Ok(c) => c,
         Err(e) => return tracing::error!(error = %e, "the tag watch has no HTTP client; watches are off"),
     };
+
     let mut tick = tokio::time::interval(TICK);
 
     loop {
@@ -390,10 +453,21 @@ async fn check_one(
     };
 
     let creds = state.registries.basic_for(app.workspace_id, &image).await?;
+
+    // An unreadable registry skips the deploy; it is never retried blindly.
     let digest = match remote_digest(http, &r, creds.as_ref()).await {
         Ok(d) => d,
         Err(e) => {
+            w.failures = w.failures.saturating_add(1);
+            w.result = Some("registry error".into());
+
+            if w.failures == FAILURES_REPORTED {
+                let details = json!({ "image": image, "failures": w.failures, "error": e });
+                record(state, &app, AUDIT_FAILING, AuditOutcome::Failure, details).await;
+            }
+
             w.last_error = Some(e);
+
             return put(&state.store, id, &w, now).await;
         }
     };
@@ -401,31 +475,30 @@ async fn check_one(
     let step = decide(&w, &digest, now);
     w.digest = Some(digest.clone());
     w.last_error = None;
+    w.failures = 0;
     w.pending = step == Step::Hold;
+    w.result = Some(
+        match step {
+            Step::Same => "unchanged",
+            Step::Hold => "held",
+            Step::Deploy => "redeployed",
+        }
+        .into(),
+    );
 
     if step == Step::Deploy {
         match redeploy(state, &app, &w.by).await {
             Ok(jobs) => {
-                record(
-                    state,
-                    &app,
-                    AUDIT_REDEPLOY,
-                    AuditOutcome::Success,
-                    json!({ "image": image, "digest": digest, "jobs": jobs }),
-                )
-                .await
+                w.triggered = Some(digest.clone());
+                let details = json!({ "image": image, "digest": digest, "jobs": jobs });
+                record(state, &app, AUDIT_REDEPLOY, AuditOutcome::Success, details).await;
             }
             Err(why) => {
                 w.last_error = Some(why.clone());
                 w.pending = true;
-                record(
-                    state,
-                    &app,
-                    AUDIT_HELD,
-                    AuditOutcome::Denied,
-                    json!({ "image": image, "digest": digest, "reason": why }),
-                )
-                .await;
+                w.result = Some("held".into());
+                let details = json!({ "image": image, "digest": digest, "reason": why });
+                record(state, &app, AUDIT_HELD, AuditOutcome::Denied, details).await;
             }
         }
     }
@@ -447,7 +520,7 @@ async fn redeploy(state: &AppState, app: &Service, by: &Principal) -> Result<Vec
         let (principal, context) = if mounts.is_empty() {
             (by.clone(), AuthzContext::default())
         } else {
-            let a = crate::privileged_approval::covering(&state.store, &state.store, app.id, i.server_id, &mounts)
+            let a = crate::privileged_approval::covering(&state.store, &state.store, app, i.server_id, &mounts)
                 .await
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| format!("privileged settings without an MFA-approved deploy: {}", mounts.join(", ")))?;
@@ -548,6 +621,10 @@ mod tests {
             checked_at: None,
             last_error: None,
             pending: false,
+            deployed_digest: None,
+            triggered: None,
+            result: None,
+            failures: 0,
         };
         let noon = Timestamp(12 * 3_600_000);
         assert_eq!(decide(&w, "sha256:a", noon), Step::Same, "the first look only records");
@@ -563,6 +640,15 @@ mod tests {
             Step::Deploy,
             "a held change deploys when the window opens"
         );
+
+        // Once a deploy reported what runs, that is the reference.
+        w.window = None;
+        w.pending = false;
+        w.deployed_digest = Some("sha256:b".into());
+        assert_eq!(decide(&w, "sha256:b", noon), Step::Same, "a deploy by hand already runs it");
+        assert_eq!(decide(&w, "sha256:c", noon), Step::Deploy);
+        w.triggered = Some("sha256:c".into());
+        assert_eq!(decide(&w, "sha256:c", noon), Step::Same, "never twice for one digest");
 
         assert!(due(&w, noon), "never checked");
         w.checked_at = Some(noon);

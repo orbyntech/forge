@@ -8,7 +8,8 @@
 //! - `GET  /api/v1/logs/histogram`: counts per level over a window.
 //! - `GET|POST /api/v1/services/{id}/log-keys`, `DELETE
 //!   /api/v1/log-keys/{id}`: ingest keys. `log.manage`, audited.
-//! - `POST /api/v1/logs/purge`: deletes stored events (issue #93).
+//! - `POST /api/v1/logs/purge`: deletes stored events (issue #93), never
+//!   the audit log, which lives in the control-plane database.
 //!   `log.manage` on the service, or `analytics.configure` for the whole
 //!   store; an MFA-verified session; audited.
 
@@ -418,6 +419,9 @@ pub struct PurgeInput {
     /// Only events before this time, epoch milliseconds.
     #[serde(default)]
     pub before: Option<i64>,
+    /// Must be `true` to purge without `service_id`: the whole store.
+    #[serde(default)]
+    pub all: bool,
 }
 
 /// What a purge deleted.
@@ -442,6 +446,11 @@ pub async fn purge(
             caller.authorize(Action::LogManage, app_ref(id)).await?;
 
             (app_ref(id), Some(app.workspace_id), Some(app.name))
+        }
+        None if !input.all => {
+            return Err(ApiError::bad_request(
+                "name a service (service_id), or set `all` to purge every stored log event",
+            ));
         }
         None => {
             caller.authorize(Action::AnalyticsConfigure, EntityRef::platform()).await?;

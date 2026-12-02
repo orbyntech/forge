@@ -853,6 +853,15 @@ impl AppJob {
 
             // The node replaced the adopted container (D-180).
             self.apps.clear_adopted(p.service_id).await.map_err(retry)?;
+
+            // A watched tag compares the registry with what runs now (issue
+            // #94). Best effort: the watch falls back to the last answer.
+            if let Some(d) = out.get("image_digest").and_then(Value::as_str).filter(|d| d.starts_with("sha256:"))
+                && let Err(e) =
+                    crate::tag_watch::deployed(self.settings.as_ref(), p.service_id, d, self.clock.now()).await
+            {
+                tracing::warn!(service = %p.service_id, error = %e, "recording the deployed digest failed");
+            }
         }
 
         let state = self.reported_state(p.service_id, &out).await?;

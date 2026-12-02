@@ -134,12 +134,14 @@ pub fn purge_logs(w: &mut Writer, p: forge_core::analytics::LogPurge) -> Result<
         }
 
         let t = part.alias();
+
         let n = match &service {
             Some(s) => w
                 .conn
                 .execute(&format!("DELETE FROM {t}.app_logs WHERE service_id = ? AND ts < ?"), params![s, before])?,
             None => w.conn.execute(&format!("DELETE FROM {t}.app_logs WHERE ts < ?"), params![before])?,
         };
+
         deleted += u64::try_from(n).unwrap_or(0);
     }
 
