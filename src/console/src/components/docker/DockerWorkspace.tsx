@@ -56,7 +56,7 @@ export function DockerWorkspace({ node, tab, onTab }: { node: Server; tab: Docke
 
   return (
     <div className="space-y-3">
-      <div role="tablist" aria-label="Docker sections" className="flex gap-0.5 overflow-x-auto rounded-md bg-panel-2 p-0.5 sm:w-fit">
+      <div role="tablist" aria-label="Docker sections" className="flex gap-0.5 overflow-x-auto overflow-y-hidden rounded-md bg-panel-2 p-0.5 sm:w-fit">
         {TABS.map((t) => (
           <button
             key={t.id}
