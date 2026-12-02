@@ -102,7 +102,7 @@ pub fn prompt_code(non_interactive: bool) -> Result<String> {
             .with_code("step_up_required"));
     }
 
-    eprint!("One-time code from your authenticator app: ");
+    crate::errp!("One-time code from your authenticator app: ");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;
@@ -363,7 +363,7 @@ impl Api {
             match self.send_with_step_up(method.clone(), path, body.clone(), Some(&key)).await {
                 Err(e) if e.retryable && attempt < MUTATION_RETRIES => {
                     attempt += 1;
-                    eprintln!("forge: {method} {path}: {} — retrying ({attempt}/{MUTATION_RETRIES})", e.message);
+                    crate::errln!("forge: {method} {path}: {} — retrying ({attempt}/{MUTATION_RETRIES})", e.message);
                     tokio::time::sleep(backoff(attempt, e.retry_after)).await;
                 }
                 r => return r,
@@ -402,7 +402,7 @@ impl Api {
                     && self.interactive
                     && path != "/api/v1/auth/step-up" =>
             {
-                eprintln!("This action needs multi-factor authentication ({}).", e.message);
+                crate::errln!("This action needs multi-factor authentication ({}).", e.message);
                 let code = prompt_code(false).map_err(|_| e)?;
                 self.step_up(&code).await?;
                 self.send_payload_once(method, path, body, key).await

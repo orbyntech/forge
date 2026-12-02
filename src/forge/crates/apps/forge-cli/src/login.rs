@@ -31,7 +31,7 @@ pub fn pkce() -> Result<(String, String)> {
     Ok((verifier, URL_SAFE_NO_PAD.encode(digest.as_ref())))
 }
 
-fn open_browser(url: &str) -> bool {
+pub(crate) fn open_browser(url: &str) -> bool {
     // The URL is built by us (server origin + encoded query); it is passed as
     // a single argument, never through a shell string.
     let status = if cfg!(windows) {
@@ -162,12 +162,12 @@ pub async fn browser(server: &str, ca_file: Option<&str>, timeout: Duration) -> 
     // Shown on the success page only; a URL without a host just leaves it out.
     let host = url.host_str().unwrap_or_default().to_owned();
 
-    eprintln!("Opening your browser to sign in to {server} …");
+    crate::errln!("Opening your browser to sign in to {server} …");
 
     if !open_browser(url.as_str()) {
-        eprintln!("Could not open a browser. Open this URL on this machine:\n\n  {url}\n");
+        crate::errln!("Could not open a browser. Open this URL on this machine:\n\n  {url}\n");
     } else {
-        eprintln!("If nothing opened, visit:\n  {url}");
+        crate::errln!("If nothing opened, visit:\n  {url}");
     }
 
     let code = tokio::time::timeout(timeout, async {
@@ -265,13 +265,13 @@ pub async fn device(server: &str, ca_file: Option<&str>, timeout: Duration) -> R
     let mut interval = Duration::from_secs(start.get("interval").and_then(Value::as_u64).unwrap_or(5).max(1));
     let expires = Duration::from_secs(start.get("expires_in").and_then(Value::as_u64).unwrap_or(600));
 
-    eprintln!("To sign in, open this page on any device:\n\n  {uri}\n\nand enter the code:  {user_code}\n");
+    crate::errln!("To sign in, open this page on any device:\n\n  {uri}\n\nand enter the code:  {user_code}\n");
 
     if let Some(c) = &complete {
-        eprintln!("Or open: {c}\n");
+        crate::errln!("Or open: {c}\n");
     }
 
-    eprintln!("Check that the code matches before you approve. Waiting…");
+    crate::errln!("Check that the code matches before you approve. Waiting…");
 
     let deadline = tokio::time::Instant::now() + timeout.min(expires);
 

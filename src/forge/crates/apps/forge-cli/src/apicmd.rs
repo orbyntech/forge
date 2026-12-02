@@ -167,7 +167,7 @@ fn confirm_mutation(g: &Global, method: &str, what: &str, yes: bool) -> Result<(
         return Err(CliError::usage(format!("{method} {what} changes state: pass --yes to confirm")));
     }
 
-    eprint!("{method} {what} changes state. Type `yes` to continue: ");
+    crate::errp!("{method} {what} changes state. Type `yes` to continue: ");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
     std::io::stdin().read_line(&mut line)?;

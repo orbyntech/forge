@@ -222,7 +222,7 @@ pub async fn run(g: &Global, check: bool, yes: bool, allow_downgrade: bool) -> R
         out::result(g.output, &json!({ "current": current, "latest": latest, "updated": false }), None);
 
         if g.output == out::Format::Table {
-            eprintln!("forge {current} is the latest release.");
+            crate::errln!("forge {current} is the latest release.");
         }
 
         return Ok(());
@@ -274,7 +274,7 @@ pub async fn run(g: &Global, check: bool, yes: bool, allow_downgrade: bool) -> R
     );
 
     if g.output == out::Format::Table {
-        eprintln!("Updated forge {current} → {latest}. The old binary is kept as {}.", prev.display());
+        crate::errln!("Updated forge {current} → {latest}. The old binary is kept as {}.", prev.display());
     }
 
     Ok(())

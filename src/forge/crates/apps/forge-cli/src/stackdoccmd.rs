@@ -149,38 +149,47 @@ fn print_plan(fmt: Format, plan: &Value) {
 
     let s = |p: &str| plan.pointer(p).and_then(Value::as_str).unwrap_or_default().to_owned();
     let action = if s("/action") == "create" { "new stack" } else { "update" };
-    println!("Stack        {} in {} ({action}, revision {})", s("/stack"), s("/environment"), plan["revision_next"]);
-    println!(
+    crate::outln!(
+        "Stack        {} in {} ({action}, revision {})",
+        s("/stack"),
+        s("/environment"),
+        plan["revision_next"]
+    );
+    crate::outln!(
         "Rollout      {}, health timeout {}",
         s("/order"),
         duration(plan["health_timeout_s"].as_u64().unwrap_or_default())
     );
-    println!("Nodes");
+    crate::outln!("Nodes");
 
     for n in plan["nodes"].as_array().into_iter().flatten() {
-        println!("  {:<20} {}", n["hostname"].as_str().unwrap_or_default(), strings(&n["services"]).join(", "));
+        crate::outln!("  {:<20} {}", n["hostname"].as_str().unwrap_or_default(), strings(&n["services"]).join(", "));
     }
 
     let removes = strings(&plan["removes"]);
 
     if !removes.is_empty() {
-        println!("Takes down   {} node(s) of the current revision", removes.len());
+        crate::outln!("Takes down   {} node(s) of the current revision", removes.len());
     }
 
     let mesh = &plan["mesh"];
 
     if mesh["enabled"] == false {
-        println!("Network      cluster network off (spec.network.mesh)");
+        crate::outln!("Network      cluster network off (spec.network.mesh)");
     } else {
         let (on, off) = (strings(&mesh["nodes_in_sync"]), strings(&mesh["nodes_not_in_sync"]));
         let on = if on.is_empty() { "-".to_owned() } else { on.join(", ") };
         let off = if off.is_empty() { String::new() } else { format!("; not in sync: {}", off.join(", ")) };
-        println!("Network      cluster network on {on}{off}");
+        crate::outln!("Network      cluster network on {on}{off}");
     }
 
     for f in plan["findings"].as_array().into_iter().flatten() {
         let svc = f["service"].as_str().filter(|x| !x.is_empty()).map(|x| format!("{x}: ")).unwrap_or_default();
-        println!("{:<12} {svc}{}", f["severity"].as_str().unwrap_or("info"), f["message"].as_str().unwrap_or_default());
+        crate::outln!(
+            "{:<12} {svc}{}",
+            f["severity"].as_str().unwrap_or("info"),
+            f["message"].as_str().unwrap_or_default()
+        );
     }
 }
 
@@ -199,7 +208,11 @@ async fn follow(g: &Global, api: &mut crate::api::Api, id: &str, timeout: Durati
 
         if g.output == Format::Table {
             for n in nodes.iter().skip(shown) {
-                eprintln!("· node {} {}", n["server_id"].as_str().unwrap_or("?"), n["outcome"].as_str().unwrap_or(""));
+                crate::errln!(
+                    "· node {} {}",
+                    n["server_id"].as_str().unwrap_or("?"),
+                    n["outcome"].as_str().unwrap_or("")
+                );
             }
         }
 
@@ -246,17 +259,17 @@ fn names_of(names: &Value) -> BTreeMap<String, Vec<String>> {
 }
 
 fn print_live(stack: &str, revision: &Value, nodes: usize, names: &BTreeMap<String, Vec<String>>) {
-    println!("stack {stack} revision {revision} is live on {nodes} node{}", if nodes == 1 { "" } else { "s" });
+    crate::outln!("stack {stack} revision {revision} is live on {nodes} node{}", if nodes == 1 { "" } else { "s" });
 
     if names.is_empty() {
         return;
     }
 
-    println!("names:");
+    crate::outln!("names:");
     let width = names.keys().map(String::len).max().unwrap_or(0);
 
     for (name, addrs) in names {
-        println!("  {name:<width$}   {}", addrs.join(", "));
+        crate::outln!("  {name:<width$}   {}", addrs.join(", "));
     }
 }
 

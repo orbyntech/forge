@@ -360,7 +360,7 @@ fn trim_newline(s: &str) -> &str {
 fn strip_key_prefix<'a>(key: &str, value: &'a str) -> &'a str {
     let Some(rest) = value.strip_prefix(key).and_then(|r| r.strip_prefix('=')) else { return value };
 
-    eprintln!("warning: the value piped for secret `{key}` started with `{key}=`; that prefix was removed");
+    crate::errln!("warning: the value piped for secret `{key}` started with `{key}=`; that prefix was removed");
 
     rest
 }
@@ -660,7 +660,7 @@ pub fn apply(body: &mut Value, changes: Changes<'_>) -> Result<()> {
         let sealed = match env_secret(b, &key) {
             Some(stored) => stored,
             None if looks_secret_env(&key) => {
-                eprintln!(
+                crate::errln!(
                     "warning: `{key}` looks like a secret and is stored sealed; use --plain-env {key}=… to keep it readable"
                 );
                 true

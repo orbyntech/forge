@@ -607,13 +607,13 @@ fn pick_port(g: &Global, label: &str, node: &str, ports: &[PortChoice]) -> Resul
         .with_code("choice_needed"));
     }
 
-    eprintln!("{label} listens on several ports on {node}:");
+    crate::errln!("{label} listens on several ports on {node}:");
 
     for (i, d) in list.iter().enumerate() {
-        eprintln!("  {}) {d}", i + 1);
+        crate::errln!("  {}) {d}", i + 1);
     }
 
-    eprint!("Port to open [1-{}]: ", list.len());
+    crate::errp!("Port to open [1-{}]: ", list.len());
     let _ = std::io::stderr().flush();
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;
@@ -776,7 +776,7 @@ async fn open(g: &Global, t: Target, mut api: Api, ta: &TargetArgs, all: bool, h
             )));
         }
 
-        eprintln!("warning: listening on {bind}: anyone who can reach this address can use the tunnel");
+        crate::errln!("warning: listening on {bind}: anyone who can reach this address can use the tunnel");
     }
 
     parse_lifetime(lifetime)?;
@@ -794,9 +794,9 @@ async fn open(g: &Global, t: Target, mut api: Api, ta: &TargetArgs, all: bool, h
         let ports: Vec<String> = r.ports.iter().map(|p| p.port.to_string()).collect();
 
         match r.kind.as_str() {
-            "ssh" => eprintln!("{} · SSH on {}", r.label, ports.join(", ")),
-            "raw" => eprintln!("{} · port {} (raw)", r.label, ports.join(", ")),
-            _ => eprintln!("{} runs on {} · listens on {}", r.label, r.nodes.join(", "), ports.join(", ")),
+            "ssh" => crate::errln!("{} · SSH on {}", r.label, ports.join(", ")),
+            "raw" => crate::errln!("{} · port {} (raw)", r.label, ports.join(", ")),
+            _ => crate::errln!("{} runs on {} · listens on {}", r.label, r.nodes.join(", "), ports.join(", ")),
         }
     }
 
@@ -819,7 +819,7 @@ async fn open(g: &Global, t: Target, mut api: Api, ta: &TargetArgs, all: bool, h
             Pick::Remembered(p) => match bind_local(SocketAddr::new(bind, p)).await {
                 Ok(l) => (l, pick),
                 Err(_) => {
-                    eprintln!("remembered local port {p} is busy; picking another");
+                    crate::errln!("remembered local port {p} is busy; picking another");
                     (bind_local(SocketAddr::new(bind, 0)).await?, Pick::Fresh)
                 }
             },
@@ -849,17 +849,17 @@ async fn open(g: &Global, t: Target, mut api: Api, ta: &TargetArgs, all: bool, h
         if human {
             let mem = if matches!(pick, Pick::Remembered(_)) { " (remembered)" } else { "" };
             let via = if direct { "direct SSH, " } else { "" };
-            eprintln!(
+            crate::errln!(
                 "→ {node_name}:{remote_port}  →  {shown}{mem}   ({via}{}, Ctrl-C to close)",
                 expiry_text(&tunnel)
             );
 
             if r.kind == "ssh" {
-                eprintln!("  ssh -p {} {}@{}", local.port(), user.as_deref().unwrap_or("<user>"), local.ip());
+                crate::errln!("  ssh -p {} {}@{}", local.port(), user.as_deref().unwrap_or("<user>"), local.ip());
             } else if r.kind == "package"
                 && let Some(h) = db_hint(&r, port, local)
             {
-                eprintln!("  {h}");
+                crate::errln!("  {h}");
             }
         }
 
@@ -909,7 +909,7 @@ async fn hold(t: Target, api: Arc<Mutex<Api>>, token: String, h: Held) {
                     conns.spawn(async move {
                         active.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         if let Err(e) = crate::tunnel_direct::connect(&api, &id, sock).await {
-                            eprintln!("connection from {peer}: {e}");
+                            crate::errln!("connection from {peer}: {e}");
                         }
                         active.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                     });
@@ -918,7 +918,7 @@ async fn hold(t: Target, api: Arc<Mutex<Api>>, token: String, h: Held) {
                     let (t, api, id) = (t.clone(), api.clone(), id.clone());
                     tokio::spawn(async move {
                         if let Err(e) = relay(&t, &api, &id, sock).await {
-                            eprintln!("connection from {peer}: {e}");
+                            crate::errln!("connection from {peer}: {e}");
                         }
                     });
                 }
@@ -952,7 +952,7 @@ async fn hold(t: Target, api: Arc<Mutex<Api>>, token: String, h: Held) {
 
     conns.abort_all();
     let _ = control.close(None).await;
-    eprintln!("Tunnel {id}: {reason}");
+    crate::errln!("Tunnel {id}: {reason}");
 }
 
 /// One accepted connection: a WebSocket per connection, bytes both ways.
@@ -1007,7 +1007,7 @@ async fn relay(t: &Target, api: &Arc<Mutex<Api>>, id: &str, sock: TcpStream) -> 
                     }
 
                     if let Some(e) = v["message"].as_str() {
-                        eprintln!("the node refused the connection: {e}");
+                        crate::errln!("the node refused the connection: {e}");
                     }
                 }
                 Message::Close(_) => break,
@@ -1169,7 +1169,7 @@ async fn grants(g: &Global, api: &mut Api, cmd: GrantsCmd) -> Result<()> {
                     format!("port {}", r.chosen.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))
                 };
 
-                eprintln!("{who} may tunnel to {} on {on} ({ports}) · {}", r.label, expiry_text(&v));
+                crate::errln!("{who} may tunnel to {} on {on} ({ports}) · {}", r.label, expiry_text(&v));
             }
 
             out::result(g.output, &v, None);

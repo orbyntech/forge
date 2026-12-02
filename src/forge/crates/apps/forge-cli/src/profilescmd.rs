@@ -484,7 +484,7 @@ pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()>
             let v = api.post(&format!("/api/v1/service-accounts/{}/tokens", enc(&id)), &body).await?;
 
             if g.output == out::Format::Table {
-                eprintln!("Store this secret now; Forge shows it only once.");
+                crate::errln!("Store this secret now; Forge shows it only once.");
             }
 
             show(g, &v, None)

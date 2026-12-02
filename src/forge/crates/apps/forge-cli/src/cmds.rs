@@ -74,7 +74,7 @@ pub(crate) fn confirm(g: &Global, yes: bool, what: &str) -> Result<()> {
         return Err(CliError::usage(format!("{what}: confirmation needed; pass --yes in non-interactive use")));
     }
 
-    eprint!("{what}\nType `yes` to continue: ");
+    crate::errp!("{what}\nType `yes` to continue: ");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;
@@ -107,15 +107,15 @@ pub async fn version(g: &Global) -> Result<()> {
     let v = json!({ "client": client, "server": server });
 
     if g.output == Format::Table {
-        println!("client  {}", crate::VERSION);
+        crate::outln!("client  {}", crate::VERSION);
 
         match &server {
-            Some(s) => println!(
+            Some(s) => crate::outln!(
                 "server  {} (build {})",
                 s["version"].as_str().unwrap_or("?"),
                 s["build"].as_str().unwrap_or("?")
             ),
-            None => println!("server  (not connected)"),
+            None => crate::outln!("server  (not connected)"),
         }
 
         return Ok(());
@@ -183,7 +183,7 @@ pub async fn contexts(g: &Global, cmd: ContextsCmd) -> Result<()> {
 
                 Ok(())
             })?;
-            eprintln!("Added context `{name}` → {server}. Sign in with: forge auth login");
+            crate::errln!("Added context `{name}` → {server}. Sign in with: forge auth login");
             show(g, &json!({ "name": name, "server": server }), None)
         }
         ContextsCmd::List => {
@@ -259,7 +259,7 @@ pub async fn contexts(g: &Global, cmd: ContextsCmd) -> Result<()> {
 
             if moved {
                 creds::delete(&name)?;
-                eprintln!("The server changed: the stored login was removed. Sign in again with: forge auth login");
+                crate::errln!("The server changed: the stored login was removed. Sign in again with: forge auth login");
             }
 
             show(g, &json!({ "updated": name }), None)
@@ -287,7 +287,9 @@ pub async fn contexts(g: &Global, cmd: ContextsCmd) -> Result<()> {
             })?;
 
             if !revoked {
-                eprintln!("Note: the server session was not revoked (not signed in, or the server was unreachable).");
+                crate::errln!(
+                    "Note: the server session was not revoked (not signed in, or the server was unreachable)."
+                );
             }
 
             show(g, &json!({ "removed": name, "server_session_revoked": revoked }), None)
@@ -388,7 +390,7 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
                 Ok(())
             })?;
             let stored = if store == creds::Store::Keyring { "OS credential store" } else { "owner-only file" };
-            eprintln!("Signed in to `{name}` as {} (token kept in the {stored}).", user.as_deref().unwrap_or("?"));
+            crate::errln!("Signed in to `{name}` as {} (token kept in the {stored}).", user.as_deref().unwrap_or("?"));
             show(g, &json!({ "context": name, "user": user, "instance_id": instance, "mfa": me["mfa"] }), None)
         }
         AuthCmd::Logout => {
@@ -436,13 +438,13 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
 
             if g.output == Format::Table {
                 let u = &me["user"];
-                println!("user      {}", u["username"].as_str().or(u["email"].as_str()).unwrap_or("?"));
-                println!("name      {}", u["display_name"].as_str().unwrap_or("-"));
-                println!("email     {}", u["email"].as_str().unwrap_or("-"));
-                println!("mfa       {}", if me["mfa"] == true { "verified" } else { "not verified" });
+                crate::outln!("user      {}", u["username"].as_str().or(u["email"].as_str()).unwrap_or("?"));
+                crate::outln!("name      {}", u["display_name"].as_str().unwrap_or("-"));
+                crate::outln!("email     {}", u["email"].as_str().unwrap_or("-"));
+                crate::outln!("mfa       {}", if me["mfa"] == true { "verified" } else { "not verified" });
 
                 for b in me["bindings"].as_array().into_iter().flatten() {
-                    println!(
+                    crate::outln!(
                         "role      {} on {}",
                         b["role"].as_str().unwrap_or("?"),
                         // `{kind, id}` (or a plain string from older servers).
@@ -684,8 +686,8 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
                     return show(g, &job, None);
                 }
 
-                println!("{job_id}");
-                eprintln!("queued; follow it with `forge jobs watch {job_id}`");
+                crate::outln!("{job_id}");
+                crate::errln!("queued; follow it with `forge jobs watch {job_id}`");
 
                 return Ok(());
             }
@@ -1038,7 +1040,7 @@ async fn watch_job(g: &Global, api: &mut Api, job: &str, timeout: Duration) -> R
 
         for s in steps.as_array().into_iter().flatten().skip(seen_steps) {
             if human {
-                eprintln!(
+                crate::errln!(
                     "  step {} {}: {}{}",
                     s["index"],
                     s["name"].as_str().unwrap_or("?"),
@@ -1057,7 +1059,7 @@ async fn watch_job(g: &Global, api: &mut Api, job: &str, timeout: Duration) -> R
             }
 
             if human && text.len() > printed {
-                eprint!("{}", text.get(printed..).unwrap_or_default());
+                crate::errp!("{}", text.get(printed..).unwrap_or_default());
             }
 
             printed = text.len();

@@ -346,7 +346,7 @@ pub async fn terminal(g: &Global, node: &str, login: Option<String>) -> Result<(
             .await?;
     #[cfg(windows)]
     let _ = crossterm::ansi_support::supports_ansi();
-    eprintln!(
+    crate::errln!(
         "Connecting to {login}@{}… (the session ends when the shell exits)",
         n["hostname"].as_str().unwrap_or(node)
     );
@@ -403,9 +403,9 @@ pub async fn terminal(g: &Global, node: &str, login: Option<String>) -> Result<(
     match outcome {
         Ok(reason) => {
             match reason.as_str() {
-                "shell_exited" | "client_closed" | "closed" => eprintln!("\r\nConnection closed."),
+                "shell_exited" | "client_closed" | "closed" => crate::errln!("\r\nConnection closed."),
                 "revoked" => return Err(CliError::new(Exit::General, "the session was revoked").with_code("revoked")),
-                other => eprintln!("\r\nConnection closed ({other})."),
+                other => crate::errln!("\r\nConnection closed ({other})."),
             }
 
             Ok(())
@@ -491,10 +491,12 @@ pub async fn exec(
                         }
                     } else if tag == 2 {
                         let mut e = std::io::stderr();
+                        crate::history::capture::tee(data);
                         let _ = e.write_all(data);
                         let _ = e.flush();
                     } else {
                         let mut o = std::io::stdout();
+                        crate::history::capture::tee(data);
                         let _ = o.write_all(data);
                         let _ = o.flush();
                     }
@@ -555,11 +557,11 @@ pub async fn exec(
             None,
         );
     } else if status != 0 && !propagate {
-        eprintln!("forge: the remote command exited with status {status}");
+        crate::errln!("forge: the remote command exited with status {status}");
     }
 
     if propagate && status != 0 {
-        std::process::exit(i32::try_from(status.min(255)).unwrap_or(255));
+        crate::exit(i32::try_from(status.min(255)).unwrap_or(255));
     }
 
     Ok(())

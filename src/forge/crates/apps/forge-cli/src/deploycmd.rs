@@ -204,9 +204,9 @@ fn print_plan(fmt: Format, plan: &Value) {
 
     let s = |p: &str| plan.pointer(p).and_then(Value::as_str).unwrap_or_default().to_owned();
     let new = if plan["creates_service"] == true { " (new service)" } else { "" };
-    println!("Service      {}{new} in {}", s("/service"), s("/environment"));
-    println!("Release      {}  {}", plan["release"], s("/artifact"));
-    println!(
+    crate::outln!("Service      {}{new} in {}", s("/service"), s("/environment"));
+    crate::outln!("Release      {}  {}", plan["release"], s("/artifact"));
+    crate::outln!(
         "Strategy     {}{}",
         s("/strategy"),
         if plan["slotted"] == true { ", side by side" } else { ", in place" }
@@ -217,25 +217,25 @@ fn print_plan(fmt: Format, plan: &Value) {
             .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
             .unwrap_or_default()
     };
-    println!("Nodes        {}", list("nodes"));
+    crate::outln!("Nodes        {}", list("nodes"));
 
     if !list("added_nodes").is_empty() {
-        println!("Adds         {}", list("added_nodes"));
+        crate::outln!("Adds         {}", list("added_nodes"));
     }
 
     if !list("removed_nodes").is_empty() {
-        println!("Removes      {}", list("removed_nodes"));
+        crate::outln!("Removes      {}", list("removed_nodes"));
     }
 
-    println!("Downtime     {}", if plan["downtime"] == true { "yes" } else { "no" });
-    println!("\nSteps");
+    crate::outln!("Downtime     {}", if plan["downtime"] == true { "yes" } else { "no" });
+    crate::outln!("\nSteps");
 
     for (i, step) in plan["steps"].as_array().into_iter().flatten().enumerate() {
-        println!("  {:>2}. {}", i + 1, step.as_str().unwrap_or_default());
+        crate::outln!("  {:>2}. {}", i + 1, step.as_str().unwrap_or_default());
     }
 
     for n in plan["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        println!("\nNote: {n}");
+        crate::outln!("\nNote: {n}");
     }
 }
 
@@ -264,14 +264,14 @@ async fn follow(g: &Global, api: &mut crate::api::Api, id: &str, timeout: Durati
                     _ => "·",
                 };
 
-                eprintln!("{mark} {}", e["message"].as_str().unwrap_or_default());
+                crate::errln!("{mark} {}", e["message"].as_str().unwrap_or_default());
             }
         }
 
         let d = api.get(&format!("/api/v1/deployments/{}", enc(id))).await?;
         let state = d["state"].as_str().unwrap_or_default().to_owned();
         if state != last_state && state == "awaiting_approval" && g.output == Format::Table {
-            eprintln!("! waiting for approval: forge deploy approve {id}");
+            crate::errln!("! waiting for approval: forge deploy approve {id}");
         }
 
         last_state.clone_from(&state);
@@ -314,7 +314,7 @@ async fn started(g: &Global, api: &mut crate::api::Api, v: &Value, wait: &WaitAr
 
     if g.output == Format::Table {
         print_plan(g.output, &v["plan"]);
-        eprintln!("\nDeployment {id}");
+        crate::errln!("\nDeployment {id}");
     }
 
     follow(g, api, &id, Duration::from_secs(wait.timeout.max(1) * 60)).await
@@ -352,18 +352,22 @@ pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
             }
 
             out::result(g.output, &v, Some(DEPLOYMENT_COLS));
-            println!("\nSteps");
+            crate::outln!("\nSteps");
             let done = v["step"].as_i64().unwrap_or(0);
 
             for (i, s) in v["steps"].as_array().into_iter().flatten().enumerate() {
                 let mark = if (i as i64) < done { "✓" } else { " " };
-                println!("  {mark} {:>2}. {}", i + 1, s.as_str().unwrap_or_default());
+                crate::outln!("  {mark} {:>2}. {}", i + 1, s.as_str().unwrap_or_default());
             }
 
-            println!("\nEvents");
+            crate::outln!("\nEvents");
 
             for e in v["events"].as_array().into_iter().flatten() {
-                println!("  {} {}", e["level"].as_str().unwrap_or_default(), e["message"].as_str().unwrap_or_default());
+                crate::outln!(
+                    "  {} {}",
+                    e["level"].as_str().unwrap_or_default(),
+                    e["message"].as_str().unwrap_or_default()
+                );
             }
 
             Ok(())
@@ -390,10 +394,10 @@ pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
             let v = api.get(&format!("/api/v1/services/{}/releases/{number}", enc(&id))).await?;
 
             if g.output == Format::Table {
-                println!("Release {} — {}", v["number"], artifact_label(&v["artifact"]));
+                crate::outln!("Release {} — {}", v["number"], artifact_label(&v["artifact"]));
 
                 if let Some(src) = v["source"].as_str() {
-                    println!("\n{src}");
+                    crate::outln!("\n{src}");
                 }
 
                 return Ok(());
@@ -407,7 +411,7 @@ pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
             let v = api.get(&format!("/api/v1/services/{}/slots", enc(&id))).await?;
 
             if g.output == Format::Table {
-                println!("Current release {}", v["current_release"]);
+                crate::outln!("Current release {}", v["current_release"]);
                 out::result(g.output, &v["slots"], Some(SLOT_COLS));
 
                 return Ok(());

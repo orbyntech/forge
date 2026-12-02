@@ -23,6 +23,7 @@ mod dockercmd;
 mod docs_sync;
 mod error;
 mod filescmd;
+mod history;
 mod ingresscmd;
 mod login;
 mod logscmd;
@@ -93,6 +94,9 @@ pub struct Global {
     /// Refuse to run unless the server's workspace id matches (production guard).
     #[arg(long, global = true)]
     pub expected_instance_id: Option<String>,
+    /// Do not record this command in the local history (`forge history`).
+    #[arg(long, global = true)]
+    pub no_history: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -205,6 +209,8 @@ pub enum Cmd {
     /// Open terminal and exec sessions: list them, or end one.
     #[command(subcommand)]
     Sessions(termcmd::SessionsCmd),
+    /// This machine's record of forge commands and their output: list, follow, show, open as a page.
+    History(history::HistoryArgs),
     /// Update this CLI to the latest signed release.
     Update {
         /// Only report whether a newer release exists.
@@ -294,7 +300,7 @@ pub fn target(g: &Global) -> Result<Target> {
     let server = match (&g.server, std::env::var("FORGE_URL").ok().filter(|s| !s.is_empty())) {
         (Some(s), _) => s.clone(),
         (None, Some(legacy)) => {
-            eprintln!("forge: FORGE_URL is deprecated; use FORGE_SERVER or a context");
+            crate::errln!("forge: FORGE_URL is deprecated; use FORGE_SERVER or a context");
             legacy
         }
         (None, None) => {
@@ -420,6 +426,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::System(c) => admincmd::system(g, c).await,
         Cmd::Packages(c) => admincmd::packages(g, c).await,
         Cmd::Sessions(c) => termcmd::sessions(g, c).await,
+        Cmd::History(a) => history::run(g, a).await,
         Cmd::Update { check, allow_downgrade, yes } => updatecmd::run(g, check, yes, allow_downgrade).await,
         Cmd::Parity { gaps } => parity::run(g, gaps).await,
         Cmd::Api(c) => apicmd::run(g, c).await,
@@ -428,6 +435,7 @@ async fn run(cli: Cli) -> Result<()> {
             clap_complete::generate(shell, &mut Cli::command(), "forge", &mut buf);
 
             // A closed pipe (`| head`) is not an error.
+            history::capture::tee(&buf);
             let _ = std::io::Write::write_all(&mut std::io::stdout().lock(), &buf);
             Ok(())
         }
@@ -472,7 +480,15 @@ fn main() {
 }
 
 fn cli_main() {
-    let cli = Cli::parse();
+    let argv: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+    history::begin(&argv);
+
+    let cli = match Cli::try_parse_from(&argv) {
+        Ok(cli) => cli,
+        Err(e) => exit_unparsed(&argv, &e),
+    };
+
+    history::attach(&cli.global, matches!(cli.cmd, Cmd::History(_)));
     let fmt = cli.global.output;
     out::init(fmt, cli.global.color, cli.global.no_pager);
 
@@ -480,14 +496,67 @@ fn cli_main() {
         Ok(rt) => rt,
         Err(e) => {
             out::error(fmt, &CliError::new(Exit::General, e.to_string()));
-            std::process::exit(Exit::General as i32);
+            exit(Exit::General as i32);
         }
     };
 
+    watch_interrupt();
+
     if let Err(e) = rt.block_on(run(cli)) {
         out::error(fmt, &e);
-        std::process::exit(e.exit as i32);
+        exit(e.exit as i32);
     }
+
+    exit(0);
+}
+
+/// Records the invocation in the history, then exits with `code`.
+pub fn exit(code: i32) -> ! {
+    // `process::exit` skips destructors: flush what `crate::outp!` left buffered.
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let _ = std::io::Write::flush(&mut std::io::stderr());
+    history::finish(code);
+
+    std::process::exit(code)
+}
+
+/// Prints clap's message (help, version or a usage error), records it, exits.
+fn exit_unparsed(argv: &[String], e: &clap::Error) -> ! {
+    if !history::wanted_unparsed(argv) {
+        history::cancel();
+    }
+
+    history::capture::tee(e.to_string().as_bytes());
+    let _ = e.print();
+
+    exit(e.exit_code())
+}
+
+/// Exit code of a command ended with Ctrl-C (128 + SIGINT, as shells report it).
+const INTERRUPTED: i32 = 130;
+
+/// Commands that handle Ctrl-C themselves get this long to finish first.
+const INTERRUPT_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// While a command is recorded, Ctrl-C still ends it but records it first
+/// (exit 130 with the output so far). Runs on its own thread, so a command
+/// blocked on a prompt still stops.
+fn watch_interrupt() {
+    if !history::recording() {
+        return;
+    }
+
+    let spawned = std::thread::Builder::new().name("forge-interrupt".into()).spawn(|| {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+
+        if rt.block_on(tokio::signal::ctrl_c()).is_ok() {
+            std::thread::sleep(INTERRUPT_GRACE);
+            exit(INTERRUPTED);
+        }
+    });
+
+    // Without the watcher Ctrl-C keeps its default effect; nothing is lost but the entry.
+    drop(spawned);
 }
 
 #[cfg(test)]

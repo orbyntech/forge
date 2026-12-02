@@ -64,7 +64,7 @@ pub async fn run(g: &Global, gaps: bool) -> Result<()> {
     if g.output == out::Format::Table {
         let cols: &[Col] = &[("OPERATION", "/operation"), ("CLASS", "/class"), ("CLI / REASON", "/cli")];
         out::result(g.output, &Value::Array(rows), Some(cols));
-        eprintln!(
+        crate::errln!(
             "{total} operations: {} typed commands, {} through `forge api call`, {} excluded, {} unclassified (server newer than this CLI)",
             counts.get("command").unwrap_or(&0),
             counts.get("api").unwrap_or(&0),

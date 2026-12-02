@@ -108,7 +108,7 @@ fn print_plan(fmt: Format, plan: &Value) {
     let list = |v: &Value, k: &str| {
         v[k].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
     };
-    println!("Environment  {} (file `{}`)", s(plan, "environment"), s(plan, "source"));
+    crate::outln!("Environment  {} (file `{}`)", s(plan, "environment"), s(plan, "source"));
 
     for c in plan["changes"].as_array().into_iter().flatten() {
         let mut line = format!("  {:<10} {:<24} on {}", s(c, "action"), s(c, "service"), list(c, "nodes"));
@@ -124,7 +124,7 @@ fn print_plan(fmt: Format, plan: &Value) {
             }
         }
 
-        println!("{line}");
+        crate::outln!("{line}");
     }
 }
 
@@ -170,7 +170,7 @@ pub async fn apply(g: &Global, api: &mut Api, a: &FileArgs<'_>, w: &Wait) -> Res
 
     if is_noop(&plan) {
         if g.output == Format::Table {
-            println!("Nothing to do.");
+            crate::outln!("Nothing to do.");
         }
 
         return Ok(());
@@ -235,7 +235,7 @@ pub async fn export(api: &mut Api, service: Option<&str>, environment: Option<&s
         (None, None) => return Err(CliError::usage("name a service, or pass --environment for all of its services")),
     };
 
-    print!("{}", v["yaml"].as_str().unwrap_or_default());
+    crate::outp!("{}", v["yaml"].as_str().unwrap_or_default());
 
     Ok(())
 }

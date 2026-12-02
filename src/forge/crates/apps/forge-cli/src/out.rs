@@ -608,6 +608,7 @@ fn document(fmt: Format, envelope: &Value) -> String {
 
 /// Prints human text, through the pager when it is longer than the screen.
 pub fn emit(text: &str) {
+    crate::history::capture::tee(text.as_bytes());
     let s = settings();
     let rows = crossterm::terminal::size().map(|(_, r)| usize::from(r)).unwrap_or(0);
     if s.pager && rows > 2 && text.lines().count() >= rows && page(text, rows) {
@@ -726,6 +727,7 @@ fn builtin_pager(text: &str, rows: usize) -> bool {
 pub fn result(fmt: Format, value: &Value, cols: Option<&[Col]>) {
     if fmt.is_machine() {
         let doc = document(fmt, &json!({ "schema": SCHEMA, "result": value }));
+        crate::history::capture::tee(doc.as_bytes());
         let _ = std::io::stdout().lock().write_all(doc.as_bytes());
 
         return;
@@ -764,11 +766,14 @@ pub fn error(fmt: Format, e: &CliError) {
                 "exit_code": e.exit as i32,
             }
         });
-        let _ = std::io::stdout().lock().write_all(document(fmt, &body).as_bytes());
+        let doc = document(fmt, &body);
+        crate::history::capture::tee(doc.as_bytes());
+        let _ = std::io::stdout().lock().write_all(doc.as_bytes());
 
         return;
     }
 
+    crate::history::capture::tee(format!("error: {} [{}]\n", e.message, e.code).as_bytes());
     let _ = writeln!(std::io::stderr().lock(), "{} {} [{}]", error_prefix(), e.message, e.code);
 }
 

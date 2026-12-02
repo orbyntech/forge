@@ -121,7 +121,7 @@ async fn purge(g: &Global, a: PurgeArgs) -> Result<()> {
     let v = api.post("/api/v1/logs/purge", &json!({ "service_id": id, "before": before, "all": all })).await?;
 
     if !g.output.is_machine() {
-        eprintln!("Deleted {} log events.", v["deleted"]);
+        crate::errln!("Deleted {} log events.", v["deleted"]);
         return Ok(());
     }
 

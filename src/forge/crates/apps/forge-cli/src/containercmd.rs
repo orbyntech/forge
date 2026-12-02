@@ -324,7 +324,7 @@ pub async fn service_swarm(g: &Global, cmd: ServiceSwarmCmd) -> Result<()> {
             }
 
             match v["logs"].as_str() {
-                Some(text) => print!("{text}"),
+                Some(text) => crate::outp!("{text}"),
                 None => return show(g, &v, None),
             }
 
@@ -940,7 +940,7 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
             let v = api.post(PATH, &b).await?;
 
             if !g.output.is_machine() {
-                eprintln!("The URL and secret are shown only now: store them in your CI's secrets.");
+                crate::errln!("The URL and secret are shown only now: store them in your CI's secrets.");
             }
 
             show(g, &v, None)
