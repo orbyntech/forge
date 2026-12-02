@@ -352,6 +352,7 @@ pub async fn apply(
                 dir: None,
                 note: Some(note),
                 version: None,
+                env_set: BTreeMap::new(),
             };
             update_stack(&state, &caller, s.id, u, Some(p.default_server)).await?.0
         }

@@ -123,7 +123,13 @@ pub async fn fire(
                 Rejection::TagNotAllowed | Rejection::TagRefused => StatusCode::UNPROCESSABLE_ENTITY,
             };
 
-            return answer(status, &r.to_string());
+            let message = if r == Rejection::Replayed {
+                crate::webhooks::replay_hint(w.signature).to_owned()
+            } else {
+                r.to_string()
+            };
+
+            return answer(status, &message);
         }
     };
 
@@ -198,7 +204,8 @@ async fn deploy(
             let app = super::services::load_own(state, id).await?;
 
             let Some(t) = tag else {
-                let (_, Json(jobs)) = super::services::deploy(State(state.clone()), caller.clone(), Path(id)).await?;
+                let (_, Json(jobs)) =
+                    super::services::deploy_service(state, caller, id, super::services::Approvals::Earlier).await?;
                 return Ok(jobs.into_iter().map(|j| j.id).collect());
             };
 
@@ -208,7 +215,7 @@ async fn deploy(
             // Compensating, not atomic: the deploy reads the stored spec, so
             // the new image is saved first; when the deploy fails, the old
             // spec is put back so a refused delivery changes nothing.
-            match super::services::deploy(State(state.clone()), caller.clone(), Path(id)).await {
+            match super::services::deploy_service(state, caller, id, super::services::Approvals::Earlier).await {
                 Ok((_, Json(jobs))) => {
                     caller
                         .audit(
@@ -230,14 +237,29 @@ async fn deploy(
             }
         }
         WebhookTarget::Stack { id } => {
-            if tag.is_some() {
-                return Err(crate::error::ApiError::bad_request("a stack webhook cannot change a tag"));
-            }
+            // A tag becomes the stack's `FORGE_TAG` (a new revision), which
+            // the compose file uses where it wants it (issue #95).
+            let previous = match tag {
+                Some(t) => Some(super::stacks::set_tag(state, caller, id, Some(t)).await?),
+                None => None,
+            };
 
             let input = super::stacks::DeployInput { revision: None, services: Vec::new(), pull: true };
-            let (_, Json(jobs)) =
-                super::stacks::deploy(State(state.clone()), caller.clone(), Path(id), Json(input)).await?;
-            Ok(jobs.into_iter().map(|j| j.id).collect())
+
+            // Compensating, not atomic: when the deploy is refused, the
+            // previous `FORGE_TAG` is put back so the stack runs as before.
+            match super::stacks::deploy(State(state.clone()), caller.clone(), Path(id), Json(input)).await {
+                Ok((_, Json(jobs))) => Ok(jobs.into_iter().map(|j| j.id).collect()),
+                Err(e) => {
+                    if let Some(prev) = previous
+                        && let Err(r) = super::stacks::set_tag(state, caller, id, prev.as_deref()).await
+                    {
+                        tracing::error!(stack = %id, error = %r.message, "restoring FORGE_TAG after a failed webhook deploy failed");
+                    }
+
+                    Err(e)
+                }
+            }
         }
     }
 }

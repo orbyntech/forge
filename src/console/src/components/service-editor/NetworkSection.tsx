@@ -32,7 +32,7 @@ export function NetworkSection({ value, set }: { value: ServiceInput; set: (p: P
           </>
         }
       >
-        <ListEditor label="Extra host" values={value.extra_hosts} onChange={(extra_hosts) => set({ extra_hosts })} placeholder="db.internal:192.0.2.5" validate={(v) => HOST_RE.test(v)} addLabel="Add host" />
+        <ListEditor label="Extra host" values={value.extra_hosts} onChange={(extra_hosts) => set({ extra_hosts })} placeholder="db.internal:192.0.2.5 or db:host-gateway" validate={(v) => HOST_RE.test(v)} addLabel="Add host" />
       </SubBlock>
       <SubBlock title="DNS servers" hint="IP addresses, at most 8. Empty: the node's resolvers (or cluster DNS on the cluster network).">
         <ListEditor label="DNS server" values={value.dns} onChange={(dns) => set({ dns })} placeholder="192.0.2.53" validate={ipOk} addLabel="Add DNS server" />

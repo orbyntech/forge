@@ -218,7 +218,9 @@ pub fn input_from(i: &Inspected, environment: EnvironmentId, name: &str) -> Resu
         .map(|e| EnvInput {
             key: e.key.clone(),
             value: Some(e.value.clone()),
-            secret: forge_catalog::apps::looks_secret_env(&e.key),
+            // An empty value stays plain: a sealed variable needs a value,
+            // and there is nothing to hide (issue #89).
+            secret: !e.value.is_empty() && forge_catalog::apps::looks_secret_env(&e.key),
         })
         .collect();
     let labels = i
@@ -540,6 +542,18 @@ mod tests {
         assert_eq!(input.user, "10001");
         assert_eq!(input.options.restart_policy, Some(RestartPolicy::UnlessStopped));
         assert_eq!(input.options.networks, ["backend"]);
+    }
+
+    /// Issue #89: an empty secret-looking variable is adopted as plain.
+    #[test]
+    fn an_empty_secret_looking_variable_stays_plain() {
+        let mut c = rustfs();
+        c.env
+            .get_or_insert_with(Vec::new)
+            .push(serde_json::from_value(serde_json::json!({ "key": "SMTP_PASSWORD", "value": "" })).unwrap());
+        let input = input_from(&c, EnvironmentId::new(), "media").unwrap();
+        let e = input.env.iter().find(|e| e.key == "SMTP_PASSWORD").unwrap();
+        assert!(!e.secret && e.value.as_deref() == Some(""));
     }
 
     #[test]

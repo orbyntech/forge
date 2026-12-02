@@ -616,6 +616,25 @@ pub enum ServicesCmd {
         #[arg(long)]
         environment: Option<String>,
     },
+    /// Create a compose stack from a container service. Every variable,
+    /// sealed ones included, moves into the stack's sealed `.env` on the
+    /// server (never through this terminal). Nothing is deployed and the
+    /// service stays: deploy the stack, then delete the service. Sealed
+    /// variables need `secret.read` (MFA; not with an API key).
+    ConvertToStack {
+        #[arg(id = "service", value_name = "SERVICE")]
+        app: String,
+        /// Stack name (default: the service's name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Node the stack is created on (default: the service's one node).
+        #[arg(long)]
+        node: Option<String>,
+        #[arg(long)]
+        environment: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// The service's health checks: one line per check.
     Health {
         #[arg(id = "service", value_name = "SERVICE")]
@@ -629,9 +648,10 @@ pub enum ServicesCmd {
         app: String,
         /// start, stop, restart, status or prepare.
         action: String,
-        /// The node (id, hostname or display name).
+        /// The node (id, hostname or display name); optional when the
+        /// service is placed on one node.
         #[arg(long)]
-        node: String,
+        node: Option<String>,
         #[arg(long)]
         environment: Option<String>,
         #[arg(long)]
@@ -677,6 +697,10 @@ pub enum ServicesCmd {
         name: Option<String>,
         #[command(flatten)]
         flags: AppFlags,
+        /// Accepted for symmetry with update and deploy: create changes
+        /// nothing that runs, so it never asks.
+        #[arg(long)]
+        yes: bool,
     },
     /// Change a service's definition: single fields with flags, or all of it
     /// from a JSON file (same shape as create). Deploy to apply it.
@@ -687,6 +711,10 @@ pub enum ServicesCmd {
         /// stored one; without it the flags change the stored definition.
         #[arg(long)]
         file: Option<String>,
+        /// With --file: change only the fields the file names (`env` by
+        /// variable name) and keep the rest of the stored definition.
+        #[arg(long, requires = "file")]
+        merge: bool,
         #[command(flatten)]
         flags: AppFlags,
         /// Remove a variable (`KEY`); repeat for more.
@@ -940,7 +968,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             let ns_names = environment_names(&mut api).await;
             show(g, &app_summary(&v, &names, &ns_names), None)
         }
-        ServicesCmd::Create { file, environment, name, flags } => {
+        ServicesCmd::Create { file, environment, name, flags, yes: _ } => {
             if file.is_none() && !flags.any() {
                 return Err(CliError::usage(
                     "pass --file, or --environment, --name and --runtime with the fields the service needs",
@@ -960,7 +988,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             crate::admincmd::check_body(&mut api, "POST", "/api/v1/services", &body).await?;
             show(g, &api.post("/api/v1/services", &body).await?, None)
         }
-        ServicesCmd::Update { app, file, flags, unset_env, environment, yes } => {
+        ServicesCmd::Update { app, file, merge, flags, unset_env, environment, yes } => {
             if file.is_none() && !flags.any() && unset_env.is_empty() {
                 return Err(CliError::usage("pass --file, or the flags of the fields to change"));
             }
@@ -970,16 +998,18 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             let id = service_id(&a);
             let path = format!("/api/v1/services/{id}");
 
-            // A file replaces the stored definition; without one the flags
-            // change the definition that was just read.
+            // A file replaces the stored definition (or, with --merge,
+            // changes its fields); without one the flags change the
+            // definition that was just read.
             let mut body = match &file {
+                Some(f) if merge => appspec::merge_definition(appspec::definition(&a), crate::admincmd::read_json(f)?)?,
                 Some(f) => crate::admincmd::read_json(f)?,
                 None => appspec::definition(&a),
             };
 
             appspec::apply(&mut body, Changes { flags: &flags, secrets, unset_env: &unset_env })?;
             crate::admincmd::check_body(&mut api, "PUT", &path, &body).await?;
-            let what = if file.is_some() { "Replace" } else { "Change" };
+            let what = if file.is_some() && !merge { "Replace" } else { "Change" };
             confirm(g, yes, &format!("{what} the definition of service {app} ({})? Deploy to apply it.", t.server))?;
             show(g, &api.call(reqwest::Method::PUT, &path, Some(&body)).await?, None)
         }
@@ -1133,7 +1163,11 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned();
-            let server = resolve_node(&mut api, &node).await?["id"].as_str().unwrap_or_default().to_owned();
+            let server = match &node {
+                Some(n) => resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned(),
+                None => only_node(&a, &app)?,
+            };
+            let node = node.unwrap_or_else(|| server.clone());
 
             if action != "status" {
                 confirm(g, yes, &format!("{action} {app} on {node} ({})?", t.server))?;
@@ -1157,6 +1191,33 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
             show(g, &v, None)
         }
+        ServicesCmd::ConvertToStack { app, name, node, environment, yes } => {
+            let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
+            let id = service_id(&a);
+            let server = match &node {
+                Some(n) => Some(resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned()),
+                None => None,
+            };
+            let stack = name.clone().unwrap_or_else(|| app.clone());
+            confirm(
+                g,
+                yes,
+                &format!(
+                    "Create stack {stack} from service {app}, with its variables in the stack's sealed .env ({})?",
+                    t.server
+                ),
+            )?;
+            let body = json!({ "name": name, "server_id": server });
+            let v = api.post(&format!("/api/v1/services/{id}/convert-to-stack"), &body).await?;
+
+            if !g.output.is_machine() {
+                eprintln!(
+                    "Stack {stack} is created and not deployed. Deploy it with `forge stacks deploy {stack} --yes`, then delete the service."
+                );
+            }
+
+            show(g, &v, None)
+        }
         ServicesCmd::Deploy { app, environment, wait, wait_timeout_secs, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned();
@@ -1174,6 +1235,21 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             confirm(g, yes, &format!("Delete service {app} ({})?", t.server))?;
             show(g, &api.call(reqwest::Method::DELETE, &format!("/api/v1/services/{id}"), None).await?, None)
         }
+    }
+}
+
+/// The node of a service placed on exactly one node, for commands whose
+/// `--node` may then be left out.
+fn only_node(a: &Value, app: &str) -> Result<String> {
+    let nodes: Vec<&str> =
+        a["instances"].as_array().into_iter().flatten().filter_map(|i| i["server_id"].as_str()).collect();
+
+    match nodes.as_slice() {
+        [one] => Ok((*one).to_owned()),
+        [] => Err(CliError::usage(format!(
+            "service {app} is not placed on any node; run `forge services place {app} --node <node>` first"
+        ))),
+        _ => Err(CliError::usage(format!("service {app} runs on {} nodes; pass --node", nodes.len()))),
     }
 }
 
@@ -1567,7 +1643,7 @@ mod tests {
 
     #[test]
     fn create_takes_flags_a_file_or_both() {
-        let ServicesCmd::Create { file, environment, name, flags } = parse(&[
+        let ServicesCmd::Create { file, environment, name, flags, .. } = parse(&[
             "forge",
             "services",
             "create",

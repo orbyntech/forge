@@ -542,7 +542,17 @@ fn env_values_are_redacted_from_messages() {
         ("PIN_KEY".to_owned(), "7".to_owned()),
         ("N".to_owned(), "1".to_owned()),
     ]);
-    assert_eq!(redact("ping -phunter2 /srv/very-secret-dir 127", &env), "ping -p${DB_PASSWORD} ${SRC} 12${PIN_KEY}");
+    assert_eq!(redact("ping -phunter2 /srv/very-secret-dir 127", &env), "ping -p${DB_PASSWORD} ${SRC} 127");
+
+    // Issue #91: short values, addresses and numbers inside other text stay.
+    let short = BTreeMap::from([
+        ("Auth__RefreshTokenExpiryDays".to_owned(), "1".to_owned()),
+        ("Proxy__KnownProxies__0".to_owned(), "192.0.2.16".to_owned()),
+        ("CACHE_TTL".to_owned(), "207".to_owned()),
+        ("API_KEY".to_owned(), "flk_abcdef".to_owned()),
+    ]);
+    assert_eq!(redact("HOST_IP 192.0.2.16 PUBLISHED 20719", &short), "HOST_IP 192.0.2.16 PUBLISHED 20719");
+    assert_eq!(redact("ttl 207 key=flk_abcdef", &short), "ttl ${CACHE_TTL} key=${API_KEY}");
     let v = redact_value(&json!({ "m": ["hunter2"] }), &env);
     assert_eq!(v, json!({ "m": ["${DB_PASSWORD}"] }));
 

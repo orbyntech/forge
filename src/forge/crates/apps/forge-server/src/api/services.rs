@@ -341,6 +341,82 @@ pub async fn reveal_env(
     Ok(Json(RevealedEnv { key, value }))
 }
 
+/// Audit action of [`convert_to_stack`].
+pub const AUDIT_CONVERT: &str = "service.convert_to_stack";
+
+/// Body of `POST /services/{id}/convert-to-stack`.
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConvertInput {
+    /// Stack name (default: the service's name).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Node the stack is created on (default: the one node the service is
+    /// placed on).
+    #[serde(default)]
+    #[schemars(with = "Option<String>")]
+    pub server_id: Option<ServerId>,
+}
+
+/// `POST /services/{id}/convert-to-stack`: creates a compose stack from a
+/// container service (issue #88). Every variable, sealed ones included,
+/// moves into the stack's sealed `.env` on the server. Nothing is deployed
+/// and the service stays. Needs `deploy` on the service, `stack.manage` on
+/// its environment and, when it has sealed variables, `secret.read` (fresh
+/// MFA, not with an API key), since stack managers can edit the `.env`.
+pub async fn convert_to_stack(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<ServiceId>,
+    Json(input): Json<ConvertInput>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let app = load_own(&state, id).await?;
+    let target = ns_ref(app.environment_id);
+    caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
+
+    if app.env.iter().any(|e| e.secret) {
+        if caller.via_api_key() {
+            let why = "a service with sealed variables cannot be converted with an API key";
+            caller.audit_denied(AUDIT_CONVERT, &target, Some(app.workspace_id), why).await;
+
+            return Err(ApiError::forbidden(why));
+        }
+
+        caller.authorize(Action::SecretRead, target.clone()).await?;
+    }
+
+    let server = match input.server_id {
+        Some(s) => s,
+        None => match state.store.list_instances(id).await?.as_slice() {
+            [one] => one.server_id,
+            [] => return Err(ApiError::bad_request("the service is on no node; choose the stack's node (server_id)")),
+            _ => {
+                return Err(ApiError::bad_request(
+                    "the service is on several nodes; choose the stack's node (server_id)",
+                ));
+            }
+        },
+    };
+
+    let name = input.name.unwrap_or_else(|| app.name.clone());
+    let (content, env) = crate::service_convert::stack_of(&app, &state.envelope, &name)?;
+    let detail = crate::service_convert::audit_detail(&app, &name, &env);
+    let create = super::stacks::CreateInput {
+        environment_id: app.environment_id,
+        server_id: server,
+        name,
+        content,
+        env: None,
+        dir: None,
+        note: Some(format!("converted from service {}", app.name)),
+    };
+    let (stack, p) =
+        super::stacks::create_stack(&state, &caller, create, forge_core::stacks::StackKind::Compose, env).await?;
+    caller.audit(AUDIT_CONVERT, &target, Some(app.workspace_id), detail).await;
+
+    Ok((StatusCode::CREATED, Json(json!({ "stack": stack, "preview": crate::stacks::preview(&p) }))))
+}
+
 pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<ServiceId>) -> ApiResult<StatusCode> {
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, ns_ref(app.environment_id)).await?;
@@ -373,6 +449,12 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
 
     state.store.delete_service(id).await?;
     state.health_secrets.forget(id);
+
+    // Best effort: a stale record names a job of a service that is gone, which
+    // `covering` never matches (it checks the service id).
+    if let Err(e) = crate::privileged_approval::forget(&state.store, id).await {
+        tracing::warn!(service = %id, error = %e, "forgetting the privileged approvals failed");
+    }
     caller
         .audit("service.delete", &ns_ref(app.environment_id), Some(app.workspace_id), json!({ "service": app.name }))
         .await;
@@ -487,14 +569,46 @@ async fn privileged_mounts(
     app: &Service,
     server: ServerId,
 ) -> ApiResult<Vec<String>> {
-    let spec = build_spec(app, None).map_err(ApiError::bad_request)?;
-    let roots = crate::stacks::bind_roots(&state.store, server).await;
-    let mounts = crate::jobs::app::privileged_mounts(&spec, &roots);
-    if !mounts.is_empty() {
-        caller.authorize(Action::StackPrivileged, ns_ref(app.environment_id)).await?;
-    }
+    let mounts = mounts_needing_approval(state, app, server).await?;
+    authorize_privileged(caller, app, &mounts).await?;
 
     Ok(mounts)
+}
+
+/// The privileged settings of `app` on `server` (see [`privileged_mounts`]),
+/// without authorizing them.
+async fn mounts_needing_approval(state: &AppState, app: &Service, server: ServerId) -> ApiResult<Vec<String>> {
+    let spec = build_spec(app, None).map_err(ApiError::bad_request)?;
+    let roots = crate::stacks::bind_roots(&state.store, server).await;
+
+    Ok(crate::jobs::app::privileged_mounts(&spec, &roots))
+}
+
+/// `stack.privileged` for `mounts` (none: nothing to check). A refusal names
+/// the settings that made the deploy privileged (issue #83).
+async fn authorize_privileged(caller: &Caller, app: &Service, mounts: &[String]) -> ApiResult<()> {
+    if mounts.is_empty() {
+        return Ok(());
+    }
+
+    caller.authorize(Action::StackPrivileged, ns_ref(app.environment_id)).await.map_err(|mut e| {
+        e.message = format!(
+            "{}; privileged settings of this service: {} (a host path outside its folder and the approved read-write directory roots, or an added capability, device or sysctl)",
+            e.message,
+            mounts.join(", ")
+        );
+        e
+    })
+}
+
+/// Whose approval a deploy's privileged settings rest on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Approvals {
+    /// The caller's own (`stack.privileged`, MFA).
+    Caller,
+    /// Also an earlier MFA-approved deploy of the same settings (webhooks,
+    /// whose caller never has MFA; see `privileged_approval`).
+    Earlier,
 }
 
 /// Submits one action on `app`'s instance on `server` as the caller.
@@ -536,6 +650,18 @@ pub async fn deploy(
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
+    deploy_service(&state, &caller, id, Approvals::Caller).await
+}
+
+/// Deploys service `id` on its nodes as `caller`; `approvals` says whether
+/// an earlier approval of its privileged settings may stand in.
+pub(crate) async fn deploy_service(
+    state: &AppState,
+    caller: &Caller,
+    id: ServiceId,
+    approvals: Approvals,
+) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
+    let (state, caller) = (state.clone(), caller.clone());
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
 
@@ -557,27 +683,79 @@ pub async fn deploy(
 
     let instances = state.store.list_instances(id).await?;
     if instances.is_empty() {
-        return Err(ApiError::conflict("choose the nodes this service runs on first"));
+        return Err(ApiError::conflict(
+            "the service is not placed on any node yet: choose its nodes first (`forge services place <service> --node <node>`, or Placement in the console)",
+        ));
     }
 
     // Mounts outside the app folder and approved roots: checked for every node
     // before anything starts.
     let mut mounts = Vec::new();
+    let mut earlier = Vec::new();
 
     for i in &instances {
-        mounts.push(privileged_mounts(&state, &caller, &app, i.server_id).await?);
+        let m = mounts_needing_approval(&state, &app, i.server_id).await?;
+        let reused = match approvals {
+            Approvals::Earlier if !m.is_empty() => {
+                crate::privileged_approval::covering(&state.store, &state.store, app.id, i.server_id, &m).await?
+            }
+            _ => None,
+        };
+
+        if reused.is_none() {
+            authorize_privileged(&caller, &app, &m).await?;
+        }
+
+        mounts.push(m);
+        earlier.push(reused);
     }
 
     let nodes: Vec<ServerId> = instances.iter().map(|i| i.server_id).collect();
     let installs = install_runtimes(&state, &caller, &app, &nodes).await?;
     let runtime_installs = installs.len();
     let mut jobs = installs;
+    let mut approved_by = Vec::new();
 
-    for (i, m) in instances.iter().zip(&mounts) {
-        jobs.push(
-            submit(&state, &caller, Submit { privileged_mounts: m, ..Submit::plain(&app, i.server_id, "deploy") })
-                .await?,
-        );
+    for ((i, m), reused) in instances.iter().zip(&mounts).zip(&earlier) {
+        let job = match reused {
+            // The approving deploy's principal and context: the job engine
+            // re-checks `stack.privileged` against them at every step.
+            Some(a) => {
+                approved_by.push(a.job);
+                state
+                    .jobs
+                    .submit(crate::service_jobs::app_action_job(crate::service_jobs::AppActionRequest {
+                        app: &app,
+                        server: i.server_id,
+                        action: "deploy",
+                        tail: 0,
+                        cursor: "",
+                        privileged_mounts: m,
+                        principal: a.principal.clone(),
+                        context: a.context.clone(),
+                        idempotency_key: None,
+                    }))
+                    .await?
+            }
+            None => {
+                let job = submit(
+                    &state,
+                    &caller,
+                    Submit { privileged_mounts: m, ..Submit::plain(&app, i.server_id, "deploy") },
+                )
+                .await?;
+
+                // This approval may stand in for a later webhook deploy.
+                if !m.is_empty() && caller.ctx().mfa {
+                    crate::privileged_approval::record(&state.store, app.id, i.server_id, job.id, state.clock.now())
+                        .await?;
+                }
+
+                job
+            }
+        };
+
+        jobs.push(job);
     }
 
     let privileged: Vec<&String> =
@@ -589,7 +767,7 @@ pub async fn deploy(
             Some(app.workspace_id),
             json!({
                 "service": app.name, "nodes": instances.len(), "privileged_mounts": privileged,
-                "runtime_installs": runtime_installs,
+                "runtime_installs": runtime_installs, "approved_by_jobs": approved_by,
             }),
         )
         .await;

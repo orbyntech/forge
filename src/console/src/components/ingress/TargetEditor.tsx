@@ -22,10 +22,21 @@ export function targetLabel(t: Target, members: Member[], apps: Service[] = [], 
   }
 }
 
-/** The port a service listens on: its PORT variable, else its first published port, else 80. */
+/** The node port of a mapping `[ip:]host:container[/proto]` (a bare `container` publishes the same port). */
+export const hostPort = (mapping: string): number => {
+  const parts = mapping.split("/")[0]!.split(":");
+  return Number(parts.length >= 2 ? parts[parts.length - 2] : parts[0]) || 0;
+};
+
+/**
+ * The port a Service target reaches on each node: the service's first
+ * published host port, else its PORT variable, else 80. A target points at
+ * the node's address, so the published port is the one that answers.
+ */
 export const appPort = (a?: Service) => {
-  const env = a?.env?.find((e) => e.key === "PORT")?.value;
-  return Number(env) || Number(String(a?.spec.ports?.[0] ?? "").split(":")[0]) || 80;
+  const published = (a?.spec.ports ?? []).map((p) => hostPort(String(p))).find((p) => p > 0);
+  const env = Number(a?.env?.find((e) => e.key === "PORT")?.value);
+  return published || env || 80;
 };
 
 const KINDS = {

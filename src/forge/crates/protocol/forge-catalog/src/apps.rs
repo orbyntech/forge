@@ -29,6 +29,10 @@ pub const LOG_URL_CONTAINER: &str = "http://forge-node:5341";
 /// The host entry that makes `forge-node` the Docker host gateway.
 pub const LOG_HOST_ENTRY: &str = "forge-node:host-gateway";
 
+/// Docker's special address for the node itself in an extra host entry
+/// (`db:host-gateway`): the bridge gateway, whatever its address.
+pub const HOST_GATEWAY: &str = "host-gateway";
+
 /// The variables that point an app's logging at the node's listener for a
 /// listener URL (`LOG_URL_HOST` or `LOG_URL_CONTAINER`): `FORGE_LOG_URL`
 /// for Seq/CLEF clients, and the OpenTelemetry logs exporter's endpoint and
@@ -812,11 +816,11 @@ impl AppSpec {
                 !n.is_empty()
                     && n.len() <= 253
                     && n.bytes().all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
-                    && ip.parse::<std::net::Ipv4Addr>().is_ok()
+                    && (ip.parse::<std::net::Ipv4Addr>().is_ok() || ip == HOST_GATEWAY)
             });
 
             if !ok {
-                return Err(format!("invalid host entry `{h}` (name:ipv4)"));
+                return Err(format!("invalid host entry `{h}` (name:ipv4 or name:{HOST_GATEWAY})"));
             }
         }
 
@@ -877,13 +881,25 @@ impl AppSpec {
                     ));
                 }
 
-                // The same host-mount rules as compose stacks: never the
-                // Docker socket, system paths or Forge's own folders.
+                // Never the Docker socket, system paths or Forge's own
+                // folders, except a read-only folder inside `/etc` (such as
+                // certificates), which is privileged (see `privileged_mounts`).
                 for v in &self.volumes {
                     let Some(host) = volume_host_path(v) else { continue };
-                    if let Some(why) = crate::stacks::protected_host_path(host) {
-                        return Err(format!("volume `{v}` is not allowed: {why}"));
+                    let Some(why) = crate::stacks::protected_host_path(host) else { continue };
+                    let read_only = v.ends_with(":ro");
+
+                    if read_only && crate::stacks::read_only_system_mount_ok(host) {
+                        continue;
                     }
+
+                    let hint = if crate::stacks::read_only_system_mount_ok(host) {
+                        "; mount it read-only (`:ro`), which needs an administrator with MFA to deploy"
+                    } else {
+                        "; copy what the service needs into its own folder or an approved file root, or use a compose stack"
+                    };
+
+                    return Err(format!("volume `{v}` is not allowed: {why}{hint}"));
                 }
 
                 if !self.command.is_empty() && !clean_text(&self.command, 4096) {
@@ -1406,6 +1422,20 @@ mod tests {
         c.volumes = vec!["/srv/data/api:/data".into()];
         c.validate().unwrap();
 
+        // A read-only folder inside /etc (certificates) passes validation; it
+        // is privileged at deploy. Writable, credentials and /etc itself do not.
+        c.volumes = vec!["/etc/letsencrypt:/etc/letsencrypt:ro".into()];
+        c.validate().unwrap();
+        for v in ["/etc/letsencrypt:/c", "/etc/ssh:/s:ro", "/etc/shadow:/s:ro", "/etc/forge/x:/f:ro", "/etc/:/e:ro"] {
+            c.volumes = vec![v.into()];
+            let e = c.validate().unwrap_err();
+            assert!(e.contains("not allowed"), "{v}: {e}");
+        }
+
+        c.volumes = vec!["/etc/letsencrypt:/c".into()];
+        assert!(c.validate().unwrap_err().contains("read-only"), "the refusal says what to change");
+        c.volumes = vec!["/srv/data/api:/data".into()];
+
         // Named Docker volumes: a safe name and an absolute target.
         c.volumes = vec!["pgdata:/var/lib/postgresql/data".into(), "cache_1:/cache:ro".into()];
         c.validate().unwrap();
@@ -1482,6 +1512,9 @@ mod tests {
         c.labels.clear();
         c.extra_hosts = vec!["db:not-an-ip".into()];
         assert!(c.validate().is_err());
+        c.extra_hosts = vec!["db:host-gateway".into()];
+        c.validate().unwrap();
+        c.extra_hosts.clear();
     }
 
     #[test]

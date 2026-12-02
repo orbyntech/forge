@@ -174,7 +174,11 @@ pub fn privileged_mounts(spec: &AppSpec, roots: &[String]) -> Vec<String> {
     let mounts = spec.volumes.iter().filter(|v| {
         // A named volume is Docker's storage, never a host folder.
         let Some(host) = forge_catalog::apps::volume_host_path(v) else { return false };
-        normalize_abs(host).is_none_or(|h| !allowed.iter().any(|r| within(&h, r)))
+
+        // A system path (a read-only `/etc` folder, the only kind a service
+        // may mount) stays privileged even inside an approved root.
+        normalize_abs(host)
+            .is_none_or(|h| forge_catalog::stacks::is_system_path(&h) || !allowed.iter().any(|r| within(&h, r)))
     });
 
     // Added capabilities, devices and sysctls need the same approval, as
@@ -1096,6 +1100,10 @@ mod tests {
 
         // Without approved roots only the app folder is plain.
         assert_eq!(privileged_mounts(&container(&["/srv/data/api:/d"]), &[]).len(), 1);
+
+        // A read-only `/etc` folder (issue #89) is privileged, even inside an approved root.
+        let certs = "/etc/letsencrypt:/certs:ro";
+        assert_eq!(privileged_mounts(&container(&[certs]), &["/etc".to_owned()]), vec![certs.to_owned()]);
 
         // A named volume is Docker storage, not a host folder: never privileged.
         assert!(privileged_mounts(&container(&["pgdata:/var/lib/postgresql/data"]), &[]).is_empty());

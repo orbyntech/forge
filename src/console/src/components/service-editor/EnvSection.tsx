@@ -58,7 +58,8 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
     const env = [...rows];
     for (const { key, value: v } of parseDotenv(t)) {
       const at = env.findIndex((e) => e.key === key);
-      const row = { key, value: v, secret: looksSecret(key) || (at >= 0 && !!env[at]?.secret) };
+      // An existing row keeps its choice; the name only guesses for a new one.
+      const row = { key, value: v, secret: at >= 0 ? !!env[at]?.secret : looksSecret(key) };
       if (at >= 0) env[at] = row;
       else env.push(row);
     }
@@ -156,7 +157,7 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
                         value={e.key}
                         placeholder="NAME"
                         spellCheck={false}
-                        onChange={(ev) => setRow(i, { key: ev.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"), secret: e.secret || looksSecret(ev.target.value) })}
+                        onChange={(ev) => setRow(i, { key: ev.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"), secret: e.value ? e.secret : e.secret || looksSecret(ev.target.value) })}
                       />
                     </td>
                     <td className="px-2 py-1">

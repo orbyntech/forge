@@ -495,6 +495,67 @@ pub struct UpdateInput {
     /// value means someone changed the stack since: `409 stale_version`.
     #[serde(default)]
     pub version: Option<i64>,
+    /// Variables set (`Some`) or removed (`None`) over the resulting `.env`;
+    /// not part of the API (a webhook's `FORGE_TAG`).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub env_set: BTreeMap<String, Option<String>>,
+}
+
+/// The `.env` variable a stack webhook's tag sets (issue #95): the compose
+/// file chooses which images follow it (`image: app:${FORGE_TAG}`).
+pub const TAG_VARIABLE: &str = "FORGE_TAG";
+
+/// Whether `compose` refers to [`TAG_VARIABLE`] (`${FORGE_TAG}`,
+/// `${FORGE_TAG:-latest}` or `$FORGE_TAG`).
+#[must_use]
+pub fn uses_tag_variable(compose: &str) -> bool {
+    compose.contains(&format!("${{{TAG_VARIABLE}}}"))
+        || compose.contains(&format!("${{{TAG_VARIABLE}:"))
+        || compose.contains(&format!("${{{TAG_VARIABLE}-"))
+        || compose.match_indices(&format!("${TAG_VARIABLE}")).any(|(at, m)| {
+            compose[at + m.len()..].chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+        })
+}
+
+/// Sets (or with `None` removes) the stack's [`TAG_VARIABLE`] as a new
+/// revision, audited as `stack.update`. Refused when the compose file does
+/// not use it, since the tag would change nothing. Returns the value it had.
+pub(super) async fn set_tag(
+    state: &AppState,
+    caller: &Caller,
+    id: StackId,
+    tag: Option<&str>,
+) -> ApiResult<Option<String>> {
+    let stack = load(state, id).await?;
+    let rev =
+        state.store.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
+
+    if tag.is_some() && !uses_tag_variable(&rev.content) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+            format!(
+                "the stack's compose file does not use ${{{TAG_VARIABLE}}}; write the images that follow a delivery's tag as `image: <repo>:${{{TAG_VARIABLE}}}`"
+            ),
+        ));
+    }
+
+    let previous = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal)?.remove(TAG_VARIABLE);
+    let input = UpdateInput {
+        content: None,
+        env: None,
+        dir: None,
+        note: Some(match tag {
+            Some(t) => format!("webhook: {TAG_VARIABLE}={t}"),
+            None => format!("webhook: {TAG_VARIABLE} restored"),
+        }),
+        version: None,
+        env_set: BTreeMap::from([(TAG_VARIABLE.to_owned(), tag.map(str::to_owned))]),
+    };
+    update_stack(state, caller, id, input, None).await?;
+
+    Ok(previous)
 }
 
 fn stale_version() -> ApiError {
@@ -538,7 +599,15 @@ pub(super) async fn update_stack(
         state.store.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
 
     let stored_env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal)?;
-    let env = env_input(input.env.as_deref())?.unwrap_or_else(|| stored_env.clone());
+    let mut env = env_input(input.env.as_deref())?.unwrap_or_else(|| stored_env.clone());
+
+    for (k, v) in &input.env_set {
+        match v {
+            Some(v) => env.insert(k.clone(), v.clone()),
+            None => env.remove(k),
+        };
+    }
+
     let env_changed = env != stored_env;
 
     if input.dir.is_some() {

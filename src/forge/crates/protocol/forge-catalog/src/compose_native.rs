@@ -1617,6 +1617,34 @@ pub fn export(name: Option<&str>, services: &[FileService]) -> String {
     crate::stacks::to_yaml(&Value::Object(top))
 }
 
+/// One container service as a plain Compose service for a compose stack
+/// (issue #88): no Forge extension (`x-forge`) and, of `deploy`, only the
+/// resource limits. Refused for a native service and for vault-mounted
+/// secret or config files, which compose stacks do not take.
+pub fn compose_service(s: &FileService) -> Result<Value, String> {
+    if s.runtime != Runtime::Container {
+        return Err("only a container service can become a compose stack".into());
+    }
+
+    if !s.spec.secret_files.is_empty() {
+        return Err("the service mounts credential vault files, which a compose stack cannot; remove them first".into());
+    }
+
+    let mut v = service_value(s, &BTreeMap::new());
+
+    if let Some(m) = v.as_object_mut() {
+        m.remove("x-forge");
+        let resources = m.get("deploy").and_then(|d| d.get("resources")).cloned();
+        m.remove("deploy");
+
+        if let Some(r) = resources {
+            m.insert("deploy".into(), json!({ "resources": r }));
+        }
+    }
+
+    Ok(v)
+}
+
 /// The compose key of every referenced vault item: the item name when it
 /// is a valid key, otherwise a cleaned form made unique.
 fn object_keys(services: &[FileService]) -> BTreeMap<(FileKind, String), String> {
