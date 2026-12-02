@@ -142,23 +142,28 @@ export function TimeSeries({
         ))}
         {ht !== undefined && <line x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={height - PAD.b} stroke="var(--color-faint)" vectorEffect="non-scaling-stroke" />}
       </svg>
-      {hover !== null && ht !== undefined && (
-        <div
-          className="pointer-events-none absolute top-1 z-10 rounded-md border border-line bg-panel px-2 py-1 text-[11px] shadow-md"
-          style={{ left: `${Math.min(80, Math.max(2, ((x(ht) / W) * 100) - 10))}%` }}
-        >
-          <div className="text-faint">{clock(ht)}</div>
-          {series.map((s) => {
-            const v = s.values[hover];
-            return (
-              <div key={s.label} className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full" style={{ background: s.color }} />
-                {s.label}: <span className="font-medium">{v === null || v === undefined ? "—" : format(v)}</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {hover !== null && ht !== undefined && (() => {
+        // Beside the cursor, on whichever side has room, so the box never gets squeezed at an edge.
+        const at = (x(ht) / W) * 100;
+        const side = at > 50 ? { right: `calc(${100 - at}% + 8px)` } : { left: `calc(${at}% + 8px)` };
+        return (
+          <div className="pointer-events-none absolute top-1 z-10 max-w-[min(320px,90%)] rounded-md border border-line bg-panel px-2 py-1 text-[11px] whitespace-nowrap shadow-md" style={side}>
+            <div className="text-faint">{clock(ht)}</div>
+            {series.map((s) => {
+              const v = s.values[hover];
+              return (
+                <div key={s.label} className="flex min-w-0 items-center gap-1.5">
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
+                  <span className="min-w-0 flex-1 truncate" title={s.label}>
+                    {s.label}
+                  </span>
+                  <span className="shrink-0 pl-2 font-medium tabular-nums">{v === null || v === undefined ? "—" : format(v)}</span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
       {times.length === 0 && <div className="absolute inset-0 grid place-items-center text-xs text-faint">Waiting for samples…</div>}
     </div>
   );
