@@ -18,7 +18,7 @@ import {
   type ContainerSummary,
   type ServiceAction,
 } from "../../api/hooks";
-import { useSites, type Site } from "../../api/ingress";
+import { domainHref, siteTargets, useSites, type Site } from "../../api/ingress";
 import { useStack } from "../../api/stacks";
 import type { Cluster, Environment, PublishedPort, Role, Server, Service, ServiceInstance } from "../../api/types";
 import { useTerminals } from "../../app/terminals";
@@ -77,14 +77,20 @@ interface Port {
   proto: string;
   /** Ports in a collapsed range (`host…host+span-1 → target…target+span-1`); 1 for a single port. */
   span: number;
+  /** The address the port is bound to when not every address (`127.0.0.1`, `::1`, a specific IP). */
+  ip?: string;
 }
+
+/** Wildcard bindings (every address) are the node's address; anything else is shown as bound. */
+const WILDCARDS = new Set(["", "0.0.0.0", "::", "[::]"]);
+const isLoopback = (ip: string | undefined) => !!ip && (ip.startsWith("127.") || ip === "::1" || ip === "[::1]");
 
 /** Collapses consecutive mappings (same proto, both offsets +1) into range entries. */
 function collapse(ports: Port[]): Port[] {
   const out: Port[] = [];
   for (const p of ports) {
     const last = out[out.length - 1];
-    if (last && last.proto === p.proto && !!last.host === !!p.host && p.target === last.target + last.span && (!p.host || p.host === (last.host ?? 0) + last.span)) last.span += 1;
+    if (last && last.proto === p.proto && last.ip === p.ip && !!last.host === !!p.host && p.target === last.target + last.span && (!p.host || p.host === (last.host ?? 0) + last.span)) last.span += 1;
     else out.push({ ...p });
   }
   return out;
@@ -96,12 +102,13 @@ const range = (from: number, span: number) => (span > 1 ? `${from}-${from + span
 function parsePorts(list: string[] | undefined): Port[] {
   const out = new Map<string, Port>();
   for (const s of Array.isArray(list) ? list : []) {
-    const m = /:(\d+)->(\d+)\/(\w+)$/.exec(s) ?? /^()(\d+)\/(\w+)$/.exec(s);
+    const m = /^(.*):(\d+)->(\d+)\/(\w+)$/.exec(s) ?? /^()()(\d+)\/(\w+)$/.exec(s);
     if (!m) continue;
-    const p: Port = { host: m[1] ? Number(m[1]) : undefined, target: Number(m[2]), proto: m[3] ?? "tcp", span: 1 };
-    out.set(`${p.host ?? ""}:${p.target}/${p.proto}`, p);
+    const ip = WILDCARDS.has(m[1] ?? "") ? undefined : m[1];
+    const p: Port = { host: m[2] ? Number(m[2]) : undefined, target: Number(m[3]), proto: m[4] ?? "tcp", span: 1, ...(ip ? { ip } : {}) };
+    out.set(`${p.ip ?? ""}|${p.host ?? ""}:${p.target}/${p.proto}`, p);
   }
-  return collapse([...out.values()].sort((a, b) => a.proto.localeCompare(b.proto) || (a.host ?? 1e9) - (b.host ?? 1e9) || a.target - b.target));
+  return collapse([...out.values()].sort((a, b) => a.proto.localeCompare(b.proto) || (a.ip ?? "").localeCompare(b.ip ?? "") || (a.host ?? 1e9) - (b.host ?? 1e9) || a.target - b.target));
 }
 
 const fromPublished = (ps: PublishedPort[] | undefined): Port[] =>
@@ -112,19 +119,28 @@ const fromPublished = (ps: PublishedPort[] | undefined): Port[] =>
       .sort((a, b) => a.proto.localeCompare(b.proto) || (a.host ?? 1e9) - (b.host ?? 1e9) || a.target - b.target),
   );
 
-/** Fetch only once the element scrolls into view. */
+/** Fetch only once the element scrolls into view (`seen`); `visible` says whether it is in view now, for polling. */
 function useSeen<T extends Element>() {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);
+  const [visible, setVisible] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || seen) return;
-    if (typeof IntersectionObserver === "undefined") return setSeen(true);
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setSeen(true));
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setSeen(true);
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver((es) => {
+      const on = es.some((e) => e.isIntersecting);
+      setVisible(on);
+      if (on) setSeen(true);
+    });
     io.observe(el);
     return () => io.disconnect();
-  }, [seen]);
-  return [ref, seen] as const;
+  }, []);
+  return [ref, seen, visible] as const;
 }
 
 interface Row {
@@ -404,6 +420,12 @@ function GroupHeader({ open, onToggle, count, level, children }: { open: boolean
 }
 
 /** Container names of a service on this node: Forge's naming for apps, the stack's last `compose ps` for compose services. */
+/** The server's `ns_slug`: an environment name as used in Compose project names. */
+function nsSlug(name: string): string {
+  const s = name.toLowerCase().replace(/[^a-z0-9]/g, "-").split("-").filter(Boolean).join("-");
+  return /^[0-9]/.test(s) ? `ns-${s}` : s;
+}
+
 function useContainerNames(r: Row, node: Server, list: ContainerSummary[] | undefined): string[] {
   const stack = useStack(isStackService(r.app) ? r.app.spec?.stack_id : undefined).data;
   if (r.kind !== "container" || r.inst.status === "pending") return [];
@@ -411,7 +433,11 @@ function useContainerNames(r: Row, node: Server, list: ContainerSummary[] | unde
     const n = (stack?.nodes ?? []).find((x) => x.server_id === node.id);
     const fromStack = (Array.isArray(n?.state) ? n.state : []).filter((x) => x.service === r.app.spec?.service && x.name).map((x) => x.name);
     if (fromStack.length) return fromStack;
-    return (list ?? []).filter((c) => c.labels?.["com.docker.compose.service"] === r.app.spec?.service && (c.labels?.["com.docker.compose.project"] ?? "").includes(r.app.spec?.stack ?? "\u0000")).map((c) => c.name);
+    // The project is `forge-<environment>-<stack>`, matched exactly: `web` must not match `webshop`.
+    const envName = r.env?.name;
+    const project = envName && r.app.spec?.stack ? `forge-${nsSlug(envName)}-${r.app.spec.stack}` : undefined;
+    if (!project) return [];
+    return (list ?? []).filter((c) => c.labels?.["com.docker.compose.service"] === r.app.spec?.service && c.labels?.["com.docker.compose.project"] === project).map((c) => c.name);
   }
   return [`forge-app-${r.app.spec?.environment ?? r.env?.name ?? ""}-${r.app.name}`];
 }
@@ -477,11 +503,12 @@ function Runtime({ r, ctx, limit }: { r: Row; ctx: Ctx; limit?: number }) {
 }
 
 function ContainerLine({ name, ctx, fallback, serviceId, limit }: { name: string; ctx: Ctx; fallback: Port[]; serviceId: string; limit?: number }) {
-  const [ref, seen] = useSeen<HTMLDivElement>();
+  const [ref, seen, visible] = useSeen<HTMLDivElement>();
   const summary = ctx.containers?.find((c) => c.name === name);
   const running = !summary || summary.state === "running";
   const inspect = useContainerInspect(ctx.node.id, name, { enabled: seen && !!summary }).data?.result;
-  const stats = useContainerStats(ctx.node.id, name, seen && !!summary && running).data;
+  // Stats poll, so only while the line is on screen.
+  const stats = useContainerStats(ctx.node.id, name, visible && !!summary && running).data;
   const ports = summary ? parsePorts(summary.ports) : fallback;
   const ips = Array.isArray(inspect?.network_ips) ? inspect.network_ips : [];
   return (
@@ -519,13 +546,12 @@ function ContainerLine({ name, ctx, fallback, serviceId, limit }: { name: string
 const inRange = (x: number, from: number, span: number) => x >= from && x < from + span;
 
 /** Endpoint domains that route to this service on `port` (container or published), with their scheme. */
-function domainsFor(sites: Site[], serviceId: string, p: Port): { url: string; name: string }[] {
-  const out: { url: string; name: string }[] = [];
+function domainsFor(sites: Site[], serviceId: string, p: Port): { url?: string; name: string }[] {
+  const out: { url?: string; name: string }[] = [];
   for (const s of sites) {
-    const targets = [...(Array.isArray(s.config?.targets) ? s.config.targets : []), ...(Array.isArray(s.config?.standby_targets) ? s.config.standby_targets : [])];
-    if (!targets.some((t) => t?.kind === "app" && t.service_id === serviceId && (inRange(t.port, p.target, p.span) || (!!p.host && inRange(t.port, p.host, p.span))))) continue;
+    if (!siteTargets(s).some((t) => t.kind === "app" && t.service_id === serviceId && (inRange(t.port, p.target, p.span) || (!!p.host && inRange(t.port, p.host, p.span))))) continue;
     const scheme = s.config?.spec?.tls && s.config.spec.tls !== "off" ? "https" : "http";
-    for (const d of Array.isArray(s.config?.spec?.domains) ? s.config.spec.domains : []) if (d) out.push({ name: d, url: `${scheme}://${d.replace(/^\*\./, "")}` });
+    for (const d of Array.isArray(s.config?.spec?.domains) ? s.config.spec.domains : []) if (d) out.push({ name: d, url: domainHref(d, scheme) });
   }
   return out;
 }
@@ -536,15 +562,23 @@ function PortCard({ p, ctx, serviceId, mapping }: { p: Port; ctx: Ctx; serviceId
     <div className="flex min-w-0 flex-col gap-2">
       <div className="font-mono text-[12px] tabular-nums break-all">{mapping}</div>
       {!p.host && <div className="text-[11px] text-muted">Internal only: exposed on the container network, not published on the node.</div>}
+      {p.host && isLoopback(p.ip) && <div className="text-[11px] text-muted">Bound to {p.ip}: reachable only from the node itself.</div>}
+      {p.host && p.ip && !isLoopback(p.ip) && <div className="text-[11px] text-muted">Bound to {p.ip} only, not every address of the node.</div>}
       <div>
         <div className="mb-0.5 text-[10px] tracking-wide text-faint uppercase">Domains</div>
         {domains.length ? (
           <ul className="flex flex-col gap-0.5">
             {domains.map((d) => (
-              <li key={d.url} className="min-w-0 truncate">
-                <a href={d.url} target="_blank" rel="noreferrer" className="font-mono text-[11px] text-accent hover:underline" title={d.url}>
-                  {d.url}
-                </a>
+              <li key={d.name} className="min-w-0 truncate">
+                {d.url ? (
+                  <a href={d.url} target="_blank" rel="noreferrer" className="font-mono text-[11px] text-accent hover:underline" title={d.url}>
+                    {d.url}
+                  </a>
+                ) : (
+                  <span className="font-mono text-[11px]" title={`Wildcard: matches any name under ${d.name.slice(2)}`}>
+                    {d.name}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -565,7 +599,8 @@ function PortCard({ p, ctx, serviceId, mapping }: { p: Port; ctx: Ctx; serviceId
 /** `host:20719 → 8080/tcp`, `host:30000-30010 → 30000-30010/udp` or `8080/tcp` for an unpublished port. */
 function mappingOf(p: Port, host: string | undefined): string {
   const target = `${range(p.target, p.span)}/${p.proto}`;
-  return p.host ? `${host ?? "node"}:${range(p.host, p.span)} → ${target}` : target;
+  const addr = p.ip ? (p.ip.includes(":") && !p.ip.startsWith("[") ? `[${p.ip}]` : p.ip) : (host ?? "node");
+  return p.host ? `${addr}:${range(p.host, p.span)} → ${target}` : target;
 }
 
 const chip = "inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-line px-1 font-mono text-[11px] leading-4 tabular-nums focus-visible:outline-2 focus-visible:outline-accent";
@@ -577,7 +612,7 @@ function Ports({ ports, ctx, serviceId, limit }: { ports: Port[]; ctx: Ctx; serv
   return (
     <ul className="mt-0.5 flex min-w-0 flex-wrap gap-1 pl-4">
       {shown.map((p) => (
-        <li key={`${p.proto}:${p.host ?? "i"}:${p.target}`} className="min-w-0">
+        <li key={`${p.proto}:${p.ip ?? ""}:${p.host ?? "i"}:${p.target}`} className="min-w-0">
           <PortChip p={p} ctx={ctx} serviceId={serviceId} />
         </li>
       ))}
@@ -589,7 +624,7 @@ function Ports({ ports, ctx, serviceId, limit }: { ports: Port[]; ctx: Ctx; serv
                 <div className="text-[10px] tracking-wide text-faint uppercase">All {ports.length} ports</div>
                 <ul className="flex flex-col gap-0.5">
                   {ports.map((p) => (
-                    <li key={`${p.proto}:${p.host ?? "i"}:${p.target}`} className="font-mono text-[11px] tabular-nums break-all">
+                    <li key={`${p.proto}:${p.ip ?? ""}:${p.host ?? "i"}:${p.target}`} className="font-mono text-[11px] tabular-nums break-all">
                       {mappingOf(p, ctx.host)}
                       {!p.host && <span className="ml-1 font-sans text-faint">internal</span>}
                     </li>

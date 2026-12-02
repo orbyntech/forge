@@ -496,20 +496,33 @@ export const siteKinds = (
   ]),
 ];
 
-const targetsApp = (list: Target[] | undefined, appId: string) =>
-  (list ?? []).some((t) => t?.kind === "app" && t.service_id === appId);
-/** The endpoints that route to service `appId`, as an active or a standby target. */
+const arrOf = <T>(x: T[] | undefined): T[] => (Array.isArray(x) ? x : []);
+/** Every target of an endpoint: active and standby, of the site and of each path rule. */
+export const siteTargets = (s: Site | undefined): Target[] =>
+  [
+    ...arrOf(s?.config?.targets),
+    ...arrOf(s?.config?.standby_targets),
+    ...arrOf(s?.config?.spec?.rules).flatMap((r) => [
+      ...arrOf(r?.targets),
+      ...arrOf(r?.standby_targets),
+    ]),
+  ].filter(Boolean);
+/** The endpoints that route to service `appId`, as an active or a standby target, of the site or of a path rule. */
 export const sitesForApp = (
   sites: Site[] | undefined,
   appId: string | undefined,
 ): Site[] =>
   appId
-    ? (sites ?? []).filter(
-        (s) =>
-          targetsApp(s.config?.targets, appId) ||
-          targetsApp(s.config?.standby_targets, appId),
+    ? (sites ?? []).filter((s) =>
+        siteTargets(s).some((t) => t.kind === "app" && t.service_id === appId),
       )
     : [];
+/** A link for an endpoint domain, or undefined for a wildcard (`*.example.com` has no single address to open). */
+export const domainHref = (
+  domain: string,
+  scheme: "http" | "https",
+): string | undefined =>
+  domain.startsWith("*.") ? undefined : `${scheme}://${domain}`;
 
 /** How many replicas (active) and standbys a service's placements give an endpoint. */
 export const fanOut = (instances: ServiceInstance[] | undefined) => {
