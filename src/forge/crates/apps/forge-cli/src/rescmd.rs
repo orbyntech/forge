@@ -105,6 +105,27 @@ pub enum StacksCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Follow the tags of the stack's images: the server asks their
+    /// registries every `--every` minutes and deploys the stack again (with
+    /// pull) when a tag points at a new digest. Images written
+    /// `repo:${FORGE_TAG}` follow the tag the stack's .env holds. Without
+    /// flags, shows the watch.
+    Watch {
+        stack: String,
+        /// Minutes between checks, 5 to 1440.
+        #[arg(long, value_name = "MINUTES")]
+        every: Option<u32>,
+        /// Redeploy only inside this daily window, `HH:MM-HH:MM` in UTC.
+        #[arg(long, value_name = "HH:MM-HH:MM", requires = "every")]
+        window: Option<String>,
+        /// Stop following the tags.
+        #[arg(long, conflicts_with_all = ["every", "window"])]
+        off: bool,
+        #[arg(long)]
+        environment: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Deploy an older revision (default: the one before the deployed one).
     Rollback {
         stack: String,
@@ -436,6 +457,30 @@ pub async fn stacks(g: &Global, cmd: StacksCmd) -> Result<()> {
             let body = json!({ "revision": revision, "services": services, "pull": pull });
             let started = api.post(&format!("/api/v1/stacks/{id}/deploy"), &body).await?;
             jobs_result(g, &mut api, started, wait, wait_timeout_secs).await
+        }
+        StacksCmd::Watch { stack, every, window, off, environment, yes } => {
+            let s = resolve_stack(&mut api, &stack, environment.as_deref()).await?;
+            let (id, name) = (s["stack"]["id"].as_str().unwrap_or_default().to_owned(), s["stack"]["name"].clone());
+            let path = format!("/api/v1/stacks/{id}/watch");
+
+            if off {
+                confirm(g, yes, &format!("Stop following the image tags of stack {name} ({})?", t.server))?;
+                api.call(reqwest::Method::DELETE, &path, None).await?;
+
+                return Ok(());
+            }
+
+            let Some(every) = every else { return show(g, &api.get(&path).await?, None) };
+            confirm(
+                g,
+                yes,
+                &format!(
+                    "Check the images of stack {name} every {every} minutes and deploy it again when a tag moves ({})?",
+                    t.server
+                ),
+            )?;
+            let body = json!({ "interval_minutes": every, "window": window });
+            show(g, &api.call(reqwest::Method::PUT, &path, Some(&body)).await?, None)
         }
         StacksCmd::Rollback { stack, environment, to, wait, wait_timeout_secs, yes } => {
             let s = resolve_stack(&mut api, &stack, environment.as_deref()).await?;

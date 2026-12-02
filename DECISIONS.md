@@ -6261,3 +6261,11 @@ hand.
 **Why.** Without (1) an image edit turned the watch into a request to any HTTPS host; without (2) a registry could name a realm elsewhere and receive the credential; without (3) a deploy that failed once was never retried; without (4) a slow registry call could bring back a watch an operator turned off.
 
 **Trade-offs.** Settings have no compare-and-set, so (4) narrows the race to one read and write rather than closing it. Separating watch settings from watch state into their own table would close it; that is left until watches need more state.
+
+## D-201 Compose stacks can watch their image tags
+
+**Decision.** `PUT /stacks/{id}/watch` (`forge stacks watch`) stores a watch per stack under `stack.tag_watch.<stack>`, with the same `Watch` object, loop, registry allowlist, trusted token realm, failure counting, deploy following and merge-on-save as service watches (D-195, D-199). A check reads the images of the latest revision with the `.env` applied, asks each registry for its tag's digest and compares one combined fingerprint (`sha256` of the sorted `image digest` lines). A change submits a `stack.action` deploy with `pull` per node of the plan, as the person who set the watch, keyed `stack-tag-watch:<stack>:<node>:<fingerprint>:<attempt>`. A `FORGE_TAG`-driven image follows the value in `.env`: the watch does not pick new tags by itself; a webhook (D-197) or an edit changes `FORGE_TAG`, and the watch follows that tag's digest.
+
+**Why.** Stacks could follow a tag only through a webhook (issue #95); a registry without webhooks needed a manual deploy.
+
+**Trade-offs.** Stacks have no stored privileged approval (D-193 is per service), so a privileged stack is held and audited instead of reusing an approval. Picking the "newest" tag for `FORGE_TAG` was left out: tag order is not defined by registries. Swarm stacks are not watched.
