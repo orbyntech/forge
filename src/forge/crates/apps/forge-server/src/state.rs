@@ -575,6 +575,7 @@ impl Services {
             apps: Arc::new(store.clone()),
             envelope: envelope.clone(),
             clock: clock.clone(),
+            registries: registries.clone(),
         }));
         let stack_rollout_engine = Arc::new(std::sync::OnceLock::new());
         registry.register(Arc::new(crate::jobs::stack_rollout::StackRolloutJob {

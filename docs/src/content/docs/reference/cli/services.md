@@ -1087,7 +1087,7 @@ Needs `deploy` on the environment.
 **Synopsis**
 
 ```text
-forge services remove [OPTIONS] --node <NODE> <SERVICE>
+forge services remove [OPTIONS] <SERVICE>
 ```
 
 **Arguments and flags**
@@ -1095,7 +1095,7 @@ forge services remove [OPTIONS] --node <NODE> <SERVICE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | — | yes | The service | `xcweb` |
-| `--node <NODE>` | node id, host name or display name | — | yes | The node to take it off | `--node lab-c` |
+| `--node <NODE>` | node id, host name or display name | the service's only node | no | The node to take it off. Needed when the service runs on more than one node; the error then lists them | `--node lab-c` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab-test` |
 | `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 

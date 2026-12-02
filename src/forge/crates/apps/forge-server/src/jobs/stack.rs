@@ -14,12 +14,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_catalog::stacks::{STACK_RUNTIME, StackOp, project_name, with_dependencies};
+use forge_catalog::stacks::{STACK_RUNTIME, StackOp, interpolate, project_name, with_dependencies};
+use forge_catalog::swarm::RegistryAuth;
 use forge_core::files::FileRepository;
 use forge_core::model::{AgentStatus, Service, ServiceInstance};
 use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, TenancyRepository};
+use forge_core::registries::image_host;
 use forge_core::stacks::{Stack, StackNode, StackRepository};
-use forge_core::{Action, Clock, ServerId, ServiceId, StackId};
+use forge_core::{Action, Clock, ServerId, ServiceId, StackId, WorkspaceId};
 use forge_jobs::{JobHandler, StepContext, StepError};
 use forge_proto::messages::StackAction;
 use forge_proto::{Command, CommandSigner};
@@ -28,7 +30,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::agent_hub::CommandQueue;
-use crate::stacks::{Deps, node_part, ns_slug, open_env, plan, stack_dir};
+use crate::stacks::{Deps, node_part, ns_slug, open_env, parse_compose, plan, stack_dir};
 
 /// The job kind.
 pub const KIND: &str = "stack.action";
@@ -75,6 +77,19 @@ pub struct StackJob {
     pub apps: Arc<dyn ServiceRepository>,
     pub envelope: Envelope,
     pub clock: Arc<dyn Clock>,
+    /// Credentials for the registries serving the stack's images (D-158).
+    pub registries: Arc<crate::registries::RegistryService>,
+}
+
+/// The `image` of each service of `tree` that `keep` accepts.
+fn images_of(tree: &Value, keep: impl Fn(&str) -> bool) -> Vec<String> {
+    let Some(services) = tree.get("services").and_then(Value::as_object) else { return Vec::new() };
+
+    services
+        .iter()
+        .filter(|(name, _)| keep(name))
+        .filter_map(|(_, svc)| svc.get("image").and_then(Value::as_str).map(str::to_owned))
+        .collect()
 }
 
 fn payload(ctx: &StepContext) -> Result<Payload, StepError> {
@@ -111,6 +126,41 @@ impl StackJob {
             facts: self.facts.as_ref(),
             forge_dns: self.forge_dns.clone(),
         }
+    }
+
+    /// The credentials of the Forge registries serving `images`, one per
+    /// registry host. Resolved at dispatch and sent only in the signed
+    /// command, never stored in the job.
+    async fn registry_auths(&self, ws: WorkspaceId, images: &[String]) -> Result<Vec<RegistryAuth>, StepError> {
+        let mut hosts = BTreeSet::new();
+        let mut auths = Vec::new();
+
+        for image in images {
+            if !hosts.insert(image_host(image)) {
+                continue;
+            }
+
+            if let Some(a) = self.registries.auth_for(ws, image).await.map_err(retry)? {
+                auths.push(a);
+            }
+        }
+
+        Ok(auths)
+    }
+
+    /// The images of the revision deployed on this node (for `pull`).
+    async fn deployed_images(&self, p: &Payload, stack: &Stack) -> Result<Vec<String>, StepError> {
+        let Some(node) = self.node(p).await? else { return Ok(Vec::new()) };
+
+        let Some(rev) = self.stacks.get_revision(stack.id, node.revision).await.map_err(retry)? else {
+            return Ok(Vec::new());
+        };
+
+        let env = open_env(&self.envelope, stack.id, stack.env_sealed.as_deref()).map_err(fatal)?;
+        let tree = parse_compose(&rev.content).map_err(fatal)?;
+        let tree = interpolate(&tree, &env).map_err(fatal)?;
+
+        Ok(images_of(&tree, |s| node.services.iter().any(|n| n == s)))
     }
 
     async fn load(&self, p: &Payload) -> Result<(Stack, String), StepError> {
@@ -237,10 +287,29 @@ impl StackJob {
                 let part =
                     node_part(&pl, node, &ns, &stack.name, stack.dir.as_deref(), &env, p.privileged).map_err(fatal)?;
                 let all: Vec<String> = node.services.iter().cloned().collect();
+                let images = images_of(&pl.interpolated, |s| node.services.contains(s));
+                let registry_auths = self.registry_auths(stack.workspace_id, &images).await?;
+                let op = StackOp::Deploy { part: Box::new(part), services: selected, pull: p.pull, registry_auths };
 
-                return Ok((StackOp::Deploy { part: Box::new(part), services: selected, pull: p.pull }, all));
+                return Ok((op, all));
             }
-            "service" => StackOp::Service { project, dir, action: p.action.clone(), services: p.services.clone() },
+            "service" => {
+                let registry_auths = if p.action == "pull" {
+                    let images = self.deployed_images(p, &stack).await?;
+
+                    self.registry_auths(stack.workspace_id, &images).await?
+                } else {
+                    Vec::new()
+                };
+
+                StackOp::Service {
+                    project,
+                    dir,
+                    action: p.action.clone(),
+                    services: p.services.clone(),
+                    registry_auths,
+                }
+            }
             "down" => StackOp::Down { project, dir, volumes: p.volumes },
             "ps" => StackOp::Ps { project, dir },
             "logs" => StackOp::Logs { project, dir, service: p.service.clone(), tail: p.tail },

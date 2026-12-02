@@ -6261,3 +6261,11 @@ hand.
 **Why.** Without (1) an image edit turned the watch into a request to any HTTPS host; without (2) a registry could name a realm elsewhere and receive the credential; without (3) a deploy that failed once was never retried; without (4) a slow registry call could bring back a watch an operator turned off.
 
 **Trade-offs.** Settings have no compare-and-set, so (4) narrows the race to one read and write rather than closing it. Separating watch settings from watch state into their own table would close it; that is left until watches need more state.
+
+## D-200 Compose stacks use Forge's registry credentials, adopted services follow their container, a domain belongs to one site
+
+**Decision.** (1) A stack deploy and a stack `pull` carry, in the signed `StackOp`, the `X-Registry-Auth` of each Forge registry serving one of the node part's images (one per host, resolved at dispatch, never stored in the job). The helper writes them as `auths` into a fresh `config.json` (0600) in a random folder under `/run/forge-stack-auth` (0700), sets `DOCKER_CONFIG` for that one `docker compose` command and removes the folder afterwards; root's `cli-plugins` folder is linked in so a per-user Compose plugin is still found. The field is omitted when empty, so older helpers keep working for stacks without stored registries. (2) The agent's container-state push now lists every container with its `name` (unlabelled ones with an empty `app`); the reconciler records an adopted service's instance state from the container of that name, and still never restarts or redeploys it. A push without names (older agent) changes nothing. (3) Saving a site whose domain another site of the workspace lists is refused with `409 domain_taken`, compared case-insensitively without a trailing dot.
+
+**Why.** (1) Compose stacks pulled with whatever root's Docker config held, unlike single containers. (2) A `docker compose stop` outside Forge never showed on an adopted service. (3) Two sites on one host fight over the edge configuration.
+
+**Trade-offs.** An older helper receiving credentials refuses the command (unknown field) and must be updated. The state push grows by the node's unlabelled containers.

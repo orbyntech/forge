@@ -216,3 +216,29 @@ async fn basic_auth_stores_only_hashes_and_never_returns_them() {
     let (s, _) = admin.get(&format!("/api/v1/sites/{id}/logs?server_id={}&log=access", other.id)).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn a_domain_belongs_to_one_site() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let edge = add_node(&h, "edge-1").await;
+    let (s, b) = admin.post("/api/v1/sites", on_node("shop", &edge, json!({}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+
+    // The same domain in another case is still the same domain.
+    let (s, e) = admin.post("/api/v1/sites", on_node("copy", &edge, json!({ "domains": ["SHOP.Example.com"] }))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert_eq!(e["title"], "domain_taken", "{e}");
+    assert!(e.to_string().contains("`shop`"), "{e}");
+
+    // An update may keep its own domains but not take another site's.
+    let (s, b) = admin.post("/api/v1/sites", on_node("blog", &edge, json!({}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let id = b["id"].as_str().unwrap().to_owned();
+    let (s, b) = admin.put(&format!("/api/v1/sites/{id}"), on_node("blog", &edge, json!({}))).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let taken = on_node("blog", &edge, json!({ "domains": ["blog.example.com", "shop.example.com"] }));
+    let (s, e) = admin.put(&format!("/api/v1/sites/{id}"), taken).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert_eq!(e["title"], "domain_taken", "{e}");
+}
