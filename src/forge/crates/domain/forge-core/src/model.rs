@@ -961,6 +961,10 @@ pub struct Service {
     /// container. `None` for every other service.
     #[serde(default)]
     pub adopted_from: Option<String>,
+    /// The id of that container as the node last reported it. `None` until
+    /// the first push after adoption.
+    #[serde(default)]
+    pub adopted_id: Option<String>,
 }
 
 /// Placement of a service on a node.
@@ -1130,6 +1134,21 @@ pub struct ClusterProfileRecord {
     /// Last apply / provision results: `{edges: {id: {...}}, dirty, applied_at}`.
     pub status: serde_json::Value,
     pub updated_at: Timestamp,
+}
+
+/// A domain as compared between sites: lower case, without a trailing dot.
+#[must_use]
+pub fn domain_key(d: &str) -> String {
+    d.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
+/// A domain another site of the workspace already serves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DomainTaken {
+    /// The domain, as [`domain_key`] gives it.
+    pub domain: String,
+    /// The site that serves it.
+    pub site_id: String,
 }
 
 /// A reverse-proxy site served by one or more edge nodes.

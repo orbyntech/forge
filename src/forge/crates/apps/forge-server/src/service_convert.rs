@@ -90,6 +90,7 @@ mod tests {
             source: String::new(),
             secrets_changed_at: None,
             adopted_from: None,
+            adopted_id: None,
         };
 
         let (yaml, env) = stack_of(&app, &envelope, "api").unwrap();

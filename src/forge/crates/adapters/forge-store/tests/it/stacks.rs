@@ -116,11 +116,13 @@ async fn stacks_revisions_and_nodes_round_trip() {
         last_job_id: Some(JobId::new()),
         last_error: None,
         updated_at: Timestamp(50),
+        images: None,
     };
     store.put_node(&node).await.unwrap();
     let mut n2 = node.clone();
     n2.status = "failed".into();
     n2.last_error = Some("boom".into());
+    n2.images = Some(vec!["ghcr.io/acme/web:1.2".into()]);
     store.put_node(&n2).await.unwrap();
     assert_eq!(store.list_nodes(stack.id).await.unwrap(), vec![n2.clone()]);
     assert_eq!(store.nodes_on_server(server).await.unwrap(), vec![n2]);
@@ -219,6 +221,7 @@ fn part(stack: StackId, server: ServerId) -> StackNode {
         last_job_id: None,
         last_error: None,
         updated_at: Timestamp(5),
+        images: None,
     }
 }
 

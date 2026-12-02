@@ -9,12 +9,14 @@ import {
   Undo2,
 } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useClusters, useServers, useServices } from "../../api/hooks";
 import {
   type Site,
+  domainHref,
   ruleKindLabel,
+  siteTargets,
   siteKinds,
   useCertificates,
   useDeleteSite,
@@ -75,21 +77,25 @@ export function Endpoints({
   const navigate = useNavigate();
   const edit = (siteId: string) =>
     void navigate({ to: "/ingress/endpoints/$siteId", params: { siteId } });
-  const services = useServices().data ?? [];
+  const services = useServices().data;
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const serviceName = useMemo(
+    () => new Map((services ?? []).map((a) => [a.id, a.name])),
+    [services],
+  );
+  const clusterById = useMemo(
+    () => new Map(clusters.map((c) => [c.id, c.name])),
+    [clusters],
+  );
   const host = (id: string) => {
-    const n = nodes.find((x) => x.id === id);
+    const n = nodeById.get(id);
     return n ? n.display_name || n.hostname : id.slice(0, 8);
   };
-  /** What the endpoint routes to: service names, else node ports, addresses or Swarm labels. */
+  /** What the endpoint routes to (active and standby targets, of the site and its rules): service names, else node ports, addresses or Swarm labels. */
   const backends = (s: Site) => {
-    const all = [
-      ...(s.config.targets ?? []),
-      ...(s.config.spec.rules ?? []).flatMap((r) => r.targets ?? []),
-    ];
-    const out = all.map((t) =>
+    const out = siteTargets(s).map((t) =>
       t.kind === "app"
-        ? (services.find((a) => a.id === t.service_id)?.name ??
-          t.service_id.slice(0, 8))
+        ? (serviceName.get(t.service_id) ?? t.service_id.slice(0, 8))
         : t.kind === "node"
           ? `${host(t.server_id)}:${t.port}`
           : t.kind === "external"
@@ -99,7 +105,7 @@ export function Endpoints({
     return [...new Set(out)];
   };
   const clusterName = (id: string) =>
-    clusters.find((c) => c.id === id)?.name ?? id.slice(0, 8);
+    clusterById.get(id) ?? id.slice(0, 8);
   const filter = scope ?? ui.filter;
   const list = (sites.data ?? []).filter((s) => {
     const p = s.config.placement;
@@ -299,18 +305,29 @@ export function Endpoints({
                   <Td className="max-w-[280px]">
                     {spec.domains.length ? (
                       <div className="flex min-w-0 flex-col">
-                        {spec.domains.map((d) => (
-                          <a
-                            key={d}
-                            href={`${scheme}://${d.replace(/^\*\./, "")}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="truncate font-medium hover:text-accent"
-                            title={`${scheme}://${d}`}
-                          >
-                            {d}
-                          </a>
-                        ))}
+                        {spec.domains.map((d) => {
+                          const href = domainHref(d, scheme);
+                          return href ? (
+                            <a
+                              key={d}
+                              href={href}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="truncate font-medium hover:text-accent"
+                              title={href}
+                            >
+                              {d}
+                            </a>
+                          ) : (
+                            <span
+                              key={d}
+                              className="truncate font-medium"
+                              title={`Wildcard: matches any name under ${d.slice(2)}`}
+                            >
+                              {d}
+                            </span>
+                          );
+                        })}
                       </div>
                     ) : (
                       <span className="text-faint">—</span>

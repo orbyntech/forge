@@ -480,6 +480,7 @@ impl ServiceFiles {
                 principal: who.principal.clone(),
                 context: who.context,
                 idempotency_key: Some(key("deploy", *server)),
+                pinned_digest: None,
             });
             jobs.push(self.jobs.submit(job).await?);
         }
@@ -546,6 +547,7 @@ impl ServiceFiles {
             principal: who.principal.clone(),
             context: who.context,
             idempotency_key: Some(key.to_owned()),
+            pinned_digest: None,
         });
         jobs.push(self.jobs.submit(job).await?);
 
@@ -624,6 +626,7 @@ fn new_service(env: &Environment, name: &str, by: &Principal, now: forge_core::T
         source: String::new(),
         secrets_changed_at: None,
         adopted_from: None,
+        adopted_id: None,
     }
 }
 

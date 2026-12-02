@@ -156,8 +156,9 @@ async fn the_baseline_and_later_migrations_apply_on_a_fresh_database() {
     // (pending object store adoptions, D-180); 0010 adds 1 table and 1
     // index (password reset links, D-183); 0014 adds 1 index (one managed
     // log key per service, D-187); 0015 adds 1 table and 1 index (log
-    // signals, D-190).
-    assert_eq!(objects, 158, "tables and indexes after all migrations");
+    // signals, D-190); 0016 adds 1 table and 2 indexes (site domains,
+    // D-203); 0017 and 0018 add columns only.
+    assert_eq!(objects, 161, "tables and indexes after all migrations");
 }
 
 /// `object_store_adoptions` columns the test reads.

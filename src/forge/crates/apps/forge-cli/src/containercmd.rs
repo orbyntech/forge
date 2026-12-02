@@ -938,6 +938,7 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
         WebhooksCmd::Create { name, flags } => {
             let b = webhook_body(api, name.get(), flags).await?;
             let v = api.post(PATH, &b).await?;
+            crate::history::capture::sensitive();
 
             if !g.output.is_machine() {
                 crate::errln!("The URL and secret are shown only now: store them in your CI's secrets.");
@@ -959,7 +960,9 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
         WebhooksCmd::Rotate { webhook, yes } => {
             let id = by_name(api, PATH, "webhook", &webhook).await?;
             confirm(g, yes, &format!("Rotate webhook {webhook}? The old URL and secret stop working."))?;
-            show(g, &api.post(&format!("{PATH}/{}/rotate", enc(&id)), &json!({})).await?, None)
+            let v = api.post(&format!("{PATH}/{}/rotate", enc(&id)), &json!({})).await?;
+            crate::history::capture::sensitive();
+            show(g, &v, None)
         }
         WebhooksCmd::Deliveries { webhook } => {
             let id = by_name(api, PATH, "webhook", &webhook).await?;

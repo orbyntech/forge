@@ -152,6 +152,11 @@ pub struct AppStates {
     /// (`<environment>/<service>`).
     #[prost(string, tag = "1")]
     pub states_json: String,
+    /// The rows name every container on the node, including those without
+    /// `forge.app`, so a container missing from them is gone. `false` from
+    /// older agents, whose rows say nothing about adopted containers.
+    #[prost(bool, tag = "2")]
+    pub names: bool,
 }
 
 /// The node's compose containers, grouped by stack.
@@ -795,7 +800,15 @@ pub struct ContainerAction {
     /// agents, which keep answering with `env_keys` only.
     #[prost(bool, tag = "6")]
     pub reveal_env: bool,
+    /// `runtime`: the containers whose addresses and resources to read in
+    /// one call, at most `MAX_RUNTIME_IDS`. Unknown to older agents, which
+    /// refuse the `runtime` operation.
+    #[prost(string, repeated, tag = "7")]
+    pub ids: Vec<String>,
 }
+
+/// Most containers one `runtime` container operation reads.
+pub const MAX_RUNTIME_IDS: usize = 100;
 
 /// Deploys or operates a service (`forge_catalog::AppSpec`, JSON-encoded;
 /// validated again by the node helper). May carry resolved secret values: it

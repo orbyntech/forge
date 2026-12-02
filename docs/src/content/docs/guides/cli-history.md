@@ -7,7 +7,9 @@ sidebar:
 
 This guide shows you how to find a `forge` command you ran earlier on this
 machine, read what it printed, and watch new commands as they run. The
-history stays on your machine for seven days; see
+history stays on your machine for seven days and at most 100 MiB
+(`FORGE_HISTORY_MAX_MB` changes the cap; the oldest days go first). Commands
+that print a secret keep no output in the history. See
 [`forge history`](/docs/reference/cli/history/) for every flag and what is
 recorded.
 

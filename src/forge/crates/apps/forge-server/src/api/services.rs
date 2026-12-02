@@ -208,6 +208,7 @@ pub async fn create(
         source: String::new(),
         secrets_changed_at: None,
         adopted_from: None,
+        adopted_id: None,
     };
     let items = crate::service_spec::new_vault_items(None, &input.secret_files);
     super::vault::authorize_item_names(&state, &caller, ns.workspace_id, &items, "service.create").await?;
@@ -742,6 +743,7 @@ async fn submit(state: &AppState, caller: &Caller, req: Submit<'_>) -> ApiResult
         principal: caller.principal(),
         context: caller.ctx(),
         idempotency_key: None,
+        pinned_digest: None,
     });
 
     Ok(state.jobs.submit(job).await?)
@@ -854,6 +856,7 @@ pub(crate) async fn deploy_service(
                         principal: a.principal.clone(),
                         context: a.context,
                         idempotency_key: None,
+                        pinned_digest: None,
                     }))
                     .await?
             }

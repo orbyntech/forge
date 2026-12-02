@@ -6284,4 +6284,32 @@ hand.
 
 **Why.** Operators asked to find what a command printed earlier and to watch commands across terminals. Keeping it local and redacted avoids a new place where secrets or fleet details leave the machine.
 
-**Trade-offs.** Capture is a tee in the CLI's own printing (`outln!`/`errln!` and `out.rs`), not a pseudo-terminal, so terminal behaviour (colours, pager, raw mode) is unchanged but raw interactive streams (terminals, SSH, Docker attach) are not recorded. Redaction is by name and token format; a secret under an ordinary name (a file printed with `cat`) is stored as printed, which `--no-history` avoids. While recording, Ctrl-C is caught to record exit 130, then the process exits after a one-second grace so commands that handle Ctrl-C (tunnels) finish first. No new dependencies: file locking is `std`, the server reuses `tokio` like the sign-in callback listener.
+**Trade-offs.** Capture is a tee in the CLI's own printing (`outln!`/`errln!` and `out.rs`), not a pseudo-terminal, so terminal behaviour (colours, pager, raw mode) is unchanged but raw interactive streams (terminals, SSH, Docker attach) are not recorded. Redaction is by name and token format; a secret under an ordinary name (a file printed with `cat`) is stored as printed, which `--no-history` avoids. While recording, Ctrl-C is caught to record exit 130, then the process exits after a one-second grace so commands that handle Ctrl-C (tunnels) finish first. No new dependencies: file locking is `std`, the server reuses `tokio` like the sign-in callback listener. Follow-up: commands that print a secret (reveals, one-time tokens, SFTP passwords) mark the recording sensitive and keep no output; the history has a total size cap (`FORGE_HISTORY_MAX_MB`, default 100 MiB) that deletes the oldest days, and reads stream line by line.
+
+## D-203 Site domains are unique per workspace in the database
+
+**Decision.** A `site_domains` table (`workspace_id`, lower-case `domain` without a trailing dot, `site_id`) with a unique index on `(workspace_id, domain)` is written in the same transaction as the site on create and update (`save_site_claiming`). A clash leaves nothing written and answers `409 domain_taken`, as the earlier list check does. At startup every existing site claims its domains; a conflict from before the table is logged and the site that lost keeps saving with the domains it already had, so old data never blocks an edit.
+
+**Why.** The list-then-write check raced between two saves and an in-process lock would not hold for several control-plane processes. The index makes the database the arbiter at the cost of one indexed insert per domain on a save.
+
+**Trade-offs.** Status-only writes (`put_site`) do not touch the table. Earlier duplicates are reported, not repaired.
+
+## D-204 Tag watches deploy the digests they read; watch loops are split
+
+**Decision.** A tag-watch deploy carries the digests its check read: a stack job gets `pins` (interpolated image → digest) and each node's compose part runs `image:tag@digest`; a service job gets `pinned_digest`. Older jobs without them deploy the tags as before. Service and stack watches run as two loops on one task, each sleeping a minute between passes, sharing one registry client limited to 6 lookups in flight; a stack's lookups also have a 120 s deadline. Before submitting deploys a check re-reads the watch and deploys nothing when it was turned off or set again.
+
+**Why.** Pulling the tag let a moving tag deploy something the check never saw, and let nodes differ. One sequential loop let a slow stack delay every service watch.
+
+**Trade-offs.** The re-read narrows but does not close the window (settings have no compare-and-set). Partial multi-node submission still relies on idempotency keys and the next pass.
+
+## D-205 Stack nodes record their deployed images; adopted containers are tracked by id
+
+**Decision.** A stack deploy stores the resolved images of each node's part in `stack_nodes.images` (JSON, overwritten per deploy, `NULL` before), and a service pull uses them instead of re-reading the revision with the current `.env`; rows without them fall back to that. An adopted service records its container id (`services.adopted_id`) from the node's pushes, matches by id before name, and records (and logs) a new id when the container under that name was replaced. `AppStates.names` tells the server an agent's push lists every container, so an empty push marks an adopted container missing.
+
+**Why.** The `.env` can change after a deploy (webhooks set tags), so the deployed images are a fact of the deploy, not of the revision; storing the short image list per node costs less than an `.env` snapshot and holds no secrets.
+
+## D-206 One batched runtime read per node for the console
+
+**Decision.** The container operation `runtime` returns addresses, CPU and memory for up to 100 containers in one job: one Docker container list and at most 8 stats reads at once on the node. The node services panel uses it instead of an inspect and a stats request per row, polls every 15 s only while the panel is on screen and the tab is visible, and keeps answers for 10 s. The panel is split into `components/node/services/`.
+
+**Why.** Per-row requests made one agent job per container every 15 s.

@@ -35,9 +35,25 @@ pub struct AgentCommandJob {
 }
 
 /// Container operations that only read state.
-pub const CONTAINER_READ: &[&str] = &["info", "list", "images", "inspect", "logs", "stats"];
+pub const CONTAINER_READ: &[&str] = &["info", "list", "images", "inspect", "logs", "stats", "runtime"];
 /// Container operations that change state (`container.manage`).
 pub const CONTAINER_WRITE: &[&str] = &["start", "stop", "restart", "remove", "pull"];
+
+/// The `ids` of a `runtime` container operation: 1 to `MAX_RUNTIME_IDS`
+/// strings (the agent checks their form again).
+fn runtime_ids(v: &Value) -> Result<Vec<String>, String> {
+    let ids: Vec<String> = v
+        .get("ids")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default();
+
+    if ids.is_empty() || ids.len() > forge_proto::messages::MAX_RUNTIME_IDS {
+        return Err(format!("runtime needs 1 to {} container ids", forge_proto::messages::MAX_RUNTIME_IDS));
+    }
+
+    Ok(ids)
+}
 
 /// Parses the `command` object of the payload.
 pub fn parse_command(v: &Value) -> Result<Command, String> {
@@ -59,6 +75,7 @@ pub fn parse_command(v: &Value) -> Result<Command, String> {
 
             // Values travel only for `inspect`, and only when asked.
             let reveal_env = op == "inspect" && reveals_env(v);
+            let ids = if op == "runtime" { runtime_ids(v)? } else { Vec::new() };
             Ok(Command::ContainerAction(ContainerAction {
                 op,
                 id: s("id"),
@@ -66,6 +83,7 @@ pub fn parse_command(v: &Value) -> Result<Command, String> {
                 tail,
                 since: s("since"),
                 reveal_env,
+                ids,
             }))
         }
         Some("probe") => {
@@ -434,6 +452,19 @@ mod tests {
     use serde_json::json;
 
     use super::{required_action, split_transient};
+
+    #[test]
+    fn runtime_reads_a_bounded_batch() {
+        use super::{Command, Value, parse_command};
+
+        let cmd = |ids: Value| json!({ "type": "container", "op": "runtime", "ids": ids });
+        let Ok(Command::ContainerAction(c)) = parse_command(&cmd(json!(["web", "db"]))) else { panic!("parsed") };
+        assert_eq!(c.ids, ["web", "db"]);
+        assert!(parse_command(&cmd(json!([]))).is_err());
+        let many: Vec<String> = (0..=forge_proto::messages::MAX_RUNTIME_IDS).map(|i| format!("c{i}")).collect();
+        assert!(parse_command(&cmd(json!(many))).is_err());
+        assert_eq!(required_action(&json!({ "command": cmd(json!(["web"])) })), Action::ServerManage);
+    }
 
     #[test]
     fn revealing_container_env_is_its_own_action_and_never_persisted() {

@@ -98,6 +98,10 @@ pub struct StackNode {
     pub last_job_id: Option<crate::ids::JobId>,
     pub last_error: Option<String>,
     pub updated_at: Timestamp,
+    /// The images the last deploy ran on this node, resolved (`.env`
+    /// applied, pins included). `None` for parts deployed before they were
+    /// recorded.
+    pub images: Option<Vec<String>>,
 }
 
 /// Stacks, their revisions and per-node parts.

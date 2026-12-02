@@ -242,3 +242,17 @@ async fn a_domain_belongs_to_one_site() {
     assert_eq!(s, StatusCode::CONFLICT, "{e}");
     assert_eq!(e["title"], "domain_taken", "{e}");
 }
+
+#[tokio::test]
+async fn concurrent_saves_cannot_both_claim_a_domain() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let edge = add_node(&h, "edge-1").await;
+    let one = on_node("one", &edge, json!({ "domains": ["race.example.com"] }));
+    let two = on_node("two", &edge, json!({ "domains": ["race.example.com"] }));
+
+    let ((a, _), (b, _)) = tokio::join!(admin.post("/api/v1/sites", one), admin.post("/api/v1/sites", two));
+    let mut got = [a, b];
+    got.sort();
+    assert_eq!(got, [StatusCode::CREATED, StatusCode::CONFLICT]);
+}

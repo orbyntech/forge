@@ -16,7 +16,13 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 struct Buffer {
     bytes: Vec<u8>,
     dropped: u64,
+    /// The command printed a secret: nothing of its output is kept.
+    sensitive: bool,
 }
+
+/// What a recording keeps instead of the output of a command that prints a
+/// secret (a password, token or signing secret).
+pub const SENSITIVE_NOTE: &str = "[output not recorded: this command prints a secret]\n";
 
 // The process prints from anywhere (macros, panics, helpers), so the capture
 // is process-wide like `out.rs`'s settings; the CLI runs one command per process.
@@ -27,9 +33,26 @@ pub fn start() {
     *CAPTURE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Buffer::default());
 }
 
+/// Marks this invocation as printing a secret: what was captured so far is
+/// dropped and nothing more is kept, so the history records only the command
+/// line, exit code and a note. Call it before printing the secret.
+pub fn sensitive() {
+    let mut guard = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
+
+    if let Some(buf) = guard.as_mut() {
+        buf.sensitive = true;
+        buf.bytes.clear();
+        buf.dropped = 0;
+    }
+}
+
 /// Stops capturing and returns the text and the number of bytes cut off.
 pub fn take() -> Option<(String, u64)> {
     let buf = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner).take()?;
+
+    if buf.sensitive {
+        return Some((SENSITIVE_NOTE.to_owned(), 0));
+    }
 
     Some((String::from_utf8_lossy(&buf.bytes).into_owned(), buf.dropped))
 }
@@ -38,6 +61,11 @@ pub fn take() -> Option<(String, u64)> {
 pub fn tee(bytes: &[u8]) {
     let mut guard = CAPTURE.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(buf) = guard.as_mut() else { return };
+
+    if buf.sensitive {
+        return;
+    }
+
     let room = MAX_BYTES.saturating_sub(buf.bytes.len());
     let kept = bytes.len().min(room);
     buf.bytes.extend_from_slice(&bytes[..kept]);
@@ -138,5 +166,17 @@ mod tests {
     #[test]
     fn strips_colours_and_osc() {
         assert_eq!(strip_ansi("\x1b[1;31mred\x1b[0m plain \x1b]8;;http://x\x07link"), "red plain link");
+    }
+
+    #[test]
+    fn sensitive_output_is_never_kept() {
+        start();
+        tee(b"resolving item\n");
+        sensitive();
+        tee(b"hunter2\n");
+        let (text, dropped) = take().expect("capture");
+        assert_eq!(text, SENSITIVE_NOTE);
+        assert_eq!(dropped, 0);
+        assert!(!text.contains("hunter2") && !text.contains("resolving"));
     }
 }

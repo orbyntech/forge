@@ -1017,6 +1017,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             let id = v["id"].as_str().unwrap_or_default();
             let path = format!("/api/v1/services/{}/env/{}/reveal", enc(id), enc(&key));
             let r = api.post(&path, &json!({})).await?;
+            crate::history::capture::sensitive();
 
             // People get the bare value, for pipes; machine formats the object.
             match r["value"].as_str() {

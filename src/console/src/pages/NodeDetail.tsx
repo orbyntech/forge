@@ -18,7 +18,7 @@ import { MoveClusterDialog } from "../components/node/MoveClusterDialog";
 import { RenameNodeDialog, RevokeNodeDialog } from "../components/node/NodeDialogs";
 import { ContainerTelemetryPanel } from "../components/node/ContainerTelemetryPanel";
 import { NodeOverview } from "../components/node/NodeOverview";
-import { NodeServices } from "../components/node/NodeServices";
+import { NodeServices } from "../components/node/services/NodeServices";
 import { nodeSpecs, useLatestMetrics } from "../components/NodeTable";
 import { TagEditor } from "../components/TagEditor";
 import { FileExplorer } from "./Files";

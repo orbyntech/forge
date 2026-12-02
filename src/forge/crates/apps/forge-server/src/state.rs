@@ -191,6 +191,16 @@ impl Services {
 
         let store = Store::connect(&config.database_url()).await.context("opening database")?;
 
+        // Sites from before D-203 claim their domains; earlier conflicts
+        // are reported and left for an administrator to resolve.
+        for t in forge_core::ports::SiteRepository::claim_all_site_domains(&store).await? {
+            tracing::warn!(
+                domain = %t.domain,
+                site = %t.site_id,
+                "two sites of a workspace serve this domain; change one of them (this one keeps it)"
+            );
+        }
+
         // Analytics settings: forge.toml plus the administrators' overrides (D-136).
         if config.analytics.removed_memory_limit_mb.is_some() {
             tracing::warn!(

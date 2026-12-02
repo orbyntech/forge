@@ -208,6 +208,10 @@ pub enum ContainerOp {
     Stats {
         id: String,
     },
+    /// Network addresses and resources of several containers in one call.
+    Runtime {
+        ids: Vec<String>,
+    },
     Pull {
         image: String,
     },
@@ -257,6 +261,15 @@ impl ContainerOp {
                     Err(format!("invalid container id `{id}`"))
                 }
             }
+            Self::Runtime { ids } => {
+                if ids.is_empty() || ids.len() > forge_proto::messages::MAX_RUNTIME_IDS {
+                    Err(format!("runtime reads 1 to {} containers", forge_proto::messages::MAX_RUNTIME_IDS))
+                } else if let Some(bad) = ids.iter().find(|i| !valid_container_id(i)) {
+                    Err(format!("invalid container id `{bad}`"))
+                } else {
+                    Ok(())
+                }
+            }
             Self::Logs { id, tail, since } => {
                 if !valid_container_id(id) {
                     Err(format!("invalid container id `{id}`"))
@@ -276,6 +289,19 @@ impl ContainerOp {
                 }
             }
         }
+    }
+
+    /// The operation of a wire command: `runtime` takes its `ids`, every
+    /// other operation the single-container fields.
+    pub fn from_action(c: &forge_proto::messages::ContainerAction) -> Result<Self, String> {
+        if c.op != "runtime" {
+            return Self::from_wire(&c.op, &c.id, &c.image, c.tail, &c.since, c.reveal_env);
+        }
+
+        let v = Self::Runtime { ids: c.ids.clone() };
+        v.validate()?;
+
+        Ok(v)
     }
 
     /// Builds an operation from the wire command's fields.
@@ -588,9 +614,7 @@ impl HelperRequest {
             C::FabricAction(f) => Self::Fabric {
                 fabric: serde_json::from_str(&f.op_json).map_err(|e| format!("invalid fabric operation: {e}"))?,
             },
-            C::ContainerAction(c) => Self::Container {
-                container: ContainerOp::from_wire(&c.op, &c.id, &c.image, c.tail, &c.since, c.reveal_env)?,
-            },
+            C::ContainerAction(c) => Self::Container { container: ContainerOp::from_action(c)? },
             C::ContainerExecOpen(x) => Self::ContainerExec { exec: crate::container_exec::ExecSpec::from_wire(x) },
             C::Ping(_)
             | C::CollectFacts(_)
@@ -898,5 +922,19 @@ mod tests {
             ContainerOp::from_wire("stats", "web", "", 0, "", true),
             Ok(ContainerOp::Stats { id: "web".into() })
         );
+
+        let runtime = |ids: Vec<String>| {
+            ContainerOp::from_action(&forge_proto::messages::ContainerAction {
+                op: "runtime".into(),
+                ids,
+                ..Default::default()
+            })
+        };
+        let ids = vec!["web".to_owned(), "db".to_owned()];
+        assert_eq!(runtime(ids.clone()), Ok(ContainerOp::Runtime { ids }));
+        assert!(runtime(Vec::new()).is_err());
+        assert!(runtime(vec!["a b".into()]).is_err());
+        let many: Vec<String> = (0..=forge_proto::messages::MAX_RUNTIME_IDS).map(|i| format!("c{i}")).collect();
+        assert!(runtime(many).is_err());
     }
 }

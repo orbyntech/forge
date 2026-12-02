@@ -475,6 +475,14 @@ pub trait LogKeyRepository: Send + Sync + std::fmt::Debug {
 #[async_trait]
 pub trait SiteRepository: Send + Sync + std::fmt::Debug {
     async fn put_site(&self, site: &Site) -> DomainResult<()>;
+    /// Writes the site and claims its domains (`config.spec.domains`) in
+    /// one transaction. A domain another site of the workspace serves
+    /// leaves nothing written and returns who serves it. Domains the site
+    /// already listed are kept even when an older conflict exists.
+    async fn save_site_claiming(&self, site: &Site) -> DomainResult<Result<(), crate::model::DomainTaken>>;
+    /// Claims the domains of every site (startup backfill); returns the
+    /// conflicts found, which are left unclaimed.
+    async fn claim_all_site_domains(&self) -> DomainResult<Vec<crate::model::DomainTaken>>;
     async fn get_site(&self, id: &str) -> DomainResult<Option<Site>>;
     async fn list_sites(&self) -> DomainResult<Vec<Site>>;
     async fn delete_site(&self, id: &str) -> DomainResult<()>;
@@ -580,6 +588,11 @@ pub trait ServiceRepository: Send + Sync + std::fmt::Debug {
     /// deploy replaced it. Idempotent.
     async fn clear_adopted(&self, id: ServiceId) -> DomainResult<()> {
         let _ = id;
+        Err(crate::error::DomainError::Internal("adopted services are not supported by this store".into()))
+    }
+    /// Records the id of an adopted service's container (D-180).
+    async fn set_adopted_id(&self, id: ServiceId, container_id: &str) -> DomainResult<()> {
+        let _ = (id, container_id);
         Err(crate::error::DomainError::Internal("adopted services are not supported by this store".into()))
     }
     /// Clears that mark when it is no later than `deploy_started` (a deploy

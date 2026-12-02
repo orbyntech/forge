@@ -19,6 +19,12 @@
 //! privileged settings is held (audited), like a webhook delivery, until an
 //! administrator deploys it by hand. A stack in a Swarm cluster is not
 //! watched.
+//!
+//! The deploy pins every image to the digest the check read (D-204), so a
+//! tag that moves again before the pull changes nothing and all nodes run
+//! the same images. Jobs are submitted node by node; one that fails to
+//! submit holds the watch, and the idempotency key makes the next pass
+//! submit only the missing ones.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,14 +32,14 @@ use forge_core::model::{AuditEvent, AuditOutcome, NewJob};
 use forge_core::ports::{AuditRecorder, ServerRepository, SettingsRepository, TenancyRepository};
 use forge_core::stacks::{Stack, StackRepository};
 use forge_core::{AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, JobId, StackId, Timestamp};
-use futures::StreamExt;
+use futures::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 
 use crate::stacks::{Deps, ns_slug, open_env, parse_compose, plan};
 use crate::state::AppState;
 use crate::tag_watch::{
-    ImageRef, MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Step, Watch, decide, due, follow_deploy,
-    registry_allowed, remote_digest, save_at,
+    ImageRef, MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Registry, Step, Watch, decide, due, follow_deploy,
+    registry_allowed, save_at, still_set,
 };
 
 /// Settings key prefix: `stack.tag_watch.<stack>` holds a [`Watch`].
@@ -52,6 +58,10 @@ const ACTOR: &str = "system:tag-watch";
 const CONCURRENCY: usize = 4;
 /// Most images one stack watch asks for.
 pub const MAX_IMAGES: usize = 50;
+/// Registry lookups of one stack running at the same time.
+const IMAGE_CONCURRENCY: usize = 4;
+/// Longest one stack's registry lookups may take in a pass.
+const STACK_DEADLINE: std::time::Duration = std::time::Duration::from_secs(120);
 
 fn key(id: StackId) -> String {
     format!("{KEY_PREFIX}{id}")
@@ -83,6 +93,19 @@ pub async fn images(state: &AppState, stack: &Stack) -> DomainResult<Vec<String>
     let tree = forge_catalog::stacks::interpolate(&tree, &env).map_err(DomainError::Invalid)?;
 
     Ok(images_of(&tree))
+}
+
+/// `images` when there are at most [`MAX_IMAGES`]: a revision uploaded after
+/// the watch was set may name more, and the watch then holds.
+fn within_limit(images: Vec<String>) -> DomainResult<Vec<String>> {
+    if images.len() > MAX_IMAGES {
+        return Err(DomainError::Invalid(format!(
+            "the stack names {} images; a watched stack has at most {MAX_IMAGES}",
+            images.len()
+        )));
+    }
+
+    Ok(images)
 }
 
 /// Every service's `image` in `tree`, one each, sorted.
@@ -132,7 +155,7 @@ pub fn fingerprint(digests: &BTreeMap<String, String>) -> String {
 }
 
 /// One pass over the due stack watches.
-pub async fn pass(state: &AppState, http: &reqwest::Client) -> DomainResult<()> {
+pub async fn pass(state: &AppState, http: &Registry) -> DomainResult<()> {
     let now = state.clock.now();
     let watches: Vec<(StackId, Watch)> = state
         .store
@@ -158,48 +181,64 @@ pub async fn pass(state: &AppState, http: &reqwest::Client) -> DomainResult<()> 
     Ok(())
 }
 
-/// The combined digest of `images`, or why it could not be read.
+/// The digest of each image's tag, or why one could not be read. A few
+/// registries are asked at once, and the whole stack has
+/// [`STACK_DEADLINE`], so one slow stack cannot hold up a pass.
 async fn read_digests(
     state: &AppState,
-    http: &reqwest::Client,
+    http: &Registry,
     stack: &Stack,
     images: &[String],
-) -> DomainResult<Result<String, String>> {
+) -> DomainResult<Result<BTreeMap<String, String>, String>> {
+    let lookups = futures::stream::iter(images.to_vec())
+        .map(|image| async move { read_digest(state, http, stack, &image).await }.boxed())
+        .buffered(IMAGE_CONCURRENCY)
+        .collect::<Vec<_>>();
+
+    let Ok(results) = tokio::time::timeout(STACK_DEADLINE, lookups).await else {
+        return Ok(Err(format!("the registries did not answer within {} s", STACK_DEADLINE.as_secs())));
+    };
+
     let mut digests = BTreeMap::new();
 
-    for image in images {
-        let known = state.registries.for_image(stack.workspace_id, image).await?.is_some();
-
-        // The images may have changed since the watch was set.
-        let r = match ImageRef::parse(image).and_then(|r| registry_allowed(&r, known).map(|()| r)) {
-            Ok(r) => r,
-            Err(e) => return Ok(Err(e)),
-        };
-
-        let creds = state.registries.basic_for(stack.workspace_id, image).await?;
-
-        match remote_digest(http, &r, creds.as_ref()).await {
+    for (image, result) in images.iter().zip(results) {
+        match result? {
             Ok(d) => digests.insert(image.clone(), d),
             Err(e) => return Ok(Err(e)),
         };
     }
 
-    Ok(Ok(fingerprint(&digests)))
+    Ok(Ok(digests))
 }
 
-async fn check_one(
+/// The digest of one image's tag, or why it could not be read.
+async fn read_digest(
     state: &AppState,
-    http: &reqwest::Client,
-    id: StackId,
-    mut w: Watch,
-    now: Timestamp,
-) -> DomainResult<()> {
+    http: &Registry,
+    stack: &Stack,
+    image: &str,
+) -> DomainResult<Result<String, String>> {
+    let known = state.registries.for_image(stack.workspace_id, image).await?.is_some();
+
+    // The images may have changed since the watch was set.
+    let r = match ImageRef::parse(image).and_then(|r| registry_allowed(&r, known).map(|()| r)) {
+        Ok(r) => r,
+        Err(e) => return Ok(Err(e)),
+    };
+
+    let creds = state.registries.basic_for(stack.workspace_id, image).await?;
+
+    Ok(http.digest(&r, creds.as_ref()).await)
+}
+
+async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch, now: Timestamp) -> DomainResult<()> {
     // A deleted stack takes its watch with it.
     let Some(stack) = state.store.get_stack(id).await? else { return remove(&state.store, id).await };
     let k = key(id);
+    let started_from = w.clone();
     w.checked_at = Some(now);
 
-    let images = match images(state, &stack).await {
+    let images = match images(state, &stack).await.and_then(within_limit) {
         Ok(i) => i,
         Err(DomainError::Invalid(e) | DomainError::NotFound(e)) => {
             w.last_error = Some(e);
@@ -212,7 +251,7 @@ async fn check_one(
 
     let in_flight = follow_deploy(state, &mut w).await?;
 
-    let digest = match read_digests(state, http, &stack, &images).await? {
+    let pins = match read_digests(state, http, &stack, &images).await? {
         Ok(d) => d,
         Err(e) => {
             w.failures = w.failures.saturating_add(1);
@@ -228,6 +267,8 @@ async fn check_one(
             return save_at(&state.store, &k, &w, now).await;
         }
     };
+
+    let digest = fingerprint(&pins);
 
     // A new fingerprint starts with a clean count of failed deploys.
     if w.digest.as_deref() != Some(digest.as_str()) {
@@ -258,8 +299,13 @@ async fn check_one(
         .into(),
     );
 
+    // Turned off or set again while the registries were asked: deploy nothing.
+    if step == Step::Deploy && !still_set(&state.store, &k, &started_from).await? {
+        return Ok(());
+    }
+
     if step == Step::Deploy {
-        match redeploy(state, &stack, &w, &digest).await {
+        match redeploy(state, &stack, &w, &digest, &pins).await {
             Ok(jobs) => {
                 w.triggered = Some(digest.clone());
                 w.triggered_jobs.clone_from(&jobs);
@@ -280,11 +326,18 @@ async fn check_one(
 }
 
 /// Submits a pulling deploy of the stack's latest revision on every node
-/// of its plan, as the watch's owner. Each job has the key
+/// of its plan, as the watch's owner, with every image pinned to the
+/// digest the check read (`pins`), so all nodes run the same images. Each job has the key
 /// `stack-tag-watch:<stack>:<node>:<digest>:<attempt>`, so submitting again
 /// after a partial failure does not deploy twice. Everything is checked
 /// before anything starts.
-async fn redeploy(state: &AppState, stack: &Stack, w: &Watch, digest: &str) -> Result<Vec<JobId>, String> {
+async fn redeploy(
+    state: &AppState,
+    stack: &Stack,
+    w: &Watch,
+    digest: &str,
+    pins: &BTreeMap<String, String>,
+) -> Result<Vec<JobId>, String> {
     if state.swarm.swarm_of_environment(stack.environment_id).await.map_err(|e| e.to_string())?.is_some() {
         return Err("a stack in a Swarm cluster is not watched".into());
     }
@@ -344,7 +397,7 @@ async fn redeploy(state: &AppState, stack: &Stack, w: &Watch, digest: &str) -> R
                 )),
                 payload: json!({
                     "stack_id": stack.id, "server_id": n.server_id, "op": "deploy", "revision": stack.revision,
-                    "services": [], "pull": true, "privileged": false,
+                    "services": [], "pull": true, "privileged": false, "pins": pins,
                 }),
                 max_attempts: 2,
             })
@@ -405,5 +458,12 @@ mod tests {
         assert!(check(&["registry.example.test/team/app".into()], 15, &none).is_err(), "unknown registry");
         assert!(check(&["registry.example.test/team/app".into()], 15, &|_| true).is_ok());
         assert!(check(&["app@sha256:abc".into()], 15, &none).is_err(), "pinned digest");
+    }
+
+    #[test]
+    fn too_many_images_hold_the_watch() {
+        let many: Vec<String> = (0..=MAX_IMAGES).map(|i| format!("app{i}:1")).collect();
+        assert!(matches!(within_limit(many), Err(DomainError::Invalid(_))));
+        assert_eq!(within_limit(vec!["a:1".into()]).unwrap(), vec!["a:1".to_owned()]);
     }
 }

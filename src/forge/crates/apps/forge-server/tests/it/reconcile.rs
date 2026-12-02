@@ -71,7 +71,7 @@ async fn an_exited_container_is_started_again() {
     let svc = h.app.state.store.get_service(app.parse::<ServiceId>().unwrap()).await.unwrap().unwrap();
     let label = format!("{}/web", svc.spec["environment"].as_str().unwrap());
     let rows = json!([{ "app": label, "state": "exited", "exit_code": 137, "container_id": "c1" }]);
-    h.app.state.reconciler.observe_node(server, &rows.to_string()).await;
+    h.app.state.reconciler.observe_node(server, &rows.to_string(), true).await;
     let i = instances(&h, &app).await.remove(0);
     assert_eq!((i.state.as_deref(), i.exit_code, i.status.as_str()), (Some("exited"), Some(137), "deployed"));
     let deployed_job = i.last_job_id;
