@@ -211,7 +211,11 @@ port for it.
 
 - Linux nodes only.
 - Images only: there is no `build:`. Images come from registries the node can
-  reach.
+  reach. When a container registry stored in Forge serves an image, its
+  credentials go to the node in the signed deploy (or `pull`) command. The
+  node writes them to a private temporary Docker config (`DOCKER_CONFIG`,
+  folder `0700`, `config.json` `0600`) for that one `docker compose` run and
+  removes it afterwards; root's own `~/.docker/config.json` is not used.
 - Plain Compose per node, no Swarm mode.
 - Compose files up to 512 KiB, 100 services, `.env` up to 64 KiB.
 

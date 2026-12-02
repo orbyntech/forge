@@ -1722,13 +1722,13 @@ pub async fn run(
     }
 }
 
-/// Every native service container on the node (label `forge.app`), for the
-/// service reconciler (D-177): `{app, slot, release, state, exit_code,
-/// container_id}` rows sorted by app and slot.
+/// Every container on the node, for the service reconciler (D-177):
+/// `{app, name, slot, release, state, exit_code, container_id}` rows sorted
+/// by app and slot. `app` is the `forge.app` label, empty on a container
+/// Forge did not create; those rows let the server follow an adopted
+/// container (D-180) by `name`.
 pub async fn app_states() -> Result<Value, String> {
-    let filters = json!({ "label": ["forge.app"] }).to_string();
-    let path = format!("/containers/json?all=1&filters={}", crate::docker_ops::enc(&filters));
-    let list = crate::docker_ops::get(&path).await?;
+    let list = crate::docker_ops::get("/containers/json?all=1").await?;
 
     Ok(group_app_states(&list))
 }
@@ -1740,10 +1740,12 @@ pub fn group_app_states(list: &Value) -> Value {
 
     for c in list.as_array().into_iter().flatten() {
         let labels = &c["Labels"];
-        let Some(app) = labels["forge.app"].as_str() else { continue };
+        let app = labels["forge.app"].as_str().unwrap_or_default();
+        let name = c["Names"].as_array().and_then(|n| n.first()).and_then(Value::as_str).unwrap_or_default();
 
         rows.push(json!({
             "app": app,
+            "name": name.trim_start_matches('/'),
             "slot": labels["forge.slot"].as_str().unwrap_or_default(),
             "release": labels["forge.release"].as_str().unwrap_or_default(),
             "state": c["State"].as_str().unwrap_or_default(),
@@ -2094,14 +2096,17 @@ mod tests {
             {"Id": "c2", "State": "exited", "Status": "Exited (137) 2 minutes ago",
              "Labels": {"forge.app": "prod/web", "forge.slot": "b", "forge.release": "4"}},
             {"Id": "c1", "State": "running", "Status": "Up 3 hours", "Labels": {"forge.app": "prod/api"}},
-            {"Id": "c3", "State": "running", "Status": "Up", "Labels": {}},
+            {"Id": "c3", "State": "exited", "Status": "Exited (0)", "Names": ["/shop-web-1"], "Labels": {}},
         ]);
         let rows = group_app_states(&list);
 
-        assert_eq!(rows.as_array().map(Vec::len), Some(2));
-        assert_eq!(rows[0]["app"], "prod/api");
-        assert_eq!(rows[0]["exit_code"], Value::Null);
-        assert_eq!(rows[1]["release"], "4");
-        assert_eq!(rows[1]["exit_code"], 137);
+        assert_eq!(rows.as_array().map(Vec::len), Some(3));
+        assert_eq!(rows[0]["app"], "");
+        assert_eq!(rows[0]["name"], "shop-web-1");
+        assert_eq!(rows[0]["state"], "exited");
+        assert_eq!(rows[1]["app"], "prod/api");
+        assert_eq!(rows[1]["exit_code"], Value::Null);
+        assert_eq!(rows[2]["release"], "4");
+        assert_eq!(rows[2]["exit_code"], 137);
     }
 }

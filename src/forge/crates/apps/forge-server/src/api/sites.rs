@@ -26,7 +26,7 @@ use forge_catalog::SiteSpec;
 use forge_catalog::ingress::Target;
 use forge_core::model::{AgentStatus, JobStatus, NewJob, Site};
 use forge_core::ports::{JobRepository, ServerRepository, SiteRepository};
-use forge_core::{Action, EntityKind, EntityRef, ServerId};
+use forge_core::{Action, EntityKind, EntityRef, ServerId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -627,9 +627,12 @@ pub async fn create(
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
 
-    if state.store.list_sites().await?.iter().any(|s| s.name == input.spec.name) {
+    let sites = state.store.list_sites().await?;
+    if sites.iter().any(|s| s.name == input.spec.name) {
         return Err(ApiError::conflict(format!("a site named `{}` exists", input.spec.name)));
     }
+
+    check_domains_free(&sites, ws, None, &input.spec.domains)?;
 
     let now = state.clock.now();
     let site = Site {
@@ -665,6 +668,7 @@ pub async fn update(
     check_certificate(&state, ws, &input).await?;
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
+    check_domains_free(&state.store.list_sites().await?, ws, Some(&site.id), &input.spec.domains)?;
     site.config = config_of(&input)?;
     site.updated_at = state.clock.now();
     state.store.put_site(&site).await?;
@@ -700,13 +704,55 @@ pub async fn delete(
     caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
     let site = load(&state, ws, &id).await?;
     if site.edge_status.as_object().is_some_and(|m| m.values().any(|v| v["status"] == "applied")) {
-        return Err(ApiError::conflict("remove the site from its edge nodes first"));
+        return Err(ApiError::conflict(format!(
+            "the site is still applied on its edge nodes; remove it from them first: forge sites remove {}",
+            site.name
+        )));
     }
 
     state.store.delete_site(&id).await?;
     caller.audit("site.delete", &ws_ref(ws), Some(ws), json!({ "site": site.name })).await;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A domain as compared between sites: lower case, without a trailing dot.
+fn domain_key(d: &str) -> String {
+    d.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
+/// The first other site of workspace `ws` (not `except`) that lists one of
+/// `domains`, with that domain. Case-insensitive.
+fn domain_owner<'a>(
+    sites: &'a [Site],
+    ws: WorkspaceId,
+    except: Option<&str>,
+    domains: &[String],
+) -> Option<(&'a str, String)> {
+    let wanted: Vec<String> = domains.iter().map(|d| domain_key(d)).collect();
+
+    sites.iter().filter(|s| s.workspace_id == ws && Some(s.id.as_str()) != except).find_map(|s| {
+        let theirs = s.config["spec"]["domains"].as_array()?;
+
+        theirs
+            .iter()
+            .filter_map(Value::as_str)
+            .map(domain_key)
+            .find(|d| wanted.contains(d))
+            .map(|d| (s.name.as_str(), d))
+    })
+}
+
+/// Refuses (409 `domain_taken`) a domain another site already serves: two
+/// sites would fight over the same host on the edges.
+fn check_domains_free(sites: &[Site], ws: WorkspaceId, except: Option<&str>, domains: &[String]) -> ApiResult<()> {
+    let Some((site, domain)) = domain_owner(sites, ws, except, domains) else { return Ok(()) };
+
+    Err(ApiError::new(
+        StatusCode::CONFLICT,
+        crate::error::ERR_DOMAIN_TAKEN,
+        format!("the site `{site}` already serves `{domain}`"),
+    ))
 }
 
 fn spec_of(site: &Site) -> ApiResult<SiteSpec> {

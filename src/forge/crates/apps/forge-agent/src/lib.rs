@@ -67,6 +67,8 @@ pub mod spool;
 pub mod spool_upload;
 pub mod ssh_principals;
 #[cfg(unix)]
+pub mod stack_auth;
+#[cfg(unix)]
 pub mod stacks;
 #[cfg(unix)]
 pub mod swarm;
