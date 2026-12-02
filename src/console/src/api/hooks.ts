@@ -706,7 +706,7 @@ export interface DockerInfo {
   memory: number;
 }
 
-export type ContainerOp = "info" | "list" | "images" | "inspect" | "start" | "stop" | "restart" | "remove" | "logs" | "stats" | "pull";
+export type ContainerOp = "info" | "list" | "images" | "inspect" | "start" | "stop" | "restart" | "remove" | "logs" | "stats" | "pull" | "runtime";
 
 export interface ContainerCallBody {
   op: ContainerOp;
@@ -716,6 +716,8 @@ export interface ContainerCallBody {
   since?: string;
   /** `inspect` only: also return `env: [{key, value}]`. Needs `container.inspect_env` with MFA (the client retries after step-up). */
   reveal_env?: boolean;
+  /** `runtime` only: the containers (ids or names, at most 100) to read at once. */
+  ids?: string[];
 }
 
 export function containerCall<T>(server: string, body: ContainerCallBody) {
