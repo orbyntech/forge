@@ -198,14 +198,32 @@ is audited as a failure. See [Audit](/docs/concepts/audit/).
 
 ## See the services on a node
 
-The **Services** tab, after **Processes**, lists every service and
-service placed on the node: its name (a link to the service page),
-environment and cluster, kind (`native`, `container` or `job`), role (`active`
-or `standby`), the last deployment result under **Deploy**, and the live
-**State**, and its **Health** (**Healthy**, **Degraded**, **Unhealthy** or
-**Unknown**; select it for each check). The panel description counts how many
-are running, failed or stopped. Health is loaded as rows come into view;
-compose stack services show a dash. See
+The **Services** tab, after **Processes**, lists every service placed on the
+node, grouped by environment (with its cluster) and, inside it, by compose
+stack; services that aren't part of a stack sit under **Standalone**. Each
+group header collapses and shows a count. Filter by kind (**All**,
+**Container**, **System**) or search by name, stack or environment. Choose
+**List** (a dense table) or **Cards**; the browser remembers the choice.
+
+Each service shows:
+
+- its name (a link to the service page; stack services open their read-only
+  page), kind and when the node last reported;
+- a **state** tag and a **deploy** tag. The state combines the placement role
+  and the live state: an active placement shows what actually runs, a standby
+  placement that isn't running shows `standby`. The deploy tag is the last
+  deployment result (`deployed`, `failed`, `drifted`…);
+- for container services, each container (a link to it) with its network IPs,
+  CPU and memory, and its ports. A published port is a link to
+  `http://<node address>:<port>` shown as `<node>:<port> → <target>/tcp`;
+  an unpublished port is marked `internal`. A compose service lists every
+  container it runs on the node. System services show their published ports
+  when they declare any;
+- its **Health** (**Healthy**, **Degraded**, **Unhealthy** or **Unknown**;
+  select it for each check). Compose stack services show a dash.
+
+Container details, metrics and health load as rows come into view. The panel
+description counts how many are running, failed or stopped. See
 [Health checks](/docs/concepts/health-checks/#status-per-node).
 
 | **State** | Meaning |

@@ -254,6 +254,16 @@ export function Badge({ children, tone: t = "muted" }: { children: ReactNode; to
   return <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium ${toneClass[t]}`}>{children}</span>;
 }
 
+/** Small "label value" tag (e.g. `deploy · deployed`); the value carries the tone. */
+export function Tag({ label, children, tone: t = "muted", title }: { label: string; children: ReactNode; tone?: keyof typeof toneClass; title?: string }) {
+  return (
+    <span title={title} className="inline-flex max-w-full min-w-0 items-stretch overflow-hidden rounded border border-line text-[11px] leading-4 whitespace-nowrap">
+      <span className="bg-panel-2 px-1 text-faint">{label}</span>
+      <span className={`min-w-0 truncate px-1.5 font-medium ${toneClass[t]}`}>{children}</span>
+    </span>
+  );
+}
+
 export function Mono({ children }: { children: ReactNode }) {
   return <span className="font-mono text-xs">{children}</span>;
 }
