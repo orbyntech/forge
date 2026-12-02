@@ -282,6 +282,7 @@ fn inspect_command(container: &str) -> Command {
         tail: 0,
         since: String::new(),
         reveal_env: true,
+        ids: Vec::new(),
     })
 }
 

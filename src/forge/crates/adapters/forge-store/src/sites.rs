@@ -110,16 +110,14 @@ impl SiteRepository for Store {
     async fn save_site_claiming(&self, s: &Site) -> DomainResult<Result<(), model::DomainTaken>> {
         let ws = s.workspace_id.to_string();
         let wanted = site_domains(&s.config);
-        let mut tx = self.pool().begin().await.map_err(db_err)?;
 
         // What the site listed before: an older conflict on one of those
-        // (from before this table) never blocks saving the site.
-        let before: Option<String> = sqlx::query_scalar("SELECT config FROM sites WHERE id = $1")
-            .bind(&s.id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        let before = before.and_then(|c| serde_json::from_str(&c).ok()).map(|c| site_domains(&c)).unwrap_or_default();
+        // (from before this table) never blocks saving the site. Read
+        // before the transaction, so it starts with a write and takes the
+        // write lock at once (a read first fails on SQLite when another
+        // writer commits in between).
+        let before = self.get_site(&s.id).await?.map(|b| site_domains(&b.config)).unwrap_or_default();
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
 
         sqlx::query(UPSERT_SITE)
             .bind(&s.id)

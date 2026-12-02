@@ -436,6 +436,84 @@ fn env_values(v: &Value) -> Value {
     )
 }
 
+/// Stats calls in flight at once for a `runtime` operation: each waits about
+/// a second for Docker's second CPU sample.
+const RUNTIME_STATS_AT_ONCE: usize = 8;
+
+/// Addresses and resources of `ids` (names or ids): one container list for
+/// the addresses, then a bounded number of stats calls for the running ones.
+/// A container that is not running gets `running: false` and no stats.
+async fn runtime(ids: &[String]) -> Result<Value, String> {
+    const QUICK: Duration = Duration::from_secs(30);
+
+    let list = json_call("GET", "/containers/json", QUICK).await?;
+    let running: Vec<&Value> = list.as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let find = |want: &str| {
+        running.iter().copied().find(|c| {
+            c["Id"].as_str().is_some_and(|i| i == want || i.starts_with(want))
+                || c["Names"].as_array().is_some_and(|n| n.iter().any(|x| x.as_str() == Some(&format!("/{want}"))))
+        })
+    };
+
+    let mut out = Vec::with_capacity(ids.len());
+    let mut wanted = Vec::new();
+
+    for id in ids {
+        let Some(c) = find(id) else {
+            out.push(json!({ "id": id, "running": false }));
+            continue;
+        };
+
+        let networks: Vec<Value> = c
+            .pointer("/NetworkSettings/Networks")
+            .and_then(Value::as_object)
+            .map(|n| {
+                n.iter()
+                    .filter_map(|(name, v)| {
+                        let ip = v["IPAddress"].as_str().filter(|ip| !ip.is_empty())?;
+                        Some(json!({ "name": name, "ip": ip }))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        wanted.push((id.clone(), networks));
+    }
+
+    for chunk in wanted.chunks(RUNTIME_STATS_AT_ONCE) {
+        let mut set = tokio::task::JoinSet::new();
+
+        for (i, (id, _)) in chunk.iter().enumerate() {
+            let id = id.clone();
+            set.spawn(
+                async move { (i, json_call("GET", &format!("/containers/{id}/stats?stream=false"), QUICK).await) },
+            );
+        }
+
+        let mut stats = vec![None; chunk.len()];
+
+        while let Some(done) = set.join_next().await {
+            let (i, s) = done.map_err(|e| e.to_string())?;
+
+            // One container's stats failing (it just stopped) leaves only its numbers out.
+            stats[i] = s.ok();
+        }
+
+        for ((id, networks), s) in chunk.iter().zip(stats) {
+            let mut row = json!({ "id": id, "running": true, "network_ips": networks });
+
+            if let Some(s) = s {
+                row["cpu_percent"] = json!((cpu_percent(&s) * 10.0).round() / 10.0);
+                row["memory_bytes"] = s.pointer("/memory_stats/usage").cloned().unwrap_or(Value::Null);
+                row["memory_limit"] = s.pointer("/memory_stats/limit").cloned().unwrap_or(Value::Null);
+            }
+
+            out.push(row);
+        }
+    }
+
+    Ok(Value::Array(out))
+}
+
 /// Runs one validated operation.
 pub async fn run(op: &ContainerOp) -> Result<Value, String> {
     const QUICK: Duration = Duration::from_secs(30);
@@ -526,6 +604,7 @@ pub async fn run(op: &ContainerOp) -> Result<Value, String> {
                 "pids": s.pointer("/pids_stats/current"),
             }))
         }
+        ContainerOp::Runtime { ids } => runtime(ids).await,
         ContainerOp::Pull { image } => {
             let (name, tag) = match image.rsplit_once(':') {
                 Some((n, t)) if !t.contains('/') => (n, t),

@@ -1,7 +1,8 @@
 //! Containers on a node's Docker engine.
 //!
 //! `POST /api/v1/servers/{id}/containers` with `{op, id?, image?, tail?,
-//! reveal_env?}` runs one operation as an `agent.command` job (authorized and
+//! reveal_env?, ids?}` runs one operation (`runtime` reads the addresses and
+//! resources of up to 100 containers at once) as an `agent.command` job (authorized and
 //! audited by the job engine: reads need `server.manage`, changes
 //! `container.manage`; `inspect` with `reveal_env` needs
 //! `container.inspect_env`, MFA). The call waits briefly for the result so
@@ -44,6 +45,10 @@ pub struct ContainerRequest {
     /// supports it; the values are not stored with the job.
     #[serde(default)]
     pub reveal_env: bool,
+    /// `runtime`: the containers (ids or names, 1 to 100) whose network
+    /// addresses, CPU and memory to read in one call.
+    #[serde(default)]
+    pub ids: Vec<String>,
 }
 
 /// Container ids and names, as the node's helper accepts them:
@@ -74,7 +79,7 @@ pub async fn run(
 
     let command = json!({
         "type": "container", "op": req.op, "id": req.id, "image": req.image, "tail": req.tail, "since": req.since,
-        "reveal_env": req.reveal_env,
+        "reveal_env": req.reveal_env, "ids": req.ids,
     });
     parse_command(&command).map_err(ApiError::bad_request)?;
 
@@ -87,8 +92,9 @@ pub async fn run(
                 .image
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b':' | b'.' | b'_' | b'-' | b'@')));
-    let needs_id = !matches!(req.op.as_str(), "info" | "list" | "images" | "pull");
-    if !id_ok || !image_ok || (needs_id && req.id.is_empty()) || (req.op == "pull" && req.image.is_empty()) {
+    let needs_id = !matches!(req.op.as_str(), "info" | "list" | "images" | "pull" | "runtime");
+    let ids_ok = req.ids.iter().all(|i| valid_container_id(i));
+    if !id_ok || !ids_ok || !image_ok || (needs_id && req.id.is_empty()) || (req.op == "pull" && req.image.is_empty()) {
         return Err(ApiError::bad_request("invalid container id or image reference"));
     }
 
