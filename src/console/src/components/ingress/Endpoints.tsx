@@ -11,7 +11,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { useClusters, useServers } from "../../api/hooks";
+import { useClusters, useServers, useServices } from "../../api/hooks";
 import {
   type Site,
   ruleKindLabel,
@@ -75,8 +75,29 @@ export function Endpoints({
   const navigate = useNavigate();
   const edit = (siteId: string) =>
     void navigate({ to: "/ingress/endpoints/$siteId", params: { siteId } });
-  const host = (id: string) =>
-    nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+  const services = useServices().data ?? [];
+  const host = (id: string) => {
+    const n = nodes.find((x) => x.id === id);
+    return n ? n.display_name || n.hostname : id.slice(0, 8);
+  };
+  /** What the endpoint routes to: service names, else node ports, addresses or Swarm labels. */
+  const backends = (s: Site) => {
+    const all = [
+      ...(s.config.targets ?? []),
+      ...(s.config.spec.rules ?? []).flatMap((r) => r.targets ?? []),
+    ];
+    const out = all.map((t) =>
+      t.kind === "app"
+        ? (services.find((a) => a.id === t.service_id)?.name ??
+          t.service_id.slice(0, 8))
+        : t.kind === "node"
+          ? `${host(t.server_id)}:${t.port}`
+          : t.kind === "external"
+            ? t.address
+            : (t.service ?? `swarm:${t.port}`),
+    );
+    return [...new Set(out)];
+  };
   const clusterName = (id: string) =>
     clusters.find((c) => c.id === id)?.name ?? id.slice(0, 8);
   const filter = scope ?? ui.filter;
@@ -187,7 +208,7 @@ export function Endpoints({
             )}
           </Empty>
         ) : (
-          <Table head={["Domain", "Rules", "Served by", "SSL", "Edges", ""]}>
+          <Table head={["Domain", "Service", "Rules", "Served by", "SSL", "Edges", ""]}>
             {list.map((s) => {
               const spec = s.config.spec;
               const busy = ui.busy === s.id;
@@ -264,7 +285,6 @@ export function Endpoints({
                     patch({ pending: { site: s, what: "delete" } }),
                 },
               ];
-              const primary = spec.domains[0];
               const scheme = spec.tls === "off" ? "http" : "https";
               const last = Math.max(
                 0,
@@ -277,36 +297,33 @@ export function Endpoints({
                   {...rm.rowProps(actions, `Actions for ${s.name}`)}
                 >
                   <Td className="max-w-[280px]">
-                    <div className="flex min-w-0 items-center gap-1">
-                      {primary ? (
-                        <a
-                          href={`${scheme}://${primary.replace(/^\*\./, "")}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="truncate font-medium hover:text-accent"
-                          title={`${scheme}://${primary}`}
-                        >
-                          {primary}
-                        </a>
-                      ) : (
-                        <span className="text-faint">—</span>
-                      )}
-                      {spec.domains.length > 1 && (
-                        <span
-                          className="shrink-0 text-xs text-faint"
-                          title={spec.domains.slice(1).join("\n")}
-                        >
-                          +{spec.domains.length - 1}
-                        </span>
-                      )}
-                    </div>
+                    {spec.domains.length ? (
+                      <div className="flex min-w-0 flex-col">
+                        {spec.domains.map((d) => (
+                          <a
+                            key={d}
+                            href={`${scheme}://${d.replace(/^\*\./, "")}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="truncate font-medium hover:text-accent"
+                            title={`${scheme}://${d}`}
+                          >
+                            {d}
+                          </a>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-faint">—</span>
+                    )}
+                  </Td>
+                  <Td className="max-w-[220px]">
                     <button
                       type="button"
-                      className="block max-w-full truncate font-mono text-[11px] text-faint hover:text-accent"
+                      className="block max-w-full truncate text-left font-mono text-xs hover:text-accent"
                       onClick={() => edit(s.id)}
-                      title={`Edit ${s.name}`}
+                      title={`Edit endpoint ${s.name}`}
                     >
-                      {s.name}
+                      {backends(s).join(", ") || s.name}
                     </button>
                   </Td>
                   <Td>
