@@ -6269,3 +6269,11 @@ hand.
 **Why.** (1) Compose stacks pulled with whatever root's Docker config held, unlike single containers. (2) A `docker compose stop` outside Forge never showed on an adopted service. (3) Two sites on one host fight over the edge configuration.
 
 **Trade-offs.** An older helper receiving credentials refuses the command (unknown field) and must be updated. The state push grows by the node's unlabelled containers.
+
+## D-201 Compose stacks can watch their image tags
+
+**Decision.** `PUT /stacks/{id}/watch` (`forge stacks watch`) stores a watch per stack under `stack.tag_watch.<stack>`, with the same `Watch` object, loop, registry allowlist, trusted token realm, failure counting, deploy following and merge-on-save as service watches (D-195, D-199). A check reads the images of the latest revision with the `.env` applied, asks each registry for its tag's digest and compares one combined fingerprint (`sha256` of the sorted `image digest` lines). A change submits a `stack.action` deploy with `pull` per node of the plan, as the person who set the watch, keyed `stack-tag-watch:<stack>:<node>:<fingerprint>:<attempt>`. A `FORGE_TAG`-driven image follows the value in `.env`: the watch does not pick new tags by itself; a webhook (D-197) or an edit changes `FORGE_TAG`, and the watch follows that tag's digest.
+
+**Why.** Stacks could follow a tag only through a webhook (issue #95); a registry without webhooks needed a manual deploy.
+
+**Trade-offs.** Stacks have no stored privileged approval (D-193 is per service), so a privileged stack is held and audited instead of reusing an approval. Picking the "newest" tag for `FORGE_TAG` was left out: tag order is not defined by registries. Swarm stacks are not watched.

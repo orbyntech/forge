@@ -374,6 +374,7 @@ pub fn router(state: AppState) -> Router {
         .route("/stacks/{id}/revisions", get(stacks::revisions))
         .route("/stacks/{id}/revisions/{revision}", get(stacks::revision))
         .route("/stacks/{id}/deploy", post(stacks::deploy))
+        .route("/stacks/{id}/watch", get(stacks::get_watch).put(stacks::set_watch).delete(stacks::delete_watch))
         .route("/stacks/{id}/services", post(stacks::services))
         .route("/stacks/{id}/refresh", post(stacks::refresh))
         .route("/stacks/{id}/logs", get(stacks::logs))

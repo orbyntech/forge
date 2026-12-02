@@ -49,6 +49,7 @@ capture.
 | [`forge stacks create`](#forge-stacks-create) | Creates a stack from a compose file, or previews it with `--dry-run` |
 | [`forge stacks update`](#forge-stacks-update) | Saves a new revision from a compose file and/or `.env` file |
 | [`forge stacks deploy`](#forge-stacks-deploy) | Deploys the latest or a given revision on the stack's nodes |
+| [`forge stacks watch`](#forge-stacks-watch) | Follows the tags of the stack's images |
 | [`forge stacks rollback`](#forge-stacks-rollback) | Deploys an older revision |
 | [`forge stacks service`](#forge-stacks-service) | Starts, stops, restarts or pulls services on one node |
 | [`forge stacks logs`](#forge-stacks-logs) | Prints the last log lines of one service on one node |
@@ -584,6 +585,49 @@ revision; `8` `--wait` timed out; `10` a job failed or was cancelled.
 
 **See also**: [`forge stacks rollback`](#forge-stacks-rollback),
 [`forge jobs watch`](/docs/reference/cli/jobs/#forge-jobs-watch).
+
+### forge stacks watch
+
+Follows the tags of the stack's images. The server asks each image's
+registry every `--every` minutes which digest its tag points at, and
+deploys the stack again with pull when one moves. Images written
+`<repo>:${FORGE_TAG}` follow the tag the stack's `.env` holds. Without flags,
+shows the watch. Needs `stack.manage` on the environment (`view` to show it).
+Calls `/api/v1/stacks/{id}/watch`.
+
+Only Docker Hub, `ghcr.io`, `quay.io` and registries stored in Forge are
+asked. A stack with privileged settings is held until an administrator
+deploys it by hand. Stacks in a Swarm cluster cannot be watched.
+
+**Synopsis**
+
+```text
+forge stacks watch [OPTIONS] <STACK>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<stack>` | stack id or name | — | yes | The stack | `shop` |
+| `--every <MINUTES>` | integer, minutes | — | no | Minutes between checks, 5 to 1440; turns the watch on or changes it | `--every 15` |
+| `--window <HH:MM-HH:MM>` | UTC time range | any time | no | Deploy only inside this daily window (needs `--every`) | `--window 02:00-05:00` |
+| `--off` | flag | off | no | Stop following the tags | `--off` |
+| `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab-test` |
+| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
+
+**Examples**
+
+```sh
+forge stacks watch shop --every 15 --window 02:00-05:00 --yes
+forge stacks watch shop
+forge stacks watch shop --off --yes
+```
+
+**Output**
+
+The watch object (see the REST reference for `/stacks/{id}/watch`), or
+nothing with `--off`.
 
 ### forge stacks rollback
 

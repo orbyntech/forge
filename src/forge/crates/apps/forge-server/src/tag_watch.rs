@@ -162,15 +162,29 @@ pub struct Watch {
 
 /// The watch of `id`, if any.
 pub async fn get(settings: &dyn SettingsRepository, id: ServiceId) -> DomainResult<Option<Watch>> {
-    let Some(v) = settings.get_setting(&key(id)).await? else { return Ok(None) };
+    get_at(settings, &key(id)).await
+}
+
+pub async fn put(settings: &dyn SettingsRepository, id: ServiceId, w: &Watch, now: Timestamp) -> DomainResult<()> {
+    put_at(settings, &key(id), w, now).await
+}
+
+/// The watch stored under settings key `key` (a service's or a stack's).
+pub(crate) async fn get_at(settings: &dyn SettingsRepository, key: &str) -> DomainResult<Option<Watch>> {
+    let Some(v) = settings.get_setting(key).await? else { return Ok(None) };
 
     serde_json::from_str(&v).map(Some).map_err(DomainError::internal)
 }
 
-pub async fn put(settings: &dyn SettingsRepository, id: ServiceId, w: &Watch, now: Timestamp) -> DomainResult<()> {
+pub(crate) async fn put_at(
+    settings: &dyn SettingsRepository,
+    key: &str,
+    w: &Watch,
+    now: Timestamp,
+) -> DomainResult<()> {
     let v = serde_json::to_string(w).map_err(DomainError::internal)?;
 
-    settings.put_setting(&key(id), &v, now).await
+    settings.put_setting(key, &v, now).await
 }
 
 /// Every watch, for the alert subject `app.tag_watch.failures`.
@@ -227,7 +241,7 @@ pub fn check(app: &Service, interval: u32, registry_known: bool) -> Result<(), S
 
 /// Whether the server may ask `r`'s registry: a public one, or one stored
 /// in Forge (`registry_known`).
-fn registry_allowed(r: &ImageRef, registry_known: bool) -> Result<(), String> {
+pub(crate) fn registry_allowed(r: &ImageRef, registry_known: bool) -> Result<(), String> {
     if !registry_known && !PUBLIC_REGISTRIES.contains(&r.host.as_str()) {
         return Err(format!(
             "Forge asks only Docker Hub, ghcr.io, quay.io and registries stored in Forge; add {} under Registries first",
@@ -443,6 +457,10 @@ pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
         if let Err(e) = pass(&state, &http).await {
             tracing::warn!(error = %e, "tag watch pass failed");
         }
+
+        if let Err(e) = crate::stack_tag_watch::pass(&state, &http).await {
+            tracing::warn!(error = %e, "stack tag watch pass failed");
+        }
     }
 }
 
@@ -576,7 +594,7 @@ async fn check_one(
 /// Follows the deploy jobs the watch started last. Returns whether one is
 /// still running. When one failed (or was cancelled), the digest is no
 /// longer counted as deployed, so the next check tries it again.
-async fn follow_deploy(state: &AppState, w: &mut Watch) -> DomainResult<bool> {
+pub(crate) async fn follow_deploy(state: &AppState, w: &mut Watch) -> DomainResult<bool> {
     let mut running = false;
     let mut failed = false;
 
@@ -613,11 +631,21 @@ async fn follow_deploy(state: &AppState, w: &mut Watch) -> DomainResult<bool> {
 /// and its settings and a deploy's recorded digest are kept. Not atomic
 /// (settings have no compare-and-set); it narrows the window to one read.
 async fn save(settings: &dyn SettingsRepository, id: ServiceId, checked: &Watch, now: Timestamp) -> DomainResult<()> {
-    let Some(mut w) = get(settings, id).await? else { return Ok(()) };
+    save_at(settings, &key(id), checked, now).await
+}
+
+/// [`save`] for the watch under settings key `key`.
+pub(crate) async fn save_at(
+    settings: &dyn SettingsRepository,
+    key: &str,
+    checked: &Watch,
+    now: Timestamp,
+) -> DomainResult<()> {
+    let Some(mut w) = get_at(settings, key).await? else { return Ok(()) };
 
     merge_check(&mut w, checked);
 
-    put(settings, id, &w, now).await
+    put_at(settings, key, &w, now).await
 }
 
 /// Copies the fields a check owns from `checked` into `stored`; the
