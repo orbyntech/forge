@@ -23,15 +23,18 @@ const MAX_LINES = COLORS.length;
 function Chart({ title, legend, children }: { title: string; legend: { label: string; color: string; value?: string }[]; children: React.ReactNode }) {
   return (
     <section className="min-w-0 rounded-lg border border-line bg-panel">
-      <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-1.5">
+      <header className="min-w-0 border-b border-line px-3 py-1.5">
         <h3 className="text-xs font-semibold">{title}</h3>
-        {legend.map((l) => (
-          <span key={l.label} className="inline-flex min-w-0 items-center gap-1 text-[11px] text-muted" title={l.value ? `${l.label}: ${l.value}` : l.label}>
-            <span className="size-2 shrink-0 rounded-full" style={{ background: l.color }} aria-hidden />
-            <span className="max-w-[140px] truncate">{l.label}</span>
-            {l.value && <span className="font-mono tabular-nums text-faint">{l.value}</span>}
-          </span>
-        ))}
+        {/* Aligned columns under the title, so entries line up whatever their names' lengths. */}
+        <ul className="mt-1 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-3 gap-y-0.5">
+          {legend.map((l) => (
+            <li key={l.label} className="flex min-w-0 items-center gap-1 text-[11px] text-muted" title={l.value ? `${l.label}: ${l.value}` : l.label}>
+              <span className="size-2 shrink-0 rounded-full" style={{ background: l.color }} aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{l.label}</span>
+              {l.value && <span className="shrink-0 font-mono tabular-nums text-faint">{l.value}</span>}
+            </li>
+          ))}
+        </ul>
       </header>
       <div className="px-2 py-2">{children}</div>
     </section>
