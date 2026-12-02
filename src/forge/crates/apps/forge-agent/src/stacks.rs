@@ -4,8 +4,10 @@
 //! * Every operation runs Docker's `docker compose` plugin with a fixed
 //!   argument list (`-p <project> --project-directory <dir> -f compose.yaml`);
 //!   nothing from the wire becomes a shell string or an option.
-//! * The environment is cleared: only `PATH` and `HOME` are set, so Compose
-//!   interpolates nothing from the helper's environment, and the written
+//! * The environment is cleared: only `PATH` and `HOME` are set (plus
+//!   `DOCKER_CONFIG` when the command carries registry credentials, see
+//!   `stack_auth`), so Compose interpolates nothing from the helper's
+//!   environment, and the written
 //!   `compose.yaml` is already interpolated and checked (`$` escaped).
 //! * The policy is checked again here, including bind sources after
 //!   resolving symlinks, so a link inside an approved root cannot point at
@@ -27,6 +29,8 @@ use forge_catalog::stacks::{
 use serde_json::{Value, json};
 use tokio::process::Command;
 
+use crate::stack_auth::DockerConfig;
+
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const COMPOSE_FILE: &str = "compose.yaml";
 const ENV_FILE: &str = ".env";
@@ -40,13 +44,19 @@ pub async fn run_op(op: &StackOp) -> Result<Value, String> {
     op.validate()?;
 
     match op {
-        StackOp::Deploy { part, services, pull } => deploy(part, services, *pull).await,
+        StackOp::Deploy { part, services, pull, registry_auths } => {
+            let auth = DockerConfig::create(registry_auths)?;
+
+            deploy(part, services, *pull, auth.as_ref()).await
+        }
         StackOp::Ps { project, dir } => ps(project, dir).await.map(|s| json!({ "services": s })),
-        StackOp::Service { project, dir, action, services } => {
+        StackOp::Service { project, dir, action, services, registry_auths } => {
             let mut args = vec![action.as_str()];
             args.extend(services.iter().map(String::as_str));
             let t = if action == "pull" { LONG } else { SHORT };
-            compose(project, dir, &args, t).await?;
+            let auth = DockerConfig::create(registry_auths)?;
+            compose_with(project, dir, &args, t, auth.as_ref()).await?;
+            drop(auth);
             ps(project, dir).await.map(|s| json!({ "services": s }))
         }
         StackOp::Down { project, dir, volumes } => down(project, dir, *volumes).await,
@@ -63,6 +73,17 @@ pub async fn run_op(op: &StackOp) -> Result<Value, String> {
 
 /// `docker compose -p <project> --project-directory <dir> -f <dir>/compose.yaml <args>`.
 async fn compose(project: &str, dir: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+    compose_with(project, dir, args, timeout, None).await
+}
+
+/// [`compose`] with registry credentials in a temporary `DOCKER_CONFIG`.
+async fn compose_with(
+    project: &str,
+    dir: &str,
+    args: &[&str],
+    timeout: Duration,
+    auth: Option<&DockerConfig>,
+) -> Result<String, String> {
     let file = format!("{dir}/{COMPOSE_FILE}");
 
     // Not `is_file`: that follows links, and Compose runs as root.
@@ -83,16 +104,24 @@ async fn compose(project: &str, dir: &str, args: &[&str], timeout: Duration) -> 
     }
 
     argv.extend_from_slice(args);
+    let config = auth.map(|a| a.path().to_string_lossy().into_owned());
+    let env: Vec<(&str, &str)> = config.as_deref().map(|c| ("DOCKER_CONFIG", c)).into_iter().collect();
 
-    run("docker", &argv, timeout).await
+    run_env("docker", &argv, timeout, &env).await
 }
 
 pub(crate) async fn run(cmd: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+    run_env(cmd, args, timeout, &[]).await
+}
+
+/// [`run`] with extra environment variables (`DOCKER_CONFIG`).
+async fn run_env(cmd: &str, args: &[&str], timeout: Duration, env: &[(&str, &str)]) -> Result<String, String> {
     let child = Command::new(cmd)
         .args(args)
         .env_clear()
         .env("PATH", PATH)
         .env("HOME", "/root")
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -330,7 +359,12 @@ async fn with_search(part: &StackPart) -> StackPart {
     part
 }
 
-async fn deploy(part: &StackPart, services: &[String], pull: bool) -> Result<Value, String> {
+async fn deploy(
+    part: &StackPart,
+    services: &[String],
+    pull: bool,
+    auth: Option<&DockerConfig>,
+) -> Result<Value, String> {
     let part = &with_search(part).await;
     let (tree, ports) = part.prepare()?;
     recheck_links(&tree, part)?;
@@ -343,7 +377,7 @@ async fn deploy(part: &StackPart, services: &[String], pull: bool) -> Result<Val
         vec!["up", "--detach", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "600", "--pull"];
     args.push(if pull { "always" } else { "missing" });
     args.extend(services.iter().map(String::as_str));
-    let up = compose(&project, &part.dir, &args, LONG).await;
+    let up = compose_with(&project, &part.dir, &args, LONG, auth).await;
     let status = ps(&project, &part.dir).await.unwrap_or_default();
     up.map_err(|e| format!("{e}\n{}", summary(&status)))?;
 

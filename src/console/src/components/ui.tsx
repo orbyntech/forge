@@ -1,3 +1,4 @@
+import * as RadixTooltip from "@radix-ui/react-tooltip";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useBlocker } from "@tanstack/react-router";
@@ -252,6 +253,32 @@ export function Status({ value }: { value: string }) {
 
 export function Badge({ children, tone: t = "muted" }: { children: ReactNode; tone?: keyof typeof toneClass }) {
   return <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium ${toneClass[t]}`}>{children}</span>;
+}
+
+/** Small "label value" tag (e.g. `deploy · deployed`); the value carries the tone. */
+export function Tag({ label, children, tone: t = "muted", title }: { label: string; children: ReactNode; tone?: keyof typeof toneClass; title?: string }) {
+  return (
+    <span title={title} className="inline-flex max-w-full min-w-0 items-stretch overflow-hidden rounded border border-line text-[11px] leading-4 whitespace-nowrap">
+      <span className="bg-panel-2 px-1 text-faint">{label}</span>
+      <span className={`min-w-0 truncate px-1.5 font-medium ${toneClass[t]}`}>{children}</span>
+    </span>
+  );
+}
+
+/** Styled hover/focus card (Radix Tooltip; its content stays hoverable, so it may hold links). Keeps to the viewport. */
+export function Tip({ content, children, side = "top" }: { content: ReactNode; children: ReactNode; side?: "top" | "bottom" | "left" | "right" }) {
+  return (
+    <RadixTooltip.Provider delayDuration={250}>
+      <RadixTooltip.Root>
+        <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
+        <RadixTooltip.Portal>
+          <RadixTooltip.Content side={side} sideOffset={6} collisionPadding={8} className="z-50 max-w-[min(360px,calc(100vw-16px))] rounded-md border border-line-strong bg-panel p-2.5 text-xs text-fg shadow-lg">
+            {content}
+          </RadixTooltip.Content>
+        </RadixTooltip.Portal>
+      </RadixTooltip.Root>
+    </RadixTooltip.Provider>
+  );
 }
 
 export function Mono({ children }: { children: ReactNode }) {

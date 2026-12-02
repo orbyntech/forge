@@ -1,7 +1,7 @@
 //! Local command history (`forge history`): every `forge` invocation on this
 //! machine is recorded with its time, directory, redacted argv, exit code,
 //! duration, context and server, and its captured output. Stored per user
-//! for seven days, never sent anywhere (D-200).
+//! for seven days, never sent anywhere (D-202).
 
 pub mod capture;
 mod filter;

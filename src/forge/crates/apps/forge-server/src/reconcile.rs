@@ -99,6 +99,28 @@ pub struct AppStateRow {
     pub exit_code: Option<i64>,
     #[serde(default)]
     pub container_id: String,
+    /// The container's name. Newer agents send it on every row, including
+    /// containers without `forge.app`, so an adopted service (D-180) is
+    /// followed by name. `None` from older agents.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// What a push says about an adopted service's container (D-180), matched
+/// by name. `None` when the agent does not report names, so nothing is
+/// concluded from an older agent's push.
+#[must_use]
+pub fn observe_adopted(rows: &[AppStateRow], container: &str) -> Option<Observed> {
+    if !rows.iter().any(|r| r.name.is_some()) {
+        return None;
+    }
+
+    let seen = rows.iter().find(|r| r.name.as_deref() == Some(container));
+
+    Some(match seen {
+        Some(r) => Observed { state: r.state.clone(), exit_code: r.exit_code, drifted: None },
+        None => Observed { state: STATE_MISSING.into(), exit_code: None, drifted: None },
+    })
 }
 
 /// What a push says about one instance.
@@ -388,9 +410,18 @@ impl ServiceReconciler {
         let now = self.clock.now();
 
         for app in self.services.list_server_services(server).await? {
-            // An adopted container has no `forge.app` label: it would read
-            // as missing until the first deploy replaces it (D-180).
-            if app.runtime != "container" || swarm_managed(&app) || app.adopted_from.is_some() {
+            if app.runtime != "container" || swarm_managed(&app) {
+                continue;
+            }
+
+            // An adopted container has no `forge.app` label (D-180): only
+            // its running or stopped state is recorded, by name. It is
+            // never restarted or redeployed, and has no drift.
+            if let Some(container) = &app.adopted_from {
+                let Some(seen) = observe_adopted(rows, container) else { continue };
+                let report = InstanceObservation { state: Some(seen.state), exit_code: seen.exit_code, at: now };
+                self.services.observe_instance(app.id, server, &report).await?;
+
                 continue;
             }
 
@@ -1048,6 +1079,7 @@ mod tests {
             state: state.into(),
             exit_code: None,
             container_id: "c".into(),
+            name: None,
         };
 
         let seen = observe(&[row("3", "exited"), row("4", "running")], "prod/web", Some("3"));
@@ -1061,5 +1093,26 @@ mod tests {
 
         let seen = observe(&[row("1", "running")], "prod/api", Some("1"));
         assert_eq!(seen.state, STATE_MISSING);
+    }
+
+    #[test]
+    fn an_adopted_container_is_followed_by_name() {
+        let row = |name: Option<&str>, state: &str| AppStateRow {
+            app: String::new(),
+            slot: String::new(),
+            release: String::new(),
+            state: state.into(),
+            exit_code: Some(0),
+            container_id: "c".into(),
+            name: name.map(str::to_owned),
+        };
+
+        let seen = observe_adopted(&[row(Some("shop-web-1"), "exited"), row(Some("db"), "running")], "shop-web-1");
+        assert_eq!(seen.map(|s| s.state), Some("exited".to_owned()));
+
+        let seen = observe_adopted(&[row(Some("db"), "running")], "shop-web-1");
+        assert_eq!(seen.map(|s| s.state), Some(STATE_MISSING.to_owned()));
+
+        assert_eq!(observe_adopted(&[row(None, "running")], "shop-web-1"), None, "an older agent sends no names");
     }
 }

@@ -403,8 +403,13 @@ fn download(url: &str, to: &Path) -> Result<(), CommandError> {
             "-fsSL",
             "--proto",
             "=http,https",
+            // The control plane may redirect to its release store (GitHub
+            // releases redirect again to their CDN). Following is safe: each
+            // file is checked against the SHA-256 in the signed command.
             "--max-redirs",
-            "0",
+            "5",
+            "--proto-redir",
+            "=https",
             "--max-time",
             "600",
             "--max-filesize",
