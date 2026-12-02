@@ -522,6 +522,13 @@ pub trait CertificateRepository: Send + Sync + std::fmt::Debug {
 #[async_trait]
 pub trait SettingsRepository: Send + Sync + std::fmt::Debug {
     async fn all_settings(&self) -> DomainResult<Vec<(String, String)>>;
+
+    /// One setting's value. The default scans [`Self::all_settings`];
+    /// stores override it with a keyed lookup.
+    async fn get_setting(&self, key: &str) -> DomainResult<Option<String>> {
+        Ok(self.all_settings().await?.into_iter().find(|(k, _)| k == key).map(|(_, v)| v))
+    }
+
     async fn put_setting(&self, key: &str, value: &str, now: Timestamp) -> DomainResult<()>;
     async fn delete_setting(&self, key: &str) -> DomainResult<()>;
 }

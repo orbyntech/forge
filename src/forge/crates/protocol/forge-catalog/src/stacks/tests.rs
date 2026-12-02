@@ -618,6 +618,16 @@ fn mesh_network_never_becomes_the_gateway() {
     assert_eq!(t.pointer("/services/b/networks").unwrap(), &json!([{ "not": "a name" }]));
 }
 
+/// A user network set to a negative priority still outranks the mesh.
+#[test]
+fn mesh_network_stays_below_a_negative_user_priority() {
+    let t = meshed(json!({ "services": {
+        "a": { "image": "x", "networks": { "back": { "gw_priority": -5 } } },
+    }}));
+
+    assert_eq!(t.pointer("/services/a/networks/forge-mesh/gw_priority").unwrap(), -6);
+}
+
 #[test]
 fn mesh_network_respects_network_mode_and_opt_outs() {
     let t = meshed(json!({ "services": {

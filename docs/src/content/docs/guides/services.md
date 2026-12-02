@@ -466,10 +466,17 @@ What happens:
   check inside the window.
 - Forge asks only Docker Hub, `ghcr.io`, `quay.io` and registries stored
   in Forge (see [Add a container registry](/docs/guides/registries/)), over
-  HTTPS, with the stored credential.
+  HTTPS, with the stored credential. It checks this at every check, so a
+  service whose image later moves to another registry is held, with the
+  reason in `last_error`, until you add that registry. The credential goes
+  only to the registry itself, or to `auth.docker.io` for Docker Hub; a
+  token service on any other host is asked without it.
 - A deploy by hand counts: once a deploy reported the digest it pulled,
   the watch compares the registry with what runs, and it never deploys
-  twice for the same digest.
+  twice for the same digest while a deploy of it runs or succeeded.
+- When a deploy the watch started fails, the next check tries the digest
+  again, up to three times. After that the change is held until you deploy
+  by hand or set the watch again; `last_error` says so.
 - If the service has privileged settings, an administrator must have
   deployed it once with MFA. The watch reuses that approval while the
   definition stays the same except for the image tag. Otherwise the change

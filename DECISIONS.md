@@ -6253,3 +6253,11 @@ hand.
 **Why.** Adopting a mail server failed on its `/etc/letsencrypt` mount with no way forward, while compose stacks already accept system paths as privileged (issue #89).
 
 **Trade-offs.** Narrower than stacks on purpose: a service form is quicker to fill than a compose file, so only the case that comes up (certificates and other configuration under `/etc`) is allowed, read-only.
+
+## D-199 Tag watches re-check their registry, follow their deploys and keep a credential to its registry
+
+**Decision.** A post-merge review of D-195 found four gaps, fixed together. (1) The registry allowlist is checked on every check, not only when the watch is set; an image moved to another registry holds the watch with the reason. (2) The stored registry credential goes to a token realm only on the registry's own host (with port), or `auth.docker.io` for Docker Hub; any other realm is asked anonymously. (3) The watch keeps the deploy jobs it started and follows them: a failed or cancelled job makes the digest eligible again on the next due check, up to three tries per digest, then the change is held; deploy jobs carry the idempotency key `tag-watch:<service>:<node>:<digest>:<attempt>`. (4) A check writes only the fields it owns over the watch as stored at the end of the check (re-read first), so a watch removed meanwhile stays removed and a deploy's recorded digest is kept. Watches are checked four at a time. A privileged approval (D-193) now needs the approving deploy to have succeeded. The cluster network's `gw_priority` sits below every other network of the service, and the agent refuses a stack that uses it on Compose older than 2.33.1 with a message naming the version.
+
+**Why.** Without (1) an image edit turned the watch into a request to any HTTPS host; without (2) a registry could name a realm elsewhere and receive the credential; without (3) a deploy that failed once was never retried; without (4) a slow registry call could bring back a watch an operator turned off.
+
+**Trade-offs.** Settings have no compare-and-set, so (4) narrows the race to one read and write rather than closing it. Separating watch settings from watch state into their own table would close it; that is left until watches need more state.

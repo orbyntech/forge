@@ -8,7 +8,7 @@ import { Building2, Cable, Fingerprint, KeyRound, Loader2, LockKeyhole, Moon, Pe
 import QRCode from "qrcode";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { api, post } from "../api/client";
+import { ApiError, api, post } from "../api/client";
 import { useBeginTotp, useCapabilities, useChangePassword, useConfirmTotp, useMe, useUpdateProfile, useVersion } from "../api/hooks";
 import type { User } from "../api/types";
 import { usePrefs } from "../app/prefs";
@@ -24,6 +24,9 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
   const support = passkeySupport();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
+  // An account without MFA proves itself with its password (the server answers `password_required`).
+  const [needPassword, setNeedPassword] = useState(false);
+  const [password, setPassword] = useState("");
   const [renaming, setRenaming] = useState<PasskeyInfo>();
   const [newName, setNewName] = useState("");
   const [removing, setRemoving] = useState<PasskeyInfo>();
@@ -42,17 +45,26 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
   ];
 
   const add = useMutation({
-    mutationFn: async (n: string) => {
-      const options = await post<unknown>("/api/v1/me/passkeys/register/begin");
+    mutationFn: async ({ name: n, password: pw }: { name: string; password?: string }) => {
+      const options = await post<unknown>("/api/v1/me/passkeys/register/begin", pw ? { password: pw } : undefined);
       const body = await createPasskey(options, n);
       return post<PasskeyInfo>("/api/v1/me/passkeys/register/finish", body);
     },
     onSuccess: () => {
       toast("Passkey added");
       setAdding(false);
+      setPassword("");
       void refresh();
     },
     onError: (e) => {
+      if (e instanceof ApiError && e.code === "password_required") {
+        // First time: ask for it in the form. After a wrong one, say so too.
+        if (needPassword) toast("That password is not right", "error");
+        setNeedPassword(true);
+        setPassword("");
+        return;
+      }
+
       if (!isPasskeyCancel(e)) toast(passkeyErrorText(e), "error");
     },
   });
@@ -82,6 +94,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
   const why = unavailable ? "This server does not support passkeys yet." : bearer ? "Passkeys are added in the console, not with an API key." : !support.ok ? support.reason : undefined;
   const openAdd = () => {
     setName("");
+    setPassword("");
     setAdding(true);
   };
 
@@ -133,17 +146,22 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            add.mutate(name.trim());
+            add.mutate({ name: name.trim(), password: needPassword ? password : undefined });
           }}
         >
           <Field label="Name" hint="So you can tell your passkeys apart.">
             <Input autoFocus required maxLength={60} placeholder="MacBook Touch ID" value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
+          {needPassword && (
+            <Field label="Current password" hint="Your account has no MFA yet, so confirm it's you with your password.">
+              <Input type="password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+            </Field>
+          )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setAdding(false)} disabled={add.isPending}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={add.isPending || !name.trim()}>
+            <Button variant="primary" disabled={add.isPending || !name.trim() || (needPassword && !password)}>
               {add.isPending && <Loader2 className="size-4 animate-spin" />}
               {add.isPending ? "Waiting for your device…" : "Continue"}
             </Button>

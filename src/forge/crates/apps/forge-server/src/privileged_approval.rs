@@ -11,7 +11,7 @@
 //! reconciler already does for restarts (D-177). Any other change voids the
 //! approval, so the next deploy needs MFA again.
 
-use forge_core::model::{Job, Service};
+use forge_core::model::{Job, JobStatus, Service};
 use forge_core::ports::{JobRepository, SettingsRepository};
 use forge_core::{AuthzContext, DomainError, DomainResult, JobId, Principal, ServerId, ServiceId, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -160,11 +160,7 @@ pub async fn covering(
     server: ServerId,
     needed: &[String],
 ) -> DomainResult<Option<Approval>> {
-    let k = key(app.id, server);
-
-    let Some(v) = settings.all_settings().await?.into_iter().find(|(x, _)| *x == k).map(|(_, v)| v) else {
-        return Ok(None);
-    };
+    let Some(v) = settings.get_setting(&key(app.id, server)).await? else { return Ok(None) };
 
     // A value this module did not write is no approval.
     let Ok(r) = serde_json::from_str::<Record>(&v) else { return Ok(None) };
@@ -183,14 +179,16 @@ pub async fn covering(
     }))
 }
 
-/// Whether `job` is an MFA-approved deploy of `service` on `server` whose
-/// privileged settings include all of `needed`.
+/// Whether `job` is a succeeded, MFA-approved deploy of `service` on
+/// `server` whose privileged settings include all of `needed`. A deploy
+/// that failed or is still running approves nothing.
 fn covers(job: &Job, service: ServiceId, server: ServerId, needed: &[String]) -> bool {
     let p = &job.payload;
     let approved: Vec<&str> =
         p["privileged_mounts"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
 
     job.kind == APP_ACTION_KIND
+        && job.status == JobStatus::Succeeded
         && job.context.mfa
         && p["action"] == "deploy"
         && p["service_id"] == service.to_string()
@@ -254,6 +252,12 @@ mod tests {
         let mut restart = approved.clone();
         restart.payload["action"] = json!("restart");
         assert!(!covers(&restart, svc, node, std::slice::from_ref(&certs)), "only a deploy approves");
+
+        for status in [JobStatus::Failed, JobStatus::Cancelled, JobStatus::Running] {
+            let mut j = approved.clone();
+            j.status = status;
+            assert!(!covers(&j, svc, node, std::slice::from_ref(&certs)), "a {status:?} deploy approves nothing");
+        }
     }
 
     #[test]
