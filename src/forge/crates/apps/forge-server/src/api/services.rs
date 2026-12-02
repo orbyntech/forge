@@ -410,6 +410,8 @@ pub async fn set_watch(
         triggered: previous.as_ref().and_then(|p| p.triggered.clone()),
         result: None,
         failures: 0,
+        triggered_jobs: Vec::new(),
+        deploy_failures: 0,
     };
     crate::tag_watch::put(&state.store, id, &w, state.clock.now()).await?;
     caller

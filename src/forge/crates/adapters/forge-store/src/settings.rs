@@ -15,6 +15,16 @@ impl SettingsRepository for Store {
         rows.iter().map(|r| Ok((text(r, "key")?, text(r, "value")?))).collect()
     }
 
+    async fn get_setting(&self, key: &str) -> DomainResult<Option<String>> {
+        let row = sqlx::query("SELECT value FROM settings WHERE key = $1")
+            .bind(key)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        row.map(|r| text(&r, "value")).transpose()
+    }
+
     async fn put_setting(&self, key: &str, value: &str, now: Timestamp) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)

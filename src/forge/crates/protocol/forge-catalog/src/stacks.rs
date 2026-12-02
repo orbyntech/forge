@@ -1703,7 +1703,8 @@ fn mesh_off(v: &Value) -> bool {
 /// container's default gateway by the highest `gw_priority`, then by network
 /// name, and publishes ports only on that gateway's network. The routed
 /// cluster network has no NAT, so as the gateway it would drop every
-/// published port; below the default 0, the stack's own network always wins.
+/// published port; below the default 0, the stack's own network wins. A
+/// service whose own network is set lower still gets one below that.
 pub const MESH_GW_PRIORITY: i64 = -1;
 
 /// Attaches every service to the node's cluster container network
@@ -1747,8 +1748,18 @@ pub fn add_mesh_network(tree: &mut Value, docker_name: &str) {
             *entry = json!({});
         }
 
-        if let Some(opts) = entry.as_object_mut() {
-            opts.insert("gw_priority".into(), json!(MESH_GW_PRIORITY));
+        // Below every other network of the service, even one the user set
+        // to a negative priority, so it never becomes the gateway.
+        let lowest = map
+            .iter()
+            .filter(|(k, _)| k.as_str() != MESH_NETWORK_KEY)
+            .filter_map(|(_, v)| v.get("gw_priority").and_then(Value::as_i64))
+            .min()
+            .unwrap_or(0);
+        let priority = MESH_GW_PRIORITY.min(lowest.saturating_sub(1));
+
+        if let Some(opts) = map.get_mut(MESH_NETWORK_KEY).and_then(Value::as_object_mut) {
+            opts.insert("gw_priority".into(), json!(priority));
         }
 
         attached = true;

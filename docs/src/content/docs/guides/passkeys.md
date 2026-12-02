@@ -45,6 +45,10 @@ passkeys only on HTTPS or `localhost`.
 2. In **Add a passkey**, enter a **Name** that tells you which device holds the passkey, for example
    `Work laptop`. Leave it empty to use `Passkey`. Names have up to 60
    characters.
+   If your account has no MFA yet (no authenticator app and no passkey),
+   the form also asks for your **Current password**, so a stolen session
+   alone cannot add a passkey. With MFA set up, your session must be
+   verified with your code or a passkey instead.
 3. Follow your browser's prompt: choose where to save the passkey, then
    unlock it with your PIN, fingerprint or face.
 

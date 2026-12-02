@@ -131,10 +131,49 @@ fn last_lines(s: &str, n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }
 
-async fn compose_available() -> Result<(), String> {
-    run("docker", &["compose", "version", "--short"], SHORT).await.map(|_| ()).map_err(|_| {
-        "the Docker Compose plugin is not installed on this node; install Docker Engine from the App Store".into()
+/// The first Compose release that reads a network's `gw_priority`, which
+/// the cluster network attachment sets.
+const GW_PRIORITY_COMPOSE: (u32, u32, u32) = (2, 33, 1);
+
+/// Checks that Compose is installed and, when `tree` sets a network's
+/// `gw_priority`, new enough to honour it: an older one would fail the
+/// deploy with a schema error that does not name the cause.
+async fn compose_available(tree: &serde_json::Value) -> Result<(), String> {
+    let version = run("docker", &["compose", "version", "--short"], SHORT).await.map_err(|_| {
+        "the Docker Compose plugin is not installed on this node; install Docker Engine from the App Store".to_owned()
+    })?;
+
+    if uses_gw_priority(tree) && parse_version(&version).is_some_and(|v| v < GW_PRIORITY_COMPOSE) {
+        let (a, b, c) = GW_PRIORITY_COMPOSE;
+
+        return Err(format!(
+            "this node has Docker Compose {}; the cluster network needs {a}.{b}.{c} or newer. Update Docker on the node, \
+             or set `x-forge.mesh: false` on the stack",
+            version.trim()
+        ));
+    }
+
+    Ok(())
+}
+
+/// Whether any service attaches a network with `gw_priority`.
+fn uses_gw_priority(tree: &serde_json::Value) -> bool {
+    tree.get("services").and_then(serde_json::Value::as_object).is_some_and(|svcs| {
+        svcs.values().any(|svc| {
+            svc.get("networks")
+                .and_then(serde_json::Value::as_object)
+                .is_some_and(|nets| nets.values().any(|n| n.get("gw_priority").is_some()))
+        })
     })
+}
+
+/// `2.33.1`, `v2.29.7-desktop.1` as (major, minor, patch); `None` when
+/// unreadable, which never blocks a deploy.
+fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
+    let s = s.trim().trim_start_matches('v');
+    let mut parts = s.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).map(str::parse::<u32>);
+
+    Some((parts.next()?.ok()?, parts.next()?.ok()?, parts.next().and_then(Result::ok).unwrap_or(0)))
 }
 
 /// Creates the stack folder (0750, root) and refuses symlinks on the way.
@@ -295,7 +334,7 @@ async fn deploy(part: &StackPart, services: &[String], pull: bool) -> Result<Val
     let part = &with_search(part).await;
     let (tree, ports) = part.prepare()?;
     recheck_links(&tree, part)?;
-    compose_available().await?;
+    compose_available(&tree).await?;
     ensure_dir(&part.dir)?;
     write_private(&format!("{}/{COMPOSE_FILE}", part.dir), &to_yaml(&tree))?;
     write_private(&format!("{}/{ENV_FILE}", part.dir), &render_env(&part.env))?;
@@ -466,6 +505,19 @@ async fn down(project: &str, dir: &str, volumes: bool) -> Result<Value, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compose_versions_parse_and_gw_priority_is_found() {
+        assert_eq!(parse_version("2.33.1\n"), Some((2, 33, 1)));
+        assert_eq!(parse_version("v2.29.7-desktop.1"), Some((2, 29, 7)));
+        assert_eq!(parse_version("2.40"), Some((2, 40, 0)));
+        assert_eq!(parse_version("unknown"), None);
+        assert!(parse_version("2.32.4").is_some_and(|v| v < GW_PRIORITY_COMPOSE));
+
+        let mesh = serde_json::json!({ "services": { "a": { "networks": { "forge-mesh": { "gw_priority": -1 } } } } });
+        let plain = serde_json::json!({ "services": { "a": { "networks": ["default"] } } });
+        assert!(uses_gw_priority(&mesh) && !uses_gw_priority(&plain));
+    }
 
     #[test]
     fn compose_error_keeps_the_reason_not_the_progress() {
