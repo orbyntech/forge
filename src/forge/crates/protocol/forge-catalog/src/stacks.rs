@@ -1636,12 +1636,20 @@ fn mesh_off(v: &Value) -> bool {
     v.pointer("/x-forge/mesh") == Some(&Value::Bool(false))
 }
 
+/// Gateway priority of the cluster network attachment. Docker picks a
+/// container's default gateway by the highest `gw_priority`, then by network
+/// name, and publishes ports only on that gateway's network. The routed
+/// cluster network has no NAT, so as the gateway it would drop every
+/// published port; below the default 0, the stack's own network always wins.
+pub const MESH_GW_PRIORITY: i64 = -1;
+
 /// Attaches every service to the node's cluster container network
 /// `docker_name` under the reserved key [`MESH_NETWORK_KEY`], in addition to
-/// its own networks. Skipped for a service with any `network_mode` or
-/// `x-forge.mesh: false`, and for the whole stack with a top-level
-/// `x-forge.mesh: false`. Declares the network as external only when a
-/// service was attached.
+/// its own networks, with [`MESH_GW_PRIORITY`] so the service's own network
+/// stays its gateway. A list of networks becomes the equivalent map. Skipped
+/// for a service with any `network_mode` or `x-forge.mesh: false`, and for
+/// the whole stack with a top-level `x-forge.mesh: false`. Declares the
+/// network as external only when a service was attached.
 pub fn add_mesh_network(tree: &mut Value, docker_name: &str) {
     if mesh_off(tree) {
         return;
@@ -1657,16 +1665,27 @@ pub fn add_mesh_network(tree: &mut Value, docker_name: &str) {
 
         let Some(m) = svc.as_object_mut() else { continue };
 
-        match m.entry("networks").or_insert_with(|| json!(["default"])) {
-            Value::Array(list) => {
-                if !list.iter().any(|n| n.as_str() == Some(MESH_NETWORK_KEY)) {
-                    list.push(json!(MESH_NETWORK_KEY));
-                }
-            }
-            Value::Object(map) => {
-                map.entry(MESH_NETWORK_KEY).or_insert_with(|| json!({}));
-            }
-            _ => continue,
+        let nets = m.entry("networks").or_insert_with(|| json!(["default"]));
+
+        // The short list form takes no attachment options: name each
+        // network as a key with no options instead.
+        if let Value::Array(list) = nets {
+            let Some(names) = list.iter().map(|n| n.as_str().map(|s| (s.to_owned(), json!({})))).collect() else {
+                continue;
+            };
+
+            *nets = Value::Object(names);
+        }
+
+        let Value::Object(map) = nets else { continue };
+        let entry = map.entry(MESH_NETWORK_KEY).or_insert(Value::Null);
+
+        if !entry.is_object() {
+            *entry = json!({});
+        }
+
+        if let Some(opts) = entry.as_object_mut() {
+            opts.insert("gw_priority".into(), json!(MESH_GW_PRIORITY));
         }
 
         attached = true;

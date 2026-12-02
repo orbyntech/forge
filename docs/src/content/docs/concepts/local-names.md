@@ -40,6 +40,12 @@ at the node. These rules apply:
   its containers when they change, without waiting for a deploy.
 - These addresses are reachable only inside the fabric, so only nodes in
   the same cluster network see these names.
+- An ingress **Service** target does not use these names: it sends traffic
+  to the node's address at the port the stack publishes (see
+  [Which node address the edges use](/docs/guides/ingress/#which-node-address-the-edges-use)).
+  An **Address** target with a stack name works, but Nginx resolves the
+  name only when it loads its configuration, so it does not follow a
+  container that moves.
 
 Native services with runtime `container` keep the node's mesh address.
 They have no per-container name yet.
