@@ -154,6 +154,8 @@ function ServicePage({ appId }: { appId: string }) {
   const dirty = !!draft && !!saved && JSON.stringify(saved) !== JSON.stringify(draft);
 
   if (app.isLoading) return <Skeleton rows={6} />;
+  // A stack service has no editable form (its stack manages it): show its read-only view before the not-found check.
+  if (a && isStackService(a)) return <StackServiceDetail a={a} ns={environments.find((n) => n.id === a.environment_id)} hostOf={(id) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8)} />;
   if (!a || !form) {
     return (
       <>
@@ -168,7 +170,6 @@ function ServicePage({ appId }: { appId: string }) {
       </>
     );
   }
-  if (isStackService(a)) return <StackServiceDetail a={a} ns={environments.find((n) => n.id === a.environment_id)} hostOf={(id) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8)} />;
   const rt = RUNTIMES.find((r) => r.id === a.runtime);
   const ns = environments.find((n) => n.id === a.environment_id);
   const facts = serviceFacts(a.spec.environment ?? ns?.name ?? "", a.name);
