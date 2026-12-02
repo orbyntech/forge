@@ -333,7 +333,7 @@ export function ContainerDetail() {
       ) : (
         <Tabs.Root value={tab ?? "overview"} onValueChange={setTab}>
           <Tabs.List
-            className="mb-4 flex gap-1 overflow-x-auto border-b border-line"
+            className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line"
             aria-label="Container sections"
           >
             <Tabs.Trigger value="overview" className={trigger}>

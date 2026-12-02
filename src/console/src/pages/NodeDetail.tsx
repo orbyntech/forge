@@ -193,7 +193,7 @@ export function NodeDetail() {
       </div>
 
       <Tabs.Root value={tab ?? "overview"} onValueChange={setTab}>
-        <Tabs.List className="mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Node sections">
+        <Tabs.List className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label="Node sections">
           <Tabs.Trigger value="overview" className={trigger}>
             <Gauge className="size-4" /> Overview
           </Tabs.Trigger>

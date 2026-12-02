@@ -885,7 +885,7 @@ export interface SegmentOption<S extends string> {
 /** Compact segmented control (status tabs, Live / History). */
 export function Segmented<S extends string>({ label, value, options, onChange }: { label: string; value: S; options: readonly SegmentOption<S>[]; onChange: (v: S) => void }) {
   return (
-    <div role="tablist" aria-label={label} className="flex shrink-0 gap-0.5 overflow-x-auto rounded-md bg-panel-2 p-0.5">
+    <div role="tablist" aria-label={label} className="flex shrink-0 gap-0.5 overflow-x-auto overflow-y-hidden rounded-md bg-panel-2 p-0.5">
       {options.map((o) => (
         <button
           key={o.id}
