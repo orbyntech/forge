@@ -502,6 +502,7 @@ async fn check_one(
     // A deleted service takes its watch with it.
     let Some(app) = state.store.get_service(id).await? else { return remove(&state.store, id).await };
     let image = app.spec.get("image").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    let started_from = w.clone();
     w.checked_at = Some(now);
 
     // The image may have changed since the watch was set: ask only a
@@ -569,6 +570,11 @@ async fn check_one(
         }
         .into(),
     );
+
+    // Turned off or set again while the registry was asked: deploy nothing.
+    if step == Step::Deploy && !still_set(&state.store, &key(id), &started_from).await? {
+        return Ok(());
+    }
 
     if step == Step::Deploy {
         match redeploy(state, &app, &w.by, &digest, w.deploy_failures).await {
@@ -646,6 +652,25 @@ pub(crate) async fn save_at(
     merge_check(&mut w, checked);
 
     put_at(settings, key, &w, now).await
+}
+
+/// Whether the watch under `key` is still the one a check started from:
+/// not removed and not set again (a re-set watch has no `checked_at` and
+/// may have another owner). Checked right before a check submits deploys,
+/// so turning a watch off stops deploys that were about to start.
+pub(crate) async fn still_set(
+    settings: &dyn SettingsRepository,
+    key: &str,
+    started_from: &Watch,
+) -> DomainResult<bool> {
+    let Some(stored) = get_at(settings, key).await? else { return Ok(false) };
+
+    Ok(same_watch(&stored, started_from))
+}
+
+/// [`still_set`] on values.
+fn same_watch(stored: &Watch, started_from: &Watch) -> bool {
+    stored.by == started_from.by && stored.checked_at == started_from.checked_at
 }
 
 /// Copies the fields a check owns from `checked` into `stored`; the
@@ -819,10 +844,33 @@ mod tests {
         assert_eq!(merged.digest.as_deref(), Some("sha256:c"), "the check's answer is written");
 
         // Set again by someone else during the check: their watch starts afresh.
-        let mut fresh = Watch { by: Principal::User(UserId::new()), checked_at: None, ..stored };
+        let mut fresh = Watch { by: Principal::User(UserId::new()), checked_at: None, ..stored.clone() };
         let before = fresh.clone();
         merge_check(&mut fresh, &checked);
         assert_eq!(fresh, before);
+    }
+
+    #[test]
+    fn a_watch_set_again_is_not_the_one_a_check_started_from() {
+        let by = Principal::User(UserId::new());
+        let started = Watch {
+            interval_minutes: 30,
+            window: None,
+            by: by.clone(),
+            digest: None,
+            checked_at: Some(Timestamp(1)),
+            last_error: None,
+            pending: false,
+            deployed_digest: None,
+            triggered: None,
+            result: None,
+            failures: 0,
+            triggered_jobs: Vec::new(),
+            deploy_failures: 0,
+        };
+        assert!(same_watch(&started, &started));
+        assert!(!same_watch(&Watch { checked_at: None, ..started.clone() }, &started), "set again");
+        assert!(!same_watch(&Watch { by: Principal::User(UserId::new()), ..started.clone() }, &started), "new owner");
     }
 
     #[test]
