@@ -214,8 +214,11 @@ Each service shows:
   placement that isn't running shows `standby`. The deploy tag is the last
   deployment result (`deployed`, `failed`, `drifted`…);
 - for container services, each container (a link to it) with its network IPs,
-  CPU and memory, and its ports. A published port is a link to
-  `http://<node address>:<port>` shown as `<node>:<port> → <target>/tcp`;
+  CPU and memory, and its ports as chips: `20719 → 8080/tcp`, ranges collapsed
+  (`30000-30010 → 30000-30010/udp`). Hover or focus a chip for the full
+  `<node address>:<port> → <target>` mapping, the endpoint domains that route
+  to it (as links) and the node with its mesh IP. The list shows three chips
+  and a **+N** chip with the rest; cards show them all;
   an unpublished port is marked `internal`. A compose service lists every
   container it runs on the node. System services show their published ports
   when they declare any;

@@ -1,3 +1,4 @@
+import * as RadixTooltip from "@radix-ui/react-tooltip";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useBlocker } from "@tanstack/react-router";
@@ -261,6 +262,22 @@ export function Tag({ label, children, tone: t = "muted", title }: { label: stri
       <span className="bg-panel-2 px-1 text-faint">{label}</span>
       <span className={`min-w-0 truncate px-1.5 font-medium ${toneClass[t]}`}>{children}</span>
     </span>
+  );
+}
+
+/** Styled hover/focus card (Radix Tooltip; its content stays hoverable, so it may hold links). Keeps to the viewport. */
+export function Tip({ content, children, side = "top" }: { content: ReactNode; children: ReactNode; side?: "top" | "bottom" | "left" | "right" }) {
+  return (
+    <RadixTooltip.Provider delayDuration={250}>
+      <RadixTooltip.Root>
+        <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
+        <RadixTooltip.Portal>
+          <RadixTooltip.Content side={side} sideOffset={6} collisionPadding={8} className="z-50 max-w-[min(360px,calc(100vw-16px))] rounded-md border border-line-strong bg-panel p-2.5 text-xs text-fg shadow-lg">
+            {content}
+          </RadixTooltip.Content>
+        </RadixTooltip.Portal>
+      </RadixTooltip.Root>
+    </RadixTooltip.Provider>
   );
 }
 

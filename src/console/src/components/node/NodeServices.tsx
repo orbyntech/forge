@@ -18,6 +18,7 @@ import {
   type ContainerSummary,
   type ServiceAction,
 } from "../../api/hooks";
+import { useSites, type Site } from "../../api/ingress";
 import { useStack } from "../../api/stacks";
 import type { Cluster, Environment, PublishedPort, Role, Server, Service, ServiceInstance } from "../../api/types";
 import { useTerminals } from "../../app/terminals";
@@ -39,6 +40,7 @@ import {
   Skeleton,
   Table,
   Tag,
+  Tip,
   Td,
   ViewToggle,
   ago,
@@ -73,7 +75,22 @@ interface Port {
   host?: number;
   target: number;
   proto: string;
+  /** Ports in a collapsed range (`host…host+span-1 → target…target+span-1`); 1 for a single port. */
+  span: number;
 }
+
+/** Collapses consecutive mappings (same proto, both offsets +1) into range entries. */
+function collapse(ports: Port[]): Port[] {
+  const out: Port[] = [];
+  for (const p of ports) {
+    const last = out[out.length - 1];
+    if (last && last.proto === p.proto && !!last.host === !!p.host && p.target === last.target + last.span && (!p.host || p.host === (last.host ?? 0) + last.span)) last.span += 1;
+    else out.push({ ...p });
+  }
+  return out;
+}
+
+const range = (from: number, span: number) => (span > 1 ? `${from}-${from + span - 1}` : `${from}`);
 
 /** Parses the agent's `ip:public->private/proto` or `private/proto` list entries; duplicates (IPv4/IPv6) collapse. */
 function parsePorts(list: string[] | undefined): Port[] {
@@ -81,14 +98,19 @@ function parsePorts(list: string[] | undefined): Port[] {
   for (const s of Array.isArray(list) ? list : []) {
     const m = /:(\d+)->(\d+)\/(\w+)$/.exec(s) ?? /^()(\d+)\/(\w+)$/.exec(s);
     if (!m) continue;
-    const p: Port = { host: m[1] ? Number(m[1]) : undefined, target: Number(m[2]), proto: m[3] ?? "tcp" };
+    const p: Port = { host: m[1] ? Number(m[1]) : undefined, target: Number(m[2]), proto: m[3] ?? "tcp", span: 1 };
     out.set(`${p.host ?? ""}:${p.target}/${p.proto}`, p);
   }
-  return [...out.values()].sort((a, b) => (a.host ?? 1e9) - (b.host ?? 1e9) || a.target - b.target);
+  return collapse([...out.values()].sort((a, b) => a.proto.localeCompare(b.proto) || (a.host ?? 1e9) - (b.host ?? 1e9) || a.target - b.target));
 }
 
 const fromPublished = (ps: PublishedPort[] | undefined): Port[] =>
-  (Array.isArray(ps) ? ps : []).filter((p) => p && typeof p.target === "number").map((p) => ({ host: p.port || undefined, target: p.target, proto: p.proto || "tcp" }));
+  collapse(
+    (Array.isArray(ps) ? ps : [])
+      .filter((p) => p && typeof p.target === "number")
+      .map((p) => ({ host: p.port || undefined, target: p.target, proto: p.proto || "tcp", span: 1 }))
+      .sort((a, b) => a.proto.localeCompare(b.proto) || (a.host ?? 1e9) - (b.host ?? 1e9) || a.target - b.target),
+  );
 
 /** Fetch only once the element scrolls into view. */
 function useSeen<T extends Element>() {
@@ -121,6 +143,9 @@ interface Ctx {
   host?: string;
   containers?: ContainerSummary[];
   names: Map<string, PublishedPort[]>;
+  /** The node's mesh IP, from local names. */
+  mesh?: string;
+  sites: Site[];
   canDeploy: boolean;
   busy?: string;
   actionsFor: (r: Row) => RowAction[];
@@ -145,6 +170,8 @@ export function NodeServices({ node }: { node: Server }) {
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   const containers = useNodeContainers([node.id]).get(node.id);
   const localNames = useLocalNames().data;
+  const sitesQ = useSites();
+  const sites = Array.isArray(sitesQ.data) ? sitesQ.data : [];
 
   // Published ports per `<environment>/<service>` on this node, from the local-names table.
   const names = new Map<string, PublishedPort[]>();
@@ -210,7 +237,8 @@ export function NodeServices({ node }: { node: Server }) {
       { label: "Stop", icon: Square, tone: "bad", disabled: !!why || live === "stopped", hint: why ?? (live === "stopped" ? "Already stopped on this node" : undefined), onSelect: () => setConfirm({ app: a, action: "stop" }) },
     ];
   };
-  const ctx: Ctx = { node, host: nodeBrowseHost(node), containers, names, canDeploy, busy, actionsFor };
+  const mesh = (Array.isArray(localNames?.names) ? localNames.names : []).find((n) => n?.kind === "node" && n.server_id === node.id)?.mesh_address;
+  const ctx: Ctx = { node, host: nodeBrowseHost(node), mesh, sites, containers, names, canDeploy, busy, actionsFor };
 
   const counts = all.reduce<Record<string, number>>((m, r) => {
     const k = runStatus(r.inst, node).label;
@@ -432,23 +460,23 @@ function ServiceName({ r }: { r: Row }) {
 }
 
 /** Containers of the service on this node, each with IPs, ports and CPU/memory; or the service's published ports. */
-function Runtime({ r, ctx }: { r: Row; ctx: Ctx }) {
+function Runtime({ r, ctx, limit }: { r: Row; ctx: Ctx; limit?: number }) {
   const names = useContainerNames(r, ctx.node, ctx.containers);
   if (r.kind === "system") {
     const ports = servicePorts(r, ctx);
-    return ports.length ? <Ports ports={ports} host={ctx.host} /> : <span className="text-xs text-faint" title="System services report no container, ports or metrics">—</span>;
+    return ports.length ? <Ports ports={ports} ctx={ctx} serviceId={r.app.id} limit={limit} /> : <span className="text-xs text-faint" title="System services report no container, ports or metrics">—</span>;
   }
   if (!names.length) return <span className="text-xs text-faint" title={r.inst.status === "pending" ? "Not deployed to this node yet" : "No container reported yet"}>—</span>;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {names.map((n) => (
-        <ContainerLine key={n} name={n} ctx={ctx} fallback={isStackService(r.app) ? [] : servicePorts(r, ctx)} />
+        <ContainerLine key={n} name={n} ctx={ctx} serviceId={r.app.id} limit={limit} fallback={isStackService(r.app) ? [] : servicePorts(r, ctx)} />
       ))}
     </div>
   );
 }
 
-function ContainerLine({ name, ctx, fallback }: { name: string; ctx: Ctx; fallback: Port[] }) {
+function ContainerLine({ name, ctx, fallback, serviceId, limit }: { name: string; ctx: Ctx; fallback: Port[]; serviceId: string; limit?: number }) {
   const [ref, seen] = useSeen<HTMLDivElement>();
   const summary = ctx.containers?.find((c) => c.name === name);
   const running = !summary || summary.state === "running";
@@ -483,39 +511,127 @@ function ContainerLine({ name, ctx, fallback }: { name: string; ctx: Ctx; fallba
           </span>
         )}
       </div>
-      {ports.length > 0 && <Ports ports={ports} host={ctx.host} />}
+      {ports.length > 0 && <Ports ports={ports} ctx={ctx} serviceId={serviceId} limit={limit} />}
     </div>
   );
 }
 
-function Ports({ ports, host }: { ports: Port[]; host?: string }) {
+const inRange = (x: number, from: number, span: number) => x >= from && x < from + span;
+
+/** Endpoint domains that route to this service on `port` (container or published), with their scheme. */
+function domainsFor(sites: Site[], serviceId: string, p: Port): { url: string; name: string }[] {
+  const out: { url: string; name: string }[] = [];
+  for (const s of sites) {
+    const targets = [...(Array.isArray(s.config?.targets) ? s.config.targets : []), ...(Array.isArray(s.config?.standby_targets) ? s.config.standby_targets : [])];
+    if (!targets.some((t) => t?.kind === "app" && t.service_id === serviceId && (inRange(t.port, p.target, p.span) || (!!p.host && inRange(t.port, p.host, p.span))))) continue;
+    const scheme = s.config?.spec?.tls && s.config.spec.tls !== "off" ? "https" : "http";
+    for (const d of Array.isArray(s.config?.spec?.domains) ? s.config.spec.domains : []) if (d) out.push({ name: d, url: `${scheme}://${d.replace(/^\*\./, "")}` });
+  }
+  return out;
+}
+
+function PortCard({ p, ctx, serviceId, mapping }: { p: Port; ctx: Ctx; serviceId: string; mapping: string }) {
+  const domains = domainsFor(ctx.sites, serviceId, p);
   return (
-    <ul className="mt-0.5 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 pl-4">
-      {ports.map((p) => {
-        const target = `${p.target}/${p.proto}`;
-        if (!p.host)
-          return (
-            <li key={`i${target}`} className="font-mono text-[11px] text-faint tabular-nums" title="Exposed inside the container network, not published on the node">
-              {target} <span className="font-sans">internal</span>
-            </li>
-          );
-        const addr = `${host ?? "node"}:${p.host}`;
-        return (
-          <li key={`${p.host}${target}`} className="font-mono text-[11px] tabular-nums">
-            {host && p.proto === "tcp" ? (
-              <a href={`http://${host.includes(":") ? `[${host}]` : host}:${p.host}`} target="_blank" rel="noreferrer" className="text-accent hover:underline" title={`Open http://${addr}`}>
-                {addr}
-              </a>
-            ) : (
-              <span className="text-muted" title={host ? undefined : "The node's address is unknown"}>
-                {addr}
-              </span>
-            )}
-            <span className="text-faint"> → {target}</span>
-          </li>
-        );
-      })}
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="font-mono text-[12px] tabular-nums break-all">{mapping}</div>
+      {!p.host && <div className="text-[11px] text-muted">Internal only: exposed on the container network, not published on the node.</div>}
+      <div>
+        <div className="mb-0.5 text-[10px] tracking-wide text-faint uppercase">Domains</div>
+        {domains.length ? (
+          <ul className="flex flex-col gap-0.5">
+            {domains.map((d) => (
+              <li key={d.url} className="min-w-0 truncate">
+                <a href={d.url} target="_blank" rel="noreferrer" className="font-mono text-[11px] text-accent hover:underline" title={d.url}>
+                  {d.url}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="text-[11px] text-faint">No endpoint routes to this port</div>
+        )}
+      </div>
+      <div className="flex min-w-0 items-baseline gap-1.5 border-t border-line pt-1.5 text-[11px]">
+        <span className="text-faint">Node</span>
+        <span className="min-w-0 truncate font-medium">{ctx.node.display_name ?? ctx.node.hostname}</span>
+        {ctx.node.display_name && ctx.node.hostname !== ctx.node.display_name && <span className="truncate font-mono text-muted">{ctx.node.hostname}</span>}
+        <span className="shrink-0 font-mono text-muted tabular-nums">{ctx.mesh ? `mesh ${ctx.mesh}` : ""}</span>
+      </div>
+    </div>
+  );
+}
+
+/** `host:20719 → 8080/tcp`, `host:30000-30010 → 30000-30010/udp` or `8080/tcp` for an unpublished port. */
+function mappingOf(p: Port, host: string | undefined): string {
+  const target = `${range(p.target, p.span)}/${p.proto}`;
+  return p.host ? `${host ?? "node"}:${range(p.host, p.span)} → ${target}` : target;
+}
+
+const chip = "inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-line px-1 font-mono text-[11px] leading-4 tabular-nums focus-visible:outline-2 focus-visible:outline-accent";
+
+/** Port chips with a details popover; past `limit`, a "+N" chip lists the rest. Chips are not links. */
+function Ports({ ports, ctx, serviceId, limit }: { ports: Port[]; ctx: Ctx; serviceId: string; limit?: number }) {
+  const shown = limit !== undefined && ports.length > limit + 1 ? ports.slice(0, limit) : ports;
+  const rest = ports.slice(shown.length);
+  return (
+    <ul className="mt-0.5 flex min-w-0 flex-wrap gap-1 pl-4">
+      {shown.map((p) => (
+        <li key={`${p.proto}:${p.host ?? "i"}:${p.target}`} className="min-w-0">
+          <PortChip p={p} ctx={ctx} serviceId={serviceId} />
+        </li>
+      ))}
+      {rest.length > 0 && (
+        <li>
+          <Tip
+            content={
+              <div className="flex flex-col gap-1">
+                <div className="text-[10px] tracking-wide text-faint uppercase">All {ports.length} ports</div>
+                <ul className="flex flex-col gap-0.5">
+                  {ports.map((p) => (
+                    <li key={`${p.proto}:${p.host ?? "i"}:${p.target}`} className="font-mono text-[11px] tabular-nums break-all">
+                      {mappingOf(p, ctx.host)}
+                      {!p.host && <span className="ml-1 font-sans text-faint">internal</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            }
+          >
+            <button type="button" className={`${chip} text-muted`} aria-label={`${rest.length} more ports`}>
+              +{rest.length}
+            </button>
+          </Tip>
+        </li>
+      )}
     </ul>
+  );
+}
+
+function PortChip({ p, ctx, serviceId }: { p: Port; ctx: Ctx; serviceId: string }) {
+  const mapping = mappingOf(p, ctx.host);
+  const card = <PortCard p={p} ctx={ctx} serviceId={serviceId} mapping={mapping} />;
+  return (
+    <Tip content={card}>
+      <button type="button" className={`${chip} ${p.host ? "text-fg" : "text-faint"}`} aria-label={`Port ${mapping}`}>
+        {p.host ? (
+          <>
+            <span className="truncate">{range(p.host, p.span)}</span>
+            <span className="text-faint">→</span>
+            <span className="truncate text-muted">
+              {range(p.target, p.span)}/{p.proto}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="truncate">
+              {range(p.target, p.span)}/{p.proto}
+            </span>
+            <span className="font-sans">internal</span>
+          </>
+        )}
+      </button>
+    </Tip>
   );
 }
 
@@ -533,7 +649,7 @@ function ServiceRow({ r, ctx, rowProps }: { r: Row; ctx: Ctx; rowProps: object }
         <StatusTags r={r} node={ctx.node} stacked />
       </Td>
       <Td className="min-w-[260px]">
-        <Runtime r={r} ctx={ctx} />
+        <Runtime r={r} ctx={ctx} limit={3} />
       </Td>
       <Td>{isStackService(r.app) ? <span className="text-xs text-faint" title="Compose services have no Forge health checks">—</span> : <HealthCell appId={r.app.id} node={ctx.node} />}</Td>
       <Td className="text-right whitespace-nowrap">
