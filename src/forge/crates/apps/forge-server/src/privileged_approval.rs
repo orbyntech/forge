@@ -246,7 +246,10 @@ mod tests {
         assert!(!covers(&approved, svc, node, &["/srv/other:/o".into()]), "a new mount is not");
         assert!(!covers(&approved, svc, ServerId::new(), std::slice::from_ref(&certs)), "another node is not");
         assert!(!covers(&approved, ServiceId::new(), node, std::slice::from_ref(&certs)), "another service is not");
-        assert!(!covers(&job(svc, node, false, &[&certs]), svc, node, std::slice::from_ref(&certs)), "no MFA, no approval");
+        assert!(
+            !covers(&job(svc, node, false, &[&certs]), svc, node, std::slice::from_ref(&certs)),
+            "no MFA, no approval"
+        );
 
         let mut restart = approved.clone();
         restart.payload["action"] = json!("restart");
