@@ -15,6 +15,7 @@ export function CodeEditor({
   lang,
   readOnly,
   wrap,
+  minimap = true,
   onChange,
   onSave,
 }: {
@@ -23,6 +24,8 @@ export function CodeEditor({
   lang: Language;
   readOnly: boolean;
   wrap: boolean;
+  /** Show the overview minimap (off for narrow, embedded viewers). */
+  minimap?: boolean;
   onChange: (v: string) => void;
   onSave?: () => void;
 }) {
@@ -34,7 +37,7 @@ export function CodeEditor({
   useEffect(() => {
     if (!host.current) return;
     followTheme();
-    const e = monaco.editor.create(host.current, { ...BASE, value, language: monacoLanguage(lang), readOnly, wordWrap: wrap ? "on" : "off" });
+    const e = monaco.editor.create(host.current, { ...BASE, value, language: monacoLanguage(lang), readOnly, wordWrap: wrap ? "on" : "off", minimap: { enabled: minimap } });
     e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => cb.current.onSave?.());
     const sub = e.onDidChangeModelContent(() => cb.current.onChange(e.getValue()));
     ed.current = e;
@@ -46,7 +49,7 @@ export function CodeEditor({
     };
     // A new document (or read-only switch) builds a new editor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docKey, readOnly]);
+  }, [docKey, readOnly, minimap]);
 
   useEffect(() => {
     const m = ed.current?.getModel();

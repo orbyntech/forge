@@ -1,23 +1,25 @@
 // Shared pieces of the stack views: policy and status chips, ports, the
 // compose designer (services grouped by node) and the start checklist.
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CircleCheck, CircleX, Info, Server as ServerIcon, ShieldAlert, TriangleAlert, Upload } from "lucide-react";
+import { ArrowRight, ChevronRight, CircleCheck, CircleX, Info, Server as ServerIcon, ShieldAlert, TriangleAlert, Upload } from "lucide-react";
 import { Suspense, lazy, useCallback, useRef, type ReactNode } from "react";
 
 import { useServers } from "../../api/hooks";
 import { type Finding, type Policy, type Preview, type PreviewPort, type PreviewService, needsMfa, withDeps } from "../../api/stacks";
 import { nodeName } from "../../api/types";
 import { useStepUp } from "../../app/stepUp";
-import { Badge, Skeleton } from "../ui";
+import { Badge, CopyButton, Skeleton } from "../ui";
 
 const CodeEditor = lazy(() => import("../files/Editor").then((m) => ({ default: m.CodeEditor })));
 
 /** The lazy CodeMirror YAML editor; `docKey` reloads `value` (e.g. after an upload). */
 export function YamlEditor({ value, docKey, onChange, readOnly = false, height = "h-80" }: { value: string; docKey: string; onChange: (v: string) => void; readOnly?: boolean; height?: string }) {
   return (
-    <div className={`${height} min-h-0 overflow-hidden rounded-md border border-line`}>
+    // `relative` + `contain` keep Monaco's absolutely positioned layers (long lines,
+    // scrollbars) clipped to this box; the minimap is off so code never runs into it.
+    <div className={`${height} relative w-full min-w-0 min-h-0 overflow-hidden rounded-md border border-line [contain:strict]`}>
       <Suspense fallback={<Skeleton rows={6} />}>
-        <CodeEditor value={value} docKey={docKey} lang="yaml" readOnly={readOnly} wrap={false} onChange={onChange} />
+        <CodeEditor value={value} docKey={docKey} lang="yaml" readOnly={readOnly} wrap={false} minimap={false} onChange={onChange} />
       </Suspense>
     </div>
   );
@@ -163,12 +165,69 @@ export function NodeLink({ id, fallback }: { id: string; fallback?: string }) {
 
 // ------------------------------------------------------------------ designer
 
-function Row({ k, children }: { k: string; children: ReactNode }) {
+/** A compact `label value` fact used in the service card's fact grid. */
+function Fact({ k, children, wide = false }: { k: string; children: ReactNode; wide?: boolean }) {
   return (
-    <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2 py-0.5">
-      <dt className="text-[11px] text-muted">{k}</dt>
-      <dd className="min-w-0 text-xs">{children}</dd>
+    <div className={`flex min-w-0 items-baseline gap-2 ${wide ? "col-span-full" : ""}`}>
+      <dt className="w-16 shrink-0 text-[11px] text-muted">{k}</dt>
+      <dd className="min-w-0 flex-1 text-xs">{children}</dd>
     </div>
+  );
+}
+
+/** A collapsible, scannable list of names (env keys); never values. Collapsed when long. */
+export function NameList({ names, noun = "variable", openAt = 12, empty }: { names: string[]; noun?: string; openAt?: number; empty?: ReactNode }) {
+  const list = Array.isArray(names) ? names.filter(Boolean) : [];
+  if (!list.length) return <>{empty ?? <span className="text-faint">—</span>}</>;
+  const label = `${list.length} ${noun}${list.length === 1 ? "" : "s"}`;
+  const chips = (
+    <ul className="mt-1 flex flex-wrap gap-1">
+      {list.map((n, i) => (
+        <li key={`${n}-${i}`} className="max-w-full truncate rounded border border-line bg-panel-2 px-1.5 py-px font-mono text-[11px]" title={n}>
+          {n}
+        </li>
+      ))}
+    </ul>
+  );
+  if (list.length <= openAt) {
+    return (
+      <div className="min-w-0">
+        <span className="text-[11px] text-muted tabular-nums">{label}</span>
+        {chips}
+      </div>
+    );
+  }
+  return (
+    <details className="group min-w-0">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted tabular-nums hover:text-accent focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+        {label}
+      </summary>
+      {chips}
+    </details>
+  );
+}
+
+/** Service env as a count that expands to `KEY=value` lines; values are compose text, not secrets. */
+function EnvList({ env }: { env: PreviewService["environment"] }) {
+  const list = Array.isArray(env) ? env.filter((e) => e?.key) : [];
+  if (!list.length) return <span className="text-faint">—</span>;
+  return (
+    <details className="group min-w-0">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted tabular-nums hover:text-accent focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+        {list.length} variable{list.length === 1 ? "" : "s"}
+      </summary>
+      <ul className="mt-1 grid grid-cols-1 gap-x-4 gap-y-px sm:grid-cols-2">
+        {list.map((e, i) => (
+          <li key={`${e.key}-${i}`} className="min-w-0 truncate font-mono text-[11px] select-text" title={`${e.key}=${e.value ?? ""}`}>
+            {e.key}
+            <span className="text-faint">=</span>
+            <span className="text-muted">{e.value ?? ""}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -222,93 +281,91 @@ export function MeshToggle({ content, onChange }: { content: string; onChange: (
 }
 
 function ServiceCard({ svc }: { svc: PreviewService }) {
+  const ports = Array.isArray(svc.ports) ? svc.ports : [];
+  const volumes = Array.isArray(svc.volumes) ? svc.volumes : [];
+  const deps = Array.isArray(svc.depends_on) ? svc.depends_on : [];
+  const findings = Array.isArray(svc.findings) ? svc.findings : [];
+  const cmd = [svc.entrypoint, svc.command].filter(Boolean).join(" ");
   return (
     <div className="min-w-0 border-t border-line px-3 py-2 first:border-t-0">
-      <div className="mb-1 flex min-w-0 flex-wrap items-center gap-2">
-        <span className="truncate font-mono text-[13px] font-medium" title={svc.name}>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="min-w-0 truncate font-mono text-[13px] font-medium" title={svc.name}>
           {svc.name}
         </span>
-        <PolicyBadge policy={svc.policy} />
         {svc.expose && <Badge tone="accent">expose {svc.expose}</Badge>}
+        <span className="ml-auto shrink-0">
+          <PolicyBadge policy={svc.policy} />
+        </span>
       </div>
-      <dl>
-        <Row k="Image">
-          <span className="block truncate font-mono text-[11px]" title={svc.image}>
-            {svc.image || "—"}
-          </span>
-        </Row>
-        {(svc.entrypoint || svc.command) && (
-          <Row k="Command">
-            <span className="block truncate font-mono text-[11px]" title={[svc.entrypoint, svc.command].filter(Boolean).join(" ")}>
-              {[svc.entrypoint, svc.command].filter(Boolean).join(" ")}
-            </span>
-          </Row>
-        )}
-        <Row k="Ports">
-          {svc.ports.length ? (
-            <div className="space-y-0.5">
-              {svc.ports.map((p, i) => (
-                <div key={i}>
-                  <PortLine p={p} />
-                </div>
+      <div className="mt-0.5 flex min-w-0 items-center gap-1">
+        <span className="min-w-0 truncate font-mono text-[11px] text-muted" title={svc.image || undefined}>
+          {svc.image || "—"}
+        </span>
+        {svc.image && <CopyButton text={svc.image} />}
+      </div>
+      <dl className="mt-1.5 grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
+        <Fact k="Ports" wide={ports.length > 0}>
+          {ports.length ? (
+            <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-0.5">
+              {ports.map((p, i) => (
+                <PortLine key={i} p={p} />
               ))}
             </div>
           ) : (
             <span className="text-faint">—</span>
           )}
-        </Row>
-        {svc.volumes.length > 0 && (
-          <Row k="Volumes">
-            {svc.volumes.map((v, i) => (
-              <div key={i} className="truncate font-mono text-[11px]" title={v}>
-                {v}
-              </div>
-            ))}
-          </Row>
-        )}
-        {svc.environment.length > 0 && (
-          <Row k="Env">
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5">
-              {svc.environment.map((e, i) => (
-                <span key={i} className="max-w-full truncate font-mono text-[11px]" title={`${e.key}=${e.value}`}>
-                  {e.key}=<span className="text-muted">{e.value}</span>
-                </span>
-              ))}
-            </div>
-          </Row>
-        )}
-        {svc.env_file && (
-          <Row k="Env file">
-            <span className="font-mono text-[11px]">{svc.env_file}</span>
-          </Row>
-        )}
-        {svc.depends_on.length > 0 && (
-          <Row k="Depends on">
-            <span className="font-mono text-[11px]">{svc.depends_on.join(", ")}</span>
-          </Row>
-        )}
-        <Row k="Health">
+        </Fact>
+        <Fact k="Restart">
+          <span className="font-mono text-[11px]">{svc.restart || "—"}</span>
+        </Fact>
+        <Fact k="Mesh">{svc.mesh !== undefined ? <MeshValue mesh={svc.mesh} /> : <span className="text-faint">—</span>}</Fact>
+        <Fact k="Health">
           {svc.healthcheck ? (
-            <span className="block truncate font-mono text-[11px]" title={svc.healthcheck.test}>
+            <span className="block truncate font-mono text-[11px]" title={`${svc.healthcheck.test}${svc.healthcheck.interval ? ` · every ${svc.healthcheck.interval}` : ""}`}>
               {svc.healthcheck.test}
-              {svc.healthcheck.interval && <span className="text-muted"> · every {svc.healthcheck.interval}</span>}
+              {svc.healthcheck.interval && <span className="text-muted"> · {svc.healthcheck.interval}</span>}
             </span>
           ) : (
             <span className="text-faint">image default</span>
           )}
-        </Row>
-        {svc.mesh !== undefined && (
-          <Row k="Mesh">
-            <MeshValue mesh={svc.mesh} />
-          </Row>
+        </Fact>
+        {deps.length > 0 && (
+          <Fact k="Depends on" wide>
+            <span className="block truncate font-mono text-[11px]" title={deps.join(", ")}>
+              {deps.join(", ")}
+            </span>
+          </Fact>
         )}
-        <Row k="Restart">
-          <span className="font-mono text-[11px]">{svc.restart || "—"}</span>
-        </Row>
+        {cmd && (
+          <Fact k="Command" wide>
+            <span className="block truncate font-mono text-[11px]" title={cmd}>
+              {cmd}
+            </span>
+          </Fact>
+        )}
+        {volumes.length > 0 && (
+          <Fact k="Volumes" wide>
+            {volumes.map((v, i) => (
+              <div key={i} className="truncate font-mono text-[11px]" title={v}>
+                {v}
+              </div>
+            ))}
+          </Fact>
+        )}
+        {svc.env_file && (
+          <Fact k="Env file" wide>
+            <span className="block truncate font-mono text-[11px]" title={svc.env_file}>
+              {svc.env_file}
+            </span>
+          </Fact>
+        )}
+        <Fact k="Env" wide>
+          <EnvList env={svc.environment} />
+        </Fact>
       </dl>
-      {svc.findings.length > 0 && (
+      {findings.length > 0 && (
         <div className="mt-1">
-          <Findings list={svc.findings} />
+          <Findings list={findings} />
         </div>
       )}
     </div>
@@ -320,11 +377,11 @@ export function Designer({ preview }: { preview: Preview }) {
   const services = Array.isArray(preview?.services) ? preview.services : [];
   const nodes = Array.isArray(preview?.nodes) ? preview.nodes : [];
   const by = new Map(services.map((x) => [x.name, x]));
-  const placed = new Set(nodes.flatMap((n) => n.services));
+  const placed = new Set(nodes.flatMap((n) => n.services ?? []));
   const orphans = services.filter((x) => !placed.has(x.name));
   return (
     <div className="space-y-2">
-      {preview.findings.length > 0 && (
+      {Array.isArray(preview?.findings) && preview.findings.length > 0 && (
         <div className="rounded-md border border-line px-3 py-2">
           <Findings list={preview.findings} />
         </div>
@@ -337,15 +394,15 @@ export function Designer({ preview }: { preview: Preview }) {
               {n.internal_ip || "—"}
             </span>
             <span className="text-[11px] text-faint">
-              {n.services.length} service{n.services.length === 1 ? "" : "s"}
+              {(n.services ?? []).length} service{(n.services ?? []).length === 1 ? "" : "s"}
             </span>
           </header>
-          {n.findings.filter((f) => !f.service).length > 0 && (
+          {(n.findings ?? []).filter((f) => !f.service).length > 0 && (
             <div className="border-b border-line px-3 py-1.5">
-              <Findings list={n.findings.filter((f) => !f.service)} />
+              <Findings list={(n.findings ?? []).filter((f) => !f.service)} />
             </div>
           )}
-          {n.services.map((name) => {
+          {(n.services ?? []).map((name) => {
             const svc = by.get(name);
             return svc ? <ServiceCard key={name} svc={svc} /> : null;
           })}

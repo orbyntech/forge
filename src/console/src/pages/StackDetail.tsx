@@ -10,7 +10,7 @@ import { nodeName, type Job } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { NodeJobTabs } from "../components/JobLog";
 import { WebhooksTab } from "../components/deploy/WebhooksTab";
-import { Designer, Findings, NodeLink, StateChip, YamlEditor, composeMeshOn } from "../components/stacks/parts";
+import { Designer, Findings, NameList, NodeLink, StateChip, YamlEditor, composeMeshOn } from "../components/stacks/parts";
 import { RevisionsPanel } from "../components/stacks/Revisions";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
 import { DeployDialog, DownDialog, ExposeDialog, KindBadge, LogsDialog, UpdateDialog } from "../components/stacks/StackDialogs";
@@ -236,17 +236,24 @@ function StackView({ d, tab, setTab, fetching }: { d: Detail; tab: Tab; setTab: 
             </div>
           )
         ) : tab === "compose" ? (
-          <div className="grid gap-4 xl:grid-cols-2">
-            <Panel title={`compose.yaml · r${s.revision}`} actions={d.content ? <CopyButton text={d.content} /> : undefined} className="min-w-0">
-              <div className="p-3">
-                <YamlEditor value={d.content} docKey={`view-${s.id}-${s.revision}`} onChange={() => {}} readOnly height="h-[60vh]" />
-                <p className="mt-2 text-[11px] text-muted">
-                  .env: {s.env_keys.length ? <span className="font-mono">{s.env_keys.join(", ")}</span> : "no variables"} <span className="text-faint">(values are sealed and never shown)</span>
-                </p>
+          // One scroll model: the page scrolls. The editor has a fixed height and
+          // stays in view (sticky) on wide screens; the placement panel grows with
+          // the page instead of scrolling on its own. Columns stack below xl.
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,7fr)_minmax(0,6fr)]">
+            <Panel title={`compose.yaml · r${s.revision}`} actions={d.content ? <CopyButton text={d.content} /> : undefined} className="min-w-0 xl:sticky xl:top-4">
+              <div className="min-w-0 p-3">
+                <YamlEditor value={d.content} docKey={`view-${s.id}-${s.revision}`} onChange={() => {}} readOnly height="h-[min(65vh,680px)] min-h-64" />
+                <div className="mt-2 border-t border-line pt-2 text-xs">
+                  <div className="mb-1 flex min-w-0 flex-wrap items-baseline gap-x-2">
+                    <span className="font-medium">.env</span>
+                    <span className="text-[11px] text-faint">names only; values are sealed and never shown</span>
+                  </div>
+                  <NameList names={s.env_keys ?? []} empty={<span className="text-[11px] text-muted">no variables</span>} />
+                </div>
               </div>
             </Panel>
             <Panel title="Placement and policy" className="min-w-0">
-              <div className="max-h-[66vh] overflow-y-auto p-3">{d.preview ? <Designer preview={d.preview} /> : <p className="rounded-md bg-bad-soft px-3 py-2 text-xs text-bad">{d.preview_error ?? "No preview available."}</p>}</div>
+              <div className="min-w-0 p-3">{d.preview ? <Designer preview={d.preview} /> : <p className="rounded-md bg-bad-soft px-3 py-2 text-xs text-bad">{d.preview_error ?? "No preview available."}</p>}</div>
             </Panel>
           </div>
         ) : tab === "webhooks" ? (
