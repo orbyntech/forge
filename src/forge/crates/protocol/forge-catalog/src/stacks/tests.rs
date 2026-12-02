@@ -392,25 +392,49 @@ fn helper_operations_validate() {
         project: "forge-web-shop".into(),
         dir: d.clone(),
         action: "restart".into(),
-        services: vec!["web".into()]
+        services: vec!["web".into()],
+        registry_auths: vec![]
+    }));
+    assert!(!ok(StackOp::Service {
+        project: "forge-web-shop".into(),
+        dir: d.clone(),
+        action: "pull".into(),
+        services: vec![],
+        registry_auths: vec![crate::swarm::RegistryAuth("not base64!".into())]
     }));
     assert!(!ok(StackOp::Service {
         project: "forge-web-shop".into(),
         dir: d.clone(),
         action: "exec".into(),
-        services: vec![]
+        services: vec![],
+        registry_auths: vec![]
     }));
     assert!(!ok(StackOp::Service {
         project: "forge-web-shop".into(),
         dir: d.clone(),
         action: "stop".into(),
-        services: vec!["--rm".into()]
+        services: vec!["--rm".into()],
+        registry_auths: vec![]
     }));
     assert!(!ok(StackOp::Logs { project: "forge-web-shop".into(), dir: d, service: "-f".into(), tail: 10 }));
     assert!(
         valid_stack_name("shop-1") && !valid_stack_name("Shop") && !valid_stack_name("-x") && !valid_stack_name("")
     );
     assert_eq!(project_name("web", "shop"), "forge-web-shop");
+}
+
+#[test]
+fn deploy_without_credentials_keeps_the_old_wire_form() {
+    let op = StackOp::Ps { project: "forge-web-shop".into(), dir: "/opt/forge/stacks/web/shop".into() };
+    let svc = StackOp::Service {
+        project: "forge-web-shop".into(),
+        dir: "/opt/forge/stacks/web/shop".into(),
+        action: "pull".into(),
+        services: vec![],
+        registry_auths: vec![],
+    };
+    assert!(!serde_json::to_string(&svc).unwrap().contains("registry_auths"));
+    assert!(serde_json::to_string(&op).is_ok());
 }
 
 // ---- security regressions ------------------------------------------------------------

@@ -6262,6 +6262,14 @@ hand.
 
 **Trade-offs.** Settings have no compare-and-set, so (4) narrows the race to one read and write rather than closing it. Separating watch settings from watch state into their own table would close it; that is left until watches need more state.
 
+## D-200 Compose stacks use Forge's registry credentials, adopted services follow their container, a domain belongs to one site
+
+**Decision.** (1) A stack deploy and a stack `pull` carry, in the signed `StackOp`, the `X-Registry-Auth` of each Forge registry serving one of the node part's images (one per host, resolved at dispatch, never stored in the job). The helper writes them as `auths` into a fresh `config.json` (0600) in a random folder under `/run/forge-stack-auth` (0700), sets `DOCKER_CONFIG` for that one `docker compose` command and removes the folder afterwards; root's `cli-plugins` folder is linked in so a per-user Compose plugin is still found. The field is omitted when empty, so older helpers keep working for stacks without stored registries. (2) The agent's container-state push now lists every container with its `name` (unlabelled ones with an empty `app`); the reconciler records an adopted service's instance state from the container of that name, and still never restarts or redeploys it. A push without names (older agent) changes nothing. (3) Saving a site whose domain another site of the workspace lists is refused with `409 domain_taken`, compared case-insensitively without a trailing dot.
+
+**Why.** (1) Compose stacks pulled with whatever root's Docker config held, unlike single containers. (2) A `docker compose stop` outside Forge never showed on an adopted service. (3) Two sites on one host fight over the edge configuration.
+
+**Trade-offs.** An older helper receiving credentials refuses the command (unknown field) and must be updated. The state push grows by the node's unlabelled containers.
+
 ## D-201 Compose stacks can watch their image tags
 
 **Decision.** `PUT /stacks/{id}/watch` (`forge stacks watch`) stores a watch per stack under `stack.tag_watch.<stack>`, with the same `Watch` object, loop, registry allowlist, trusted token realm, failure counting, deploy following and merge-on-save as service watches (D-195, D-199). A check reads the images of the latest revision with the `.env` applied, asks each registry for its tag's digest and compares one combined fingerprint (`sha256` of the sorted `image digest` lines). A change submits a `stack.action` deploy with `pull` per node of the plan, as the person who set the watch, keyed `stack-tag-watch:<stack>:<node>:<fingerprint>:<attempt>`. A `FORGE_TAG`-driven image follows the value in `.env`: the watch does not pick new tags by itself; a webhook (D-197) or an edit changes `FORGE_TAG`, and the watch follows that tag's digest.

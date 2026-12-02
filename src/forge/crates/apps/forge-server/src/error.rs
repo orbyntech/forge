@@ -55,6 +55,8 @@ pub const ERR_INGEST_BUSY: &str = "ingest_busy";
 pub const ERR_INGEST_DISK_LOW: &str = "ingest_disk_low";
 /// Error code: a feature needs a pinned public address (D-167).
 pub const ERR_NO_PUBLIC_ADDRESS: &str = "no_public_address";
+/// Error code: another site in the workspace already serves a domain.
+pub const ERR_DOMAIN_TAKEN: &str = "domain_taken";
 /// Error code: every log search slot is in use.
 pub const ERR_SEARCH_BUSY: &str = "search_busy";
 

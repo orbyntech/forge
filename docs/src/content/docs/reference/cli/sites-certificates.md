@@ -224,7 +224,8 @@ check: domains, upstreams, missing edges, a certificate that does not cover a
 domain or has expired, a DNS zone without the trailing dot, a refused custom
 directive), or a cluster without an ingress profile; `3` not signed in; `4`
 permission denied; `5` MFA needed for a custom configuration; `7` a site with that
-name exists; `9` server unreachable.
+name exists, or another site already serves one of the domains (`domain_taken`;
+domains compare without regard to case); `9` server unreachable.
 
 **See also**: [`forge sites preview`](#forge-sites-preview),
 [`forge sites apply`](#forge-sites-apply),
@@ -637,7 +638,8 @@ edge; `6` no such site or node; `9` server unreachable.
 ### forge sites delete
 
 Deletes a site definition. A site that is still applied on any edge cannot be
-deleted; run [`forge sites remove`](#forge-sites-remove) first. Needs
+deleted; run [`forge sites remove`](#forge-sites-remove) first. The refusal
+names that command, for example `forge sites remove shop`. Needs
 `workspace.manage` on the workspace.
 
 **Synopsis**

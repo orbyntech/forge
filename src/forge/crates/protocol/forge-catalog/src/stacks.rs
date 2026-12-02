@@ -1876,6 +1876,17 @@ pub fn escape_dollars(v: &Value) -> Value {
     }
 }
 
+/// Most registry credentials one stack command carries.
+pub const MAX_REGISTRY_AUTHS: usize = 32;
+
+fn check_auths(auths: &[crate::swarm::RegistryAuth]) -> Result<(), String> {
+    if auths.len() > MAX_REGISTRY_AUTHS || !auths.iter().all(crate::swarm::RegistryAuth::valid) {
+        return Err("invalid registry credentials".into());
+    }
+
+    Ok(())
+}
+
 /// Operations of the node helper on stacks (`docker compose`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -1889,6 +1900,12 @@ pub enum StackOp {
         /// Pull images before starting (`--pull always` otherwise `missing`).
         #[serde(default)]
         pull: bool,
+        /// Credentials of the Forge registries serving the part's images
+        /// (one per registry, Docker's `X-Registry-Auth` form). The helper
+        /// writes them to a private, temporary `DOCKER_CONFIG` for this
+        /// command only. Omitted when empty, for older helpers.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        registry_auths: Vec<crate::swarm::RegistryAuth>,
     },
     /// `docker compose ps --all --format json`.
     Ps { project: String, dir: String },
@@ -1899,6 +1916,9 @@ pub enum StackOp {
         action: String,
         #[serde(default)]
         services: Vec<String>,
+        /// Registry credentials for `pull`, as in `Deploy`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        registry_auths: Vec<crate::swarm::RegistryAuth>,
     },
     /// `docker compose down` (`--volumes` when `volumes`), then remove the folder's files.
     Down {
@@ -1932,7 +1952,8 @@ impl StackOp {
         };
 
         match self {
-            Self::Deploy { part, services, .. } => {
+            Self::Deploy { part, services, registry_auths, .. } => {
+                check_auths(registry_auths)?;
                 check_services(services)?;
                 check_dir(&part.dir)?;
                 part.prepare().map(|_| ())
@@ -1944,7 +1965,9 @@ impl StackOp {
 
                 check_dir(dir)
             }
-            Self::Service { project, dir, action, services } => {
+            Self::Service { project, dir, action, services, registry_auths } => {
+                check_auths(registry_auths)?;
+
                 if !valid_project(project) {
                     return Err("invalid project name".into());
                 }

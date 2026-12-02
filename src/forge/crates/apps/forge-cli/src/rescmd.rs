@@ -861,9 +861,10 @@ pub enum ServicesCmd {
     Remove {
         #[arg(id = "service", value_name = "SERVICE")]
         app: String,
-        /// The node (id, hostname or display name).
+        /// The node (id, hostname or display name); optional when the
+        /// service is placed on one node.
         #[arg(long)]
-        node: String,
+        node: Option<String>,
         #[arg(long)]
         environment: Option<String>,
         #[arg(long)]
@@ -1179,7 +1180,13 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
         ServicesCmd::Remove { app, node, environment, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = service_id(&a);
-            let server = resolve_node(&mut api, &node).await?["id"].as_str().unwrap_or_default().to_owned();
+
+            let server = match &node {
+                Some(n) => resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned(),
+                None => only_node(&a, &app)?,
+            };
+
+            let node = node.unwrap_or_else(|| server.clone());
             confirm(
                 g,
                 yes,
@@ -1382,7 +1389,11 @@ fn only_node(a: &Value, app: &str) -> Result<String> {
         [] => Err(CliError::usage(format!(
             "service {app} is not placed on any node; run `forge services place {app} --node <node>` first"
         ))),
-        _ => Err(CliError::usage(format!("service {app} runs on {} nodes; pass --node", nodes.len()))),
+        _ => Err(CliError::usage(format!(
+            "service {app} runs on {} nodes ({}); pass --node <node>",
+            nodes.len(),
+            nodes.join(", ")
+        ))),
     }
 }
 
@@ -1786,6 +1797,18 @@ async fn app_files(g: &Global, api: &mut Api, app: &Value, nodes: &[String], op:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_only_node_is_picked_and_several_are_listed() {
+        let one = json!({ "instances": [{ "server_id": "s1" }] });
+        assert_eq!(only_node(&one, "web").ok().as_deref(), Some("s1"));
+
+        let two = json!({ "instances": [{ "server_id": "s1" }, { "server_id": "s2" }] });
+        let e = only_node(&two, "web").err().map(|e| e.message).unwrap_or_default();
+        assert!(e.contains("s1, s2") && e.contains("--node"), "{e}");
+
+        assert!(only_node(&json!({ "instances": [] }), "web").is_err());
+    }
 
     #[test]
     fn app_summary_names_nodes_and_hides_container_fields() {
