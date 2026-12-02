@@ -742,6 +742,7 @@ async fn submit(state: &AppState, caller: &Caller, req: Submit<'_>) -> ApiResult
         principal: caller.principal(),
         context: caller.ctx(),
         idempotency_key: None,
+        pinned_digest: None,
     });
 
     Ok(state.jobs.submit(job).await?)
@@ -854,6 +855,7 @@ pub(crate) async fn deploy_service(
                         principal: a.principal.clone(),
                         context: a.context,
                         idempotency_key: None,
+                        pinned_digest: None,
                     }))
                     .await?
             }

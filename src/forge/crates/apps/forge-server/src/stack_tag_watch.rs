@@ -20,10 +20,9 @@
 //! administrator deploys it by hand. A stack in a Swarm cluster is not
 //! watched.
 //!
-//! Limits: the deploy pulls the tags, not the digests the check read, so a
-//! tag that moves again between the check and the pull deploys the newer
-//! image, and nodes pulling at different moments may differ until the next
-//! check redeploys. Jobs are submitted node by node; one that fails to
+//! The deploy pins every image to the digest the check read (D-204), so a
+//! tag that moves again before the pull changes nothing and all nodes run
+//! the same images. Jobs are submitted node by node; one that fails to
 //! submit holds the watch, and the idempotency key makes the next pass
 //! submit only the missing ones.
 
@@ -39,8 +38,8 @@ use serde_json::{Value, json};
 use crate::stacks::{Deps, ns_slug, open_env, parse_compose, plan};
 use crate::state::AppState;
 use crate::tag_watch::{
-    ImageRef, MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Step, Watch, decide, due, follow_deploy,
-    registry_allowed, remote_digest, save_at, still_set,
+    ImageRef, MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Registry, Step, Watch, decide, due, follow_deploy,
+    registry_allowed, save_at, still_set,
 };
 
 /// Settings key prefix: `stack.tag_watch.<stack>` holds a [`Watch`].
@@ -156,7 +155,7 @@ pub fn fingerprint(digests: &BTreeMap<String, String>) -> String {
 }
 
 /// One pass over the due stack watches.
-pub async fn pass(state: &AppState, http: &reqwest::Client) -> DomainResult<()> {
+pub async fn pass(state: &AppState, http: &Registry) -> DomainResult<()> {
     let now = state.clock.now();
     let watches: Vec<(StackId, Watch)> = state
         .store
@@ -182,15 +181,15 @@ pub async fn pass(state: &AppState, http: &reqwest::Client) -> DomainResult<()> 
     Ok(())
 }
 
-/// The combined digest of `images`, or why it could not be read. A few
+/// The digest of each image's tag, or why one could not be read. A few
 /// registries are asked at once, and the whole stack has
 /// [`STACK_DEADLINE`], so one slow stack cannot hold up a pass.
 async fn read_digests(
     state: &AppState,
-    http: &reqwest::Client,
+    http: &Registry,
     stack: &Stack,
     images: &[String],
-) -> DomainResult<Result<String, String>> {
+) -> DomainResult<Result<BTreeMap<String, String>, String>> {
     let lookups = futures::stream::iter(images.to_vec())
         .map(|image| async move { read_digest(state, http, stack, &image).await }.boxed())
         .buffered(IMAGE_CONCURRENCY)
@@ -209,13 +208,13 @@ async fn read_digests(
         };
     }
 
-    Ok(Ok(fingerprint(&digests)))
+    Ok(Ok(digests))
 }
 
 /// The digest of one image's tag, or why it could not be read.
 async fn read_digest(
     state: &AppState,
-    http: &reqwest::Client,
+    http: &Registry,
     stack: &Stack,
     image: &str,
 ) -> DomainResult<Result<String, String>> {
@@ -229,16 +228,10 @@ async fn read_digest(
 
     let creds = state.registries.basic_for(stack.workspace_id, image).await?;
 
-    Ok(remote_digest(http, &r, creds.as_ref()).await)
+    Ok(http.digest(&r, creds.as_ref()).await)
 }
 
-async fn check_one(
-    state: &AppState,
-    http: &reqwest::Client,
-    id: StackId,
-    mut w: Watch,
-    now: Timestamp,
-) -> DomainResult<()> {
+async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch, now: Timestamp) -> DomainResult<()> {
     // A deleted stack takes its watch with it.
     let Some(stack) = state.store.get_stack(id).await? else { return remove(&state.store, id).await };
     let k = key(id);
@@ -258,7 +251,7 @@ async fn check_one(
 
     let in_flight = follow_deploy(state, &mut w).await?;
 
-    let digest = match read_digests(state, http, &stack, &images).await? {
+    let pins = match read_digests(state, http, &stack, &images).await? {
         Ok(d) => d,
         Err(e) => {
             w.failures = w.failures.saturating_add(1);
@@ -274,6 +267,8 @@ async fn check_one(
             return save_at(&state.store, &k, &w, now).await;
         }
     };
+
+    let digest = fingerprint(&pins);
 
     // A new fingerprint starts with a clean count of failed deploys.
     if w.digest.as_deref() != Some(digest.as_str()) {
@@ -310,7 +305,7 @@ async fn check_one(
     }
 
     if step == Step::Deploy {
-        match redeploy(state, &stack, &w, &digest).await {
+        match redeploy(state, &stack, &w, &digest, &pins).await {
             Ok(jobs) => {
                 w.triggered = Some(digest.clone());
                 w.triggered_jobs.clone_from(&jobs);
@@ -331,11 +326,18 @@ async fn check_one(
 }
 
 /// Submits a pulling deploy of the stack's latest revision on every node
-/// of its plan, as the watch's owner. Each job has the key
+/// of its plan, as the watch's owner, with every image pinned to the
+/// digest the check read (`pins`), so all nodes run the same images. Each job has the key
 /// `stack-tag-watch:<stack>:<node>:<digest>:<attempt>`, so submitting again
 /// after a partial failure does not deploy twice. Everything is checked
 /// before anything starts.
-async fn redeploy(state: &AppState, stack: &Stack, w: &Watch, digest: &str) -> Result<Vec<JobId>, String> {
+async fn redeploy(
+    state: &AppState,
+    stack: &Stack,
+    w: &Watch,
+    digest: &str,
+    pins: &BTreeMap<String, String>,
+) -> Result<Vec<JobId>, String> {
     if state.swarm.swarm_of_environment(stack.environment_id).await.map_err(|e| e.to_string())?.is_some() {
         return Err("a stack in a Swarm cluster is not watched".into());
     }
@@ -395,7 +397,7 @@ async fn redeploy(state: &AppState, stack: &Stack, w: &Watch, digest: &str) -> R
                 )),
                 payload: json!({
                     "stack_id": stack.id, "server_id": n.server_id, "op": "deploy", "revision": stack.revision,
-                    "services": [], "pull": true, "privileged": false,
+                    "services": [], "pull": true, "privileged": false, "pins": pins,
                 }),
                 max_attempts: 2,
             })

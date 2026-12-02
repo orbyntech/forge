@@ -584,6 +584,7 @@ impl ServiceReconciler {
                 privileged_mounts: &mounts,
                 principal: principal.clone(),
                 context,
+                pinned_digest: None,
                 idempotency_key: Some(format!(
                     "reconcile:{}:{}:{action}:{}",
                     app.id,
@@ -677,6 +678,7 @@ impl ServiceReconciler {
                 principal: principal.clone(),
                 context,
                 idempotency_key: Some(format!("reconcile:{}:{}:move:{target}", app.id, i.server_id)),
+                pinned_digest: None,
             }))
             .await;
 
@@ -749,6 +751,7 @@ impl ServiceReconciler {
                 principal: principal.clone(),
                 context,
                 idempotency_key: Some(format!("reconcile:{}:{}:remove:{}", app.id, i.server_id, now.0 / RETRY_GAP_MS)),
+                pinned_digest: None,
             }))
             .await?;
 

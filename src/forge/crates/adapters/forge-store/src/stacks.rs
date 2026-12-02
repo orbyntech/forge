@@ -57,6 +57,7 @@ fn node_row(r: &AnyRow) -> DomainResult<StackNode> {
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
         updated_at: ts(r, "updated_at")?,
+        images: opt_text(r, "images")?.map(|t| serde_json::from_str(&t)).transpose().map_err(DomainError::internal)?,
     })
 }
 
@@ -252,10 +253,10 @@ impl StackRepository for Store {
     async fn put_node(&self, n: &StackNode) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO stack_nodes (stack_id, server_id, services, selected, revision, status, state, last_job_id,
-                                      last_error, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                                      last_error, updated_at, images)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              ON CONFLICT (stack_id, server_id) DO UPDATE SET services = $3, selected = $4, revision = $5, status = $6,
-                 state = $7, last_job_id = $8, last_error = $9, updated_at = $10",
+                 state = $7, last_job_id = $8, last_error = $9, updated_at = $10, images = $11",
         )
         .bind(n.stack_id.to_string())
         .bind(n.server_id.to_string())
@@ -267,6 +268,7 @@ impl StackRepository for Store {
         .bind(n.last_job_id.map(|j| j.to_string()))
         .bind(n.last_error.clone())
         .bind(n.updated_at.0)
+        .bind(n.images.as_deref().map(list_db))
         .execute(self.pool())
         .await
         .map_err(db_err)?;

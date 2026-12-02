@@ -25,6 +25,9 @@ pub struct AppActionRequest<'a> {
     pub principal: Principal,
     pub context: AuthzContext,
     pub idempotency_key: Option<String>,
+    /// `deploy` by a tag watch: the digest its check read, so every node
+    /// runs `image@digest` rather than whatever the tag points at later.
+    pub pinned_digest: Option<&'a str>,
 }
 
 /// The job for `req`. Its resource is the service itself, so a grant on one
@@ -52,6 +55,7 @@ pub fn app_action_job(req: AppActionRequest<'_>) -> NewJob {
             "tail": req.tail,
             "cursor": req.cursor,
             "privileged_mounts": req.privileged_mounts,
+            "pinned_digest": req.pinned_digest,
         }),
         max_attempts: 2,
     }

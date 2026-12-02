@@ -156,6 +156,9 @@ struct Payload {
     /// the submitter was authorized for (`stack.privileged`).
     #[serde(default)]
     privileged_mounts: Vec<String>,
+    /// `deploy` by a tag watch: run `image@digest` (absent from older jobs).
+    #[serde(default)]
+    pinned_digest: Option<String>,
 }
 
 /// The container volumes of `spec` whose host path lies outside the app's own
@@ -728,6 +731,11 @@ impl AppJob {
         }
 
         let mut spec = self.resolved_spec(&app, &ctx.job.principal.to_string()).await?;
+
+        // A tag watch's deploy runs the digest it read, on every node.
+        if let (true, Some(d)) = (p.action == "deploy", p.pinned_digest.as_deref()) {
+            spec.image = crate::tag_watch::pin_image(&spec.image, d);
+        }
 
         if p.action == "deploy" {
             self.wait_for_runtimes(&spec, p.server_id).await?;

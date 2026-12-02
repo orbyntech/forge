@@ -59,6 +59,10 @@ pub struct Payload {
     /// Submitted with `stack.privileged` (re-authorized at every step).
     #[serde(default)]
     pub privileged: bool,
+    /// `deploy` by a tag watch: image (as interpolated) → digest it read;
+    /// those images run as `image@digest` (D-204). Empty in older jobs.
+    #[serde(default)]
+    pub pins: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -90,6 +94,24 @@ fn images_of(tree: &Value, keep: impl Fn(&str) -> bool) -> Vec<String> {
         .filter(|(name, _)| keep(name))
         .filter_map(|(_, svc)| svc.get("image").and_then(Value::as_str).map(str::to_owned))
         .collect()
+}
+
+/// Sets the `image` of each service of the node's `compose` part whose
+/// interpolated image (in `interpolated`) has a pin to `image@digest`.
+/// The literal replaces any `${VAR}` in it, so the node runs that digest.
+fn pin_images(compose: &mut Value, interpolated: &Value, pins: &std::collections::BTreeMap<String, String>) {
+    if pins.is_empty() {
+        return;
+    }
+
+    let Some(services) = compose.get_mut("services").and_then(Value::as_object_mut) else { return };
+
+    for (name, svc) in services.iter_mut() {
+        let Some(image) = interpolated["services"][name]["image"].as_str() else { continue };
+        let Some(digest) = pins.get(image) else { continue };
+
+        svc["image"] = json!(crate::tag_watch::pin_image(image, digest));
+    }
 }
 
 fn payload(ctx: &StepContext) -> Result<Payload, StepError> {
@@ -148,9 +170,15 @@ impl StackJob {
         Ok(auths)
     }
 
-    /// The images of the revision deployed on this node (for `pull`).
+    /// The images deployed on this node (for `pull`): as recorded by the
+    /// deploy, else (parts deployed before that) the deployed revision with
+    /// the stack's current `.env`.
     async fn deployed_images(&self, p: &Payload, stack: &Stack) -> Result<Vec<String>, StepError> {
         let Some(node) = self.node(p).await? else { return Ok(Vec::new()) };
+
+        if let Some(images) = node.images {
+            return Ok(images);
+        }
 
         let Some(rev) = self.stacks.get_revision(stack.id, node.revision).await.map_err(retry)? else {
             return Ok(Vec::new());
@@ -198,6 +226,7 @@ impl StackJob {
             last_job_id: None,
             last_error: None,
             updated_at: now,
+            images: None,
         });
 
         if let Some(s) = status {
@@ -236,7 +265,9 @@ impl StackJob {
         Ok(())
     }
 
-    async fn build_op(&self, p: &Payload) -> Result<(StackOp, Vec<String>), StepError> {
+    /// The operation for the node, the services of its part and (for a
+    /// deploy) the resolved images it runs.
+    async fn build_op(&self, p: &Payload) -> Result<(StackOp, Vec<String>, Vec<String>), StepError> {
         let (stack, ns) = self.load(p).await?;
         let project = project_name(&ns, &stack.name);
         let dir = stack_dir(stack.dir.as_deref(), &ns, &stack.name);
@@ -284,14 +315,18 @@ impl StackJob {
                     return Err(fatal("none of the chosen services runs on this node"));
                 }
 
-                let part =
+                let mut part =
                     node_part(&pl, node, &ns, &stack.name, stack.dir.as_deref(), &env, p.privileged).map_err(fatal)?;
+                pin_images(&mut part.compose, &pl.interpolated, &p.pins);
                 let all: Vec<String> = node.services.iter().cloned().collect();
-                let images = images_of(&pl.interpolated, |s| node.services.contains(s));
+                let images: Vec<String> = images_of(&pl.interpolated, |s| node.services.contains(s))
+                    .into_iter()
+                    .map(|i| p.pins.get(&i).map_or(i.clone(), |d| crate::tag_watch::pin_image(&i, d)))
+                    .collect();
                 let registry_auths = self.registry_auths(stack.workspace_id, &images).await?;
                 let op = StackOp::Deploy { part: Box::new(part), services: selected, pull: p.pull, registry_auths };
 
-                return Ok((op, all));
+                return Ok((op, all, images));
             }
             "service" => {
                 let registry_auths = if p.action == "pull" {
@@ -316,7 +351,7 @@ impl StackJob {
             other => return Err(fatal(format!("unknown stack operation `{other}`"))),
         };
 
-        Ok((op, Vec::new()))
+        Ok((op, Vec::new(), Vec::new()))
     }
 
     async fn dispatch(&self, ctx: &mut StepContext) -> Result<(), StepError> {
@@ -326,7 +361,7 @@ impl StackJob {
             return Err(fatal("server is revoked"));
         }
 
-        let (op, services) = match self.build_op(&p).await {
+        let (op, services, images) = match self.build_op(&p).await {
             Ok(x) => x,
             Err(e) => {
                 if p.op == "deploy" {
@@ -343,6 +378,11 @@ impl StackJob {
 
         op.validate().map_err(fatal)?;
         ctx.set_state("services", json!(services));
+
+        if p.op == "deploy" {
+            ctx.set_state("images", json!(images));
+        }
+
         let op_json = serde_json::to_string(&op).map_err(fatal)?;
         let (body, signed) = self.signer.issue(
             &p.server_id.to_string(),
@@ -423,6 +463,7 @@ impl StackJob {
                     last_job_id: Some(ctx.job.id),
                     last_error: None,
                     updated_at: now,
+                    images: ctx.state_value("images").and_then(|v| serde_json::from_value(v.clone()).ok()),
                 };
                 self.stacks.put_node(&node).await.map_err(retry)?;
 
@@ -651,6 +692,7 @@ mod tests {
             service: String::new(),
             tail: 0,
             privileged: false,
+            pins: Default::default(),
         };
         assert_eq!(busy(&p("deploy", "")), Some("deploying"));
         assert_eq!(busy(&p("service", "stop")), Some("stopping"));
@@ -658,5 +700,22 @@ mod tests {
         let st = json!([{ "service": "web", "state": "running" }]);
         assert_eq!(service_state(&st, "web").unwrap()["state"], "running");
         assert!(service_state(&st, "db").is_none());
+    }
+
+    #[test]
+    fn pins_replace_tagged_images_in_the_part() {
+        let d = format!("sha256:{}", "b".repeat(64));
+        let mut part = json!({ "services": {
+            "web": { "image": "ghcr.io/acme/web:${TAG}" },
+            "db": { "image": "postgres:16" },
+        }});
+        let interpolated = json!({ "services": {
+            "web": { "image": "ghcr.io/acme/web:1.2" },
+            "db": { "image": "postgres:16" },
+        }});
+        let pins = std::collections::BTreeMap::from([("ghcr.io/acme/web:1.2".to_owned(), d.clone())]);
+        pin_images(&mut part, &interpolated, &pins);
+        assert_eq!(part["services"]["web"]["image"], json!(format!("ghcr.io/acme/web:1.2@{d}")));
+        assert_eq!(part["services"]["db"]["image"], "postgres:16", "unpinned images stay");
     }
 }

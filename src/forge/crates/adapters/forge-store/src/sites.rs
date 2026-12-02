@@ -47,7 +47,7 @@ async fn claim_domain(
     domain: &str,
     site: &str,
 ) -> DomainResult<Option<String>> {
-    sqlx::query(
+    let inserted = sqlx::query(
         "INSERT INTO site_domains (workspace_id, domain, site_id) VALUES ($1, $2, $3)
          ON CONFLICT (workspace_id, domain) DO NOTHING",
     )
@@ -56,7 +56,13 @@ async fn claim_domain(
     .bind(site)
     .execute(&mut **tx)
     .await
-    .map_err(db_err)?;
+    .map_err(db_err)?
+    .rows_affected();
+
+    // Claimed: the usual case costs one indexed insert.
+    if inserted > 0 {
+        return Ok(None);
+    }
 
     let owner: String = sqlx::query_scalar("SELECT site_id FROM site_domains WHERE workspace_id = $1 AND domain = $2")
         .bind(ws)
@@ -126,7 +132,11 @@ impl SiteRepository for Store {
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;
-        sqlx::query("DELETE FROM site_domains WHERE site_id = $1").bind(&s.id).execute(&mut *tx).await.map_err(db_err)?;
+        sqlx::query("DELETE FROM site_domains WHERE site_id = $1")
+            .bind(&s.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
 
         for d in &wanted {
             let Some(owner) = claim_domain(&mut tx, &ws, d, &s.id).await? else { continue };

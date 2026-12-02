@@ -434,8 +434,30 @@ pub fn due(w: &Watch, now: Timestamp) -> bool {
     w.checked_at.is_none_or(|t| now.0 - t.0 >= every)
 }
 
-/// Runs the watches until `shutdown`.
-pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+/// Registry lookups at the same time across both watch loops.
+const REGISTRY_CONCURRENCY: usize = 6;
+
+/// The registry client the service and stack watch loops share, with a
+/// bound on lookups in flight across both.
+#[derive(Debug)]
+pub struct Registry {
+    http: reqwest::Client,
+    permits: tokio::sync::Semaphore,
+}
+
+impl Registry {
+    /// The digest `r`'s tag points at now; waits for a free lookup slot.
+    pub async fn digest(&self, r: &ImageRef, creds: Option<&(String, String)>) -> Result<String, String> {
+        let _slot = self.permits.acquire().await.map_err(|e| e.to_string())?;
+
+        remote_digest(&self.http, r, creds).await
+    }
+}
+
+/// Runs the service and stack watches until `shutdown`: two loops on one
+/// task, so a slow stack pass never delays service watches (or the other
+/// way round). Each sleeps [`TICK`] between passes.
+pub async fn run(state: AppState, shutdown: watch::Receiver<bool>) {
     let http = match reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::limited(3))
@@ -446,7 +468,29 @@ pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
         Err(e) => return tracing::error!(error = %e, "the tag watch has no HTTP client; watches are off"),
     };
 
+    let registry = Registry { http, permits: tokio::sync::Semaphore::new(REGISTRY_CONCURRENCY) };
+    let services = every_tick(shutdown.clone(), || async {
+        if let Err(e) = pass(&state, &registry).await {
+            tracing::warn!(error = %e, "tag watch pass failed");
+        }
+    });
+    let stacks = every_tick(shutdown, || async {
+        if let Err(e) = crate::stack_tag_watch::pass(&state, &registry).await {
+            tracing::warn!(error = %e, "stack tag watch pass failed");
+        }
+    });
+
+    tokio::join!(services, stacks);
+}
+
+/// Runs `pass` every [`TICK`] (a missed tick is not made up) until `shutdown`.
+async fn every_tick<F, Fut>(mut shutdown: watch::Receiver<bool>, pass: F)
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
     let mut tick = tokio::time::interval(TICK);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
         tokio::select! {
@@ -454,18 +498,12 @@ pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
             _ = shutdown.changed() => break,
         }
 
-        if let Err(e) = pass(&state, &http).await {
-            tracing::warn!(error = %e, "tag watch pass failed");
-        }
-
-        if let Err(e) = crate::stack_tag_watch::pass(&state, &http).await {
-            tracing::warn!(error = %e, "stack tag watch pass failed");
-        }
+        pass().await;
     }
 }
 
 /// One pass over the due watches.
-async fn pass(state: &AppState, http: &reqwest::Client) -> DomainResult<()> {
+async fn pass(state: &AppState, http: &Registry) -> DomainResult<()> {
     let now = state.clock.now();
     let watches: Vec<(ServiceId, Watch)> = state
         .store
@@ -492,13 +530,7 @@ async fn pass(state: &AppState, http: &reqwest::Client) -> DomainResult<()> {
     Ok(())
 }
 
-async fn check_one(
-    state: &AppState,
-    http: &reqwest::Client,
-    id: ServiceId,
-    mut w: Watch,
-    now: Timestamp,
-) -> DomainResult<()> {
+async fn check_one(state: &AppState, http: &Registry, id: ServiceId, mut w: Watch, now: Timestamp) -> DomainResult<()> {
     // A deleted service takes its watch with it.
     let Some(app) = state.store.get_service(id).await? else { return remove(&state.store, id).await };
     let image = app.spec.get("image").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
@@ -523,7 +555,7 @@ async fn check_one(
     let creds = state.registries.basic_for(app.workspace_id, &image).await?;
 
     // An unreadable registry skips the deploy; it is never retried blindly.
-    let digest = match remote_digest(http, &r, creds.as_ref()).await {
+    let digest = match http.digest(&r, creds.as_ref()).await {
         Ok(d) => d,
         Err(e) => {
             w.failures = w.failures.saturating_add(1);
@@ -595,6 +627,21 @@ async fn check_one(
     }
 
     save(&state.store, id, &w, now).await
+}
+
+/// `image` pinned to `digest` (`app:1.2@sha256:…`), so the node pulls
+/// exactly what the check read even if the tag moves meanwhile. An image
+/// already pinned, or a digest that is not `sha256:<64 hex>`, is left as is.
+#[must_use]
+pub fn pin_image(image: &str, digest: &str) -> String {
+    let hex = digest.strip_prefix("sha256:").unwrap_or_default();
+    let valid = hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+
+    if image.is_empty() || image.contains('@') || !valid {
+        return image.to_owned();
+    }
+
+    format!("{image}@{digest}")
 }
 
 /// Follows the deploy jobs the watch started last. Returns whether one is
@@ -740,6 +787,7 @@ async fn redeploy(
                 principal,
                 context,
                 idempotency_key: Some(format!("tag-watch:{}:{server}:{digest}:{attempt}", app.id)),
+                pinned_digest: Some(digest),
             }))
             .await
             .map_err(|e| e.to_string())?;
@@ -779,6 +827,14 @@ mod tests {
             ("registry.example.test:5000", "team/app", "v2")
         );
         assert!(ImageRef::parse("app@sha256:abc").is_err(), "a pinned digest never moves");
+    }
+
+    #[test]
+    fn pins_add_the_digest_once() {
+        let d = format!("sha256:{}", "a".repeat(64));
+        assert_eq!(pin_image("ghcr.io/acme/api:1.2", &d), format!("ghcr.io/acme/api:1.2@{d}"));
+        assert_eq!(pin_image(&format!("api@{d}"), &d), format!("api@{d}"), "already pinned");
+        assert_eq!(pin_image("api:1", "sha256:nothex"), "api:1", "a bad digest is not used");
     }
 
     #[test]
