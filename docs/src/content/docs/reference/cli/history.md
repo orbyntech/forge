@@ -57,6 +57,12 @@ Secrets are removed before anything is written to disk:
 - **Standard input** is never recorded, so passwords typed at a prompt or
   piped in are never stored.
 - The userinfo part of a server URL (`user:pass@`) is dropped.
+- Commands that print a secret keep no output at all, only the command line,
+  exit code and the note `[output not recorded: this command prints a
+  secret]`: `vault reveal`, `services reveal-env`, `api-keys create`,
+  service account token issue, `nodes enroll-token`, webhook create and
+  rotate, log key create and reveal, SFTP connection details, and
+  `docker inspect --reveal-env`.
 
 :::caution
 Redaction matches names and known token formats. A secret printed under an
@@ -78,7 +84,10 @@ One JSON-lines file per UTC day (`YYYY-MM-DD.jsonl`), in:
 directory is `0700` and the files `0600`; on Windows they inherit your
 profile's permissions. Each write takes an exclusive lock on the day file, so
 terminals that finish at the same time never mix their lines. Files older
-than 7 days are deleted on each write.
+than 7 days are deleted on each write and skipped on each read. When all
+files together exceed the size cap (100 MiB, `FORGE_HISTORY_MAX_MB`), the
+oldest days are deleted first; once today's file alone fills the cap, further
+commands that day are not recorded and `forge` warns on stderr.
 
 If the history cannot be written, the command still exits with its own code
 and `forge` prints one warning on stderr.
@@ -89,6 +98,7 @@ and `forge` prints one warning on stderr.
 | --- | --- | --- | --- | --- |
 | `FORGE_HISTORY` | string | on | `off`, `0`, `false` or `no` stops recording | `FORGE_HISTORY=off` |
 | `FORGE_HISTORY_DIR` | path | see above | Where the day files live | `FORGE_HISTORY_DIR=/tmp/forge-history` |
+| `FORGE_HISTORY_MAX_MB` | integer (MiB) | `100` | Total size of all day files before the oldest are deleted | `FORGE_HISTORY_MAX_MB=20` |
 
 ### forge history
 

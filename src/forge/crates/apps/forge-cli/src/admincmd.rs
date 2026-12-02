@@ -1517,6 +1517,7 @@ pub async fn vault(g: &Global, cmd: VaultCmd) -> Result<()> {
             let id = id_of(&resolve(&mut api, base, "", &["name"], "vault item", &item).await?);
             let v = api.post(&format!("{base}/{id}/reveal"), &json!({})).await?;
             crate::history::capture::sensitive();
+
             match (g.output, v["password"].as_str()) {
                 (out::Format::Table, Some(p)) => {
                     crate::outln!("{p}");

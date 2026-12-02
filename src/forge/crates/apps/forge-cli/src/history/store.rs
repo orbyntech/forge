@@ -79,6 +79,7 @@ impl Store {
     }
 
     /// The same store with another total size cap.
+    #[cfg(test)]
     #[must_use]
     pub fn with_max_total_bytes(mut self, max: u64) -> Self {
         self.max_total_bytes = max;
@@ -184,6 +185,7 @@ impl Store {
 
     /// Every entry within the retention window, oldest first (in the order
     /// they were written).
+    #[cfg(test)]
     pub fn load(&self, now_ms: i64) -> Result<Vec<Entry>> {
         self.load_matching(now_ms, |_| true, usize::MAX)
     }
@@ -324,9 +326,11 @@ impl Tailer {
                 Err(x) if x.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(x) => return Err(x.into()),
             };
+
             let meta = f.metadata()?;
             let len = meta.len();
             let identity = identity_of(&meta);
+
             let from = match self.offsets.get(&path) {
                 Some(p) if p.identity == identity && p.offset <= len => p.offset,
                 _ => 0,
