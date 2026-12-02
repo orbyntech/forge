@@ -78,32 +78,43 @@ services it deploys. See
 
 Container traffic to the bridge gateway passes the host's `INPUT` chain.
 When a raw `iptables` `INPUT` chain refuses by default (a `DROP` policy, a
-final `REJECT` or `DROP` rule, or a ufw chain), the root helper inserts one
-rule at the top:
+final `REJECT` or `DROP` rule, or a ufw chain), the root helper inserts
+rules at the top for `5341/tcp`, `5514` and `12201` (UDP and TCP), one for
+each kind of container bridge:
 
 ```text
 -A INPUT -i docker0 -d <bridge-gateway> -p tcp --dport 5341 -m comment --comment forge-node-port -j ACCEPT
+-A INPUT -i br-+ -d <bridge-gateway> -p tcp --dport 5341 -m comment --comment forge-node-port -j ACCEPT
+-A INPUT -i fg+ -d <bridge-gateway> -p tcp --dport 5341 -m comment --comment forge-node-port -j ACCEPT
 ```
 
-The rule takes only traffic that arrives on the Docker bridge (`docker0`,
-or the name Docker was configured with). The helper does not save it: it
-checks again every 5 minutes, so the rule comes back within 5 minutes of a
-reboot or a firewall reload (`ufw reload`, `iptables-restore`). When the
-exact rule is missing, or an nftables `input` chain that Forge does not
+A container reaches `forge-node` through its own default gateway, so its
+traffic arrives on the bridge of that network: the Docker bridge (`docker0`,
+or the name Docker was configured with) for a single container, the
+stack's Compose network (`br-…`) for a compose stack service, or a
+[cluster container network](/docs/guides/cluster-network/#container-network)
+(`fg…`). The rules take only traffic that arrives on one of these bridges
+and is addressed to the bridge gateway. The helper does not save them: it
+checks again every 5 minutes, so the rules come back within 5 minutes of a
+reboot or a firewall reload (`ufw reload`, `iptables-restore`). When an
+exact `5341/tcp` rule is missing, or an nftables `input` chain that Forge does not
 manage drops or rejects by default (for example firewalld's `inet
 firewalld` table, or an `inet filter` table), the node reports the
 `log_listener_blocked` fact and the node page shows a warning. Forge reads
 nftables but never edits it: allow the port there yourself. Container stdout and stderr are still collected
 either way; only structured logs sent to `forge-node:5341` are affected.
 
-The helper adds this rule for `5341/tcp` only. When containers send syslog
-or GELF to `forge-node` through such a firewall, allow `5514` and `12201`
-(UDP and TCP) to the bridge gateway yourself, for example:
+The helper opens only Forge's own ports. When containers reach another
+service on the host through such a firewall, for example a database on the
+bridge gateway, allow that port in on the same bridges yourself, for
+example with ufw:
 
 ```sh
-sudo iptables -I INPUT -i docker0 -d <bridge-gateway> -p udp -m multiport --dports 5514,12201 -j ACCEPT
-sudo iptables -I INPUT -i docker0 -d <bridge-gateway> -p tcp -m multiport --dports 5514,12201 -j ACCEPT
+sudo ufw allow in on docker0 to <bridge-gateway> port <port> proto tcp
+sudo ufw allow in on <compose-bridge> to <bridge-gateway> port <port> proto tcp
 ```
+
+`ip -br link show type bridge` lists the bridges on the node.
 
 The agent reads the bridge gateway from the Docker engine. When that
 address is not on the host (a node that itself runs in a container and

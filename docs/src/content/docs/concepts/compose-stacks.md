@@ -130,6 +130,13 @@ otherwise to `127.0.0.1`. It never binds to all addresses unless the service
 lists the port in `x-forge.public`. Other nodes in the cluster and the
 cluster's Nginx edges can reach internal ports; the internet cannot.
 
+Docker sets up published ports only on the network that is a container's
+default gateway, and the cluster network has no address translation to
+publish them with. Forge therefore attaches the cluster network with
+`gw_priority: -1`, so the stack's own network always stays the gateway and
+the ports are published there, whatever the networks are called. Outbound
+traffic to the internet leaves through the stack's network too.
+
 ## Two legs: stack networks and the cluster network
 
 On a node whose [container network](/docs/guides/cluster-network/#container-network)
@@ -142,7 +149,8 @@ is up, each container has two legs:
   from the node's instance block. Every peer in the WireGuard mesh routes that
   block to the node, and Docker's routed gateway mode forwards it without
   address translation. A container on another node reaches this container at
-  this address, and sees the caller's real container address.
+  this address. The caller leaves its own node through its default gateway
+  (see below), so the connection arrives from that node's cluster address.
 
 ```diagram
 alt: A container on lab-b reaching a container on lab-c over the cluster network
@@ -166,9 +174,9 @@ older Docker, an older agent, Windows nodes and Swarm clusters keep one leg;
 their services are reachable from other nodes only through published ports.
 
 There is no firewall between environments on the cluster network: any
-container in the cluster can reach any other container's address. Names for
-these addresses are not published yet; use the address the stack status
-reports (`mesh_ip`).
+container in the cluster can reach any other container's address. Each
+running container's address is in the stack status (`mesh_ip`) and has a
+[local name](/docs/concepts/local-names/).
 
 ## Services and exposure
 
@@ -178,9 +186,13 @@ from `docker compose ps`. These services are managed through their stack;
 the services API refuses to change them directly.
 
 **Expose via Nginx** creates a [site](/docs/guides/sites-and-dns/) whose upstream
-is the registered service. With a cluster network, Nginx on any edge reaches
-the service at its cluster address. Without one, the service listens on
-`127.0.0.1` only, so the edge must be the service's own node.
+is the registered service. Its port is the service's **published** (host)
+port, not the container port: the edges send traffic to the node's address
+at that port. With a cluster network, Nginx on any edge in the network
+reaches the port at the node's cluster address. Without one, the port
+listens on `127.0.0.1` only, so the edge must be the service's own node. A
+service without a published port cannot be a Service target; publish a
+port for it.
 
 ## Limits
 

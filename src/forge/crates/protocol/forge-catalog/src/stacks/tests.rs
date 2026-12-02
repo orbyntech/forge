@@ -580,12 +580,32 @@ fn mesh_network_joins_list_map_and_absent_networks() {
         "d": { "image": "x", "networks": ["back", "forge-mesh"] },
     }}));
 
-    assert_eq!(t.pointer("/services/a/networks").unwrap(), &json!(["default", "forge-mesh"]));
-    assert_eq!(t.pointer("/services/b/networks").unwrap(), &json!(["back", "forge-mesh"]));
-    assert_eq!(t.pointer("/services/c/networks/forge-mesh").unwrap(), &json!({}));
+    let back = json!({ "back": {}, "forge-mesh": { "gw_priority": -1 } });
+
+    assert_eq!(
+        t.pointer("/services/a/networks").unwrap(),
+        &json!({ "default": {}, "forge-mesh": { "gw_priority": -1 } })
+    );
+    assert_eq!(t.pointer("/services/b/networks").unwrap(), &back);
+    assert_eq!(t.pointer("/services/c/networks/forge-mesh").unwrap(), &json!({ "gw_priority": -1 }));
     assert_eq!(t.pointer("/services/c/networks/back/aliases/0").unwrap(), "c1");
-    assert_eq!(t.pointer("/services/d/networks").unwrap(), &json!(["back", "forge-mesh"]));
+    assert_eq!(t.pointer("/services/d/networks").unwrap(), &back);
     assert_eq!(t.pointer("/networks/forge-mesh").unwrap(), &json!({ "external": true, "name": MESH }));
+}
+
+/// Docker publishes ports only on the gateway network, so the routed
+/// cluster network must never win the gateway: not by name, not over a
+/// mesh attachment the service already listed with options.
+#[test]
+fn mesh_network_never_becomes_the_gateway() {
+    let t = meshed(json!({ "services": {
+        "a": { "image": "x", "networks": { "forge-mesh": { "gw_priority": 5, "aliases": ["a1"] } } },
+        "b": { "image": "x", "networks": [{ "not": "a name" }] },
+    }}));
+
+    assert_eq!(t.pointer("/services/a/networks/forge-mesh/gw_priority").unwrap(), MESH_GW_PRIORITY);
+    assert_eq!(t.pointer("/services/a/networks/forge-mesh/aliases/0").unwrap(), "a1");
+    assert_eq!(t.pointer("/services/b/networks").unwrap(), &json!([{ "not": "a name" }]));
 }
 
 #[test]
@@ -601,7 +621,10 @@ fn mesh_network_respects_network_mode_and_opt_outs() {
         assert!(t.pointer(&format!("/services/{name}/networks")).is_none(), "{name}");
     }
 
-    assert_eq!(t.pointer("/services/on/networks").unwrap(), &json!(["default", "forge-mesh"]));
+    assert_eq!(
+        t.pointer("/services/on/networks").unwrap(),
+        &json!({ "default": {}, "forge-mesh": { "gw_priority": -1 } })
+    );
 
     let nothing = meshed(json!({ "services": { "off": { "image": "x", "x-forge": { "mesh": false } } } }));
     assert!(nothing.get("networks").is_none());
@@ -661,7 +684,10 @@ fn prepared_part_joins_the_mesh_and_keeps_service_opt_out() {
     };
     let (tree, _) = part.prepare().unwrap();
 
-    assert_eq!(tree.pointer("/services/api/networks").unwrap(), &json!(["default", "forge-mesh"]));
+    assert_eq!(
+        tree.pointer("/services/api/networks").unwrap(),
+        &json!({ "default": {}, "forge-mesh": { "gw_priority": -1 } })
+    );
     assert!(tree.pointer("/services/web/networks").is_none());
     assert_eq!(tree.pointer("/networks/forge-mesh/name").unwrap(), MESH);
 }

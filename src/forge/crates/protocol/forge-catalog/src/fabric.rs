@@ -428,13 +428,16 @@ pub fn network_name(iface: &str) -> String {
     format!("forge-{iface}")
 }
 
+/// Prefix of every container network's Linux bridge device.
+pub const NETWORK_BRIDGE_PREFIX: &str = "fg";
+
 /// Linux bridge device of the container network for `iface`: `fg` plus the
 /// first 8 characters of the interface (within the 15-character limit).
 #[must_use]
 pub fn network_bridge(iface: &str) -> String {
     let head: String = iface.chars().take(8).collect();
 
-    format!("fg{head}")
+    format!("{NETWORK_BRIDGE_PREFIX}{head}")
 }
 
 /// Keep-alive for nodes behind NAT, so their mapping stays open.

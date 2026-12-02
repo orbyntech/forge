@@ -2,8 +2,9 @@
 //! INPUT chain would refuse them (Oracle's Ubuntu images end INPUT with a
 //! `REJECT`; ufw's default deny does the same). Runs in the root helper.
 //!
-//! Each rule accepts only traffic that comes in on the Docker bridge and is
-//! addressed to its gateway. nftables rule sets are only inspected: a
+//! Each rule accepts only traffic that comes in on a container bridge (the
+//! default bridge, a Compose network or the cluster container network) and
+//! is addressed to the default bridge's gateway, where `forge-node` points. nftables rule sets are only inspected: a
 //! blocking input chain Forge did not open is reported on the node page,
 //! never edited.
 
@@ -25,13 +26,33 @@ pub struct Bridge {
     pub gateway: Ipv4Addr,
 }
 
-/// The iptables rule that lets containers reach `bridge:port` over `proto`.
-fn rule(bridge: &Bridge, proto: &str, port: u16) -> Vec<String> {
+/// Interfaces of Docker's user-defined bridges (Compose networks), as an
+/// iptables wildcard.
+const USER_BRIDGES: &str = "br-+";
+
+/// Interfaces container traffic to the gateway can come in on. A container
+/// reaches `forge-node` through its own default gateway, which for a stack
+/// service is the stack's network or the cluster container network, never
+/// the default bridge.
+fn ingress_ifaces(bridge: &Bridge) -> Vec<String> {
+    let mesh = format!("{}+", forge_catalog::fabric::NETWORK_BRIDGE_PREFIX);
+
+    vec![bridge.iface.clone(), USER_BRIDGES.to_owned(), mesh]
+}
+
+/// The iptables rules that let containers reach `bridge:port` over `proto`,
+/// one for each interface of [`ingress_ifaces`].
+fn rules(bridge: &Bridge, proto: &str, port: u16) -> Vec<Vec<String>> {
+    ingress_ifaces(bridge).iter().map(|iface| rule(iface, bridge.gateway, proto, port)).collect()
+}
+
+/// The iptables rule that lets traffic in on `iface` reach `gateway:port`.
+fn rule(iface: &str, gateway: Ipv4Addr, proto: &str, port: u16) -> Vec<String> {
     [
         "-i",
-        &bridge.iface,
+        iface,
         "-d",
-        &bridge.gateway.to_string(),
+        &gateway.to_string(),
         "-p",
         proto,
         "--dport",
@@ -48,11 +69,11 @@ fn rule(bridge: &Bridge, proto: &str, port: u16) -> Vec<String> {
     .collect()
 }
 
-/// Lets `proto` traffic from the bridge to its gateway's `port` through
-/// INPUT when the chain would otherwise drop or reject it. Idempotent, so
-/// the helper calls it again after a firewall reload; the rule is not saved
-/// and comes back after a reboot the same way. Returns whether a rule was
-/// added.
+/// Lets `proto` traffic from the container bridges to the gateway's `port`
+/// through INPUT when the chain would otherwise drop or reject it.
+/// Idempotent, so the helper calls it again after a firewall reload; the
+/// rules are not saved and come back after a reboot the same way. Returns
+/// whether a rule was added.
 ///
 /// # Errors
 /// When `iptables` fails to add the rule.
@@ -66,22 +87,31 @@ pub async fn allow_to(bridge: &Bridge, proto: &str, port: u16) -> Result<bool, S
         return Ok(false);
     }
 
-    let rule = rule(bridge, proto, port);
-    let check: Vec<&str> = ["-C", "INPUT"].into_iter().chain(rule.iter().map(String::as_str)).collect();
+    let mut added = false;
 
-    if iptables(&check).await.is_ok() {
-        return Ok(false);
+    for rule in rules(bridge, proto, port) {
+        if has_rule(&rule).await {
+            continue;
+        }
+
+        let insert: Vec<&str> = ["-I", "INPUT", "1"].into_iter().chain(rule.iter().map(String::as_str)).collect();
+        iptables(&insert).await?;
+        added = true;
     }
 
-    let insert: Vec<&str> = ["-I", "INPUT", "1"].into_iter().chain(rule.iter().map(String::as_str)).collect();
-    iptables(&insert).await?;
+    Ok(added)
+}
 
-    Ok(true)
+/// Whether the INPUT chain already holds `rule`.
+async fn has_rule(rule: &[String]) -> bool {
+    let check: Vec<&str> = ["-C", "INPUT"].into_iter().chain(rule.iter().map(String::as_str)).collect();
+
+    iptables(&check).await.is_ok()
 }
 
 /// Why containers cannot reach `bridge:port` (TCP) through the host
 /// firewall, or `None` when nothing blocks it: the iptables INPUT chain
-/// refuses it and Forge's exact rule is missing, or an nftables input chain
+/// refuses it and one of Forge's exact rules is missing, or an nftables input chain
 /// Forge does not manage drops or rejects by default. Shown as the
 /// `log_listener_blocked` node fact.
 pub async fn problem(bridge: &Bridge, port: u16) -> Option<String> {
@@ -90,10 +120,13 @@ pub async fn problem(bridge: &Bridge, port: u16) -> Option<String> {
     if let Some(chain) = &chain
         && blocks_by_default(chain)
     {
-        let rule = rule(bridge, "tcp", port);
-        let check: Vec<&str> = ["-C", "INPUT"].into_iter().chain(rule.iter().map(String::as_str)).collect();
+        let mut missing = false;
 
-        if iptables(&check).await.is_err() {
+        for rule in rules(bridge, "tcp", port) {
+            missing |= !has_rule(&rule).await;
+        }
+
+        if missing {
             return Some(format!(
                 "the iptables INPUT chain refuses containers on {}:{port} and Forge's rule is missing",
                 bridge.gateway
@@ -109,7 +142,7 @@ pub async fn problem(bridge: &Bridge, port: u16) -> Option<String> {
             "the nftables input chain of {} may refuse containers on {}:{port}; Forge does not edit nftables: allow TCP {port} in on {}",
             tables.join(", "),
             bridge.gateway,
-            bridge.iface
+            ingress_ifaces(bridge).join(", ")
         )
     })
 }
@@ -189,7 +222,7 @@ async fn run(program: &str, args: &[&str]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bridge, blocks_by_default, nft_blocking_tables, rule};
+    use super::{Bridge, blocks_by_default, nft_blocking_tables, rules};
 
     /// Found on the lab: an Oracle Ubuntu image's INPUT chain ends with a
     /// REJECT, so containers could not reach the log listener on 5341.
@@ -210,11 +243,15 @@ mod tests {
         );
     }
 
+    /// Stack containers reach `forge-node` through their own gateway: a
+    /// Compose bridge (`br-…`) or the cluster container network (`fg…`).
     #[test]
-    fn the_rule_only_takes_the_bridge() {
+    fn the_rules_take_only_container_bridges_to_the_gateway() {
         let b = Bridge { iface: "docker0".into(), gateway: "172.17.0.1".parse().unwrap_or_else(|_| unreachable!()) };
-        let r = rule(&b, "udp", 5514).join(" ");
-        assert_eq!(r, "-i docker0 -d 172.17.0.1 -p udp --dport 5514 -m comment --comment forge-node-port -j ACCEPT");
+        let r: Vec<String> = rules(&b, "udp", 5514).iter().map(|r| r.join(" ")).collect();
+        let tail = "-d 172.17.0.1 -p udp --dport 5514 -m comment --comment forge-node-port -j ACCEPT";
+
+        assert_eq!(r, [format!("-i docker0 {tail}"), format!("-i br-+ {tail}"), format!("-i fg+ {tail}")]);
     }
 
     #[test]

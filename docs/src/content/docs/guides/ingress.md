@@ -137,6 +137,8 @@ A target is one of:
 - **Service:** a Forge service, picked by environment and name. Forge sends
   traffic to every node the service runs on (see
   [Which node address the edges use](#which-node-address-the-edges-use)).
+  For a compose stack service, the port is the port the stack publishes on
+  the node, not the container port.
   Replicas are active upstreams; standby placements are used only when every
   replica is down.
 - **Node port:** a node and a port.
