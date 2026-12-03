@@ -352,6 +352,22 @@ async fn node_reports_become_instance_status_and_go_unknown_when_offline() {
 }
 
 /// The `health` app commands queued for `node`, as their specs.
+/// The health policies pushed to `node`, polling for up to 10 seconds
+/// because the push is queued after the API call returns.
+async fn wait_for_pushed_policies(h: &Harness, node: forge_core::ServerId) -> Vec<Value> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+
+    loop {
+        let p = pushed_policies(h, node);
+
+        if !p.is_empty() || std::time::Instant::now() > deadline {
+            return p;
+        }
+
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 fn pushed_policies(h: &Harness, node: forge_core::ServerId) -> Vec<Value> {
     use forge_proto::messages::{CommandBody, command_body::Command};
     use prost::Message;
@@ -412,7 +428,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
     // nothing of the service's environment.
     let (s, saved) = admin.call(Method::PUT, &url, Some(json!({ "policy": http_policy("") }))).await;
     assert_eq!(s, StatusCode::OK, "{saved}");
-    let pushed = pushed_policies(&h, node);
+    let pushed = wait_for_pushed_policies(&h, node).await;
     assert_eq!(pushed.len(), 1, "{pushed:?}");
     let spec = &pushed[0];
     assert_eq!(
@@ -709,7 +725,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
     step_up(&mut saver).await;
     let (s, saved) = saver.call(Method::PUT, &url, Some(json!({ "policy": http_policy_with("", Some(&vref)) }))).await;
     assert_eq!(s, StatusCode::OK, "{saved}");
-    let pushed = pushed_policies(&h, node);
+    let pushed = wait_for_pushed_policies(&h, node).await;
     let revision = pushed[0]["revision"].as_i64().unwrap();
     assert!(!pushed[0].to_string().contains("e2e-token"), "the policy sent to the node holds the reference only");
     let authority = h.app.state.store.get_health_authority(service_id).await.unwrap().unwrap();
@@ -883,24 +899,14 @@ async fn a_policy_with_a_remote_target_carries_the_fleets_addresses() {
     // A name Forge can't judge is saved, and the node gets the list.
     let (s, b) = admin.call(Method::PUT, &url, Some(json!({ "policy": http_policy("api.partner.example") }))).await;
     assert_eq!(s, StatusCode::OK, "{b}");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-
-    let pushed = loop {
-        let p = pushed_policies(&h, node);
-        if !p.is_empty() || std::time::Instant::now() > deadline {
-            break p;
-        }
-
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    };
-
+    let pushed = wait_for_pushed_policies(&h, node).await;
     assert_eq!(pushed.len(), 1, "{pushed:?}");
     assert_eq!(pushed[0]["fleet"], json!(["10.9.0.2"]), "the other node's address, not its own: {}", pushed[0]);
 
     // Probing only the workload: no list.
     let (s, b) = admin.call(Method::PUT, &url, Some(json!({ "policy": http_policy("") }))).await;
     assert_eq!(s, StatusCode::OK, "{b}");
-    let pushed = pushed_policies(&h, node);
+    let pushed = wait_for_pushed_policies(&h, node).await;
     assert_eq!(pushed.len(), 1, "{pushed:?}");
     assert!(pushed[0].get("fleet").is_none(), "{}", pushed[0]);
 }
