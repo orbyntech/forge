@@ -53,26 +53,26 @@ use crate::state::AppState;
 use crate::tunnels::{Limits, NewTunnel, Refusal, Target, Tunnel};
 
 /// How often a tunnel re-checks its owner's access.
-const RECHECK: Duration = Duration::from_secs(15);
+pub(crate) const RECHECK: Duration = Duration::from_secs(15);
 /// How long a connection waits for its node to dial back.
-const DIAL_WAIT: Duration = Duration::from_secs(20);
+pub(crate) const DIAL_WAIT: Duration = Duration::from_secs(20);
 /// Largest WebSocket frame accepted from the CLI.
-const MAX_FRAME: usize = 256 * 1024;
+pub(crate) const MAX_FRAME: usize = 256 * 1024;
 /// Rows the history list returns at most.
-const HISTORY_LIMIT: u32 = 200;
+pub(crate) const HISTORY_LIMIT: u32 = 200;
 /// The control socket sleeps at most this long before re-reading the expiry
 /// (a never-expiring tunnel has no finite deadline).
-const MAX_SLEEP: Duration = Duration::from_secs(24 * 3600);
+pub(crate) const MAX_SLEEP: Duration = Duration::from_secs(24 * 3600);
 
-fn server_ref(id: ServerId) -> EntityRef {
+pub(crate) fn server_ref(id: ServerId) -> EntityRef {
     EntityRef::new(EntityKind::Server, id)
 }
 
-fn ws_ref(id: WorkspaceId) -> EntityRef {
+pub(crate) fn ws_ref(id: WorkspaceId) -> EntityRef {
     EntityRef::new(EntityKind::Workspace, id)
 }
 
-fn limits(state: &AppState) -> Limits {
+pub(crate) fn limits(state: &AppState) -> Limits {
     let t = &state.config.tunnels;
     Limits {
         per_user: t.max_per_user as usize,
@@ -81,7 +81,7 @@ fn limits(state: &AppState) -> Limits {
     }
 }
 
-fn refusal(r: &Refusal) -> ApiError {
+pub(crate) fn refusal(r: &Refusal) -> ApiError {
     match r {
         Refusal::Gone => ApiError::not_found("no open tunnel with this id"),
         _ => ApiError::new(StatusCode::CONFLICT, "tunnel_limit", r.to_string()),
@@ -89,7 +89,7 @@ fn refusal(r: &Refusal) -> ApiError {
 }
 
 /// `expires_at` for JSON: `null` when it never expires.
-fn expiry_json(t: Timestamp) -> Value {
+pub(crate) fn expiry_json(t: Timestamp) -> Value {
     if t >= NEVER_EXPIRES { Value::Null } else { json!(t.0) }
 }
 
@@ -107,7 +107,7 @@ pub fn settings_view(state: &AppState) -> Value {
 
 /// The checks every tunnel request makes: a person (no AI connector), and
 /// the Origin guard for WebSockets.
-fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
+pub(crate) fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
     if caller.session.session.connection_id.is_some() {
         return Err(ApiError::forbidden("AI connectors cannot open port tunnels"));
     }
@@ -122,7 +122,7 @@ fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMap, state: &
 /// A `{"type": "refresh", "token": "<access token>"}` frame: the session the
 /// token names, when it is a live sign-in of the same user with the same
 /// second-factor state. Returns its id.
-async fn refreshed(state: &AppState, caller: &Caller, text: &str) -> Option<String> {
+pub(crate) async fn refreshed(state: &AppState, caller: &Caller, text: &str) -> Option<String> {
     use forge_core::ports::SessionRepository;
     let v: Value = serde_json::from_str(text).ok()?;
     if v["type"] != "refresh" {
@@ -141,7 +141,7 @@ async fn refreshed(state: &AppState, caller: &Caller, text: &str) -> Option<Stri
 }
 
 /// The owner's session or API key still exists.
-async fn session_alive(state: &AppState, caller: &Caller, session: &str) -> bool {
+pub(crate) async fn session_alive(state: &AppState, caller: &Caller, session: &str) -> bool {
     use forge_core::ports::{ApiKeyRepository, SessionRepository};
     let now = state.clock.now();
 
@@ -171,7 +171,7 @@ pub struct Allowance {
 
 impl Allowance {
     /// The expiry a grant imposes on tunnels opened through it.
-    fn cap(&self) -> Option<Timestamp> {
+    pub(crate) fn cap(&self) -> Option<Timestamp> {
         self.grant.as_ref().map(|g| g.expires_at)
     }
 }
@@ -219,7 +219,7 @@ pub async fn allowance(
 
 /// Whether a tunnel's owner may still use it (the 15 s re-check): the
 /// session lives and the role or grant that allowed it still holds.
-async fn still_allowed(state: &AppState, caller: &Caller, session: &str, t: &Tunnel) -> bool {
+pub(crate) async fn still_allowed(state: &AppState, caller: &Caller, session: &str, t: &Tunnel) -> bool {
     if !session_alive(state, caller, session).await {
         return false;
     }
@@ -257,7 +257,7 @@ pub struct TargetSpec {
 }
 
 /// Ports as a JSON array, a comma-separated string or `"*"` (every port).
-fn ports_field<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<u16>>, D::Error> {
+pub(crate) fn ports_field<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<u16>>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Raw {
@@ -286,7 +286,11 @@ fn ports_field<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<u16>
 
 /// The node `spec` names for `ssh` and `raw`: `server_id`, else `ref` as an
 /// id, else `ref` as a node label.
-async fn node_of(state: &AppState, ws: WorkspaceId, spec: &TargetSpec) -> ApiResult<forge_core::model::Server> {
+pub(crate) async fn node_of(
+    state: &AppState,
+    ws: WorkspaceId,
+    spec: &TargetSpec,
+) -> ApiResult<forge_core::model::Server> {
     if let Some(id) = spec.server_id.or_else(|| spec.target.parse().ok()) {
         return state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"));
     }
@@ -301,13 +305,13 @@ async fn node_of(state: &AppState, ws: WorkspaceId, spec: &TargetSpec) -> ApiRes
     found.cloned().ok_or_else(|| ApiError::not_found(format!("no node named {:?}", spec.target)))
 }
 
-fn internal(e: String) -> ApiError {
+pub(crate) fn internal(e: String) -> ApiError {
     tracing::error!(error = %e, "tunnel target resolution failed");
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error")
 }
 
 /// A `409 ambiguous_target` with the entries the client may choose from.
-fn ambiguous(choices: &[ServicePort]) -> Response {
+pub(crate) fn ambiguous(choices: &[ServicePort]) -> Response {
     let body = json!({
         "type": "https://docs.orbyn.dev/errors/ambiguous_target",
         "title": "ambiguous_target",
@@ -326,7 +330,7 @@ fn ambiguous(choices: &[ServicePort]) -> Response {
 /// `ref` (and `service`, `server_id`, `ports`). A raw target becomes one
 /// synthetic entry. `online_only` keeps nodes that are online (tunnels);
 /// grants cover offline nodes too.
-async fn resolve(
+pub(crate) async fn resolve(
     state: &AppState,
     ws: WorkspaceId,
     spec: &TargetSpec,
@@ -401,7 +405,7 @@ async fn resolve(
 /// own expiry (`cap`). `never` needs `[tunnels] allow_never_expiry` and
 /// `access.manage`; denials are audited as `audit_action`.
 #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
-async fn expiry(
+pub(crate) async fn expiry(
     state: &AppState,
     caller: &Caller,
     ws: WorkspaceId,
@@ -441,7 +445,7 @@ async fn expiry(
 
 // ------------------------------------------------------------ views
 
-fn target_json(t: &Target) -> Value {
+pub(crate) fn target_json(t: &Target) -> Value {
     let service = (t.kind == TunnelTargetKind::Stack).then(|| t.target_ref.rsplit('/').next().unwrap_or_default());
     json!({
         "kind": t.kind,
@@ -453,7 +457,7 @@ fn target_json(t: &Target) -> Value {
     })
 }
 
-fn view(t: &Tunnel) -> Value {
+pub(crate) fn view(t: &Tunnel) -> Value {
     let (up, down) = t.bytes();
     json!({
         "id": t.id,
@@ -479,7 +483,7 @@ fn view(t: &Tunnel) -> Value {
     })
 }
 
-fn row_view(r: &TunnelRecord, user: &str, server: &str) -> Value {
+pub(crate) fn row_view(r: &TunnelRecord, user: &str, server: &str) -> Value {
     let service =
         (r.target_kind == TunnelTargetKind::Stack).then(|| r.target_ref.rsplit('/').next().unwrap_or_default());
     json!({
@@ -506,7 +510,7 @@ fn row_view(r: &TunnelRecord, user: &str, server: &str) -> Value {
     })
 }
 
-fn record(t: &Tunnel) -> TunnelRecord {
+pub(crate) fn record(t: &Tunnel) -> TunnelRecord {
     let (up, down) = t.bytes();
     TunnelRecord {
         id: t.id.clone(),
@@ -676,15 +680,15 @@ pub async fn open(
 // ------------------------------------------------------------ direct (#35 phase 2)
 
 /// Certificates for direct tunnels only need to outlive the SSH handshake.
-const DIRECT_CERT_TTL: Duration = Duration::from_secs(60);
+pub(crate) const DIRECT_CERT_TTL: Duration = Duration::from_secs(60);
 /// The node account direct tunnels log in as (the agent's
 /// `ssh_principals::TUNNEL_USER`).
-const TUNNEL_USER: &str = "forge-tunnel";
+pub(crate) const TUNNEL_USER: &str = "forge-tunnel";
 
 /// The SSH endpoint direct tunnels to `server` use: the node must report
 /// `ssh_tunnel` (its sshd limits tunnel logins to one destination) and have
 /// an endpoint with a pinned host key.
-async fn direct_endpoint(state: &AppState, server: ServerId) -> ApiResult<forge_core::model::SshEndpoint> {
+pub(crate) async fn direct_endpoint(state: &AppState, server: ServerId) -> ApiResult<forge_core::model::SshEndpoint> {
     use forge_core::ports::SshEndpointRepository;
     use forge_core::tags::FactsRepository;
     let ready = || async {
@@ -797,7 +801,7 @@ pub async fn ssh_cert(
     }))
 }
 
-fn owned(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Tunnel> {
+pub(crate) fn owned(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Tunnel> {
     state
         .tunnels
         .get(id)
@@ -1032,7 +1036,7 @@ pub struct ListQuery {
 }
 
 /// Display names of users, for lists.
-async fn user_names(state: &AppState) -> std::collections::HashMap<UserId, String> {
+pub(crate) async fn user_names(state: &AppState) -> std::collections::HashMap<UserId, String> {
     state
         .store
         .list_users()
@@ -1043,7 +1047,7 @@ async fn user_names(state: &AppState) -> std::collections::HashMap<UserId, Strin
         .collect()
 }
 
-async fn node_names(state: &AppState) -> std::collections::HashMap<ServerId, String> {
+pub(crate) async fn node_names(state: &AppState) -> std::collections::HashMap<ServerId, String> {
     let servers = state.store.list_servers(None).await.unwrap_or_default();
     let refs: Vec<&forge_core::model::Server> = servers.iter().collect();
     let ws = servers.first().map(|s| s.workspace_id);
@@ -1120,7 +1124,7 @@ pub async fn close(State(state): State<AppState>, caller: Caller, Path(id): Path
 
 // ------------------------------------------------------------ grants
 
-fn grant_view(g: &TunnelGrant, user: &str, name: Option<&str>, now: Timestamp) -> Value {
+pub(crate) fn grant_view(g: &TunnelGrant, user: &str, name: Option<&str>, now: Timestamp) -> Value {
     json!({
         "id": g.id,
         "workspace_id": g.workspace_id,
@@ -1192,7 +1196,7 @@ pub async fn list_grants(
 }
 
 /// Target reference → the name people know it by, from the catalogue.
-async fn target_names(state: &AppState, ws: WorkspaceId) -> std::collections::HashMap<String, String> {
+pub(crate) async fn target_names(state: &AppState, ws: WorkspaceId) -> std::collections::HashMap<String, String> {
     crate::service_ports::catalogue(state, ws).await.unwrap_or_default().into_iter().map(|e| (e.id, e.name)).collect()
 }
 
