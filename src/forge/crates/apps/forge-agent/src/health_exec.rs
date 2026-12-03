@@ -69,7 +69,7 @@ pub const MAX_POLICY_AGE: Duration = Duration::from_secs(30 * 60);
 /// Longest output detail of a failed run that leaves the helper, in bytes.
 pub const MAX_DETAIL: usize = 160;
 /// Largest stored policy read back (30 checks of scripts and arguments).
-const MAX_STORED: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_STORED: u64 = 16 * 1024 * 1024;
 
 /// One check of one app, by reference: what the agent may ask the helper
 /// to run. No command, arguments or script.
@@ -243,27 +243,27 @@ pub struct Applied {
 /// The command checks of one app as Forge signed them, kept by the helper.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Stored {
-    environment: String,
-    name: String,
-    runtime: Runtime,
-    revision: i64,
+pub(crate) struct Stored {
+    pub(crate) environment: String,
+    pub(crate) name: String,
+    pub(crate) runtime: Runtime,
+    pub(crate) revision: i64,
     /// When Forge issued the command (its clock): an older one is refused.
-    issued_at_ms: i64,
+    pub(crate) issued_at_ms: i64,
     /// When the helper last received it (its clock): see [`MAX_POLICY_AGE`].
-    stored_at_ms: i64,
-    checks: Vec<StoredCheck>,
+    pub(crate) stored_at_ms: i64,
+    pub(crate) checks: Vec<StoredCheck>,
     /// The slot whose container exec checks run in (#73); empty for the
     /// single instance.
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    slot: String,
+    pub(crate) slot: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StoredCheck {
-    purpose: Purpose,
-    check: Check,
+pub(crate) struct StoredCheck {
+    pub(crate) purpose: Purpose,
+    pub(crate) check: Check,
 }
 
 /// When a policy was issued and when it arrived, in epoch milliseconds.
@@ -274,7 +274,14 @@ pub struct Times {
 }
 
 impl Stored {
-    fn new(environment: &str, name: &str, runtime: Runtime, revision: i64, policy: &HealthPolicy, at: Times) -> Self {
+    pub(crate) fn new(
+        environment: &str,
+        name: &str,
+        runtime: Runtime,
+        revision: i64,
+        policy: &HealthPolicy,
+        at: Times,
+    ) -> Self {
         let checks = policy
             .checks()
             .filter(|(_, c)| c.enabled && c.probe.runs_code())
@@ -299,12 +306,12 @@ pub fn state_dir() -> PathBuf {
     Path::new(HELPER_STATE).join("health")
 }
 
-fn file_of(dir: &Path, environment: &str, name: &str) -> PathBuf {
+pub(crate) fn file_of(dir: &Path, environment: &str, name: &str) -> PathBuf {
     // Slugs are `[a-z0-9-]` and never end in `-`, so `--` separates them.
     dir.join(format!("{environment}--{name}.json"))
 }
 
-fn load(dir: &Path, environment: &str, name: &str) -> Option<Stored> {
+pub(crate) fn load(dir: &Path, environment: &str, name: &str) -> Option<Stored> {
     let s: Stored = serde_json::from_slice(&read_nofollow(&file_of(dir, environment, name), MAX_STORED)?).ok()?;
     (s.environment == environment && s.name == name).then_some(s)
 }
@@ -312,7 +319,7 @@ fn load(dir: &Path, environment: &str, name: &str) -> Option<Stored> {
 /// Writes the policy, unless the helper holds one Forge issued later. A
 /// policy without command checks is written too: it is what remembers the
 /// time of issue, so an older command with checks cannot come back.
-fn save(dir: &Path, s: &Stored) -> Result<(), StoreError> {
+pub(crate) fn save(dir: &Path, s: &Stored) -> Result<(), StoreError> {
     if !valid_slug(&s.environment, 40) || !valid_slug(&s.name, 40) {
         return Err(StoreError::InvalidName);
     }
@@ -419,7 +426,7 @@ pub fn container_command(probe: &Probe) -> Option<Vec<String>> {
     }
 }
 
-const fn interpreter(i: Interpreter) -> &'static str {
+pub(crate) const fn interpreter(i: Interpreter) -> &'static str {
     match i {
         Interpreter::Sh => "sh",
         Interpreter::Bash => "bash",
@@ -427,7 +434,7 @@ const fn interpreter(i: Interpreter) -> &'static str {
 }
 
 /// The exit codes that pass, and whether a failed run's output is reported.
-fn expectations(probe: &Probe) -> (&[i32], bool) {
+pub(crate) fn expectations(probe: &Probe) -> (&[i32], bool) {
     match probe {
         Probe::Exec(e) => (&e.expected_exit_codes, e.show_output),
         Probe::Shell(s) => (&s.expected_exit_codes, s.show_output),
@@ -514,31 +521,32 @@ mod linux {
 
     /// Largest command the worker reads (64 arguments of 4096 bytes, or a
     /// 16 KiB script).
-    const MAX_JOB: usize = 512 * 1024;
+    pub(crate) const MAX_JOB: usize = 512 * 1024;
     /// Largest answer the helper reads from a worker.
-    const MAX_ANSWER: usize = 16 * 1024;
+    pub(crate) const MAX_ANSWER: usize = 16 * 1024;
     /// The shortest time between two starts of one check: a policy's
     /// shortest period. The agent keeps the period; this holds for anyone
     /// else who can reach the helper's socket.
-    const MIN_INTERVAL: Duration = Duration::from_millis(900);
+    pub(crate) const MIN_INTERVAL: Duration = Duration::from_millis(900);
     /// Bytes of a run's output kept (its end); the rest is read and dropped.
-    const TAIL: usize = 512;
+    pub(crate) const TAIL: usize = 512;
     /// What a command finds on its `PATH`.
-    const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+    pub(crate) const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
     /// Readable and executable for a command, besides the app's folder.
-    const SYSTEM: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/opt", "/proc", "/sys"];
+    pub(crate) const SYSTEM: &[&str] =
+        &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/opt", "/proc", "/sys"];
     /// Devices a command may read.
-    const DEVICES: &[&str] = &["/dev/zero", "/dev/random", "/dev/urandom"];
+    pub(crate) const DEVICES: &[&str] = &["/dev/zero", "/dev/random", "/dev/urandom"];
     /// The least Landlock ABI a command check runs under: the first that
     /// controls truncation, so a check can neither write nor empty a file.
-    const MIN_LANDLOCK_ABI: u8 = 3;
+    pub(crate) const MIN_LANDLOCK_ABI: u8 = 3;
     /// The cgroup v2 mount and the group that holds one cgroup per run.
-    const CGROUP_ROOT: &str = "/sys/fs/cgroup";
-    const CGROUP_PARENT: &str = "forge-health";
+    pub(crate) const CGROUP_ROOT: &str = "/sys/fs/cgroup";
+    pub(crate) const CGROUP_PARENT: &str = "forge-health";
     /// Processes and threads one run may have at once (worker included).
-    const PIDS_MAX: u32 = 64;
+    pub(crate) const PIDS_MAX: u32 = 64;
     /// Memory one run may use.
-    const MEMORY_MAX: u64 = 256 * 1024 * 1024;
+    pub(crate) const MEMORY_MAX: u64 = 256 * 1024 * 1024;
 
     /// How runs are started (tests point the worker at a copy of the
     /// helper that the app's account can execute; production uses
@@ -557,22 +565,22 @@ mod linux {
 
     impl RunOptions {
         #[cfg(feature = "test-unconfined")]
-        const fn unconfined(&self) -> bool {
+        pub(crate) const fn unconfined(&self) -> bool {
             self.allow_unconfined
         }
 
         #[cfg(not(feature = "test-unconfined"))]
         #[allow(clippy::unused_self, reason = "one signature with the test build")]
-        const fn unconfined(&self) -> bool {
+        pub(crate) const fn unconfined(&self) -> bool {
             false
         }
     }
 
     /// One check's place: whether it runs now, and when it last started.
     #[derive(Debug)]
-    struct Place {
-        active: bool,
-        started: Instant,
+    pub(crate) struct Place {
+        pub(crate) active: bool,
+        pub(crate) started: Instant,
     }
 
     /// The helper's state for command checks: the signed policies' folder,
@@ -580,18 +588,18 @@ mod linux {
     /// process, owned by its serve loop.
     #[derive(Debug)]
     pub struct Runner {
-        dir: PathBuf,
-        opts: RunOptions,
-        node: Arc<Semaphore>,
-        apps: Mutex<HashMap<String, Arc<Semaphore>>>,
-        places: Arc<Mutex<HashMap<String, Place>>>,
-        stuck: Arc<crate::docker::StuckRuns>,
+        pub(crate) dir: PathBuf,
+        pub(crate) opts: RunOptions,
+        pub(crate) node: Arc<Semaphore>,
+        pub(crate) apps: Mutex<HashMap<String, Arc<Semaphore>>>,
+        pub(crate) places: Arc<Mutex<HashMap<String, Place>>>,
+        pub(crate) stuck: Arc<crate::docker::StuckRuns>,
     }
 
     /// Holds a check's place while it runs, so it cannot overlap itself.
-    struct Running {
-        places: Arc<Mutex<HashMap<String, Place>>>,
-        key: String,
+    pub(crate) struct Running {
+        pub(crate) places: Arc<Mutex<HashMap<String, Place>>>,
+        pub(crate) key: String,
     }
 
     impl Drop for Running {
@@ -625,7 +633,7 @@ mod linux {
 
         /// Takes the check's place, or says why not: it runs now, or it
         /// started less than [`MIN_INTERVAL`] ago.
-        fn enter(&self, key: String, now: Instant) -> Result<Running, Refusal> {
+        pub(crate) fn enter(&self, key: String, now: Instant) -> Result<Running, Refusal> {
             // The lock is released before a `Running` exists: its `Drop`
             // takes the lock, and must only ever free a place it took.
             {
@@ -650,7 +658,7 @@ mod linux {
         }
 
         /// The app's limit of running checks.
-        fn app_limit(&self, r: &CheckRef) -> Result<Arc<Semaphore>, Refusal> {
+        pub(crate) fn app_limit(&self, r: &CheckRef) -> Result<Arc<Semaphore>, Refusal> {
             let mut apps = self.apps.lock().map_err(|_| Refusal::WorkerFailed)?;
 
             // Limits nobody holds are dropped; a new one starts full.
@@ -663,7 +671,10 @@ mod linux {
         }
 
         /// Waits up to [`QUEUE_WAIT`] for a place of the app and of the node.
-        async fn queue(&self, r: &CheckRef) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit), Refusal> {
+        pub(crate) async fn queue(
+            &self,
+            r: &CheckRef,
+        ) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit), Refusal> {
             let app = self.app_limit(r)?;
             let both = async {
                 let a = app.acquire_owned().await.ok()?;
@@ -708,14 +719,14 @@ mod linux {
     /// The cgroup of one run: everything the worker starts stays in it,
     /// whatever session or process group it makes for itself, and the
     /// kernel kills all of it at once.
-    struct Cage {
-        path: PathBuf,
+    pub(crate) struct Cage {
+        pub(crate) path: PathBuf,
     }
 
     impl Cage {
         /// Creates (or empties and reuses) the cgroup for `r` with its
         /// limits. `None` where this node has no cgroup v2 that can do it.
-        async fn create(r: &CheckRef) -> Option<Self> {
+        pub(crate) async fn create(r: &CheckRef) -> Option<Self> {
             use tokio::fs;
             let root = Path::new(CGROUP_ROOT);
             let has =
@@ -769,18 +780,18 @@ mod linux {
         }
 
         /// Moves a process into the cgroup; its children are born in it.
-        async fn add(&self, pid: u32) -> bool {
+        pub(crate) async fn add(&self, pid: u32) -> bool {
             tokio::fs::write(self.path.join("cgroup.procs"), pid.to_string()).await.is_ok()
         }
 
         /// Kills every process in the cgroup. A write to a cgroup control
         /// file does not block, so it is done in place, also from `Drop`.
-        fn kill(&self) {
+        pub(crate) fn kill(&self) {
             let _ = std::fs::write(self.path.join("cgroup.kill"), "1");
         }
 
         /// Kills what is left and removes the cgroup once it is empty.
-        async fn end(self) {
+        pub(crate) async fn end(self) {
             self.kill();
             for _ in 0..50 {
                 if tokio::fs::remove_dir(&self.path).await.is_ok() {
@@ -803,29 +814,29 @@ mod linux {
     /// What the helper hands the worker on stdin.
     #[derive(Debug, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Job {
-        argv: Vec<String>,
+    pub(crate) struct Job {
+        pub(crate) argv: Vec<String>,
         /// A shell probe's script, read by its interpreter.
-        stdin: Option<String>,
+        pub(crate) stdin: Option<String>,
         /// The app's account name (for `USER` and `LOGNAME`).
-        account: String,
+        pub(crate) account: String,
     }
 
     /// The worker's one-line answer.
     #[derive(Debug, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Answer {
+    pub(crate) struct Answer {
         /// Landlock: `full`, `partial`, `none` or `error: <reason>`.
-        confined: String,
+        pub(crate) confined: String,
         /// The Landlock ABI of the kernel the worker confined itself
         /// under (0: none).
-        abi: u8,
-        outcome: WorkerOutcome,
+        pub(crate) abi: u8,
+        pub(crate) outcome: WorkerOutcome,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-    enum WorkerOutcome {
+    pub(crate) enum WorkerOutcome {
         /// The worker is not the app's account, or got no valid command.
         Refused {
             reason: String,
@@ -844,7 +855,7 @@ mod linux {
         },
     }
 
-    async fn native(r: &CheckRef, check: &Check, opts: &RunOptions) -> ExecResult {
+    pub(crate) async fn native(r: &CheckRef, check: &Check, opts: &RunOptions) -> ExecResult {
         let refused = |why| ExecResult::Refused { why };
         let Some((argv, stdin)) = native_command(&check.probe) else { return refused(Refusal::NoSuchCheck) };
 
@@ -958,7 +969,12 @@ mod linux {
         }
     }
 
-    async fn container(r: &CheckRef, check: &Check, slot: &str, stuck: &Arc<crate::docker::StuckRuns>) -> ExecResult {
+    pub(crate) async fn container(
+        r: &CheckRef,
+        check: &Check,
+        slot: &str,
+        stuck: &Arc<crate::docker::StuckRuns>,
+    ) -> ExecResult {
         use crate::docker::{ExecEnd, ExecTarget, exec_in_app};
 
         let Some(cmd) = container_command(&check.probe) else {
@@ -994,7 +1010,7 @@ mod linux {
     }
 
     /// The worker argument that lets it run without Landlock (test builds).
-    const UNCONFINED_OK: &str = "--unconfined-ok";
+    pub(crate) const UNCONFINED_OK: &str = "--unconfined-ok";
 
     /// `forge-agent-helper health-worker <uid> <gid> <base> <timeout-secs>`:
     /// one command from stdin, its answer as one JSON line on stdout.
@@ -1013,7 +1029,7 @@ mod linux {
 
     /// Splits off the test-only argument; release builds know no such one.
     #[cfg(feature = "test-unconfined")]
-    fn unconfined_ok(args: &[String]) -> (&[String], bool) {
+    pub(crate) fn unconfined_ok(args: &[String]) -> (&[String], bool) {
         match args.split_last() {
             Some((last, rest)) if last == UNCONFINED_OK => (rest, true),
             _ => (args, false),
@@ -1021,14 +1037,14 @@ mod linux {
     }
 
     #[cfg(not(feature = "test-unconfined"))]
-    const fn unconfined_ok(args: &[String]) -> (&[String], bool) {
+    pub(crate) const fn unconfined_ok(args: &[String]) -> (&[String], bool) {
         (args, false)
     }
 
     /// Why the worker started nothing. The helper logs the sentence and
     /// answers `Refusal::WorkerFailed` for every one of them.
     #[derive(Debug, thiserror::Error)]
-    enum WorkerError {
+    pub(crate) enum WorkerError {
         #[error("usage: health-worker <uid> <gid> <base> <timeout-secs>")]
         Usage,
         #[error("bad {0}")]
@@ -1044,7 +1060,7 @@ mod linux {
         Io(#[from] std::io::Error),
     }
 
-    fn worker(args: &[String], confined: &mut (String, u8)) -> Result<WorkerOutcome, WorkerError> {
+    pub(crate) fn worker(args: &[String], confined: &mut (String, u8)) -> Result<WorkerOutcome, WorkerError> {
         let (args, unconfined_ok) = unconfined_ok(args);
         let [uid, gid, base, timeout] = args else { return Err(WorkerError::Usage) };
         let uid: u32 = uid.parse().map_err(|_| WorkerError::Argument("uid"))?;
@@ -1077,7 +1093,7 @@ mod linux {
 
     /// Starts the command in the app's folder with a minimal environment and
     /// waits for it. Its output is read to the end; only the end is kept.
-    fn run_command(job: &Job, base: &str) -> WorkerOutcome {
+    pub(crate) fn run_command(job: &Job, base: &str) -> WorkerOutcome {
         use std::io::{Read as _, Write as _};
         use std::os::unix::process::ExitStatusExt as _;
         let failed = |detail: String| WorkerOutcome::StartFailed { detail };
@@ -1185,7 +1201,7 @@ mod linux {
     /// times of a file the account owns, connecting to a socket by path,
     /// and the network, which is left open because most checks ask the app
     /// over it. Returns the level reached, or `error: <reason>`.
-    fn confine(base: &str) -> String {
+    pub(crate) fn confine(base: &str) -> String {
         use landlock::{
             ABI, Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError,
             RulesetStatus, Scope, path_beneath_rules,
@@ -1217,7 +1233,7 @@ mod linux {
 
     /// No core dumps, bounded open files, CPU time and file size. Best
     /// effort: the helper's timeout and the cage hold either way.
-    fn limit_resources(timeout_secs: u64) {
+    pub(crate) fn limit_resources(timeout_secs: u64) {
         use rustix::process::{Resource, Rlimit, setrlimit};
         let set = |r: Resource, v: u64| {
             let _ = setrlimit(r, Rlimit { current: Some(v), maximum: Some(v) });
