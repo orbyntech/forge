@@ -33,19 +33,19 @@ use crate::error::{ApiError, ApiResult};
 use crate::stacks::{ContainerForm, Deps, Plan, ns_slug, open_env, plan, preview, seal_env};
 use crate::state::AppState;
 
-fn internal(e: impl std::fmt::Display) -> ApiError {
+pub(crate) fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
 }
 
-pub(super) fn ns_ref(id: EnvironmentId) -> EntityRef {
+pub(crate) fn ns_ref(id: EnvironmentId) -> EntityRef {
     EntityRef::new(EntityKind::Environment, id)
 }
 
-pub(super) fn sha256(s: &str) -> String {
+pub(crate) fn sha256(s: &str) -> String {
     hex::encode(ring::digest::digest(&ring::digest::SHA256, s.as_bytes()))
 }
 
-pub(super) fn deps(state: &AppState) -> Deps<'_> {
+pub(crate) fn deps(state: &AppState) -> Deps<'_> {
     Deps {
         servers: &state.store,
         clusters: &state.store,
@@ -56,11 +56,11 @@ pub(super) fn deps(state: &AppState) -> Deps<'_> {
     }
 }
 
-pub(super) async fn load(state: &AppState, id: StackId) -> ApiResult<Stack> {
+pub(crate) async fn load(state: &AppState, id: StackId) -> ApiResult<Stack> {
     state.store.get_stack(id).await?.ok_or_else(|| ApiError::not_found("stack not found"))
 }
 
-pub(super) async fn ns_name(state: &AppState, id: EnvironmentId) -> ApiResult<String> {
+pub(crate) async fn ns_name(state: &AppState, id: EnvironmentId) -> ApiResult<String> {
     let ns = state.store.get_environment(id).await?;
     let slug = ns_slug(&ns.name);
     if !valid_stack_name(&slug) {
@@ -71,12 +71,12 @@ pub(super) async fn ns_name(state: &AppState, id: EnvironmentId) -> ApiResult<St
 }
 
 /// `.env` text → variables (or `None` to keep the stored ones).
-pub(super) fn env_input(text: Option<&str>) -> ApiResult<Option<BTreeMap<String, String>>> {
+pub(crate) fn env_input(text: Option<&str>) -> ApiResult<Option<BTreeMap<String, String>>> {
     text.map(|t| parse_env(t).map_err(ApiError::bad_request)).transpose()
 }
 
 #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
-pub(super) async fn plan_for(
+pub(crate) async fn plan_for(
     state: &AppState,
     ws: forge_core::WorkspaceId,
     server: ServerId,
@@ -91,7 +91,7 @@ pub(super) async fn plan_for(
 
 /// The plan of a stack in a Swarm cluster's environment: no per-node split,
 /// the swarm policy (D-171). `None` for other environments.
-async fn swarm_plan(
+pub(crate) async fn swarm_plan(
     state: &AppState,
     caller: &Caller,
     environment: EnvironmentId,
@@ -110,7 +110,7 @@ async fn swarm_plan(
     Ok(Some(Plan { tree, interpolated: p.part.compose, nodes: Vec::new(), report: p.report }))
 }
 
-pub(super) fn check_dir(dir: Option<&str>) -> ApiResult<Option<String>> {
+pub(crate) fn check_dir(dir: Option<&str>) -> ApiResult<Option<String>> {
     match dir.map(str::trim).filter(|d| !d.is_empty()) {
         None => Ok(None),
         Some(d) => cat::normalize_abs(d)
@@ -283,7 +283,7 @@ pub struct CreateInput {
     pub note: Option<String>,
 }
 
-pub(super) async fn create_stack(
+pub(crate) async fn create_stack(
     state: &AppState,
     caller: &Caller,
     input: CreateInput,
@@ -444,7 +444,7 @@ pub struct ContainerInput {
     pub start: bool,
 }
 
-const fn yes() -> bool {
+pub(crate) const fn yes() -> bool {
     true
 }
 
@@ -521,7 +521,7 @@ pub fn uses_tag_variable(compose: &str) -> bool {
 /// Sets (or with `None` removes) the stack's [`TAG_VARIABLE`] as a new
 /// revision, audited as `stack.update`. Refused when the compose file does
 /// not use it, since the tag would change nothing. Returns the value it had.
-pub(super) async fn set_tag(
+pub(crate) async fn set_tag(
     state: &AppState,
     caller: &Caller,
     id: StackId,
@@ -558,7 +558,7 @@ pub(super) async fn set_tag(
     Ok(previous)
 }
 
-fn stale_version() -> ApiError {
+pub(crate) fn stale_version() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         "stale_version",
@@ -580,7 +580,7 @@ pub async fn update(
 /// Saves a new revision (when the content differs), the `.env` and the
 /// folder; `default_server` moves the stack's default node (`forge stacks
 /// apply`). Audited as `stack.update`.
-pub(super) async fn update_stack(
+pub(crate) async fn update_stack(
     state: &AppState,
     caller: &Caller,
     id: StackId,
@@ -725,7 +725,7 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
 
 // ---- operations -------------------------------------------------------------------------
 
-pub(super) async fn submit(state: &AppState, caller: &Caller, stack: &Stack, payload: Value) -> ApiResult<Job> {
+pub(crate) async fn submit(state: &AppState, caller: &Caller, stack: &Stack, payload: Value) -> ApiResult<Job> {
     Ok(state
         .jobs
         .submit(NewJob {
@@ -744,7 +744,7 @@ pub(super) async fn submit(state: &AppState, caller: &Caller, stack: &Stack, pay
 /// One deploy job per node of the plan that runs a chosen service (all
 /// nodes when `services` is empty); nodes that no longer have services get
 /// a `down` job.
-async fn deploy_jobs(
+pub(crate) async fn deploy_jobs(
     state: &AppState,
     caller: &Caller,
     stack: &Stack,
@@ -910,7 +910,7 @@ pub async fn services(
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
-async fn node_of(state: &AppState, id: StackId, server: ServerId) -> ApiResult<StackNode> {
+pub(crate) async fn node_of(state: &AppState, id: StackId, server: ServerId) -> ApiResult<StackNode> {
     state
         .store
         .list_nodes(id)
@@ -948,7 +948,7 @@ pub struct LogsQuery {
     pub tail: Option<u32>,
 }
 
-const QUICK_WAIT: Duration = Duration::from_secs(25);
+pub(crate) const QUICK_WAIT: Duration = Duration::from_secs(25);
 
 pub async fn logs(
     State(state): State<AppState>,
