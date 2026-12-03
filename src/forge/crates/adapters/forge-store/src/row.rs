@@ -10,6 +10,14 @@ pub(crate) fn text(row: &AnyRow, col: &str) -> DomainResult<String> {
     row.try_get::<String, _>(col).map_err(DomainError::internal)
 }
 
+/// Reads a text column holding a stored enum; an unknown value is an error,
+/// never a silent default.
+pub(crate) fn enum_col<T>(row: &AnyRow, col: &str, parse: fn(&str) -> Option<T>) -> DomainResult<T> {
+    let raw = text(row, col)?;
+
+    parse(&raw).ok_or_else(|| DomainError::Internal(format!("unknown {col} value {raw:?}")))
+}
+
 pub(crate) fn opt_text(row: &AnyRow, col: &str) -> DomainResult<Option<String>> {
     row.try_get::<Option<String>, _>(col).map_err(DomainError::internal)
 }

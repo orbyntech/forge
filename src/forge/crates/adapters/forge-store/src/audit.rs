@@ -16,7 +16,7 @@ fn entry_row(r: &AnyRow) -> DomainResult<AuditEntry> {
         action: text(r, "action")?,
         resource: text(r, "resource")?,
         workspace_id: opt_parsed(r, "workspace_id")?,
-        outcome: AuditOutcome::parse(&text(r, "outcome")?),
+        outcome: enum_col(r, "outcome", AuditOutcome::parse)?,
         details: json(r, "details")?,
         prev_hash: text(r, "prev_hash")?,
         hash: text(r, "hash")?,
@@ -216,7 +216,7 @@ impl AuditRepository for Store {
             .map(|r| {
                 Ok(AuditBucketCount {
                     bucket: int(r, "bucket")?,
-                    outcome: AuditOutcome::parse(&text(r, "outcome")?),
+                    outcome: enum_col(r, "outcome", AuditOutcome::parse)?,
                     count: int(r, "n")?,
                 })
             })
