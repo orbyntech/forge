@@ -47,17 +47,17 @@ pub const PERIOD: Duration = Duration::from_secs(10);
 /// Consecutive failures before a check turns failing.
 pub const FAILURE_THRESHOLD: u32 = 3;
 /// TCP connect timeout.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// Checks running at once on this node.
-const MAX_CONCURRENT: usize = 8;
+pub(crate) const MAX_CONCURRENT: usize = 8;
 /// How long a reported value counts as current: three periods, but never
 /// less than about three long-poll holds, so reports arriving with the next
 /// heartbeat are still fresh.
 pub const FRESH_FOR: Duration = Duration::from_secs(90);
 
-static DIR: OnceLock<PathBuf> = OnceLock::new();
+pub(crate) static DIR: OnceLock<PathBuf> = OnceLock::new();
 /// A descriptor was written: the loop reloads them at its next tick.
-static CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// What the node needs to check one app: no environment, no secrets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,7 +106,7 @@ impl Descriptor {
         }
     }
 
-    fn from_apply(mut a: ApplySpec) -> Self {
+    pub(crate) fn from_apply(mut a: ApplySpec) -> Self {
         a.fleet.truncate(forge_catalog::health::MAX_FLEET_ADDRESSES);
         Self {
             environment: a.environment,
@@ -123,12 +123,12 @@ impl Descriptor {
         }
     }
 
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         format!("{}-{}", self.environment, self.name)
     }
 
     /// systemd unit or container name.
-    fn unit(&self) -> String {
+    pub(crate) fn unit(&self) -> String {
         if !self.adopted_unit.is_empty() {
             return self.adopted_unit.trim_end_matches(".service").to_owned();
         }
@@ -153,7 +153,7 @@ pub fn descriptor_dir() -> Option<&'static Path> {
     DIR.get().map(PathBuf::as_path)
 }
 
-fn file_of(dir: &Path, environment: &str, name: &str) -> PathBuf {
+pub(crate) fn file_of(dir: &Path, environment: &str, name: &str) -> PathBuf {
     // Slugs are `[a-z0-9-]`, so `--` can't occur inside either part.
     dir.join(format!("{environment}--{name}.json"))
 }
@@ -175,7 +175,7 @@ pub fn on_deployed(spec: &AppSpec) {
     }
 }
 
-fn save(dir: &Path, d: &Descriptor) -> std::io::Result<()> {
+pub(crate) fn save(dir: &Path, d: &Descriptor) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".{}.tmp", d.key()));
     std::fs::write(&tmp, serde_json::to_vec(d).unwrap_or_default())?;
@@ -193,7 +193,7 @@ pub fn apply(spec_json: &str) -> Result<serde_json::Value, String> {
     apply_in(dir, spec_json)
 }
 
-fn apply_in(dir: &Path, spec_json: &str) -> Result<serde_json::Value, String> {
+pub(crate) fn apply_in(dir: &Path, spec_json: &str) -> Result<serde_json::Value, String> {
     let a: ApplySpec = serde_json::from_str(spec_json).map_err(|e| format!("invalid health spec: {e}"))?;
     if !forge_catalog::apps::valid_slug(&a.environment, 40) || !forge_catalog::apps::valid_slug(&a.name, 40) {
         return Err("invalid app name".into());
@@ -232,13 +232,13 @@ pub fn helper_must_take(spec_json: &str) -> bool {
     helper_must_take_in(dir, spec_json)
 }
 
-fn helper_must_take_in(dir: &Path, spec_json: &str) -> bool {
+pub(crate) fn helper_must_take_in(dir: &Path, spec_json: &str) -> bool {
     let Ok(new) = serde_json::from_str::<ApplySpec>(spec_json) else { return false };
     new.policy.runs_code() || load_one(dir, &new.environment, &new.name).is_some_and(|held| held.policy.runs_code())
 }
 
 /// The saved descriptor of one app, if there is a readable one.
-fn load_one(dir: &Path, environment: &str, name: &str) -> Option<Descriptor> {
+pub(crate) fn load_one(dir: &Path, environment: &str, name: &str) -> Option<Descriptor> {
     serde_json::from_slice(&std::fs::read(file_of(dir, environment, name)).ok()?).ok()
 }
 
@@ -249,7 +249,7 @@ pub fn on_removed(spec: &AppSpec) {
     }
 }
 
-fn load_all(dir: &Path) -> Vec<Descriptor> {
+pub(crate) fn load_all(dir: &Path) -> Vec<Descriptor> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     entries
         .filter_map(Result::ok)
@@ -287,44 +287,44 @@ pub struct Attempt {
 
 /// The result kept per app and purpose, and what was last reported.
 #[derive(Debug, Clone)]
-struct Tracked {
-    state: &'static str,
-    reason: String,
-    detail: String,
-    generation: String,
-    failures: u32,
-    successes: u32,
-    observed_at_ms: i64,
+pub(crate) struct Tracked {
+    pub(crate) state: &'static str,
+    pub(crate) reason: String,
+    pub(crate) detail: String,
+    pub(crate) generation: String,
+    pub(crate) failures: u32,
+    pub(crate) successes: u32,
+    pub(crate) observed_at_ms: i64,
     /// How long a report of this check counts as current.
-    fresh_for: Duration,
+    pub(crate) fresh_for: Duration,
     /// The policy revision the check ran under.
-    revision: i64,
-    reported: Option<(&'static str, String, Instant)>,
+    pub(crate) revision: i64,
+    pub(crate) reported: Option<(&'static str, String, Instant)>,
     /// `unknown` because the node will not run the check until someone
     /// changes the node or the app: a startup check in this state holds
     /// nothing back.
-    permanent: bool,
+    pub(crate) permanent: bool,
     /// Periods in a row the node had no place for the check.
-    throttled: u32,
+    pub(crate) throttled: u32,
 }
 
 /// Periods in a row a check may find no free place before that counts as a
 /// failed attempt (`timeout`): a check that never runs must not look
 /// neutral for ever.
-const MAX_THROTTLED: u32 = 3;
+pub(crate) const MAX_THROTTLED: u32 = 3;
 
 /// Thresholds of one check.
 #[derive(Debug, Clone, Copy)]
-struct Thresholds {
-    failures: u32,
-    successes: u32,
+pub(crate) struct Thresholds {
+    pub(crate) failures: u32,
+    pub(crate) successes: u32,
 }
 
 /// The default check's thresholds.
-const DEFAULT_THRESHOLDS: Thresholds = Thresholds { failures: FAILURE_THRESHOLD, successes: 1 };
+pub(crate) const DEFAULT_THRESHOLDS: Thresholds = Thresholds { failures: FAILURE_THRESHOLD, successes: 1 };
 
 impl Tracked {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             state: "pending",
             reason: String::new(),
@@ -343,7 +343,7 @@ impl Tracked {
 
     /// Applies one attempt with the thresholds; a new generation starts
     /// counting afresh.
-    fn apply(&mut self, a: Attempt, now_ms: i64, t: Thresholds) {
+    pub(crate) fn apply(&mut self, a: Attempt, now_ms: i64, t: Thresholds) {
         if a.generation != self.generation {
             self.failures = 0;
             self.successes = 0;
@@ -376,7 +376,7 @@ impl Tracked {
     /// Applies one attempt of a startup check: `waiting` until the first
     /// success (`succeeded`) or `failures` failed attempts (`exhausted`).
     /// Both are final for the generation; a new generation starts again.
-    fn apply_startup(&mut self, a: Attempt, now_ms: i64, t: Thresholds) {
+    pub(crate) fn apply_startup(&mut self, a: Attempt, now_ms: i64, t: Thresholds) {
         if a.generation != self.generation || !matches!(self.state, "waiting" | "succeeded" | "exhausted") {
             self.failures = 0;
             self.state = "waiting";
@@ -403,7 +403,7 @@ impl Tracked {
     }
 
     /// A state that needs no attempt (`disabled`, `pending`, `unknown`).
-    fn set(&mut self, state: &'static str, reason: &str, detail: &str, now_ms: i64) {
+    pub(crate) fn set(&mut self, state: &'static str, reason: &str, detail: &str, now_ms: i64) {
         self.state = state;
         reason.clone_into(&mut self.reason);
         detail.clone_into(&mut self.detail);
@@ -414,33 +414,33 @@ impl Tracked {
 }
 
 /// (environment, app, purpose, check name).
-type Key = (String, String, String, String);
+pub(crate) type Key = (String, String, String, String);
 /// Results per check.
-type TrackedMap = HashMap<Key, Tracked>;
+pub(crate) type TrackedMap = HashMap<Key, Tracked>;
 
 /// Three periods, and never less than [`FRESH_FOR`].
-fn fresh_for(c: &Check) -> Duration {
+pub(crate) fn fresh_for(c: &Check) -> Duration {
     Duration::from_secs(u64::from(c.period_secs) * 3).max(FRESH_FOR)
 }
 
-fn key_of(d: &Descriptor, purpose: Purpose, check: &str) -> Key {
+pub(crate) fn key_of(d: &Descriptor, purpose: Purpose, check: &str) -> Key {
     (d.environment.clone(), d.name.clone(), purpose.as_str().to_owned(), check.to_owned())
 }
 
 /// Per (environment, app): the workload generation and when it was first seen.
-type Generations = HashMap<(String, String), (String, Instant)>;
+pub(crate) type Generations = HashMap<(String, String), (String, Instant)>;
 
 /// The checks of every app described on this node.
 #[derive(Debug, Clone, Default)]
 pub struct Runner {
-    tracked: Arc<Mutex<TrackedMap>>,
+    pub(crate) tracked: Arc<Mutex<TrackedMap>>,
     /// The workload generation of each app (from the default check's
     /// lookup) and when this agent first saw it.
-    generations: Arc<Mutex<Generations>>,
+    pub(crate) generations: Arc<Mutex<Generations>>,
     /// The background loop was started (once).
-    started: Arc<std::sync::atomic::AtomicBool>,
+    pub(crate) started: Arc<std::sync::atomic::AtomicBool>,
     /// Vault-backed header values, held in memory only (D-111).
-    secrets: crate::health_secrets::Secrets,
+    pub(crate) secrets: crate::health_secrets::Secrets,
 }
 
 impl Runner {
@@ -465,7 +465,7 @@ impl Runner {
         let r = self.clone();
         handle.spawn(async move { r.run(dir).await });
     }
-    async fn run(self, dir: PathBuf) {
+    pub(crate) async fn run(self, dir: PathBuf) {
         let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT));
 
         // A random phase spreads nodes over the period.
@@ -537,7 +537,7 @@ impl Runner {
     }
 
     /// One attempt of a configured check.
-    async fn attempt(&self, d: &Descriptor, purpose: Purpose, c: &Check) -> crate::health_probe::Outcome {
+    pub(crate) async fn attempt(&self, d: &Descriptor, purpose: Purpose, c: &Check) -> crate::health_probe::Outcome {
         use forge_catalog::health::Probe;
         let timeout = Duration::from_secs(u64::from(c.timeout_secs));
         let none: &[crate::health_secrets::ResolvedHeader] = &[];
@@ -568,7 +568,7 @@ impl Runner {
         crate::health_probe::run(&c.probe, timeout, crate::health_probe::Context { fleet: &d.fleet, secrets }).await
     }
 
-    fn note_generation(&self, d: &Descriptor, generation: &str) {
+    pub(crate) fn note_generation(&self, d: &Descriptor, generation: &str) {
         let Ok(mut g) = self.generations.lock() else { return };
         let k = (d.environment.clone(), d.name.clone());
         if g.get(&k).is_none_or(|(known, _)| known != generation) {
@@ -576,7 +576,7 @@ impl Runner {
         }
     }
 
-    fn generation(&self, d: &Descriptor) -> Option<(String, Instant)> {
+    pub(crate) fn generation(&self, d: &Descriptor) -> Option<(String, Instant)> {
         self.generations.lock().ok()?.get(&(d.environment.clone(), d.name.clone())).cloned()
     }
 
@@ -584,7 +584,7 @@ impl Runner {
     /// get their state here: `disabled`, and `pending` (the startup checks
     /// haven't succeeded yet). A check this node can't run is attempted
     /// like any other; the attempt reports `unknown` with the reason.
-    fn plan(&self, d: &Descriptor, now: Instant, due: &mut HashMap<Key, Instant>) -> Vec<(Purpose, Check)> {
+    pub(crate) fn plan(&self, d: &Descriptor, now: Instant, due: &mut HashMap<Key, Instant>) -> Vec<(Purpose, Check)> {
         let now_ms = now_ms();
         let (generation, since) = self.generation(d).unwrap_or_else(|| (String::new(), now));
         let Ok(mut t) = self.tracked.lock() else { return Vec::new() };
@@ -661,7 +661,13 @@ impl Runner {
         run
     }
 
-    fn record_configured(&self, d: &Descriptor, purpose: Purpose, c: &Check, o: crate::health_probe::Outcome) {
+    pub(crate) fn record_configured(
+        &self,
+        d: &Descriptor,
+        purpose: Purpose,
+        c: &Check,
+        o: crate::health_probe::Outcome,
+    ) {
         let generation = self.generation(d).map(|(g, _)| g).unwrap_or_default();
         let t = Thresholds { failures: c.failure_threshold, successes: c.success_threshold.max(1) };
         let Ok(mut map) = self.tracked.lock() else { return };
@@ -713,7 +719,7 @@ impl Runner {
     }
 
     /// Drops results of apps and checks that are gone.
-    fn forget_missing(&self, apps: &[Descriptor]) {
+    pub(crate) fn forget_missing(&self, apps: &[Descriptor]) {
         let by_app: HashMap<(&str, &str), &Descriptor> =
             apps.iter().map(|a| ((a.environment.as_str(), a.name.as_str()), a)).collect();
 
@@ -742,7 +748,7 @@ impl Runner {
         });
     }
 
-    fn record(&self, d: &Descriptor, a: Attempt) {
+    pub(crate) fn record(&self, d: &Descriptor, a: Attempt) {
         let now_ms = now_ms();
         let Ok(mut t) = self.tracked.lock() else { return };
         let purposes: &[Purpose] =
@@ -802,7 +808,12 @@ impl Runner {
 /// One exec or shell check: the node's helper runs it, by reference, as
 /// the app's own account or in its container (D-111). Every way it can't
 /// run is `unknown` with the reason; only a run decides pass or fail.
-async fn command_check(d: &Descriptor, purpose: Purpose, c: &Check, timeout: Duration) -> crate::health_probe::Outcome {
+pub(crate) async fn command_check(
+    d: &Descriptor,
+    purpose: Purpose,
+    c: &Check,
+    timeout: Duration,
+) -> crate::health_probe::Outcome {
     use crate::health_exec::{CheckRef, Refusal};
     use crate::health_probe::{Outcome, Unknown};
 
@@ -844,7 +855,10 @@ async fn command_check(d: &Descriptor, purpose: Purpose, c: &Check, timeout: Dur
 }
 
 /// What a helper's answer means for the check.
-fn command_outcome(result: crate::health_exec::ExecResult, timeout: Duration) -> crate::health_probe::Outcome {
+pub(crate) fn command_outcome(
+    result: crate::health_exec::ExecResult,
+    timeout: Duration,
+) -> crate::health_probe::Outcome {
     use crate::health_exec::{ExecResult, Refusal};
     use crate::health_probe::{Outcome, Unknown};
 
@@ -871,7 +885,7 @@ fn command_outcome(result: crate::health_exec::ExecResult, timeout: Duration) ->
 }
 
 /// One default check attempt.
-async fn check(d: &Descriptor, ambiguous: bool) -> Attempt {
+pub(crate) async fn check(d: &Descriptor, ambiguous: bool) -> Attempt {
     match d.runtime {
         Runtime::Systemd => check_service(d, ambiguous).await,
         Runtime::Container => check_container(d).await,
@@ -882,25 +896,25 @@ async fn check(d: &Descriptor, ambiguous: bool) -> Attempt {
 /// Control Manager) runs native services; without one, Forge's own
 /// supervisor does (Linux containers only).
 #[cfg(unix)]
-fn service_manager_present() -> bool {
+pub(crate) fn service_manager_present() -> bool {
     crate::apps::has_systemd()
 }
 #[cfg(not(unix))]
-fn service_manager_present() -> bool {
+pub(crate) fn service_manager_present() -> bool {
     true
 }
 
 /// The PID Forge's supervisor recorded for `copy` (Linux only).
 #[cfg(unix)]
-fn supervised_pid_of(copy: &str) -> Option<u32> {
+pub(crate) fn supervised_pid_of(copy: &str) -> Option<u32> {
     crate::apps::supervised_pid_of(copy)
 }
 #[cfg(not(unix))]
-fn supervised_pid_of(_copy: &str) -> Option<u32> {
+pub(crate) fn supervised_pid_of(_copy: &str) -> Option<u32> {
     None
 }
 
-async fn check_service(d: &Descriptor, ambiguous: bool) -> Attempt {
+pub(crate) async fn check_service(d: &Descriptor, ambiguous: bool) -> Attempt {
     let fail = |reason: &str, detail: String, generation: String| Attempt {
         ok: false,
         reason: reason.into(),
@@ -947,7 +961,7 @@ async fn check_service(d: &Descriptor, ambiguous: bool) -> Attempt {
     }
 }
 
-async fn check_container(d: &Descriptor) -> Attempt {
+pub(crate) async fn check_container(d: &Descriptor) -> Attempt {
     use crate::helper::HelperRequest;
 
     // Read-only and allowed unsigned for `forge-app-*` names (D-068): the
@@ -966,7 +980,7 @@ async fn check_container(d: &Descriptor) -> Attempt {
 }
 
 /// The attempt for a container state `{id, running, status, health}`.
-fn container_attempt(v: &serde_json::Value) -> Attempt {
+pub(crate) fn container_attempt(v: &serde_json::Value) -> Attempt {
     let generation = v["id"].as_str().unwrap_or_default().to_owned();
     let fail =
         |detail: String| Attempt { ok: false, reason: "app_failure".into(), detail, generation: generation.clone() };
@@ -982,14 +996,14 @@ fn container_attempt(v: &serde_json::Value) -> Attempt {
 
     Attempt { ok: true, reason: String::new(), detail: String::new(), generation }
 }
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// A random value for jitter (not security-relevant).
-fn rand_u16() -> u16 {
+pub(crate) fn rand_u16() -> u16 {
     use std::hash::{BuildHasher, Hasher};
     let h = std::collections::hash_map::RandomState::new().build_hasher().finish();
 
