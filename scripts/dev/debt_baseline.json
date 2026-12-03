@@ -1,0 +1,159 @@
+{
+  "forge-agent": {
+    "allow_attributes": 18,
+    "files_over_limit": 18,
+    "json_macro": 269,
+    "map_err_to_string": 115,
+    "result_string": 368,
+    "system_clock": 50,
+    "too_many_arguments": 2,
+    "unwrap_or_default": 158
+  },
+  "forge-alerts": {
+    "files_over_limit": 3,
+    "json_macro": 3,
+    "result_string": 1,
+    "unwrap_or_default": 5
+  },
+  "forge-analytics": {
+    "files_over_limit": 1,
+    "result_string": 1,
+    "unwrap_or_default": 11
+  },
+  "forge-analytics-duckdb": {
+    "allow_attributes": 1,
+    "files_over_limit": 3,
+    "system_clock": 6,
+    "unwrap_or_default": 15
+  },
+  "forge-analytics-proto": {
+    "allow_attributes": 2
+  },
+  "forge-analytics-worker": {
+    "allow_attributes": 7,
+    "files_over_limit": 1,
+    "map_err_to_string": 1,
+    "system_clock": 10,
+    "unwrap_or_default": 2
+  },
+  "forge-audit": {
+    "unwrap_or_default": 1
+  },
+  "forge-authz": {
+    "files_over_limit": 1,
+    "json_macro": 2,
+    "unwrap_or_default": 1
+  },
+  "forge-catalog": {
+    "allow_attributes": 14,
+    "files_over_limit": 14,
+    "json_macro": 98,
+    "map_err_to_string": 1,
+    "result_string": 80,
+    "unwrap_or_default": 38
+  },
+  "forge-cli": {
+    "allow_attributes": 4,
+    "files_over_limit": 16,
+    "json_macro": 367,
+    "result_string": 3,
+    "system_clock": 21,
+    "unwrap_or_default": 203
+  },
+  "forge-core": {
+    "allow_attributes": 4,
+    "files_over_limit": 7,
+    "json_macro": 2,
+    "map_err_to_string": 1,
+    "result_string": 9,
+    "system_clock": 1,
+    "unwrap_or_default": 10
+  },
+  "forge-dns": {
+    "unwrap_or_default": 1
+  },
+  "forge-file-gateway": {
+    "allow_attributes": 1,
+    "files_over_limit": 2,
+    "json_macro": 7,
+    "map_err_to_string": 6,
+    "result_string": 3,
+    "system_clock": 3,
+    "too_many_arguments": 1,
+    "unwrap_or_default": 5
+  },
+  "forge-files": {
+    "allow_attributes": 2,
+    "files_over_limit": 2,
+    "json_macro": 42,
+    "system_clock": 1,
+    "too_many_arguments": 2,
+    "unwrap_or_default": 1
+  },
+  "forge-identity": {
+    "allow_attributes": 1,
+    "files_over_limit": 1,
+    "json_macro": 4,
+    "map_err_to_string": 3,
+    "result_string": 3,
+    "system_clock": 1,
+    "too_many_arguments": 1,
+    "unwrap_or_default": 3
+  },
+  "forge-jobs": {
+    "allow_attributes": 1,
+    "json_macro": 1
+  },
+  "forge-plugin-host": {
+    "allow_attributes": 1,
+    "json_macro": 5,
+    "map_err_to_string": 1,
+    "result_string": 4,
+    "too_many_arguments": 1,
+    "unwrap_or_default": 1
+  },
+  "forge-plugin-runner": {
+    "json_macro": 2,
+    "map_err_to_string": 3,
+    "result_string": 3
+  },
+  "forge-proto": {
+    "files_over_limit": 1,
+    "json_macro": 11,
+    "unwrap_or_default": 2
+  },
+  "forge-rules": {
+    "allow_attributes": 2,
+    "files_over_limit": 1,
+    "result_string": 2
+  },
+  "forge-sdk": {
+    "result_string": 2
+  },
+  "forge-secrets": {
+    "allow_attributes": 1
+  },
+  "forge-server": {
+    "allow_attributes": 20,
+    "files_over_limit": 46,
+    "json_macro": 762,
+    "json_value": 158,
+    "map_err_to_string": 57,
+    "result_string": 67,
+    "services_pub_fields": 72,
+    "state_store_in_api": 503,
+    "system_clock": 82,
+    "too_many_arguments": 6,
+    "unwrap_or_default": 243
+  },
+  "forge-ssh": {
+    "system_clock": 1,
+    "unwrap_or_default": 3
+  },
+  "forge-store": {
+    "files_over_limit": 3,
+    "json_macro": 3,
+    "result_string": 1,
+    "unwrap_or_default": 15
+  }
+}

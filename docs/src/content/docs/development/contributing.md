@@ -37,6 +37,7 @@ a pull request into `master`.
    ```sh
    cd src/forge          # the Rust workspace
    cargo fmt --all
+   python3 ../../scripts/dev/debt_check.py --check
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
    cargo deny check
@@ -79,6 +80,13 @@ cargo deny check && cargo audit
 (cd src/console && npm run build && npm audit --omit=dev)
 (cd docs && npm run build && npm audit --omit=dev)
 ```
+
+`scripts/dev/debt_check.py --check` counts known debt per crate, such as
+`Result<_, String>`, `json!` bodies, `state.store` calls in API handlers and
+files over 500 lines, and fails when a count rises above
+`scripts/dev/debt_baseline.json`. Test code is not counted. When your change
+lowers a count, run `python3 ../../scripts/dev/debt_check.py --update` and
+commit the new baseline with it.
 
 CI (`.github/workflows/ci.yml`) runs these on Linux, and clippy, build and
 tests on Windows when the agent changes. The static musl release builds run

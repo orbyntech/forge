@@ -64,6 +64,7 @@ anywhere else, and don't add new top-level folders for code.
 cd src/forge
 cargo fmt --all
 python3 ../../scripts/dev/style_check.py --check      # blank-line rules below (--fix inserts them)
+python3 ../../scripts/dev/debt_check.py --check       # debt counts may only go down (--update after lowering one)
 cargo clippy --workspace --all-targets -- -D warnings   # alias: cargo lint
 cargo test --workspace                                  # includes kill-and-resume tests
 cargo deny check && cargo audit

@@ -68,6 +68,26 @@ each hit. Step P2 turns them into a script so they can be repeated exactly.
 | Public fields on `Services` | about 70 | `state.rs` |
 | Packages in `Cargo.lock` | 748 | |
 
+Step P2 made these counts repeatable: `scripts/dev/debt_check.py` counts them
+per crate, without test code (`tests/`, `tests.rs`, inline `#[cfg(test)]`
+modules) or comments, and CI compares them with
+`scripts/dev/debt_baseline.json`. That baseline, at `360609f`, is the one
+later stages are judged against:
+
+| Measure (`debt_check.py` name) | Count |
+| --- | --- |
+| `state.store` in API handlers (`state_store_in_api`) | 503 |
+| `Result<_, String>` (`result_string`) | 547 |
+| `json!` (`json_macro`) | 1,578 |
+| `Json<Value>` (`json_value`) | 158 |
+| `.unwrap_or_default()` (`unwrap_or_default`) | 718 |
+| `map_err(\|e\| e.to_string())` (`map_err_to_string`) | 188 |
+| Direct clock calls (`system_clock`) | 176 |
+| `too_many_arguments` allows (`too_many_arguments`) | 13 |
+| `#[allow(` and `#![allow(` (`allow_attributes`) | 79 |
+| Files over 500 lines, tests excluded (`files_over_limit`) | 120 |
+| Public fields on `Services` (`services_pub_fields`) | 72 |
+
 | Crate | Rust source |
 | --- | --- |
 | `forge-server` | 3.5 MB, 246 files |
@@ -475,7 +495,7 @@ its own.
 | Step | Title | Size | Status |
 | --- | --- | --- | --- |
 | P1 | Record build timings | S | Open |
-| P2 | Debt guardrail | M | Open |
+| P2 | Debt guardrail | M | Done |
 | P3 | Lints match the rules | M | Open |
 | P4 | Refresh the work list | S | Open |
 | P5 | `ARCHITECTURE.md` section 5 | S | Open |
