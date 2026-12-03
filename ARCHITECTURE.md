@@ -138,9 +138,14 @@ phases add adapters (PostgreSQL, OpenBao, KMS) without touching services.
    refused everywhere else, and `/mcp` refuses every other token. Each tool
    call is dispatched in process through the `/api/v1` router, so the
    normal handlers authorize and audit it; the connection's mode
-   (`read_only`/`auto`) is enforced on the server, connector sessions never
-   hold MFA, and destructive or MFA-guarded actions need a person. See
-   D-061 to D-063.
+   (`read_only`/`ask`/`auto`) is enforced on the server, connector sessions
+   never hold MFA, and changes in `ask` mode, destructive and MFA-guarded
+   actions wait for the person's approval in the console. The endpoint is
+   stateless JSON over `POST` and speaks two protocol eras: legacy clients
+   (`initialize`, 2025-11-25 and earlier) and 2026-07-28 clients (no
+   handshake; version and method mirrored in headers that must match the
+   body). Both reach the same tools and checks. See D-061 to D-063, D-073
+   and D-207.
 4. **Control plane ↔ agent.** Agents dial out; servers need no inbound ports.
    mTLS with per-agent certificates from the internal CA. Agents trust the
    server by its **pinned control-plane key** (D-167), not its host name:
@@ -217,7 +222,7 @@ Authorization is evaluated where an action takes effect, never only in the UI:
 | Point | What is checked |
 | --- | --- |
 | API handlers | Cedar: principal × action × resource (with ancestry) × context (MFA, per the installation's `require_mfa`); a denial by the MFA guardrail answers `403 step_up_required` with an RFC 9470 `WWW-Authenticate` header |
-| MCP endpoint | Connector token bound to `/mcp`, connection not revoked, mode (read-only/auto), destructive and MFA-guarded tools refused, rate limits; then the API handler's own checks |
+| MCP endpoint | Connector token bound to `/mcp`, connection not revoked, strict JSON-RPC envelope and (2026-07-28) header/body agreement, mode (read-only/ask/auto: changes refused, queued for approval or run; destructive and MFA-guarded tools always queued), whole-node file contents refused, rate limits; then the API handler's own checks |
 | Job runner | Re-authorizes the job's principal before **every** step, so revoked roles stop running jobs |
 | Agent hub | mTLS identity, revocation list, agent ↔ server binding |
 | Analytics worker upload listener | mTLS identity against the Forge CA, node in the active list, file name names the certificate's node; per row, the key and `forge.app` only for services placed on that node |

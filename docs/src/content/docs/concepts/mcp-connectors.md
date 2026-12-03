@@ -241,6 +241,31 @@ calls also carry a `via` field with the connector's name, client id,
 connection id and mode. As in the console, reads are not audited; changes
 and denials are.
 
+### Two protocol eras, one path
+
+MCP clients come in two generations. Older ones (revisions up to
+2025-11-25) open with an `initialize` handshake. Clients of the 2026-07-28
+revision skip it: every request carries its protocol version and
+capabilities, and repeats the version, method and tool name in HTTP
+headers so proxies and gateways can route it without reading the body.
+
+Forge serves both on the same `/mcp` address and keeps no state between
+requests, so it never has to remember which client spoke which era. Each
+request is classified on its own and then takes the same path: the same
+token check, the same mode decision and the same REST handler. The era
+changes only the envelope of the answer, never what a call may do.
+
+For a 2026-07-28 request, the headers are checked against the body and any
+difference is refused before anything runs. Access is still decided from
+the token and the body alone. A header is only a copy, and trusting it
+would let a gateway see one tool while Forge ran another. Forge streams
+nothing. It answers every request with one JSON response, which the
+revision allows.
+
+Discovery and tool lists are marked private and never cached
+(`ttlMs: 0`), because what a connection sees depends on its mode. A shared
+cache could show one person's tools to another.
+
 ## Tool results are data
 
 Tool results can contain text that someone else controls: file contents,
@@ -310,7 +335,11 @@ in the database and survive a restart.
 - **Resources and prompts.** `resources/list`, `resources/templates/list`
   and `prompts/list` return empty lists.
 - **Streaming.** No SSE stream, no progress notifications and no
-  cancellation over MCP. Each call returns one JSON response.
+  cancellation over MCP. Each call returns one JSON response. Clients that
+  only speak the 2024-11-05 HTTP+SSE transport cannot connect.
+- **2026-07-28 extras.** Input requests (`input_required`), tasks,
+  subscriptions and `Mcp-Param-*` argument headers are not used. Modern
+  clients see no resources or prompts at all.
 - **Mode caps per role or workspace.** Only the server-wide `max_mode`.
 - **Generated tools.** The tool catalog is curated by hand; it does not yet
   cover every REST endpoint or use typed OpenAPI schemas.

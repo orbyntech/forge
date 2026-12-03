@@ -15,18 +15,87 @@ To connect an agent, see [Connect AI agents](/docs/guides/connect-ai-agents/).
 | --- | --- |
 | URL | `<public_url>/mcp`, such as `https://forge.example.com/mcp` |
 | Transport | MCP Streamable HTTP, JSON responses only |
-| Request | `POST`, one JSON-RPC 2.0 message per request; batches are refused |
+| Request | `POST`, one JSON-RPC 2.0 message per request: an object with `jsonrpc: "2.0"`, a string or integer `id`, a `method` and object `params`. Batches, trailing data and repeated object keys are refused |
+| `Content-Type` | If present, must be `application/json`; otherwise `415` |
+| `Accept` | If present, must allow `application/json` (`application/json`, `application/*` or `*/*`, not `q=0`); otherwise `406`. Forge never answers with `text/event-stream` |
 | Response | `application/json`, `Cache-Control: no-store` |
 | `GET`, `DELETE` | `405 Method Not Allowed`, `Allow: POST`. No SSE stream and no session |
 | Sessions | Stateless. Forge sends no `Mcp-Session-Id` and ignores one if sent |
 | Authentication | `Authorization: Bearer <access token>` issued to a connector for this resource |
 | `Origin` | If present, must equal the origin of `public_url`; otherwise `403` |
-| `MCP-Protocol-Version` | Optional; if present, must be a supported version |
-| Protocol versions | `2025-06-18` (preferred), `2025-03-26`, `2024-11-05` |
+| `MCP-Protocol-Version` | Legacy requests: optional; if present, must be a legacy version. Modern requests: required and equal to the body's version |
+| Protocol versions | Modern: `2026-07-28`. Legacy (through `initialize`): `2025-11-25` (preferred), `2025-06-18`, `2025-03-26`, `2024-11-05` |
 | Enabled by | `[mcp] enabled = true`; otherwise `404` |
 
-`initialize` answers with the client's `protocolVersion` if Forge supports
-it, else `2025-06-18`. The result has:
+### Protocol eras
+
+Both eras use the same URL, token, tools and modes. Forge keeps no state
+between requests, so one client may switch eras at any time.
+
+- **Modern** (`2026-07-28`): no handshake. A request is modern when its
+  `params._meta` carries `io.modelcontextprotocol/protocolVersion`, its
+  `MCP-Protocol-Version` header names `2026-07-28`, or its method is
+  `server/discover`.
+- **Legacy**: everything else. Clients start with `initialize`.
+
+The `2024-11-05` revision is accepted as an `initialize` version only. Its
+HTTP+SSE transport (a `GET` event stream and a separate message endpoint)
+is not served; such clients must be able to use plain `POST`.
+
+#### Modern requests
+
+Every modern request carries these `params._meta` keys:
+
+| Key | Type | Required | Value |
+| --- | --- | --- | --- |
+| `io.modelcontextprotocol/protocolVersion` | string | yes | `2026-07-28` |
+| `io.modelcontextprotocol/clientCapabilities` | object | yes | Client capabilities, such as `{}`. They grant nothing |
+| `io.modelcontextprotocol/clientInfo` | object | no | `{"name": "...", "version": "..."}`. Self-reported; never used to decide access |
+
+And these headers, which must match the body exactly (names are
+case-insensitive, values case-sensitive, each sent once):
+
+| Header | Required on | Value |
+| --- | --- | --- |
+| `MCP-Protocol-Version` | every request | The `_meta` protocol version |
+| `Mcp-Method` | every request and notification | The JSON-RPC `method` |
+| `Mcp-Name` | `tools/call` | `params.name`. A value that is not plain ASCII may be sent as `=?base64?<base64 of UTF-8>?=` |
+
+The headers are checked against the body; access is always decided from
+the body and the token. No tool argument is mirrored in an
+`Mcp-Param-*` header.
+
+Every modern result has `resultType: "complete"` and
+`_meta["io.modelcontextprotocol/serverInfo"]`. `server/discover` and
+`tools/list` results also have `ttlMs: 0` and `cacheScope: "private"`:
+the tool list depends on the connection's mode, so it is never cached or
+shared. A call that is queued for approval is a complete result too; the
+change itself waits (see [Approvals](#approvals)).
+
+```sh
+curl -s https://<forge-host>/mcp \
+  -H "Authorization: Bearer $FORGE_MCP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Mcp-Method: tools/call" \
+  -H "Mcp-Name: forge_list_nodes" \
+  -d '{"jsonrpc":"2.0","id":"nodes-1","method":"tools/call","params":{"name":"forge_list_nodes","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+```
+
+`server/discover` returns:
+
+| Field | Value |
+| --- | --- |
+| `supportedVersions` | `["2026-07-28"]` |
+| `capabilities` | `{"tools": {"listChanged": false}}` |
+| `instructions` | As for `initialize`, below |
+
+#### Legacy handshake
+
+`initialize` answers with the client's `protocolVersion` if it is a legacy
+version Forge supports, else `2025-11-25` (also when the client asks for
+`2026-07-28` without modern `_meta`). The result has:
 
 | Field | Value |
 | --- | --- |
@@ -36,27 +105,30 @@ it, else `2025-06-18`. The result has:
 
 ### Methods
 
-| Method | Result |
-| --- | --- |
-| `initialize` | See above |
-| `ping` | `{}` |
-| `tools/list` | `{"tools": [...]}`: the tools the connection's mode runs or queues for approval; see [Modes](#modes). No pagination |
-| `tools/call` | `{"name": "<tool>", "arguments": {...}}`. See [Tool results](#tool-results) and [Approvals](#approvals) |
-| `resources/list` | `{"resources": []}` |
-| `resources/templates/list` | `{"resourceTemplates": []}` |
-| `prompts/list` | `{"prompts": []}` |
-| Notifications and responses (no `id`) | `202 Accepted`, no body. `notifications/initialized` and `notifications/cancelled` are accepted and have no effect |
-| Anything else | JSON-RPC error `-32601` |
+| Method | Legacy | Modern |
+| --- | --- | --- |
+| `initialize` | See above | `400`, JSON-RPC `-32600`, `data.supported`: `["2026-07-28"]` |
+| `server/discover` | (selects modern) | See above |
+| `ping` | `{}` | `{"resultType": "complete", ...}` |
+| `tools/list` | `{"tools": [...]}`: the tools the connection's mode runs or queues for approval; see [Modes](#modes). Same tools in the same order in both eras. No pagination | Same, with cache fields |
+| `tools/call` | `{"name": "<tool>", "arguments": {...}}`. See [Tool results](#tool-results) and [Approvals](#approvals) | Same. An argument set to `null` is a tool error; leave it out instead |
+| `resources/list` | `{"resources": []}` | `404`, `-32601` (not advertised) |
+| `resources/templates/list` | `{"resourceTemplates": []}` | `404`, `-32601` |
+| `prompts/list` | `{"prompts": []}` | `404`, `-32601` |
+| Notifications (no `id`) | `202 Accepted`, no body. Nothing runs, whatever the method | Same, after the header checks |
+| Responses sent by the client | `202 Accepted`, no body | `400`, `-32600` |
+| Anything else | `200`, JSON-RPC error `-32601` | `404`, `-32601` |
 
-Not supported: resources and prompts (empty lists), SSE streaming,
-progress notifications, cancellation of a running call, sampling and
-elicitation.
+Not supported: resources and prompts (empty legacy lists), SSE streaming,
+the 2024-11-05 HTTP+SSE transport, progress notifications, cancellation of
+a running call, sampling, elicitation, input requests
+(`resultType: "input_required"`), tasks and subscriptions.
 
 ```sh
 curl -s https://<forge-host>/mcp \
   -H "Authorization: Bearer $FORGE_MCP_TOKEN" \
   -H "Content-Type: application/json" \
-  -H "MCP-Protocol-Version: 2025-06-18" \
+  -H "MCP-Protocol-Version: 2025-11-25" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
@@ -89,8 +161,8 @@ approval) or **refused** (not listed).
 | `forge_file_roots` | read | `GET /servers/{id}/files/roots` | `file.read` | run | run | run |
 | `forge_list_files` | read | `GET /servers/{id}/files/list` | `file.read` | run | run | run |
 | `forge_stat_file` | read | `GET /servers/{id}/files/stat` | `file.read` | run | run | run |
-| `forge_read_file` | read | `GET /servers/{id}/files/read` | `file.read` | run; approval on `root: node` | run; approval on `root: node` | run; approval on `root: node` |
-| `forge_search_files` | read | `POST /servers/{id}/files/search` | `file.read` | run; approval on `root: node` | run; approval on `root: node` | run; approval on `root: node` |
+| `forge_read_file` | read | `GET /servers/{id}/files/read` | `file.read` | run; refused on `root: node` | run; refused on `root: node` | run; refused on `root: node` |
+| `forge_search_files` | read | `POST /servers/{id}/files/search` | `file.read` | run; refused on `root: node` | run; refused on `root: node` | run; refused on `root: node` |
 | `forge_audit_log` | read | `GET /audit` | `audit.read` | run | run | run |
 | `forge_approval_status` | read | `GET /approvals/{id}` | The connection's own approvals | run | run | run |
 | `forge_refresh_stack` | write | `POST /stacks/{id}/refresh` | `view` | refused | wait | run |
@@ -101,7 +173,8 @@ approval) or **refused** (not listed).
 `forge_read_file` and `forge_search_files` return file contents. On the
 whole-node root (`root: node`) they could reveal any readable file on the
 node, such as configuration with passwords or private keys, so such a call
-waits for the person's approval in every mode, also `read_only`. On a named
+is refused in every mode with a tool error, and no approval is created. A
+person who needs those contents reads them in the console. On a named
 file root they run like other reads. `forge_list_files` and
 `forge_stat_file` show names and details only and always run.
 
@@ -293,6 +366,7 @@ over 64 KiB are cut and end with
 | Request body | 1 MiB | `413`, JSON-RPC error `-32600` `request too large` |
 | Tool calls per connection | 60 per minute, burst 20 | Tool error `too many tool calls; wait a moment` |
 | Tool calls at once per connection | 4 | Tool error `too many tool calls at once for this connection` |
+| Connections tracked for rate limits | 10,000; an entry is dropped after 5 idle minutes, never while a call runs | Tool error `the server is busy; try again shortly` for a new connection |
 | Tool result | 64 KiB | Cut, with a note |
 | Error detail passed to the agent | 500 characters | Cut |
 | `forge_read_file` length | 256 KiB | Limited by the files API |
@@ -317,13 +391,25 @@ Approvals are stored in the database.
 | `403` | `{"error": "origin not allowed"}` | `Origin` is not the origin of `public_url` |
 | `404` | `{"error": "MCP is not enabled on this Forge"}` | `[mcp] enabled = false` |
 | `405` | empty, `Allow: POST` | `GET` or `DELETE` |
-| `400` | JSON-RPC `-32600` `unsupported MCP-Protocol-Version` | Header names an unsupported version |
-| `413` | JSON-RPC `-32600` `request too large` | Body over 1 MiB |
-| `400` | JSON-RPC `-32700` `parse error` | Body is not JSON |
+| `400` | JSON-RPC `-32600` `unsupported MCP-Protocol-Version` | Legacy request whose header names neither a legacy nor a modern version |
+| `413` | Empty or JSON-RPC `-32600` `request too large` | Body over 1 MiB (refused before it is read) |
+| `415` | JSON-RPC `-32600` | `Content-Type` is not `application/json` |
+| `406` | JSON-RPC `-32600` | `Accept` does not allow `application/json` |
+| `400` | JSON-RPC `-32700` `parse error` | Body is not JSON, not UTF-8, or has trailing data |
 | `400` | JSON-RPC `-32600` `send one JSON-RPC message (no batches)` | Body is an array or not an object |
+| `400` | JSON-RPC `-32600` | Repeated object key, missing or wrong `jsonrpc`, an `id` that is `null`, a boolean, a fraction, an object or an array, an empty `method`, or `params` that is not an object |
+| `400` | JSON-RPC `-32602` | Modern request without `_meta` protocol version or client capabilities, or with a malformed `clientInfo`; also an unknown tool |
+| `400` | JSON-RPC `-32020` | Modern request whose `MCP-Protocol-Version`, `Mcp-Method` or `Mcp-Name` header is missing, repeated or differs from the body |
+| `400` | JSON-RPC `-32022`, `data`: `{"supported": ["2026-07-28"], "requested": "<version>"}` | Modern request for a version Forge does not speak |
+| `404` | JSON-RPC `-32601` | Modern request for an unknown method |
+| `500` | JSON-RPC `-32603` | Modern request that failed inside Forge (database) |
 | `503` | `{"error": "try again"}` | The token could not be checked (database unavailable) |
-| `200` | JSON-RPC `-32601` `method not found` | Unknown method |
-| `200` | JSON-RPC `-32602` ``unknown tool `<name>` `` | `tools/call` with an unknown tool name |
+| `200` | JSON-RPC `-32601` `method not found` | Legacy request for an unknown method |
+| `200` | JSON-RPC `-32602` ``unknown tool `<name>` `` | Legacy `tools/call` with an unknown tool name |
+
+Every response, errors and `401` challenges included, has
+`Cache-Control: no-store`. Errors keep the request's `id` once the
+envelope is valid.
 
 ### Tool errors
 
@@ -339,13 +425,15 @@ item, so the agent can read and act on them:
 | `not found: <detail>` | `404` from the handler |
 | `failed (<status>): <detail>` | Any other error from the handler |
 | ``unknown argument `<name>` `` | An argument the tool does not have |
-| ``missing argument `<name>` `` | A required argument is missing or `null` |
+| ``missing argument `<name>` `` | A required argument is missing, or `null` from a legacy client |
+| `` `<name>` must not be null: leave it out instead `` | A modern client sent `null` for an argument |
 | `` `<name>` must be a <type> `` | Wrong JSON type |
 | `` `<name>` is not a valid id `` | An id with other characters, or over 128 |
 | `arguments must be an object` | `arguments` is not an object |
 | `agents cannot use the whole-node root: pick an approved folder or a container from forge_file_roots` | `root` is empty or `node` |
 | `too many tool calls; wait a moment` | Rate limit |
 | `too many tool calls at once for this connection` | Concurrency limit |
+| `the server is busy; try again shortly` | The server already tracks 10,000 recently active connections |
 
 ## Configuration
 

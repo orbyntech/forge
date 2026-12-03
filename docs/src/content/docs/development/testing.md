@@ -21,6 +21,10 @@ the server binary. Nothing security-relevant is mocked.
 | Plugin over budget stopped and quarantined | `forge-plugin-runner/tests/lifecycle.rs` — fuel, wall clock, memory |
 | Plugin permissions = user ∩ plugin ∩ policy | `lifecycle.rs` — `effective_permission_is_user_intersect_plugin`, `plugin_sees_only_what_the_user_can_see` |
 | Version/capabilities | `api_authz.rs` — `version_and_capabilities_are_public` |
+| MCP: legacy and 2026-07-28 clients share the tools and checks | `forge-server/tests/it/mcp.rs` — `legacy_and_modern_clients_share_the_endpoint_and_the_tools` |
+| MCP: malformed, mismatched or unauthenticated messages never run anything | `mcp.rs` — `malformed_or_mismatched_requests_never_dispatch`, `oversized_requests_are_refused_before_they_are_read`; unit tests in `src/api/mcp/protocol.rs` |
+| MCP: whole-node file contents never reach an agent, in any mode or era | `mcp.rs` — `whole_node_file_contents_never_reach_an_agent` |
+| MCP: stable tool catalog, bounded rate-limit table | `src/api/mcp.rs` — `the_catalog_is_unchanged`, `schemas_are_closed_objects_without_header_mirrors`, `the_connection_table_is_bounded_and_never_evicts_a_live_limit` |
 
 ## Per crate
 
