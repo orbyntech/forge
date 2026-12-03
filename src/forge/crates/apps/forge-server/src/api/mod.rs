@@ -443,7 +443,14 @@ pub fn router(state: AppState) -> Router {
     // Tools at /mcp dispatch through this same router in process (issue #6).
     let mcp_dispatch = mcp::McpRouter(v1.clone().with_state(state.clone()));
     let mut app = Router::new()
-        .route("/mcp", post(mcp::post).get(mcp::not_allowed).delete(mcp::not_allowed))
+        // MCP messages are small: refuse a larger body before buffering it.
+        .route(
+            "/mcp",
+            post(mcp::post)
+                .layer(DefaultBodyLimit::max(mcp::MAX_REQUEST_BYTES))
+                .get(mcp::not_allowed)
+                .delete(mcp::not_allowed),
+        )
         .route("/api/version", get(meta::version))
         .route("/api/capabilities", get(meta::capabilities))
         .route("/api/openapi.json", get(openapi::spec))

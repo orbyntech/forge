@@ -704,3 +704,357 @@ async fn connector_endpoints_need_a_pinned_address() {
     assert_eq!(r.status(), StatusCode::CONFLICT);
     h.app.stop().await;
 }
+
+// ------------------------------------------------------------ protocol eras (MCP-01)
+
+const MODERN: &str = "2026-07-28";
+
+fn modern_meta() -> Value {
+    json!({
+        "io.modelcontextprotocol/protocolVersion": MODERN,
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": { "name": "ForgeFixture", "version": "1.0" },
+    })
+}
+
+/// Sends `body` with exactly these headers (and the bearer, if any).
+async fn raw(h: &Harness, bearer: Option<&str>, headers: &[(&str, &str)], body: String) -> reqwest::Response {
+    let mut r = reqwest::Client::new().post(format!("{}/mcp", h.base)).body(body);
+
+    for (k, v) in headers {
+        r = r.header(*k, *v);
+    }
+
+    if let Some(b) = bearer {
+        r = r.bearer_auth(b);
+    }
+
+    r.send().await.unwrap()
+}
+
+/// Headers a conforming 2026-07-28 client sends for `method` (and `name`).
+fn modern_headers<'a>(method: &'a str, name: Option<&'a str>) -> Vec<(&'a str, &'a str)> {
+    let mut v = vec![
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+        ("mcp-protocol-version", MODERN),
+        ("mcp-method", method),
+    ];
+
+    if let Some(n) = name {
+        v.push(("mcp-name", n));
+    }
+
+    v
+}
+
+/// A conforming modern request; returns the status and body.
+async fn modern(h: &Harness, bearer: &str, id: Value, method: &str, mut params: Value) -> (StatusCode, Value) {
+    params["_meta"] = modern_meta();
+    let name = params.get("name").and_then(Value::as_str).map(str::to_owned);
+    let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
+    let r = raw(h, Some(bearer), &modern_headers(method, name.as_deref()), body).await;
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let s = r.status();
+
+    (s, r.json().await.unwrap_or(Value::Null))
+}
+
+async fn pending(web: &Client) -> usize {
+    let (_, mine) = web.get("/api/v1/approvals?status=pending").await;
+
+    mine["approvals"].as_array().map_or(0, Vec::len)
+}
+
+/// Connects a fresh client in `mode` and returns its access token.
+async fn connected(h: &Harness, web: &Client, mode: &str) -> String {
+    let (_, reg) = register(h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_owned();
+    let (tokens, _) = connect(h, web, &client_id, mode).await;
+
+    tokens["access_token"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn legacy_and_modern_clients_share_the_endpoint_and_the_tools() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+
+    // Legacy handshake: every legacy revision is echoed; anything else,
+    // 2026-07-28 included, falls back to the newest legacy one.
+    for v in ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] {
+        let r = rpc_ok(&h, &access, "initialize", json!({ "protocolVersion": v })).await;
+        assert_eq!(r["result"]["protocolVersion"], v);
+        assert!(r["result"].get("resultType").is_none(), "no modern fields for legacy clients: {r}");
+    }
+
+    for v in [MODERN, "1999-01-01", ""] {
+        let r = rpc_ok(&h, &access, "initialize", json!({ "protocolVersion": v })).await;
+        assert_eq!(r["result"]["protocolVersion"], "2025-11-25", "{v}");
+        assert_eq!(r["result"]["serverInfo"]["name"], "orbyn-forge");
+    }
+
+    // Modern: no handshake, discovery first.
+    let (s, d) = modern(&h, &access, json!("d-1"), "server/discover", json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["id"], "d-1");
+    let res = &d["result"];
+    assert_eq!(res["resultType"], "complete");
+    assert_eq!(res["supportedVersions"], json!([MODERN]));
+    assert_eq!(res["capabilities"], json!({ "tools": { "listChanged": false } }));
+    assert_eq!((res["ttlMs"].as_i64(), res["cacheScope"].as_str()), (Some(0), Some("private")));
+    assert_eq!(res["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "orbyn-forge");
+    assert!(res["instructions"].as_str().unwrap().contains("ask:"), "{res}");
+
+    // The same tools, in the same order, in both eras.
+    let legacy = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let (s, now) = modern(&h, &access, json!(2), "tools/list", json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    let names = |v: &Value| -> Vec<String> {
+        v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(names(&legacy), names(&now));
+    assert_eq!(now["result"]["cacheScope"], "private");
+
+    // A call: same handler, complete envelope, id kept with its type.
+    let nodes = json!({ "name": "forge_list_nodes", "arguments": {} });
+    let (s, r) = modern(&h, &access, json!(7), "tools/call", nodes).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["id"], 7);
+    assert_eq!(r["result"]["resultType"], "complete");
+    assert!(r["result"]["isError"].is_null(), "{r}");
+
+    // Ask mode holds in the modern era: a change waits for the person.
+    let change = json!({ "name": "forge_refresh_stack", "arguments": { "stack": STACK } });
+    let (_, r) = modern(&h, &access, json!(8), "tools/call", change).await;
+    assert_eq!(r["result"]["resultType"], "complete", "the RPC is complete, the change is not: {r}");
+    assert_eq!(r["result"]["structuredContent"]["status"], "pending");
+    assert_eq!(pending(&web).await, 1);
+
+    let (s, r) = modern(&h, &access, json!(9), "ping", json!({})).await;
+    assert_eq!((s, &r["result"]["resultType"]), (StatusCode::OK, &json!("complete")));
+
+    // Era-specific method handling.
+    let (s, r) = modern(&h, &access, json!(10), "initialize", json!({})).await;
+    assert_eq!((s, r["error"]["code"].as_i64()), (StatusCode::BAD_REQUEST, Some(-32600)), "{r}");
+    assert_eq!(r["error"]["data"]["supported"], json!([MODERN]));
+
+    for m in ["resources/list", "prompts/list", "no/such"] {
+        let (s, r) = modern(&h, &access, json!(11), m, json!({})).await;
+        assert_eq!((s, r["error"]["code"].as_i64()), (StatusCode::NOT_FOUND, Some(-32601)), "{m}: {r}");
+    }
+
+    let r = rpc_ok(&h, &access, "no/such", json!({})).await;
+    assert_eq!(r["error"]["code"], -32601, "legacy keeps 200 with an error");
+    let r = rpc_ok(&h, &access, "resources/list", json!({})).await;
+    assert_eq!(r["result"]["resources"], json!([]), "legacy probes still answer");
+
+    let (s, r) = modern(&h, &access, json!(12), "tools/call", json!({ "name": "forge_nope", "arguments": {} })).await;
+    assert_eq!((s, r["error"]["code"].as_i64()), (StatusCode::BAD_REQUEST, Some(-32602)));
+
+    // Modern schemas mean what they say: null is not "left out".
+    let (_, r) = modern(
+        &h,
+        &access,
+        json!(13),
+        "tools/call",
+        json!({ "name": "forge_list_jobs", "arguments": { "status": null } }),
+    )
+    .await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // A modern token is the same token: it works for legacy requests too,
+    // and no era state is kept between requests.
+    let r = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    assert!(r["result"]["tools"].is_array());
+}
+
+#[tokio::test]
+async fn malformed_or_mismatched_requests_never_dispatch() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+    let refresh = json!({ "name": "forge_refresh_stack", "arguments": { "stack": STACK }, "_meta": modern_meta() });
+    let body =
+        |params: &Value| json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params }).to_string();
+    let bare = json!({ "name": "forge_refresh_stack", "arguments": { "stack": STACK } });
+    let no_version = vec![("mcp-method", "tools/call"), ("mcp-name", "forge_refresh_stack")];
+    let code = |v: &Value| v["error"]["code"].as_i64();
+
+    let cases: Vec<(&str, Vec<(&str, &str)>, String, StatusCode, Option<i64>)> = vec![
+        (
+            "no metadata",
+            modern_headers("tools/call", Some("forge_refresh_stack")),
+            body(&bare),
+            StatusCode::BAD_REQUEST,
+            Some(-32602),
+        ),
+        (
+            "name header names another tool",
+            modern_headers("tools/call", Some("forge_list_nodes")),
+            body(&refresh),
+            StatusCode::BAD_REQUEST,
+            Some(-32020),
+        ),
+        ("no name header", modern_headers("tools/call", None), body(&refresh), StatusCode::BAD_REQUEST, Some(-32020)),
+        (
+            "method header differs",
+            modern_headers("tools/list", Some("forge_refresh_stack")),
+            body(&refresh),
+            StatusCode::BAD_REQUEST,
+            Some(-32020),
+        ),
+        (
+            "no version header",
+            no_version,
+            body(&refresh),
+            StatusCode::BAD_REQUEST,
+            Some(-32020),
+        ),
+        (
+            "notification cannot run a tool",
+            modern_headers("tools/call", Some("forge_refresh_stack")),
+            json!({ "jsonrpc": "2.0", "method": "tools/call", "params": refresh.clone() }).to_string(),
+            StatusCode::ACCEPTED,
+            None,
+        ),
+        (
+            "legacy notification cannot run a tool",
+            vec![("content-type", "application/json")],
+            json!({ "jsonrpc": "2.0", "method": "tools/call", "params": bare }).to_string(),
+            StatusCode::ACCEPTED,
+            None,
+        ),
+        ("batch", vec![], format!("[{}]", body(&refresh)), StatusCode::BAD_REQUEST, Some(-32600)),
+        ("trailing data", vec![], format!("{} {{}}", body(&refresh)), StatusCode::BAD_REQUEST, Some(-32700)),
+        ("not JSON", vec![], "{".into(), StatusCode::BAD_REQUEST, Some(-32700)),
+        (
+            "repeated key",
+            vec![],
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","method":"tools/call"}"#.into(),
+            StatusCode::BAD_REQUEST,
+            Some(-32600),
+        ),
+        (
+            "null id",
+            vec![],
+            r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#.into(),
+            StatusCode::BAD_REQUEST,
+            Some(-32600),
+        ),
+        ("no jsonrpc", vec![], r#"{"id":1,"method":"ping"}"#.into(), StatusCode::BAD_REQUEST, Some(-32600)),
+        (
+            "not JSON content",
+            vec![("content-type", "text/plain")],
+            body(&refresh),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Some(-32600),
+        ),
+        (
+            "JSON refused",
+            vec![("accept", "text/event-stream")],
+            body(&refresh),
+            StatusCode::NOT_ACCEPTABLE,
+            Some(-32600),
+        ),
+        (
+            "unknown legacy version header",
+            vec![("mcp-protocol-version", "1999-01-01")],
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.into(),
+            StatusCode::BAD_REQUEST,
+            Some(-32600),
+        ),
+    ];
+
+    for (what, headers, b, status, want) in cases {
+        let r = raw(&h, Some(&access), &headers, b).await;
+        assert_eq!(r.status(), status, "{what}");
+        assert_eq!(r.headers()["cache-control"], "no-store", "{what}");
+        let v: Value = r.json().await.unwrap_or(Value::Null);
+        assert_eq!(code(&v), want, "{what}: {v}");
+    }
+
+    assert_eq!(pending(&web).await, 0, "nothing rejected was queued");
+
+    // An unsupported modern version names what is supported, with the id.
+    let mut future = refresh.clone();
+    future["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("2099-01-01");
+    let mut headers = modern_headers("tools/call", Some("forge_refresh_stack"));
+    headers[2] = ("mcp-protocol-version", "2099-01-01");
+    let r = raw(&h, Some(&access), &headers, body(&future)).await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(code(&v), Some(-32022), "{v}");
+    assert_eq!(v["id"], 1);
+    assert_eq!(v["error"]["data"], json!({ "supported": [MODERN], "requested": "2099-01-01" }));
+
+    // An encoded name header is decoded before it is compared.
+    let encoded = format!("=?base64?{}?=", base64::engine::general_purpose::STANDARD.encode("forge_refresh_stack"));
+    let r = raw(&h, Some(&access), &modern_headers("tools/call", Some(encoded.as_str())), body(&refresh)).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(pending(&web).await, 1, "the valid request is the only one queued");
+
+    // A client reply is accepted from legacy clients and refused from modern ones.
+    let reply = r#"{"jsonrpc":"2.0","id":5,"result":{}}"#.to_owned();
+    assert_eq!(raw(&h, Some(&access), &[], reply.clone()).await.status(), StatusCode::ACCEPTED);
+    let r = raw(&h, Some(&access), &[("mcp-protocol-version", MODERN), ("mcp-method", "x")], reply).await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // Credentials are checked first, in both eras, and challenges are not cached.
+    let r = raw(&h, None, &modern_headers("server/discover", None), body(&refresh)).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert!(r.headers().contains_key("www-authenticate"));
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let (_, key) = web.post("/api/v1/api-keys", json!({ "name": "not-a-connector" })).await;
+    let key = key["secret"].as_str().unwrap();
+    let discover =
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": { "_meta": modern_meta() } });
+    let r = raw(&h, Some(key), &modern_headers("server/discover", None), discover.to_string()).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "API keys never reach /mcp");
+}
+
+#[tokio::test]
+async fn whole_node_file_contents_never_reach_an_agent() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+
+    for mode in ["read_only", "ask", "auto"] {
+        let access = connected(&h, &web, mode).await;
+
+        for root in ["node", " node "] {
+            for (tool, args) in [
+                ("forge_read_file", json!({ "node": "n1", "root": root, "path": "/etc/shadow" })),
+                ("forge_search_files", json!({ "node": "n1", "root": root, "spec": { "content": "PRIVATE KEY" } })),
+            ] {
+                let r = rpc_ok(&h, &access, "tools/call", json!({ "name": tool, "arguments": args.clone() })).await;
+                assert_eq!(r["result"]["isError"], true, "{mode} {tool}: {r}");
+                assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("whole-node root"), "{r}");
+
+                let call = json!({ "name": tool, "arguments": args });
+                let (_, m) = modern(&h, &access, json!(1), "tools/call", call).await;
+                assert_eq!(m["result"]["isError"], true, "{mode} {tool}: {m}");
+            }
+        }
+    }
+
+    assert_eq!(pending(&web).await, 0, "no approval was created that a person could run by mistake");
+}
+
+#[tokio::test]
+async fn oversized_requests_are_refused_before_they_are_read() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+    let pad = "x".repeat(1024 * 1024);
+    let big = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping", "params": { "pad": pad } }).to_string();
+    let r = raw(&h, Some(&access), &[("content-type", "application/json")], big).await;
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    // GET and DELETE: no stream, no session.
+    for m in [reqwest::Method::GET, reqwest::Method::DELETE] {
+        let r = reqwest::Client::new().request(m, format!("{}/mcp", h.base)).bearer_auth(&access).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(r.headers()["allow"], "POST");
+    }
+}
