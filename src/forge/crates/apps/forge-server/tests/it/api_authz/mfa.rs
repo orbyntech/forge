@@ -22,6 +22,7 @@ async fn step_up_turns_a_session_into_an_mfa_session() {
     // A code works once (#40): enroll with the previous code, still inside
     // the allowed drift, so the current one is free for the step-up.
     let code = || format!("{:06}", totp::code_at(&secret, now()));
+    clear_of_step_boundary().await;
     let previous = format!("{:06}", totp::code_at(&secret, now() - 30));
     let (s, _) = admin
         .post("/api/v1/auth/totp/confirm", json!({"password": PASSWORD, "secret": t["secret"], "code": previous}))
@@ -80,6 +81,7 @@ async fn an_authenticator_needs_the_password_first_and_mfa_to_replace() {
     // Work out the previous code again just before it is used: computed
     // earlier, a 30-second step boundary in between makes it two steps old,
     // outside the drift, and the confirm answers 401 (seen once in CI).
+    clear_of_step_boundary().await;
     let previous = format!("{:06}", totp::code_at(&secret, now() - 30));
     let body = json!({"password": PASSWORD, "secret": t["secret"], "code": previous});
     assert_eq!(admin.post("/api/v1/auth/totp/confirm", body).await.0, StatusCode::NO_CONTENT);
@@ -138,4 +140,21 @@ async fn with_mfa_off_a_stolen_session_still_cannot_replace_a_factor() {
     admin.csrf = r["csrf_token"].as_str().map(str::to_owned);
     let replace = json!({"secret": t2["secret"], "code": code(&secret2, now())});
     assert_eq!(admin.post("/api/v1/auth/totp/confirm", replace).await.0, StatusCode::NO_CONTENT);
+}
+
+/// Waits until at least 5 seconds remain in the current 30-second TOTP step,
+/// so a "previous" code computed next is still one step old, inside the
+/// allowed drift, when the server checks it.
+async fn clear_of_step_boundary() {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+
+    loop {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+
+        if secs % 30 < 25 || std::time::Instant::now() > deadline {
+            return;
+        }
+
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
 }
