@@ -1,6 +1,7 @@
 import { ApiKeysPanel, BusinessSettingsPanel, InstancePanel, ServiceAccountsPanel, SignInPanel, useIsWorkspaceAdmin } from "../components/SettingsSections";
 import { SettingsLayout, type SettingsGroup } from "../components/SettingsLayout";
 import { MyTunnels } from "../components/tunnels/MyTunnels";
+import { AiIntegrationsPanel } from "../components/AiIntegrations";
 import { ConnectedAppsPanel, RegisteredConnectorsPanel } from "../components/ConnectedApps";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useParams } from "@tanstack/react-router";
@@ -404,7 +405,7 @@ const WORKSPACE: SettingsGroup = {
 const DESCRIPTION: Record<string, string> = {
   general: "Your account and how the console looks.",
   security: "Your password, authenticator app and passkeys.",
-  tokens: "Keys and tokens for scripts, CI and connected apps.",
+  tokens: "Keys and tokens for scripts and CI, AI integrations and connected apps.",
   access: "Your open port tunnels, and how to open one with the CLI.",
   instance: "This control plane's configuration and version.",
   "sign-in": "Sign-in providers and the MFA policy for this server.",
@@ -491,6 +492,7 @@ export function Settings() {
         <>
           <ApiKeysPanel />
           <ServiceAccountsPanel />
+          <AiIntegrationsPanel />
           <ConnectedAppsPanel />
         </>
       );

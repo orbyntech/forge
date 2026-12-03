@@ -31,6 +31,10 @@ export interface Connection {
   created_at: number | null;
   last_used_at: number | null;
   revoked_at: number | null;
+  /** `null`: everything the person can reach. */
+  scope: ConnectionScope | null;
+  /** Requests waiting for the person's decision. */
+  pending_approvals: number;
 }
 
 export interface ConnectorClient {
@@ -88,7 +92,17 @@ function toConnection(v: unknown): Connection | null {
     created_at: ms(o.created_at),
     last_used_at: ms(o.last_used_at),
     revoked_at: ms(o.revoked_at),
+    scope: toScope(o.scope),
+    pending_approvals: typeof o.pending_approvals === "number" && o.pending_approvals > 0 ? o.pending_approvals : 0,
   };
+}
+
+const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+function toScope(v: unknown): ConnectionScope | null {
+  if (!v || typeof v !== "object") return null;
+  const o = obj(v);
+  return { projects: ids(o.projects), environments: ids(o.environments) };
 }
 
 function toClient(v: unknown): ConnectorClient | null {
@@ -261,3 +275,66 @@ export function useAnswerConsent(id: string) {
     },
   });
 }
+
+// ------------------------------------------------------------------ setup status
+
+export interface McpCheck {
+  id: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface McpStatus {
+  status: Availability;
+  error?: string;
+  enabled: boolean;
+  /** The address agents use; `null` without a pinned public address. */
+  url: string | null;
+  max_mode: AgentMode | null;
+  /** Made inside Forge only; nothing here proves an AI provider can reach it. */
+  checks: McpCheck[];
+  /** Present for administrators (`user.manage`). */
+  admin: {
+    registrations_per_hour: number;
+    preview_tools: boolean;
+    audit_reads: boolean;
+    metadata_allow_local: boolean;
+    active_connections: number;
+    pending_approvals: number;
+  } | null;
+}
+
+const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** The MCP endpoint's address and Forge's own checks of its setup. */
+export const useMcpStatus = () =>
+  useQuery({
+    queryKey: ["mcp-status"],
+    retry: false,
+    queryFn: async (): Promise<McpStatus> => {
+      try {
+        const o = obj(await get<unknown>("/api/v1/mcp/status"));
+        const a = o.admin && typeof o.admin === "object" ? obj(o.admin) : null;
+        return {
+          status: "ok",
+          enabled: o.enabled === true,
+          url: s(o.url) || null,
+          max_mode: asMode(o.max_mode),
+          checks: (Array.isArray(o.checks) ? o.checks : []).map((c) => {
+            const x = obj(c);
+            return { id: s(x.id), ok: x.ok === true, detail: s(x.detail) };
+          }),
+          admin: a && {
+            registrations_per_hour: n(a.registrations_per_hour),
+            preview_tools: a.preview_tools === true,
+            audit_reads: a.audit_reads === true,
+            metadata_allow_local: a.metadata_allow_local === true,
+            active_connections: n(a.active_connections),
+            pending_approvals: n(a.pending_approvals),
+          },
+        };
+      } catch (e) {
+        return { status: availability(e), error: e instanceof Error ? e.message : String(e), enabled: false, url: null, max_mode: null, checks: [], admin: null };
+      }
+    },
+  });

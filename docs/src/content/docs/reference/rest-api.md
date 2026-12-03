@@ -577,6 +577,7 @@ consent and `/mcp` answer `409` with code `no_public_address`. See
 | POST | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — `{approve, mode?, scope?}`. Audited (`connector.approve`, also when denied) |
 | GET | `/api/v1/connected-apps` | authenticated — your connections; `?all=true` lists everyone's and needs `user.manage` on the workspace |
 | POST | `/api/v1/connected-apps/{id}/revoke` | authenticated — your own connection, or anyone's with `user.manage`. Cancels the connection's pending approvals. Audited (`connector.revoke`, and `mcp.approval.cancel` per cancelled approval) |
+| GET | `/api/v1/mcp/status` | authenticated — the MCP address and Forge's local setup checks; `admin` is filled in only with `user.manage` on the workspace |
 | GET | `/api/v1/oauth/clients` | `user.manage` on the workspace — registered connectors |
 | POST | `/api/v1/oauth/clients/{id}/revoke` | `user.manage` on the workspace — blocks the connector, ends every connection made with it and cancels their pending approvals. Audited (`oauth.client.revoke`, and `mcp.approval.cancel` per cancelled approval) |
 
@@ -614,6 +615,29 @@ The response is `{"redirect": "<url>"}`: `redirect_uri` with `code`,
 `state` and `iss` after approval, or `error=access_denied`, `state` and
 `iss` after a denial. The request is used up either way.
 
+**MCP status** (`GET /api/v1/mcp/status`). Every check runs inside Forge;
+none contacts an AI provider.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `enabled` | boolean | `[mcp] enabled` |
+| `url` | string \| null | `<public_url>/mcp`; `null` without a pinned public address |
+| `max_mode` | string | `[mcp] max_mode` |
+| `checks` | array | `{"id", "ok", "detail"}` with `id` one of `enabled`, `public_url`, `https` (the address uses https), `reachable_name` (not loopback, link-local or private) |
+| `admin` | object \| null | `registrations_per_hour`, `preview_tools`, `audit_reads`, `metadata_allow_local`, `active_connections`, `pending_approvals` (all connections); `null` without `user.manage` |
+
+Example:
+
+```json
+{
+  "enabled": true,
+  "url": "https://forge.example.com/mcp",
+  "max_mode": "auto",
+  "checks": [{ "id": "https", "ok": true, "detail": "served over https" }],
+  "admin": null
+}
+```
+
 **Connection object** (`GET /api/v1/connected-apps` returns
 `{"connections": [...]}`, newest first, revoked ones included):
 
@@ -629,6 +653,7 @@ The response is `{"redirect": "<url>"}`: `redirect_uri` with `code`,
 | `created_at` | integer | Epoch ms |
 | `last_used_at` | integer \| null | Epoch ms; updated at most once a minute |
 | `revoked_at` | integer \| null | Epoch ms |
+| `pending_approvals` | integer | Unexpired requests waiting for a decision; `0` for a revoked connection |
 
 `POST /api/v1/connected-apps/{id}/revoke` returns
 `{"revoked": "<id>", "cancelled_approvals": <n>}`. The connection's access

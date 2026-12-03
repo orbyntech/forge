@@ -95,8 +95,12 @@ Give each agent the lowest mode that does the job. See
 
 ## Add Forge to your agent
 
-The MCP server URL is `https://<forge-host>/mcp` for every agent. The
-examples below show where each agent takes it. Menus and file formats are
+The MCP server URL is `https://<forge-host>/mcp` for every agent. Go to
+**Profile → Tokens & API keys** → **AI integrations** to copy it. That panel
+also shows Forge's own checks of the setup and these steps with your URL
+filled in. The checks run inside Forge only: Forge does not contact AI
+providers, so it cannot confirm that they reach the address. The examples
+below show where each agent takes it. Menus and file formats are
 the agents' own and can change; if yours differ, look for the option to add
 a custom or remote MCP server with a URL. No agent needs a client id,
 secret or API key. They identify themselves either by registering or by
@@ -146,6 +150,9 @@ a project):
 Start Gemini CLI and run `/mcp auth forge` to sign in. Gemini CLI receives
 the sign-in on a local port it picks each time; Forge accepts any port on a
 loopback address.
+
+The Gemini app (gemini.google.com) does not take custom MCP servers; use
+Gemini CLI.
 </TabItem>
 <TabItem label="Codex CLI">
 Add the server to `~/.codex/config.toml`:
@@ -196,11 +203,18 @@ in.
      should change things): looks freely; every change waits for your
      approval in Forge.
    - **Auto**: also runs reversible changes, such as restarting stack
-     services or cancelling jobs, without asking. Destructive changes and
-     changes that need MFA still wait for your approval.
+     services, without asking, but only in environments that are not
+     protected. Changes to protected environments, changes whose
+     environment Forge cannot tell, destructive changes and changes that
+     need MFA still wait for your approval.
 
    Only the modes your administrator allows appear.
-4. Select **Approve**. To refuse, select **Deny**.
+4. Under **Where it may act**, keep **Everything you can reach**, or choose
+   **Only the projects and environments I choose** and tick them. A limited
+   app gets only stack tools inside those environments.
+5. Read the data notice: what the app reads goes to the app and its AI
+   provider.
+6. Select **Approve**. To refuse, select **Deny**.
 
 The browser returns to the agent, which finishes signing in.
 
@@ -216,7 +230,8 @@ token. See [How approvals work](/docs/concepts/mcp-connectors/#how-approvals-wor
 - The agent lists Forge's tools, all named `forge_…`, such as
   `forge_list_nodes`. Ask it to list your nodes.
 - Go to **Profile → Tokens & API keys** → **Connected apps**. The connection appears with
-  its **App**, **Mode**, **Connected**, **Last used** and **Status**.
+  its **App**, **Mode**, **Scope**, **Waiting** (requests waiting for your
+  decision), **Connected**, **Last used** and **Status**.
 - **Operations → Audit log** shows `connector.approve` with the connector's name, redirect
   host and mode. Changes the agent makes in **Auto** mode show your user as
   the actor and a `via` field that names the connector, its connection and

@@ -17,7 +17,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use forge_core::model::{AgentConnection, AgentMode, AuditEvent, AuditOutcome, ConnectionScope, SessionKind};
 use forge_core::{Action, EntityRef, UserId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::auth::{Caller, SESSION_COOKIE, Ws, cookie};
@@ -455,11 +455,11 @@ pub struct ConnectionsQuery {
     pub all: bool,
 }
 
-fn connection_view(c: &AgentConnection) -> Value {
+fn connection_view(c: &AgentConnection, pending: u64) -> Value {
     json!({
         "id": c.id, "user_id": c.user_id, "client_id": c.client_id, "client_name": c.client_name,
         "redirect_host": c.redirect_host, "mode": c.mode, "scope": c.scope, "created_at": c.created_at,
-        "last_used_at": c.last_used_at, "revoked_at": c.revoked_at,
+        "last_used_at": c.last_used_at, "revoked_at": c.revoked_at, "pending_approvals": pending,
     })
 }
 
@@ -478,9 +478,143 @@ pub async fn connections(
         Some(caller.session.user.id)
     };
 
+    use forge_core::ports::ApprovalRepository;
+
     let list = state.identity.list_connections(user).await?;
 
-    Ok(Json(json!({ "connections": list.iter().map(connection_view).collect::<Vec<_>>() })))
+    // Expired requests are settled first, so the counts are only live ones.
+    super::mcp::sweep_approvals(&state).await?;
+    let mut out = Vec::with_capacity(list.len());
+
+    for c in &list {
+        let pending = if c.revoked_at.is_some() { 0 } else { state.store.count_pending(&c.id).await? };
+        out.push(connection_view(c, pending));
+    }
+
+    Ok(Json(json!({ "connections": out })))
+}
+
+/// One local check of the MCP setup, as the console shows it.
+#[derive(Debug, Serialize)]
+pub struct Check {
+    id: &'static str,
+    ok: bool,
+    detail: String,
+}
+
+/// What an administrator also sees on the AI integrations page.
+#[derive(Debug, Serialize)]
+pub struct AdminStatus {
+    registrations_per_hour: u64,
+    preview_tools: bool,
+    audit_reads: bool,
+    metadata_allow_local: bool,
+    active_connections: usize,
+    pending_approvals: u64,
+}
+
+/// The MCP setup for the console's AI integrations page.
+#[derive(Debug, Serialize)]
+pub struct McpStatus {
+    enabled: bool,
+    url: Option<String>,
+    max_mode: AgentMode,
+    checks: Vec<Check>,
+    admin: Option<AdminStatus>,
+}
+
+/// Checks made inside Forge only: Forge never calls out to verify that
+/// an AI provider can reach it.
+fn local_checks(state: &AppState, url: Option<&str>) -> Vec<Check> {
+    let mut checks = vec![Check {
+        id: "enabled",
+        ok: state.config.mcp.enabled,
+        detail: if state.config.mcp.enabled {
+            "[mcp] enabled = true".into()
+        } else {
+            "turned off: set [mcp] enabled = true in forge.toml and restart Forge".into()
+        },
+    }];
+
+    let Some(url) = url else {
+        checks.push(Check {
+            id: "public_url",
+            ok: false,
+            detail: "no pinned public address: set it under Settings > Server, or public_url in forge.toml".into(),
+        });
+
+        return checks;
+    };
+
+    checks.push(Check { id: "public_url", ok: true, detail: url.to_owned() });
+
+    let https = url.starts_with("https://");
+    let local = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).is_some_and(|h| {
+        h == "localhost" || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || private_ip(ip))
+    });
+
+    checks.push(Check {
+        id: "https",
+        ok: https,
+        detail: if https {
+            "served over https".into()
+        } else {
+            "not https: cloud AI apps (Claude, ChatGPT, Gemini) refuse plain http".into()
+        },
+    });
+    checks.push(Check {
+        id: "reachable_name",
+        ok: !local,
+        detail: if local {
+            "a loopback or private address: only apps on this network (Claude Code, Gemini CLI, IDEs) reach it"
+                .into()
+        } else {
+            "a public name; whether AI providers can reach it is not checked from here".into()
+        },
+    });
+
+    checks
+}
+
+/// A private-range address (RFC 1918, unique local).
+fn private_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+        std::net::IpAddr::V6(v6) => (v6.segments()[0] & 0xfe00) == 0xfc00,
+    }
+}
+
+/// `GET /api/v1/mcp/status`: the MCP endpoint's address and local checks
+/// for any signed-in person; settings and counts for `user.manage`.
+pub async fn status(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<McpStatus>> {
+    use forge_core::ports::ApprovalRepository;
+
+    let url = resource_url(&state).ok();
+    let checks = local_checks(&state, url.as_deref());
+
+    let admin = if caller.can(Action::UserManage, EntityRef::platform()).await {
+        super::mcp::sweep_approvals(&state).await?;
+        let active: Vec<_> =
+            state.identity.list_connections(None).await?.into_iter().filter(|c| c.revoked_at.is_none()).collect();
+        let mut pending = 0;
+
+        for c in &active {
+            pending += state.store.count_pending(&c.id).await?;
+        }
+
+        Some(AdminStatus {
+            registrations_per_hour: state.config.mcp.registrations_per_hour,
+            preview_tools: state.config.mcp.preview_tools,
+            audit_reads: state.config.mcp.audit_reads,
+            metadata_allow_local: state.config.mcp.metadata_allow_local,
+            active_connections: active.len(),
+            pending_approvals: pending,
+        })
+    } else {
+        None
+    };
+
+    Ok(Json(McpStatus { enabled: state.config.mcp.enabled, url, max_mode: state.config.mcp.max_mode, checks, admin }))
 }
 
 /// `POST /api/v1/connected-apps/{id}/revoke`: yours, or anyone's with

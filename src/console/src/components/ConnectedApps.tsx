@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Ban, Bot, Unplug } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -34,6 +35,16 @@ const StateBadge = ({ revoked }: { revoked: number | null }) =>
   ) : (
     <Badge tone="ok">Active</Badge>
   );
+
+/** "Everything" or what the connection was limited to (D-211). */
+function ScopeText({ scope }: { scope: Connection["scope"] }) {
+  if (!scope) return <span className="text-muted">Everything you can reach</span>;
+  const parts = [
+    scope.projects.length && `${scope.projects.length} project${scope.projects.length === 1 ? "" : "s"}`,
+    scope.environments.length && `${scope.environments.length} environment${scope.environments.length === 1 ? "" : "s"}`,
+  ].filter(Boolean);
+  return <span title="Only stack tools inside these, and the status of its own requests">{parts.join(", ") || "Nothing"}</span>;
+}
 
 /** Active first, newest first. */
 const byState = <T extends { revoked_at: number | null; created_at: number | null }>(a: T, b: T) =>
@@ -100,7 +111,7 @@ export function ConnectedAppsPanel() {
           Add Forge as a connector in your AI app with this Forge's <code className="font-mono text-xs">/mcp</code> URL. You approve each app here in the console.
         </Empty>
       ) : (
-        <Table head={["App", ...(showAll ? ["User"] : []), "Mode", "Connected", "Last used", "Status", ""]}>
+        <Table head={["App", ...(showAll ? ["User"] : []), "Mode", "Scope", "Waiting", "Connected", "Last used", "Status", ""]}>
           {list.map((c) => (
             <tr key={c.id} className={c.revoked_at ? "text-muted" : undefined} {...rm.rowProps(connActions(c), `Actions for ${c.client_name}`)}>
               <Td className="max-w-[280px]">
@@ -118,6 +129,18 @@ export function ConnectedAppsPanel() {
               )}
               <Td>
                 <ModeBadge mode={c.mode} />
+              </Td>
+              <Td className="text-xs whitespace-nowrap">
+                <ScopeText scope={c.scope} />
+              </Td>
+              <Td className="font-mono text-[11px] tabular-nums">
+                {c.pending_approvals > 0 ? (
+                  <Link to="/approvals" className="text-warn underline-offset-2 hover:underline" title="Requests waiting for a decision">
+                    {c.pending_approvals}
+                  </Link>
+                ) : (
+                  "0"
+                )}
               </Td>
               <Td className="text-xs">
                 <When at={c.created_at} />
@@ -146,7 +169,11 @@ export function ConnectedAppsPanel() {
             <>
               <strong className="text-fg">{revoking.client_name}</strong> (<span className="font-mono text-xs">{revoking.redirect_host || "—"}</span>)
               {revoking.user_id && revoking.user_id !== me?.user.id ? ` of ${userOf(revoking.user_id)}` : ""} loses access at once: its tokens stop
-              working and calls in progress fail. The app can ask to connect again; that needs a new approval in the console.
+              working and calls in progress fail.
+              {revoking.pending_approvals > 0
+                ? ` Its ${revoking.pending_approvals} waiting request${revoking.pending_approvals === 1 ? " is" : "s are"} cancelled.`
+                : ""}{" "}
+              The app can ask to connect again; that needs a new approval in the console.
             </>
           ) : (
             ""

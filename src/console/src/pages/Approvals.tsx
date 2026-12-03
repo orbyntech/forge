@@ -3,7 +3,7 @@ import { ArrowRight, Bot, ChevronRight, ClipboardCheck, Loader2, ShieldAlert, Sh
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ApiError } from "../api/client";
-import { actionTitle, effectiveStatus, useApproval, useApprovals, useDecideApproval, type Approval } from "../api/approvals";
+import { actionTitle, effectiveStatus, useApproval, useApprovals, useDecideApproval, type Approval, type ApprovalTarget } from "../api/approvals";
 import { useMe } from "../api/hooks";
 import { errorText, useToast } from "../app/toast";
 import { Badge, Button, CopyIcon, Empty, ErrorNote, Modal, PageHeader, Panel, Skeleton, Status, Table, Td, ago, time } from "../components/ui";
@@ -249,6 +249,23 @@ function ApprovalDetail({ id, fallback, onClose }: { id: string; fallback?: Appr
                 <dd title={time(a.expires_at)}>{a.expires_at ? ago(a.expires_at) : "—"}</dd>
               </>
             ) : null}
+            <dt className="text-muted">Target</dt>
+            <dd className="flex min-w-0 items-center gap-1.5">
+              <TargetBadge target={a.request.target} />
+              {a.request.target?.environment && (
+                <span className="truncate font-mono text-[11px] text-muted select-all" title="Environment ID">
+                  {a.request.target.environment}
+                </span>
+              )}
+            </dd>
+            {a.operation_key && (
+              <>
+                <dt className="text-muted">Operation key</dt>
+                <dd className="min-w-0 truncate font-mono text-[12px] select-all" title="The agent's name for this change; a retry with it never runs it twice">
+                  {a.operation_key}
+                </dd>
+              </>
+            )}
             {a.summary && (
               <>
                 <dt className="text-muted">Summary</dt>
@@ -375,6 +392,14 @@ function JsonBlock({ label, value, className = "" }: { label: string; value: unk
       )}
     </div>
   );
+}
+
+/** Where the change lands, in words as well as colour. */
+function TargetBadge({ target }: { target: ApprovalTarget | null }) {
+  if (!target) return <span className="text-xs text-faint">Not recorded</span>;
+  if (target.class === "unprotected") return <Badge tone="ok">Unprotected environment</Badge>;
+  if (target.class === "protected") return <Badge tone="warn">Protected environment</Badge>;
+  return <Badge tone="warn">Environment not known: treated as protected</Badge>;
 }
 
 function Note({ tone, icon, children }: { tone: "ok" | "warn" | "muted"; icon?: ReactNode; children: ReactNode }) {

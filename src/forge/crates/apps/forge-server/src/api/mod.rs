@@ -168,6 +168,7 @@ pub fn router(state: AppState) -> Router {
         .route("/approvals/{id}/deny", post(approvals::deny))
         .route("/connected-apps", get(connectors::connections))
         .route("/connected-apps/{id}/revoke", post(connectors::revoke_connection))
+        .route("/mcp/status", get(connectors::status))
         .route("/oauth/clients", get(connectors::clients))
         .route("/oauth/clients/{id}/revoke", post(connectors::revoke_client))
         .route("/me/password", post(session::change_password))

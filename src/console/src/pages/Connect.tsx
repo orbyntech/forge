@@ -194,6 +194,10 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-ok" />
           Destructive and multi-factor-protected actions always need you in the console. Every call is audited and runs with your permissions.
         </p>
+        <p className="mt-1 text-xs text-muted">
+          What the app reads from Forge (lists, logs, files you let it open) goes to the app and its AI provider, under their terms. Forge hides values
+          under secret-like names, but cannot find secrets written into logs or files.
+        </p>
         {req.resource && (
           <p className="mt-1 truncate text-[11px] text-faint" title={req.resource}>
             Access to <span className="font-mono select-all">{req.resource}</span> only

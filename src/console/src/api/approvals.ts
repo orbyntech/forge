@@ -20,6 +20,14 @@ export interface ApprovalRequest {
   uri: string;
   body: unknown;
   arguments: unknown;
+  /** Where Forge placed the change, from its own records (D-210). */
+  target: ApprovalTarget | null;
+}
+
+/** `unknown`: Forge cannot name one environment; treated like production. */
+export interface ApprovalTarget {
+  class: "unprotected" | "protected" | "unknown" | string;
+  environment: string | null;
 }
 
 export interface Approval {
@@ -42,6 +50,8 @@ export interface Approval {
   result: unknown;
   error: string | null;
   user_id: string;
+  /** The agent's name for this change; a retry with it never runs it twice (D-212). */
+  operation_key: string | null;
 }
 
 /** `ok`, endpoint missing (`off`, older server), not allowed (`forbidden`), or another error. */
@@ -71,7 +81,7 @@ export function toApproval(v: unknown): Approval | null {
     requester: s(o.requester) || "Unnamed connector",
     connection_id: opt(o.connection_id),
     action: s(o.action),
-    request: { method: s(r.method).toUpperCase() || "POST", uri: s(r.uri), body: r.body ?? null, arguments: r.arguments ?? null },
+    request: { method: s(r.method).toUpperCase() || "POST", uri: s(r.uri), body: r.body ?? null, arguments: r.arguments ?? null, target: toTarget(r.target) },
     summary: s(o.summary),
     mfa_required: o.mfa_required === true,
     created_at: ms(o.created_at),
@@ -81,7 +91,14 @@ export function toApproval(v: unknown): Approval | null {
     result: o.result ?? null,
     error: opt(o.error),
     user_id: s(o.user_id),
+    operation_key: opt(o.operation_key),
   };
+}
+
+function toTarget(v: unknown): ApprovalTarget | null {
+  const o = obj(v);
+  const c = s(o.class);
+  return c ? { class: c, environment: opt(o.environment) } : null;
 }
 
 /** The status as of `now`: a pending request past its expiry is expired, even before the next poll. */

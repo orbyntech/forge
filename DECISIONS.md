@@ -6377,3 +6377,11 @@ hand.
 **Why.** Before this, an operation key protected only queued changes: a retried direct run ran twice, and a stop mid-run left no trace to reconcile. Reusing the approvals table gives one history, one sweep and one console page.
 
 **Trade-offs.** Every direct change adds a row (kept 90 days). The console list reads the newest 200 rows, so a very busy auto connection can push older entries off that page; the audit log keeps the full record. A failure to write the outcome is logged, not returned, because the change already ran.
+
+## D-215 The console shows the MCP setup from local checks only
+
+**Decision.** `GET /api/v1/mcp/status` gives any signed-in person the MCP address and checks Forge makes on itself: MCP turned on, a pinned public address, https, and whether the host is loopback, link-local or private. Holders of `user.manage` also get the `[mcp]` settings and counts of active connections and waiting approvals. The console shows these under **Profile → Tokens & API keys → AI integrations**, with setup steps per app, and never edits `[mcp]` settings: they stay in `forge.toml` and need a restart. Connected apps also show each connection's scope and its waiting requests.
+
+**Why.** People need the exact address and an honest reason when an AI app cannot connect. Forge does not make outbound calls to AI providers to test reachability, so the page says what it checked and what it cannot know.
+
+**Trade-offs.** A passing check does not prove that a cloud AI provider can reach Forge (firewalls, proxies, certificates). Setup steps for third-party apps can go out of date between app versions.
