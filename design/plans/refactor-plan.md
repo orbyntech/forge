@@ -118,8 +118,8 @@ on the machine during the `dev` build, so treat it as within a minute or so.
 
 | Profile | Wall time | Units | Critical path |
 | --- | --- | --- | --- |
-| `dev` | 12 min 30 s | 847 | `forge-server` library (527 s, from 194 s to 721 s) |
-| `perf` (thin LTO, 16 codegen units) | 20 min 23 s | 939 | `forge-server` library (685 s, from 341 s to 1,026 s), then its binary (162 s) |
+| `dev` | 12 min 30 s | 847 | `libduckdb-sys` build script (636 s), `duckdb`, `forge-analytics-duckdb`, `forge-analytics-worker`; ends at 750 s |
+| `perf` (thin LTO, 16 codegen units) | 20 min 23 s | 939 | The same DuckDB chain (1,017 s for the build script); ends at 1,223 s |
 
 The ten slowest units. A unit is one crate target; the `perf` binaries
 include their link-time optimisation:
@@ -137,9 +137,12 @@ include their link-time optimisation:
 | 9 | `forge-store` | 42 s | `libsqlite3-sys` build script | 159 s |
 | 10 | `cranelift-assembler-x64` | 36 s | `cedar-policy-core` | 139 s |
 
-`libduckdb-sys` is the longest unit in both profiles but runs alongside the
-rest; `forge-server` decides the wall time. In `perf`, five binaries spend
-five to twelve minutes each in thin LTO.
+The DuckDB chain decides the wall time, but `forge-server` is close behind:
+its binary is done 17 s (`dev`) and 35 s (`perf`) before the analytics
+worker. The library runs from 194 s to 721 s in `dev`, and from 341 s to
+1,026 s plus 162 s for the binary in `perf`. Taking DuckDB out (B3) saves
+little wall time until `forge-server` gets faster too. In `perf`, five
+binaries spend five to twelve minutes each in thin LTO.
 
 **CI with a cold cache.** The last **Rust (Linux)** job without a cache
 (`rust-cache`: "No cache found") is run 46147258748, a push to `master` at
