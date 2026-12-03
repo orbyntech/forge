@@ -13,16 +13,16 @@ use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 use crate::{Global, connect, target};
 
-fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
+pub(crate) fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);
     Ok(())
 }
 
-fn enc(s: &str) -> String {
+pub(crate) fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-fn looks_like_id(s: &str) -> bool {
+pub(crate) fn looks_like_id(s: &str) -> bool {
     s.len() == 36
         && s.bytes().filter(|&b| b == b'-').count() == 4
         && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
@@ -45,7 +45,7 @@ pub(crate) async fn resolve_environment(api: &mut Api, ns: &str) -> Result<Strin
 
 // ------------------------------------------------------------------ stacks
 
-const STACK_COLS: &[Col] = &[
+pub(crate) const STACK_COLS: &[Col] = &[
     ("ID", "/id"),
     ("NAME", "/name"),
     ("KIND", "/kind"),
@@ -266,11 +266,11 @@ pub(crate) fn read_text(spec: &str) -> Result<String> {
     std::fs::read_to_string(spec).map_err(|e| CliError::usage(format!("{spec}: {e}")))
 }
 
-fn read_env(path: Option<&std::path::Path>) -> Result<Option<String>> {
+pub(crate) fn read_env(path: Option<&std::path::Path>) -> Result<Option<String>> {
     path.map(|p| std::fs::read_to_string(p).map_err(|e| CliError::usage(format!("{}: {e}", p.display())))).transpose()
 }
 
-async fn stack_edit(g: &Global, api: &mut Api, server: &str, cmd: StackEditCmd) -> Result<()> {
+pub(crate) async fn stack_edit(g: &Global, api: &mut Api, server: &str, cmd: StackEditCmd) -> Result<()> {
     match cmd {
         StackEditCmd::Create { name, environment, node, compose, env_file, dir, note, dry_run } => {
             let mut body = json!({
@@ -361,7 +361,7 @@ pub(crate) async fn resolve_stack(api: &mut Api, stack: &str, environment: Optio
     }
 }
 
-fn job_ids(v: &Value) -> Vec<String> {
+pub(crate) fn job_ids(v: &Value) -> Vec<String> {
     match v {
         Value::Array(a) => a.iter().filter_map(|j| j["id"].as_str().map(str::to_owned)).collect(),
         Value::Object(_) => v["id"].as_str().map(str::to_owned).into_iter().collect(),
@@ -370,7 +370,7 @@ fn job_ids(v: &Value) -> Vec<String> {
 }
 
 /// Shows the jobs a mutation started, or waits for them first.
-async fn jobs_result(g: &Global, api: &mut Api, started: Value, wait: bool, timeout: u64) -> Result<()> {
+pub(crate) async fn jobs_result(g: &Global, api: &mut Api, started: Value, wait: bool, timeout: u64) -> Result<()> {
     if !wait {
         return show(g, &started, Some(&[("JOB", "/id"), ("KIND", "/kind"), ("STATUS", "/status")]));
     }
@@ -1381,7 +1381,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
 /// The node of a service placed on exactly one node, for commands whose
 /// `--node` may then be left out.
-fn only_node(a: &Value, app: &str) -> Result<String> {
+pub(crate) fn only_node(a: &Value, app: &str) -> Result<String> {
     let nodes: Vec<&str> =
         a["instances"].as_array().into_iter().flatten().filter_map(|i| i["server_id"].as_str()).collect();
 
@@ -1398,20 +1398,20 @@ fn only_node(a: &Value, app: &str) -> Result<String> {
     }
 }
 
-fn service_id(a: &Value) -> String {
+pub(crate) fn service_id(a: &Value) -> String {
     a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned()
 }
 
 /// Instances that run now. `state` is what the node last reported (`active`
 /// for a systemd unit or a running container); `status` is Forge's
 /// lifecycle (`pending`, `deployed`, `failed`, …) and says nothing about it.
-fn running_count(instances: &[Value]) -> usize {
+pub(crate) fn running_count(instances: &[Value]) -> usize {
     instances.iter().filter(|i| matches!(i["state"].as_str(), Some("running" | "active"))).count()
 }
 
 /// What a deploy installs first, from the jobs it started: one line naming
 /// the packages, or `None` when every node had what the service needs.
-fn install_note(started: &Value) -> Option<String> {
+pub(crate) fn install_note(started: &Value) -> Option<String> {
     let installs: Vec<&Value> =
         started.as_array().into_iter().flatten().filter(|j| j["kind"] == "package.action").collect();
 
@@ -1432,7 +1432,7 @@ fn install_note(started: &Value) -> Option<String> {
 
 /// Secret values of `--secret-env`. A bare `KEY` reads stdin, which
 /// `--file @-` already uses for the definition.
-fn secrets_for(flags: &AppFlags, file: Option<&str>) -> Result<Vec<(String, String)>> {
+pub(crate) fn secrets_for(flags: &AppFlags, file: Option<&str>) -> Result<Vec<(String, String)>> {
     use std::io::IsTerminal as _;
     let specs = appspec::parse_secret_env(&flags.secret_env)?;
 
@@ -1454,7 +1454,7 @@ fn secrets_for(flags: &AppFlags, file: Option<&str>) -> Result<Vec<(String, Stri
 }
 
 /// Environment id → name, for display (best effort).
-async fn environment_names(api: &mut Api) -> std::collections::HashMap<String, String> {
+pub(crate) async fn environment_names(api: &mut Api) -> std::collections::HashMap<String, String> {
     let all = api.get("/api/v1/environments").await.unwrap_or(Value::Null);
     all.as_array()
         .into_iter()
@@ -1463,11 +1463,11 @@ async fn environment_names(api: &mut Api) -> std::collections::HashMap<String, S
         .collect()
 }
 
-const INSTANCE_COLS: &[Col] =
+pub(crate) const INSTANCE_COLS: &[Col] =
     &[("NODE", "/node"), ("ROLE", "/role"), ("STATUS", "/status"), ("STATE", "/state"), ("ERROR", "/last_error")];
 
 /// Instances with node names instead of server ids.
-fn instance_rows(v: &Value, names: &std::collections::HashMap<String, String>) -> Vec<Value> {
+pub(crate) fn instance_rows(v: &Value, names: &std::collections::HashMap<String, String>) -> Vec<Value> {
     v.as_array()
         .into_iter()
         .flatten()
@@ -1486,7 +1486,7 @@ fn instance_rows(v: &Value, names: &std::collections::HashMap<String, String>) -
 
 /// Spec fields that only containers use (the server refuses them for
 /// services and jobs).
-const CONTAINER_ONLY: &[&str] = &[
+pub(crate) const CONTAINER_ONLY: &[&str] = &[
     "image",
     "entrypoint",
     "volumes",
@@ -1505,7 +1505,7 @@ const CONTAINER_ONLY: &[&str] = &[
 /// one line per instance with the node's name.
 /// One line per node: "approved privileged by X at T", and whether a
 /// webhook or watched tag may still deploy with it.
-fn approval_lines(a: &Value, names: &std::collections::HashMap<String, String>) -> Vec<String> {
+pub(crate) fn approval_lines(a: &Value, names: &std::collections::HashMap<String, String>) -> Vec<String> {
     a.as_array()
         .into_iter()
         .flatten()
@@ -1527,7 +1527,7 @@ fn approval_lines(a: &Value, names: &std::collections::HashMap<String, String>) 
 }
 
 /// A watched tag as people read it: interval, window, last check and result.
-fn watch_summary(w: &Value) -> Value {
+pub(crate) fn watch_summary(w: &Value) -> Value {
     let window = w["window"].as_object().map(|o| {
         let hm = |m: &Value| m.as_u64().map_or_else(String::new, |m| format!("{:02}:{:02}", m / 60, m % 60));
         format!("{}-{} UTC", hm(&o["start"]), hm(&o["end"]))
@@ -1545,7 +1545,7 @@ fn watch_summary(w: &Value) -> Value {
     })
 }
 
-fn app_summary(
+pub(crate) fn app_summary(
     v: &Value,
     names: &std::collections::HashMap<String, String>,
     ns_names: &std::collections::HashMap<String, String>,
@@ -1622,7 +1622,7 @@ fn app_summary(
 }
 
 /// Log lines from a `logs` or `follow` result (`{lines}` or text).
-fn log_text(r: &Value) -> String {
+pub(crate) fn log_text(r: &Value) -> String {
     match r {
         Value::String(s) => s.clone(),
         Value::Object(_) => r["lines"].as_str().or_else(|| r["output"].as_str()).unwrap_or_default().to_owned(),
@@ -1634,7 +1634,7 @@ fn log_text(r: &Value) -> String {
 /// `forge services logs --follow`: one `follow` segment after another (each
 /// about 50 s on the node), printing the live output and continuing from
 /// the cursor each segment returns.
-async fn follow_logs(g: &Global, api: &mut Api, path: &str, tail: u32) -> Result<()> {
+pub(crate) async fn follow_logs(g: &Global, api: &mut Api, path: &str, tail: u32) -> Result<()> {
     use std::io::Write as _;
     let mut cursor = String::new();
     let mut first = true;
@@ -1700,7 +1700,7 @@ async fn follow_logs(g: &Global, api: &mut Api, path: &str, tail: u32) -> Result
 }
 
 /// The app root of `app` on node `server` (by service id, else by its folder).
-async fn app_root(api: &mut Api, server: &str, app: &Value) -> Result<Option<String>> {
+pub(crate) async fn app_root(api: &mut Api, server: &str, app: &Value) -> Result<Option<String>> {
     let v = api.get(&format!("/api/v1/servers/{server}/files/roots")).await?;
     let id = service_id(app);
     let roots: Vec<&Value> = v["roots"].as_array().into_iter().flatten().collect();
@@ -1720,7 +1720,7 @@ async fn app_root(api: &mut Api, server: &str, app: &Value) -> Result<Option<Str
 
 /// `forge services files`: runs the file operation on each node with that
 /// node's app root.
-async fn app_files(g: &Global, api: &mut Api, app: &Value, nodes: &[String], op: AppFilesCmd) -> Result<()> {
+pub(crate) async fn app_files(g: &Global, api: &mut Api, app: &Value, nodes: &[String], op: AppFilesCmd) -> Result<()> {
     use crate::filescmd::FilesCmd;
     let name = app["name"].as_str().unwrap_or("?").to_owned();
     let mut targets: Vec<(String, String)> = Vec::new();
