@@ -24,7 +24,8 @@ PowerDNS, guacd, databases) and never reimplements them.
   plan for code quality, crate structure and build speed.
   `design/plans/code-quality.md` is the detailed work list it draws on.
 - **Repository:** `github.com/orbyntech/forge` holds the source, releases and
-  issues. Contributors fork it and open PRs into `master` (see `CONTRIBUTING.md`).
+  issues. Contributors fork it and open PRs into `develop` while the refactor
+  runs (see Workflow and `CONTRIBUTING.md`).
 
 ## Layout
 
@@ -285,11 +286,17 @@ pub fn process_orders(orders: &[Order], limit: usize) -> Result<Summary, Error> 
 
 ## Workflow
 
-- There is one long-lived branch, `master` (the default). Fork
-  `orbyntech/forge`, clone your fork, and branch from `upstream/master`
-  (`feat/…`, `fix/…`, `docs/…`, `chore/…`). Open a PR into `master`; it is
-  squash-merged. CI runs on every PR into `master` and every push to it.
-  Releases are tags on `master`; a tag runs the release pipeline.
+- There are two long-lived branches while the refactor in
+  `design/plans/refactor-plan.md` runs:
+  - `develop` takes all work. Fork `orbyntech/forge`, clone your fork, and
+    branch from `upstream/develop` (`feat/…`, `fix/…`, `docs/…`, `chore/…`).
+    Open a PR into `develop`; it is squash-merged.
+  - `master` (the default) is the released line. It changes only when
+    `develop` is merged into it through one pull request, after the refactor
+    is finished.
+  - CI runs, in full, on every PR into either branch and every push to them.
+  - Releases are tags on `master`; a tag runs the release pipeline. No
+    release is cut until the refactor is finished.
 - Work in that one clone. Don't create git worktrees or sibling copies.
 - Make small commits with imperative subjects.
 - Keep `DECISIONS.md` current for significant choices.

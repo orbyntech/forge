@@ -13,10 +13,10 @@ pull requests from forks. Nobody pushes to the main repository directly.
    cd forge
    git remote add upstream https://github.com/orbyntech/forge.git
    ```
-3. **Branch from `master`**:
+3. **Branch from `develop`**:
    ```sh
    git fetch upstream
-   git switch -c <topic> upstream/master
+   git switch -c <topic> upstream/develop
    ```
 4. **Make the change, with docs.** Read [`CLAUDE.md`](CLAUDE.md) for the
    architecture, security and code-quality rules. Reviews apply them.
@@ -31,12 +31,15 @@ pull requests from forks. Nobody pushes to the main repository directly.
    (cd src/console && npm ci && npm run build)
    (cd docs && npm ci && npm run build)
    ```
-6. **Push to your fork** and open a pull request into `orbyntech/forge:master`.
+6. **Push to your fork** and open a pull request into `orbyntech/forge:develop`.
    Fill in the PR template.
 
 The first time you contribute, CI on your PR waits for a maintainer to approve it.
-`master` is the only long-lived branch. Pull requests into it are
-squash-merged, and CI runs on every pull request and every push to `master`.
+While the refactor in `design/plans/refactor-plan.md` runs, there are two
+long-lived branches. `develop` takes all work: pull requests go into it and
+are squash-merged. `master` (the default) is the released line; `develop` is
+merged into it through one pull request once the refactor is finished. CI
+runs on every pull request into either branch and every push to them.
 Releases are tags on `master` (`vX.Y.Z`, or `vX.Y.Z-rc-NN` for a release
 candidate); pushing a tag runs the release pipeline.
 
