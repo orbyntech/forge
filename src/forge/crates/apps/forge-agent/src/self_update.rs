@@ -47,11 +47,11 @@ pub const CONFIRM_WITHIN: Duration = Duration::from_secs(300);
 /// Helper starts allowed with the marker present before rolling back.
 pub const MAX_STARTS: u32 = 3;
 /// How often the watchdog looks at the agent's restart counter.
-const WATCH_EVERY: Duration = Duration::from_secs(5);
+pub(crate) const WATCH_EVERY: Duration = Duration::from_secs(5);
 /// Largest binary accepted (bytes).
-const MAX_BYTES: u64 = 200 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 200 * 1024 * 1024;
 /// How long a staged binary may take to print its version.
-const DRY_RUN_LIMIT: Duration = Duration::from_secs(30);
+pub(crate) const DRY_RUN_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UpdateSpec {
@@ -78,7 +78,7 @@ pub struct Pending {
     pub agent_restarts_base: Option<u32>,
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -87,9 +87,9 @@ fn now_ms() -> i64 {
 
 /// Root-only state of the helper (staging, authoritative markers).
 pub const HELPER_STATE: &str = "/var/lib/forge-agent-helper";
-const PENDING: &str = "update-pending.json";
+pub(crate) const PENDING: &str = "update-pending.json";
 /// Largest marker read (bytes).
-const MAX_MARKER: u64 = 64 * 1024;
+pub(crate) const MAX_MARKER: u64 = 64 * 1024;
 
 /// The agent's copy of the pending marker, in its state directory. The agent
 /// only checks that it exists; the helper keeps the real one in [`HELPER_STATE`].
@@ -126,7 +126,7 @@ pub(crate) fn ensure_private_dir(dir: &Path) -> Result<(), String> {
 
 /// A temporary name next to `path` that no other writer uses: the file
 /// name, the process id and 64 random bits.
-fn unique_tmp(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn unique_tmp(path: &Path) -> Result<PathBuf, String> {
     use ring::rand::SecureRandom as _;
     let mut r = [0u8; 8];
     ring::rand::SystemRandom::new().fill(&mut r).map_err(|_| "no randomness for a temporary name".to_owned())?;
@@ -230,24 +230,24 @@ pub(crate) fn sha256_nofollow(path: &Path, max: u64) -> std::io::Result<(String,
 }
 
 /// Reads a marker without following a link at its path.
-fn read_marker(path: &Path) -> Option<Pending> {
+pub(crate) fn read_marker(path: &Path) -> Option<Pending> {
     serde_json::from_slice(&read_nofollow(path, MAX_MARKER)?).ok()
 }
 
 /// Records the pending update: the real marker in `state`, the agent's copy in `agent_dir`.
-fn save_pending(p: &Pending, agent_dir: &Path, state: &Path) -> Result<(), String> {
+pub(crate) fn save_pending(p: &Pending, agent_dir: &Path, state: &Path) -> Result<(), String> {
     let raw = serde_json::to_vec(p).map_err(|e| e.to_string())?;
     write_nofollow(&state.join(PENDING), &raw)?;
 
     write_nofollow(&marker(agent_dir), &raw)
 }
 
-fn prev(p: &Path) -> PathBuf {
+pub(crate) fn prev(p: &Path) -> PathBuf {
     sibling(p, ".prev")
 }
 
 /// `<path><suffix>` in the same folder.
-fn sibling(p: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn sibling(p: &Path, suffix: &str) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(suffix);
 
@@ -277,7 +277,7 @@ impl Layout {
         }
     }
 
-    fn bins(&self) -> [&Path; 2] {
+    pub(crate) fn bins(&self) -> [&Path; 2] {
         [&self.agent_bin, &self.helper_bin]
     }
 }
@@ -393,11 +393,11 @@ pub fn validate(u: &UpdateSpec) -> Result<(), String> {
     Ok(())
 }
 
-fn sha256_file(p: &Path) -> Result<String, String> {
+pub(crate) fn sha256_file(p: &Path) -> Result<String, String> {
     sha256_nofollow(p, MAX_BYTES).map(|(hex, _)| hex).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-fn download(url: &str, to: &Path) -> Result<(), CommandError> {
+pub(crate) fn download(url: &str, to: &Path) -> Result<(), CommandError> {
     let out = std::process::Command::new("curl")
         .args([
             "-fsSL",
@@ -433,7 +433,7 @@ fn download(url: &str, to: &Path) -> Result<(), CommandError> {
     }
 }
 
-fn restart_later() -> Result<(), String> {
+pub(crate) fn restart_later() -> Result<(), String> {
     // After this reply: restart helper and agent outside this process.
     let out = std::process::Command::new("systemd-run")
         .args([
@@ -473,31 +473,31 @@ pub fn apply(u: &UpdateSpec, agent_dir: &Path) -> Result<Value, CommandError> {
 /// after the pending marker is written. A helper that finds it finishes or
 /// undoes the swap by the files' hashes ([`recover_in`]).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-struct Intent {
-    from: String,
-    to: String,
-    files: Vec<IntentFile>,
+pub(crate) struct Intent {
+    pub(crate) from: String,
+    pub(crate) to: String,
+    pub(crate) files: Vec<IntentFile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-struct IntentFile {
-    path: PathBuf,
+pub(crate) struct IntentFile {
+    pub(crate) path: PathBuf,
     /// The hash before the swap; `None` when the file did not exist.
-    old: Option<String>,
-    new: String,
+    pub(crate) old: Option<String>,
+    pub(crate) new: String,
 }
 
-const INTENT: &str = "update-intent.json";
-const LOCK: &str = "update.lock";
+pub(crate) const INTENT: &str = "update-intent.json";
+pub(crate) const LOCK: &str = "update.lock";
 
 /// Held while an update runs: one at a time per node, across helper
 /// processes (`flock` on `update.lock`, released when dropped).
-struct UpdateLock {
-    _file: std::fs::File,
+pub(crate) struct UpdateLock {
+    pub(crate) _file: std::fs::File,
 }
 
 impl UpdateLock {
-    fn acquire(state: &Path) -> Result<Self, CommandError> {
+    pub(crate) fn acquire(state: &Path) -> Result<Self, CommandError> {
         let path = state.join(LOCK);
         let file = std::fs::OpenOptions::new()
             .create(true)
@@ -514,7 +514,7 @@ impl UpdateLock {
 }
 
 /// The hash of `p`, `None` when it does not exist.
-fn hash_of(p: &Path) -> Result<Option<String>, String> {
+pub(crate) fn hash_of(p: &Path) -> Result<Option<String>, String> {
     match sha256_nofollow(p, MAX_BYTES) {
         Ok((h, _)) => Ok(Some(h)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -523,7 +523,7 @@ fn hash_of(p: &Path) -> Result<Option<String>, String> {
 }
 
 /// Flushes a folder's entries (renames) to disk.
-fn sync_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn sync_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
     std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| format!("{}: {e}", dir.display()))?;
     #[cfg(not(unix))]
@@ -534,7 +534,7 @@ fn sync_dir(dir: &Path) -> Result<(), String> {
 /// Installs `src` at `dst` (expected hash `want`), keeping the current file
 /// as `dst.prev`: a copy to `dst.new` in the same folder, fsync, a second
 /// hash, then one rename and an fsync of the folder.
-fn install_file(src: &Path, dst: &Path, want: &str) -> Result<(), String> {
+pub(crate) fn install_file(src: &Path, dst: &Path, want: &str) -> Result<(), String> {
     use std::io::Write as _;
     let new = sibling(dst, ".new");
     let _ = std::fs::remove_file(&new);
@@ -574,7 +574,7 @@ fn install_file(src: &Path, dst: &Path, want: &str) -> Result<(), String> {
 /// complete and only the pending marker is written; otherwise every file
 /// that has its new hash gets its `.prev` back. Returns what it did, and
 /// restarts the services when it changed binaries.
-fn recover_in(l: &Layout, host: &dyn UpdateHost) -> Option<&'static str> {
+pub(crate) fn recover_in(l: &Layout, host: &dyn UpdateHost) -> Option<&'static str> {
     let path = l.state.join(INTENT);
     let intent: Intent = serde_json::from_slice(&read_nofollow(&path, MAX_MARKER)?).ok()?;
     let current: Vec<Option<String>> = intent.files.iter().map(|f| hash_of(&f.path).ok().flatten()).collect();
@@ -645,7 +645,7 @@ pub fn recover(agent_dir: &Path) -> Option<&'static str> {
 }
 
 /// The version `<bin> --version` prints (`forge-agent 1.2.3`).
-fn reported_version(host: &dyn UpdateHost, bin: &Path, want: &str) -> Result<(), CommandError> {
+pub(crate) fn reported_version(host: &dyn UpdateHost, bin: &Path, want: &str) -> Result<(), CommandError> {
     let out = host.report_version(bin).map_err(CommandError::from)?;
     if out.split_whitespace().nth(1) == Some(want) {
         Ok(())
@@ -655,7 +655,7 @@ fn reported_version(host: &dyn UpdateHost, bin: &Path, want: &str) -> Result<(),
     }
 }
 
-fn apply_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> Result<Value, CommandError> {
+pub(crate) fn apply_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> Result<Value, CommandError> {
     validate(u)?;
 
     if !host.supervised() {
@@ -713,7 +713,7 @@ fn apply_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> Result<Value, 
 
 /// Downloads, checks and dry-runs both binaries in `stage`, then swaps them
 /// in under the intent marker and writes the pending marker.
-fn stage_and_swap(
+pub(crate) fn stage_and_swap(
     u: &UpdateSpec,
     l: &Layout,
     host: &dyn UpdateHost,
@@ -779,7 +779,7 @@ pub fn rollback(agent_dir: &Path, reason: &str) -> bool {
 
 /// Returns false, doing nothing, while an update holds the lock (the
 /// watchdog tries again on its next tick).
-fn rollback_in(l: &Layout, host: &dyn UpdateHost, reason: &str) -> bool {
+pub(crate) fn rollback_in(l: &Layout, host: &dyn UpdateHost, reason: &str) -> bool {
     let Ok(_lock) = UpdateLock::acquire(&l.state) else { return false };
     eprintln!("forge-agent-helper: self-update rollback ({reason})");
 
@@ -805,7 +805,7 @@ pub fn confirm(agent_dir: &Path) -> Result<Value, String> {
     confirm_in(&Layout::system(agent_dir))
 }
 
-fn confirm_in(l: &Layout) -> Result<Value, String> {
+pub(crate) fn confirm_in(l: &Layout) -> Result<Value, String> {
     let (agent_dir, state) = (l.agent_dir.as_path(), l.state.as_path());
 
     // Never while an update runs or a swap is half done: confirming removes
@@ -851,7 +851,7 @@ pub fn watchdog_start(agent_dir: &Path) -> Option<Duration> {
     watchdog_start_in(&Layout::system(agent_dir), &SystemHost)
 }
 
-fn watchdog_start_in(l: &Layout, host: &dyn UpdateHost) -> Option<Duration> {
+pub(crate) fn watchdog_start_in(l: &Layout, host: &dyn UpdateHost) -> Option<Duration> {
     let (agent_dir, state) = (l.agent_dir.as_path(), l.state.as_path());
 
     // An update started by an older helper only left the agent's copy: adopt it.
@@ -877,7 +877,7 @@ fn watchdog_start_in(l: &Layout, host: &dyn UpdateHost) -> Option<Duration> {
 
 /// How often systemd restarted the agent unit by itself (`NRestarts`). A
 /// manual restart, like the one the update does, does not count.
-fn agent_restarts() -> Option<u32> {
+pub(crate) fn agent_restarts() -> Option<u32> {
     let out = std::process::Command::new("/bin/systemctl")
         .args(["show", "forge-agent.service", "--property=NRestarts", "--value"])
         .output()
@@ -892,7 +892,7 @@ fn agent_restarts() -> Option<u32> {
 
 /// Records what the agent's restart counter shows now. True when systemd has
 /// restarted the agent [`MAX_STARTS`] times since the update: a crash loop.
-fn agent_crash_loop_in(agent_dir: &Path, state: &Path, restarts: u32) -> bool {
+pub(crate) fn agent_crash_loop_in(agent_dir: &Path, state: &Path, restarts: u32) -> bool {
     let Some(mut p) = read_marker(&state.join(PENDING)) else { return false };
 
     // First reading, or systemd reset its counter (the update's own restart).
@@ -951,7 +951,7 @@ pub async fn watchdog(agent_dir: PathBuf) {
 
 /// Folder of the installed binaries.
 #[cfg(target_os = "linux")]
-const BIN_DIR: &str = "/usr/local/bin";
+pub(crate) const BIN_DIR: &str = "/usr/local/bin";
 
 /// What the helper sees on this host, for [`assess`]. Plain values, so the
 /// assessment is tested without a host.
@@ -1005,7 +1005,7 @@ pub fn assess(p: &HostProbe) -> forge_proto::facts::SelfUpdateCapability {
 }
 
 /// Whether `curl` is on `PATH` (or in the usual places).
-fn curl_installed() -> bool {
+pub(crate) fn curl_installed() -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
         .chain(["/usr/bin", "/bin", "/usr/local/bin"].map(PathBuf::from))
