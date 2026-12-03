@@ -22,6 +22,7 @@ pub mod auth;
 pub mod bootstrap;
 pub mod captcha;
 pub mod challenge;
+pub mod client_metadata;
 pub mod config;
 pub mod console_access;
 pub mod container_exec;

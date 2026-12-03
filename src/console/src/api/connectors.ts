@@ -44,7 +44,8 @@ export interface ConnectorClient {
 
 export interface ConsentRequest {
   request_id: string;
-  client: { client_id: string; name: string; registered_at: number | null };
+  /** `metadata_host`: the site that publishes the app's metadata document (CIMD), if it has one. */
+  client: { client_id: string; name: string; registered_at: number | null; metadata_host: string | null };
   redirect_uri: string;
   redirect_host: string;
   resource: string;
@@ -219,7 +220,12 @@ export const useConsentRequest = (id: string) =>
           status: "ok",
           request: {
             request_id: s(o.request_id) || id,
-            client: { client_id: s(c.client_id), name: s(c.name) || "Unnamed connector", registered_at: ms(c.registered_at) },
+            client: {
+              client_id: s(c.client_id),
+              name: s(c.name) || "Unnamed connector",
+              registered_at: ms(c.registered_at),
+              metadata_host: s(c.metadata_host) || null,
+            },
             redirect_uri,
             redirect_host: s(o.redirect_host) || uriHost(redirect_uri),
             resource: s(o.resource),

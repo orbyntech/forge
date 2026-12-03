@@ -126,6 +126,7 @@ pub async fn authorization_server_metadata(State(state): State<AppState>) -> Api
 
     if state.config.mcp.enabled {
         m["registration_endpoint"] = json!(format!("{iss}/oauth/register"));
+        m["client_id_metadata_document_supported"] = json!(state.identity.supports_client_metadata());
     }
 
     Ok(Json(m))
@@ -239,10 +240,20 @@ pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterReq
 
 // ------------------------------------------------------------ authorize + consent
 
-/// `GET /oauth/authorize` for a registered connector: checks the request,
-/// then sends the signed-in person to the consent page. Nothing is issued
-/// without their approval. Errors are shown, never redirected, until the
-/// redirect URI is known to be registered.
+fn login_redirect(next: &str) -> Response {
+    let login = format!("/login?next={}", url::form_urlencoded::byte_serialize(next.as_bytes()).collect::<String>());
+
+    Redirect::to(&login).into_response()
+}
+
+/// `GET /oauth/authorize` for a connector: checks the request, then sends
+/// the signed-in person to the consent page. Nothing is issued without
+/// their approval. Errors are shown, never redirected, until the redirect
+/// URI is known to be registered.
+///
+/// A connector that names itself by a metadata document URL (CIMD) has the
+/// document read first, and only for a signed-in person: an anonymous
+/// request cannot make Forge fetch a URL.
 pub async fn connector_authorize(
     state: &AppState,
     headers: &HeaderMap,
@@ -251,7 +262,8 @@ pub async fn connector_authorize(
 ) -> ApiResult<Response> {
     enabled(state)?;
     let resource = resource_url(state)?;
-    if q.resource.as_deref().is_some_and(|r| r.trim_end_matches('/') != resource) {
+
+    if q.resource.as_deref().is_some_and(|r| !forge_identity::same_resource(r, &resource)) {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "invalid_target",
@@ -259,20 +271,26 @@ pub async fn connector_authorize(
         ));
     }
 
-    let client = state
-        .identity
-        .check_connector_request(&q.client_id, &q.redirect_uri, &q.code_challenge, &q.code_challenge_method)
-        .await?;
-
     let session = match cookie(headers, SESSION_COOKIE) {
         Some(t) => state.identity.authenticate(t, SessionKind::Web).await?,
         None => None,
     };
 
+    if forge_identity::is_metadata_client_id(&q.client_id) {
+        if session.is_none() {
+            return Ok(login_redirect(&login_next));
+        }
+
+        state.identity.resolve_metadata_client(&q.client_id, state.config.mcp.registrations_per_hour).await?;
+    }
+
+    let client = state
+        .identity
+        .check_connector_request(&q.client_id, &q.redirect_uri, &q.code_challenge, &q.code_challenge_method)
+        .await?;
+
     let Some(session) = session else {
-        let login =
-            format!("/login?next={}", url::form_urlencoded::byte_serialize(login_next.as_bytes()).collect::<String>());
-        return Ok(Redirect::to(&login).into_response());
+        return Ok(login_redirect(&login_next));
     };
 
     let id = state.consents.insert(PendingConsent {
@@ -323,7 +341,15 @@ pub async fn consent_get(
 
     Ok(Json(json!({
         "request_id": id,
-        "client": { "client_id": client.client_id, "name": client.name, "registered_at": client.created_at },
+        "client": {
+            "client_id": client.client_id,
+            "name": client.name,
+            "registered_at": client.created_at,
+            // A metadata document client is identified by the site that
+            // publishes its document; a registered one by nothing but its id.
+            "metadata_host": forge_identity::is_metadata_client_id(&client.client_id)
+                .then(|| forge_identity::redirect_host(&client.client_id)),
+        },
         "redirect_uri": p.redirect_uri,
         "redirect_host": forge_identity::redirect_host(&p.redirect_uri),
         "resource": p.resource,

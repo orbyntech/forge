@@ -1058,3 +1058,224 @@ async fn oversized_requests_are_refused_before_they_are_read() {
         assert_eq!(r.headers()["allow"], "POST");
     }
 }
+
+// ------------------------------------------------------------ OAuth interoperability (MCP-02)
+
+/// A Forge that may read client metadata documents from loopback over
+/// `http` (labs and tests only).
+async fn start_mcp_local_metadata() -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_config(dir.path());
+    let api = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let agent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    config.public_url = Some(format!("http://{}", api.local_addr().unwrap()));
+    config.mcp.enabled = true;
+    config.mcp.metadata_allow_local = true;
+    config.dev_skip_mfa = false;
+    let state = Services::build(config).await.unwrap();
+    let init =
+        forge_server::bootstrap::init_admin(&state, None, Some(ADMIN_EMAIL), "Admin", PASSWORD, false).await.unwrap();
+    let app = App::start_with(state, api, agent).unwrap();
+
+    Harness {
+        base: format!("http://{}", app.api_addr),
+        agent_url: format!("https://127.0.0.1:{}", app.agent_addr.port()),
+        default_org: init.workspace_id.to_string(),
+        app,
+        dir,
+    }
+}
+
+/// Serves metadata documents on `listener`; returns how many were fetched.
+fn serve_documents(
+    listener: TcpListener,
+    docs: Vec<(&'static str, Value)>,
+) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let mut router = axum::Router::new();
+
+    for (path, doc) in docs {
+        let hits = hits.clone();
+        router = router.route(
+            path,
+            axum::routing::get(move || {
+                hits.fetch_add(1, Ordering::SeqCst);
+                let d = doc.clone();
+                async move { axum::Json(d) }
+            }),
+        );
+    }
+
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    hits
+}
+
+/// `GET /oauth/authorize` for `client_id`, not following the redirect.
+async fn authorize(
+    http: &reqwest::Client,
+    h: &Harness,
+    client_id: &str,
+    redirect: &str,
+    resource: &str,
+) -> reqwest::Response {
+    http.get(format!("{}/oauth/authorize", h.base))
+        .query(&[
+            ("response_type", "code"),
+            ("client_id", client_id),
+            ("redirect_uri", redirect),
+            ("code_challenge", challenge().as_str()),
+            ("code_challenge_method", "S256"),
+            ("state", "st-1"),
+            ("resource", resource),
+        ])
+        .send()
+        .await
+        .unwrap()
+}
+
+fn location(r: &reqwest::Response) -> String {
+    r.headers().get("location").map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn connectors_named_by_a_metadata_document_sign_in_without_registering() {
+    use std::sync::atomic::Ordering;
+
+    let h = start_mcp_local_metadata().await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let anon = Client::anonymous(&h.base);
+    let res = format!("{}/mcp", h.base);
+    let docs = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", docs.local_addr().unwrap());
+    let id = format!("{base}/client.json");
+    let bad = format!("{base}/bad.json");
+    let hits = serve_documents(
+        docs,
+        vec![
+            (
+                "/client.json",
+                json!({
+                    "client_id": id,
+                    "client_name": "Test agent",
+                    "redirect_uris": [REDIRECT],
+                    "grant_types": ["authorization_code", "refresh_token"],
+                    "response_types": ["code"],
+                    "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
+                    "token_endpoint_auth_method": "private_key_jwt",
+                }),
+            ),
+            (
+                "/bad.json",
+                json!({
+                    "client_id": "https://elsewhere.example/client.json",
+                    "client_name": "X",
+                    "redirect_uris": [REDIRECT],
+                }),
+            ),
+        ],
+    );
+
+    let (_, asm) = anon.get("/.well-known/oauth-authorization-server").await;
+    assert_eq!(asm["client_id_metadata_document_supported"], true);
+    assert_eq!(asm["authorization_response_iss_parameter_supported"], true);
+    assert!(asm["token_endpoint_auth_methods_supported"].as_array().unwrap().contains(&json!("none")));
+
+    // Anonymous requests never make Forge fetch a URL.
+    let r = authorize(&anon.http, &h, &id, REDIRECT, &res).await;
+    assert!(r.status().is_redirection());
+    assert!(location(&r).starts_with("/login"), "{}", location(&r));
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    // Signed in: the document is read and the publisher is shown.
+    let r = authorize(&web.http, &h, &id, REDIRECT, &res).await;
+    let loc = location(&r);
+    assert!(loc.starts_with("/connect?request="), "{loc}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let request = loc.trim_start_matches("/connect?request=");
+    let (s, page) = web.get(&format!("/api/v1/oauth/consent/{request}")).await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    assert_eq!(page["client"]["client_id"], id.as_str());
+    assert_eq!(page["client"]["metadata_host"], base.trim_start_matches("http://"));
+
+    // The full flow: consent, code, token, tools.
+    let (tokens, _) = connect(&h, &web, &id, "read_only").await;
+    let access = tokens["access_token"].as_str().unwrap().to_owned();
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    assert!(list["result"]["tools"].is_array(), "{list}");
+    let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+    let form = [("grant_type", "refresh_token"), ("refresh_token", refresh.as_str()), ("client_id", id.as_str())];
+    let (s, t) = token(&h, &form).await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+
+    // Native clients pick a new loopback port each time (RFC 8252).
+    let r = authorize(&web.http, &h, &id, "http://127.0.0.1:50999/callback", &res).await;
+    assert!(location(&r).starts_with("/connect?request="), "any loopback port: {}", location(&r));
+
+    // Scheme and host of the resource compare without case.
+    let shouting = res.replacen("http://", "HTTP://", 1);
+    let r = authorize(&web.http, &h, &id, REDIRECT, &shouting).await;
+    assert!(location(&r).starts_with("/connect?request="), "{}", location(&r));
+
+    // A document that does not name itself, or a redirect it does not list, is refused.
+    assert_eq!(authorize(&web.http, &h, &bad, REDIRECT, &res).await.status(), StatusCode::BAD_REQUEST);
+    let r = authorize(&web.http, &h, &id, "https://evil.example/callback", &res).await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // A revoked client stays revoked: the document cannot bring it back.
+    let encoded = url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>();
+    let (s, d) = web.post(&format!("/api/v1/oauth/clients/{encoded}/revoke"), json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(authorize(&web.http, &h, &id, REDIRECT, &res).await.status(), StatusCode::BAD_REQUEST);
+    let next = t["refresh_token"].as_str().unwrap();
+    let form = [("grant_type", "refresh_token"), ("refresh_token", next), ("client_id", id.as_str())];
+    let (s, _) = token(&h, &form).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn metadata_documents_on_internal_addresses_are_never_fetched() {
+    use std::sync::atomic::Ordering;
+
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let res = format!("{}/mcp", h.base);
+    let docs = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = docs.local_addr().unwrap().port();
+    let hits = serve_documents(docs, vec![("/client.json", json!({}))]);
+
+    for id in [
+        format!("https://127.0.0.1:{port}/client.json"),
+        format!("https://localhost:{port}/client.json"),
+        format!("http://127.0.0.1:{port}/client.json"),
+        "https://169.254.169.254/latest/meta-data".to_owned(),
+        "https://[::ffff:127.0.0.1]/client.json".to_owned(),
+    ] {
+        let r = authorize(&web.http, &h, &id, REDIRECT, &res).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{id}");
+    }
+
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "no request reached the internal address");
+}
+
+#[tokio::test]
+async fn a_refresh_token_is_spent_once_even_by_concurrent_requests() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, reg) = register(&h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_owned();
+    let (tokens, _) = connect(&h, &web, &client_id, "read_only").await;
+    let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+    let form =
+        [("grant_type", "refresh_token"), ("refresh_token", refresh.as_str()), ("client_id", client_id.as_str())];
+
+    let (a, b) = tokio::join!(token(&h, &form), token(&h, &form));
+    let ok = [a.0, b.0].iter().filter(|s| **s == StatusCode::OK).count();
+    assert_eq!(ok, 1, "exactly one refresh wins: {a:?} {b:?}");
+
+    // Replaying the spent token fails too.
+    let (s, _) = token(&h, &form).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

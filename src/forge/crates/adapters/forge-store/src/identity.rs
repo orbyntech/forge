@@ -227,6 +227,15 @@ impl SessionRepository for Store {
         r.as_ref().map(session_row).transpose()
     }
 
+    async fn take_by_refresh(&self, refresh_hash: &str) -> DomainResult<Option<Session>> {
+        let r = sqlx::query("DELETE FROM sessions WHERE refresh_hash = $1 RETURNING *")
+            .bind(refresh_hash)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+        r.as_ref().map(session_row).transpose()
+    }
+
     async fn delete_session(&self, id_hash: &str) -> DomainResult<()> {
         sqlx::query("DELETE FROM sessions WHERE id_hash = $1")
             .bind(id_hash)

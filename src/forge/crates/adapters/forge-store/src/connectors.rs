@@ -58,6 +58,22 @@ impl ConnectorRepository for Store {
         Ok(())
     }
 
+    async fn save_metadata_client(&self, c: &OAuthClientRecord) -> DomainResult<()> {
+        sqlx::query(
+            "INSERT INTO oauth_clients (client_id, name, redirect_uris, created_at, created_ip, revoked_at, last_used_at)
+             VALUES ($1, $2, $3, $4, NULL, NULL, NULL)
+             ON CONFLICT (client_id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris",
+        )
+        .bind(&c.client_id)
+        .bind(&c.name)
+        .bind(serde_json::to_string(&c.redirect_uris).map_err(DomainError::internal)?)
+        .bind(c.created_at.0)
+        .execute(self.pool())
+        .await
+        .map_err(db_err)?;
+        Ok(())
+    }
+
     async fn get_client(&self, client_id: &str) -> DomainResult<Option<OAuthClientRecord>> {
         let r = sqlx::query("SELECT * FROM oauth_clients WHERE client_id = $1")
             .bind(client_id)

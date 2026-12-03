@@ -293,13 +293,22 @@ pub struct McpSettings {
     pub enabled: bool,
     /// The highest mode a person may give a connector.
     pub max_mode: forge_core::model::AgentMode,
-    /// Dynamic client registrations accepted per hour (all callers).
+    /// Dynamic client registrations accepted per hour (all callers). Also
+    /// caps new clients known by a metadata document.
     pub registrations_per_hour: u64,
+    /// Labs and tests only: client metadata documents may be read over
+    /// `http` and from private and loopback addresses.
+    pub metadata_allow_local: bool,
 }
 
 impl Default for McpSettings {
     fn default() -> Self {
-        Self { enabled: false, max_mode: forge_core::model::AgentMode::Auto, registrations_per_hour: 30 }
+        Self {
+            enabled: false,
+            max_mode: forge_core::model::AgentMode::Auto,
+            registrations_per_hour: 30,
+            metadata_allow_local: false,
+        }
     }
 }
 

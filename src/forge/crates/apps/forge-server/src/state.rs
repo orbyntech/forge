@@ -349,6 +349,13 @@ impl Services {
             identity_config,
         )
         .with_connectors(Arc::new(store.clone()), config.mcp.enabled)
+        .with_client_metadata(
+            Arc::new(
+                crate::client_metadata::HttpClientMetadata::new(config.mcp.metadata_allow_local)
+                    .context("creating the client metadata HTTP client")?,
+            ),
+            config.mcp.metadata_allow_local,
+        )
         .with_password_resets(Arc::new(store.clone()));
         let passkeys = forge_identity::passkeys::PasskeyService::new(
             Arc::new(store.clone()),

@@ -7,11 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_core::model::{AgentConnection, AgentMode, OAuthClientRecord, OAuthCode};
-use forge_core::ports::ConnectorRepository;
+use forge_core::ports::{ClientMetadataSource, ConnectorRepository};
+use serde_json::Value;
 use forge_core::{Timestamp, UserId};
 use forge_secrets::crypto::{random_token, sha256_hex};
 
-use crate::service::{IdentityError, IdentityService};
+use crate::service::{IdentityError, IdentityService, loopback_match};
 
 /// Redirect URIs per registered client.
 pub const MAX_REDIRECT_URIS: usize = 10;
@@ -34,6 +35,70 @@ impl IdentityService {
 
     pub(crate) fn connector_repo(&self) -> Result<&Arc<dyn ConnectorRepository>, IdentityError> {
         self.connectors.as_ref().ok_or_else(|| IdentityError::InvalidRequest("connectors are not enabled".into()))
+    }
+
+    /// Lets connectors name themselves by a metadata document URL (CIMD).
+    /// `insecure` allows `http` document URLs: labs and tests only.
+    #[must_use]
+    pub fn with_client_metadata(mut self, source: Arc<dyn ClientMetadataSource>, insecure: bool) -> Self {
+        self.client_metadata = Some(source);
+        self.client_metadata_insecure = insecure;
+
+        self
+    }
+
+    /// Whether metadata document client ids are accepted.
+    #[must_use]
+    pub fn supports_client_metadata(&self) -> bool {
+        self.client_metadata.is_some()
+    }
+
+    /// Reads the metadata document of a URL `client_id` (CIMD) and records
+    /// the client, so the rest of the flow treats it like a registered one.
+    /// The document is read again on every authorization request: there is
+    /// no stale copy to fall back to, and a fetch that fails refuses the
+    /// sign-in. `hourly_cap` limits new clients as for registration.
+    pub async fn resolve_metadata_client(
+        &self,
+        client_id: &str,
+        hourly_cap: u64,
+    ) -> Result<OAuthClientRecord, IdentityError> {
+        let repo = self.connector_repo()?;
+        let source = self
+            .client_metadata
+            .as_ref()
+            .ok_or_else(|| IdentityError::InvalidRequest("client metadata documents are not accepted".into()))?;
+        check_metadata_url(client_id, self.client_metadata_insecure)?;
+
+        let known = repo.get_client(client_id).await?;
+
+        if known.as_ref().is_some_and(|c| c.revoked_at.is_some()) {
+            return Err(IdentityError::InvalidRequest("unknown client_id".into()));
+        }
+
+        let doc = source.fetch(client_id).await.map_err(|e| {
+            IdentityError::InvalidRequest(format!("could not read the client's metadata document: {e}"))
+        })?;
+        let (name, redirect_uris) = parse_metadata_document(client_id, &doc)?;
+        let now = self.clock.now();
+
+        if known.is_none() && repo.count_clients_since(Timestamp(now.0 - 3_600_000)).await? >= hourly_cap {
+            return Err(IdentityError::Throttled);
+        }
+
+        let record = OAuthClientRecord {
+            client_id: client_id.to_owned(),
+            name,
+            redirect_uris,
+            created_at: now,
+            created_ip: None,
+            revoked_at: None,
+            last_used_at: None,
+        };
+        repo.save_metadata_client(&record).await?;
+
+        // Read back: a revocation that raced with this request still holds.
+        self.connector_client(client_id).await
     }
 
     /// RFC 7591 registration of a public client. `hourly_cap` limits how
@@ -101,7 +166,7 @@ impl IdentityService {
         code_challenge_method: &str,
     ) -> Result<OAuthClientRecord, IdentityError> {
         let client = self.connector_client(client_id).await?;
-        if !client.redirect_uris.iter().any(|u| u == redirect_uri) {
+        if !client.redirect_uris.iter().any(|u| u == redirect_uri || loopback_match(u, redirect_uri)) {
             return Err(IdentityError::InvalidRequest("redirect_uri not registered".into()));
         }
 
@@ -275,6 +340,99 @@ pub fn redirect_host(uri: &str) -> String {
     }
 }
 
+/// Largest metadata document URL accepted.
+const MAX_METADATA_URL: usize = 512;
+
+/// Whether `client_id` names a metadata document (CIMD) rather than a
+/// client registered here: registered ids never contain `:`.
+#[must_use]
+pub fn is_metadata_client_id(client_id: &str) -> bool {
+    client_id.starts_with("https://") || client_id.starts_with("http://")
+}
+
+/// A metadata document URL: `https` (or `http` when `insecure`), a host, a
+/// path other than `/`, and no user info, query, fragment or dot segments.
+pub fn check_metadata_url(url: &str, insecure: bool) -> Result<(), IdentityError> {
+    let bad = |m: &str| IdentityError::InvalidRequest(format!("client_id: {m}"));
+
+    if url.len() > MAX_METADATA_URL || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(bad("not a valid metadata document URL"));
+    }
+
+    let u = url::Url::parse(url).map_err(|_| bad("not a valid metadata document URL"))?;
+
+    match u.scheme() {
+        "https" => {}
+        "http" if insecure => {}
+        _ => return Err(bad("a metadata document URL must use https")),
+    }
+
+    if u.host_str().is_none_or(str::is_empty) || !u.username().is_empty() || u.password().is_some() {
+        return Err(bad("a metadata document URL needs a host and no user info"));
+    }
+
+    if u.query().is_some() || u.fragment().is_some() {
+        return Err(bad("a metadata document URL has no query or fragment"));
+    }
+
+    // The parser removes `.` and `..`: a URL that changed was not canonical.
+    if u.path() == "/" || u.as_str() != url {
+        return Err(bad("a metadata document URL needs a path and must be in canonical form"));
+    }
+
+    Ok(())
+}
+
+/// Validates a metadata document (CIMD) for `client_id`; returns the name
+/// and redirect URIs to record. The document must name itself, list valid
+/// redirect URIs, and allow a public client (`none`), the only kind Forge
+/// accepts. Unknown fields are ignored.
+pub fn parse_metadata_document(client_id: &str, doc: &Value) -> Result<(String, Vec<String>), IdentityError> {
+    let bad = |m: &str| IdentityError::InvalidRequest(format!("client metadata document: {m}"));
+    let Some(doc) = doc.as_object() else { return Err(bad("not a JSON object")) };
+
+    if doc.get("client_id").and_then(Value::as_str) != Some(client_id) {
+        return Err(bad("client_id must equal the document's URL"));
+    }
+
+    let name = doc.get("client_name").and_then(Value::as_str).ok_or_else(|| bad("client_name is required"))?;
+    let name = clean_name(name)?;
+
+    let uris: Vec<String> = match doc.get("redirect_uris").and_then(Value::as_array) {
+        Some(a) if a.iter().all(Value::is_string) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        _ => return Err(bad("redirect_uris must be a list of strings")),
+    };
+
+    if uris.is_empty() || uris.len() > MAX_REDIRECT_URIS {
+        return Err(invalid_redirect(format!("between 1 and {MAX_REDIRECT_URIS} redirect_uris are required")));
+    }
+
+    for uri in &uris {
+        validate_redirect_uri(uri)?;
+    }
+
+    // A public client: `none` as its method, or among the methods it supports.
+    let method = doc.get("token_endpoint_auth_method").and_then(Value::as_str);
+    let supported = doc
+        .get("token_endpoint_auth_methods_supported")
+        .and_then(Value::as_array)
+        .is_some_and(|m| m.iter().any(|v| v.as_str() == Some("none")));
+
+    if !(method.is_none_or(|m| m == "none") || supported) {
+        return Err(bad("the client must support token_endpoint_auth_method none"));
+    }
+
+    let has = |field: &str, want: &str| {
+        doc.get(field).and_then(Value::as_array).is_none_or(|a| a.iter().any(|v| v.as_str() == Some(want)))
+    };
+
+    if !has("grant_types", "authorization_code") || !has("response_types", "code") {
+        return Err(bad("the client must use the authorization code flow"));
+    }
+
+    Ok((name, uris))
+}
+
 fn short(s: &str) -> String {
     s.chars().take(80).collect()
 }
@@ -313,6 +471,86 @@ mod tests {
         ] {
             assert!(validate_redirect_uri(bad).is_err(), "{bad}");
         }
+    }
+
+    const DOC_URL: &str = "https://chatgpt.example/oauth/client.json";
+
+    fn doc() -> Value {
+        serde_json::json!({
+            "client_id": DOC_URL,
+            "client_name": "Example agent",
+            "redirect_uris": ["https://chatgpt.example/connector_platform_oauth_redirect"],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
+            "token_endpoint_auth_method": "private_key_jwt",
+        })
+    }
+
+    #[test]
+    fn metadata_document_urls_are_strict() {
+        assert!(check_metadata_url(DOC_URL, false).is_ok());
+        assert!(is_metadata_client_id(DOC_URL) && !is_metadata_client_id("mcp_abc"));
+
+        for bad in [
+            "http://chatgpt.example/client.json",
+            "https://chatgpt.example/",
+            "https://chatgpt.example",
+            "https://chatgpt.example/a/../client.json",
+            "https://chatgpt.example/client.json?x=1",
+            "https://chatgpt.example/client.json#f",
+            "https://u:p@chatgpt.example/client.json",
+            "https://CHATGPT.example/client.json",
+            "ftp://chatgpt.example/client.json",
+        ] {
+            assert!(check_metadata_url(bad, false).is_err(), "{bad}");
+        }
+
+        assert!(check_metadata_url("http://127.0.0.1:8080/client.json", true).is_ok(), "labs");
+    }
+
+    #[test]
+    fn metadata_documents_name_themselves_and_stay_public() {
+        let (name, uris) = parse_metadata_document(DOC_URL, &doc()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(name, "Example agent");
+        assert_eq!(uris, ["https://chatgpt.example/connector_platform_oauth_redirect"]);
+
+        let with = |k: &str, v: Value| {
+            let mut d = doc();
+            d[k] = v;
+            parse_metadata_document(DOC_URL, &d)
+        };
+
+        assert!(with("client_id", serde_json::json!("https://evil.example/client.json")).is_err());
+        assert!(with("client_name", Value::Null).is_err());
+        assert!(with("redirect_uris", serde_json::json!([])).is_err());
+        assert!(with("redirect_uris", serde_json::json!(["http://evil.example/cb"])).is_err());
+        assert!(with("token_endpoint_auth_methods_supported", serde_json::json!(["private_key_jwt"])).is_err());
+        assert!(with("grant_types", serde_json::json!(["client_credentials"])).is_err());
+        assert!(with("response_types", serde_json::json!(["token"])).is_err());
+        assert!(parse_metadata_document(DOC_URL, &serde_json::json!([])).is_err());
+    }
+
+    #[test]
+    fn loopback_redirects_match_on_any_port_only() {
+        let reg = "http://localhost:7777/oauth/callback";
+        assert!(loopback_match(reg, "http://localhost:51234/oauth/callback"));
+        assert!(loopback_match("http://127.0.0.1:1/cb", "http://127.0.0.1:2/cb"));
+        assert!(!loopback_match(reg, "http://127.0.0.1:51234/oauth/callback"), "host differs");
+        assert!(!loopback_match(reg, "http://localhost:51234/other"), "path differs");
+        assert!(!loopback_match(reg, "http://localhost:51234/oauth/callback?x=1"), "query differs");
+        assert!(!loopback_match("https://claude.ai/cb", "https://claude.ai:8443/cb"), "only loopback");
+    }
+
+    #[test]
+    fn resources_compare_without_case_in_scheme_and_host() {
+        use crate::service::same_resource;
+
+        assert!(same_resource("HTTPS://Forge.Example.com/mcp", "https://forge.example.com/mcp"));
+        assert!(same_resource("https://forge.example.com/mcp/", "https://forge.example.com/mcp"));
+        assert!(!same_resource("https://forge.example.com/MCP", "https://forge.example.com/mcp"));
+        assert!(!same_resource("https://forge.example.com/mcp#x", "https://forge.example.com/mcp"));
+        assert!(!same_resource("https://other.example.com/mcp", "https://forge.example.com/mcp"));
     }
 
     #[test]

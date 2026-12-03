@@ -150,6 +150,9 @@ pub trait SessionRepository: Send + Sync + std::fmt::Debug {
     async fn create_session(&self, session: &Session) -> DomainResult<()>;
     async fn get_session(&self, id_hash: &str) -> DomainResult<Option<Session>>;
     async fn find_by_refresh(&self, refresh_hash: &str) -> DomainResult<Option<Session>>;
+    /// Atomically removes and returns the session holding this refresh
+    /// token, so two concurrent refreshes with one token cannot both win.
+    async fn take_by_refresh(&self, refresh_hash: &str) -> DomainResult<Option<Session>>;
     async fn delete_session(&self, id_hash: &str) -> DomainResult<()>;
     async fn delete_user_sessions(&self, user: UserId) -> DomainResult<()>;
     async fn create_oauth_code(&self, code: &OAuthCode) -> DomainResult<()>;
@@ -181,6 +184,10 @@ pub trait ConnectorRepository: Send + Sync + std::fmt::Debug {
     async fn count_clients_since(&self, since: Timestamp) -> DomainResult<u64>;
     /// Marks the client revoked and revokes every connection made with it.
     async fn revoke_client(&self, client_id: &str, at: Timestamp) -> DomainResult<()>;
+    /// Records a client known by its metadata document (CIMD): inserts it,
+    /// or refreshes the name and redirect URIs of a known one. Never clears
+    /// a revocation.
+    async fn save_metadata_client(&self, client: &OAuthClientRecord) -> DomainResult<()>;
     async fn create_connection(&self, connection: &AgentConnection) -> DomainResult<()>;
     async fn get_connection(&self, id: &str) -> DomainResult<Option<AgentConnection>>;
     /// Connections of one person, or everyone's with `None`. Newest first.
@@ -188,6 +195,15 @@ pub trait ConnectorRepository: Send + Sync + std::fmt::Debug {
     /// Marks the connection revoked and deletes its sessions.
     async fn revoke_connection(&self, id: &str, at: Timestamp) -> DomainResult<()>;
     async fn touch_connection(&self, id: &str, at: Timestamp) -> DomainResult<()>;
+}
+
+/// Reads an OAuth Client ID Metadata Document (CIMD) from its URL, the
+/// client's `client_id`. Implementations bound the size and time of the
+/// fetch and refuse internal addresses.
+#[async_trait]
+pub trait ClientMetadataSource: Send + Sync + std::fmt::Debug {
+    /// The document, a JSON object.
+    async fn fetch(&self, url: &str) -> DomainResult<Value>;
 }
 
 /// Approvals of changes an AI connector asked for (D-073).
