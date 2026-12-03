@@ -265,7 +265,7 @@ pub fn valid_log_file_pattern(p: &str) -> bool {
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
-fn is_zero(n: &u32) -> bool {
+pub(crate) fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
@@ -410,13 +410,13 @@ pub struct HealthCheck {
     pub start_period_secs: u32,
 }
 
-const fn thirty() -> u32 {
+pub(crate) const fn thirty() -> u32 {
     30
 }
-const fn five() -> u32 {
+pub(crate) const fn five() -> u32 {
     5
 }
-const fn three() -> u32 {
+pub(crate) const fn three() -> u32 {
     3
 }
 
@@ -426,7 +426,7 @@ pub fn runtime_packages() -> Vec<&'static crate::Package> {
     crate::CATALOG.iter().filter(|p| p.category == crate::Category::Runtimes).collect()
 }
 
-const fn yes() -> bool {
+pub(crate) const fn yes() -> bool {
     true
 }
 
@@ -468,7 +468,7 @@ pub fn looks_secret_env(key: &str) -> bool {
 
 /// Units whose stop from the console could cut off access to the node or
 /// break it, so they are never adopted (prefixes end with `-` or `@`).
-const NOT_ADOPTABLE: [&str; 14] = [
+pub(crate) const NOT_ADOPTABLE: [&str; 14] = [
     "ssh",
     "sshd",
     "docker",
@@ -519,11 +519,11 @@ pub fn valid_env_key(k: &str) -> bool {
         && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn clean_text(s: &str, max: usize) -> bool {
+pub(crate) fn clean_text(s: &str, max: usize) -> bool {
     s.len() <= max && !s.contains(['\n', '\r', '\0'])
 }
 
-fn valid_abs_path(p: &str) -> bool {
+pub(crate) fn valid_abs_path(p: &str) -> bool {
     p.starts_with('/')
         && p.len() <= 512
         && !p.split('/').any(|c| c == "..")
@@ -531,7 +531,7 @@ fn valid_abs_path(p: &str) -> bool {
         && !p.contains([':', ' '])
 }
 
-fn valid_port_map(p: &str) -> bool {
+pub(crate) fn valid_port_map(p: &str) -> bool {
     let (body, proto) = p.split_once('/').map_or((p, "tcp"), |(b, pr)| (b, pr));
     let parts: Vec<&str> = body.split(':').collect();
     let port = |s: &str| s.parse::<u16>().is_ok_and(|n| n > 0);
@@ -547,7 +547,7 @@ fn valid_port_map(p: &str) -> bool {
 /// `source:/container/path[:ro|rw]`, where the source is a host folder
 /// (absolute) or a named Docker volume. Named volumes never touch a host
 /// path, so only host folders go through the host-path policy.
-fn valid_volume(v: &str) -> bool {
+pub(crate) fn valid_volume(v: &str) -> bool {
     let parts: Vec<&str> = v.split(':').collect();
     let (source, target) = match parts.as_slice() {
         [s, t] | [s, t, "ro" | "rw"] => (*s, *t),
@@ -572,7 +572,7 @@ pub fn valid_image_ref(s: &str) -> bool {
     valid_image(s)
 }
 
-fn valid_image(s: &str) -> bool {
+pub(crate) fn valid_image(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 255
         && s.as_bytes()[0].is_ascii_alphanumeric()
@@ -610,7 +610,7 @@ pub fn app_user_candidates(environment: &str, app: &str) -> Vec<String> {
     if readable.len() <= APP_USER_MAX { vec![readable, hashed] } else { vec![hashed] }
 }
 
-fn short_hash(s: &str) -> String {
+pub(crate) fn short_hash(s: &str) -> String {
     let mut h: u32 = 0x811c_9dc5;
 
     for b in s.bytes() {
@@ -1055,7 +1055,7 @@ impl AppSpec {
     /// Shell lines that put the app's runtimes on `PATH` and set their usual
     /// variables. Versions are validated against the catalog, so they are safe
     /// to interpolate.
-    fn runtime_env(&self) -> String {
+    pub(crate) fn runtime_env(&self) -> String {
         let mut s = String::new();
 
         for d in &self.dependencies {
@@ -1105,7 +1105,7 @@ impl AppSpec {
         out
     }
 
-    fn working_dir_or_home(&self) -> String {
+    pub(crate) fn working_dir_or_home(&self) -> String {
         if self.working_dir.is_empty() { self.home() } else { self.working_dir.clone() }
     }
 
