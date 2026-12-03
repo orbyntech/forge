@@ -1802,3 +1802,46 @@ async fn lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_perso
     assert!(r["result"]["structuredContent"]["approval_id"].is_string(), "{r}");
     assert_eq!(pending(&web).await, 2);
 }
+
+/// E2E-02: a read-only connection asks for every change tool, the hidden
+/// lifecycle ones included, and nothing is queued or run.
+#[tokio::test]
+async fn read_only_refuses_every_change_tool_and_queues_nothing() {
+    let h = start_mcp_with(|c| c.mcp.lifecycle_tools = true).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "read_only").await;
+    let id = "01a1d3c4-8250-754a-988c-8474d92c6a86";
+    let calls = [
+        json!({ "name": "forge_refresh_stack", "arguments": { "stack": id } }),
+        json!({ "name": "forge_stack_service_action",
+                "arguments": { "stack": id, "server_id": id, "action": "restart" } }),
+        json!({ "name": "forge_cancel_job", "arguments": { "job": id } }),
+        json!({ "name": "forge_deploy_stack", "arguments": { "stack": id } }),
+        json!({ "name": "forge_service_instance_action",
+                "arguments": { "service": id, "node": id, "action": "restart" } }),
+        json!({ "name": "forge_deploy_release", "arguments": { "service": id, "release": 1 } }),
+        json!({ "name": "forge_rollback_release", "arguments": { "service": id, "release": 1 } }),
+    ];
+
+    let jobs = || async {
+        let (_, j) = web.get("/api/v1/jobs").await;
+        j.as_array().map(Vec::len).or_else(|| j["jobs"].as_array().map(Vec::len)).unwrap_or(0)
+    };
+    let before = jobs().await;
+
+    // None is listed for a read-only connection.
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let listed = list["result"]["tools"].to_string();
+
+    for call in &calls {
+        let name = call["name"].as_str().unwrap();
+        assert!(!listed.contains(&format!("\"{name}\"")), "{name} listed");
+
+        let r = rpc_ok(&h, &access, "tools/call", call.clone()).await;
+        assert_eq!(r["result"]["isError"], true, "{name}: {r}");
+        assert!(r["result"]["structuredContent"]["approval_id"].is_null(), "{name}: {r}");
+    }
+
+    assert_eq!(pending(&web).await, 0);
+    assert_eq!(jobs().await, before, "no job ran");
+}

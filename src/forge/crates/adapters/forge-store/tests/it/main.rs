@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod alerts;
+mod approvals;
 mod audit;
 mod deploy;
 mod files;
