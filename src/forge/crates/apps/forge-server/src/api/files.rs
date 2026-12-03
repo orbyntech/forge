@@ -30,9 +30,9 @@ use crate::state::AppState;
 
 /// Bytes fetched per download chunk.
 /// One piece of a download: several node reads in one round trip (#15).
-const DOWNLOAD_CHUNK: u32 = 2 * 1024 * 1024;
+pub(crate) const DOWNLOAD_CHUNK: u32 = 2 * 1024 * 1024;
 /// Largest file the browser download relays.
-const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -73,12 +73,12 @@ pub fn routes() -> Router<AppState> {
         .route("/files/grants", get(list_all_grants))
 }
 
-fn actor(caller: &Caller) -> Actor {
+pub(crate) fn actor(caller: &Caller) -> Actor {
     Actor::user(caller.principal(), caller.ctx())
 }
 
 /// Maps a service refusal to an HTTP problem.
-fn api_error(e: FileError) -> ApiError {
+pub(crate) fn api_error(e: FileError) -> ApiError {
     let msg = e.to_string();
 
     match e {
@@ -96,16 +96,22 @@ fn api_error(e: FileError) -> ApiError {
     }
 }
 
-fn parse_path(path: Option<&str>) -> ApiResult<FilePath> {
+pub(crate) fn parse_path(path: Option<&str>) -> ApiResult<FilePath> {
     FilePath::parse(path.unwrap_or("/")).map_err(ApiError::bad_request)
 }
 
-fn root_id(root: Option<String>) -> String {
+pub(crate) fn root_id(root: Option<String>) -> String {
     root.unwrap_or_else(|| NODE_ROOT.to_owned())
 }
 
 /// Runs one operation (root placeholder replaced by the service).
-async fn run(state: &AppState, caller: &Caller, id: ServerId, root: &str, op: FileOp) -> ApiResult<Json<Value>> {
+pub(crate) async fn run(
+    state: &AppState,
+    caller: &Caller,
+    id: ServerId,
+    root: &str,
+    op: FileOp,
+) -> ApiResult<Json<Value>> {
     state.files.run(&actor(caller), id, root, op, Audit::Record).await.map(Json).map_err(api_error)
 }
 
@@ -133,7 +139,7 @@ pub struct NewRoot {
     pub service_id: Option<String>,
 }
 
-fn yes() -> bool {
+pub(crate) fn yes() -> bool {
     true
 }
 
@@ -270,7 +276,7 @@ pub async fn read(
 }
 
 /// `attachment; filename="…"` with a safe ASCII fallback and the UTF-8 name.
-fn disposition(name: &str) -> HeaderValue {
+pub(crate) fn disposition(name: &str) -> HeaderValue {
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
     let ascii: String =
         name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).take(150).collect();
@@ -289,7 +295,7 @@ fn disposition(name: &str) -> HeaderValue {
         .unwrap_or_else(|_| HeaderValue::from_static("attachment"))
 }
 
-fn decode(v: &Value) -> Result<Vec<u8>, String> {
+pub(crate) fn decode(v: &Value) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD
         .decode(v["content_b64"].as_str().unwrap_or_default())
         .map_err(|_| "the node sent invalid content".to_owned())
@@ -711,7 +717,7 @@ pub async fn search(
 // ---- permissions, archives and bulk actions (step 6) -------------------------
 
 /// A mode as an octal string (`"0755"`) or a number.
-fn parse_mode(v: &Value) -> ApiResult<u32> {
+pub(crate) fn parse_mode(v: &Value) -> ApiResult<u32> {
     match v {
         Value::String(s) => u32::from_str_radix(s.trim_start_matches("0o"), 8)
             .map_err(|_| ApiError::bad_request("mode must be octal, such as 0644")),
@@ -803,7 +809,7 @@ pub struct CompressBody {
     pub format: Option<ArchiveFormat>,
 }
 
-fn paths(list: &[String]) -> ApiResult<Vec<FilePath>> {
+pub(crate) fn paths(list: &[String]) -> ApiResult<Vec<FilePath>> {
     if list.is_empty() || list.len() > BULK_MAX_ITEMS {
         return Err(ApiError::bad_request(format!("choose between 1 and {BULK_MAX_ITEMS} items")));
     }
@@ -1038,7 +1044,7 @@ pub async fn download_archive(
 
 /// Where clients connect: configured host and port, or the API's host and
 /// the listener's port.
-fn sftp_endpoint(state: &AppState) -> (String, u16) {
+pub(crate) fn sftp_endpoint(state: &AppState) -> (String, u16) {
     use std::net::SocketAddr;
     let cfg = &state.config.sftp;
     let host = cfg.public_host.clone().unwrap_or_else(|| {
@@ -1086,7 +1092,7 @@ pub async fn sftp_info(
 }
 
 /// A grant as the API shows it: plus `status`, `active` and `never_expires`.
-fn grant_json(g: &FileGrant, now: forge_core::Timestamp) -> Value {
+pub(crate) fn grant_json(g: &FileGrant, now: forge_core::Timestamp) -> Value {
     let mut v = json!(g);
     v["active"] = json!(g.is_active(now));
     v["status"] = json!(g.status(now));
