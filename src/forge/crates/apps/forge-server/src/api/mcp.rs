@@ -1254,6 +1254,19 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
         }
     };
 
+    // A change that runs directly is recorded first, so its operation key
+    // holds and a stop mid-run is settled as unknown, never replayed (D-214).
+    let record = if t.effect == Effect::Read {
+        None
+    } else {
+        let ask = Ask { tool: t, args: &args, target: target.as_ref(), key: key.as_deref() };
+
+        match claim_direct(state, c, ask, console).await? {
+            Claimed::Run(id) => Some(id),
+            Claimed::Answer(v) => return Ok(v),
+        }
+    };
+
     let resp = router.0.clone().oneshot(req).await;
     let resp = match resp {
         Ok(r) => r,
@@ -1263,7 +1276,10 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
     let status = resp.status();
 
     let Ok(bytes) = axum::body::to_bytes(resp.into_body(), MAX_RESPONSE_BYTES).await else {
-        return Ok(tool_error("the result is too large: narrow the request (limit, path, offset)"));
+        let m = "the result is too large: narrow the request (limit, path, offset)";
+        finish_direct(state, record.as_deref(), status, Err(m.to_owned())).await;
+
+        return Ok(tool_error(m));
     };
 
     drop(slot);
@@ -1274,10 +1290,20 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
     }
 
     if !status.is_success() {
-        return Ok(tool_error(redact::redact_text(&explain(status, &value))));
+        let m = redact::redact_text(&explain(status, &value));
+        finish_direct(state, record.as_deref(), status, Err(m.clone())).await;
+
+        return Ok(tool_error(m));
     }
 
     let value = agent_view(t.name, value);
+    finish_direct(state, record.as_deref(), status, Ok(&value)).await;
+
+    Ok(tool_result(value))
+}
+
+/// The MCP result for a value an agent may read, cut to the size limit.
+fn tool_result(value: Value) -> Value {
     let text = serde_json::to_string(&value).unwrap_or_default();
     if text.len() > MAX_RESULT_BYTES {
         let mut end = MAX_RESULT_BYTES;
@@ -1288,9 +1314,9 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
 
         let cut = &text[..end];
 
-        return Ok(json!({ "content": [{ "type": "text", "text": format!(
+        return json!({ "content": [{ "type": "text", "text": format!(
             "{cut}\n[result cut at {} KiB: narrow the request (limit, path, offset)]", MAX_RESULT_BYTES / 1024
-        ) }] }));
+        ) }] });
     }
 
     let mut out = json!({ "content": [{ "type": "text", "text": text }] });
@@ -1299,7 +1325,102 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
         out["structuredContent"] = value;
     }
 
-    Ok(out)
+    out
+}
+
+/// The kind of record a change that ran directly in auto mode leaves.
+pub(crate) const DIRECT_KIND: &str = "mcp.auto";
+
+/// What [`claim_direct`] decided.
+enum Claimed {
+    /// Run the change; the record's id.
+    Run(String),
+    /// Do not run: answer with this (an earlier run under the same key).
+    Answer(Value),
+}
+
+/// Records a direct change as claimed (`approved`) before it runs. An
+/// operation key already used answers from the first change instead.
+async fn claim_direct(
+    state: &AppState,
+    c: &AgentConnection,
+    ask: Ask<'_>,
+    console: &str,
+) -> Result<Claimed, (i64, String)> {
+    use forge_core::ports::{ApprovalRepository, Queued};
+
+    let Ask { tool: t, args, target, key } = ask;
+
+    let (method, uri, body) = match plan_request(t, args) {
+        Ok(p) => p,
+        Err(m) => return Ok(Claimed::Answer(tool_error(m))),
+    };
+
+    let now = state.clock.now();
+    let a = forge_core::model::Approval {
+        id: format!("ap_{}", forge_secrets::crypto::random_token::<12>()),
+        kind: DIRECT_KIND.into(),
+        user_id: c.user_id,
+        connection_id: Some(c.id.clone()),
+        requester: c.client_name.clone(),
+        action: t.name.into(),
+        request: json!({ "method": method.as_str(), "uri": uri, "body": body, "arguments": args, "target": target }),
+        summary: format!("{}: {method} {uri}{} (ran directly in auto mode)", t.title, target.map_or("", target_note)),
+        mfa_required: false,
+        status: "approved".into(),
+        operation_key: key.map(str::to_owned),
+        created_at: now,
+        expires_at: now,
+        decided_by: None,
+        decided_at: Some(now),
+        result: None,
+        error: None,
+    };
+
+    // No pending cap applies (nothing waits), but the key check and the
+    // insert still share the connection lock.
+    let queued = state.store.create_approval_capped(&a, u64::MAX).await.map_err(|e| (-32603, e.to_string()))?;
+
+    let first = match queued {
+        Queued::Created => return Ok(Claimed::Run(a.id)),
+        Queued::Full => return Ok(Claimed::Answer(tool_error("this connection was disconnected"))),
+        Queued::Existing(first) => first,
+    };
+
+    // The same key names one change: same tool, same arguments.
+    if first.action != t.name || first.request["arguments"] != *args {
+        return Ok(Claimed::Answer(tool_error(format!(
+            "`{OPERATION_KEY}` was already used for a different change; use a new key"
+        ))));
+    }
+
+    let answer = match (first.status.as_str(), &first.result, &first.error) {
+        ("executed", Some(v), _) => tool_result(v.clone()),
+        ("failed", _, Some(e)) => tool_error(e.clone()),
+        _ => pending_answer(&first, console),
+    };
+
+    Ok(Claimed::Answer(answer))
+}
+
+/// Records how a direct change ended. A failed write is logged, not
+/// returned: the change already ran and the agent must hear its outcome.
+async fn finish_direct(state: &AppState, id: Option<&str>, http: StatusCode, outcome: Result<&Value, String>) {
+    use forge_core::ports::ApprovalRepository;
+
+    let Some(id) = id else {
+        return;
+    };
+
+    let (status, result, error) = match outcome {
+        Ok(v) => ("executed", Some(v), None),
+        Err(e) if http.is_success() => ("executed", None, Some(e)),
+        Err(e) => ("failed", None, Some(e)),
+    };
+
+    if let Err(e) = state.store.finish_approval(id, status, result, error.as_deref()).await {
+        tracing::warn!(error = %e, approval = id, "recording an MCP change's outcome failed");
+    }
 }
 
 /// Requests waiting for approval per connection, at most.

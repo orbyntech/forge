@@ -6369,3 +6369,11 @@ hand.
 **Why.** Field allowlists exist only for some tools; a name-based pass is a backstop for the rest. Reads of files and logs are where an agent can collect data, so a record of who read what kind of thing, and how much, is needed without storing the data again.
 
 **Trade-offs.** Name matching misses secrets under ordinary names, and in free text, and can hide a harmless value under a secret-like name. `{"key": "API_TOKEN", "value": "…"}` pairs are not recognised. Paths are not audited, so the audit shows that a node's files were read, not which ones.
+
+## D-214 Direct auto-mode changes are recorded before they run
+
+**Decision.** A change an agent runs directly in `auto` mode writes an `approvals` row of kind `mcp.auto`, status `approved`, before the REST request runs, inside the same per-connection lock as queued approvals (with no pending cap). The outcome is stored as `executed` or `failed` with the agent's redacted view of the result. A repeated `operation_key` answers from that row and never runs the change again. The existing sweep settles a row left `approved` for 10 minutes as `unknown`.
+
+**Why.** Before this, an operation key protected only queued changes: a retried direct run ran twice, and a stop mid-run left no trace to reconcile. Reusing the approvals table gives one history, one sweep and one console page.
+
+**Trade-offs.** Every direct change adds a row (kept 90 days). The console list reads the newest 200 rows, so a very busy auto connection can push older entries off that page; the audit log keeps the full record. A failure to write the outcome is logged, not returned, because the change already ran.

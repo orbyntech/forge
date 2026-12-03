@@ -414,14 +414,31 @@ and the same key when you retry one.
 
 | Call | Result |
 | --- | --- |
-| A key this connection has not used | Queued as usual; the approval stores the key |
-| The same key, same tool and arguments | The first approval, in its current state (`pending`, `denied`, `executed`, …); nothing new is queued |
+| A key this connection has not used | Queued as usual, or run directly in `auto` mode; the record stores the key |
+| The same key, same tool and arguments | The first change, nothing new is queued or run. A direct run that finished answers with its stored result or error; otherwise the record in its current state (`pending`, `denied`, `approved`, `unknown`, …) |
 | The same key with another tool or other arguments | Tool error `` `operation_key` was already used for a different change; use a new key `` |
 
-Keys are unique per connection and last as long as the approval
-(90 days after it was created). A change that runs directly in `auto`
-mode is not recorded, so its key does not stop a retry from running it
-again.
+Keys are unique per connection and last as long as the record
+(90 days after it was created).
+
+### Direct runs in auto mode
+
+A change that runs directly in `auto` mode leaves a record in the same
+`approvals` table, with `kind` `mcp.auto`. Forge writes it as `approved`
+before the request runs and sets `executed` or `failed` when it ends, with
+the same redacted result an agent reads. `decided_by` is empty: nobody
+approved it. Nobody can approve or deny it either; both return `409`.
+
+| Case | Record |
+| --- | --- |
+| The request succeeds | `executed`, `result` set |
+| The request fails | `failed`, `error` set |
+| The response is too large to read but the request succeeded | `executed`, `error` set, no `result` |
+| Forge stops mid-run | `unknown` after 10 minutes, as for approvals; the key never runs it again |
+
+The **Approvals** page lists these records with a note that the change ran
+without approval. If Forge cannot write the outcome, it logs a warning and
+the agent still gets the answer.
 
 For the console and REST side, see
 [REST API: Approvals](/docs/reference/rest-api/#approvals) and

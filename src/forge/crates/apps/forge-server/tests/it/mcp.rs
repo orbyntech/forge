@@ -1423,6 +1423,61 @@ async fn auto_mode_runs_changes_directly_only_outside_protected_environments() {
 }
 
 #[tokio::test]
+async fn a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice() {
+    use forge_core::ports::ApprovalRepository as _;
+
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "auto").await;
+    let (staging, ..) = seeded_stack(&h, &web, "staging", false).await;
+    let call = json!({ "name": "forge_refresh_stack", "arguments": { "stack": staging, "operation_key": "auto-1" } });
+    let direct = || async {
+        let all = h.app.state.store.list_approvals(None, 200).await.unwrap();
+        all.into_iter().filter(|a| a.kind == "mcp.auto").collect::<Vec<_>>()
+    };
+
+    // The first call runs and leaves one finished record with the key.
+    let first = rpc_ok(&h, &access, "tools/call", call.clone()).await;
+    assert!(first["result"]["structuredContent"]["approval_id"].is_null(), "ran directly: {first}");
+    let records = direct().await;
+    assert_eq!(records.len(), 1, "{records:?}");
+    let rec = &records[0];
+    assert!(rec.status == "executed" || rec.status == "failed", "{rec:?}");
+    assert_eq!(rec.operation_key.as_deref(), Some("auto-1"));
+    assert!(rec.decided_by.is_none(), "nobody approved it");
+    assert_eq!(pending(&web).await, 0);
+
+    // A retry answers from the record and runs nothing again.
+    let again = rpc_ok(&h, &access, "tools/call", call).await;
+    assert_eq!(again["result"]["isError"], first["result"]["isError"], "{first} / {again}");
+    assert_eq!(direct().await.len(), 1);
+
+    // The console reads it like any approval, and nobody can approve it.
+    let seen = approval(&web, &rec.id).await;
+    assert_eq!(seen["kind"], "mcp.auto", "{seen}");
+    let (s, _) = web.post(&format!("/api/v1/approvals/{}/approve", rec.id), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // A record Forge never finished is settled as unknown, and its key
+    // never runs the change again.
+    let stale = forge_core::model::Approval {
+        id: "ap_stale_direct".into(),
+        operation_key: Some("auto-2".into()),
+        status: "approved".into(),
+        result: None,
+        error: None,
+        decided_at: Some(forge_core::Timestamp(h.app.state.clock.now().0 - 11 * 60 * 1000)),
+        ..rec.clone()
+    };
+    h.app.state.store.create_approval(&stale).await.unwrap();
+    assert_eq!(approval(&web, "ap_stale_direct").await["status"], "unknown");
+    let call = json!({ "name": "forge_refresh_stack", "arguments": { "stack": staging, "operation_key": "auto-2" } });
+    let r = rpc_ok(&h, &access, "tools/call", call).await;
+    assert_eq!(r["result"]["structuredContent"]["status"], "unknown", "{r}");
+    assert_eq!(direct().await.len(), 2);
+}
+
+#[tokio::test]
 async fn concurrent_requests_never_pass_the_pending_approval_cap() {
     let h = start_mcp("ask").await;
     let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
