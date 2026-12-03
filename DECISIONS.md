@@ -1893,7 +1893,7 @@ many of them read:
 **Status.** In force. Amends D-166.
 **Decision.** `duckdb-prebuilt.yml` runs both release cargo commands of `scripts/ci/alpine.sh build`: the server, agent and services, then `forge-cli`. The packed artifact keeps every dependency of both, so a Linux release build of the CLI compiles workspace crates only. The CLI keeps its own cargo invocation (D-166).
 **Why.** The CLI build recompiled about 100 dependencies missing from the artifact, 7.5 of the 29 minutes of the v0.0.3-rc-04 `x86_64-unknown-linux-musl` build (refactor plan step B1).
-**Notes.** The artifact and the prebuilt run grow by the CLI's dependencies. The Windows CLI build does not use the artifact.
+**Notes.** The artifact and the prebuilt run grow by the CLI's dependencies. The Windows CLI build does not use the artifact. Verified in release dry run 47089016337: the x86_64 CLI build compiled forge-* crates only and took 3 min 52 s.
 
 ## D-211 DuckDB's C++ is cached with sccache outside releases
 
