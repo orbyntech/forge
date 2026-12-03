@@ -38,9 +38,9 @@ pub const SPEC_KEY: &str = "orchestration";
 /// Why a top-level secret or config with `file:` (or inline content) is refused.
 pub const FILE_REFUSED: &str = "the server never reads files: store the value as a credential vault item and declare it `external: true` (with `name: <vault item>` when the names differ)";
 
-type Res<T> = Result<T, DocError>;
+pub(crate) type Res<T> = Result<T, DocError>;
 
-fn err(path: &str, message: impl Into<String>) -> DocError {
+pub(crate) fn err(path: &str, message: impl Into<String>) -> DocError {
     DocError::new(path, message)
 }
 
@@ -148,16 +148,16 @@ impl Default for NativeSpec {
     }
 }
 
-const fn yes() -> bool {
+pub(crate) const fn yes() -> bool {
     true
 }
 
-const fn one() -> u32 {
+pub(crate) const fn one() -> u32 {
     1
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
-fn is_zero(n: &u32) -> bool {
+pub(crate) fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
@@ -234,9 +234,9 @@ impl Orchestration {
 
 // ---- reading ---------------------------------------------------------------------------
 
-const TOP_KEYS: &[&str] = &["services", "name", "version", "volumes", "networks", "secrets", "configs"];
+pub(crate) const TOP_KEYS: &[&str] = &["services", "name", "version", "volumes", "networks", "secrets", "configs"];
 
-const SERVICE_KEYS: &[&str] = &[
+pub(crate) const SERVICE_KEYS: &[&str] = &[
     "image",
     "command",
     "entrypoint",
@@ -269,7 +269,7 @@ const SERVICE_KEYS: &[&str] = &[
 ];
 
 /// Service keys refused with a reason of their own.
-fn refused_service_key(key: &str, v: &Value) -> Option<&'static str> {
+pub(crate) fn refused_service_key(key: &str, v: &Value) -> Option<&'static str> {
     Some(match key {
         "build" => "Forge runs images: build and push the image, then set `image`",
         "privileged" => "privileged containers are not allowed; add the capabilities it needs with cap_add",
@@ -340,7 +340,7 @@ pub fn parse(tree: &Value) -> Res<ServicesFile> {
 
 /// Top-level `volumes:` declares named volumes; Forge creates them on the
 /// node on first use, so only `external: true` (or nothing) is accepted.
-fn check_volumes(v: Option<&Value>) -> Res<()> {
+pub(crate) fn check_volumes(v: Option<&Value>) -> Res<()> {
     let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(()) };
     let m = v.as_object().ok_or_else(|| err("volumes", "a mapping of volume names"))?;
 
@@ -371,7 +371,7 @@ fn check_volumes(v: Option<&Value>) -> Res<()> {
 
 /// Top-level `networks:`: existing Docker networks (`external: true`),
 /// optionally under another `name`. Returns compose name → Docker name.
-fn top_networks(v: Option<&Value>) -> Res<BTreeMap<String, String>> {
+pub(crate) fn top_networks(v: Option<&Value>) -> Res<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
     let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(out) };
     let m = v.as_object().ok_or_else(|| err("networks", "a mapping of network names"))?;
@@ -408,14 +408,14 @@ fn top_networks(v: Option<&Value>) -> Res<BTreeMap<String, String>> {
 
 /// What the top level declares: compose name → Docker network, and
 /// compose name → credential vault item for secrets and configs.
-struct Declared {
-    networks: BTreeMap<String, String>,
-    secrets: BTreeMap<String, String>,
-    configs: BTreeMap<String, String>,
+pub(crate) struct Declared {
+    pub(crate) networks: BTreeMap<String, String>,
+    pub(crate) secrets: BTreeMap<String, String>,
+    pub(crate) configs: BTreeMap<String, String>,
 }
 
 impl Declared {
-    fn objects(&self, kind: FileKind) -> &BTreeMap<String, String> {
+    pub(crate) fn objects(&self, kind: FileKind) -> &BTreeMap<String, String> {
         match kind {
             FileKind::Secret => &self.secrets,
             FileKind::Config => &self.configs,
@@ -427,7 +427,7 @@ impl Declared {
 /// credential vault item (its own key unless `name` says otherwise), as on
 /// the Swarm path (D-171). `file:`, `environment:` and `content:` are
 /// refused: the server never reads files and values never sit in a file.
-fn top_objects(v: Option<&Value>, kind: FileKind) -> Res<BTreeMap<String, String>> {
+pub(crate) fn top_objects(v: Option<&Value>, kind: FileKind) -> Res<BTreeMap<String, String>> {
     let section = kind.section();
     let mut out = BTreeMap::new();
     let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(out) };
@@ -463,13 +463,13 @@ fn top_objects(v: Option<&Value>, kind: FileKind) -> Res<BTreeMap<String, String
     Ok(out)
 }
 
-fn object_key_ok(key: &str) -> bool {
+pub(crate) fn object_key_ok(key: &str) -> bool {
     !key.is_empty() && key.len() <= 64 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 /// A service's `secrets:` or `configs:` list: short (`- name`) or long
 /// syntax (`source`, `target`, `mode`, `uid`, `gid`).
-fn service_objects(v: &Value, path: &str, kind: FileKind, declared: &Declared) -> Res<Vec<FileRef>> {
+pub(crate) fn service_objects(v: &Value, path: &str, kind: FileKind, declared: &Declared) -> Res<Vec<FileRef>> {
     let mut out = Vec::new();
 
     for (i, e) in list(v, path)?.iter().enumerate() {
@@ -523,7 +523,7 @@ fn service_objects(v: &Value, path: &str, kind: FileKind, declared: &Declared) -
 
 /// A file mode: octal text (`"0440"`, which is how a leading zero reads)
 /// or a number (YAML `0o440`).
-fn file_mode(v: &Value, path: &str) -> Res<u32> {
+pub(crate) fn file_mode(v: &Value, path: &str) -> Res<u32> {
     let n = match v {
         Value::String(s) => u32::from_str_radix(s.trim().trim_start_matches("0o"), 8).ok(),
         _ => v.as_u64().and_then(|n| u32::try_from(n).ok()),
@@ -532,7 +532,7 @@ fn file_mode(v: &Value, path: &str) -> Res<u32> {
     n.filter(|n| *n <= 0o777).ok_or_else(|| err(path, "octal permission bits, for example `0440`"))
 }
 
-fn service(name: &str, v: &Value, declared: &Declared) -> Res<FileService> {
+pub(crate) fn service(name: &str, v: &Value, declared: &Declared) -> Res<FileService> {
     let base = format!("services.{name}");
 
     if !crate::apps::valid_slug(name, 40) {
@@ -652,15 +652,15 @@ fn service(name: &str, v: &Value, declared: &Declared) -> Res<FileService> {
 }
 
 /// `x-forge` on a service.
-struct Extensions {
-    runtime: Runtime,
-    listen_port: Option<u16>,
-    on_node_failure: Option<NodeFailurePolicy>,
-    mesh: Option<bool>,
-    console: Option<ConsoleLink>,
+pub(crate) struct Extensions {
+    pub(crate) runtime: Runtime,
+    pub(crate) listen_port: Option<u16>,
+    pub(crate) on_node_failure: Option<NodeFailurePolicy>,
+    pub(crate) mesh: Option<bool>,
+    pub(crate) console: Option<ConsoleLink>,
 }
 
-fn x_forge(v: &Value, path: &str) -> Res<Extensions> {
+pub(crate) fn x_forge(v: &Value, path: &str) -> Res<Extensions> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping"))?;
     let mut out =
         Extensions { runtime: Runtime::Container, listen_port: None, on_node_failure: None, mesh: None, console: None };
@@ -704,7 +704,7 @@ fn x_forge(v: &Value, path: &str) -> Res<Extensions> {
 }
 
 /// `x-forge.console`: `{port, path, scheme}`.
-fn console_link(v: &Value, path: &str) -> Res<ConsoleLink> {
+pub(crate) fn console_link(v: &Value, path: &str) -> Res<ConsoleLink> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping with port, path and scheme"))?;
 
     for k in m.keys() {
@@ -719,7 +719,13 @@ fn console_link(v: &Value, path: &str) -> Res<ConsoleLink> {
     Ok(c)
 }
 
-fn deploy(v: &Value, path: &str, spec: &mut NativeSpec, orch: &mut Orchestration, has_restart: bool) -> Res<()> {
+pub(crate) fn deploy(
+    v: &Value,
+    path: &str,
+    spec: &mut NativeSpec,
+    orch: &mut Orchestration,
+    has_restart: bool,
+) -> Res<()> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping"))?;
     let mut replicas = None;
 
@@ -779,7 +785,7 @@ fn deploy(v: &Value, path: &str, spec: &mut NativeSpec, orch: &mut Orchestration
     Ok(())
 }
 
-fn placement(v: &Value, path: &str, orch: &mut Orchestration) -> Res<()> {
+pub(crate) fn placement(v: &Value, path: &str, orch: &mut Orchestration) -> Res<()> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping"))?;
 
     for (k, x) in m {
@@ -818,7 +824,7 @@ fn placement(v: &Value, path: &str, orch: &mut Orchestration) -> Res<()> {
     Ok(())
 }
 
-fn constraint(c: &str, path: &str, orch: &mut Orchestration) -> Res<()> {
+pub(crate) fn constraint(c: &str, path: &str, orch: &mut Orchestration) -> Res<()> {
     if c.contains("!=") {
         return Err(err(path, "only == constraints are supported"));
     }
@@ -850,7 +856,7 @@ fn constraint(c: &str, path: &str, orch: &mut Orchestration) -> Res<()> {
     Ok(())
 }
 
-fn resources(v: &Value, path: &str, spec: &mut NativeSpec, orch: &mut Orchestration) -> Res<()> {
+pub(crate) fn resources(v: &Value, path: &str, spec: &mut NativeSpec, orch: &mut Orchestration) -> Res<()> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping"))?;
 
     for (k, x) in m {
@@ -879,7 +885,7 @@ fn resources(v: &Value, path: &str, spec: &mut NativeSpec, orch: &mut Orchestrat
     Ok(())
 }
 
-fn restart(v: &Value, path: &str) -> Res<(Option<RestartPolicy>, u32)> {
+pub(crate) fn restart(v: &Value, path: &str) -> Res<(Option<RestartPolicy>, u32)> {
     let s = string(v, path)?;
 
     let parsed = match s.as_str() {
@@ -896,7 +902,7 @@ fn restart(v: &Value, path: &str) -> Res<(Option<RestartPolicy>, u32)> {
     Ok((Some(parsed.0), parsed.1))
 }
 
-fn restart_policy(v: &Value, path: &str) -> Res<(Option<RestartPolicy>, u32)> {
+pub(crate) fn restart_policy(v: &Value, path: &str) -> Res<(Option<RestartPolicy>, u32)> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping"))?;
     let mut policy = RestartPolicy::Always;
     let mut attempts = 0;
@@ -928,7 +934,7 @@ fn restart_policy(v: &Value, path: &str) -> Res<(Option<RestartPolicy>, u32)> {
     Ok((Some(policy), attempts))
 }
 
-fn update_policy(v: &Value, path: &str) -> Res<UpdatePolicy> {
+pub(crate) fn update_policy(v: &Value, path: &str) -> Res<UpdatePolicy> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping"))?;
     let mut u = UpdatePolicy::default();
 
@@ -967,7 +973,7 @@ fn update_policy(v: &Value, path: &str) -> Res<UpdatePolicy> {
     Ok(u)
 }
 
-fn depends_on(v: &Value, path: &str) -> Res<Vec<String>> {
+pub(crate) fn depends_on(v: &Value, path: &str) -> Res<Vec<String>> {
     match v {
         Value::Object(m) => {
             let mut out = Vec::new();
@@ -1005,7 +1011,7 @@ fn depends_on(v: &Value, path: &str) -> Res<Vec<String>> {
 
 /// Orders services so each comes after the ones it depends on; refuses
 /// unknown names and cycles.
-fn dependency_order(services: Vec<FileService>) -> Res<Vec<FileService>> {
+pub(crate) fn dependency_order(services: Vec<FileService>) -> Res<Vec<FileService>> {
     let names: BTreeSet<String> = services.iter().map(|s| s.name.clone()).collect();
 
     for s in &services {
@@ -1041,7 +1047,7 @@ fn dependency_order(services: Vec<FileService>) -> Res<Vec<FileService>> {
     Ok(out)
 }
 
-fn environment(v: &Value, path: &str) -> Res<Vec<(String, String)>> {
+pub(crate) fn environment(v: &Value, path: &str) -> Res<Vec<(String, String)>> {
     match v {
         Value::Object(m) => m
             .iter()
@@ -1069,7 +1075,7 @@ fn environment(v: &Value, path: &str) -> Res<Vec<(String, String)>> {
     }
 }
 
-fn command(v: &Value, path: &str) -> Res<String> {
+pub(crate) fn command(v: &Value, path: &str) -> Res<String> {
     match v {
         Value::Array(a) => {
             let words: Vec<String> =
@@ -1081,7 +1087,7 @@ fn command(v: &Value, path: &str) -> Res<String> {
     }
 }
 
-fn entrypoint(v: &Value, path: &str) -> Res<String> {
+pub(crate) fn entrypoint(v: &Value, path: &str) -> Res<String> {
     match v {
         Value::Array(a) => {
             let words: Vec<String> =
@@ -1098,13 +1104,13 @@ fn entrypoint(v: &Value, path: &str) -> Res<String> {
 }
 
 /// `word` for `/bin/sh`: as is when it is plain, else single-quoted.
-fn shell_quote(word: &str) -> String {
+pub(crate) fn shell_quote(word: &str) -> String {
     let plain = !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./:=@%+,-".contains(&b));
 
     if plain { word.to_owned() } else { format!("'{}'", word.replace('\'', r"'\''")) }
 }
 
-fn port(v: &Value, path: &str) -> Res<String> {
+pub(crate) fn port(v: &Value, path: &str) -> Res<String> {
     if let Some(m) = v.as_object() {
         let mut target = None;
         let mut published = None;
@@ -1149,12 +1155,12 @@ fn port(v: &Value, path: &str) -> Res<String> {
 }
 
 /// What a `volumes` entry becomes.
-enum Mount {
+pub(crate) enum Mount {
     Volume(String),
     Tmpfs(Tmpfs),
 }
 
-fn volume(v: &Value, path: &str) -> Res<Mount> {
+pub(crate) fn volume(v: &Value, path: &str) -> Res<Mount> {
     if let Some(m) = v.as_object() {
         let mut kind = String::new();
         let mut source = String::new();
@@ -1201,7 +1207,7 @@ fn volume(v: &Value, path: &str) -> Res<Mount> {
     short_volume(&string(v, path)?, path).map(Mount::Volume)
 }
 
-fn short_volume(s: &str, path: &str) -> Res<String> {
+pub(crate) fn short_volume(s: &str, path: &str) -> Res<String> {
     let source = s.split(':').next().unwrap_or_default();
 
     if !s.contains(':') || source.is_empty() {
@@ -1215,7 +1221,7 @@ fn short_volume(s: &str, path: &str) -> Res<String> {
     Ok(s.strip_suffix(":rw").unwrap_or(s).to_owned())
 }
 
-fn healthcheck(v: &Value, path: &str) -> Res<Option<HealthCheck>> {
+pub(crate) fn healthcheck(v: &Value, path: &str) -> Res<Option<HealthCheck>> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping"))?;
     let mut hc =
         HealthCheck { command: String::new(), interval_secs: 30, timeout_secs: 5, retries: 3, start_period_secs: 0 };
@@ -1269,7 +1275,7 @@ fn healthcheck(v: &Value, path: &str) -> Res<Option<HealthCheck>> {
     Ok(Some(hc))
 }
 
-fn extra_hosts(v: &Value, path: &str) -> Res<Vec<String>> {
+pub(crate) fn extra_hosts(v: &Value, path: &str) -> Res<Vec<String>> {
     let entries = match v {
         Value::Object(_) => pairs(v, path, '=')?,
         _ => strings(v, path)?
@@ -1289,7 +1295,7 @@ fn extra_hosts(v: &Value, path: &str) -> Res<Vec<String>> {
     Ok(entries.into_iter().map(|(n, ip)| format!("{n}:{ip}")).collect())
 }
 
-fn ulimits(v: &Value, path: &str) -> Res<Vec<Ulimit>> {
+pub(crate) fn ulimits(v: &Value, path: &str) -> Res<Vec<Ulimit>> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping of ulimit names"))?;
     let num = |x: &Value, p: &str| x.as_i64().ok_or_else(|| err(p, "a whole number"));
 
@@ -1324,7 +1330,7 @@ fn ulimits(v: &Value, path: &str) -> Res<Vec<Ulimit>> {
         .collect()
 }
 
-fn tmpfs(s: &str, path: &str) -> Res<Tmpfs> {
+pub(crate) fn tmpfs(s: &str, path: &str) -> Res<Tmpfs> {
     let (target, opts) = s.split_once(':').unwrap_or((s, ""));
     let mut size_mb = 0;
 
@@ -1336,7 +1342,7 @@ fn tmpfs(s: &str, path: &str) -> Res<Tmpfs> {
     Ok(Tmpfs { target: target.to_owned(), size_mb })
 }
 
-fn devices(v: &Value, path: &str) -> Res<Vec<Device>> {
+pub(crate) fn devices(v: &Value, path: &str) -> Res<Vec<Device>> {
     list(v, path)?
         .iter()
         .enumerate()
@@ -1369,7 +1375,7 @@ fn devices(v: &Value, path: &str) -> Res<Vec<Device>> {
         .collect()
 }
 
-fn service_networks(v: &Value, path: &str, declared: &BTreeMap<String, String>) -> Res<Vec<String>> {
+pub(crate) fn service_networks(v: &Value, path: &str, declared: &BTreeMap<String, String>) -> Res<Vec<String>> {
     let names: Vec<String> = match v {
         Value::Object(m) => {
             for (k, x) in m {
@@ -1397,12 +1403,12 @@ fn service_networks(v: &Value, path: &str, declared: &BTreeMap<String, String>) 
 
 // ---- scalar helpers ----------------------------------------------------------------------
 
-fn list<'a>(v: &'a Value, path: &str) -> Res<&'a Vec<Value>> {
+pub(crate) fn list<'a>(v: &'a Value, path: &str) -> Res<&'a Vec<Value>> {
     v.as_array().ok_or_else(|| err(path, "a list"))
 }
 
 /// A scalar as text (numbers and booleans written as YAML spells them).
-fn string(v: &Value, path: &str) -> Res<String> {
+pub(crate) fn string(v: &Value, path: &str) -> Res<String> {
     match v {
         Value::String(s) => Ok(s.clone()),
         Value::Number(n) => Ok(n.to_string()),
@@ -1412,7 +1418,7 @@ fn string(v: &Value, path: &str) -> Res<String> {
 }
 
 /// One value or a list of values.
-fn strings(v: &Value, path: &str) -> Res<Vec<String>> {
+pub(crate) fn strings(v: &Value, path: &str) -> Res<Vec<String>> {
     match v {
         Value::Array(a) => a.iter().enumerate().map(|(i, e)| string(e, &format!("{path}[{i}]"))).collect(),
         _ => Ok(vec![string(v, path)?]),
@@ -1420,7 +1426,7 @@ fn strings(v: &Value, path: &str) -> Res<Vec<String>> {
 }
 
 /// A mapping, or a list of `key<sep>value`.
-fn pairs(v: &Value, path: &str, sep: char) -> Res<Vec<(String, String)>> {
+pub(crate) fn pairs(v: &Value, path: &str, sep: char) -> Res<Vec<(String, String)>> {
     match v {
         Value::Object(m) => m.iter().map(|(k, x)| Ok((k.clone(), string(x, &format!("{path}.{k}"))?))).collect(),
         Value::Array(_) => strings(v, path)?
@@ -1435,11 +1441,11 @@ fn pairs(v: &Value, path: &str, sep: char) -> Res<Vec<(String, String)>> {
     }
 }
 
-fn boolean(v: &Value, path: &str) -> Res<bool> {
+pub(crate) fn boolean(v: &Value, path: &str) -> Res<bool> {
     v.as_bool().ok_or_else(|| err(path, "true or false"))
 }
 
-fn uint(v: &Value, path: &str) -> Res<u32> {
+pub(crate) fn uint(v: &Value, path: &str) -> Res<u32> {
     let n = match v {
         Value::String(s) => s.trim().parse::<u64>().ok(),
         _ => v.as_u64(),
@@ -1647,7 +1653,7 @@ pub fn compose_service(s: &FileService) -> Result<Value, String> {
 
 /// The compose key of every referenced vault item: the item name when it
 /// is a valid key, otherwise a cleaned form made unique.
-fn object_keys(services: &[FileService]) -> BTreeMap<(FileKind, String), String> {
+pub(crate) fn object_keys(services: &[FileService]) -> BTreeMap<(FileKind, String), String> {
     let mut out: BTreeMap<(FileKind, String), String> = BTreeMap::new();
 
     for r in services.iter().flat_map(|s| &s.spec.secret_files) {
@@ -1680,7 +1686,7 @@ fn object_keys(services: &[FileService]) -> BTreeMap<(FileKind, String), String>
 
 /// A service's `secrets:` or `configs:` entries in long syntax, leaving
 /// out what equals the default.
-fn objects_value(s: &FileService, kind: FileKind, keys: &BTreeMap<(FileKind, String), String>) -> Value {
+pub(crate) fn objects_value(s: &FileService, kind: FileKind, keys: &BTreeMap<(FileKind, String), String>) -> Value {
     let list: Vec<Value> = s
         .spec
         .secret_files
@@ -1714,7 +1720,7 @@ fn objects_value(s: &FileService, kind: FileKind, keys: &BTreeMap<(FileKind, Str
     Value::Array(list)
 }
 
-fn put(m: &mut Map<String, Value>, k: &str, v: Value) {
+pub(crate) fn put(m: &mut Map<String, Value>, k: &str, v: Value) {
     let empty = match &v {
         Value::Null => true,
         Value::String(s) => s.is_empty(),
@@ -1729,18 +1735,18 @@ fn put(m: &mut Map<String, Value>, k: &str, v: Value) {
     }
 }
 
-fn secs(n: u32) -> String {
+pub(crate) fn secs(n: u32) -> String {
     format!("{n}s")
 }
 
-fn millis_cpus(n: u32) -> String {
+pub(crate) fn millis_cpus(n: u32) -> String {
     let whole = n / 1000;
     let frac = n % 1000;
 
     if frac == 0 { whole.to_string() } else { format!("{whole}.{}", format!("{frac:03}").trim_end_matches('0')) }
 }
 
-fn service_value(s: &FileService, keys: &BTreeMap<(FileKind, String), String>) -> Value {
+pub(crate) fn service_value(s: &FileService, keys: &BTreeMap<(FileKind, String), String>) -> Value {
     let spec = &s.spec;
     let o = &spec.options;
     let mut m = Map::new();
@@ -1861,7 +1867,7 @@ fn service_value(s: &FileService, keys: &BTreeMap<(FileKind, String), String>) -
     Value::Object(m)
 }
 
-fn deploy_value(s: &FileService) -> Value {
+pub(crate) fn deploy_value(s: &FileService) -> Value {
     let o = &s.orchestration;
     let mut d = Map::new();
 
