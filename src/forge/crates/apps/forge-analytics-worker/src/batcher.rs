@@ -231,7 +231,6 @@ async fn write_batch(analytics: &Analytics, queue: &Queue, batch: Vec<Pending>) 
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 pub(crate) mod tests {
     use forge_core::analytics::Retention;
     use forge_core::logs::{IngestContext, parse_batch};

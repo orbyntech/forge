@@ -1,7 +1,6 @@
 //! Process actions (D-080): `POST /servers/{id}/processes/{pid}/signal` and
 //! `…/priority` need `process.manage` with an MFA-verified session, accept
 //! only what the node's OS supports, and never reach an offline node.
-#![allow(clippy::unwrap_used)]
 
 use forge_agent::enroll::{HostFacts, enroll_with};
 use forge_agent::{AgentConfig, StatePaths};

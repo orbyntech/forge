@@ -357,7 +357,7 @@ async fn pass(state: &AppState, cluster: ClusterId) -> bool {
     learned
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 async fn converge(
     state: &AppState,
     by: &AppliedBy,

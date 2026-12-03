@@ -1350,7 +1350,6 @@ mod environment_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod database_tests {
     use super::*;
 

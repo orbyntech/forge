@@ -214,7 +214,6 @@ fn rotated(set: &AddrSet, owner: &Name, ttl: u32) -> Vec<Record> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // Reason: test assertions.
 mod tests {
     use super::*;
 

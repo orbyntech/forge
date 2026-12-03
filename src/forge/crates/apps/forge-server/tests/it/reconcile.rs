@@ -2,7 +2,6 @@
 //! exited container is started again, a movable service leaves a node that
 //! is offline past the grace period, a service with a volume stays and is
 //! stranded, and a drained node takes no new placements.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

@@ -1,0 +1,18 @@
+# Clippy settings for the rules in CLAUDE.md (refactor plan P3). The lints
+# themselves are turned on in [workspace.lints.clippy] in Cargo.toml.
+
+# unwrap() and expect() are fine in tests, never in production code.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# "Avoid two or more bool parameters."
+max-fn-params-bools = 1
+
+# "Time comes from the Clock port, never the system clock." The Clock
+# adapter (forge_core::clock::SystemClock) is the one place allowed to call
+# these. Instant::now stays allowed: it measures elapsed time, not the date.
+disallowed-methods = [
+  { path = "std::time::SystemTime::now", reason = "read the time from the Clock port (CLAUDE.md)" },
+  { path = "chrono::Utc::now", reason = "read the time from the Clock port (CLAUDE.md)" },
+  { path = "chrono::Local::now", reason = "read the time from the Clock port (CLAUDE.md)" },
+]

@@ -1,7 +1,6 @@
 //! MCP connectors end to end (GitHub issue #6): OAuth discovery, dynamic
 //! client registration, consent in the console, audience-bound tokens,
 //! `/mcp` tools that run the REST handlers, server-side modes, revocation.
-#![allow(clippy::unwrap_used)]
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

@@ -6,6 +6,15 @@
 //! scripts and LLM agents; exit codes are documented in `error.rs`.
 //! Publisher tooling (`plugins keygen|sign`) works offline.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "debt: reads the system time directly; refactor plan step C5 routes every time read through the Clock port"
+)]
+#![allow(
+    clippy::fn_params_excessive_bools,
+    reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
+)]
+
 mod admincmd;
 mod agentscmd;
 mod alertscmd;

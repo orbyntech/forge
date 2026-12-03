@@ -6,6 +6,11 @@
 //! * Output is size-capped and every operation has a timeout.
 //! * Terminal sessions authenticate with short-lived certificates from [`SshUserCa`].
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "debt: reads the system time directly; refactor plan step C5 routes every time read through the Clock port"
+)]
+
 mod ca;
 
 pub use ca::{IssuedCert, SshUserCa};

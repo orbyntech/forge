@@ -40,6 +40,7 @@ impl Env {
         self.account(email, allowed, false, role, scope).await
     }
 
+    #[allow(clippy::fn_params_excessive_bools, reason = "a test fixture that mirrors the account columns")]
     async fn account(
         &self,
         email: Option<&str>,

@@ -188,7 +188,7 @@ pub enum QueryLogging {
 }
 
 impl QueryLogging {
-    #[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+    #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
     fn is_full(&self) -> bool {
         *self == Self::Full
     }
@@ -223,11 +223,11 @@ const MAX_MASK_KEYS: usize = 20;
 const fn yes() -> bool {
     true
 }
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 const fn is_true(b: &bool) -> bool {
     *b
 }
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 const fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -240,11 +240,11 @@ const fn http_port() -> u16 {
 const fn https_port() -> u16 {
     443
 }
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 const fn is_http_port(p: &u16) -> bool {
     *p == 80
 }
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 const fn is_https_port(p: &u16) -> bool {
     *p == 443
 }
@@ -1484,7 +1484,6 @@ impl ProxyOptions {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

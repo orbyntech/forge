@@ -1,6 +1,6 @@
 //! Test harness: an in-process control plane on ephemeral ports and an API
 //! client that handles cookies and CSRF like the web UI does.
-#![allow(dead_code, clippy::unwrap_used)]
+#![allow(dead_code, reason = "shared test helpers; not every test binary uses every helper")]
 
 use std::time::Duration;
 
@@ -77,7 +77,7 @@ pub async fn start() -> Harness {
 }
 
 /// Like [`start_configured`]; the name the local-names tests use.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared test helpers; not every test binary uses every helper")]
 pub async fn start_with(adjust: impl FnOnce(&mut ServerConfig)) -> Harness {
     start_configured(adjust).await
 }

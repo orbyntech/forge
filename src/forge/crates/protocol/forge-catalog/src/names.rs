@@ -292,7 +292,6 @@ pub fn render_block(current: &str, tag: &str, entries: &[NameEntry]) -> Result<S
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

@@ -117,9 +117,14 @@ impl Sampler {
             tx = tx.saturating_add(n.transmitted());
         }
 
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a non-negative byte rate for display"
+        )]
         let per_sec = |b: u64| (b as f64 / elapsed) as u64;
-        #[allow(clippy::cast_possible_truncation)]
+        #[allow(clippy::cast_possible_truncation, reason = "a load average fits f32")]
         let load1 = System::load_average().one as f32;
         // In a container (or a systemd slice with a memory limit) report the
         // limit, not the host's memory.
@@ -171,7 +176,11 @@ impl Sampler {
 
 fn route_traffic() -> Vec<forge_proto::messages::SiteTraffic> {
     // Whole bytes per second are plenty for a console figure.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to non-negative; whole bytes per second for display"
+    )]
     let b = |x: f64| x.max(0.0).round() as u64;
     crate::ingress::traffic_snapshot()
         .unwrap_or_default()

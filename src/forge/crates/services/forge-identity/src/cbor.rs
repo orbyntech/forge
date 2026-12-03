@@ -207,7 +207,6 @@ pub fn decode_prefix(data: &[u8]) -> Result<(Value, usize), CborError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

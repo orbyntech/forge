@@ -823,7 +823,6 @@ impl crate::analytics_worker::ListenerCerts for WorkerListenerCerts {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

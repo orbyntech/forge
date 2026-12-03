@@ -1,6 +1,5 @@
 //! Observation storage: latest values, history, the transition feed,
 //! idempotent replay and retention (migration 0018, D-085).
-#![allow(clippy::unwrap_used)]
 
 use forge_core::model::*;
 use forge_core::observation::*;

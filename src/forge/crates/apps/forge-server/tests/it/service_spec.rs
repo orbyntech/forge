@@ -3,7 +3,6 @@
 //! and networks are stored and validated; added capabilities need
 //! `stack.privileged`; an edit based on an old version is refused (409);
 //! and the service page gets its console link URLs and shell targets (step 5).
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};

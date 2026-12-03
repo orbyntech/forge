@@ -306,7 +306,6 @@ pub(crate) fn pem_to_der(pem: &str) -> Result<Vec<u8>, PkiError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::PeerIdentity;

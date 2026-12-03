@@ -6,7 +6,6 @@
 //! The worker binary is looked up next to the test executable. When it is
 //! missing the tests fail if `FORGE_REQUIRE_WORKER_BIN=1` and are skipped
 //! otherwise (`cargo build -p forge-analytics-worker` builds it).
-#![allow(clippy::unwrap_used)]
 
 use std::time::{Duration, Instant};
 

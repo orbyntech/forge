@@ -203,7 +203,7 @@ fn hex(b: &[u8]) -> String {
 /// Kills a recipe's whole process group when dropped: on cancel (the task is
 /// aborted), on timeout, and harmlessly after a normal exit (the group is
 /// gone by then). `kill` is run as a program: no unsafe code.
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(unix), allow(dead_code, reason = "used only on Unix"))]
 struct GroupKill(Option<u32>);
 
 impl Drop for GroupKill {

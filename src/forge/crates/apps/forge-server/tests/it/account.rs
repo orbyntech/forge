@@ -1,7 +1,6 @@
 //! The installer's first account: username `admin` without an email, a
 //! generated password saved to `data_dir`, and self-service profile and
 //! password changes.
-#![allow(clippy::unwrap_used)]
 
 use forge_server::bootstrap::{INITIAL_PASSWORD_FILE, init_admin};
 use forge_server::{App, Services};

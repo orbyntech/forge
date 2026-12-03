@@ -2230,7 +2230,7 @@ fn value_text(v: &Value) -> Value {
 
     let Some(milli) = v["state"]["milli"].as_i64() else { return json!("unknown") };
 
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(clippy::cast_precision_loss, reason = "an approximate figure for display; f64 precision is enough")]
     let n = milli as f64 / 1000.0;
     let unit = match v["state"]["unit"].as_str() {
         Some("percent") => " %",

@@ -156,7 +156,7 @@ const fn one() -> u32 {
     1
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -955,7 +955,7 @@ fn update_policy(v: &Value, path: &str) -> Res<UpdatePolicy> {
                 };
             }
             "max_failure_ratio" => {
-                #[allow(clippy::cast_possible_truncation)] // a ratio between 0 and 1
+                #[allow(clippy::cast_possible_truncation, reason = "a ratio between 0 and 1")]
                 let r = x.as_f64().filter(|r| (0.0..=1.0).contains(r)).ok_or_else(|| err(&p, "a number from 0 to 1"))?
                     as f32;
                 u.max_failure_ratio = r;
@@ -1521,7 +1521,7 @@ pub fn memory_mb(v: &Value, path: &str) -> Res<u32> {
         return Err(bad());
     }
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked range above
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked range above")]
     Ok(mb as u32)
 }
 
@@ -1536,7 +1536,7 @@ pub fn cpus(v: &Value, path: &str) -> Res<u32> {
         .map(|n| (n * 1000.0).round())
         .ok_or_else(|| err(path, "a number of CPUs (e.g. 0.5)"))?;
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked range above
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked range above")]
     Ok(millis as u32)
 }
 

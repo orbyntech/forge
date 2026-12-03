@@ -248,7 +248,6 @@ pub fn with_live(state: &AppState, server: ServerId, stored: Option<&(Value, for
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

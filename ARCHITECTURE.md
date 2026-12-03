@@ -636,25 +636,17 @@ apply removes only that file's services. See D-178.
 admin approves requested permissions → install → enable. Invocation spawns the
 runner with budgets; budget exhaustion stops it and quarantines the plugin.
 
-## 5. Extension points for work ahead
+## 5. Extension points for later phases
 
-The features listed in `README.md` are built. This table covers only work
-still ahead, from the [roadmap](docs/src/content/docs/roadmap.md) and
-`design/plans/inital_plan.md`, and names what the code already has for it.
-Following rule 7 of `CLAUDE.md`, none of it is built until someone asks for it.
-
-| Area still ahead | Already in place | Not there yet |
-| --- | --- | --- |
-| Key custody (TPM, cloud KMS, OpenBao) | `forge_secrets::KeyProvider` trait under envelope encryption; `LocalKeyProvider` is the only implementation | Any external provider |
-| Database management and backups (databases, volumes, S3) | `db.admin` and `secret.read` actions in `forge_core::Action` and the Cedar schema; envelope-encrypted secrets; catalog recipes install the engines; `JobHandler` for new job kinds with resumable, idempotent steps | Instance inventory, query console, backup and restore jobs |
-| Automation (scheduled scripts, event rules) | `JobHandler`; `forge-rules`, the pure rule evaluator alerts already use, written to serve automation event rules too; signed agent commands | Scheduler, script store, execution history |
-| More alert channels and templates (Discord, SMS, Handlebars) | `forge-alerts` `Transport` and `MailTransport` ports and `forge_core::notifications::ChannelKind` | The channels themselves |
-| Integrations (GitHub deploys, GCS, S3, SMTP relay) | Signed Wasm plugins (WIT host functions, budgets, quarantine); deploy webhooks; `registries` port | Repository-following deploys and storage sync |
-| Other proxies, a WAF, DNS-01 | Ingress runs as typed `IngressOp` operations on the root helper that check (`nginx -t`), apply and restore the previous files on failure | An engine abstraction: `IngressOp` and its recipes are Nginx-specific today |
-| Terminal session recording and per-role login restrictions | `terminal.open` action and Cedar policies; every session goes through the server and the agent link | Recording storage and playback |
-| Windows workload accounts | `ServiceManager` trait in the agent | Account selection and the credential-vault hand-off (D-081) |
-| Long-term node and service metrics | Live node metrics; the analytics worker and its DuckDB store for logs (D-141, D-144) | Stored metric series and dashboards |
-| Kubernetes and other orchestrators | New job kinds and plugins; orchestrators keep scheduling. Parked (D-033) | Everything |
+| Phase | Extension point already in place |
+| --- | --- |
+| 2 Access | `terminal.open` action, MFA guardrail, agent tunnel over the existing link, gateway as separate process |
+| 3 Deployments | `Service`/`Release` types, `deploy` action, job engine with resumable steps, `ServiceManager` trait in the agent |
+| 4 Proxy | Job steps (validate→stage→apply→verify→revert) and signed agent commands |
+| 5 DNS + DB | `db.admin`/`secret.read` actions, envelope encryption, plugin host |
+| 6 Reliability | `KeyProvider` trait (TPM/KMS/OpenBao), audit export |
+| 7–8 Containers/K8s | New job kinds + plugins; orchestrators keep scheduling |
+| 9 Ecosystem | Plugin catalog sources, staged rollout via installed/desired/active |
 
 ## 6. Lightweight profile
 

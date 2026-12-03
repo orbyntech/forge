@@ -996,7 +996,6 @@ fn rand_u16() -> u16 {
     u16::try_from(h & 0xffff).unwrap_or(0)
 }
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

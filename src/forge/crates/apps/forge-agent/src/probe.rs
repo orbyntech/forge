@@ -155,7 +155,6 @@ pub async fn run(targets: &[String], count: u32) -> Result<Value, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

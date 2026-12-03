@@ -1168,7 +1168,6 @@ impl RefusalCode {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod oneof_tests {
     use prost::Message;
 

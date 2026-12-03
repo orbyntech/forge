@@ -1,8 +1,6 @@
 //! In-process server tests: a real UDP/TCP server on loopback, a fake
 //! upstream, and a client built from `hickory-proto` messages.
 
-#![allow(clippy::unwrap_used)] // Reason: test assertions.
-
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;

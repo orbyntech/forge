@@ -2,7 +2,6 @@
 //! the container without recreating it, needs a new agent and MFA, audits
 //! the adoption, and the first deploy replaces the adopted container. The
 //! upgrade path adopts the containers of removed object stores.
-#![allow(clippy::unwrap_used)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

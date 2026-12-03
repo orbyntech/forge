@@ -1031,8 +1031,12 @@ mod collector {
         let rate = |a: u64, b: u64| match prev {
             Some(p) => {
                 let secs = now.at.duration_since(p.at).as_secs_f64();
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
-                // reason: a byte rate; counters that went back (restart) give 0
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    clippy::cast_precision_loss,
+                    reason = "a byte rate; counters that went back (restart) give 0"
+                )]
                 if secs > 0.0 { (b.saturating_sub(a) as f64 / secs) as u64 } else { 0 }
             }
             None => 0,
@@ -1047,7 +1051,7 @@ mod collector {
             .and_then(Value::as_u64)
             .unwrap_or(0);
 
-        #[allow(clippy::cast_possible_truncation)] // reason: a percentage fits f32
+        #[allow(clippy::cast_possible_truncation, reason = "a percentage fits f32")]
         let cpu = crate::docker::stats_cpu_percent(s) as f32;
         Sample {
             container: meta,
@@ -1125,7 +1129,6 @@ pub mod rows {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

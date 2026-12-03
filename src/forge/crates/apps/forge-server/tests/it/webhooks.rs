@@ -1,7 +1,6 @@
 //! Deploy webhooks (D-159): created with MFA, the secret URL shown once,
 //! signatures checked, tags gated by a pattern, every delivery recorded, and
 //! a delivery deploys as its creator.
-#![allow(clippy::unwrap_used)]
 
 use forge_agent::AgentConfig;
 use forge_agent::StatePaths;

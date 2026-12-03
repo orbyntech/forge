@@ -221,7 +221,6 @@ async fn fetch(control: Control, req: &HealthSecretsRequest) -> Option<HealthSec
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use forge_proto::messages::HealthSecretHeader;
 

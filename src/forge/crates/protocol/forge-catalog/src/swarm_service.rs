@@ -1049,7 +1049,6 @@ pub fn ha_report(settings: &SwarmSettings, has_healthcheck: bool, managers: usiz
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod object_tests {
     use super::*;
     use crate::swarm_stack::ObjectKind;
@@ -1076,7 +1075,6 @@ mod object_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

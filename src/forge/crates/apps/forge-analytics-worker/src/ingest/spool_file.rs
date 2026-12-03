@@ -205,7 +205,6 @@ pub fn read(bytes: &[u8], node: ServerId, now: Timestamp, maps: &Indexed) -> Res
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 pub(crate) mod tests {
     use std::io::Write;
 

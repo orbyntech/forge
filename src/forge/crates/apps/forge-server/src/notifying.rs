@@ -309,7 +309,6 @@ pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use reqwest::dns::Resolve;
 
     use super::*;

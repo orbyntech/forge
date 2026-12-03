@@ -804,7 +804,7 @@ fn jitter(d: Duration) -> Duration {
 
 pub(crate) fn unit_random() -> f64 {
     let b = forge_secrets::crypto::random_bytes::<8>();
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(clippy::cast_precision_loss, reason = "53 random bits fit an f64 mantissa exactly")]
     let v = (u64::from_le_bytes(b) >> 11) as f64 / (1u64 << 53) as f64;
     v
 }

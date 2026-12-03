@@ -213,7 +213,7 @@ pub struct ServerSample {
 }
 
 /// `VmRSS` of a `/proc/<pid>/status` text, in MB.
-#[allow(clippy::cast_precision_loss)] // reason: memory size for display
+#[allow(clippy::cast_precision_loss, reason = "memory size for display")]
 #[cfg(any(target_os = "linux", test))]
 fn parse_vm_rss_mb(status: &str) -> Option<f64> {
     let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
@@ -248,7 +248,7 @@ async fn sample_server(pid: Option<u32>) -> ServerSample {
 }
 
 /// The report for the interval between `before` and `now` totals.
-#[allow(clippy::cast_precision_loss)] // reason: counters for display
+#[allow(clippy::cast_precision_loss, reason = "counters for display")]
 fn report(agents: u32, elapsed: f64, secs: f64, before: Totals, now: Totals, mut lat: Vec<f64>) -> Report {
     lat.sort_by(f64::total_cmp);
     let d = |a: u64, b: u64| a.saturating_sub(b);
@@ -315,7 +315,12 @@ impl LogState {
     }
 
     /// The lines written in `secs`.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)] // reason: non-negative line counts
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "non-negative line counts"
+    )]
     fn accrue(&mut self, secs: f64) -> u64 {
         self.owed += self.rate * secs;
         let new = self.owed.floor() as u64;
@@ -466,7 +471,7 @@ fn make_lines(rng: &mut Rng, idx: u32, containers: u32, n: u64, ts: i64) -> Vec<
 impl SimNode {
     /// The live resource sample of a heartbeat (no containers or processes:
     /// those go to the spool).
-    #[allow(clippy::cast_precision_loss)] // reason: synthetic values
+    #[allow(clippy::cast_precision_loss, reason = "synthetic values")]
     fn metrics(&mut self) -> NodeMetrics {
         let gib = 1u64 << 30;
         NodeMetrics {
@@ -495,7 +500,7 @@ impl SimNode {
     /// Folds `m` into the open minute, like the agent's `record_node`, and
     /// returns the rows due now: the closed minute, and once a minute the
     /// top processes and one sample per container.
-    #[allow(clippy::cast_precision_loss)] // reason: synthetic values
+    #[allow(clippy::cast_precision_loss, reason = "synthetic values")]
     fn minute_rows(&mut self, m: &NodeMetrics, now: i64) -> Vec<Row> {
         let gib = 1u64 << 30;
         let minute = MinuteBucket::minute_of(now);
@@ -953,7 +958,6 @@ pub fn check_rss(r: &Report, max_mb: Option<f64>) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

@@ -424,7 +424,6 @@ async fn record(state: &AppState, stack: &Stack, action: &str, outcome: AuditOut
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: test fixtures
 mod tests {
     use super::*;
 

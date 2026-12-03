@@ -2,7 +2,6 @@
 //! creates the services, places them one copy per node and submits deploy
 //! jobs, applying again changes nothing, a service dropped from the file is
 //! removed (and only file-managed ones are), and scale and export work.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

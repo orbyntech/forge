@@ -1,5 +1,5 @@
 //! Windows Service Control Manager via `windows-sys`.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "the documented exception: Windows SCM FFI (CLAUDE.md)")]
 
 use async_trait::async_trait;
 use windows_sys::Win32::System::Services::{

@@ -1,6 +1,5 @@
 //! Regression tests for the endpoint (site), ingress, certificate, SSH
 //! endpoint and node-move authorization fixes.
-#![allow(clippy::unwrap_used)]
 
 use forge_core::model::{AgentStatus, NodeRole, Server};
 use reqwest::{Method, StatusCode};

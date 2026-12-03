@@ -183,7 +183,6 @@ fn spread<'a>(ordered: &[&'a Candidate], key: &str, n: usize) -> Vec<&'a Candida
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

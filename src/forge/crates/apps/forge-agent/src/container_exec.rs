@@ -477,7 +477,6 @@ mod docker_exec {
     }
 
     #[cfg(test)]
-    #[allow(clippy::unwrap_used)]
     mod tests {
         use std::sync::{Arc, Mutex};
 
@@ -729,7 +728,6 @@ mod docker_exec {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

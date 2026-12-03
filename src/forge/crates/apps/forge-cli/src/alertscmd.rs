@@ -369,7 +369,6 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use clap::Parser;
 

@@ -201,7 +201,7 @@ const PORT_COLS: &[Col] =
 
 /// `12.3 MB` for the table.
 fn size(b: u64) -> String {
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(clippy::cast_precision_loss, reason = "an approximate figure for display; f64 precision is enough")]
     let f = b as f64;
     match b {
         0..1_000 => format!("{b} B"),

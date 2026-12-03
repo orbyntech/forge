@@ -1,6 +1,5 @@
 //! Fails when an option of the server installers (`scripts/packaging/install.sh`
 //! and `install.ps1`) is missing from `reference/cli/server-installer.md`.
-#![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
 

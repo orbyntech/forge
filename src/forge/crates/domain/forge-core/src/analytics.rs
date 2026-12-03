@@ -521,7 +521,7 @@ impl MinuteBucket {
     #[must_use]
     pub fn close(&self) -> crate::spool::NodeMinuteRow {
         let n = self.samples.max(1);
-        #[allow(clippy::cast_possible_truncation)] // reason: an average of f32 values fits f32
+        #[allow(clippy::cast_possible_truncation, reason = "an average of f32 values fits f32")]
         let cpu_avg = (self.cpu_sum / f64::from(n)) as f32;
         let avg = |s: u128| u64::try_from(s / u128::from(n)).unwrap_or(u64::MAX);
 

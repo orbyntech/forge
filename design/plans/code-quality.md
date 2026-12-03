@@ -1606,7 +1606,7 @@ Update this table in the pull request that finishes an item.
 | R5 | Oversized functions | Medium | Open |
 | R6 | Duplicated helpers | Medium | Open |
 | R7 | Blocking I/O in async | Medium | Open |
-| R8 | Lint policy | Medium | Open |
+| R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |
 | R10 | Audit and error-code constants | Medium | Open |
 | R11 | Idempotency test on a non-existent route | Medium | Open |

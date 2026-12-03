@@ -1,6 +1,5 @@
 //! Observations API (D-085): current values, history, `health.view`
 //! authorization and input validation.
-#![allow(clippy::unwrap_used)]
 
 use forge_agent::enroll::{HostFacts, enroll};
 use forge_agent::{AgentConfig, StatePaths};

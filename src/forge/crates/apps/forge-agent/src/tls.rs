@@ -348,7 +348,6 @@ impl ServerCertVerifier for PinnedLater {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use forge_core::Timestamp;
     use forge_pki::CertificateAuthority;

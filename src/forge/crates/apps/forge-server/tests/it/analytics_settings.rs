@@ -1,5 +1,4 @@
 //! Analytics settings at runtime (D-136).
-#![allow(clippy::unwrap_used)]
 
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};

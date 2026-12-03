@@ -553,7 +553,7 @@ pub fn integration(id: &str) -> Option<Integration> {
 }
 
 #[cfg(test)]
-#[allow(clippy::panic)]
+#[allow(clippy::panic, reason = "tests fail with panic!")]
 mod tests {
     use super::*;
 

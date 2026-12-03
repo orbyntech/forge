@@ -237,7 +237,6 @@ pub fn crypt_sha512(pw: &[u8], salt: &[u8]) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

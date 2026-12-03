@@ -404,7 +404,6 @@ pub fn ingest(state: &AppState, server: ServerId, reports: Vec<HealthReport>) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

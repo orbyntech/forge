@@ -179,7 +179,6 @@ pub async fn shell_targets(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use serde_json::json;
 

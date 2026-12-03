@@ -243,7 +243,6 @@ pub async fn ensure(name: &str, sudo: bool) -> Result<serde_json::Value, String>
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

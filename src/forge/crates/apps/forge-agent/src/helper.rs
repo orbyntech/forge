@@ -805,7 +805,6 @@ mod tests {
     /// The ContainerState exception to D-068: unsigned, but only for Forge
     /// app containers.
     #[test]
-    #[allow(clippy::unwrap_used)]
     fn container_state_is_unsigned_only_for_forge_app_containers() {
         for ok in ["forge-app-uat-web", "forge-app-a-1"] {
             assert!(valid_app_container(ok), "{ok}");
@@ -833,7 +832,6 @@ mod tests {
         assert!(!inspect.allowed_unsigned());
     }
     #[test]
-    #[allow(clippy::unwrap_used)] // reason: tests
     fn container_telemetry_is_a_closed_unsigned_request() {
         let req = HelperRequest::parse(
             r#"{"op":"container_telemetry","telemetry":{"enabled":true,"exclude":["db"],"ack":4}}"#,

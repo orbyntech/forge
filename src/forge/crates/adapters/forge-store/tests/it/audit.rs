@@ -1,5 +1,4 @@
 //! Audit search: server-side filters, keyset pagination, counts and distinct actions.
-#![allow(clippy::unwrap_used)]
 
 use forge_core::model::*;
 use forge_core::ports::*;

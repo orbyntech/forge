@@ -69,7 +69,7 @@ pub fn platform() -> Box<dyn ServiceManager> {
 }
 
 #[derive(Debug)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "only constructed on platforms without a service manager")]
 struct Unsupported;
 
 #[async_trait]

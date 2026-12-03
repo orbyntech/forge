@@ -375,7 +375,6 @@ async fn attempt(sink: &dyn TableSink, ins: &Insert, retries: &[Duration]) -> Do
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use std::sync::Mutex;
 

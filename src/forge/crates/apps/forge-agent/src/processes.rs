@@ -300,7 +300,7 @@ pub fn snapshot(sort: &str, limit: u32, filter: &str) -> Value {
             continue;
         }
 
-        #[allow(clippy::cast_precision_loss)]
+        #[allow(clippy::cast_precision_loss, reason = "an approximate figure for display; f64 precision is enough")]
         let mem_pct = if mem_total > 0 { p.memory() as f64 * 100.0 / mem_total as f64 } else { 0.0 };
         let row = json!({
             "pid": pid.as_u32(),

@@ -75,7 +75,7 @@ pub(super) fn env_input(text: Option<&str>) -> ApiResult<Option<BTreeMap<String,
     text.map(|t| parse_env(t).map_err(ApiError::bad_request)).transpose()
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 pub(super) async fn plan_for(
     state: &AppState,
     ws: forge_core::WorkspaceId,

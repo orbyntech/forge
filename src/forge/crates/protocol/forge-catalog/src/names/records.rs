@@ -219,7 +219,6 @@ pub fn replica_clashes<'a>(services: &[&'a str]) -> Vec<(&'a str, &'a str, u32)>
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // Reason: test assertions.
 mod tests {
     use serde_json::json;
 

@@ -4,7 +4,6 @@
 //! ending the silence while it still fires sends exactly one message; an
 //! alarm that fired and resolved inside sends nothing. Silences are
 //! authorized on their scope and audited.
-#![allow(clippy::unwrap_used)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

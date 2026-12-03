@@ -340,7 +340,6 @@ pub async fn run(g: &Global, cmd: StackDocCmd) -> Result<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

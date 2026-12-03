@@ -1097,7 +1097,6 @@ mod tests {
 
     /// Only four fields leave the helper for an unsigned ContainerState.
     #[test]
-    #[allow(clippy::unwrap_used)]
     fn container_state_returns_four_fields_only() {
         let inspect = serde_json::json!({
             "Id": "0123456789abcdef0123",

@@ -1,7 +1,6 @@
 //! Terminal and exec from the CLI (issue #5, D-075): the session registry
 //! and the credential rules of the WebSocket routes. The SSH relay itself is
 //! covered by the lab tests (it needs a real node).
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::json;

@@ -11,6 +11,11 @@
 //!
 //! Results are printed as Markdown and optionally written as JSON.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "not debt: fleet-sim is a benchmark tool, never shipped, and stamps its synthetic data with the real time"
+)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -305,7 +310,10 @@ async fn sample(pids: &[Pid], secs: u64) -> Vec<Sample> {
 
         for (i, pid) in pids.iter().enumerate() {
             if let Some(p) = sys.process(*pid) {
-                #[allow(clippy::cast_precision_loss)]
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "an approximate figure for display; f64 precision is enough"
+                )]
                 acc[i].0.push(p.memory() as f64 / 1_048_576.0);
                 acc[i].1.push(f64::from(p.cpu_usage()));
             }
@@ -321,12 +329,17 @@ async fn sample(pids: &[Pid], secs: u64) -> Vec<Sample> {
         .collect()
 }
 
-#[allow(clippy::cast_precision_loss)]
+#[allow(clippy::cast_precision_loss, reason = "an approximate figure for display; f64 precision is enough")]
 fn avg(v: &[f64]) -> f64 {
     if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 }
 }
 
-#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a percentile index within the sorted slice"
+)]
 fn percentile(sorted: &[f64], p: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
@@ -441,7 +454,7 @@ async fn run(args: &Args, n: u32, with_agent_process: bool) -> anyhow::Result<Ru
     lat.sort_by(f64::total_cmp);
 
     let db = dir.path().join("data").join("forge.db");
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(clippy::cast_precision_loss, reason = "an approximate figure for display; f64 precision is enough")]
     let db_size_mb = std::fs::metadata(&db).map_or(0.0, |m| m.len() as f64 / 1_048_576.0);
 
     // Reconnect storm: the whole fleet loses the control plane at once.

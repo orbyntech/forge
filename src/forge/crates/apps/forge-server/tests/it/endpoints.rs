@@ -1,6 +1,5 @@
 //! Ingress endpoints (D-169): placement, path rules, static roots, basic
 //! auth and the custom configuration check.
-#![allow(clippy::unwrap_used)]
 
 use forge_core::model::{AgentStatus, NodeRole, Server};
 use reqwest::StatusCode;

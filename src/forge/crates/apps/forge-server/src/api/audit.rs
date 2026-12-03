@@ -27,7 +27,7 @@ pub struct AuditQuery {
     /// repeated (`?action=auth.&action=files.`); an entry matches any of them.
     /// Read from the raw query string, so repeated keys work.
     #[serde(skip_deserializing)]
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "documented in the OpenAPI schema; read from the raw query string")]
     pub action: Option<String>,
     /// Only entries whose actor contains this, case-insensitive (`user:<id>`, `system:forge`…).
     #[serde(default)]

@@ -107,7 +107,7 @@ pub struct PinSet {
     pub server_keys: Vec<Pin>,
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if signature
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if signature")]
 const fn is_zero(n: &u64) -> bool {
     *n == 0
 }
@@ -605,7 +605,6 @@ pub fn mismatch_message(presented: &str, pinned: &[String], endpoint: &str) -> S
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use forge_core::Timestamp;
 

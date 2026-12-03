@@ -51,7 +51,7 @@ impl Pass {
     }
 
     fn days_until(self, t: Timestamp) -> Value {
-        #[allow(clippy::cast_precision_loss)] // reason: millisecond spans fit an f64 exactly enough for days
+        #[allow(clippy::cast_precision_loss, reason = "millisecond spans fit an f64 exactly enough for days")]
         let days = (t.0 - self.now) as f64 / DAY_MS;
         Value::Num((days * 1000.0).round() / 1000.0)
     }
@@ -156,7 +156,7 @@ async fn observed(store: &forge_store::Store, subject: &str) -> DomainResult<Vec
         .filter(|l| l.key.subject.as_str() == subject)
         .map(|l| {
             let value = match l.value {
-                #[allow(clippy::cast_precision_loss)]
+                #[allow(clippy::cast_precision_loss, reason = "milli-units to a float for display and thresholds")]
                 ObservedValue::Measure { milli: Some(m), .. } => Some(Value::Num(m as f64 / 1000.0)),
                 v if v.is_unknown() => None,
                 v => serde_json::to_value(v).ok().and_then(|j| {
@@ -214,7 +214,6 @@ pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use forge_core::model::NodeRole;
     use forge_core::{CertificateId, InstallationId, Principal, ServerId, ServiceId, UserId, WorkspaceId};

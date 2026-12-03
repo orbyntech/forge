@@ -135,7 +135,6 @@ pub(crate) fn sweep_stale(base: &Path, max_age: std::time::Duration) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // Tests fail loudly.
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

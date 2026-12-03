@@ -1029,7 +1029,7 @@ impl FileService {
     /// the first through [`Self::run`] (audited as before, its version pins
     /// the rest) and the others together in one round trip. The answer has
     /// the shape of a single read.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
     pub async fn read_range(
         &self,
         actor: &Actor,
@@ -1296,7 +1296,7 @@ impl FileService {
     }
 
     /// Approves a directory as a root (`file.admin`, MFA by guardrail).
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
     pub async fn add_root(
         &self,
         actor: &Actor,

@@ -38,7 +38,6 @@ pub fn install(paths: &EmbeddedPaths, from: &Path, sha256: &str) -> anyhow::Resu
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

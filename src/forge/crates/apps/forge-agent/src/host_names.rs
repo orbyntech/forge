@@ -129,7 +129,7 @@ pub async fn apply(suffix: String, entries: Vec<NameEntry>, containers: bool) ->
     let changed =
         tokio::task::spawn_blocking(move || write_block(BLOCK_TAG, &list)).await.map_err(|e| e.to_string())??;
 
-    #[cfg_attr(not(unix), allow(unused_mut))]
+    #[cfg_attr(not(unix), allow(unused_mut, reason = "only the Unix branch mutates it"))]
     let mut report = json!({ "names": entries.len(), "changed": changed });
     #[cfg(unix)]
     if containers {
@@ -339,7 +339,6 @@ mod containers {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

@@ -4,8 +4,14 @@
 //! printed test binary with `wsl -u root env FORGE_ROOT_TESTS=1 <binary>`.
 //! It creates two app accounts under the environment `f1test` and removes
 //! them, their folders and stores afterwards.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 #![cfg(target_os = "linux")]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;

@@ -484,7 +484,7 @@ mod other {
             Self
         }
 
-        #[allow(clippy::unused_async)] // the Linux form awaits; one signature for both
+        #[allow(clippy::unused_async, reason = "the Linux form awaits; one signature for both")]
         pub async fn run(&self, _r: &CheckRef) -> ExecResult {
             ExecResult::Refused { why: Refusal::Unsupported }
         }
@@ -562,7 +562,7 @@ mod linux {
         }
 
         #[cfg(not(feature = "test-unconfined"))]
-        #[allow(clippy::unused_self)] // one signature with the test build
+        #[allow(clippy::unused_self, reason = "one signature with the test build")]
         const fn unconfined(&self) -> bool {
             false
         }
@@ -1229,7 +1229,6 @@ mod linux {
     }
 
     #[cfg(test)]
-    #[allow(clippy::unwrap_used)]
     mod tests {
         use super::{CheckRef, Duration, Instant, MAX_PER_APP, MIN_INTERVAL, Refusal, Runner};
 
@@ -1300,7 +1299,6 @@ mod linux {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

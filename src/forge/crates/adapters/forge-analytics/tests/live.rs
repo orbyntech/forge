@@ -1,7 +1,13 @@
 //! Runs against a real ClickHouse when `FORGE_TEST_CLICKHOUSE_URL` is set,
 //! e.g. `http://default@127.0.0.1:8123/forge_test_analytics` (password in
 //! `FORGE_TEST_CLICKHOUSE_PASSWORD`). Skipped otherwise.
-#![allow(clippy::unwrap_used)] // reason: tests
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 
 use forge_analytics::{ClickHouse, ClickHouseTarget};
 use forge_core::analytics::{AnalyticsStore, NodeMinute, NodeProcessMinute, Resolution, Retention, TopBy};

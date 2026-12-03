@@ -124,7 +124,7 @@ pub(crate) fn run<F: Fs>(fs: &F, root: &RootSpec, start: &FilePath, spec: &Searc
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 fn walk<F: Fs>(
     fs: &F,
     root: &RootSpec,

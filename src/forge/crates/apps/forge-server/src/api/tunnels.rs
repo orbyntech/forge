@@ -400,7 +400,7 @@ async fn resolve(
 /// The expiry asked for, within the configured maximum and the grant's
 /// own expiry (`cap`). `never` needs `[tunnels] allow_never_expiry` and
 /// `access.manage`; denials are audited as `audit_action`.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 async fn expiry(
     state: &AppState,
     caller: &Caller,
@@ -1333,7 +1333,6 @@ pub async fn revoke_grant(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

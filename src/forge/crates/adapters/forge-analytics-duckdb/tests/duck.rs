@@ -1,6 +1,12 @@
 //! DuckDB store: day partitioning, pruning, retention by file, exactly-once
 //! spool files across a restart and a crash between families, rollups.
-#![allow(clippy::unwrap_used)] // reason: tests
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 
 use std::sync::Arc;
 

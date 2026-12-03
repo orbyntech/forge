@@ -132,7 +132,6 @@ fn write_private(path: &Path, data: &[u8]) -> DomainResult<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use russh::keys::ssh_key::Certificate;
 

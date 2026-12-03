@@ -324,7 +324,6 @@ pub async fn run(publisher: Arc<MapsPublisher>, client: Arc<WorkerClient>, mut s
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

@@ -85,7 +85,6 @@ async fn apply(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // Reason: test assertions.
 mod tests {
     use super::*;
 

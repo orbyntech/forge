@@ -1,6 +1,5 @@
 //! Login challenge (D-064): every password sign-in carries a solved,
 //! single-use proof of work; failures make the next challenge harder.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};

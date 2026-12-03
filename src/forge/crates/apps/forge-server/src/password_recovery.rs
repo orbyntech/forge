@@ -241,7 +241,6 @@ fn changed_mail(user: &User, base: &str) -> DirectMail {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use forge_core::{Timestamp, UserId};
 
     use super::*;

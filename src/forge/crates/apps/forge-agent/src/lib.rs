@@ -14,6 +14,15 @@
 //! Privileged operations go through `forge-agent-helper`, which accepts a
 //! fixed set of typed requests only.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "debt: reads the system time directly; refactor plan step C5 routes every time read through the Clock port"
+)]
+#![allow(
+    clippy::fn_params_excessive_bools,
+    reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
+)]
+
 pub mod agent;
 #[cfg(unix)]
 pub mod apps;

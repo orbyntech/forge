@@ -1059,7 +1059,6 @@ pub fn container_event(cx: &ContainerContext, stream: LogStream, ts_ms: i64, lin
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

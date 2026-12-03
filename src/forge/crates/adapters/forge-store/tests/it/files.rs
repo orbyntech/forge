@@ -1,5 +1,4 @@
 //! File explorer persistence: approved roots and upload sessions.
-#![allow(clippy::unwrap_used)]
 
 use forge_core::files::{ApprovedRoot, FilePath, FileRepository, FileUpload, Overwrite, RootKind, RootSpec};
 use forge_core::model::*;

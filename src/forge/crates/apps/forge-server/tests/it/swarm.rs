@@ -1,7 +1,6 @@
 //! Docker Swarm in Swarm clusters (D-154): who may join and leave nodes,
 //! what the API refuses before a job starts, and what the swarm view shows.
 //! The join itself runs on real nodes (the root helper); see the lab checks.
-#![allow(clippy::unwrap_used)]
 
 use forge_agent::AgentConfig;
 use forge_agent::StatePaths;

@@ -1,7 +1,6 @@
 //! Alerts (#11, D-087): a rule on a node's agent status opens an alarm when
 //! the agent stops and resolves it when the agent is back; rules are
 //! validated, alarms acknowledged and noted, everything audited.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

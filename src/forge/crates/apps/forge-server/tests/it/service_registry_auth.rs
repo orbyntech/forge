@@ -3,7 +3,6 @@
 //! signed command's own `registry_auth` field, resolved in the step. Public
 //! images and actions that pull nothing send none, and neither the job nor
 //! the audit log ever holds the credential.
-#![allow(clippy::unwrap_used)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

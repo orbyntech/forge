@@ -1,6 +1,5 @@
 //! Terminal logins (D-078): accounts saved for a node (installer, onboarding,
 //! console) and accounts the node reports, listed together.
-#![allow(clippy::unwrap_used)]
 
 use forge_agent::enroll::{HostFacts, enroll_with};
 use forge_agent::{AgentConfig, StatePaths};

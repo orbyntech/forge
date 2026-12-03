@@ -4,6 +4,15 @@
 //! the HTTP API, the agent hub and the job engine, plus small maintenance
 //! tasks. It is used by `main` and by the integration tests.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "debt: reads the system time directly; refactor plan step C5 routes every time read through the Clock port"
+)]
+#![allow(
+    clippy::fn_params_excessive_bools,
+    reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
+)]
+
 pub mod access;
 pub mod agent_hub;
 pub mod agent_keys;

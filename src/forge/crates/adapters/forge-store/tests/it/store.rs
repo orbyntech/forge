@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used)]
-
 use forge_core::model::*;
 use forge_core::ports::*;
 use forge_core::*;

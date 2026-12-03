@@ -264,7 +264,7 @@ pub fn valid_log_file_pattern(p: &str) -> bool {
         && !p.contains(['\n', '\r', '\0', '['])
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -1161,7 +1161,6 @@ impl AppSpec {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

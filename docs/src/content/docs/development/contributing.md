@@ -173,9 +173,18 @@ artifact slows compilation noticeably.
   additions (register a handler, add a schema action), not edits to engines.
 - **Errors:** return `DomainError` from ports; map to HTTP only in
   `forge-server/src/error.rs`. Never leak internal error text to clients.
-- **No `unwrap` in non-test code** (`clippy::unwrap_used` warns). `unsafe` is
-  denied workspace-wide; the Windows SCM module is the single, commented
-  exception.
+- **No `unwrap` or `expect` in non-test code** (`clippy::unwrap_used` and
+  `clippy::expect_used`; `src/forge/clippy.toml` allows both in tests).
+  `unsafe` is denied workspace-wide; the Windows SCM module is the single,
+  commented exception.
+- **Clippy checks these rules too:** no system clock outside the `Clock`
+  adapter (`disallowed_methods`: `SystemTime::now`, `Utc::now`,
+  `Local::now`), at most one `bool` parameter
+  (`fn_params_excessive_bools`), parameter structs instead of long lists
+  (`too_many_arguments`), and a reason on every allow:
+  `#[allow(clippy::x, reason = "...")]` (`allow_attributes_without_reason`).
+  A crate that does not meet a rule yet has a crate-level allow whose reason
+  names the refactor plan step that removes it.
 - **Security:** authorize at the point of effect, audit every mutation, never
   log secrets or query strings, compare secrets in constant time.
 - **Comments** explain *why*; names explain *what*.

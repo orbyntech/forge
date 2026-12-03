@@ -1,7 +1,6 @@
 //! Alert subjects and rule templates (D-118): the catalogue endpoints, subject
 //! validation on save, a database template firing on a stopped installation
 //! and a disk rule firing from the volumes a real agent reports.
-#![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

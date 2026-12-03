@@ -460,7 +460,6 @@ pub trait ObservationRetention: Send + Sync + std::fmt::Debug {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::access::EntityKind;

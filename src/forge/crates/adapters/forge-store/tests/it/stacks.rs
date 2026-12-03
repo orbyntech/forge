@@ -1,5 +1,4 @@
 //! Compose stack persistence: stacks, revisions and per-node parts.
-#![allow(clippy::unwrap_used)]
 
 use forge_core::model::*;
 use forge_core::ports::*;

@@ -259,7 +259,6 @@ pub fn cookies_secure(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // tests
 mod tests {
     use super::*;
 

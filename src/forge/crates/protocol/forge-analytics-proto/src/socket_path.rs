@@ -64,7 +64,6 @@ fn via_fd(path: &Path) -> io::Result<SocketPath> {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

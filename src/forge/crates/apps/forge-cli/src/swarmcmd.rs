@@ -744,7 +744,6 @@ async fn volumes(g: &Global, api: &mut Api, cluster: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

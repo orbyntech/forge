@@ -66,7 +66,7 @@ fn invalid(msg: impl Into<String>) -> DomainError {
 
 impl PluginHost {
     /// Creates the plugin host.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
     #[must_use]
     pub fn new(
         repo: Arc<dyn PluginRepository>,
