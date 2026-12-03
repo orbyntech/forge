@@ -44,6 +44,7 @@ pub mod log_signals;
 pub mod logs;
 pub mod measures;
 pub mod metrics;
+pub mod mcp_guard;
 pub mod mfa_config;
 pub mod names;
 pub mod net_access;

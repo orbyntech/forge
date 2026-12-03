@@ -27,6 +27,8 @@ the server binary. Nothing security-relevant is mocked.
 | MCP OAuth: connectors named by a metadata document sign in; anonymous requests fetch nothing; internal addresses are never fetched | `mcp.rs` — `connectors_named_by_a_metadata_document_sign_in_without_registering`, `metadata_documents_on_internal_addresses_are_never_fetched`; `forge-identity` `connectors.rs` unit tests; `client_metadata.rs` unit tests |
 | MCP OAuth: a refresh token is single use under concurrency | `mcp.rs` — `a_refresh_token_is_spent_once_even_by_concurrent_requests` |
 | MCP: preview read tools are hidden until enabled and return only allowed fields | `mcp.rs` — `preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields`; `src/api/mcp.rs` — `preview_tools_are_reads_offered_only_when_enabled`, `results_keep_only_allowed_fields` |
+| MCP: auto mode runs changes directly only in unprotected environments; unknown targets wait | `mcp.rs` — `auto_mode_runs_changes_directly_only_outside_protected_environments`; `src/mcp_guard.rs` unit tests |
+| MCP: concurrent requests never pass the pending-approval cap; the server-wide call bound holds | `mcp.rs` — `concurrent_requests_never_pass_the_pending_approval_cap`; `src/api/mcp.rs` — `the_server_wide_bound_holds_across_connections_and_frees_on_drop` |
 | MCP: stable tool catalog, bounded rate-limit table | `src/api/mcp.rs` — `the_catalog_is_unchanged`, `schemas_are_closed_objects_without_header_mirrors`, `the_connection_table_is_bounded_and_never_evicts_a_live_limit` |
 
 ## Per crate

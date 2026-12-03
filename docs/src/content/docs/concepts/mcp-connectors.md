@@ -306,6 +306,9 @@ a log line and hope an agent follows them. Forge reduces the effect:
   them. Log lines pass through unchanged.
 - Consent and the mode live in the console, never in the conversation. An
   agent cannot raise its own mode or approve a connection.
+- In `auto` mode a change runs directly only in an environment Forge knows
+  is not protected. Changes to protected environments, and changes whose
+  environment Forge cannot name, wait for a person.
 - Destructive and MFA-guarded actions wait for a person to approve them in
   the console, and in **Ask** mode every change does. The **Approvals** page
   shows the request as data from an AI agent.

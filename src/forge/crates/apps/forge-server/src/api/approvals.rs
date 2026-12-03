@@ -159,6 +159,10 @@ async fn still_permitted(state: &AppState, a: &Approval) -> ApiResult<()> {
         return Err(ApiError::conflict("the connector's mode no longer allows this change"));
     }
 
+    if super::mcp::target_moved(state, a).await? {
+        return Err(ApiError::conflict("the change's target changed since it was asked for: ask the agent again"));
+    }
+
     Ok(())
 }
 

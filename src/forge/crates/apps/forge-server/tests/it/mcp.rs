@@ -344,7 +344,8 @@ async fn auto_mode_runs_changes_through_the_rest_handlers_and_never_mfa() {
     assert!(names.contains(&"forge_stack_service_action"), "{names:?}");
     assert!(names.contains(&"forge_deploy_stack"), "destructive tools are listed and wait for approval");
 
-    // A change goes through the REST handler: unknown stack → its 404.
+    // A stack Forge has no record of is not a known unprotected target, so
+    // the change waits for a person instead of running (D-210).
     let r = rpc_ok(
         &h,
         &access,
@@ -359,23 +360,7 @@ async fn auto_mode_runs_changes_through_the_rest_handlers_and_never_mfa() {
         }),
     )
     .await;
-    assert_eq!(r["result"]["isError"], true);
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("not found"), "{r}");
-
-    // A malformed id is the handler's own rejection, passed on as text.
-    let r = rpc_ok(
-        &h,
-        &access,
-        "tools/call",
-        json!({
-            "name": "forge_stack_service_action",
-            "arguments": { "stack": "not-a-uuid", "server_id": "x", "action": "restart" },
-        }),
-    )
-    .await;
-    assert_eq!(r["result"]["isError"], true);
-    let text = r["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(!text.ends_with(": "), "the reason is passed on: {r}");
+    assert!(r["result"]["structuredContent"]["approval_id"].is_string(), "{r}");
 
     // Arguments are validated before anything runs.
     let r =
@@ -1334,4 +1319,121 @@ async fn preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields()
 
     // Reads never create approvals or jobs.
     assert_eq!(pending(&web).await, 0);
+}
+
+/// A stack in a new environment, `protected` or not, on an enrolled (not
+/// running) node: `(stack id, environment id)`.
+async fn seeded_stack(h: &Harness, admin: &Client, name: &str, protected: bool) -> (String, String) {
+    use forge_core::ports::TenancyRepository as _;
+    use forge_core::stacks::{Stack, StackKind, StackRepository as _, StackRevision};
+    use forge_core::{Principal, Timestamp};
+
+    let (_, token) = admin.post("/api/v1/enrollment-tokens", json!({ "ttl_minutes": 10 })).await;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = forge_agent::StatePaths::new(dir.path());
+    let config = forge_agent::AgentConfig::new(h.agent_url.clone());
+    let facts =
+        forge_agent::enroll::HostFacts { hostname: format!("lab-{name}"), os: "linux".into(), arch: "x86_64".into() };
+    let node = forge_agent::enroll::enroll(&paths, config, token["token"].as_str().unwrap(), facts).await.unwrap();
+
+    let (_, cl) = admin.post("/api/v1/clusters", json!({ "name": name })).await;
+    let (_, project) = admin.post("/api/v1/projects", json!({ "name": name })).await;
+    let (s, env) = admin
+        .post(
+            "/api/v1/environments",
+            json!({ "name": name, "protected": protected, "cluster_id": cl["id"], "project_id": project["id"] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{env}");
+
+    let env_id: forge_core::EnvironmentId = env["id"].as_str().unwrap().parse().unwrap();
+    let workspace = h.app.state.store.get_environment(env_id).await.unwrap().workspace_id;
+    let id = forge_core::StackId::new();
+    let now = Timestamp(0);
+    let by = Principal::User(forge_core::UserId::new());
+    let stack = Stack {
+        id,
+        workspace_id: workspace,
+        environment_id: env_id,
+        name: name.into(),
+        kind: StackKind::Compose,
+        default_server: node.server_id.to_string().parse().unwrap(),
+        dir: None,
+        revision: 1,
+        deployed_revision: 0,
+        env_sealed: None,
+        env_keys: Vec::new(),
+        created_by: by.clone(),
+        created_at: now,
+        updated_at: now,
+    };
+    let first = StackRevision {
+        stack_id: id,
+        revision: 1,
+        content: "services: {}\n".into(),
+        sha256: String::new(),
+        note: None,
+        author: by,
+        created_at: now,
+    };
+    h.app.state.store.create_stack(&stack, &first).await.unwrap();
+
+    (id.to_string(), env_id.to_string())
+}
+
+#[tokio::test]
+async fn auto_mode_runs_changes_directly_only_outside_protected_environments() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "auto").await;
+    let (staging, _) = seeded_stack(&h, &web, "staging", false).await;
+    let (prod, _) = seeded_stack(&h, &web, "prod", true).await;
+    let refresh = |stack: &str| json!({ "name": "forge_refresh_stack", "arguments": { "stack": stack } });
+
+    // Unprotected: runs through the handler, nothing queued.
+    let r = rpc_ok(&h, &access, "tools/call", refresh(&staging)).await;
+    assert!(r["result"]["structuredContent"]["approval_id"].is_null(), "ran directly: {r}");
+    assert_eq!(pending(&web).await, 0);
+
+    // Protected: waits for the person, and the console says why.
+    let r = rpc_ok(&h, &access, "tools/call", refresh(&prod)).await;
+    let id = r["result"]["structuredContent"]["approval_id"].as_str().unwrap_or_else(|| panic!("queued: {r}"));
+    let a = approval(&web, id).await;
+    assert!(a["summary"].as_str().unwrap().contains("protected environment"), "{a}");
+
+    // Unknown: a stack Forge has no record of, or a job, never runs directly.
+    for call in [
+        refresh(STACK),
+        refresh("not-a-uuid"),
+        json!({ "name": "forge_cancel_job", "arguments": { "job": "01a1d3c8-8cd8-7489-8be5-e69b2042ef24" } }),
+    ] {
+        let r = rpc_ok(&h, &access, "tools/call", call.clone()).await;
+        let id = r["result"]["structuredContent"]["approval_id"].as_str();
+        assert!(id.is_some(), "{call} must wait: {r}");
+        let a = approval(&web, id.unwrap()).await;
+        assert!(a["summary"].as_str().unwrap().contains("environment not known"), "{a}");
+    }
+
+    assert_eq!(pending(&web).await, 4);
+}
+
+#[tokio::test]
+async fn concurrent_requests_never_pass_the_pending_approval_cap() {
+    let h = start_mcp("ask").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+
+    for _ in 0..7 {
+        ask(&h, &access, "forge_refresh_stack").await;
+    }
+
+    // Four at once (the per-connection in-flight limit) race for three places.
+    let calls = (0..4).map(|_| {
+        rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_refresh_stack", "arguments": { "stack": STACK } }))
+    });
+    let results = futures::future::join_all(calls).await;
+    let queued = results.iter().filter(|r| r["result"]["structuredContent"]["approval_id"].is_string()).count();
+
+    assert_eq!(queued, 3, "{results:?}");
+    assert_eq!(pending(&web).await, 10);
 }

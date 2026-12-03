@@ -298,7 +298,7 @@ consent page's default is `ask`, or `max_mode` when that is lower.
 | --- | --- | --- | --- | --- | --- |
 | **Read-only** | `read_only` | Listed and run | Not listed; refused | Not listed; refused | Not listed; refused |
 | **Ask** (default) | `ask` | Listed and run | Listed; wait for approval | Listed; wait for approval | Listed; wait for approval |
-| **Auto** | `auto` | Listed and run | Listed and run | Listed; wait for approval | Listed; wait for approval |
+| **Auto** | `auto` | Listed and run | Listed; run only outside protected environments, otherwise wait for approval | Listed; wait for approval | Listed; wait for approval |
 
 An **MFA-guarded tool** is one whose REST endpoint's Cedar action is under
 the `guard:sensitive-requires-mfa` guardrail, whatever its effect. A call
@@ -307,7 +307,26 @@ privileged stack, fails with the MFA message below. Connector sessions
 never count as MFA-verified, also when the server does not require MFA
 (`[security] require_mfa = false`, or the deprecated `dev_skip_mfa`).
 
-Not available: mode caps per role or workspace.
+### Protected environments in auto mode
+
+In `auto` mode a write tool runs directly only when Forge can name its
+target environment from its own records and that environment is not
+protected (the environment's **Protected** setting, `protected: true` in
+the API). Otherwise the call waits for approval, as in `ask`:
+
+| Target | `auto` |
+| --- | --- |
+| A stack in an unprotected environment | Run |
+| A stack in a protected environment | Wait for approval; the summary ends `(protected environment)` |
+| A stack Forge has no record of, a malformed id, or a job (`forge_cancel_job`) | Wait for approval; the summary ends `(environment not known)` |
+
+Forge never reads the target from the agent's text or from a name. The
+target is recorded with the approval. Approving checks it again: if the
+stack has moved to another environment, or the environment's protection
+changed, approving answers `409` and nothing runs.
+
+Not available: mode caps per role or workspace, and connection scopes
+limited to chosen projects or environments.
 
 ## Approvals
 
@@ -386,13 +405,14 @@ over 64 KiB are cut and end with
 | Request body | 1 MiB | `413`, JSON-RPC error `-32600` `request too large` |
 | Tool calls per connection | 60 per minute, burst 20 | Tool error `too many tool calls; wait a moment` |
 | Tool calls at once per connection | 4 | Tool error `too many tool calls at once for this connection` |
+| Tool calls at once, all connections | 256 per server process | Tool error `the server is busy; try again shortly` |
 | Connections tracked for rate limits | 10,000; an entry is dropped after 5 idle minutes, never while a call runs | Tool error `the server is busy; try again shortly` for a new connection |
 | Tool result | 64 KiB | Cut, with a note |
 | Error detail passed to the agent | 500 characters | Cut |
 | `forge_read_file` length | 256 KiB | Limited by the files API |
 | Pending consent requests | 1,000, each valid 10 minutes, kept in memory | `429 throttled`; a restart drops them |
 | Dynamic client registrations | `registrations_per_hour` (default 30), across all callers | `429 throttled` |
-| Pending approvals per connection | 10 | Tool error `too many requests are waiting for approval; ask the person to decide them first` |
+| Pending approvals per connection | 10, checked and written in one transaction | Tool error `too many requests are waiting for approval; ask the person to decide them first` |
 | Approval lifetime | 15 minutes | Status `expired`; approving gives `409` |
 | Approved request's result | 1 MiB | Status `failed`, `error`: `the result is too large` |
 

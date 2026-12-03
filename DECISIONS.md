@@ -6337,3 +6337,11 @@ hand.
 **Why.** Agents need more than nodes to diagnose a fleet, but these payloads can carry environment values and credentials, and per-connection scopes (MCP-04) do not exist yet. A default-off setting lets labs try them without widening what every connection can read.
 
 **Trade-offs.** Log lines are passed through as untrusted data, not redacted. Tests for restricted users and cross-workspace ids on these tools come with MCP-04 scopes. Allowlists must be updated when an endpoint adds a field an agent should see.
+
+## D-210 Auto mode never changes a protected or unknown environment directly
+
+**Decision.** An MCP write tool in `auto` mode runs directly only when Forge resolves its target, from its own records, to one environment whose `protected` flag is off. A protected environment, a stack Forge has no record of, a malformed id, and tools with no environment resolver (`forge_cancel_job`) queue an approval instead. The approval stores the resolved target. Approving resolves it again and refuses with `409` when it changed. Approvals queued before this change have no stored target and are approved as before. The per-connection pending cap (10) is checked and the row written in one transaction that first writes the connection row, so concurrent calls serialise on SQLite and PostgreSQL. A server-wide bound of 256 tool calls at once joins the per-connection limits.
+
+**Why.** The existing `protected` flag is the administrator's authoritative production marker, so no new classification or migration is needed. Reading production from the agent's arguments or from names would let an agent decide its own risk. A count-then-insert let racing calls pass the cap.
+
+**Trade-offs.** Some changes that used to run in `auto` (cancelling a job, refreshing a stack that does not exist yet) now wait for a person. Destructive and MFA-guarded tools already waited. Connection scopes limited to chosen projects or environments, operation keys for retried mutations, an executing/unknown approval state and sensitive-read audit are not part of this step. Limits remain per process.

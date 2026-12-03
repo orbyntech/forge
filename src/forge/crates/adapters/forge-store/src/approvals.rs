@@ -33,34 +33,81 @@ fn approval_row(r: &AnyRow) -> DomainResult<Approval> {
     })
 }
 
+/// Writes one approval row with any executor (pool or transaction).
+async fn insert<'e, E>(e: E, a: &Approval) -> DomainResult<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Any>,
+{
+    sqlx::query(
+        "INSERT INTO approvals (id, kind, user_id, connection_id, requester, action, request, summary, mfa_required,
+                                status, created_at, expires_at, decided_by, decided_at, result, error)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+    )
+    .bind(&a.id)
+    .bind(&a.kind)
+    .bind(a.user_id.to_string())
+    .bind(a.connection_id.clone())
+    .bind(&a.requester)
+    .bind(&a.action)
+    .bind(a.request.to_string())
+    .bind(&a.summary)
+    .bind(b(a.mfa_required))
+    .bind(&a.status)
+    .bind(a.created_at.0)
+    .bind(a.expires_at.0)
+    .bind(a.decided_by.map(|u| u.to_string()))
+    .bind(a.decided_at.map(|t| t.0))
+    .bind(a.result.as_ref().map(ToString::to_string))
+    .bind(a.error.clone())
+    .execute(e)
+    .await
+    .map_err(db_err)?;
+
+    Ok(())
+}
+
 #[async_trait]
 impl ApprovalRepository for Store {
     async fn create_approval(&self, a: &Approval) -> DomainResult<()> {
-        sqlx::query(
-            "INSERT INTO approvals (id, kind, user_id, connection_id, requester, action, request, summary, mfa_required,
-                                    status, created_at, expires_at, decided_by, decided_at, result, error)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+        insert(self.pool(), a).await
+    }
+
+    async fn create_approval_capped(&self, a: &Approval, cap: u64) -> DomainResult<bool> {
+        let Some(conn) = a.connection_id.as_deref() else {
+            return Err(DomainError::Invalid("a capped approval needs a connection".into()));
+        };
+
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+
+        // Writing the connection row first serialises racing inserts for it:
+        // PostgreSQL holds the row lock and SQLite the write lock until commit.
+        let locked = sqlx::query("UPDATE agent_connections SET last_used_at = last_used_at WHERE id = $1")
+            .bind(conn)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+
+        if locked.rows_affected() != 1 {
+            return Ok(false);
+        }
+
+        let r = sqlx::query(
+            "SELECT COUNT(*) AS n FROM approvals WHERE connection_id = $1 AND status = 'pending' AND expires_at > $2",
         )
-        .bind(&a.id)
-        .bind(&a.kind)
-        .bind(a.user_id.to_string())
-        .bind(a.connection_id.clone())
-        .bind(&a.requester)
-        .bind(&a.action)
-        .bind(a.request.to_string())
-        .bind(&a.summary)
-        .bind(b(a.mfa_required))
-        .bind(&a.status)
+        .bind(conn)
         .bind(a.created_at.0)
-        .bind(a.expires_at.0)
-        .bind(a.decided_by.map(|u| u.to_string()))
-        .bind(a.decided_at.map(|t| t.0))
-        .bind(a.result.as_ref().map(ToString::to_string))
-        .bind(a.error.clone())
-        .execute(self.pool())
+        .fetch_one(&mut *tx)
         .await
         .map_err(db_err)?;
-        Ok(())
+
+        if u64::try_from(int(&r, "n")?).unwrap_or(u64::MAX) >= cap {
+            return Ok(false);
+        }
+
+        insert(&mut *tx, a).await?;
+        tx.commit().await.map_err(db_err)?;
+
+        Ok(true)
     }
 
     async fn get_approval(&self, id: &str) -> DomainResult<Option<Approval>> {

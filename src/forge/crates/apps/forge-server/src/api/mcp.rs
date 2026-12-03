@@ -30,6 +30,7 @@ use tower::ServiceExt as _;
 use self::protocol::{Era, Fail, Message};
 use super::connectors::{resource_url, www_authenticate};
 use crate::auth::{McpDispatch, bearer};
+use crate::mcp_guard::{Guard, Target, TargetKind};
 use crate::state::AppState;
 
 pub mod protocol;
@@ -721,25 +722,38 @@ impl Drop for Slot<'_> {
 /// use a new connection is turned away rather than evicting a live limit.
 const MAX_BUCKETS: usize = 10_000;
 const IDLE_SECS: u64 = 300;
+/// Tool calls running at once in this process, all connections together.
+/// Each connection may run [`MAX_IN_FLIGHT`]; this stops many connections
+/// from tying up every worker. Limits are per process, not shared between
+/// Forge servers.
+const MAX_TOTAL_IN_FLIGHT: usize = 256;
 
 /// Per-connection rate and concurrency limits for `tools/call`. Elapsed
 /// time is monotonic (`Instant`): refill rates are not domain time, so the
 /// `Clock` port does not apply.
 #[derive(Debug)]
 pub struct McpLimits {
-    buckets: Mutex<HashMap<String, Bucket>>,
+    table: Mutex<Table>,
     cap: usize,
+    /// Tool calls running at once across every connection.
+    total_cap: usize,
+}
+
+#[derive(Debug, Default)]
+struct Table {
+    buckets: HashMap<String, Bucket>,
+    in_flight: usize,
 }
 
 impl Default for McpLimits {
     fn default() -> Self {
-        Self::with_cap(MAX_BUCKETS)
+        Self::with_caps(MAX_BUCKETS, MAX_TOTAL_IN_FLIGHT)
     }
 }
 
 impl McpLimits {
-    fn with_cap(cap: usize) -> Self {
-        Self { buckets: Mutex::new(HashMap::new()), cap }
+    fn with_caps(cap: usize, total_cap: usize) -> Self {
+        Self { table: Mutex::new(Table::default()), cap, total_cap }
     }
 
     /// Takes a slot; it is given back when the guard drops, also when the
@@ -750,7 +764,15 @@ impl McpLimits {
     }
 
     fn take(&self, connection: &str) -> Result<(), &'static str> {
-        let Ok(mut m) = self.buckets.lock() else { return Err("busy") };
+        let Ok(mut guard) = self.table.lock() else { return Err("busy") };
+        let table = &mut *guard;
+
+        // Server-wide bound, checked before any per-connection state changes.
+        if table.in_flight >= self.total_cap {
+            return Err("the server is busy; try again shortly");
+        }
+
+        let m = &mut table.buckets;
 
         if !m.contains_key(connection) && m.len() >= self.cap {
             m.retain(|_, b| b.in_flight > 0 || b.at.elapsed().as_secs() < IDLE_SECS);
@@ -775,15 +797,20 @@ impl McpLimits {
 
         b.tokens -= 1.0;
         b.in_flight += 1;
+        table.in_flight += 1;
 
         Ok(())
     }
 
     fn release(&self, connection: &str) {
-        if let Ok(mut m) = self.buckets.lock()
-            && let Some(b) = m.get_mut(connection)
+        let Ok(mut guard) = self.table.lock() else { return };
+        let table = &mut *guard;
+
+        if let Some(b) = table.buckets.get_mut(connection)
+            && b.in_flight > 0
         {
-            b.in_flight = b.in_flight.saturating_sub(1);
+            b.in_flight -= 1;
+            table.in_flight = table.in_flight.saturating_sub(1);
         }
     }
 }
@@ -1093,7 +1120,27 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
         return Ok(tool_error(format!("`{k}` must not be null: leave it out instead")));
     }
 
-    match call_decision(t, c.mode, &args) {
+    let mut verdict = call_decision(t, c.mode, &args);
+
+    // Changes name their target from Forge's records. In auto mode only a
+    // known unprotected environment runs directly (D-210).
+    let target = if t.effect == Effect::Read || verdict == Decision::Refuse {
+        None
+    } else {
+        match target_of(state, t, &args).await {
+            Ok(x) => Some(x),
+            Err(e) => {
+                tracing::warn!(error = %e, tool = name, "MCP target lookup failed");
+                return Err((-32603, "try again".into()));
+            }
+        }
+    };
+
+    if verdict == Decision::Run && target.as_ref().is_some_and(|x| !x.auto_safe()) {
+        verdict = Decision::Approve;
+    }
+
+    match verdict {
         Decision::Refuse => {
             let why = "this connection is read-only";
             denied(state, c, name, why).await;
@@ -1110,7 +1157,7 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
                 }
             };
 
-            return queue(state, c, t, &args, console).await;
+            return queue(state, c, t, &args, console, target.as_ref()).await;
         }
         Decision::Run => {}
     }
@@ -1189,6 +1236,7 @@ async fn queue(
     t: &Tool,
     args: &Value,
     console: &str,
+    target: Option<&Target>,
 ) -> Result<Value, (i64, String)> {
     use forge_core::ports::ApprovalRepository;
 
@@ -1204,12 +1252,6 @@ async fn queue(
         .sweep_approvals(now, forge_core::Timestamp(now.0 - APPROVAL_RETENTION_MS))
         .await
         .map_err(|e| (-32603, e.to_string()))?;
-    let pending = state.store.count_pending(&c.id).await.map_err(|e| (-32603, e.to_string()))?;
-    if pending >= MAX_PENDING_APPROVALS {
-        denied(state, c, t.name, "too many requests waiting for approval").await;
-        return Ok(tool_error("too many requests are waiting for approval; ask the person to decide them first"));
-    }
-
     let a = forge_core::model::Approval {
         id: format!("ap_{}", forge_secrets::crypto::random_token::<12>()),
         kind: "mcp.tool".into(),
@@ -1217,8 +1259,8 @@ async fn queue(
         connection_id: Some(c.id.clone()),
         requester: c.client_name.clone(),
         action: t.name.into(),
-        request: json!({ "method": method.as_str(), "uri": uri, "body": body, "arguments": args }),
-        summary: format!("{}: {method} {uri}", t.title),
+        request: json!({ "method": method.as_str(), "uri": uri, "body": body, "arguments": args, "target": target }),
+        summary: format!("{}: {method} {uri}{}", t.title, target.map_or("", target_note)),
         mfa_required: needs_mfa(t),
         status: "pending".into(),
         created_at: now,
@@ -1228,7 +1270,17 @@ async fn queue(
         result: None,
         error: None,
     };
-    state.store.create_approval(&a).await.map_err(|e| (-32603, e.to_string()))?;
+
+    // The cap is checked and the row written in one transaction, so racing
+    // calls cannot pass it together.
+    let created =
+        state.store.create_approval_capped(&a, MAX_PENDING_APPROVALS).await.map_err(|e| (-32603, e.to_string()))?;
+
+    if !created {
+        denied(state, c, t.name, "too many requests waiting for approval").await;
+        return Ok(tool_error("too many requests are waiting for approval; ask the person to decide them first"));
+    }
+
     let actor = forge_core::Principal::User(c.user_id).to_string();
     let ev = AuditEvent::new(&actor, "mcp.approval.request", EntityRef::platform(), AuditOutcome::Success)
         .with_details(json!({
@@ -1250,6 +1302,55 @@ async fn queue(
         ) }],
         "structuredContent": { "approval_id": a.id, "status": "pending", "url": url, "expires_at": a.expires_at },
     }))
+}
+
+/// Which record names a tool's target environment.
+fn target_kind(name: &str) -> TargetKind {
+    match name {
+        "forge_refresh_stack" | "forge_stack_service_action" | "forge_deploy_stack" => TargetKind::Stack,
+        _ => TargetKind::None,
+    }
+}
+
+/// The target of a change, from Forge's records.
+pub(crate) async fn target_of(state: &AppState, t: &Tool, args: &Value) -> forge_core::DomainResult<Target> {
+    let guard = Guard { stacks: &state.store, tenancy: &state.store };
+    let kind = target_kind(t.name);
+    let id = match kind {
+        TargetKind::Stack => args.get("stack").and_then(Value::as_str),
+        TargetKind::None => None,
+    };
+
+    guard.resolve(kind, id).await
+}
+
+/// Whether an approval's target environment changed since it was queued
+/// (the stack moved, or its environment's protection changed): the person
+/// would approve something other than what they were shown.
+pub(crate) async fn target_moved(state: &AppState, a: &forge_core::model::Approval) -> forge_core::DomainResult<bool> {
+    let Some(t) = tool(&a.action).filter(|t| t.effect != Effect::Read) else {
+        return Ok(false);
+    };
+
+    // Approvals queued before targets were recorded have none; they keep
+    // running as they did (the person still decides each one).
+    let Some(stored) = a.request.get("target").filter(|v| !v.is_null()) else {
+        return Ok(false);
+    };
+
+    let stored: Target = serde_json::from_value(stored.clone()).map_err(forge_core::DomainError::internal)?;
+    let now = target_of(state, t, &a.request["arguments"]).await?;
+
+    Ok(stored != now)
+}
+
+/// What the approval summary says about the target.
+fn target_note(t: &Target) -> &'static str {
+    match t {
+        Target::Protected { .. } => " (protected environment)",
+        Target::Unknown => " (environment not known)",
+        Target::Unprotected { .. } => "",
+    }
 }
 
 /// Records a tool call the server refused before it reached a handler
@@ -1624,7 +1725,7 @@ mod tests {
 
     #[test]
     fn the_connection_table_is_bounded_and_never_evicts_a_live_limit() {
-        let limits = McpLimits::with_cap(2);
+        let limits = McpLimits::with_caps(2, MAX_TOTAL_IN_FLIGHT);
         let a = limits.acquire("ac_a");
         let b = limits.acquire("ac_b");
         assert!(a.is_ok() && b.is_ok());
@@ -1641,6 +1742,17 @@ mod tests {
         }
 
         assert!(limits.acquire("ac_x").is_err());
+    }
+
+    #[test]
+    fn the_server_wide_bound_holds_across_connections_and_frees_on_drop() {
+        let limits = McpLimits::with_caps(MAX_BUCKETS, 2);
+        let a = limits.acquire("ac_a");
+        let b = limits.acquire("ac_b");
+        assert!(a.is_ok() && b.is_ok());
+        assert!(limits.acquire("ac_c").is_err(), "the whole server is at its bound");
+        drop(a);
+        assert!(limits.acquire("ac_c").is_ok(), "an ended call frees a slot");
     }
 
     #[test]

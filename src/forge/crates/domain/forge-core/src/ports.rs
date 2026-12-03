@@ -210,6 +210,10 @@ pub trait ClientMetadataSource: Send + Sync + std::fmt::Debug {
 #[async_trait]
 pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
     async fn create_approval(&self, approval: &Approval) -> DomainResult<()>;
+    /// Creates a pending approval only while its connection has fewer than
+    /// `cap` unexpired pending ones; the check and the insert are atomic.
+    /// `false`: the cap is reached (or the connection is gone).
+    async fn create_approval_capped(&self, approval: &Approval, cap: u64) -> DomainResult<bool>;
     async fn get_approval(&self, id: &str) -> DomainResult<Option<Approval>>;
     /// Newest first; one person's, or everyone's with `None`.
     async fn list_approvals(&self, user: Option<UserId>, limit: u32) -> DomainResult<Vec<Approval>>;
