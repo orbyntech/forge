@@ -241,6 +241,17 @@ everything else.
 - **Expect:** most of the 7.5-minute CLI build removed. Measure before
   claiming a figure.
 - **Record:** an amendment to D-166.
+- **Verified** in release dry run 47089016337 (manual run, publish off, on
+  `master` after #115). The artifact was restored, and both cargo commands
+  compiled forge-* crates only:
+
+  | Target | Server, agent and services | CLI |
+  | --- | --- | --- |
+  | `x86_64-unknown-linux-musl` | 15 min 21 s | 3 min 52 s |
+  | `aarch64-unknown-linux-musl` | 17 min 36 s | 5 min 16 s |
+
+  The x86_64 CLI build took 7.5 minutes before. The whole run took 25 min
+  30 s; the v0.0.3-rc-05 release took 27 min 11 s.
 
 #### B2. Build release binaries in parallel (M)
 
@@ -557,7 +568,7 @@ its own.
 | P3 | Lints match the rules | M | Done |
 | P4 | Refresh the work list | S | Done |
 | P5 | `ARCHITECTURE.md` section 5 | S | Done |
-| B1 | Prebuild the CLI's dependencies | S | Done (verify on the next release) |
+| B1 | Prebuild the CLI's dependencies | S | Done |
 | B2 | Parallel release builds | M | Open |
 | B3 | DuckDB without compiling | M | Done |
 | B4 | `cargo deny` scheduling | S | Done |
