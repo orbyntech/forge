@@ -710,7 +710,7 @@ impl Default for AnalyticsRetention {
 }
 
 /// Reads a password: the environment variable first, then the file.
-fn read_password(env: &str, file: Option<&std::path::Path>) -> anyhow::Result<Option<String>> {
+pub(crate) fn read_password(env: &str, file: Option<&std::path::Path>) -> anyhow::Result<Option<String>> {
     if let Ok(v) = std::env::var(env) {
         return Ok(Some(v));
     }
