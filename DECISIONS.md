@@ -1528,7 +1528,7 @@ many of them read:
 
 ## D-166 Faster release builds: native Alpine builds and a prebuilt DuckDB
 
-**Status.** In force.
+**Status.** In force. Amended by D-210.
 **Decision.** Both Linux release targets build natively in one pinned Alpine image set in `scripts/ci/alpine.sh`: `x86_64-unknown-linux-musl` on `ubuntu-latest` and `aarch64-unknown-linux-musl` on `ubuntu-24.04-arm`. `release.yml` no longer uses `cross`; `Cross.toml` stays for local builds. `.github/workflows/duckdb-prebuilt.yml` compiles the release dependencies in the same image and publishes them as `ghcr.io/orbyntech/forge-duckdb:<libduckdb-sys version>-<rustc version>-<target>`; the release build restores that artifact first. `[profile.release]` keeps `lto = "fat"` and `codegen-units = 1`. The `forge` CLI keeps its own cargo invocation so its keyring dependencies do not reach the server and agent.
 **Why.** Compiling DuckDB's bundled C++ took 20 to 23 of about 33 minutes per Linux target, and tag builds cannot reuse GitHub caches.
 **Notes.** A missing or mismatched artifact only makes the release slower. To revert, delete the restore step in `release.yml` or point the Linux matrix back at `cross`.
@@ -1887,3 +1887,10 @@ many of them read:
 **Decision.** `cargo deny check` and `cargo audit` run once a day against `master` in `.github/workflows/supply-chain.yml`, which opens or comments on an issue when they fail. In `ci.yml` they run only when a change touches `Cargo.lock`, a `Cargo.toml`, `deny.toml` or `.cargo/audit.toml`, even on otherwise full runs, or on a manual run with **full**.
 **Why.** A new advisory or a yanked crate failed every open pull request, whatever it changed (step B4 of the refactor plan).
 **Notes.** A pull request that does not touch dependencies can merge while `master` has an open advisory; the daily issue tracks it.
+
+## D-210 The prebuilt DuckDB artifact also holds the CLI's dependencies
+
+**Status.** In force. Amends D-166.
+**Decision.** `duckdb-prebuilt.yml` runs both release cargo commands of `scripts/ci/alpine.sh build`: the server, agent and services, then `forge-cli`. The packed artifact keeps every dependency of both, so a Linux release build of the CLI compiles workspace crates only. The CLI keeps its own cargo invocation (D-166).
+**Why.** The CLI build recompiled about 100 dependencies missing from the artifact, 7.5 of the 29 minutes of the v0.0.3-rc-04 `x86_64-unknown-linux-musl` build (refactor plan step B1).
+**Notes.** The artifact and the prebuilt run grow by the CLI's dependencies. The Windows CLI build does not use the artifact.
