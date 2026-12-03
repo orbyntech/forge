@@ -263,6 +263,11 @@ everything else.
   now must be built together after the split, or their features change.
 - **Done when:** the release wall-clock time is below the baseline and the
   packages are byte-comparable in content (same files, same versions).
+- **Checked without a release** (dry run 47095308268, publish off, on the
+  branch): 20 min 31 s wall clock, against 27 min 11 s for v0.0.3-rc-05 and
+  25 min 30 s for a dry run of `master` after B1. The same 22 assets, the same
+  file lists in both Linux packages, and both CLI jobs compiled forge-*
+  crates only. Confirm on the next release.
 
 #### B3. DuckDB without compiling it, outside releases (M)
 
