@@ -1091,7 +1091,7 @@ fn initialize(params: &Value, c: &AgentConnection) -> Value {
 
 fn list(c: &AgentConnection, preview: bool) -> Vec<Value> {
     catalog(preview)
-        .filter(|t| usable(t, c.mode))
+        .filter(|t| usable(t, c.mode) && (c.scope.is_none() || scoped_tool(t.name)))
         .map(|t| tool_view(t, decision(t, c.mode) == Decision::Approve))
         .collect()
 }
@@ -1122,9 +1122,20 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
 
     let mut verdict = call_decision(t, c.mode, &args);
 
+    // A scoped connection reaches only tools Forge can place in an
+    // environment, and only environments inside its scope (D-211).
+    if c.scope.is_some() && !scoped_tool(t.name) {
+        let why = "this tool is outside this connection's scope";
+        denied(state, c, name, why).await;
+
+        return Ok(tool_error(format!("{name}: {why}")));
+    }
+
+    let scoped = c.scope.is_some() && t.name != "forge_approval_status";
+
     // Changes name their target from Forge's records. In auto mode only a
     // known unprotected environment runs directly (D-210).
-    let target = if t.effect == Effect::Read || verdict == Decision::Refuse {
+    let target = if !scoped && (t.effect == Effect::Read || verdict == Decision::Refuse) {
         None
     } else {
         match target_of(state, t, &args).await {
@@ -1136,7 +1147,26 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
         }
     };
 
-    if verdict == Decision::Run && target.as_ref().is_some_and(|x| !x.auto_safe()) {
+    if let (Some(scope), Some(x)) = (&c.scope, &target)
+        && scoped
+    {
+        let inside = guard(state).in_scope(scope, x).await.map_err(|e| {
+            tracing::warn!(error = %e, tool = name, "MCP scope check failed");
+            (-32603, "try again".to_owned())
+        })?;
+
+        if !inside {
+            let why = "the target is outside this connection's scope";
+            denied(state, c, name, why).await;
+
+            return Ok(tool_error(format!("{name}: {why}")));
+        }
+    }
+
+    if t.effect != Effect::Read
+        && verdict == Decision::Run
+        && target.as_ref().is_some_and(|x| !x.auto_safe())
+    {
         verdict = Decision::Approve;
     }
 
@@ -1307,21 +1337,57 @@ async fn queue(
 /// Which record names a tool's target environment.
 fn target_kind(name: &str) -> TargetKind {
     match name {
-        "forge_refresh_stack" | "forge_stack_service_action" | "forge_deploy_stack" => TargetKind::Stack,
+        "forge_get_stack"
+        | "forge_stack_revisions"
+        | "forge_refresh_stack"
+        | "forge_stack_service_action"
+        | "forge_deploy_stack" => TargetKind::Stack,
         _ => TargetKind::None,
     }
 }
 
+/// Tools a scoped connection is offered (D-211): those whose target Forge
+/// resolves to one environment, and the status of its own approvals.
+/// Fleet-wide reads (nodes, jobs, files, logs, audit) cannot be limited to
+/// a project, so a scoped connection does not get them.
+fn scoped_tool(name: &str) -> bool {
+    name == "forge_approval_status" || target_kind(name) != TargetKind::None
+}
+
 /// The target of a change, from Forge's records.
 pub(crate) async fn target_of(state: &AppState, t: &Tool, args: &Value) -> forge_core::DomainResult<Target> {
-    let guard = Guard { stacks: &state.store, tenancy: &state.store };
     let kind = target_kind(t.name);
     let id = match kind {
         TargetKind::Stack => args.get("stack").and_then(Value::as_str),
         TargetKind::None => None,
     };
 
-    guard.resolve(kind, id).await
+    guard(state).resolve(kind, id).await
+}
+
+fn guard(state: &AppState) -> Guard<'_> {
+    Guard { stacks: &state.store, tenancy: &state.store }
+}
+
+/// Whether a connection's scope still covers an approval's target, for
+/// approvals of scoped connections (the scope or the stack may have
+/// changed since it was queued).
+pub(crate) async fn still_in_scope(
+    state: &AppState,
+    c: &AgentConnection,
+    a: &forge_core::model::Approval,
+) -> forge_core::DomainResult<bool> {
+    let Some(scope) = &c.scope else {
+        return Ok(true);
+    };
+
+    let Some(t) = tool(&a.action) else {
+        return Ok(false);
+    };
+
+    let target = target_of(state, t, &a.request["arguments"]).await?;
+
+    guard(state).in_scope(scope, &target).await
 }
 
 /// Whether an approval's target environment changed since it was queued
@@ -1642,6 +1708,7 @@ mod tests {
             redirect_host: "x".into(),
             resource: "https://f/mcp".into(),
             mode: AgentMode::ReadOnly,
+            scope: None,
             created_at: forge_core::Timestamp(0),
             last_used_at: None,
             revoked_at: None,

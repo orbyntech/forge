@@ -57,6 +57,11 @@ async fn register(h: &Harness, uris: Value) -> (StatusCode, Value) {
 
 /// Runs authorize → consent → token for `client_id`; returns the token response.
 async fn connect(h: &Harness, web: &Client, client_id: &str, mode: &str) -> (Value, String) {
+    connect_with(h, web, client_id, json!({ "approve": true, "mode": mode })).await
+}
+
+/// [`connect`] with the consent page's whole answer (mode and scope).
+async fn connect_with(h: &Harness, web: &Client, client_id: &str, answer: Value) -> (Value, String) {
     let res = format!("{}/mcp", h.base);
     let resp = web
         .http
@@ -84,7 +89,7 @@ async fn connect(h: &Harness, web: &Client, client_id: &str, mode: &str) -> (Val
     assert_eq!(page["redirect_host"], "127.0.0.1:47123");
     assert_eq!(page["redirect_uri"], REDIRECT);
 
-    let (s, d) = web.post(&format!("/api/v1/oauth/consent/{id}"), json!({ "approve": true, "mode": mode })).await;
+    let (s, d) = web.post(&format!("/api/v1/oauth/consent/{id}"), answer).await;
     assert_eq!(s, StatusCode::OK, "{d}");
     let target = url::Url::parse(d["redirect"].as_str().unwrap()).unwrap();
     assert!(target.as_str().starts_with(REDIRECT));
@@ -1322,8 +1327,8 @@ async fn preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields()
 }
 
 /// A stack in a new environment, `protected` or not, on an enrolled (not
-/// running) node: `(stack id, environment id)`.
-async fn seeded_stack(h: &Harness, admin: &Client, name: &str, protected: bool) -> (String, String) {
+/// running) node: `(stack id, environment id, project id)`.
+async fn seeded_stack(h: &Harness, admin: &Client, name: &str, protected: bool) -> (String, String, String) {
     use forge_core::ports::TenancyRepository as _;
     use forge_core::stacks::{Stack, StackKind, StackRepository as _, StackRevision};
     use forge_core::{Principal, Timestamp};
@@ -1378,7 +1383,7 @@ async fn seeded_stack(h: &Harness, admin: &Client, name: &str, protected: bool) 
     };
     h.app.state.store.create_stack(&stack, &first).await.unwrap();
 
-    (id.to_string(), env_id.to_string())
+    (id.to_string(), env_id.to_string(), project["id"].as_str().unwrap().to_owned())
 }
 
 #[tokio::test]
@@ -1386,8 +1391,8 @@ async fn auto_mode_runs_changes_directly_only_outside_protected_environments() {
     let h = start_mcp("auto").await;
     let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     let access = connected(&h, &web, "auto").await;
-    let (staging, _) = seeded_stack(&h, &web, "staging", false).await;
-    let (prod, _) = seeded_stack(&h, &web, "prod", true).await;
+    let (staging, ..) = seeded_stack(&h, &web, "staging", false).await;
+    let (prod, ..) = seeded_stack(&h, &web, "prod", true).await;
     let refresh = |stack: &str| json!({ "name": "forge_refresh_stack", "arguments": { "stack": stack } });
 
     // Unprotected: runs through the handler, nothing queued.
@@ -1436,4 +1441,93 @@ async fn concurrent_requests_never_pass_the_pending_approval_cap() {
 
     assert_eq!(queued, 3, "{results:?}");
     assert_eq!(pending(&web).await, 10);
+}
+
+/// A connection limited to `scope`, through the consent page.
+async fn scoped(h: &Harness, web: &Client, scope: Value) -> String {
+    let (_, reg) = register(h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_owned();
+    let answer = json!({ "approve": true, "mode": "auto", "scope": scope });
+    let (tokens, _) = connect_with(h, web, &client_id, answer).await;
+
+    tokens["access_token"].as_str().unwrap().to_owned()
+}
+
+fn outside(r: &Value) -> bool {
+    r["result"]["isError"] == true
+        && r["result"]["content"][0]["text"].as_str().is_some_and(|t| t.contains("outside this connection's scope"))
+}
+
+#[tokio::test]
+async fn scoped_connections_reach_only_their_projects_and_environments() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (a, env_a, _) = seeded_stack(&h, &web, "alpha", false).await;
+    let (b, _, project_b) = seeded_stack(&h, &web, "beta", false).await;
+    let call = |tool: &str, stack: &str| json!({ "name": tool, "arguments": { "stack": stack } });
+
+    // A scope must name something real; a refused answer leaves the request open.
+    let (_, reg) = register(&h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap();
+    let r = web
+        .http
+        .get(format!("{}/oauth/authorize", h.base))
+        .query(&[
+            ("response_type", "code"),
+            ("client_id", client_id),
+            ("redirect_uri", REDIRECT),
+            ("code_challenge", challenge().as_str()),
+            ("code_challenge_method", "S256"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    let id = r.headers()["location"].to_str().unwrap().trim_start_matches("/connect?request=").to_owned();
+
+    for bad in [
+        json!({ "projects": [], "environments": [] }),
+        json!({ "environments": ["01a1d3c8-8cd8-7489-8be5-e69b2042ef24"] }),
+    ] {
+        let (s, e) = web
+            .post(&format!("/api/v1/oauth/consent/{id}"), json!({ "approve": true, "mode": "auto", "scope": bad }))
+            .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+    }
+
+    let (s, _) = web.get(&format!("/api/v1/oauth/consent/{id}")).await;
+    assert_eq!(s, StatusCode::OK, "still open");
+
+    // Limited to environment A: only stack tools and its own approvals.
+    let access = scoped(&h, &web, json!({ "environments": [env_a] })).await;
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let names: Vec<&str> =
+        list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(names.contains(&"forge_refresh_stack") && names.contains(&"forge_approval_status"), "{names:?}");
+    assert!(!names.contains(&"forge_list_nodes") && !names.contains(&"forge_read_file"), "{names:?}");
+
+    let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_nodes", "arguments": {} })).await;
+    assert!(outside(&r), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &b)).await;
+    assert!(outside(&r), "another environment's stack: {r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_refresh_stack", &b)).await;
+    assert!(outside(&r), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_refresh_stack", STACK)).await;
+    assert!(outside(&r), "a stack Forge does not know is in no scope: {r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &a)).await;
+    assert!(!outside(&r), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_refresh_stack", &a)).await;
+    assert!(!outside(&r) && r["result"]["structuredContent"]["approval_id"].is_null(), "{r}");
+    assert_eq!(pending(&web).await, 0, "nothing outside the scope was queued");
+
+    // A project covers its environments.
+    let access = scoped(&h, &web, json!({ "projects": [project_b] })).await;
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &b)).await;
+    assert!(!outside(&r), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &a)).await;
+    assert!(outside(&r), "{r}");
+
+    // The console shows each connection's scope; older ones have none.
+    let (_, apps) = web.get("/api/v1/connected-apps").await;
+    let scopes: Vec<&Value> = apps["connections"].as_array().unwrap().iter().map(|c| &c["scope"]).collect();
+    assert!(scopes.iter().any(|s| s["projects"] == json!([project_b])), "{apps}");
 }

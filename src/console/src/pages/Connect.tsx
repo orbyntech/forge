@@ -3,7 +3,8 @@ import { ArrowRight, Eye, Hexagon, Loader2, ShieldCheck, TriangleAlert, UserRoun
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ApiError } from "../api/client";
-import { useAnswerConsent, useConsentRequest, type AgentMode, type ConsentRequest } from "../api/connectors";
+import { useAnswerConsent, useConsentRequest, type AgentMode, type ConnectionScope, type ConsentRequest } from "../api/connectors";
+import { useProjects } from "../api/hooks";
 import { errorText } from "../app/toast";
 import { Button, CopyIcon, Skeleton, ago, time } from "../components/ui";
 
@@ -12,7 +13,11 @@ const EXPIRED = "This sign-in request expired or was already answered. Start aga
 const MODE_INFO: Record<AgentMode, { label: string; icon: typeof Eye; text: string }> = {
   read_only: { label: "Read-only", icon: Eye, text: "Only looks: lists, reads and logs." },
   ask: { label: "Ask", icon: UserRound, text: "Looks freely; every change waits for your approval in Forge." },
-  auto: { label: "Auto", icon: Zap, text: "Also runs reversible changes, such as restarting stack services or cancelling jobs." },
+  auto: {
+    label: "Auto",
+    icon: Zap,
+    text: "Also runs reversible changes, such as restarting stack services, outside protected environments. Changes to protected environments wait for your approval.",
+  },
 };
 
 /**
@@ -65,6 +70,9 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
   const [pressed, setPressed] = useState<"approve" | "deny">();
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [limited, setLimited] = useState(false);
+  const [scope, setScope] = useState<ConnectionScope>({ projects: [], environments: [] });
+  const scopeEmpty = limited && scope.projects.length === 0 && scope.environments.length === 0;
 
   // Keep the choice valid if the request is reloaded with fewer modes.
   useEffect(() => {
@@ -73,10 +81,10 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
 
   const busy = answer.isPending || leaving;
   const send = (approve: boolean) => {
-    if (approve && !mode) return;
+    if (approve && (!mode || scopeEmpty)) return;
     setPressed(approve ? "approve" : "deny");
     setError(undefined);
-    answer.mutate(approve && mode ? { approve: true, mode } : { approve: false }, {
+    answer.mutate(approve && mode ? { approve: true, mode, ...(limited ? { scope } : {}) } : { approve: false }, {
       onSuccess: (redirect) => {
         setLeaving(true);
         window.location.href = redirect;
@@ -193,6 +201,8 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
         )}
       </fieldset>
 
+      <ScopePicker disabled={busy} limited={limited} setLimited={setLimited} scope={scope} setScope={setScope} />
+
       {error && (
         <p role="alert" className="mx-5 mb-3 rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">
           {error}
@@ -205,11 +215,95 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
           {busy && pressed === "deny" && <Loader2 className="size-4 animate-spin" />}
           Deny
         </Button>
-        <Button type="submit" variant="primary" disabled={busy || !mode} title={!mode ? "This Forge allows no connector access" : undefined}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={busy || !mode || scopeEmpty}
+          title={!mode ? "This Forge allows no connector access" : scopeEmpty ? "Choose at least one project or environment" : undefined}
+        >
           {busy && pressed === "approve" && <Loader2 className="size-4 animate-spin" />}
           Approve
         </Button>
       </div>
     </form>
+  );
+}
+
+const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+
+/**
+ * Where the app may act (D-211): everything you can reach, or only chosen
+ * projects (with their future environments) and environments. Your own
+ * permissions still apply either way.
+ */
+function ScopePicker(p: {
+  disabled: boolean;
+  limited: boolean;
+  setLimited: (v: boolean) => void;
+  scope: ConnectionScope;
+  setScope: (s: ConnectionScope) => void;
+}) {
+  const projects = useProjects(p.limited);
+  const { scope, setScope } = p;
+
+  return (
+    <fieldset className="border-t border-line px-5 py-3" disabled={p.disabled}>
+      <legend className="sr-only">Where the app may act</legend>
+      <div className="mb-1.5 text-[11px] font-medium tracking-wide text-faint uppercase">Where it may act</div>
+      <div className="space-y-1 text-[13px]">
+        <label className="flex items-center gap-2">
+          <input type="radio" name="scope" checked={!p.limited} onChange={() => p.setLimited(false)} className="accent-accent" />
+          Everything you can reach
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="scope" checked={p.limited} onChange={() => p.setLimited(true)} className="accent-accent" />
+          Only the projects and environments I choose
+        </label>
+      </div>
+      {p.limited && (
+        <div className="mt-2 max-h-56 overflow-y-auto rounded-md border border-line px-3 py-2">
+          {projects.isLoading ? (
+            <Skeleton rows={3} />
+          ) : !projects.data?.length ? (
+            <p className="text-xs text-muted">You can see no projects.</p>
+          ) : (
+            <ul className="space-y-1.5 text-[13px]">
+              {projects.data.map((pr) => {
+                const whole = scope.projects.includes(pr.id);
+                return (
+                  <li key={pr.id}>
+                    <label className="flex items-center gap-2 font-medium">
+                      <input type="checkbox" checked={whole} onChange={() => setScope({ ...scope, projects: toggle(scope.projects, pr.id) })} className="accent-accent" />
+                      {pr.name}
+                      <span className="text-[11px] font-normal text-faint">whole project, also new environments</span>
+                    </label>
+                    <ul className="mt-0.5 ml-6 space-y-0.5">
+                      {pr.environments.map((e) => (
+                        <li key={e.id}>
+                          <label className="flex items-center gap-2 text-muted">
+                            <input
+                              type="checkbox"
+                              checked={whole || scope.environments.includes(e.id)}
+                              disabled={whole}
+                              onChange={() => setScope({ ...scope, environments: toggle(scope.environments, e.id) })}
+                              className="accent-accent"
+                            />
+                            {e.name}
+                            {e.protected && <span className="text-[11px] text-warn">protected</span>}
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+      {p.limited && (
+        <p className="mt-1 text-xs text-muted">A limited app gets only stack tools inside these environments and the status of its own requests.</p>
+      )}
+    </fieldset>
   );
 }

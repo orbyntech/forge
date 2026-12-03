@@ -4,13 +4,17 @@
 //! can show that it touches no protected environment. The answer comes from
 //! Forge's own records (the stack's environment and that environment's
 //! `protected` flag), never from the agent's arguments or a name.
+//!
+//! The same records decide whether a connection limited to some projects
+//! and environments (its scope) may act on a target.
 
 use std::str::FromStr;
 
 use forge_core::ids::StackId;
-use forge_core::ports::TenancyRepository;
+use forge_core::model::ConnectionScope;
+use forge_core::ports::{ProjectRepository, TenancyRepository};
 use forge_core::stacks::StackRepository;
-use forge_core::{DomainResult, EnvironmentId};
+use forge_core::{DomainError, DomainResult, EnvironmentId};
 use serde::{Deserialize, Serialize};
 
 /// Where a change lands, as far as Forge can tell.
@@ -80,6 +84,64 @@ impl Guard<'_> {
             Target::Unprotected { environment: env.id }
         })
     }
+
+    /// Whether a connection limited to `scope` may act on `target`. A target
+    /// Forge cannot name is outside every scope (D-211).
+    pub async fn in_scope(&self, scope: &ConnectionScope, target: &Target) -> DomainResult<bool> {
+        let Some(id) = target.environment() else {
+            return Ok(false);
+        };
+
+        if scope.environments.contains(&id) {
+            return Ok(true);
+        }
+
+        // Read again: the environment may have moved to another project.
+        let env = self.tenancy.get_environment(id).await?;
+
+        Ok(scope.covers(&env))
+    }
+}
+
+/// Checks a scope a person chose on the consent page: not empty, bounded,
+/// and naming only projects and environments of `workspace`. Every id is
+/// reported the same way whether it is missing or elsewhere.
+pub async fn check_scope(
+    tenancy: &dyn TenancyRepository,
+    projects: &dyn ProjectRepository,
+    workspace: forge_core::WorkspaceId,
+    scope: &ConnectionScope,
+) -> DomainResult<()> {
+    let unknown = || DomainError::Invalid("the scope names an unknown project or environment".into());
+
+    if scope.is_empty() {
+        return Err(DomainError::Invalid("choose at least one project or environment".into()));
+    }
+
+    if scope.projects.len() + scope.environments.len() > ConnectionScope::MAX_ENTRIES {
+        return Err(DomainError::Invalid(format!(
+            "a scope names at most {} projects and environments",
+            ConnectionScope::MAX_ENTRIES
+        )));
+    }
+
+    for p in &scope.projects {
+        match projects.get_project(*p).await {
+            Ok(p) if p.workspace_id == workspace => {}
+            Ok(_) | Err(DomainError::NotFound(_)) => return Err(unknown()),
+            Err(e) => return Err(e),
+        }
+    }
+
+    for e in &scope.environments {
+        match tenancy.get_environment(*e).await {
+            Ok(env) if env.workspace_id == workspace => {}
+            Ok(_) | Err(DomainError::NotFound(_)) => return Err(unknown()),
+            Err(e) => return Err(e),
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

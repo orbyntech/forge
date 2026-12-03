@@ -15,12 +15,12 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
-use forge_core::model::{AgentConnection, AgentMode, AuditEvent, AuditOutcome, SessionKind};
+use forge_core::model::{AgentConnection, AgentMode, AuditEvent, AuditOutcome, ConnectionScope, SessionKind};
 use forge_core::{Action, EntityRef, UserId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::auth::{Caller, SESSION_COOKIE, cookie};
+use crate::auth::{Caller, SESSION_COOKIE, Ws, cookie};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -366,17 +366,31 @@ pub struct ConsentDecision {
     #[serde(default)]
     #[schemars(with = "Option<crate::api::schema_types::AgentMode>")]
     pub mode: Option<AgentMode>,
+    /// Projects and environments the connection is limited to (D-211);
+    /// left out: everything you can reach.
+    #[serde(default)]
+    #[schemars(with = "Option<Value>")]
+    pub scope: Option<ConnectionScope>,
 }
 
-/// `POST /api/v1/oauth/consent/{id}`: approve (with a mode) or deny.
+/// `POST /api/v1/oauth/consent/{id}`: approve (with a mode and optional
+/// scope) or deny.
 /// Returns where the browser goes next: the connector's redirect URI.
 pub async fn consent_decide(
     State(state): State<AppState>,
     caller: Caller,
+    Ws(ws): Ws,
     Path(id): Path<String>,
     Json(d): Json<ConsentDecision>,
 ) -> ApiResult<Json<Value>> {
     let iss = issuer(&state)?;
+
+    // A bad scope is refused before the sign-in request is used up, so the
+    // person can correct it.
+    if let Some(scope) = &d.scope {
+        crate::mcp_guard::check_scope(&state.store, &state.store, ws, scope).await?;
+    }
+
     let p = state.consents.get(&id).ok_or_else(|| ApiError::not_found("sign-in request not found or expired"))?;
     consent_caller(&caller, &p)?;
     let p = state.consents.take(&id).ok_or_else(|| ApiError::not_found("sign-in request not found or expired"))?;
@@ -404,9 +418,11 @@ pub async fn consent_decide(
         )));
     }
 
+    let grant = forge_identity::Grant { mode, scope: d.scope };
+    let user = caller.session.user.id;
     let (connection, code) = state
         .identity
-        .approve_connection(caller.session.user.id, &p.client_id, &p.redirect_uri, &p.code_challenge, &p.resource, mode)
+        .approve_connection(user, &p.client_id, &p.redirect_uri, &p.code_challenge, &p.resource, grant)
         .await?;
     target.query_pairs_mut().append_pair("code", &code);
 
@@ -422,7 +438,7 @@ pub async fn consent_decide(
             None,
             json!({
                 "connection": connection.id, "client_id": connection.client_id, "client_name": connection.client_name,
-                "redirect_host": connection.redirect_host, "mode": connection.mode,
+                "redirect_host": connection.redirect_host, "mode": connection.mode, "scope": connection.scope,
             }),
         )
         .await;
@@ -442,7 +458,7 @@ pub struct ConnectionsQuery {
 fn connection_view(c: &AgentConnection) -> Value {
     json!({
         "id": c.id, "user_id": c.user_id, "client_id": c.client_id, "client_name": c.client_name,
-        "redirect_host": c.redirect_host, "mode": c.mode, "created_at": c.created_at,
+        "redirect_host": c.redirect_host, "mode": c.mode, "scope": c.scope, "created_at": c.created_at,
         "last_used_at": c.last_used_at, "revoked_at": c.revoked_at,
     })
 }

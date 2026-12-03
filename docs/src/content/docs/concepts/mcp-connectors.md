@@ -306,6 +306,9 @@ a log line and hope an agent follows them. Forge reduces the effect:
   them. Log lines pass through unchanged.
 - Consent and the mode live in the console, never in the conversation. An
   agent cannot raise its own mode or approve a connection.
+- A person can limit a connection to chosen projects and environments when
+  they approve it. A limited connection gets only tools Forge can place in
+  one environment, and only inside that scope.
 - In `auto` mode a change runs directly only in an environment Forge knows
   is not protected. Changes to protected environments, and changes whose
   environment Forge cannot name, wait for a person.

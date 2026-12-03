@@ -325,8 +325,31 @@ target is recorded with the approval. Approving checks it again: if the
 stack has moved to another environment, or the environment's protection
 changed, approving answers `409` and nothing runs.
 
-Not available: mode caps per role or workspace, and connection scopes
-limited to chosen projects or environments.
+## Scopes
+
+On the consent page, under **Where it may act**, the person chooses
+**Everything you can reach** (the default) or **Only the projects and
+environments I choose**. A scope names projects, environments or both, at
+most 50 in all. An environment is in scope when it is named, or its project
+is, so new environments of a named project are covered. The person's own
+permissions apply on top of the scope.
+
+A scoped connection:
+
+| | |
+| --- | --- |
+| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`) and `forge_approval_status` |
+| Calls another tool | Tool error `<tool>: this tool is outside this connection's scope`; audited as `mcp.tool.denied` |
+| Calls a stack outside its scope, or one Forge has no record of | Tool error `<tool>: the target is outside this connection's scope`; nothing is queued |
+| Approval | Approving checks the scope again; outside it, `409` and nothing runs |
+
+Fleet-wide tools (nodes, jobs, files, logs, audit, preview tools) cannot be
+limited to a project, so a scoped connection does not get them. To widen
+or narrow a scope, revoke the connection and connect again. Connections
+approved before scopes existed have no scope and reach everything their
+person can reach.
+
+Not available: mode caps per role or workspace.
 
 ## Approvals
 

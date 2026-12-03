@@ -574,7 +574,7 @@ consent and `/mcp` answer `409` with code `no_public_address`. See
 | GET | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` | public — RFC 9728 metadata for `<public_url>/mcp` |
 | POST | `/oauth/register` | public, capped by `[mcp] registrations_per_hour` — RFC 7591 registration of a public client. Audited (`oauth.client.register`, actor `connector:anonymous`) |
 | GET | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — what the consent page shows |
-| POST | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — `{approve, mode?}`. Audited (`connector.approve`, also when denied) |
+| POST | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — `{approve, mode?, scope?}`. Audited (`connector.approve`, also when denied) |
 | GET | `/api/v1/connected-apps` | authenticated — your connections; `?all=true` lists everyone's and needs `user.manage` on the workspace |
 | POST | `/api/v1/connected-apps/{id}/revoke` | authenticated — your own connection, or anyone's with `user.manage`. Cancels the connection's pending approvals. Audited (`connector.revoke`, and `mcp.approval.cancel` per cancelled approval) |
 | GET | `/api/v1/oauth/clients` | `user.manage` on the workspace — registered connectors |
@@ -608,6 +608,7 @@ and another user gets `404`.
 | --- | --- | --- |
 | `approve` | boolean | Required. `false` denies |
 | `mode` | string | `read_only`, `ask` or `auto`; default `ask`, or `max_mode` when that is lower. Above `max_mode` gives `403` |
+| `scope` | object | Optional. `{"projects": ["<project-id>"], "environments": ["<environment-id>"]}` limits the connection to these projects (with their future environments) and environments. Left out: everything you can reach. An empty scope, more than 50 entries, or an id that is not a project or environment of this workspace gives `422`, and the request stays open |
 
 The response is `{"redirect": "<url>"}`: `redirect_uri` with `code`,
 `state` and `iss` after approval, or `error=access_denied`, `state` and
@@ -624,6 +625,7 @@ The response is `{"redirect": "<url>"}`: `redirect_uri` with `code`,
 | `client_name` | string | Name the client registered |
 | `redirect_host` | string | As shown on the consent page |
 | `mode` | string | `read_only`, `ask` or `auto` |
+| `scope` | object \| null | `{"projects": [...], "environments": [...]}`, or `null` for everything the person can reach |
 | `created_at` | integer | Epoch ms |
 | `last_used_at` | integer \| null | Epoch ms; updated at most once a minute |
 | `revoked_at` | integer \| null | Epoch ms |

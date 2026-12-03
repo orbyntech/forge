@@ -455,9 +455,42 @@ pub struct AgentConnection {
     /// The protected resource (RFC 8707) the tokens are bound to.
     pub resource: String,
     pub mode: AgentMode,
+    /// What the connection may reach (D-211). `None`: everything its person
+    /// can reach, as for connections approved before scopes existed.
+    #[serde(default)]
+    pub scope: Option<ConnectionScope>,
     pub created_at: Timestamp,
     pub last_used_at: Option<Timestamp>,
     pub revoked_at: Option<Timestamp>,
+}
+
+/// The projects and environments one AI connection is limited to (D-211).
+/// An environment is in scope when it is listed, or its project is: new
+/// environments of a listed project are covered too. The person's own
+/// permissions still apply on top.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ConnectionScope {
+    #[serde(default)]
+    pub projects: Vec<ProjectId>,
+    #[serde(default)]
+    pub environments: Vec<EnvironmentId>,
+}
+
+impl ConnectionScope {
+    /// Most entries one scope may name.
+    pub const MAX_ENTRIES: usize = 50;
+
+    /// Whether the scope names nothing (and so reaches nothing).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.projects.is_empty() && self.environments.is_empty()
+    }
+
+    /// Whether `env` is inside the scope.
+    #[must_use]
+    pub fn covers(&self, env: &Environment) -> bool {
+        self.environments.contains(&env.id) || env.project_id.is_some_and(|p| self.projects.contains(&p))
+    }
 }
 
 // ---------------------------------------------------------------- jobs

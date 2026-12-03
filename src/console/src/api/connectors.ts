@@ -241,10 +241,16 @@ export const useConsentRequest = (id: string) =>
     },
   });
 
-/** Approve (with a mode) or deny; resolves to where the browser goes next. */
+/** Projects and environments a connection is limited to (D-211). */
+export interface ConnectionScope {
+  projects: string[];
+  environments: string[];
+}
+
+/** Approve (with a mode and, optionally, a scope) or deny; resolves to where the browser goes next. */
 export function useAnswerConsent(id: string) {
   return useMutation({
-    mutationFn: async (d: { approve: true; mode: AgentMode } | { approve: false }): Promise<string> => {
+    mutationFn: async (d: { approve: true; mode: AgentMode; scope?: ConnectionScope } | { approve: false }): Promise<string> => {
       const r = obj(await post<unknown>(`/api/v1/oauth/consent/${enc(id)}`, d));
       const redirect = s(r.redirect);
       // An absolute URI: https, loopback http or an app scheme (e.g. cursor://).

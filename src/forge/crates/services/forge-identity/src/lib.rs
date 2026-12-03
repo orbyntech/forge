@@ -21,7 +21,7 @@ pub mod totp;
 pub mod webauthn;
 
 pub use connectors::{
-    MAX_REDIRECT_URIS, check_metadata_url, is_metadata_client_id, parse_metadata_document, redirect_host,
+    Grant, MAX_REDIRECT_URIS, check_metadata_url, is_metadata_client_id, parse_metadata_document, redirect_host,
     validate_redirect_uri,
 };
 pub use device::device_code_hash;

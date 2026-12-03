@@ -32,6 +32,7 @@ fn connection_row(r: &AnyRow) -> DomainResult<AgentConnection> {
         redirect_host: text(r, "redirect_host")?,
         resource: text(r, "resource")?,
         mode: AgentMode::parse(&mode).unwrap_or(AgentMode::ReadOnly),
+        scope: opt_text(r, "scope")?.map(|t| serde_json::from_str(&t).map_err(DomainError::internal)).transpose()?,
         created_at: ts(r, "created_at")?,
         last_used_at: opt_ts(r, "last_used_at")?,
         revoked_at: opt_ts(r, "revoked_at")?,
@@ -126,10 +127,12 @@ impl ConnectorRepository for Store {
     }
 
     async fn create_connection(&self, c: &AgentConnection) -> DomainResult<()> {
+        let scope = c.scope.as_ref().map(serde_json::to_string).transpose().map_err(DomainError::internal)?;
+
         sqlx::query(
             "INSERT INTO agent_connections (id, user_id, client_id, client_name, redirect_host, resource, mode,
-                                            created_at, last_used_at, revoked_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                                            created_at, last_used_at, revoked_at, scope)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(&c.id)
         .bind(c.user_id.to_string())
@@ -141,9 +144,11 @@ impl ConnectorRepository for Store {
         .bind(c.created_at.0)
         .bind(c.last_used_at.map(|t| t.0))
         .bind(c.revoked_at.map(|t| t.0))
+        .bind(scope)
         .execute(self.pool())
         .await
         .map_err(db_err)?;
+
         Ok(())
     }
 
