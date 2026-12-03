@@ -155,8 +155,10 @@ ghcr.io/orbyntech/forge-duckdb:<libduckdb-sys version>-<rustc version>-<target>
 ```
 
 It uses the same pinned image, in-container paths (`/work`, `/cargo`,
-`/work/target/alpine`) and first cargo command as the release, so Cargo
-considers the restored DuckDB up to date. The release's **Restore the prebuilt
+`/work/target/alpine`) and cargo commands as the release, the server build
+and then the CLI build, so Cargo considers the restored DuckDB and the
+CLI's other dependencies up to date. The release then compiles only the
+workspace crates (`forge-*`). The release's **Restore the prebuilt
 DuckDB** step logs one of:
 
 - `prebuilt DuckDB restored from …`: DuckDB is not compiled;

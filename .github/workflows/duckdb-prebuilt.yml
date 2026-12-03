@@ -56,9 +56,12 @@ jobs:
           df -h / "$RUNNER_TEMP"
           free=$(df -k --output=avail "$GITHUB_WORKSPACE" | tail -1)
           [ "$free" -gt $((12 * 1024 * 1024)) ] || { echo "::error::less than 12 GiB free for the build; free space on the runner"; exit 1; }
-      # The same first cargo command as the release, so the fingerprints match.
+      # The same cargo commands as the release, so the fingerprints match: the
+      # server, agent and services, then the CLI. Packing keeps only the
+      # dependencies, so the release's CLI build compiles workspace crates
+      # only (refactor plan B1, D-210).
       - name: Build the release dependencies
-        run: bash scripts/ci/alpine.sh build ${{ matrix.target }} --no-cli
+        run: bash scripts/ci/alpine.sh build ${{ matrix.target }}
       - name: Pack
         id: pack
         run: |
