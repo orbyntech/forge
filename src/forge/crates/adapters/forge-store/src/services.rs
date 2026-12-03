@@ -66,7 +66,7 @@ fn instance_row(r: &AnyRow) -> DomainResult<ServiceInstance> {
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
         updated_at: ts(r, "updated_at")?,
-        desired: InstanceDesired::parse(&text(r, "desired")?),
+        desired: enum_col(r, "desired", InstanceDesired::parse)?,
         deployed_release: opt_text(r, "deployed_release")?,
         exit_code: opt_int(r, "exit_code")?,
     })

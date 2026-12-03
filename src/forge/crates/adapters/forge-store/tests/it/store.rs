@@ -652,3 +652,44 @@ async fn webhooks_round_trip_and_keep_bounded_deliveries() {
     store.delete_webhook(w.id).await.unwrap();
     assert!(store.list_deliveries(w.id, 10).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn corrupt_server_status_or_role_is_reported() {
+    let (s, _d) = store().await;
+    let (org, env) = seed_workspace(&s).await;
+    let server = Server {
+        role: forge_core::model::NodeRole::Worker,
+        display_name: None,
+        id: ServerId::new(),
+        workspace_id: org.id,
+        environment_id: Some(env.id),
+        cluster_id: None,
+        hostname: "web-01".into(),
+        os: "linux".into(),
+        arch: "x86_64".into(),
+        agent_version: "0.1.0".into(),
+        status: AgentStatus::Online,
+        last_seen_at: None,
+        cert_serial: None,
+        cert_not_after: None,
+        drained: false,
+        created_at: Timestamp(1),
+    };
+    s.create_server(&server).await.unwrap();
+
+    // An unknown status must fail the read, not turn into `pending`
+    sqlx::query("UPDATE servers SET status = 'bogus' WHERE id = $1")
+        .bind(server.id.to_string())
+        .execute(s.pool())
+        .await
+        .unwrap();
+    assert!(matches!(s.get_server(server.id).await, Err(DomainError::Internal(_))));
+
+    // An unknown role must fail the read, not turn into `worker`
+    sqlx::query("UPDATE servers SET status = 'online', role = 'bogus' WHERE id = $1")
+        .bind(server.id.to_string())
+        .execute(s.pool())
+        .await
+        .unwrap();
+    assert!(matches!(s.get_server(server.id).await, Err(DomainError::Internal(_))));
+}

@@ -14,7 +14,7 @@ fn plugin_row(r: &AnyRow) -> DomainResult<PluginRecord> {
         publisher: text(r, "publisher")?,
         manifest_toml: text(r, "manifest_toml")?,
         artifact_sha256: text(r, "artifact_sha256")?,
-        state: PluginState::parse(&text(r, "state")?),
+        state: enum_col(r, "state", PluginState::parse)?,
         pinned: flag(r, "pinned")?,
         approved_permissions: serde_json::from_str(&text(r, "approved_permissions")?).map_err(DomainError::internal)?,
         fault_count: u32_col(r, "fault_count")?,

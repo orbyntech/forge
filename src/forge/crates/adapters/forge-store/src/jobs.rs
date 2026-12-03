@@ -21,7 +21,7 @@ fn job_row(r: &AnyRow) -> DomainResult<Job> {
         idempotency_key: opt_text(r, "idempotency_key")?,
         payload: json(r, "payload")?,
         state: json(r, "state")?,
-        status: JobStatus::parse(&text(r, "status")?),
+        status: enum_col(r, "status", JobStatus::parse)?,
         current_step: u32_col(r, "current_step")?,
         attempts: u32_col(r, "attempts")?,
         max_attempts: u32_col(r, "max_attempts")?,
