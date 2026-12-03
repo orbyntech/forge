@@ -2,7 +2,9 @@
 """Fast Rust build environment for this repository (Linux and Windows).
 
 sccache caches compiled crates outside target/, so they survive `cargo clean`
-and are shared with every other Rust project on the machine. Incremental
+and are shared with every other Rust project on the machine. The `cc` crate
+sees the same wrapper, so the C/C++ that build scripts compile (DuckDB's
+bundled sources above all) is cached too (D-211). Incremental
 compilation stays on: sccache covers dependencies, incremental covers the
 workspace crates you edit.
 

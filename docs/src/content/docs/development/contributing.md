@@ -109,7 +109,7 @@ slow because every file access crosses the filesystem boundary.
 | Setting | Where | Effect |
 | --- | --- | --- |
 | LLD linker (`rust-lld.exe`) | `src/forge/.cargo/config.toml`, applies to everyone on Windows | Shorter link step. LLD ships with the Rust toolchain. |
-| sccache | User-level `~/.cargo/config.toml`, once per machine | Compiled dependencies are cached outside `target/`, so they survive a `cargo clean` and are shared by every Rust project on the machine. |
+| sccache | User-level `~/.cargo/config.toml`, once per machine | Compiled dependencies are cached outside `target/`, so they survive a `cargo clean` and are shared by every Rust project on the machine. It also caches the C and C++ that build scripts compile, including DuckDB's bundled sources. |
 | `cargo ck` | Alias for `cargo check --workspace --all-targets` | Type-checks without code generation or linking. |
 | `cargo lint` | Alias for `cargo clippy --workspace --all-targets -- -D warnings` | The lint gate CI runs. |
 | `--profile perf` | `src/forge/Cargo.toml` | Optimised build with thin LTO. Use it instead of `--release` for local performance work. |
@@ -130,6 +130,11 @@ Turn on sccache once per machine:
    ```sh
    python3 scripts/dev/build_env.py
    ```
+
+With sccache on, DuckDB's bundled C++ (about 300 files, several minutes) is
+compiled once per profile and checkout path. A later clean build of the same
+profile takes it from the cache. `dev` and `perf` build DuckDB with different
+optimisation flags, so each profile fills its own entries.
 
 The cache lives in sccache's default directory (`~/.cache/sccache` on Linux,
 `%LOCALAPPDATA%\Mozilla\sccache` on Windows); set `SCCACHE_DIR` or
