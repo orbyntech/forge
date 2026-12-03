@@ -66,15 +66,15 @@ use crate::state::AppState;
 
 /// Certificates outlive the handshake only briefly; the session itself is
 /// bounded by the idle timeout.
-const CERT_TTL: Duration = Duration::from_secs(300);
-const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const CERT_TTL: Duration = Duration::from_secs(300);
+pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub(crate) const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Hard limit for one terminal session.
 pub const MAX_LIFETIME: Duration = Duration::from_secs(12 * 3600);
 /// How often an open terminal re-checks the session and `terminal.open`.
-const RECHECK: Duration = Duration::from_secs(30);
+pub(crate) const RECHECK: Duration = Duration::from_secs(30);
 
-fn server_ref(id: ServerId) -> EntityRef {
+pub(crate) fn server_ref(id: ServerId) -> EntityRef {
     EntityRef::new(EntityKind::Server, id)
 }
 
@@ -82,13 +82,13 @@ fn server_ref(id: ServerId) -> EntityRef {
 /// when the node accepts only certificates bound to it (D-069; the agent's
 /// `forge-agent-helper ssh-principals` prints the same), the bare login for
 /// nodes set up before that.
-fn cert_principal(server_id: &str, login: &str, bound: bool) -> String {
+pub(crate) fn cert_principal(server_id: &str, login: &str, bound: bool) -> String {
     if bound { format!("forge.{server_id}.{login}") } else { login.to_owned() }
 }
 
 /// Whether the node accepts only certificates bound to it (D-069), from its
 /// facts. Older agents do not report it.
-async fn node_bound(state: &AppState, server: ServerId) -> bool {
+pub(crate) async fn node_bound(state: &AppState, server: ServerId) -> bool {
     use forge_core::tags::FactsRepository;
     state
         .store
@@ -102,12 +102,12 @@ async fn node_bound(state: &AppState, server: ServerId) -> bool {
 /// Logins refused on nodes without node-bound certificates: a certificate
 /// for a bare `root` principal would work on every such node that trusts the
 /// Forge CA, not only the one the user may open (#13 inventory).
-fn privileged_login(login: &str) -> bool {
+pub(crate) fn privileged_login(login: &str) -> bool {
     login == "root"
 }
 
 /// POSIX login names: what sshd accepts as a principal.
-fn valid_login(login: &str) -> bool {
+pub(crate) fn valid_login(login: &str) -> bool {
     !login.is_empty()
         && login.len() <= 32
         && login.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
@@ -188,14 +188,14 @@ pub async fn put_ssh(
     Ok(Json(endpoint))
 }
 
-fn same_host(a: &str, b: &str) -> bool {
+pub(crate) fn same_host(a: &str, b: &str) -> bool {
     let norm =
         |s: &str| s.trim().trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
     norm(a) == norm(b)
 }
 
 /// The agent-reported address of a node (live, else the last saved facts).
-fn agent_address(
+pub(crate) fn agent_address(
     s: ServerId,
     facts: &std::collections::HashMap<ServerId, (serde_json::Value, forge_core::Timestamp)>,
 ) -> Option<String> {
@@ -206,7 +206,7 @@ fn agent_address(
 /// another node, another node's `host:port`, or another node's agent address
 /// (unless this node shares it, behind the same NAT). When this node's agent
 /// is online and reports its host keys, the fingerprint must be one of them.
-async fn endpoint_belongs_to(
+pub(crate) async fn endpoint_belongs_to(
     state: &AppState,
     caller: &Caller,
     server: &forge_core::model::Server,
@@ -265,7 +265,7 @@ async fn endpoint_belongs_to(
     Ok(())
 }
 
-fn fingerprint_of(line: &str) -> Option<String> {
+pub(crate) fn fingerprint_of(line: &str) -> Option<String> {
     fingerprint(line)
 }
 
@@ -281,16 +281,16 @@ pub struct TerminalQuery {
     #[serde(default = "default_rows")]
     pub rows: u32,
 }
-const fn default_cols() -> u32 {
+pub(crate) const fn default_cols() -> u32 {
     120
 }
-const fn default_rows() -> u32 {
+pub(crate) const fn default_rows() -> u32 {
     32
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-enum Control {
+pub(crate) enum Control {
     Auth { csrf: String },
     Resize { cols: u32, rows: u32 },
     Ping { t: Option<f64> },
@@ -299,16 +299,16 @@ enum Control {
 }
 
 /// Longest command (after quoting) an exec session accepts.
-const MAX_COMMAND: usize = 64 * 1024;
+pub(crate) const MAX_COMMAND: usize = 64 * 1024;
 
 /// Quotes one argument for the POSIX shell.
-fn sh_quote(arg: &str) -> String {
+pub(crate) fn sh_quote(arg: &str) -> String {
     let plain = !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b));
     if plain { arg.to_owned() } else { format!("'{}'", arg.replace('\'', "'\\''")) }
 }
 
 /// The command line an exec frame asks for.
-fn exec_command(argv: Option<Vec<String>>, command: Option<String>) -> Result<String, &'static str> {
+pub(crate) fn exec_command(argv: Option<Vec<String>>, command: Option<String>) -> Result<String, &'static str> {
     let cmd = match (argv, command) {
         (Some(a), None) if !a.is_empty() => a.iter().map(|x| sh_quote(x)).collect::<Vec<_>>().join(" "),
         (None, Some(c)) if !c.trim().is_empty() => c,
@@ -324,7 +324,7 @@ fn exec_command(argv: Option<Vec<String>>, command: Option<String>) -> Result<St
 
 /// Which client opens the socket. The CLI sends its bearer token in the
 /// `Authorization` header; the console uses its cookie. Both at once is refused.
-fn client_kind(caller: &Caller, headers: &HeaderMap) -> ApiResult<&'static str> {
+pub(crate) fn client_kind(caller: &Caller, headers: &HeaderMap) -> ApiResult<&'static str> {
     let bearer = crate::auth::bearer(headers).is_some();
     let cookie = crate::auth::cookie(headers, crate::auth::SESSION_COOKIE).is_some();
     if bearer && cookie {
@@ -383,27 +383,32 @@ pub fn container_shell_command(container: &str) -> String {
 
 /// Which way a container shell goes: SSH only when `login=` asks for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum ShellPath {
+pub(crate) enum ShellPath {
     Agent,
     Ssh(String),
 }
 
-fn shell_path(login: Option<&str>) -> ShellPath {
+pub(crate) fn shell_path(login: Option<&str>) -> ShellPath {
     login.map_or(ShellPath::Agent, |l| ShellPath::Ssh(l.to_owned()))
 }
 
 /// A checked agent-path target: the node's workspace and the place held for
 /// the shell until it registers.
-struct AgentTarget {
-    workspace: forge_core::WorkspaceId,
-    reservation: super::remote_sessions::Reservation,
+pub(crate) struct AgentTarget {
+    pub(crate) workspace: forge_core::WorkspaceId,
+    pub(crate) reservation: super::remote_sessions::Reservation,
 }
 
 /// The audit action of a container shell opening (also its refusals).
-const EXEC_OPEN: &str = "container.exec";
+pub(crate) const EXEC_OPEN: &str = "container.exec";
 
 /// Refuses an agent-path shell, auditing why (`container.exec`, denied).
-async fn refuse(caller: &Caller, id: ServerId, workspace: Option<forge_core::WorkspaceId>, e: ApiError) -> ApiError {
+pub(crate) async fn refuse(
+    caller: &Caller,
+    id: ServerId,
+    workspace: Option<forge_core::WorkspaceId>,
+    e: ApiError,
+) -> ApiError {
     caller.audit_denied(EXEC_OPEN, &server_ref(id), workspace, &e.message).await;
     e
 }
@@ -411,7 +416,7 @@ async fn refuse(caller: &Caller, id: ServerId, workspace: Option<forge_core::Wor
 /// The agent path's checks: `container.exec`, a Linux node that is online
 /// and whose agent reports `container_exec`, and the per-user and per-node
 /// limits, whose place is held from here on. Refusals are audited.
-async fn agent_shell_target(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<AgentTarget> {
+pub(crate) async fn agent_shell_target(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<AgentTarget> {
     use forge_core::tags::FactsRepository;
 
     use super::remote_sessions::Limits;
@@ -456,9 +461,9 @@ async fn agent_shell_target(state: &AppState, caller: &Caller, id: ServerId) -> 
 }
 
 /// The remote-session kind of a container shell.
-const SHELL_KIND: &str = "container";
+pub(crate) const SHELL_KIND: &str = "container";
 
-fn limit_message(r: super::remote_sessions::Refusal) -> String {
+pub(crate) fn limit_message(r: super::remote_sessions::Refusal) -> String {
     use super::remote_sessions::Refusal;
 
     match r {
@@ -604,7 +609,7 @@ pub async fn check(
 /// Checks and resolves what a session needs: a valid login, `action` on the
 /// node (`terminal.open`, or `container.exec` for a container shell), root
 /// only on node-bound nodes, and the node's SSH endpoint.
-async fn prepare(
+pub(crate) async fn prepare(
     state: &AppState,
     caller: &Caller,
     id: ServerId,
@@ -652,7 +657,7 @@ pub fn fingerprint(pubkey_line: &str) -> Option<String> {
 /// Nodes enrolled with the installer (not onboarded over SSH) have no SSH
 /// endpoint yet: ask the node's own agent (mutually authenticated) for its
 /// host key, and pin it with the node's address on port 22. Audited.
-async fn auto_endpoint(
+pub(crate) async fn auto_endpoint(
     state: &AppState,
     caller: &Caller,
     server: &forge_core::model::Server,
@@ -701,29 +706,29 @@ async fn auto_endpoint(
     Ok(endpoint)
 }
 
-struct Session {
-    state: AppState,
-    caller: Caller,
-    server_id: ServerId,
-    workspace: forge_core::WorkspaceId,
-    endpoint: SshEndpoint,
-    login: String,
-    size: TermSize,
+pub(crate) struct Session {
+    pub(crate) state: AppState,
+    pub(crate) caller: Caller,
+    pub(crate) server_id: ServerId,
+    pub(crate) workspace: forge_core::WorkspaceId,
+    pub(crate) endpoint: SshEndpoint,
+    pub(crate) login: String,
+    pub(crate) size: TermSize,
     /// `console` or `cli`.
-    client: &'static str,
+    pub(crate) client: &'static str,
     /// A container shell (`docker exec` into this container) instead of a
     /// login shell on the node.
-    container: Option<String>,
+    pub(crate) container: Option<String>,
 }
 
-async fn send_status(socket: &mut WebSocket, v: serde_json::Value) -> bool {
+pub(crate) async fn send_status(socket: &mut WebSocket, v: serde_json::Value) -> bool {
     socket.send(Message::Text(v.to_string().into())).await.is_ok()
 }
 
 /// Cookie sessions prove the console with a CSRF token in the first frame
 /// (cookies alone must not open a shell). Bearer sessions (the CLI) sent
 /// their token in the `Authorization` header and skip it.
-async fn authenticate(caller: &Caller, socket: &mut WebSocket) -> bool {
+pub(crate) async fn authenticate(caller: &Caller, socket: &mut WebSocket) -> bool {
     if caller.session.session.kind == SessionKind::Bearer {
         return true;
     }
@@ -744,14 +749,14 @@ async fn authenticate(caller: &Caller, socket: &mut WebSocket) -> bool {
 }
 
 /// What a new session registers as.
-struct NewRemote<'a> {
-    server_id: ServerId,
-    login: &'a str,
-    kind: &'static str,
-    client: &'static str,
+pub(crate) struct NewRemote<'a> {
+    pub(crate) server_id: ServerId,
+    pub(crate) login: &'a str,
+    pub(crate) kind: &'static str,
+    pub(crate) client: &'static str,
 }
 
-fn register(state: &AppState, caller: &Caller, n: &NewRemote<'_>) -> super::remote_sessions::Registration {
+pub(crate) fn register(state: &AppState, caller: &Caller, n: &NewRemote<'_>) -> super::remote_sessions::Registration {
     let u = &caller.session.user;
     state.remote_sessions.register(super::remote_sessions::NewSession {
         user_id: u.id,
@@ -766,43 +771,43 @@ fn register(state: &AppState, caller: &Caller, n: &NewRemote<'_>) -> super::remo
 }
 
 /// What an open session re-checks every [`RECHECK`].
-struct Recheck<'a> {
-    state: &'a AppState,
-    caller: &'a Caller,
-    action: Action,
-    server_id: ServerId,
+pub(crate) struct Recheck<'a> {
+    pub(crate) state: &'a AppState,
+    pub(crate) caller: &'a Caller,
+    pub(crate) action: Action,
+    pub(crate) server_id: ServerId,
 }
 
 impl Recheck<'_> {
     /// Whether the sign-in session still exists and still allows the
     /// session's action (`terminal.open` or `container.exec`).
-    async fn still_allowed(&self) -> bool {
+    pub(crate) async fn still_allowed(&self) -> bool {
         crate::auth::still_signed_in(self.state, self.caller).await
             && self.caller.can(self.action, server_ref(self.server_id)).await
     }
 }
 
 impl Session {
-    async fn authenticate(&self, socket: &mut WebSocket) -> bool {
+    pub(crate) async fn authenticate(&self, socket: &mut WebSocket) -> bool {
         authenticate(&self.caller, socket).await
     }
 
-    fn recheck(&self) -> Recheck<'_> {
+    pub(crate) fn recheck(&self) -> Recheck<'_> {
         Recheck { state: &self.state, caller: &self.caller, action: self.action(), server_id: self.server_id }
     }
 
     /// The action this session keeps needing: `container.exec` for a
     /// container shell, `terminal.open` otherwise.
-    fn action(&self) -> Action {
+    pub(crate) fn action(&self) -> Action {
         if self.container.is_some() { Action::ContainerExec } else { Action::TerminalOpen }
     }
 
-    fn register(&self, kind: &'static str) -> super::remote_sessions::Registration {
+    pub(crate) fn register(&self, kind: &'static str) -> super::remote_sessions::Registration {
         let n = NewRemote { server_id: self.server_id, login: &self.login, kind, client: self.client };
         register(&self.state, &self.caller, &n)
     }
 
-    async fn run(self, mut socket: WebSocket) {
+    pub(crate) async fn run(self, mut socket: WebSocket) {
         if !self.authenticate(&mut socket).await {
             return;
         }
@@ -854,7 +859,7 @@ impl Session {
         self.caller.audit(closed, &resource, Some(self.workspace), end).await;
     }
 
-    async fn connect(&self) -> forge_core::DomainResult<(Box<dyn ShellReader>, Box<dyn ShellWriter>)> {
+    pub(crate) async fn connect(&self) -> forge_core::DomainResult<(Box<dyn ShellReader>, Box<dyn ShellWriter>)> {
         let remote = self.remote().await?;
 
         // The shell keeps its channel; the session handle is moved into a
@@ -868,7 +873,7 @@ impl Session {
     }
 
     /// An SSH connection to the node as `login`, with a fresh short-lived certificate.
-    async fn remote(&self) -> forge_core::DomainResult<Box<dyn forge_core::remote::RemoteSession>> {
+    pub(crate) async fn remote(&self) -> forge_core::DomainResult<Box<dyn forge_core::remote::RemoteSession>> {
         let key_id = format!("forge:{}:{}", self.caller.principal(), self.server_id);
 
         // A node that reports node-bound certificates gets one only it
@@ -891,7 +896,7 @@ impl Session {
         self.state.ssh.connect(&target, &auth).await
     }
 
-    async fn run_exec(self, mut socket: WebSocket) {
+    pub(crate) async fn run_exec(self, mut socket: WebSocket) {
         if !self.authenticate(&mut socket).await {
             return;
         }
@@ -960,49 +965,49 @@ impl Session {
 }
 
 /// A container shell through the agent link (D-114).
-struct AgentShell {
-    state: AppState,
-    caller: Caller,
-    server_id: ServerId,
+pub(crate) struct AgentShell {
+    pub(crate) state: AppState,
+    pub(crate) caller: Caller,
+    pub(crate) server_id: ServerId,
     /// The node's workspace and the place held under the limits.
-    target: AgentTarget,
-    container: String,
-    size: TermSize,
+    pub(crate) target: AgentTarget,
+    pub(crate) container: String,
+    pub(crate) size: TermSize,
     /// `console` or `cli`.
-    client: &'static str,
+    pub(crate) client: &'static str,
 }
 
 /// What `container.exec` records for an agent-path shell.
 #[derive(Debug, Clone, Serialize)]
-struct ExecOpened<'a> {
-    container: &'a str,
-    client: &'static str,
-    session: &'a str,
-    path: &'static str,
+pub(crate) struct ExecOpened<'a> {
+    pub(crate) container: &'a str,
+    pub(crate) client: &'static str,
+    pub(crate) session: &'a str,
+    pub(crate) path: &'static str,
 }
 
 /// What `container.exec_close` records.
 #[derive(Debug, Serialize)]
-struct ExecClosed<'a> {
+pub(crate) struct ExecClosed<'a> {
     #[serde(flatten)]
-    opened: ExecOpened<'a>,
-    duration_secs: u64,
-    bytes_in: u64,
-    bytes_out: u64,
-    reason: &'static str,
-    exit_code: Option<i32>,
+    pub(crate) opened: ExecOpened<'a>,
+    pub(crate) duration_secs: u64,
+    pub(crate) bytes_in: u64,
+    pub(crate) bytes_out: u64,
+    pub(crate) reason: &'static str,
+    pub(crate) exit_code: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<&'a str>,
+    pub(crate) error: Option<&'a str>,
 }
 
 /// Audit details as JSON. Both types hold only strings and numbers, which
 /// always serialise; `Null` is never reached.
-fn audit_value(v: &impl Serialize) -> serde_json::Value {
+pub(crate) fn audit_value(v: &impl Serialize) -> serde_json::Value {
     serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
 }
 
 impl AgentShell {
-    async fn run(self, mut socket: WebSocket) {
+    pub(crate) async fn run(self, mut socket: WebSocket) {
         use crate::container_exec::{OpenRequest, ShellEnd};
         let resource = server_ref(self.server_id);
         let workspace = Some(self.target.workspace);
@@ -1102,9 +1107,9 @@ impl AgentShell {
 }
 
 /// Keeps the SSH connection alive for as long as its shell is read.
-struct Holder {
-    inner: Box<dyn ShellReader>,
-    _session: Box<dyn forge_core::remote::RemoteSession>,
+pub(crate) struct Holder {
+    pub(crate) inner: Box<dyn ShellReader>,
+    pub(crate) _session: Box<dyn forge_core::remote::RemoteSession>,
 }
 
 #[async_trait::async_trait]
@@ -1114,7 +1119,7 @@ impl ShellReader for Holder {
     }
 }
 
-async fn relay(
+pub(crate) async fn relay(
     socket: &mut WebSocket,
     mut reader: Box<dyn ShellReader>,
     writer: Box<dyn ShellWriter>,
@@ -1174,7 +1179,7 @@ async fn relay(
 
 /// Relays one exec session: stdin in, tagged stdout/stderr out, then the
 /// exit status. Returns `(exit status, bytes in, bytes out, reason)`.
-async fn relay_exec(
+pub(crate) async fn relay_exec(
     socket: &mut WebSocket,
     mut reader: Box<dyn ExecReader>,
     writer: Box<dyn ShellWriter>,
