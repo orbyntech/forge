@@ -40,6 +40,7 @@ async fn step_up(c: &mut Client) {
     use forge_identity::totp;
     let (_, t) = c.post("/api/v1/auth/totp", json!({})).await;
     let secret = totp::base32_decode(t["secret"].as_str().unwrap()).unwrap();
+    crate::common::clear_of_step_boundary().await;
     let now =
         i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap();
 

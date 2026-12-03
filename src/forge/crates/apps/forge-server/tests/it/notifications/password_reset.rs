@@ -163,6 +163,7 @@ async fn an_account_with_an_authenticator_needs_its_code() {
 
     // A code works once (#40): enroll with the previous code, still inside
     // the allowed drift, so the current one is free for the step-up.
+    crate::common::clear_of_step_boundary().await;
     let previous = format!("{:06}", totp::code_at(&secret, now() - 30));
     state.identity.confirm_totp(grace.id, &secret_b32, &previous).await.unwrap();
 
