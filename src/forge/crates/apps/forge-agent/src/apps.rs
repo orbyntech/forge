@@ -21,26 +21,26 @@ use tokio::process::Command;
 
 use crate::docker;
 
-const SUPERVISE_DIR: &str = "/run/forge/apps";
-const LOG_DIR: &str = "/var/log/forge/apps";
+pub(crate) const SUPERVISE_DIR: &str = "/run/forge/apps";
+pub(crate) const LOG_DIR: &str = "/var/log/forge/apps";
 
 pub(crate) fn has_systemd() -> bool {
     Path::new("/run/systemd/system").is_dir()
 }
 
-async fn sh(cmd: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) async fn sh(cmd: &str, args: &[&str]) -> Result<String, String> {
     let out = Command::new(cmd).args(args).stdin(Stdio::null()).output().await.map_err(|e| format!("{cmd}: {e}"))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if out.status.success() { Ok(text) } else { Err(format!("{cmd} {}: {}", args.join(" "), text.trim())) }
 }
 
 /// Creates `dir` and sets `mode` (the helper may run with a restrictive umask).
-fn mkdir(dir: &str, mode: u32) -> Result<(), String> {
+pub(crate) fn mkdir(dir: &str, mode: u32) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).map_err(|e| format!("{dir}: {e}"))
 }
 
-fn write(path: &str, content: &str, mode: u32) -> Result<(), String> {
+pub(crate) fn write(path: &str, content: &str, mode: u32) -> Result<(), String> {
     if let Some(dir) = Path::new(path).parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -63,16 +63,16 @@ fn write(path: &str, content: &str, mode: u32) -> Result<(), String> {
 
 /// One account from the system's user database (NSS, so LDAP users count).
 #[derive(Debug, PartialEq, Eq)]
-struct Account {
-    uid: u32,
-    gid: u32,
-    gecos: String,
-    home: String,
-    shell: String,
+pub(crate) struct Account {
+    pub(crate) uid: u32,
+    pub(crate) gid: u32,
+    pub(crate) gecos: String,
+    pub(crate) home: String,
+    pub(crate) shell: String,
 }
 
 /// Parses one `getent passwd` line for `name`.
-fn parse_passwd(name: &str, line: &str) -> Option<Account> {
+pub(crate) fn parse_passwd(name: &str, line: &str) -> Option<Account> {
     let f: Vec<&str> = line.trim_end().split(':').collect();
     if f.len() < 7 || f[0] != name {
         return None;
@@ -88,14 +88,14 @@ fn parse_passwd(name: &str, line: &str) -> Option<Account> {
 }
 
 /// Primary groups that grant root-equivalent rights.
-const PRIVILEGED_GROUPS: [&str; 6] = ["root", "sudo", "wheel", "adm", "admin", "docker"];
+pub(crate) const PRIVILEGED_GROUPS: [&str; 6] = ["root", "sudo", "wheel", "adm", "admin", "docker"];
 
 /// Whether `a` looks like an account Forge made for this app, apart from
 /// the mark: not root, a login-refusing shell, its home exactly the app's
 /// folder (a user can change their own comment with `chfn` on some
 /// systems, never their home), the home owned by it when it exists, and a
 /// primary group without root-equivalent rights.
-async fn shaped_like_app_account(home: &str, a: &Account) -> bool {
+pub(crate) async fn shaped_like_app_account(home: &str, a: &Account) -> bool {
     if a.uid == 0 || a.gid == 0 || a.home != home {
         return false;
     }
@@ -118,13 +118,13 @@ async fn shaped_like_app_account(home: &str, a: &Account) -> bool {
     !PRIVILEGED_GROUPS.contains(&group)
 }
 
-async fn account(name: &str) -> Option<Account> {
+pub(crate) async fn account(name: &str) -> Option<Account> {
     let out = sh("getent", &["passwd", name]).await.ok()?;
     parse_passwd(name, out.lines().next()?)
 }
 
 /// The login shell that refuses logins: its path differs between distros.
-fn nologin_shell() -> &'static str {
+pub(crate) fn nologin_shell() -> &'static str {
     ["/usr/sbin/nologin", "/sbin/nologin", "/usr/bin/nologin"]
         .into_iter()
         .find(|p| Path::new(p).exists())
@@ -134,7 +134,7 @@ fn nologin_shell() -> &'static str {
 /// An app's account if it exists: the candidate name that carries Forge's
 /// mark for this app and has the shape Forge gives it. Two such accounts
 /// mean someone imitated one: refused.
-async fn find_account(environment: &str, app: &str) -> Result<Option<(String, Account)>, String> {
+pub(crate) async fn find_account(environment: &str, app: &str) -> Result<Option<(String, Account)>, String> {
     let mark = forge_catalog::apps::app_user_mark(environment, app);
     let home = forge_catalog::apps::app_home(environment, app);
     let mut found = Vec::new();
@@ -158,7 +158,7 @@ async fn find_account(environment: &str, app: &str) -> Result<Option<(String, Ac
     }
 }
 
-async fn find_user(spec: &AppSpec) -> Result<Option<String>, String> {
+pub(crate) async fn find_user(spec: &AppSpec) -> Result<Option<String>, String> {
     Ok(find_account(&spec.environment, &spec.name).await?.map(|(n, _)| n))
 }
 
@@ -188,7 +188,7 @@ pub fn app_store(environment: &str, app: &str) -> String {
     format!("{APP_STORES}/{environment}/{app}")
 }
 
-const APP_STORES: &str = "/var/lib/forge-app-store";
+pub(crate) const APP_STORES: &str = "/var/lib/forge-app-store";
 
 /// Creates the app's store (0700, owned by the app) under root-owned,
 /// traversable parents. An existing one must be a real folder owned by it.
@@ -215,7 +215,7 @@ pub fn ensure_app_store(environment: &str, app: &str, uid: u32, gid: u32) -> Res
 
 /// Renames the account an older Forge created (`fa-<app>-<hash>`) to the
 /// readable name. The uid stays, so every file the app owns stays its own.
-async fn rename_legacy(spec: &AppSpec, legacy: &str, new: &str) -> Result<(), String> {
+pub(crate) async fn rename_legacy(spec: &AppSpec, legacy: &str, new: &str) -> Result<(), String> {
     // `usermod -l` refuses while the account runs processes.
     if has_systemd() {
         let unit = spec.unit();
@@ -237,7 +237,7 @@ async fn rename_legacy(spec: &AppSpec, legacy: &str, new: &str) -> Result<(), St
 
 /// Creates, adopts or renames the app's account and prepares its home.
 /// Returns the account name.
-async fn ensure_user(spec: &AppSpec) -> Result<String, String> {
+pub(crate) async fn ensure_user(spec: &AppSpec) -> Result<String, String> {
     let user = match find_user(spec).await? {
         Some(u) => u,
         None => {
@@ -307,7 +307,7 @@ async fn ensure_user(spec: &AppSpec) -> Result<String, String> {
 
 /// Removes the app's store if it is a real folder owned by the app's
 /// account (`remove_dir_all` does not follow links).
-async fn remove_app_store(spec: &AppSpec) {
+pub(crate) async fn remove_app_store(spec: &AppSpec) {
     use std::os::unix::fs::MetadataExt;
     let dir = app_store(&spec.environment, &spec.name);
     let Ok(Some((_, a))) = find_account(&spec.environment, &spec.name).await else { return };
@@ -317,7 +317,7 @@ async fn remove_app_store(spec: &AppSpec) {
 }
 
 /// The env file of a native app: root and the app's own group may read it.
-async fn write_app_env(spec: &AppSpec, user: &str) -> Result<(), String> {
+pub(crate) async fn write_app_env(spec: &AppSpec, user: &str) -> Result<(), String> {
     write(&spec.env_path(), &spec.env_file(), 0o600)?;
     sh("chown", &[&format!("root:{user}"), &spec.env_path()]).await?;
 
@@ -331,16 +331,16 @@ async fn write_app_env(spec: &AppSpec, user: &str) -> Result<(), String> {
 // reaches it by path: it opens the folder with `O_NOFOLLOW`, checks that it is
 // a real directory owned by root, and works relative to that handle.
 
-const FORGE_DIR: &str = ".forge";
+pub(crate) const FORGE_DIR: &str = ".forge";
 
-fn dir_open_flags() -> rfs::OFlags {
+pub(crate) fn dir_open_flags() -> rfs::OFlags {
     rfs::OFlags::RDONLY | rfs::OFlags::DIRECTORY | rfs::OFlags::NOFOLLOW | rfs::OFlags::CLOEXEC
 }
 
 /// Opens (and with `create`, makes) `<home>/.forge`. Refuses a symlink, a
 /// non-directory or a folder not owned by `owner` (root in production).
 /// `Ok(None)`: it does not exist and `create` is false.
-fn open_forge_dir(home: &str, create: bool, owner: u32) -> Result<Option<OwnedFd>, String> {
+pub(crate) fn open_forge_dir(home: &str, create: bool, owner: u32) -> Result<Option<OwnedFd>, String> {
     let home_fd = rfs::open(home, dir_open_flags(), rfs::Mode::empty()).map_err(|e| format!("{home}: {e}"))?;
     let path = format!("{home}/{FORGE_DIR}");
 
@@ -371,7 +371,7 @@ fn open_forge_dir(home: &str, create: bool, owner: u32) -> Result<Option<OwnedFd
 }
 
 /// Writes `name` inside `dir` atomically, never following a link.
-fn write_at(dir: &OwnedFd, name: &str, content: &str, mode: u32) -> Result<(), String> {
+pub(crate) fn write_at(dir: &OwnedFd, name: &str, content: &str, mode: u32) -> Result<(), String> {
     use std::io::Write as _;
     let tmp = format!("{name}.tmp");
     let _ = rfs::unlinkat(dir, tmp.as_str(), rfs::AtFlags::empty());
@@ -388,7 +388,7 @@ fn write_at(dir: &OwnedFd, name: &str, content: &str, mode: u32) -> Result<(), S
 }
 
 /// Removes `<dir>/bin` and the links in it without following any of them.
-fn remove_bin_at(dir: &OwnedFd) -> Result<(), String> {
+pub(crate) fn remove_bin_at(dir: &OwnedFd) -> Result<(), String> {
     match rfs::statat(dir, "bin", rfs::AtFlags::SYMLINK_NOFOLLOW) {
         Err(Errno::NOENT) => return Ok(()),
         Err(e) => return Err(format!("bin: {e}")),
@@ -419,7 +419,7 @@ fn remove_bin_at(dir: &OwnedFd) -> Result<(), String> {
 
 /// Writes the launcher and the version-pinned runtime links (e.g. `php` →
 /// `/usr/bin/php8.3`) into `<home>/.forge`.
-fn write_launcher(spec: &AppSpec, owner: u32) -> Result<(), String> {
+pub(crate) fn write_launcher(spec: &AppSpec, owner: u32) -> Result<(), String> {
     let dir = open_forge_dir(&spec.home(), true, owner)?.ok_or("the launcher folder could not be created")?;
     write_at(&dir, &spec.launcher_file(), &spec.launcher_script(), 0o755)?;
     remove_bin_at(&dir)?;
@@ -438,7 +438,7 @@ fn write_launcher(spec: &AppSpec, owner: u32) -> Result<(), String> {
 }
 
 /// Removes the launcher, if `.forge` is still the folder Forge made.
-fn remove_launcher(spec: &AppSpec, owner: u32) -> Result<(), String> {
+pub(crate) fn remove_launcher(spec: &AppSpec, owner: u32) -> Result<(), String> {
     if let Some(dir) = open_forge_dir(&spec.home(), false, owner)? {
         let file = spec.launcher_file();
         match rfs::unlinkat(&dir, file.as_str(), rfs::AtFlags::empty()) {
@@ -451,7 +451,7 @@ fn remove_launcher(spec: &AppSpec, owner: u32) -> Result<(), String> {
 }
 
 /// Reads `KEY=value` lines (package env files, then the app's own).
-fn load_env(spec: &AppSpec) -> Vec<(String, String)> {
+pub(crate) fn load_env(spec: &AppSpec) -> Vec<(String, String)> {
     // The node's log listener (D-142); a value the app sets comes later and wins.
     let mut env: Vec<(String, String)> =
         forge_catalog::apps::log_env(spec.log_url()).into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
@@ -467,19 +467,19 @@ fn load_env(spec: &AppSpec) -> Vec<(String, String)> {
     env
 }
 
-fn spec_path(spec: &AppSpec) -> String {
+pub(crate) fn spec_path(spec: &AppSpec) -> String {
     format!("/etc/forge/apps/{}/{}{}.json", spec.environment, spec.name, spec.slot_suffix())
 }
 
-fn pid_path(spec: &AppSpec) -> String {
+pub(crate) fn pid_path(spec: &AppSpec) -> String {
     format!("{SUPERVISE_DIR}/{}{}.pid", spec.key(), spec.slot_suffix())
 }
 
-fn log_path(spec: &AppSpec) -> String {
+pub(crate) fn log_path(spec: &AppSpec) -> String {
     format!("{LOG_DIR}/{}{}.log", spec.key(), spec.slot_suffix())
 }
 
-fn supervised_pid(spec: &AppSpec) -> Option<u32> {
+pub(crate) fn supervised_pid(spec: &AppSpec) -> Option<u32> {
     supervised_pid_of(&format!("{}{}", spec.key(), spec.slot_suffix()))
 }
 
@@ -491,7 +491,7 @@ pub(crate) fn supervised_pid_of(copy: &str) -> Option<u32> {
     Path::new(&format!("/proc/{pid}")).exists().then_some(pid)
 }
 
-async fn write_native(spec: &AppSpec) -> Result<String, String> {
+pub(crate) async fn write_native(spec: &AppSpec) -> Result<String, String> {
     let user = ensure_user(spec).await?;
     let spec = &native_files(spec, &user).await?;
     write_app_env(spec, &user).await?;
@@ -510,7 +510,7 @@ async fn write_native(spec: &AppSpec) -> Result<String, String> {
 /// its folder when it has none, and returns the spec to store and run:
 /// without the values, with [`DIR_ENV`](forge_catalog::secret_files::DIR_ENV)
 /// pointing at the folder.
-async fn native_files(spec: &AppSpec, user: &str) -> Result<AppSpec, String> {
+pub(crate) async fn native_files(spec: &AppSpec, user: &str) -> Result<AppSpec, String> {
     let dir = crate::secret_files::dir_of(spec);
     let mut out = spec.clone();
     out.files.clear();
@@ -536,7 +536,7 @@ async fn native_files(spec: &AppSpec, user: &str) -> Result<AppSpec, String> {
 /// An adopted systemd unit (D-186): Forge starts, stops, restarts, reads
 /// and checks it, but never writes, deploys over or removes it. Removing or
 /// retiring the service releases the unit as it is.
-async fn adopted_native(action: &str, spec: &AppSpec, tail: u32) -> Result<Value, String> {
+pub(crate) async fn adopted_native(action: &str, spec: &AppSpec, tail: u32) -> Result<Value, String> {
     let unit = format!("{}.service", spec.systemd_unit());
 
     if !has_systemd() {
@@ -568,7 +568,7 @@ async fn adopted_native(action: &str, spec: &AppSpec, tail: u32) -> Result<Value
     Ok(json!({ "state": state, "logs": logs }))
 }
 
-async fn native_status(spec: &AppSpec) -> String {
+pub(crate) async fn native_status(spec: &AppSpec) -> String {
     if has_systemd() {
         let unit = format!("{}.service", spec.systemd_unit());
         match sh("systemctl", &["is-active", &unit]).await {
@@ -583,7 +583,7 @@ async fn native_status(spec: &AppSpec) -> String {
 }
 
 /// Starts the supervisor (no systemd): `forge-agent-helper supervise <spec>` in its own process group.
-fn spawn_supervisor(spec: &AppSpec) -> Result<(), String> {
+pub(crate) fn spawn_supervisor(spec: &AppSpec) -> Result<(), String> {
     if supervised_pid(spec).is_some() {
         return Ok(());
     }
@@ -611,7 +611,7 @@ fn spawn_supervisor(spec: &AppSpec) -> Result<(), String> {
     write(&pid_path(spec), &child.id().to_string(), 0o644)
 }
 
-async fn stop_supervisor(spec: &AppSpec) {
+pub(crate) async fn stop_supervisor(spec: &AppSpec) {
     if let Some(pid) = supervised_pid(spec) {
         // The supervisor leads its own process group: stop it and the app.
         let _ = sh("kill", &["-TERM", "--", &format!("-{pid}")]).await;
@@ -620,7 +620,7 @@ async fn stop_supervisor(spec: &AppSpec) {
     let _ = std::fs::remove_file(pid_path(spec));
 }
 
-async fn native(action: &str, spec: &AppSpec, tail: u32) -> Result<Value, String> {
+pub(crate) async fn native(action: &str, spec: &AppSpec, tail: u32) -> Result<Value, String> {
     if !spec.adopted_unit.is_empty() {
         return adopted_native(action, spec, tail).await;
     }
@@ -739,10 +739,10 @@ async fn native(action: &str, spec: &AppSpec, tail: u32) -> Result<Value, String
 }
 
 /// How long one `follow` segment runs; the console chains segments.
-const FOLLOW_SEGMENT: std::time::Duration = std::time::Duration::from_secs(50);
-const FOLLOW_POLL: std::time::Duration = std::time::Duration::from_secs(1);
+pub(crate) const FOLLOW_SEGMENT: std::time::Duration = std::time::Duration::from_secs(50);
+pub(crate) const FOLLOW_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 /// Lines kept in a segment's final result (they were also streamed live).
-const FOLLOW_KEEP: usize = 64 * 1024;
+pub(crate) const FOLLOW_KEEP: usize = 64 * 1024;
 
 /// Streams new log lines for up to [`FOLLOW_SEGMENT`] through `emit`, polling
 /// every second from `cursor`. Polling by position (journal cursor, file
@@ -793,7 +793,7 @@ pub async fn follow(spec: &AppSpec, cursor: &str, emit: &(dyn Fn(&str) + Sync)) 
 }
 
 /// systemd journal of the unit, after the cursor (first poll: last 200 lines).
-async fn follow_journal(spec: &AppSpec, cursor: &mut String) -> Result<String, String> {
+pub(crate) async fn follow_journal(spec: &AppSpec, cursor: &mut String) -> Result<String, String> {
     let unit = format!("{}.service", spec.unit());
     let mut args = vec!["-u", unit.as_str(), "--no-pager", "-o", "short-iso", "--show-cursor"];
     let after;
@@ -820,7 +820,7 @@ async fn follow_journal(spec: &AppSpec, cursor: &mut String) -> Result<String, S
 }
 
 /// Supervisor log file (nodes without systemd), from a byte offset.
-fn follow_file(spec: &AppSpec, cursor: &mut String) -> String {
+pub(crate) fn follow_file(spec: &AppSpec, cursor: &mut String) -> String {
     let text = std::fs::read(log_path(spec)).unwrap_or_default();
     let mut from = cursor.parse::<usize>().unwrap_or_else(|_| {
         // First poll: about the last 200 lines.
@@ -840,7 +840,7 @@ fn follow_file(spec: &AppSpec, cursor: &mut String) -> String {
 /// Docker logs in the window since the last poll. The cursor is the end of
 /// the previous window (Unix seconds); a missing container yields nothing
 /// and the window waits for it to come back.
-async fn follow_container(spec: &AppSpec, cursor: &mut String) -> Result<String, String> {
+pub(crate) async fn follow_container(spec: &AppSpec, cursor: &mut String) -> Result<String, String> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let since = cursor.parse::<f64>().unwrap_or(now - 3600.0);
     let first = cursor.is_empty();
@@ -860,7 +860,7 @@ async fn follow_container(spec: &AppSpec, cursor: &mut String) -> Result<String,
     }
 }
 
-async fn native_logs(spec: &AppSpec, tail: u32) -> String {
+pub(crate) async fn native_logs(spec: &AppSpec, tail: u32) -> String {
     let n = tail.clamp(1, 5000).to_string();
 
     if has_systemd() {
@@ -878,7 +878,7 @@ async fn native_logs(spec: &AppSpec, tail: u32) -> String {
 }
 
 /// One run of the launcher as the app user, with the app's environment.
-async fn run_once(spec: &AppSpec, limit: Duration) -> Result<i32, String> {
+pub(crate) async fn run_once(spec: &AppSpec, limit: Duration) -> Result<i32, String> {
     mkdir("/var/log/forge", 0o755)?;
     mkdir(LOG_DIR, 0o750)?;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(log_path(spec)).map_err(|e| e.to_string())?;
@@ -918,13 +918,13 @@ async fn run_once(spec: &AppSpec, limit: Duration) -> Result<i32, String> {
 /// `StartLimitBurst` should count automatic restarts after it, not every
 /// start in the window. Best effort: a unit that never failed has nothing
 /// to reset, and `systemctl` reports that as an error.
-async fn reset_start_limit(unit: &str) {
+pub(crate) async fn reset_start_limit(unit: &str) {
     let _ = sh("systemctl", &["reset-failed", &format!("{unit}.service")]).await;
 }
 
 /// Whether the supervisor starts the app again after it ended with `exit`
 /// (`None`: it could not be started), having restarted it `restarts` times.
-fn restart_again(spec: &AppSpec, exit: Option<i32>, restarts: u32) -> bool {
+pub(crate) fn restart_again(spec: &AppSpec, exit: Option<i32>, restarts: u32) -> bool {
     use forge_catalog::apps::RestartPolicy;
 
     let max = spec.restart_max_attempts;
@@ -968,7 +968,7 @@ pub async fn supervise(spec_file: &str) -> Result<(), String> {
 }
 
 /// Resource limits, identity, health check and logging from the spec.
-fn apply_container_options(body: &mut Value, spec: &AppSpec) {
+pub(crate) fn apply_container_options(body: &mut Value, spec: &AppSpec) {
     let host = &mut body["HostConfig"];
 
     if spec.cpu_millis > 0 {
@@ -1034,7 +1034,7 @@ fn apply_container_options(body: &mut Value, spec: &AppSpec) {
 /// Capabilities, ulimits, tmpfs, DNS, sysctls, devices and init
 /// (`design/plans/service-orchestration.md` step 1). The server approved the
 /// privileged ones; the spec was validated on both sides.
-fn apply_runtime_options(body: &mut Value, spec: &AppSpec) {
+pub(crate) fn apply_runtime_options(body: &mut Value, spec: &AppSpec) {
     let host = &mut body["HostConfig"];
     let cap = |c: &String| c.strip_prefix("CAP_").unwrap_or(c).to_owned();
 
@@ -1087,7 +1087,7 @@ fn apply_runtime_options(body: &mut Value, spec: &AppSpec) {
 /// Writes a container's secret and config files (D-179), or removes its
 /// folder when it has none, and returns its binds: the volumes plus each
 /// file read-only at its target.
-async fn container_files(spec: &AppSpec) -> Result<Vec<String>, String> {
+pub(crate) async fn container_files(spec: &AppSpec) -> Result<Vec<String>, String> {
     let dir = crate::secret_files::dir_of(spec);
     let mut binds = spec.volumes.clone();
     let files = spec.files.clone();
@@ -1109,12 +1109,12 @@ async fn container_files(spec: &AppSpec) -> Result<Vec<String>, String> {
 }
 
 /// `host:container:ro` binds for `files` kept in `dir`.
-fn file_binds(dir: &str, files: &[forge_catalog::secret_files::MountedFile]) -> Vec<String> {
+pub(crate) fn file_binds(dir: &str, files: &[forge_catalog::secret_files::MountedFile]) -> Vec<String> {
     files.iter().map(|f| format!("{dir}/{}:{}:ro", f.name, f.target)).collect()
 }
 
 /// Replaces container `name` with a new one built from `spec` and starts it.
-async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> Result<(), String> {
+pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> Result<(), String> {
     let (_, _, image_ref) = pull_ref(&spec.image);
     let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await;
     let mut bindings = serde_json::Map::new();
@@ -1215,7 +1215,12 @@ async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> Result<(),
     Ok(())
 }
 
-async fn container(action: &str, spec: &AppSpec, tail: u32, auth: Option<&RegistryAuth>) -> Result<Value, String> {
+pub(crate) async fn container(
+    action: &str,
+    spec: &AppSpec,
+    tail: u32,
+    auth: Option<&RegistryAuth>,
+) -> Result<Value, String> {
     // A deploy makes the service's own container; everything else acts on
     // the one that runs it now (an adopted container until the first deploy).
     let name = if action == "deploy" { spec.unit() } else { spec.current_container() };
@@ -1307,7 +1312,7 @@ async fn container(action: &str, spec: &AppSpec, tail: u32, auth: Option<&Regist
 /// one network blip does not fail a deploy. A refusal (unauthorized,
 /// denied) fails at once with a message that names the registry host;
 /// other errors (unknown image) fail at once too.
-async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&RegistryAuth>) -> Result<(), String> {
+pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&RegistryAuth>) -> Result<(), String> {
     let path = format!("/images/create?fromImage={from}&tag={tag}");
     let header = auth.map(|a| a.0.as_str());
     let mut last = String::new();
@@ -1329,14 +1334,14 @@ async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&RegistryAuth>)
 }
 
 /// A registry that refused the credentials, or wanted some.
-fn refused_pull_error(e: &str) -> bool {
+pub(crate) fn refused_pull_error(e: &str) -> bool {
     let e = e.to_ascii_lowercase();
     ["unauthorized", "denied", "authentication required", "no basic auth credentials"].iter().any(|m| e.contains(m))
 }
 
 /// What a refused pull says: the registry host and what to check in Forge,
 /// never the credential.
-fn refused_pull(from: &str, tag: &str, had_auth: bool, docker: &str) -> String {
+pub(crate) fn refused_pull(from: &str, tag: &str, had_auth: bool, docker: &str) -> String {
     let host = forge_core::registries::image_host(from);
 
     if had_auth {
@@ -1351,7 +1356,7 @@ fn refused_pull(from: &str, tag: &str, had_auth: bool, docker: &str) -> String {
 }
 
 /// A registry error worth another try: timeouts and dropped connections.
-fn transient_pull_error(e: &str) -> bool {
+pub(crate) fn transient_pull_error(e: &str) -> bool {
     let e = e.to_ascii_lowercase();
     [
         "timeout",
@@ -1372,7 +1377,7 @@ fn transient_pull_error(e: &str) -> bool {
 
 /// `(fromImage, tag, reference)` for pulling and running `image`:
 /// `repo:tag`, `repo@sha256:…` or `repo:tag@sha256:…` (pulled by digest).
-fn pull_ref(image: &str) -> (String, String, String) {
+pub(crate) fn pull_ref(image: &str) -> (String, String, String) {
     if let Some((name, digest)) = image.split_once('@') {
         // The tag is for people; the digest decides what runs.
         let repo = match name.rsplit_once(':') {
@@ -1392,7 +1397,7 @@ fn pull_ref(image: &str) -> (String, String, String) {
 /// The numeric `uid[:gid]` a container runs as: the spec's `user`, else the
 /// image's `USER`. Names are skipped: they resolve in the image's own
 /// passwd file, not the host's.
-async fn container_ids(spec: &AppSpec, image_ref: &str) -> Option<(u32, Option<u32>)> {
+pub(crate) async fn container_ids(spec: &AppSpec, image_ref: &str) -> Option<(u32, Option<u32>)> {
     if !spec.user.is_empty() {
         return numeric_user(&spec.user);
     }
@@ -1403,7 +1408,7 @@ async fn container_ids(spec: &AppSpec, image_ref: &str) -> Option<(u32, Option<u
 }
 
 /// Parses `uid` or `uid:gid`; `None` for names, empty or root.
-fn numeric_user(user: &str) -> Option<(u32, Option<u32>)> {
+pub(crate) fn numeric_user(user: &str) -> Option<(u32, Option<u32>)> {
     let (u, g) = user.split_once(':').map_or((user, None), |(u, g)| (u, Some(g)));
     let uid: u32 = u.parse().ok().filter(|&id| id != 0)?;
 
@@ -1416,7 +1421,7 @@ fn numeric_user(user: &str) -> Option<(u32, Option<u32>)> {
 }
 
 /// The registry digest (`sha256:…`) of a pulled image, from its RepoDigests.
-async fn image_digest(image: &str) -> Option<String> {
+pub(crate) async fn image_digest(image: &str) -> Option<String> {
     let (_, _, reference) = pull_ref(image);
     let v = docker::api("GET", &format!("/images/{reference}/json"), None, Duration::from_secs(15)).await.ok()??;
 
@@ -1429,7 +1434,7 @@ async fn image_digest(image: &str) -> Option<String> {
 
 /// The default check of a container copy: running, and not unhealthy by
 /// its image HEALTHCHECK.
-async fn container_ready(name: &str) -> (bool, String) {
+pub(crate) async fn container_ready(name: &str) -> (bool, String) {
     match docker::api("GET", &format!("/containers/{name}/json"), None, Duration::from_secs(10)).await {
         Ok(Some(v)) => {
             let running = v.pointer("/State/Running").and_then(Value::as_bool).unwrap_or(false);
@@ -1451,7 +1456,7 @@ async fn container_ready(name: &str) -> (bool, String) {
 
 /// The default check of a native copy: the unit (or supervised process) is
 /// active, and its port accepts connections when it declares one.
-async fn native_ready(spec: &AppSpec) -> (bool, String) {
+pub(crate) async fn native_ready(spec: &AppSpec) -> (bool, String) {
     let state = native_status(spec).await;
     if state != "active" {
         return (false, format!("{} is {state}", spec.systemd_unit()));
@@ -1470,12 +1475,12 @@ async fn native_ready(spec: &AppSpec) -> (bool, String) {
 }
 
 /// Most bytes a release archive may have (2 GiB).
-const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024;
+pub(crate) const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024;
 /// Release folders kept per app (older ones are removed when a new one is staged).
-const KEEP_RELEASES: u64 = 5;
+pub(crate) const KEEP_RELEASES: u64 = 5;
 
 /// Runs `args` as the app's own account, with its home as `HOME`.
-async fn as_app(user: &str, home: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) async fn as_app(user: &str, home: &str, args: &[&str]) -> Result<String, String> {
     let mut full = vec!["-u", user, "--", "env", "GIT_TERMINAL_PROMPT=0"];
     let home_env = format!("HOME={home}");
     full.push(&home_env);
@@ -1489,7 +1494,7 @@ async fn as_app(user: &str, home: &str, args: &[&str]) -> Result<String, String>
 /// and unpacking run as the app's own account, so a hostile archive can
 /// only touch what that account can write anyway; root only checks the
 /// result (without following links) and renames it into place.
-async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy::ArtifactRef) -> Result<(), String> {
+pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy::ArtifactRef) -> Result<(), String> {
     use forge_catalog::deploy::{ArchiveKind, ArtifactRef};
     a.validate()?;
     let home = spec.home();
@@ -1635,7 +1640,7 @@ async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy::ArtifactRe
 }
 
 /// Drops `n` leading folders of an unzipped tree (each level must be one folder).
-async fn strip_zip(user: &str, home: &str, tmp: &str, n: u32) -> Result<(), String> {
+pub(crate) async fn strip_zip(user: &str, home: &str, tmp: &str, n: u32) -> Result<(), String> {
     for _ in 0..n {
         let entries: Vec<_> = std::fs::read_dir(tmp).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
         let [only] = entries.as_slice() else { return Err("stripComponents needs one top folder in the zip".into()) };
@@ -1654,7 +1659,7 @@ async fn strip_zip(user: &str, home: &str, tmp: &str, n: u32) -> Result<(), Stri
 }
 
 /// Removes release folders older than the newest [`KEEP_RELEASES`] (as the app).
-async fn prune_releases(user: &str, home: &str, releases: &str, current: u64) {
+pub(crate) async fn prune_releases(user: &str, home: &str, releases: &str, current: u64) {
     let Ok(rd) = std::fs::read_dir(releases) else { return };
 
     for e in rd.filter_map(Result::ok) {
@@ -1671,7 +1676,7 @@ async fn prune_releases(user: &str, home: &str, releases: &str, current: u64) {
 /// required HTTP and TCP readiness check of the workload. Checks that run
 /// code, reach another host or send vault-backed headers are left to the
 /// node's regular health runner and listed as skipped.
-async fn probe(spec: &AppSpec, default: (bool, String)) -> Value {
+pub(crate) async fn probe(spec: &AppSpec, default: (bool, String)) -> Value {
     use forge_catalog::health::Probe;
     let mut checks = vec![json!({ "name": "default", "ok": default.0, "detail": default.1 })];
     let mut ready = default.0;
@@ -1760,7 +1765,7 @@ pub fn group_app_states(list: &Value) -> Value {
 }
 
 /// The exit code in a Docker status line such as `Exited (137) 2 minutes ago`.
-fn exit_code(status: &str) -> Option<i64> {
+pub(crate) fn exit_code(status: &str) -> Option<i64> {
     let rest = status.strip_prefix("Exited (")?;
     let end = rest.find(')')?;
 
