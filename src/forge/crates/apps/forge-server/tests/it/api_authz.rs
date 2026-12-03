@@ -639,7 +639,7 @@ async fn sites_validate_preview_and_need_mfa_to_apply() {
     assert_eq!(s, StatusCode::FORBIDDEN, "proxy.manage needs an MFA session");
 }
 
-fn test_node(
+pub(crate) fn test_node(
     h: &Harness,
     hostname: &str,
     role: forge_core::model::NodeRole,
