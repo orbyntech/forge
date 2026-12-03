@@ -34,10 +34,10 @@ use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-fn ws_ref(ws: forge_core::WorkspaceId) -> EntityRef {
+pub(crate) fn ws_ref(ws: forge_core::WorkspaceId) -> EntityRef {
     EntityRef::new(EntityKind::Workspace, ws)
 }
-fn server_ref(id: ServerId) -> EntityRef {
+pub(crate) fn server_ref(id: ServerId) -> EntityRef {
     EntityRef::new(EntityKind::Server, id)
 }
 
@@ -67,19 +67,19 @@ pub async fn run_as(
 
 /// How long [`submit_and_wait`] waits for a node whose agent is offline or
 /// holds no link to this server.
-const OFFLINE_GRACE: Duration = Duration::from_secs(1);
+pub(crate) const OFFLINE_GRACE: Duration = Duration::from_secs(1);
 
 /// Marks a command sent by the endpoint flow (after its own checks): the
 /// site's id, and whether the job adds the uploaded certificate's key to a
 /// site `apply` (only after authorizing the certificate's use).
 #[derive(Debug, Clone, Copy)]
-struct EndpointFlow<'a> {
-    site: &'a str,
-    attach_certificate: bool,
+pub(crate) struct EndpointFlow<'a> {
+    pub(crate) site: &'a str,
+    pub(crate) attach_certificate: bool,
 }
 
 /// Runs `command`, optionally marked as sent by the endpoint flow.
-async fn submit_and_wait(
+pub(crate) async fn submit_and_wait(
     state: &AppState,
     principal: forge_core::Principal,
     context: forge_core::AuthzContext,
@@ -155,10 +155,10 @@ pub struct DnsConfig {
     /// Public addresses of the edge nodes (A / AAAA).
     pub addresses: Vec<String>,
 }
-const fn ttl() -> u32 {
+pub(crate) const fn ttl() -> u32 {
     300
 }
-fn rr() -> String {
+pub(crate) fn rr() -> String {
     "round_robin".into()
 }
 
@@ -210,19 +210,19 @@ pub struct SiteInput {
 
 /// The stored `config` of a site row.
 #[derive(Debug, Serialize)]
-struct StoredConfig<'a> {
-    spec: &'a SiteSpec,
-    placement: Option<&'a Placement>,
-    edges: &'a [ServerId],
-    cluster_id: Option<forge_core::ClusterId>,
-    targets: &'a [Target],
-    standby_targets: &'a [Target],
-    dns: Option<&'a DnsConfig>,
+pub(crate) struct StoredConfig<'a> {
+    pub(crate) spec: &'a SiteSpec,
+    pub(crate) placement: Option<&'a Placement>,
+    pub(crate) edges: &'a [ServerId],
+    pub(crate) cluster_id: Option<forge_core::ClusterId>,
+    pub(crate) targets: &'a [Target],
+    pub(crate) standby_targets: &'a [Target],
+    pub(crate) dns: Option<&'a DnsConfig>,
 }
 
 /// Reads the placement (or the older `edges` / `cluster_id` fields), fills
 /// the edges from the cluster profile and resolves typed targets.
-async fn resolve(state: &AppState, ws: forge_core::WorkspaceId, input: &mut SiteInput) -> ApiResult<()> {
+pub(crate) async fn resolve(state: &AppState, ws: forge_core::WorkspaceId, input: &mut SiteInput) -> ApiResult<()> {
     match input.placement.clone() {
         Some(Placement::Cluster { cluster_id }) => input.cluster_id = Some(cluster_id),
         Some(Placement::Nodes { server_ids }) => {
@@ -286,7 +286,7 @@ async fn resolve(state: &AppState, ws: forge_core::WorkspaceId, input: &mut Site
     Ok(())
 }
 
-fn check(input: &SiteInput) -> ApiResult<()> {
+pub(crate) fn check(input: &SiteInput) -> ApiResult<()> {
     input.spec.validate().map_err(ApiError::bad_request)?;
 
     if input.edges.is_empty() {
@@ -316,7 +316,11 @@ fn check(input: &SiteInput) -> ApiResult<()> {
 }
 
 /// An uploaded certificate must exist in this workspace and cover every domain.
-async fn check_certificate(state: &AppState, ws: forge_core::WorkspaceId, input: &SiteInput) -> ApiResult<()> {
+pub(crate) async fn check_certificate(
+    state: &AppState,
+    ws: forge_core::WorkspaceId,
+    input: &SiteInput,
+) -> ApiResult<()> {
     if input.spec.material.is_some() {
         return Err(ApiError::bad_request("certificate material is added by Forge"));
     }
@@ -339,7 +343,7 @@ async fn check_certificate(state: &AppState, ws: forge_core::WorkspaceId, input:
 
 /// A non-empty custom block runs as root inside nginx: saving one needs
 /// `server.command` (MFA) on every edge it goes to.
-async fn authorize_custom(caller: &Caller, custom: &str, edges: &[ServerId]) -> ApiResult<()> {
+pub(crate) async fn authorize_custom(caller: &Caller, custom: &str, edges: &[ServerId]) -> ApiResult<()> {
     if custom.trim().is_empty() {
         return Ok(());
     }
@@ -351,7 +355,7 @@ async fn authorize_custom(caller: &Caller, custom: &str, edges: &[ServerId]) -> 
     Ok(())
 }
 
-fn config_of(input: &SiteInput) -> ApiResult<Value> {
+pub(crate) fn config_of(input: &SiteInput) -> ApiResult<Value> {
     let config = StoredConfig {
         spec: &input.spec,
         placement: input.placement.as_ref(),
@@ -366,7 +370,12 @@ fn config_of(input: &SiteInput) -> ApiResult<Value> {
 
 /// A static directory is served by nginx (root) from every edge: it must be
 /// inside an approved file root there, and the caller needs `file.read`.
-async fn authorize_static(state: &AppState, caller: &Caller, spec: &SiteSpec, edges: &[ServerId]) -> ApiResult<()> {
+pub(crate) async fn authorize_static(
+    state: &AppState,
+    caller: &Caller,
+    spec: &SiteSpec,
+    edges: &[ServerId],
+) -> ApiResult<()> {
     if spec.static_roots().is_empty() {
         return Ok(());
     }
@@ -379,14 +388,14 @@ async fn authorize_static(state: &AppState, caller: &Caller, spec: &SiteSpec, ed
 }
 
 /// A site as the console sees it: basic-auth hashes stay on the server.
-fn redacted(mut site: Site) -> Site {
+pub(crate) fn redacted(mut site: Site) -> Site {
     crate::endpoints::redact(&mut site.config);
     site
 }
 
 /// What an endpoint lives on: its cluster (when it has one) and its edge
 /// nodes. `view` on any of them shows the endpoint.
-fn site_scopes(site: &Site) -> Vec<EntityRef> {
+pub(crate) fn site_scopes(site: &Site) -> Vec<EntityRef> {
     let cluster = site.config["cluster_id"]
         .as_str()
         .and_then(|c| c.parse::<forge_core::ClusterId>().ok())
@@ -473,7 +482,11 @@ pub async fn get(
 
 /// Typed targets must belong to the caller's workspace (a node or a service
 /// of another workspace is not found).
-async fn check_targets_ws(state: &AppState, ws: forge_core::WorkspaceId, input: &SiteInput) -> ApiResult<()> {
+pub(crate) async fn check_targets_ws(
+    state: &AppState,
+    ws: forge_core::WorkspaceId,
+    input: &SiteInput,
+) -> ApiResult<()> {
     use forge_core::ports::ServiceRepository;
     let mut all: Vec<&Target> = input.targets.iter().chain(&input.standby_targets).collect();
 
@@ -519,34 +532,34 @@ async fn check_targets_ws(state: &AppState, ws: forge_core::WorkspaceId, input: 
 
 /// One typed target of a preview with the addresses it resolves to.
 #[derive(Debug, Serialize)]
-struct PreviewTarget {
-    target: Target,
-    standby: bool,
-    upstreams: Vec<Value>,
+pub(crate) struct PreviewTarget {
+    pub(crate) target: Target,
+    pub(crate) standby: bool,
+    pub(crate) upstreams: Vec<Value>,
 }
 
 /// `POST /sites/preview`.
 #[derive(Debug, Serialize)]
 pub struct Preview {
     /// `https` with TLS (the variant the edges run), else `http`.
-    variant: &'static str,
+    pub(crate) variant: &'static str,
     /// The main configuration the edges run (read-only).
-    config: String,
-    http: String,
-    https: Option<String>,
+    pub(crate) config: String,
+    pub(crate) http: String,
+    pub(crate) https: Option<String>,
     /// The custom configuration file as written to the edges.
-    custom: String,
+    pub(crate) custom: String,
     /// The first refusal in the custom configuration (line and directive).
-    custom_error: Option<forge_catalog::sites::CustomError>,
-    edges: Vec<ServerId>,
-    upstreams: Vec<String>,
-    standby: Vec<String>,
-    targets: Vec<PreviewTarget>,
+    pub(crate) custom_error: Option<forge_catalog::sites::CustomError>,
+    pub(crate) edges: Vec<ServerId>,
+    pub(crate) upstreams: Vec<String>,
+    pub(crate) standby: Vec<String>,
+    pub(crate) targets: Vec<PreviewTarget>,
 }
 
 /// A stand-in hash so a preview renders while passwords stay unknown (the
 /// main configuration never contains hashes).
-const PREVIEW_HASH: &str =
+pub(crate) const PREVIEW_HASH: &str =
     "$6$preview$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 /// `POST /sites/preview`: takes the same body as `POST /sites` and returns
@@ -681,7 +694,7 @@ pub async fn update(
 
 /// What the audit log records of a saved endpoint: the custom
 /// configuration is versioned there; basic-auth users by name only.
-fn audit_detail(input: &SiteInput) -> Value {
+pub(crate) fn audit_detail(input: &SiteInput) -> Value {
     let s = &input.spec;
     json!({
         "site": s.name,
@@ -720,7 +733,7 @@ use forge_core::model::domain_key;
 
 /// Writes `site` and claims its domains in one transaction (D-203): the
 /// database refuses a domain another save claimed after the check above.
-async fn save_claiming(state: &AppState, site: &Site) -> ApiResult<()> {
+pub(crate) async fn save_claiming(state: &AppState, site: &Site) -> ApiResult<()> {
     let Err(taken) = state.store.save_site_claiming(site).await? else { return Ok(()) };
     let owner = state.store.get_site(&taken.site_id).await?.map_or(taken.site_id.clone(), |s| s.name);
 
@@ -733,7 +746,7 @@ async fn save_claiming(state: &AppState, site: &Site) -> ApiResult<()> {
 
 /// The first other site of workspace `ws` (not `except`) that lists one of
 /// `domains`, with that domain. Case-insensitive.
-fn domain_owner<'a>(
+pub(crate) fn domain_owner<'a>(
     sites: &'a [Site],
     ws: WorkspaceId,
     except: Option<&str>,
@@ -755,7 +768,12 @@ fn domain_owner<'a>(
 
 /// Refuses (409 `domain_taken`) a domain another site already serves: two
 /// sites would fight over the same host on the edges.
-fn check_domains_free(sites: &[Site], ws: WorkspaceId, except: Option<&str>, domains: &[String]) -> ApiResult<()> {
+pub(crate) fn check_domains_free(
+    sites: &[Site],
+    ws: WorkspaceId,
+    except: Option<&str>,
+    domains: &[String],
+) -> ApiResult<()> {
     let Some((site, domain)) = domain_owner(sites, ws, except, domains) else { return Ok(()) };
 
     Err(ApiError::new(
@@ -765,19 +783,19 @@ fn check_domains_free(sites: &[Site], ws: WorkspaceId, except: Option<&str>, dom
     ))
 }
 
-fn spec_of(site: &Site) -> ApiResult<SiteSpec> {
+pub(crate) fn spec_of(site: &Site) -> ApiResult<SiteSpec> {
     let mut v = site.config["spec"].clone();
     v["name"] = json!(site.name);
 
     serde_json::from_value(v).map_err(|e| ApiError::bad_request(format!("stored site is invalid: {e}")))
 }
 
-fn edges_of(site: &Site) -> Vec<ServerId> {
+pub(crate) fn edges_of(site: &Site) -> Vec<ServerId> {
     serde_json::from_value(site.config["edges"].clone()).unwrap_or_default()
 }
 
 /// Current edges: the cluster profile's when the site belongs to a cluster.
-async fn current_edges(state: &AppState, site: &Site) -> ApiResult<Vec<ServerId>> {
+pub(crate) async fn current_edges(state: &AppState, site: &Site) -> ApiResult<Vec<ServerId>> {
     let Some(c) = site.config["cluster_id"].as_str().and_then(|c| c.parse().ok()) else { return Ok(edges_of(site)) };
     let Some((profile, _)) = super::ingress::load_profile(state, c).await? else { return Ok(edges_of(site)) };
 
@@ -786,7 +804,7 @@ async fn current_edges(state: &AppState, site: &Site) -> ApiResult<Vec<ServerId>
 
 /// Authorizes taking `site` on or off its edges. Nothing is changed before
 /// every check passed; a site without edges is refused.
-async fn authorize_edges(
+pub(crate) async fn authorize_edges(
     state: &AppState,
     caller: &Caller,
     site: &Site,
@@ -819,7 +837,7 @@ async fn authorize_edges(
     Ok((spec, edges))
 }
 
-async fn on_edges(
+pub(crate) async fn on_edges(
     state: &AppState,
     caller: &Caller,
     site: &mut Site,
@@ -863,7 +881,7 @@ async fn on_edges(
 /// Re-resolves typed targets so the upstreams follow where services run now
 /// (placements move after a deploy or a failover), for the default rule and
 /// every path rule.
-async fn refresh_upstreams(state: &AppState, site: &mut Site) -> ApiResult<()> {
+pub(crate) async fn refresh_upstreams(state: &AppState, site: &mut Site) -> ApiResult<()> {
     // Rows written by Forge always hold valid target lists; a missing list is empty.
     let targets: Vec<Target> = serde_json::from_value(site.config["targets"].clone()).unwrap_or_default();
     let standby: Vec<Target> = serde_json::from_value(site.config["standby_targets"].clone()).unwrap_or_default();
@@ -1008,7 +1026,7 @@ pub(crate) async fn per_edge(
 /// (its cluster's, when `e` is one of that profile's edges); empty
 /// (= `combined`) otherwise. Sites write their logs in their own `server`
 /// blocks, which replaces the profile's `http {}`-level `access_log`.
-async fn profile_access_log(state: &AppState, e: ServerId) -> String {
+pub(crate) async fn profile_access_log(state: &AppState, e: ServerId) -> String {
     let Ok(server) = state.store.get_server(e).await else { return String::new() };
     let Some(c) = server.cluster_id else { return String::new() };
     let Ok(Some((profile, _))) = super::ingress::load_profile(state, c).await else { return String::new() };
@@ -1180,7 +1198,7 @@ pub async fn logs(
 }
 
 /// The DNS server of the site's cluster profile, if the profile publishes DNS.
-async fn profile_dns_zone_server(state: &AppState, site: &Site) -> Option<String> {
+pub(crate) async fn profile_dns_zone_server(state: &AppState, site: &Site) -> Option<String> {
     let cluster = site.config["cluster_id"].as_str()?.parse().ok()?;
     let (profile, _) = super::ingress::load_profile(state, cluster).await.ok()??;
 
@@ -1188,7 +1206,12 @@ async fn profile_dns_zone_server(state: &AppState, site: &Site) -> Option<String
 }
 
 /// Points every domain of the site at the edge addresses.
-async fn publish_dns(state: &AppState, caller: &Caller, spec: &SiteSpec, d: &DnsConfig) -> ApiResult<Vec<Value>> {
+pub(crate) async fn publish_dns(
+    state: &AppState,
+    caller: &Caller,
+    spec: &SiteSpec,
+    d: &DnsConfig,
+) -> ApiResult<Vec<Value>> {
     caller.authorize(Action::ProxyManage, server_ref(d.server_id)).await?;
     let chosen: Vec<&String> =
         if d.mode == "active_standby" { d.addresses.iter().take(1).collect() } else { d.addresses.iter().collect() };
