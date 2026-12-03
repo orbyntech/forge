@@ -32,15 +32,15 @@ use crate::state::AppState;
 /// A service as an authorization resource. Its parents are its environment
 /// and the workspace, so grants there cover it too (#13).
 /// Audit name of a service change.
-pub(super) const AUDIT_UPDATE: &str = "service.update";
+pub(crate) const AUDIT_UPDATE: &str = "service.update";
 /// Audit action of revealing a sealed service variable.
-pub(super) const AUDIT_REVEAL_ENV: &str = "service.env_reveal";
+pub(crate) const AUDIT_REVEAL_ENV: &str = "service.env_reveal";
 
-pub(super) fn svc_ref(id: ServiceId) -> EntityRef {
+pub(crate) fn svc_ref(id: ServiceId) -> EntityRef {
     EntityRef::new(forge_core::EntityKind::Service, id)
 }
 
-pub(super) fn ns_ref(id: EnvironmentId) -> EntityRef {
+pub(crate) fn ns_ref(id: EnvironmentId) -> EntityRef {
     EntityRef::new(EntityKind::Environment, id)
 }
 
@@ -126,7 +126,7 @@ pub async fn list(
     ))
 }
 
-async fn load(state: &AppState, id: ServiceId) -> ApiResult<Service> {
+pub(crate) async fn load(state: &AppState, id: ServiceId) -> ApiResult<Service> {
     state.store.get_service(id).await?.ok_or_else(|| ApiError::not_found("service not found"))
 }
 
@@ -135,7 +135,7 @@ pub use forge_catalog::stacks::STACK_RUNTIME;
 
 /// Like [`load`], for changes: services that belong to a compose stack are
 /// managed through the stack, never directly.
-pub(super) async fn load_own(state: &AppState, id: ServiceId) -> ApiResult<Service> {
+pub(crate) async fn load_own(state: &AppState, id: ServiceId) -> ApiResult<Service> {
     let app = load(state, id).await?;
     if app.runtime == STACK_RUNTIME {
         let stack = app.spec.get("stack").and_then(Value::as_str).unwrap_or_default();
@@ -165,10 +165,16 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<S
 pub struct AppInput(pub crate::service_spec::AppInput);
 
 /// The 409 message when a service changed after the editor loaded it.
-const CHANGED_SINCE_OPENED: &str = "this service changed since you opened it; reload to see the latest version";
+pub(crate) const CHANGED_SINCE_OPENED: &str =
+    "this service changed since you opened it; reload to see the latest version";
 
 /// Applies `input` to `app` (new or existing), sealing secrets, and validates.
-fn apply(state: &AppState, app: &mut Service, ns_slug: &str, input: crate::service_spec::AppInput) -> ApiResult<()> {
+pub(crate) fn apply(
+    state: &AppState,
+    app: &mut Service,
+    ns_slug: &str,
+    input: crate::service_spec::AppInput,
+) -> ApiResult<()> {
     crate::service_spec::apply_input(&state.envelope, state.clock.now(), app, ns_slug, input).map_err(|e| match e {
         forge_core::DomainError::Invalid(m) => ApiError::bad_request(m),
         other => other.into(),
@@ -589,7 +595,7 @@ pub struct Placement {
     #[serde(default = "active")]
     pub role: String,
 }
-fn active() -> String {
+pub(crate) fn active() -> String {
     "active".into()
 }
 
@@ -683,7 +689,7 @@ pub async fn place(
 /// node's approved file roots. When there are any, the caller needs
 /// `stack.privileged` (administrators, MFA), the same rule as compose stacks;
 /// the job re-authorizes it at every step and refuses mounts added later.
-async fn privileged_mounts(
+pub(crate) async fn privileged_mounts(
     state: &AppState,
     caller: &Caller,
     app: &Service,
@@ -697,7 +703,11 @@ async fn privileged_mounts(
 
 /// The privileged settings of `app` on `server` (see [`privileged_mounts`]),
 /// without authorizing them.
-async fn mounts_needing_approval(state: &AppState, app: &Service, server: ServerId) -> ApiResult<Vec<String>> {
+pub(crate) async fn mounts_needing_approval(
+    state: &AppState,
+    app: &Service,
+    server: ServerId,
+) -> ApiResult<Vec<String>> {
     let spec = build_spec(app, None).map_err(ApiError::bad_request)?;
     let roots = crate::stacks::bind_roots(&state.store, server).await;
 
@@ -706,7 +716,7 @@ async fn mounts_needing_approval(state: &AppState, app: &Service, server: Server
 
 /// `stack.privileged` for `mounts` (none: nothing to check). A refusal names
 /// the settings that made the deploy privileged (issue #83).
-async fn authorize_privileged(caller: &Caller, app: &Service, mounts: &[String]) -> ApiResult<()> {
+pub(crate) async fn authorize_privileged(caller: &Caller, app: &Service, mounts: &[String]) -> ApiResult<()> {
     if mounts.is_empty() {
         return Ok(());
     }
@@ -732,7 +742,7 @@ pub(crate) enum Approvals {
 }
 
 /// Submits one action on `app`'s instance on `server` as the caller.
-async fn submit(state: &AppState, caller: &Caller, req: Submit<'_>) -> ApiResult<Job> {
+pub(crate) async fn submit(state: &AppState, caller: &Caller, req: Submit<'_>) -> ApiResult<Job> {
     let job = crate::service_jobs::app_action_job(crate::service_jobs::AppActionRequest {
         app: req.app,
         server: req.server,
@@ -750,18 +760,18 @@ async fn submit(state: &AppState, caller: &Caller, req: Submit<'_>) -> ApiResult
 }
 
 /// What [`submit`] runs.
-struct Submit<'a> {
-    app: &'a Service,
-    server: ServerId,
-    action: &'a str,
-    tail: u32,
-    cursor: &'a str,
-    privileged_mounts: &'a [String],
+pub(crate) struct Submit<'a> {
+    pub(crate) app: &'a Service,
+    pub(crate) server: ServerId,
+    pub(crate) action: &'a str,
+    pub(crate) tail: u32,
+    pub(crate) cursor: &'a str,
+    pub(crate) privileged_mounts: &'a [String],
 }
 
 impl<'a> Submit<'a> {
     /// `action` on `server` with no log tail and no privileged mounts.
-    const fn plain(app: &'a Service, server: ServerId, action: &'a str) -> Self {
+    pub(crate) const fn plain(app: &'a Service, server: ServerId, action: &'a str) -> Self {
         Self { app, server, action, tail: 0, cursor: "", privileged_mounts: &[] }
     }
 }
@@ -908,7 +918,7 @@ pub(crate) async fn deploy_service(
 /// Starts installs of the runtimes `app` needs on `nodes` where they are
 /// missing (`package.manage`, MFA-guarded): Docker Engine for a container,
 /// the App Store runtimes it depends on. A deploy waits for them.
-pub(super) async fn install_runtimes(
+pub(crate) async fn install_runtimes(
     state: &AppState,
     caller: &Caller,
     app: &Service,
