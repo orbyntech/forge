@@ -443,7 +443,8 @@ item, so the agent can read and act on them:
 | --- | --- | --- | --- | --- |
 | `mcp.enabled` | boolean | `false` | `FORGE_MCP_ENABLED` (`1` or `true`) | Serve `/mcp`, the protected resource metadata, registration and consent. Listing and revoking connections work either way |
 | `mcp.max_mode` | string | `"auto"` | `FORGE_MCP_MAX_MODE` | Highest mode a person may give: `read_only`, `ask` or `auto`. Also caps the consent page's default (`ask`). Other values stop Forge from starting |
-| `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers |
+| `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers. Also caps clients first seen through a metadata document |
+| `mcp.metadata_allow_local` | boolean | `false` | none | Labs and tests only: read client metadata documents over `http` and from private and loopback addresses |
 
 `public_url` sets the issuer, the resource identifier `<public_url>/mcp`
 and the allowed `Origin`.
@@ -459,7 +460,7 @@ Connected apps APIs, see [REST API: MCP connectors](/docs/reference/rest-api/#mc
 | GET | `/.well-known/oauth-protected-resource` | RFC 9728 | `404` when MCP is off |
 | GET | `/.well-known/oauth-protected-resource/mcp` | RFC 9728 | Same document; the URL `WWW-Authenticate` names |
 | POST | `/oauth/register` | RFC 7591 | Anonymous, capped per hour. `404` when MCP is off |
-| GET | `/oauth/authorize` | OAuth 2.1 + PKCE, RFC 8707 | Registered connectors go to the consent page `/connect?request=<id>` |
+| GET | `/oauth/authorize` | OAuth 2.1 + PKCE, RFC 8707, CIMD | Registered connectors and connectors named by a metadata document go to the consent page `/connect?request=<id>` |
 | POST | `/oauth/token` | OAuth 2.1, RFC 8707 | Form-encoded; `authorization_code` and `refresh_token` grants |
 
 ### Authorization server metadata
@@ -470,6 +471,7 @@ Connected apps APIs, see [REST API: MCP connectors](/docs/reference/rest-api/#mc
 | `authorization_endpoint` | `<issuer>/oauth/authorize` |
 | `token_endpoint` | `<issuer>/oauth/token` |
 | `registration_endpoint` | `<issuer>/oauth/register` (MCP enabled only) |
+| `client_id_metadata_document_supported` | `true` (MCP enabled only) |
 | `response_types_supported` | `["code"]` |
 | `response_modes_supported` | `["query"]` |
 | `grant_types_supported` | `["authorization_code", "refresh_token"]` |
@@ -522,6 +524,33 @@ JSON request. Unknown fields are ignored.
 | `429` | problem details, `title: throttled` | `registrations_per_hour` reached |
 | `404` | problem details | MCP is off |
 
+### Client metadata documents (CIMD)
+
+A connector may skip registration and use the URL of its own metadata
+document as `client_id`, such as `https://chatgpt.com/oauth/client.json`.
+Forge reads the document when a signed-in person starts an authorization
+request, and again on every later request. Without a web session, the
+browser is sent to `/login` first and nothing is fetched.
+
+| Item | Rule |
+| --- | --- |
+| `client_id` URL | `https`, at most 512 characters, a host and a path other than `/`, in canonical form; no user info, query, fragment or dot segments |
+| Address | Every address the host resolves to must be public: loopback, private (RFC 1918, carrier-grade NAT, unique local), link-local, cloud metadata, multicast, documentation and reserved addresses are refused, also inside IPv4-mapped IPv6 |
+| Fetch | `GET` with `Accept: application/json`; no redirects, no proxy, TLS verified; 5 seconds to connect, 10 seconds in all |
+| Answer | `200`, a JSON `Content-Type` (`application/json` or `*+json`), at most 64 KiB, a JSON object |
+| `client_id` field | Required; equals the URL exactly |
+| `client_name` | Required; cleaned as for registration |
+| `redirect_uris` | Required, 1–10, each following the [redirect URI rules](#redirect-uri-rules) |
+| Client authentication | `token_endpoint_auth_method` absent or `none`, or `none` listed in `token_endpoint_auth_methods_supported`. Forge only issues tokens to public clients |
+| `grant_types`, `response_types` | If present, must include `authorization_code` and `code` |
+| Other fields | Ignored |
+
+The client is then listed under **Registered connectors** with the URL as
+its id. A fetch or check that fails refuses the request with `400`; Forge
+never falls back to an earlier copy. Revoking the client blocks the URL for
+good: a later document does not bring it back. The consent page shows
+the host that publishes the document.
+
 ### Redirect URI rules
 
 A redirect URI is accepted when it is at most 2,048 characters, contains no
@@ -537,18 +566,21 @@ Refused schemes: `javascript`, `data`, `file`, `vbscript`, `about`, `blob`,
 `ftp`, `ws`, `wss`, and `http` on any other host.
 
 In an authorization request, `redirect_uri` must equal a registered URI
-exactly, including the port.
+exactly. The one exception is a loopback URI (`http` on `127.0.0.1`,
+`[::1]` or `localhost`): any port matches, as RFC 8252 requires for apps
+that pick a free port each time. Scheme, host, path and query must still
+be equal.
 
 ### Authorize and token
 
 | Parameter | Rule |
 | --- | --- |
 | `response_type` | `code` |
-| `client_id` | A registered, not revoked connector |
-| `redirect_uri` | Exactly one of the client's registered URIs |
+| `client_id` | A registered, not revoked connector, or the URL of a [client metadata document](#client-metadata-documents-cimd) |
+| `redirect_uri` | One of the client's redirect URIs (loopback URIs on any port) |
 | `code_challenge`, `code_challenge_method` | PKCE, `S256`, a 43-character challenge |
 | `state` | Optional; returned unchanged |
-| `resource` | Optional; if present, must be `<issuer>/mcp`, else `400 invalid_target` |
+| `resource` | Optional; if present, must name `<issuer>/mcp`, else `400 invalid_target`. Scheme and host compare without case; a trailing slash is ignored |
 
 Without a web session, `/oauth/authorize` sends the browser to `/login` and
 back. Errors are shown in the browser, never redirected to the client.
@@ -559,7 +591,7 @@ and `iss`. After **Deny**, it gets `error=access_denied`, `state` and `iss`.
 | --- | --- |
 | Authorization code | Single use, valid 60 seconds |
 | Access token | Bearer, valid 1 hour, bound to the connection and to `<issuer>/mcp` |
-| Refresh token | Rotates on every use; valid 30 days from issue |
+| Refresh token | Single use: it is spent by the first request that presents it, even when two arrive at once, and even when that request is refused. Each refresh returns a new one; the chain is valid 30 days from sign-in |
 | `resource` at `/oauth/token` | Optional; if present, must be `<issuer>/mcp`, else `400 invalid_target` |
 | Revoked connection | Code exchange and refresh fail with `invalid_grant` (`the connection was revoked`) |
 | MFA | Connector tokens are never MFA-verified |

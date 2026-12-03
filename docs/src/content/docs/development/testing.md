@@ -24,6 +24,8 @@ the server binary. Nothing security-relevant is mocked.
 | MCP: legacy and 2026-07-28 clients share the tools and checks | `forge-server/tests/it/mcp.rs` — `legacy_and_modern_clients_share_the_endpoint_and_the_tools` |
 | MCP: malformed, mismatched or unauthenticated messages never run anything | `mcp.rs` — `malformed_or_mismatched_requests_never_dispatch`, `oversized_requests_are_refused_before_they_are_read`; unit tests in `src/api/mcp/protocol.rs` |
 | MCP: whole-node file contents never reach an agent, in any mode or era | `mcp.rs` — `whole_node_file_contents_never_reach_an_agent` |
+| MCP OAuth: connectors named by a metadata document sign in; anonymous requests fetch nothing; internal addresses are never fetched | `mcp.rs` — `connectors_named_by_a_metadata_document_sign_in_without_registering`, `metadata_documents_on_internal_addresses_are_never_fetched`; `forge-identity` `connectors.rs` unit tests; `client_metadata.rs` unit tests |
+| MCP OAuth: a refresh token is single use under concurrency | `mcp.rs` — `a_refresh_token_is_spent_once_even_by_concurrent_requests` |
 | MCP: stable tool catalog, bounded rate-limit table | `src/api/mcp.rs` — `the_catalog_is_unchanged`, `schemas_are_closed_objects_without_header_mirrors`, `the_connection_table_is_bounded_and_never_evicts_a_live_limit` |
 
 ## Per crate

@@ -594,7 +594,7 @@ and another user gets `404`.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `request_id` | string | The `{id}` |
-| `client` | object | `client_id`, `name` (chosen by the client), `registered_at` (epoch ms) |
+| `client` | object | `client_id` (a URL for a client known by its metadata document), `name` (chosen by the client), `registered_at` (epoch ms), `metadata_host` (`host[:port]` that publishes the metadata document, else `null`) |
 | `redirect_uri` | string | Where the browser goes after the answer |
 | `redirect_host` | string | `host[:port]` of `redirect_uri`, or `scheme://host` for an app scheme |
 | `resource` | string | `<public_url>/mcp` |

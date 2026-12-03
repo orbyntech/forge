@@ -329,7 +329,8 @@ and the consent page. It is off by default. See
 | --- | --- | --- | --- |
 | `mcp.enabled` | boolean | `false` | Serve `/mcp`, `/.well-known/oauth-protected-resource`, `/oauth/register` and the consent page. Listing and revoking connections work either way. Env: `FORGE_MCP_ENABLED=1` (or `true`) |
 | `mcp.max_mode` | string | `"auto"` | Highest mode a person may give a connector: `read_only`, `ask` or `auto`. The consent page defaults to `ask`, or to `max_mode` when that is lower. Lowering it also limits existing connections on their next call. Env: `FORGE_MCP_MAX_MODE`; any other value stops Forge from starting |
-| `mcp.registrations_per_hour` | integer | `30` | Dynamic client registrations accepted per rolling hour, across all callers |
+| `mcp.registrations_per_hour` | integer | `30` | Dynamic client registrations accepted per rolling hour, across all callers. Also caps clients first seen through a client metadata document |
+| `mcp.metadata_allow_local` | boolean | `false` | Labs and tests only. Lets Forge read client metadata documents over `http` and from private and loopback addresses. Leave it off on any Forge an AI provider can reach |
 
 ```toml
 public_url = "https://forge.example.com"
