@@ -362,6 +362,20 @@ everything else.
   S step is about to move are split as part of that step instead.
 - **Done when:** the guardrail's "files over the limit" count is zero.
 - **Covers:** R5 in part.
+- **Status (Dec 2026):** the table and the `forge-server` list above are
+  done (#131–#154), except `names.rs`, `agent_keys.rs`, `reconcile.rs` and
+  `jobs/app.rs`, which S9–S12 move. 95 files are still over the limit.
+  The step that owns each group:
+
+  | Files | Count | Owner |
+  | --- | --- | --- |
+  | `forge-server` feature modules (`api/*`, `jobs/*`, `names.rs`, `agent_keys.rs`, `reconcile.rs`, `stacks.rs`, `swarm*.rs`, `service_files.rs`, `tag_watch.rs`, `captcha.rs` and the like) | 32 | S5–S12, split as each area moves |
+  | `forge-catalog` | 9 | S13 |
+  | `forge-agent` | 14 | S14 |
+  | `forge-cli` | 12 | S15 |
+  | `forge-file-gateway` | 2 | S16 |
+  | `forge-core` (`files.rs`, `ports.rs`, `model.rs` and four more) | 7 | S17 |
+  | No S step: `forge-server` `state.rs`, `api/mod.rs`, `install/mod.rs`, `build_routes.rs`; `forge-store` (3), `forge-analytics*` (5), `forge-alerts` (2), `forge-identity`, `forge-authz`, `forge-proto`, `forge-rules` | 19 | a later C2 pass |
 
 #### C3. Cheap, high-value fixes (M, one pull request per item)
 
