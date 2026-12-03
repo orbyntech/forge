@@ -25,14 +25,14 @@ use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 use crate::tunnelcmd::parse_lifetime;
 
-const CHANNELS: &str = "/api/v1/notification-channels";
-const POLICIES: &str = "/api/v1/notification-policies";
-const DELIVERIES: &str = "/api/v1/notification-deliveries";
-const VAULT_ITEMS: &str = "/api/v1/vault/items";
-const USERS: &str = "/api/v1/users";
+pub(crate) const CHANNELS: &str = "/api/v1/notification-channels";
+pub(crate) const POLICIES: &str = "/api/v1/notification-policies";
+pub(crate) const DELIVERIES: &str = "/api/v1/notification-deliveries";
+pub(crate) const VAULT_ITEMS: &str = "/api/v1/vault/items";
+pub(crate) const USERS: &str = "/api/v1/users";
 
 /// The reminder interval the server accepts, in seconds (5 minutes to 7 days).
-const REPEAT_SECS: std::ops::RangeInclusive<u32> = 300..=604_800;
+pub(crate) const REPEAT_SECS: std::ops::RangeInclusive<u32> = 300..=604_800;
 
 // ------------------------------------------------------------------ vocabulary
 
@@ -120,7 +120,7 @@ pub enum Status {
 }
 
 impl Status {
-    const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Pending => "pending",
             Self::Sending => "sending",
@@ -199,7 +199,7 @@ pub struct EmailFlags {
 }
 
 impl EmailFlags {
-    fn any(&self) -> bool {
+    pub(crate) fn any(&self) -> bool {
         self.smtp_host.is_some()
             || self.smtp_port.is_some()
             || self.tls.is_some()
@@ -213,7 +213,7 @@ impl EmailFlags {
 }
 
 impl ChannelFlags {
-    fn any(&self) -> bool {
+    pub(crate) fn any(&self) -> bool {
         self.name.is_some()
             || self.kind.is_some()
             || self.url.is_some()
@@ -334,11 +334,11 @@ pub struct PolicyFlags {
 
 impl PolicyFlags {
     /// Whether the flags name people to email.
-    fn people(&self) -> bool {
+    pub(crate) fn people(&self) -> bool {
         !self.email_users.is_empty() || !self.email_roles.is_empty()
     }
 
-    fn any(&self) -> bool {
+    pub(crate) fn any(&self) -> bool {
         self.name.is_some()
             || self.min_severity.is_some()
             || !self.events.is_empty()
@@ -425,12 +425,12 @@ pub enum DeliveriesCmd {
 
 // ------------------------------------------------------------------ bodies
 
-const NO_CHANNEL_CHANGE: &str = "pass what to change: --name, --kind, --url, --secret-item, --no-secret-item, --enabled, --disabled, or an email flag (--smtp-host, --smtp-port, --tls, --smtp-user, --no-smtp-user, --smtp-password, --from, --to, --subject-prefix)";
-const NO_POLICY_CHANGE: &str = "pass what to change: --name, --min-severity, --event, --channel, --rule, --all-rules, --scope, --repeat, --email-user, --email-role, --email-channel, --no-email-recipients, --enabled or --disabled";
-const NEW_CHANNEL_NEEDS: &str =
+pub(crate) const NO_CHANNEL_CHANGE: &str = "pass what to change: --name, --kind, --url, --secret-item, --no-secret-item, --enabled, --disabled, or an email flag (--smtp-host, --smtp-port, --tls, --smtp-user, --no-smtp-user, --smtp-password, --from, --to, --subject-prefix)";
+pub(crate) const NO_POLICY_CHANGE: &str = "pass what to change: --name, --min-severity, --event, --channel, --rule, --all-rules, --scope, --repeat, --email-user, --email-role, --email-channel, --no-email-recipients, --enabled or --disabled";
+pub(crate) const NEW_CHANNEL_NEEDS: &str =
     "a new channel needs --name and --kind, then --url (webhook, slack) or --smtp-host, --from and --to (email)";
 
-const fn yes() -> bool {
+pub(crate) const fn yes() -> bool {
     true
 }
 
@@ -500,11 +500,11 @@ impl std::fmt::Debug for EmailBody {
     }
 }
 
-const NEW_EMAIL_NEEDS: &str = "an email channel needs --smtp-host, --from and at least one --to";
+pub(crate) const NEW_EMAIL_NEEDS: &str = "an email channel needs --smtp-host, --from and at least one --to";
 
 /// The email settings to send: `stored` changed by the flags, or new ones.
 /// `password` is what `--smtp-password` read.
-fn email_body(stored: Option<EmailBody>, f: &EmailFlags, password: Option<String>) -> Result<EmailBody> {
+pub(crate) fn email_body(stored: Option<EmailBody>, f: &EmailFlags, password: Option<String>) -> Result<EmailBody> {
     let mut e = match stored {
         Some(e) => e,
         None => match (&f.smtp_host, &f.from) {
@@ -573,7 +573,7 @@ fn email_body(stored: Option<EmailBody>, f: &EmailFlags, password: Option<String
 }
 
 /// `--enabled` / `--disabled` as a change (`None`: neither was given).
-const fn switch(enabled: bool, disabled: bool) -> Option<bool> {
+pub(crate) const fn switch(enabled: bool, disabled: bool) -> Option<bool> {
     if disabled {
         Some(false)
     } else if enabled {
@@ -743,7 +743,7 @@ pub fn parse_repeat(s: &str) -> Result<Option<u32>> {
     u32::try_from(secs).ok().filter(|s| REPEAT_SECS.contains(s)).map(Some).ok_or_else(bad)
 }
 
-fn dedup<T: PartialEq + Clone>(items: &[T]) -> Vec<T> {
+pub(crate) fn dedup<T: PartialEq + Clone>(items: &[T]) -> Vec<T> {
     let mut out: Vec<T> = Vec::with_capacity(items.len());
 
     for i in items {
@@ -887,7 +887,7 @@ pub fn policy_body(
 }
 
 /// A stored channel or policy as the body an update starts from.
-fn stored<T: serde::de::DeserializeOwned>(what: &str, v: &Value) -> Result<T> {
+pub(crate) fn stored<T: serde::de::DeserializeOwned>(what: &str, v: &Value) -> Result<T> {
     T::deserialize(v).map_err(|e| {
         CliError::new(
             Exit::General,
@@ -907,14 +907,14 @@ pub enum SecretFlag {
 }
 
 impl SecretFlag {
-    const fn flag(self) -> &'static str {
+    pub(crate) const fn flag(self) -> &'static str {
         match self {
             Self::Url => "--url",
             Self::SmtpPassword => "--smtp-password",
         }
     }
 
-    const fn what(self) -> &'static str {
+    pub(crate) const fn what(self) -> &'static str {
         match self {
             Self::Url => "a channel URL carries a token and",
             Self::SmtpPassword => "an SMTP password",
@@ -947,7 +947,7 @@ pub fn url_source(spec: &str) -> Result<SecretSource> {
 
 /// The value `--url` or `--smtp-password` names. A URL loses surrounding
 /// white space; a password keeps it (only the line break is dropped).
-fn read_secret(which: SecretFlag, spec: &str, stdin: impl FnOnce() -> Result<String>) -> Result<String> {
+pub(crate) fn read_secret(which: SecretFlag, spec: &str, stdin: impl FnOnce() -> Result<String>) -> Result<String> {
     let source = secret_source(which, spec)?;
     read_secrets(&[(which.flag().trim_start_matches('-').to_owned(), source)], stdin)?
         .pop()
@@ -956,7 +956,7 @@ fn read_secret(which: SecretFlag, spec: &str, stdin: impl FnOnce() -> Result<Str
         .ok_or_else(|| CliError::usage(format!("the value of {} is empty", which.flag())))
 }
 
-fn secret_from_flag(which: SecretFlag, spec: Option<&str>) -> Result<Option<String>> {
+pub(crate) fn secret_from_flag(which: SecretFlag, spec: Option<&str>) -> Result<Option<String>> {
     use std::io::IsTerminal as _;
     spec.map(|s| {
         read_secret(which, s, || {
@@ -975,7 +975,7 @@ fn secret_from_flag(which: SecretFlag, spec: Option<&str>) -> Result<Option<Stri
 
 /// Reads `--url` and `--smtp-password` (at most one of them from stdin) and
 /// resolves `--secret-item`.
-async fn resolve_flags(api: &mut Api, flags: &ChannelFlags) -> Result<Resolved> {
+pub(crate) async fn resolve_flags(api: &mut Api, flags: &ChannelFlags) -> Result<Resolved> {
     if flags.url.as_deref() == Some("@-") && flags.email.smtp_password.as_deref() == Some("@-") {
         return Err(CliError::usage("only one of --url and --smtp-password can read stdin (`@-`)"));
     }
@@ -989,7 +989,7 @@ async fn resolve_flags(api: &mut Api, flags: &ChannelFlags) -> Result<Resolved> 
 
 // ------------------------------------------------------------------ views
 
-const CHANNEL_COLS: &[Col] = &[
+pub(crate) const CHANNEL_COLS: &[Col] = &[
     ("ID", "/id"),
     ("NAME", "/name"),
     ("KIND", "/kind"),
@@ -998,7 +998,7 @@ const CHANNEL_COLS: &[Col] = &[
     ("SECRET ITEM", "/secret_item"),
 ];
 
-const POLICY_COLS: &[Col] = &[
+pub(crate) const POLICY_COLS: &[Col] = &[
     ("ID", "/id"),
     ("NAME", "/name"),
     ("ENABLED", "/enabled"),
@@ -1008,7 +1008,7 @@ const POLICY_COLS: &[Col] = &[
     ("REPEAT (S)", "/repeat_interval_secs"),
 ];
 
-const DELIVERY_COLS: &[Col] = &[
+pub(crate) const DELIVERY_COLS: &[Col] = &[
     ("ID", "/id"),
     ("STATUS", "/status"),
     ("EVENT", "/event"),
@@ -1020,7 +1020,7 @@ const DELIVERY_COLS: &[Col] = &[
     ("CREATED", "/created_at"),
 ];
 
-const ATTEMPT_COLS: &[Col] = &[
+pub(crate) const ATTEMPT_COLS: &[Col] = &[
     ("NUMBER", "/number"),
     ("AT", "/at"),
     ("OK", "/ok"),
@@ -1031,7 +1031,7 @@ const ATTEMPT_COLS: &[Col] = &[
 
 /// A policy list row: the policy plus its channels' names as one cell (the
 /// id of a channel that is not in `channels`).
-fn policy_row(policy: &Value, channels: &Value) -> Value {
+pub(crate) fn policy_row(policy: &Value, channels: &Value) -> Value {
     let names: Vec<&str> = policy["channels"]
         .as_array()
         .into_iter()
@@ -1055,7 +1055,7 @@ fn policy_row(policy: &Value, channels: &Value) -> Value {
 
 /// A delivery with its attempts, for people: the delivery's fields, then
 /// one table row per attempt.
-fn delivery_text(view: &Value) -> String {
+pub(crate) fn delivery_text(view: &Value) -> String {
     let mut delivery = view.clone();
     let attempts = delivery.as_object_mut().and_then(|d| d.remove("attempts")).unwrap_or(Value::Null);
     let mut text = out::render_human(&delivery, None);
@@ -1073,7 +1073,7 @@ fn delivery_text(view: &Value) -> String {
     text
 }
 
-fn show_delivery(g: &Global, view: &Value) {
+pub(crate) fn show_delivery(g: &Global, view: &Value) {
     if g.output.is_machine() {
         out::result(g.output, view, None);
     } else {
@@ -1112,7 +1112,7 @@ pub fn test_outcome(channel: &str, view: &Value) -> Result<()> {
 
 // ------------------------------------------------------------------ lookups
 
-fn with_workspace(base: &str, workspace: Option<&str>) -> String {
+pub(crate) fn with_workspace(base: &str, workspace: Option<&str>) -> String {
     match workspace {
         Some(w) => format!("{base}?workspace={}", enc(w)),
         None => base.to_owned(),
@@ -1120,7 +1120,7 @@ fn with_workspace(base: &str, workspace: Option<&str>) -> String {
 }
 
 /// One channel or policy by id, or by its name among those of the workspace.
-async fn resolve(api: &mut Api, base: &str, what: &str, needle: &str) -> Result<Value> {
+pub(crate) async fn resolve(api: &mut Api, base: &str, what: &str, needle: &str) -> Result<Value> {
     if looks_like_id(needle) {
         return api.get(&format!("{base}/{}", enc(needle))).await;
     }
@@ -1128,16 +1128,16 @@ async fn resolve(api: &mut Api, base: &str, what: &str, needle: &str) -> Result<
     pick(&api.get(base).await?, &["name"], what, needle)
 }
 
-fn id_of(v: &Value) -> &str {
+pub(crate) fn id_of(v: &Value) -> &str {
     v["id"].as_str().unwrap_or_default()
 }
 
-fn name_of<'a>(v: &'a Value, typed: &'a str) -> &'a str {
+pub(crate) fn name_of<'a>(v: &'a Value, typed: &'a str) -> &'a str {
     v["name"].as_str().unwrap_or(typed)
 }
 
 /// The ids of channels given by id or name.
-async fn channel_ids(api: &mut Api, channels: &[String]) -> Result<Vec<String>> {
+pub(crate) async fn channel_ids(api: &mut Api, channels: &[String]) -> Result<Vec<String>> {
     if channels.iter().all(|c| looks_like_id(c)) {
         return Ok(channels.to_vec());
     }
@@ -1148,7 +1148,7 @@ async fn channel_ids(api: &mut Api, channels: &[String]) -> Result<Vec<String>> 
 }
 
 /// The id of the vault item `--secret-item` names (id or name).
-async fn secret_item_id(api: &mut Api, item: Option<&str>) -> Result<Option<String>> {
+pub(crate) async fn secret_item_id(api: &mut Api, item: Option<&str>) -> Result<Option<String>> {
     match item {
         None => Ok(None),
         Some(i) if looks_like_id(i) => Ok(Some(i.to_owned())),
@@ -1161,7 +1161,7 @@ async fn secret_item_id(api: &mut Api, item: Option<&str>) -> Result<Option<Stri
 
 /// The ids `--email-channel` and `--email-user` name: the channel by id or
 /// name, users by id, username or email.
-async fn people_ids(api: &mut Api, f: &PolicyFlags) -> Result<People> {
+pub(crate) async fn people_ids(api: &mut Api, f: &PolicyFlags) -> Result<People> {
     let channel = match &f.email_channel {
         Some(c) => channel_ids(api, std::slice::from_ref(c)).await?.pop(),
         None => None,
@@ -1187,7 +1187,7 @@ async fn people_ids(api: &mut Api, f: &PolicyFlags) -> Result<People> {
 }
 
 /// The ids `--scope-id` names: nodes by id, host name or name; services by id.
-async fn scope_ids(api: &mut Api, f: &PolicyFlags) -> Result<Vec<String>> {
+pub(crate) async fn scope_ids(api: &mut Api, f: &PolicyFlags) -> Result<Vec<String>> {
     if f.scope != Some(ScopeKind::Servers) {
         return Ok(f.scope_ids.clone());
     }
