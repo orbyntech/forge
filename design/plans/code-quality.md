@@ -898,7 +898,7 @@ counted.
   sampled hit is test code). Most are in `forge-cli/src/notifycmd/tests.rs` (24),
   `forge-server/src/install/mod.rs:765-946` (15), `forge-cli/src/silencecmd.rs`
   (8), `forge-server/src/challenge.rs:141-195` (7),
-  `api/schema_types.rs:237-276` (4) and `api/mcp.rs:1112-1165` (4).
+  `api/schema_types.rs:237-276` (4) and `api/mcp/tests.rs:39-84` (4).
 
 ### Fix
 
