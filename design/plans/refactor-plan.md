@@ -555,7 +555,7 @@ its own.
 | B4 | `cargo deny` scheduling | S | Done |
 | B5 | Smaller dependency tree | M | Open |
 | B6 | Thin LTO decision | S | Open |
-| C1 | `forge-files` as the model | M | Open |
+| C1 | `forge-files` as the model | M | Done |
 | C2 | Split the oversized files | L | Open |
 | C3 | Cheap fixes | M | Open |
 | C4 | Types instead of strings | L | Open |

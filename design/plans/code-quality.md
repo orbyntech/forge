@@ -746,7 +746,9 @@ Largest files (lines):
 | 1532 | `src/forge/crates/domain/forge-core/src/files.rs` |
 | 1521 | `src/forge/crates/apps/forge-agent/src/health_exec.rs` |
 | 1511 | `src/forge/crates/apps/forge-cli/src/cmds.rs` |
-| 1456 | `src/forge/crates/services/forge-files/src/lib.rs` |
+
+`forge-files/src/lib.rs` (1,456) was split into a folder per use case in
+refactor step C1.
 
 The files in the review's table that dropped out are still large:
 `filescmd.rs` 1,355, `agent/files/mod.rs` 1,380, `api/files.rs` 1,281,
@@ -774,7 +776,7 @@ Gone since the review: `forge-catalog/src/sites.rs directive_names` and
 
 Thirteen functions carry `#[allow(clippy::too_many_arguments)]`, for example
 `forge-server/src/stacks.rs:365,396`, `forge-server/src/update.rs:456`,
-`forge-files/src/lib.rs:1032,1299`, `api/tunnels.rs:403`,
+`forge-files/src/service/read.rs:14`, `forge-files/src/service/roots.rs:75`, `api/tunnels.rs:403`,
 `api/stacks.rs:78`, `api/fabric_reconcile.rs:360`. The review's
 `api/storage.rs vault_credential` and `api/applications.rs` cases are gone.
 

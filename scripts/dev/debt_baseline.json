@@ -84,7 +84,6 @@
   },
   "forge-files": {
     "allow_attributes": 2,
-    "files_over_limit": 2,
     "json_macro": 42,
     "system_clock": 1,
     "too_many_arguments": 2,
