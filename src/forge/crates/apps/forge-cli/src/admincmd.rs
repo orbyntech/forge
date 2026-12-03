@@ -18,7 +18,7 @@ use crate::{Global, Target, connect, target};
 
 // ------------------------------------------------------------------ helpers
 
-fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
+pub(crate) fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);
     Ok(())
 }
@@ -34,12 +34,19 @@ pub(crate) fn looks_like_id(s: &str) -> bool {
 }
 
 /// The array at `pointer` (or the value itself when it is an array).
-fn rows(v: &Value, pointer: &str) -> Value {
+pub(crate) fn rows(v: &Value, pointer: &str) -> Value {
     if pointer.is_empty() { v.clone() } else { v.pointer(pointer).cloned().unwrap_or_else(|| json!([])) }
 }
 
 /// One item of a list by id or by one of `fields`: exactly one match, never the first.
-async fn resolve(api: &mut Api, list: &str, pointer: &str, fields: &[&str], what: &str, needle: &str) -> Result<Value> {
+pub(crate) async fn resolve(
+    api: &mut Api,
+    list: &str,
+    pointer: &str,
+    fields: &[&str],
+    what: &str,
+    needle: &str,
+) -> Result<Value> {
     let all = rows(&api.get(list).await?, pointer);
     pick(&all, fields, what, needle)
 }
@@ -68,7 +75,7 @@ pub(crate) fn pick(all: &Value, fields: &[&str], what: &str, needle: &str) -> Re
     }
 }
 
-fn id_of(v: &Value) -> String {
+pub(crate) fn id_of(v: &Value) -> String {
     v["id"].as_str().unwrap_or_default().to_owned()
 }
 
@@ -81,7 +88,7 @@ pub(crate) async fn cluster_id(api: &mut Api, c: &str) -> Result<String> {
 }
 
 /// A project (the console's *Service*, D-102) by id or name.
-async fn project_id(api: &mut Api, g: &str) -> Result<String> {
+pub(crate) async fn project_id(api: &mut Api, g: &str) -> Result<String> {
     if looks_like_id(g) {
         return Ok(g.to_owned());
     }
@@ -154,7 +161,7 @@ pub(crate) async fn check_body(api: &mut Api, method: &str, path: &str, body: &V
 
 /// A secret from stdin (never from a flag, so it stays out of shell history
 /// and process lists). One trailing newline is dropped.
-fn secret_from_stdin(what: &str) -> Result<String> {
+pub(crate) fn secret_from_stdin(what: &str) -> Result<String> {
     if std::io::stdin().is_terminal() {
         return Err(CliError::usage(format!(
             "pipe the {what} on stdin (it is never taken from a flag), e.g. `… --password-stdin < file`"
@@ -173,7 +180,7 @@ fn secret_from_stdin(what: &str) -> Result<String> {
 
 // ------------------------------------------------------------------ approvals
 
-const APPROVAL_COLS: &[Col] = &[
+pub(crate) const APPROVAL_COLS: &[Col] = &[
     ("ID", "/id"),
     ("STATUS", "/status"),
     ("ACTION", "/action"),
@@ -695,7 +702,7 @@ pub enum SystemEmailCmd {
     },
 }
 
-const SYSTEM_EMAIL_COLUMNS: &[(&str, &str)] = &[
+pub(crate) const SYSTEM_EMAIL_COLUMNS: &[(&str, &str)] = &[
     ("STATUS", "/status"),
     ("HOST", "/smtp_host"),
     ("PORT", "/smtp_port"),
@@ -722,7 +729,7 @@ pub enum PublicAddressCmd {
     },
 }
 
-const ADDRESS_COLUMNS: &[(&str, &str)] =
+pub(crate) const ADDRESS_COLUMNS: &[(&str, &str)] =
     &[("EFFECTIVE", "/effective"), ("SOURCE", "/source"), ("SETTING", "/setting"), ("CONFIGURED", "/configured")];
 
 pub async fn settings(g: &Global, cmd: SettingsCmd) -> Result<()> {
@@ -772,7 +779,7 @@ pub async fn settings(g: &Global, cmd: SettingsCmd) -> Result<()> {
     }
 }
 
-async fn system_email(g: &Global, t: &Target, api: &mut Api, cmd: SystemEmailCmd) -> Result<()> {
+pub(crate) async fn system_email(g: &Global, t: &Target, api: &mut Api, cmd: SystemEmailCmd) -> Result<()> {
     match cmd {
         SystemEmailCmd::Get => {
             let v = api.get("/api/v1/server/settings").await?;
@@ -1024,7 +1031,7 @@ pub async fn cluster_admin(g: &Global, cmd: ClusterAdminCmd) -> Result<()> {
 /// One routing endpoint as a table row. `SOURCE` says `profile` (linked to
 /// the cluster's ingress profile) or `edges (not linked)` for sites with
 /// explicit edge nodes.
-fn routing_row(e: &Value) -> Value {
+pub(crate) fn routing_row(e: &Value) -> Value {
     let names = |list: &Value, f: &dyn Fn(&Value) -> String| -> String {
         list.as_array().into_iter().flatten().map(f).collect::<Vec<_>>().join(", ")
     };
@@ -1131,7 +1138,7 @@ pub enum SitesCmd {
 }
 
 /// Shows a site operation's per-edge result; exit 10 when an edge failed.
-fn site_result(g: &Global, what: &str, site: &str, v: &Value) -> Result<()> {
+pub(crate) fn site_result(g: &Global, what: &str, site: &str, v: &Value) -> Result<()> {
     let failed: Vec<String> = v["edges"]
         .as_array()
         .into_iter()
@@ -1162,7 +1169,7 @@ fn site_result(g: &Global, what: &str, site: &str, v: &Value) -> Result<()> {
 
 /// `forge sites preview` for people: the config variant the edges will run,
 /// as plain text, then the resolved upstreams.
-fn preview_text(input: &Value, v: &Value) -> String {
+pub(crate) fn preview_text(input: &Value, v: &Value) -> String {
     let tls_off =
         input.pointer("/spec/tls").or_else(|| input.get("tls")).and_then(Value::as_str).is_none_or(|t| t == "off");
     let variant =
@@ -1241,7 +1248,7 @@ fn preview_text(input: &Value, v: &Value) -> String {
 /// The body `POST /sites` and `PUT /sites/{id}` take, from a site as
 /// `GET /sites/{id}` returns it (`{name, config: {spec, placement, …}}`,
 /// possibly under `result`). A body already in that shape is returned as is.
-fn site_spec(v: Value) -> Value {
+pub(crate) fn site_spec(v: Value) -> Value {
     let site = if v.get("result").is_some_and(|r| r.get("config").is_some()) { v["result"].clone() } else { v };
     let Some(config) = site.get("config").and_then(Value::as_object) else { return site };
 
@@ -1262,14 +1269,14 @@ fn site_spec(v: Value) -> Value {
 }
 
 /// A site body from `--file`, in either shape (see [`site_spec`]).
-async fn site_file(api: &mut Api, method: &str, path: &str, file: &str) -> Result<Value> {
+pub(crate) async fn site_file(api: &mut Api, method: &str, path: &str, file: &str) -> Result<Value> {
     let body = site_spec(read_json(file)?);
     check_body(api, method, path, &body).await?;
 
     Ok(body)
 }
 
-async fn site_id(api: &mut Api, s: &str) -> Result<String> {
+pub(crate) async fn site_id(api: &mut Api, s: &str) -> Result<String> {
     Ok(id_of(&resolve(api, "/api/v1/sites", "", &["name"], "site", s).await?))
 }
 
@@ -1666,7 +1673,7 @@ pub enum PackagesCmd {
 /// `forge packages installed`. `STATUS` is the lifecycle (`installed`,
 /// `failed`, `installing`, ...); `STATE` is the service state the last job
 /// reported (`running`, `stopped`; `-` until a job reports one).
-const INSTALLED_COLS: &[Col] = &[
+pub(crate) const INSTALLED_COLS: &[Col] = &[
     ("ID", "/id"),
     ("PACKAGE", "/package"),
     ("NODE", "/node"),
@@ -1858,7 +1865,7 @@ pub async fn metrics(g: &Global, node: Option<String>) -> Result<()> {
 
 /// Subjects and prefixes are lowercase dotted names (D-085); anything else
 /// can't match, so it is refused here instead of being sent.
-fn check_subject_text(s: &str, what: &str) -> Result<()> {
+pub(crate) fn check_subject_text(s: &str, what: &str) -> Result<()> {
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b)) {
         return Err(CliError::usage(format!("{what} `{s}` must use lowercase letters, digits, `.`, `-` and `_`")));
     }
@@ -2084,7 +2091,7 @@ pub enum NodeExtraCmd {
 }
 
 /// The process's start time (given, or from the node's list) and its name.
-async fn process_start(api: &mut Api, id: &str, pid: u32, given: Option<u64>) -> Result<(u64, String)> {
+pub(crate) async fn process_start(api: &mut Api, id: &str, pid: u32, given: Option<u64>) -> Result<(u64, String)> {
     if let Some(t) = given {
         return Ok((t, format!("pid {pid}")));
     }
@@ -2107,7 +2114,7 @@ async fn process_start(api: &mut Api, id: &str, pid: u32, given: Option<u64>) ->
 }
 
 /// `from=&to=` for the last `hours` hours (clamped to 1-9600).
-fn window(hours: u32) -> String {
+pub(crate) fn window(hours: u32) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
@@ -2223,7 +2230,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
 
 /// An observation value for a table: a state as is, a measurement as a
 /// number with its unit (`85.3 %`), `unknown` without a value.
-fn value_text(v: &Value) -> Value {
+pub(crate) fn value_text(v: &Value) -> Value {
     if v["type"] != "measure" {
         return v["state"].clone();
     }
