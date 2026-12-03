@@ -18,12 +18,12 @@ use crate::{Global, connect, creds, ctx, login, target};
 
 // ------------------------------------------------------------------ helpers
 
-fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
+pub(crate) fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);
     Ok(())
 }
 
-fn enc(s: &str) -> String {
+pub(crate) fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
@@ -470,7 +470,7 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
 // ------------------------------------------------------------------ nodes
 
 /// `4 vCPU · 7.8 GiB RAM · 64 GiB disk` from a telemetry sample.
-fn specs(m: &Value) -> String {
+pub(crate) fn specs(m: &Value) -> String {
     let gib = |b: Option<u64>| b.map(|b| format!("{:.1} GiB", b as f64 / (1u64 << 30) as f64));
     let parts: Vec<String> = [
         m["cpus"].as_u64().filter(|c| *c > 0).map(|c| format!("{c} vCPU")),
@@ -485,7 +485,7 @@ fn specs(m: &Value) -> String {
     if parts.is_empty() { "-".into() } else { parts.join(" · ") }
 }
 
-const NODE_COLS: &[Col] = &[
+pub(crate) const NODE_COLS: &[Col] = &[
     ("ID", "/id"),
     ("HOSTNAME", "/hostname"),
     ("NAME", "/display_name"),
@@ -799,7 +799,7 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
 }
 
 /// Keeps the nodes in cluster `id`.
-fn filter_cluster(rows: &mut Vec<Value>, id: &str) {
+pub(crate) fn filter_cluster(rows: &mut Vec<Value>, id: &str) {
     rows.retain(|s| s["cluster_id"].as_str() == Some(id));
 }
 
@@ -813,7 +813,7 @@ pub(crate) fn rows_of(v: Value) -> Vec<Value> {
 
 /// A node command's output for people: plain text stays text; `ping` and
 /// `service_status` answers are objects shown as key/value.
-fn command_result(kind: &str, output: &Value) -> Value {
+pub(crate) fn command_result(kind: &str, output: &Value) -> Value {
     match output {
         Value::Null => json!(format!("{kind}: done (no output)")),
         Value::String(s) => match serde_json::from_str::<Value>(s) {
@@ -859,10 +859,10 @@ pub enum SuffixCmd {
     Reset,
 }
 
-const SUFFIX_COLS: &[Col] =
+pub(crate) const SUFFIX_COLS: &[Col] =
     &[("SUFFIX", "/suffix"), ("SOURCE", "/source"), ("CONFIG", "/config_suffix"), ("DEFAULT", "/default_suffix")];
 
-const DNS_COLS: &[Col] = &[
+pub(crate) const DNS_COLS: &[Col] = &[
     ("NAME", "/name"),
     ("KIND", "/kind"),
     ("NODE", "/node"),
@@ -924,7 +924,7 @@ pub async fn dns(g: &Global, cmd: DnsCmd) -> Result<()> {
     }
 }
 
-fn urlencoding(s: &str) -> String {
+pub(crate) fn urlencoding(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
@@ -984,7 +984,7 @@ pub async fn clusters(g: &Global, cmd: ClustersCmd) -> Result<()> {
 
 // ------------------------------------------------------------------ jobs
 
-const JOB_COLS: &[Col] =
+pub(crate) const JOB_COLS: &[Col] =
     &[("ID", "/id"), ("KIND", "/kind"), ("STATUS", "/status"), ("STEP", "/current_step"), ("ERROR", "/last_error")];
 
 #[derive(Subcommand, Debug)]
@@ -1028,7 +1028,7 @@ pub enum JobsCmd {
 
 /// Follows one job: step changes and new live output go to stderr (they are
 /// progress, not the result); the final job is the result on stdout.
-async fn watch_job(g: &Global, api: &mut Api, job: &str, timeout: Duration) -> Result<()> {
+pub(crate) async fn watch_job(g: &Global, api: &mut Api, job: &str, timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout;
     let mut seen_steps = 0usize;
     let mut printed = 0usize;
@@ -1143,7 +1143,7 @@ pub(crate) async fn wait_jobs(api: &mut Api, ids: &[String], timeout: Duration) 
     }
 }
 
-fn terminal(status: &str) -> bool {
+pub(crate) fn terminal(status: &str) -> bool {
     matches!(status, "succeeded" | "failed" | "cancelled")
 }
 
