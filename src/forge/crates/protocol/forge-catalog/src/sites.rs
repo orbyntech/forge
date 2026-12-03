@@ -189,7 +189,7 @@ pub enum QueryLogging {
 
 impl QueryLogging {
     #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
-    fn is_full(&self) -> bool {
+    pub(crate) fn is_full(&self) -> bool {
         *self == Self::Full
     }
 }
@@ -210,42 +210,42 @@ pub const SECRET_QUERY_KEYS: [&str; 11] = [
     "id_token",
 ];
 /// A query key a site may add to the masked ones.
-fn valid_query_key(k: &str) -> bool {
+pub(crate) fn valid_query_key(k: &str) -> bool {
     !k.is_empty() && k.len() <= 64 && k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 /// How many occurrences of one key a masked access log hides.
-const MASK_PASSES: usize = 3;
+pub(crate) const MASK_PASSES: usize = 3;
 
 /// Most extra keys a site may mask.
-const MAX_MASK_KEYS: usize = 20;
+pub(crate) const MAX_MASK_KEYS: usize = 20;
 
-const fn yes() -> bool {
+pub(crate) const fn yes() -> bool {
     true
 }
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
-const fn is_true(b: &bool) -> bool {
+pub(crate) const fn is_true(b: &bool) -> bool {
     *b
 }
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
-const fn is_zero(n: &u32) -> bool {
+pub(crate) const fn is_zero(n: &u32) -> bool {
     *n == 0
 }
-const fn body() -> u32 {
+pub(crate) const fn body() -> u32 {
     25
 }
-const fn http_port() -> u16 {
+pub(crate) const fn http_port() -> u16 {
     80
 }
-const fn https_port() -> u16 {
+pub(crate) const fn https_port() -> u16 {
     443
 }
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
-const fn is_http_port(p: &u16) -> bool {
+pub(crate) const fn is_http_port(p: &u16) -> bool {
     *p == 80
 }
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
-const fn is_https_port(p: &u16) -> bool {
+pub(crate) const fn is_https_port(p: &u16) -> bool {
     *p == 443
 }
 
@@ -268,7 +268,7 @@ impl std::fmt::Display for CustomError {
 impl std::error::Error for CustomError {}
 
 impl CustomError {
-    fn at(line: usize, message: impl Into<String>) -> Self {
+    pub(crate) fn at(line: usize, message: impl Into<String>) -> Self {
         Self { line, directive: None, message: message.into() }
     }
 }
@@ -277,7 +277,7 @@ impl CustomError {
 /// the profile's global block at `http {}` level). An allowlist: nothing that
 /// takes a file path (nginx opens files as root), changes the nginx process,
 /// or loads code. `nginx -t` on the edge still checks where each one may go.
-const ALLOWED: &[&str] = &[
+pub(crate) const ALLOWED: &[&str] = &[
     // Blocks and flow.
     "location",
     "if",
@@ -442,11 +442,11 @@ const ALLOWED: &[&str] = &[
 ];
 /// Blocks whose entries are data (`key value;`), not directives. Their only
 /// directive that reads a file, `include`, is refused.
-const DATA_BLOCKS: &[&str] = &["map", "geo", "split_clients"];
+pub(crate) const DATA_BLOCKS: &[&str] = &["map", "geo", "split_clients"];
 
 /// Cache and auth directives that take no file path, also allowed in custom
 /// configuration (the cache zone and the user file are Forge's).
-const ALLOWED_EXTRA: &[&str] = &[
+pub(crate) const ALLOWED_EXTRA: &[&str] = &[
     "auth_basic",
     "proxy_cache",
     "proxy_cache_key",
@@ -465,16 +465,16 @@ const ALLOWED_EXTRA: &[&str] = &[
 /// One statement of a free nginx block: its words (the directive name
 /// first), the block it sits in and its line.
 #[derive(Debug)]
-struct Stmt {
-    words: Vec<String>,
-    parent: Option<String>,
-    line: usize,
+pub(crate) struct Stmt {
+    pub(crate) words: Vec<String>,
+    pub(crate) parent: Option<String>,
+    pub(crate) line: usize,
 }
 
 /// Statements of a free nginx block, read the way nginx's own parser
 /// (`ngx_conf_read_token`) splits words, so quoting, escapes and comments
 /// cannot hide a directive. Errors on input nginx itself would refuse.
-fn statements(text: &str) -> Result<Vec<Stmt>, CustomError> {
+pub(crate) fn statements(text: &str) -> Result<Vec<Stmt>, CustomError> {
     fn unescape(raw: &[char]) -> String {
         let mut out = String::new();
         let mut i = 0;
@@ -722,7 +722,7 @@ pub fn check_custom_block(text: &str) -> Result<(), CustomError> {
 
 /// [`check_custom_block`] for an endpoint's custom configuration: also allows
 /// the endpoint's own managed files (its `htpasswd` and log files).
-fn check_custom(text: &str, site: Option<&SiteSpec>) -> Result<(), CustomError> {
+pub(crate) fn check_custom(text: &str, site: Option<&SiteSpec>) -> Result<(), CustomError> {
     if text.len() > 64 * 1024 || text.contains('\0') {
         return Err(CustomError::at(1, "the custom configuration is too large (64 KiB at most)"));
     }
@@ -769,7 +769,7 @@ pub(crate) fn valid_domain(d: &str) -> bool {
         })
 }
 
-fn valid_upstream(u: &str) -> bool {
+pub(crate) fn valid_upstream(u: &str) -> bool {
     let Some((host, port)) = u.rsplit_once(':') else { return false };
     let host = host.trim_start_matches('[').trim_end_matches(']');
 
@@ -780,7 +780,7 @@ fn valid_upstream(u: &str) -> bool {
 }
 
 /// `upstream` block body lines for active and standby servers.
-fn upstream_block(
+pub(crate) fn upstream_block(
     name: &str,
     upstreams: &[String],
     standby: &[String],
@@ -808,14 +808,14 @@ fn upstream_block(
 }
 
 /// What one `location` does (the default rule's or a path rule's).
-struct Route<'a> {
-    open: String,
-    kind: RuleKind,
-    upstream: String,
-    proxy: &'a ProxyOptions,
-    websockets: bool,
-    redirect: Option<&'a RedirectTo>,
-    static_root: Option<&'a StaticRoot>,
+pub(crate) struct Route<'a> {
+    pub(crate) open: String,
+    pub(crate) kind: RuleKind,
+    pub(crate) upstream: String,
+    pub(crate) proxy: &'a ProxyOptions,
+    pub(crate) websockets: bool,
+    pub(crate) redirect: Option<&'a RedirectTo>,
+    pub(crate) static_root: Option<&'a StaticRoot>,
 }
 
 impl SiteSpec {
@@ -959,7 +959,7 @@ impl SiteSpec {
     /// Whether a custom statement only points at this endpoint's own managed
     /// files: `auth_basic_user_file` at its `htpasswd`, `access_log` and
     /// `error_log` at its log files.
-    fn managed_file_ok(&self, words: &[String]) -> bool {
+    pub(crate) fn managed_file_ok(&self, words: &[String]) -> bool {
         let up = self.upstream_name();
 
         match words {
@@ -981,7 +981,7 @@ impl SiteSpec {
     /// Per-site log formats (`http {}` level). Named after the site, so they
     /// never clash with the profile's `forge_traffic` (nginx refuses a
     /// duplicate `log_format` name) or with another site's.
-    fn log_formats(&self) -> String {
+    pub(crate) fn log_formats(&self) -> String {
         let up = self.upstream_name();
         let mut o = format!("log_format {up}_traffic {};\n", crate::ingress::TRAFFIC_LOG_FORMAT);
         let request = self.logged_request(&mut o);
@@ -1004,7 +1004,7 @@ impl SiteSpec {
     /// The request line the access log writes, per `access_log_query`. For
     /// `masked`, adds the `map` chain to `o` that replaces the value of each
     /// secret key (first occurrence, case-insensitive) with `***`.
-    fn logged_request(&self, o: &mut String) -> String {
+    pub(crate) fn logged_request(&self, o: &mut String) -> String {
         let up = self.upstream_name();
 
         match self.access_log_query {
@@ -1045,7 +1045,7 @@ impl SiteSpec {
     /// the inherited `http {}` ones, so each request is written once to the
     /// traffic log (also on edges with a profile) and once to the endpoint's
     /// own access log in the profile's format; errors go to its error log.
-    fn log_lines(&self) -> String {
+    pub(crate) fn log_lines(&self) -> String {
         let up = self.upstream_name();
         let mut o = format!("    access_log {} {up}_traffic;\n", crate::ingress::TRAFFIC_LOG);
         let own = self.access_log_path();
@@ -1130,12 +1130,12 @@ impl SiteSpec {
             .collect()
     }
 
-    fn upstream_name(&self) -> String {
+    pub(crate) fn upstream_name(&self) -> String {
         format!("forge_{}", self.name.replace('-', "_"))
     }
 
     /// One `location`, by the route's kind.
-    fn location(&self, r: &Route<'_>) -> String {
+    pub(crate) fn location(&self, r: &Route<'_>) -> String {
         let up = self.upstream_name();
 
         match r.kind {
@@ -1214,7 +1214,7 @@ impl SiteSpec {
 
     /// Every `location` serving requests: path redirects, path rules, then
     /// the default `/` rule.
-    fn locations(&self) -> String {
+    pub(crate) fn locations(&self) -> String {
         let up = self.upstream_name();
         let mut o = String::new();
 
@@ -1248,7 +1248,7 @@ impl SiteSpec {
     }
 
     /// `http {}`-level definitions: rate zone, cache, maps and upstreams.
-    fn http_level(&self) -> String {
+    pub(crate) fn http_level(&self) -> String {
         let up = self.upstream_name();
         let mut o = String::new();
 
@@ -1301,7 +1301,7 @@ impl SiteSpec {
 
     /// The upstream block rule `i` proxies to: the first proxying rule with
     /// the same targets, standby and balance, so identical rules share one.
-    fn rule_upstream(&self, i: usize) -> String {
+    pub(crate) fn rule_upstream(&self, i: usize) -> String {
         let up = self.upstream_name();
         let Some(r) = self.rules.get(i) else { return format!("{up}_r{}", i + 1) };
         let first = self
@@ -1318,13 +1318,13 @@ impl SiteSpec {
 
     /// Whether rule `i` writes its own upstream block (no earlier rule
     /// shares its targets).
-    fn rule_owns_upstream(&self, i: usize) -> bool {
+    pub(crate) fn rule_owns_upstream(&self, i: usize) -> bool {
         self.rule_upstream(i) == format!("{}_r{}", self.upstream_name(), i + 1)
     }
 
     /// Server-level access control, compression and domain redirects (in
     /// every `server` block that serves the endpoint).
-    fn server_level(&self) -> String {
+    pub(crate) fn server_level(&self) -> String {
         let up = self.upstream_name();
         let mut o = String::new();
         let a = &self.access;
@@ -1373,7 +1373,7 @@ impl SiteSpec {
     }
 
     /// The ACME challenge locations (always served, whatever access rules say).
-    fn acme_locations(&self) -> String {
+    pub(crate) fn acme_locations(&self) -> String {
         let up = self.upstream_name();
         let open = if self.access.restricts() { "        allow all;\n        auth_basic off;\n" } else { "" };
 
@@ -1474,7 +1474,7 @@ impl SiteSpec {
 
 impl ProxyOptions {
     /// The default rule cannot strip a prefix (it has none).
-    fn validate_default(&self) -> Result<(), String> {
+    pub(crate) fn validate_default(&self) -> Result<(), String> {
         if self.strip_prefix {
             return Err("the default rule has no prefix to strip".into());
         }
