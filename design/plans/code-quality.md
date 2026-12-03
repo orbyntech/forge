@@ -732,7 +732,6 @@ Largest files (lines):
 
 | Lines | File |
 | --- | --- |
-| 2035 | `src/forge/crates/apps/forge-cli/src/notifycmd.rs` |
 | 1941 | `src/forge/crates/services/forge-alerts/src/notify.rs` |
 | 1601 | `src/forge/crates/apps/forge-agent/src/self_update.rs` |
 | 1558 | `src/forge/crates/apps/forge-agent/src/health.rs` |
@@ -902,7 +901,7 @@ counted.
   108 workarounds across 37 files of the form
   `.unwrap_or_else(|e| panic!("{e}"))` or `.unwrap_or_else(|| unreachable!())`
   (search `unwrap_or_else\(\|[a-z_]*\| *(panic|unreachable)!`; every
-  sampled hit is test code). Most are in `forge-cli/src/notifycmd.rs` (24),
+  sampled hit is test code). Most are in `forge-cli/src/notifycmd/tests.rs` (24),
   `forge-server/src/install/mod.rs:765-946` (15), `forge-cli/src/silencecmd.rs`
   (8), `forge-server/src/challenge.rs:141-195` (7),
   `api/schema_types.rs:237-276` (4) and `api/mcp.rs:1112-1165` (4).
