@@ -153,7 +153,7 @@ jobs:
           retention-days: 3
 
   build:
-    name: Build ${{ matrix.target }}
+    name: Build ${{ matrix.target }} (${{ matrix.group }})
     needs: [version, ui]
     timeout-minutes: 300
     strategy:
@@ -166,7 +166,11 @@ jobs:
         # server, agent and their services ship for
         # Linux only (x86_64, aarch64); Windows builds the `forge` CLI only
         # (`cli_only`). No macOS builds.
-        include: ${{ fromJSON('[{"target":"x86_64-unknown-linux-musl","os":"linux","exe":"","file":"x86-64","cli_only":false},{"target":"aarch64-unknown-linux-musl","os":"linux-arm","exe":"","file":"ARM aarch64","cli_only":false},{"target":"x86_64-pc-windows-msvc","os":"windows","exe":".exe","file":"","cli_only":true}]') }}
+        # Each Linux target builds in two parallel jobs (refactor plan B2):
+        # `server` (server, agent and services, one cargo command) and `cli`
+        # (the CLI's own cargo command). The binaries built together before
+        # are still built together, so features unify as they did.
+        include: ${{ fromJSON('[{"target":"x86_64-unknown-linux-musl","group":"server","os":"linux","exe":"","file":"x86-64","cli_only":false},{"target":"x86_64-unknown-linux-musl","group":"cli","os":"linux","exe":"","file":"x86-64","cli_only":true},{"target":"aarch64-unknown-linux-musl","group":"server","os":"linux-arm","exe":"","file":"ARM aarch64","cli_only":false},{"target":"aarch64-unknown-linux-musl","group":"cli","os":"linux-arm","exe":"","file":"ARM aarch64","cli_only":true},{"target":"x86_64-pc-windows-msvc","group":"cli","os":"windows","exe":".exe","file":"","cli_only":true}]') }}
     runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || (matrix.os == 'linux-arm' && 'ubuntu-24.04-arm' || 'ubuntu-latest') }}
     # packages: read pulls the prebuilt DuckDB from this repository's GHCR.
     permissions:
@@ -208,8 +212,12 @@ jobs:
           RUSTC_WRAPPER: ""
         run: |
           if [ "${{ matrix.os }}" != windows ]; then
-            # Server, agent and services, then the CLI, in the container.
-            bash scripts/ci/alpine.sh build ${{ matrix.target }}
+            # Server, agent and services, or the CLI, in the container.
+            if [ "${{ matrix.cli_only }}" = true ]; then
+              bash scripts/ci/alpine.sh build ${{ matrix.target }} --cli-only
+            else
+              bash scripts/ci/alpine.sh build ${{ matrix.target }} --no-cli
+            fi
             echo "CARGO_TARGET_DIR=$PWD/src/forge/target/alpine" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -227,25 +235,23 @@ jobs:
           mkdir -p out
           # The CLI: forge-cli-<target>[.exe], never under forge-agent-
           # (the updater hands every forge-agent-* asset to nodes).
-          cp "$src/forge$x" "out/forge-cli-$t$x"
           if [ "${{ matrix.cli_only }}" = true ]; then
-            "out/forge-cli-$t$x" --version
-            ls -la out
-            exit 0
+            cp "$src/forge$x" "out/forge-cli-$t$x"
+          else
+            cp "$src/forge-server$x" "out/forge-server-$t$x"
+            cp "$src/forge-plugin-runner$x" "out/forge-plugin-runner-$t$x"
+            cp "$src/forge-analytics-worker$x" "out/forge-analytics-worker-$t$x"
+            case "$t" in
+              x86_64-unknown-linux-musl)
+                cp "$src/forge-agent" out/forge-agent-linux-x86_64
+                cp "$src/forge-agent-helper" out/forge-agent-helper-linux-x86_64
+                cp "$src/forge-dns" out/forge-dns-linux-x86_64 ;;
+              aarch64-unknown-linux-musl)
+                cp "$src/forge-agent" out/forge-agent-linux-aarch64
+                cp "$src/forge-agent-helper" out/forge-agent-helper-linux-aarch64
+                cp "$src/forge-dns" out/forge-dns-linux-aarch64 ;;
+            esac
           fi
-          cp "$src/forge-server$x" "out/forge-server-$t$x"
-          cp "$src/forge-plugin-runner$x" "out/forge-plugin-runner-$t$x"
-          cp "$src/forge-analytics-worker$x" "out/forge-analytics-worker-$t$x"
-          case "$t" in
-            x86_64-unknown-linux-musl)
-              cp "$src/forge-agent" out/forge-agent-linux-x86_64
-              cp "$src/forge-agent-helper" out/forge-agent-helper-linux-x86_64
-              cp "$src/forge-dns" out/forge-dns-linux-x86_64 ;;
-            aarch64-unknown-linux-musl)
-              cp "$src/forge-agent" out/forge-agent-linux-aarch64
-              cp "$src/forge-agent-helper" out/forge-agent-helper-linux-aarch64
-              cp "$src/forge-dns" out/forge-dns-linux-aarch64 ;;
-          esac
           if [ "${{ matrix.os }}" = linux ] || [ "${{ matrix.os }}" = linux-arm ]; then
             for f in out/*; do
               desc=$(file -b "$f")
@@ -257,7 +263,9 @@ jobs:
           # The native binaries start, and the server reports the release
           # version (the self-updater compares it; the worker reports its
           # Cargo version).
-          if [ "$t" = x86_64-unknown-linux-musl ]; then
+          if [ "${{ matrix.cli_only }}" = true ]; then
+            "out/forge-cli-$t$x" --version
+          elif [ "$t" = x86_64-unknown-linux-musl ]; then
             got=$("out/forge-server-$t$x" --version)
             echo "$got"
             case "$got" in *" $VERSION") ;; *) echo "::error::forge-server reports '$got', expected version $VERSION (is FORGE_BUILD_VERSION passed into the build container?)"; exit 1 ;; esac
@@ -266,7 +274,7 @@ jobs:
           ls -la out
       - uses: actions/upload-artifact@v4
         with:
-          name: bin-${{ matrix.target }}
+          name: bin-${{ matrix.target }}-${{ matrix.group }}
           path: out/*
           retention-days: 7
 
