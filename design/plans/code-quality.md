@@ -732,7 +732,6 @@ Largest files (lines):
 
 | Lines | File |
 | --- | --- |
-| 2043 | `src/forge/crates/protocol/forge-catalog/src/sites.rs` |
 | 2035 | `src/forge/crates/apps/forge-cli/src/notifycmd.rs` |
 | 1941 | `src/forge/crates/services/forge-alerts/src/notify.rs` |
 | 1933 | `src/forge/crates/protocol/forge-catalog/src/compose_native.rs` |
