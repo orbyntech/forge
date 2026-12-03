@@ -23,12 +23,19 @@ ticked (unticked by default).
 | Plan | which jobs the changed files need | always |
 | Rust (Linux) | `cargo fmt --check`, `cargo clippy -D warnings`, build, `cargo test --workspace` | always |
 | Rust (Windows) | clippy, build, tests | full runs or agent changes |
-| cargo deny + cargo audit | licences, advisories, sources | dependency changes |
+| cargo deny + cargo audit | licences, advisories, sources | changes to `Cargo.lock`, a `Cargo.toml`, `deny.toml` or `.cargo/audit.toml`, full runs included; manual runs with **full** |
 | Store on PostgreSQL | builds with the `postgres` feature | store or lockfile changes |
 | UI and docs | `npm ci && npm run build` for each, then `npm audit --omit=dev --audit-level=high` | web changes |
 
 A new commit cancels the older run of the same branch or pull request.
-There is no scheduled run.
+
+`.github/workflows/supply-chain.yml` runs `cargo deny check` and
+`cargo audit` against `master` once a day, and by hand from **Actions** →
+**Supply chain** → **Run workflow**. A new advisory or a yanked crate fails
+this run, not unrelated pull requests. A failing run opens an issue titled
+**Supply chain check failing on master**, or comments on it when it is
+already open. Fix the dependency in its own pull request: changing
+`Cargo.lock` runs the checks there too.
 
 ### Runners
 

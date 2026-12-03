@@ -5,10 +5,13 @@ name: CI
 # and the release dry run. See docs: development/releases ("CI policy").
 #
 #   every push / PR         plan, Rust (Linux): fmt, clippy, build, tests
-#   when their paths change  PostgreSQL build, cargo deny + audit,
-#                            UI + docs builds (+ npm audit)
+#   when their paths change  PostgreSQL build, UI + docs builds (+ npm audit)
 #   "full" (every job above, whatever changed): pushes to master, PRs into
 #   master, "[full-ci]" in the commit message, or a manual run with "full"
+#   only when dependency     cargo deny + audit, on every event including
+#   files change             full runs; supply-chain.yml runs it daily on
+#                            master, so a new advisory or a yanked crate
+#                            does not fail unrelated pull requests
 #
 # The Linux runners share one small server (8 vCPU, 15 GiB, other services
 # on it). At most two light jobs run at once (one per runner, and each run
@@ -84,7 +87,15 @@ jobs:
           echo "full=$full" >> "$GITHUB_OUTPUT"
           out web   '^(src/console/|docs/|LICENSE)'
           out store '^(src/forge/crates/adapters/forge-store/|src/forge/crates/domain/|src/forge/Cargo\.(toml|lock)$)'
-          out deps  '^(src/forge/Cargo\.lock|src/forge/deny\.toml|src/forge/\.cargo/audit\.toml|.*Cargo\.toml)$'
+          # Dependency checks ignore "full": only a change to these files runs them
+          # here (supply-chain.yml covers master daily). Manual "full" still runs them.
+          deps=false
+          if [ "$changed" = "*" ] || { [ "$EVENT" = workflow_dispatch ] && [ "$FULL_INPUT" = true ]; }; then
+            deps=true
+          elif echo "$changed" | grep -Eq '^(src/forge/Cargo\.lock|src/forge/deny\.toml|src/forge/\.cargo/audit\.toml|.*Cargo\.toml)$'; then
+            deps=true
+          fi
+          echo "deps=$deps" >> "$GITHUB_OUTPUT"
           out agent '^(src/forge/crates/apps/forge-agent/|src/forge/crates/protocol/|src/forge/crates/domain/)'
           cat "$GITHUB_OUTPUT"
 

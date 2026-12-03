@@ -1880,3 +1880,10 @@ many of them read:
 **Decision.** `forge-server` keeps the HTTP API, the agent hub, configuration, start-up and the composition root `state.rs`. Feature logic moves into crates under `crates/services/`, one per product area: new `forge-workloads`, `forge-stacks`, `forge-ingress`, `forge-nodes`, `forge-remote` and `forge-telemetry`, while `forge-identity`, `forge-health` and `forge-alerts` take in the server modules of their areas. A service crate depends on `forge-core` ports only. Three enablers come first: a port for commands to nodes, job handlers registered from their feature crate, and per-feature state in place of the single `Services` struct. `ARCHITECTURE.md` section 7 has the map.
 **Why.** The crate layering of D-001 holds, but most feature logic sits in one 3.5 MB crate together with the concrete store, so the rule that handlers do not touch the store depends on review: handlers call it in 51 files. In a service crate the compiler enforces it, and an edit rebuilds one feature instead of the whole server.
 **Notes.** Processes, trust boundaries, the wire protocol, the REST API and the schema do not change. Whether `forge-workloads` and `forge-stacks` are one crate or two is settled in step S1 of the plan.
+
+## D-209 Dependency checks run daily on `master`, and on pull requests only when dependency files change
+
+**Status.** In force.
+**Decision.** `cargo deny check` and `cargo audit` run once a day against `master` in `.github/workflows/supply-chain.yml`, which opens or comments on an issue when they fail. In `ci.yml` they run only when a change touches `Cargo.lock`, a `Cargo.toml`, `deny.toml` or `.cargo/audit.toml`, even on otherwise full runs, or on a manual run with **full**.
+**Why.** A new advisory or a yanked crate failed every open pull request, whatever it changed (step B4 of the refactor plan).
+**Notes.** A pull request that does not touch dependencies can merge while `master` has an open advisory; the daily issue tracks it.

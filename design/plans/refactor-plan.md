@@ -502,7 +502,7 @@ its own.
 | B1 | Prebuild the CLI's dependencies | S | Open |
 | B2 | Parallel release builds | M | Open |
 | B3 | DuckDB without compiling | M | Open |
-| B4 | `cargo deny` scheduling | S | Open |
+| B4 | `cargo deny` scheduling | S | Done |
 | B5 | Smaller dependency tree | M | Open |
 | B6 | Thin LTO decision | S | Open |
 | C1 | `forge-files` as the model | M | Open |
