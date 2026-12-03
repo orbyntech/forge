@@ -7,7 +7,13 @@
 //!
 //! Run one file's tests with a module filter, e.g.
 //! `cargo test -p forge-server --test it api_authz::`.
-#![allow(clippy::unwrap_used)]
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 
 #[path = "../common/mod.rs"]
 mod common;

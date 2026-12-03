@@ -3,7 +3,13 @@
 //! (`http://user@host:8123/db`; a fresh database is created per run, the
 //! password comes from `FORGE_TEST_CLICKHOUSE_PASSWORD`). Every store must
 //! answer the same questions the same way.
-#![allow(clippy::unwrap_used)] // reason: tests
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 
 use std::sync::Arc;
 use std::time::Duration;

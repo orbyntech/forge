@@ -204,7 +204,7 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-#[allow(clippy::unnecessary_wraps)] // reason: same signature as the Unix version
+#[allow(clippy::unnecessary_wraps, reason = "same signature as the Unix version")]
 fn sync_dir(_dir: &Path) -> io::Result<()> {
     Ok(())
 }
@@ -640,7 +640,6 @@ pub fn app_log_row(key_hash: &str, body: &str, ts: i64) -> Row {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use std::io::Read;
     use std::sync::atomic::AtomicBool;

@@ -1,5 +1,4 @@
 //! Server settings: the runtime public address (D-120).
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::json;

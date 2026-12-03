@@ -1,6 +1,5 @@
 //! Elevated API keys and service-account tokens (D-097) and the local
 //! `enroll-token` helper (D-099).
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};

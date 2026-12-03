@@ -166,7 +166,6 @@ pub trait LogSignalRepository: Send + Sync + std::fmt::Debug {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

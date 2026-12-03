@@ -217,7 +217,6 @@ pub fn parse_smtp_host(raw: &str, port: u16, rules: TargetRules) -> Result<Strin
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]

@@ -602,7 +602,6 @@ async fn auto_tick(state: &AppState) -> ApiResult<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

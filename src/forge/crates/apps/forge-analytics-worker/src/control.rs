@@ -69,7 +69,7 @@ pub struct Control {
 }
 
 fn mib(bytes: Option<u64>) -> Option<f64> {
-    #[allow(clippy::cast_precision_loss)] // reason: MiB for display
+    #[allow(clippy::cast_precision_loss, reason = "MiB for display")]
     bytes.map(|b| b as f64 / MIB)
 }
 
@@ -372,7 +372,7 @@ impl Control {
             match (usage, l.cpu_sample) {
                 (Some(u), Some((then, cpu))) if u.cpu_usec >= cpu => {
                     let secs = now.duration_since(then).as_secs_f64();
-                    #[allow(clippy::cast_precision_loss)] // reason: CPU seconds for display
+                    #[allow(clippy::cast_precision_loss, reason = "CPU seconds for display")]
                     let used = (u.cpu_usec - cpu) as f64 / 1e6;
                     l.cpu_vcpu = (secs > 0.0).then(|| used / secs);
                 }

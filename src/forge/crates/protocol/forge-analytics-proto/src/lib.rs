@@ -19,7 +19,6 @@ pub use frame::{FrameError, Limits, REQUEST_LIMITS, RESPONSE_LIMITS, read_messag
 pub use messages::{PROTOCOL, Reply, Request, Response, WorkerError};
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use forge_core::analytics::{AnalyticsMaps, AppKey, Placement};
     use forge_core::logs::{LogFilter, LogPage, LogQuery, SearchLimits};

@@ -4,7 +4,6 @@
 //! helper, the exit code comes back, revoking ends the shell, every step is
 //! audited. SSH is used only with `login=`; an agent that never answers
 //! gets a clear error in 15 seconds.
-#![allow(clippy::unwrap_used)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

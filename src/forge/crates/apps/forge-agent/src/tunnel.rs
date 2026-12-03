@@ -328,7 +328,6 @@ pub(crate) async fn dial_control(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

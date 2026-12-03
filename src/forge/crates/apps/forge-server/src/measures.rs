@@ -111,7 +111,7 @@ fn load_per_cpu_milli(m: &NodeMetrics) -> Option<i64> {
         return None;
     }
 
-    #[allow(clippy::cast_possible_truncation)] // reason: a load is far below i64::MAX
+    #[allow(clippy::cast_possible_truncation, reason = "a load is far below i64::MAX")]
     let v = (f64::from(m.load1) / f64::from(m.cpu_count) * 1000.0).round() as i64;
     Some(v)
 }
@@ -126,7 +126,7 @@ fn uptime_milli(m: &NodeMetrics) -> Option<i64> {
 #[must_use]
 pub fn from_metrics(server: ServerId, m: &NodeMetrics, now: Timestamp, fresh_ms: u64) -> Vec<Observation> {
     let cpu = m.cpu_percent.is_finite().then(|| {
-        #[allow(clippy::cast_possible_truncation)]
+        #[allow(clippy::cast_possible_truncation, reason = "clamped to 0..=100 first")]
         let v = (f64::from(m.cpu_percent.clamp(0.0, 100.0)) * 1000.0).round() as i64;
         v
     });
@@ -170,7 +170,6 @@ pub fn from_metrics(server: ServerId, m: &NodeMetrics, now: Timestamp, fresh_ms:
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use forge_proto::messages::DiskVolume;
 

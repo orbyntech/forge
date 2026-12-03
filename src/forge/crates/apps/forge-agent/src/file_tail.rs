@@ -377,7 +377,6 @@ fn line_for(path: &Path, target: &Target, line: String) -> Line {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use std::io::Write as _;
 

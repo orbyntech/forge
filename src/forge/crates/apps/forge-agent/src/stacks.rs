@@ -256,7 +256,7 @@ pub(crate) fn write_private(path: &str, content: &str) -> Result<(), String> {
 /// Docker resolves the path again when it starts the container, so a link
 /// swapped in after this check is still possible where an untrusted process
 /// can write; the policy keeps those places (writable binds) off the path.
-#[allow(clippy::cast_possible_truncation, clippy::unnecessary_cast)]
+#[allow(clippy::cast_possible_truncation, clippy::unnecessary_cast, reason = "stat field types differ between targets")]
 pub fn walk_host_path(path: &str, create: bool) -> Result<bool, String> {
     use rustix::fs::{self as rfs, AtFlags, FileType, Mode, OFlags};
     use rustix::io::Errno;

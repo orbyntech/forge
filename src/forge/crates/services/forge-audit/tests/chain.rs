@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 
 use std::sync::Arc;
 

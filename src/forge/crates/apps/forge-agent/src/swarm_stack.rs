@@ -477,7 +477,6 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

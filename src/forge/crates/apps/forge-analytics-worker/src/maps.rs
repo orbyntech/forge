@@ -85,7 +85,6 @@ impl Maps {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use forge_core::analytics::{AppKey, NodeCert, Placement};
 

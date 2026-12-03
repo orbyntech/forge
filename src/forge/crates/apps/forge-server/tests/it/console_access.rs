@@ -1,5 +1,4 @@
 //! `GET /me/capabilities`: console navigation gates per role and scope.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};

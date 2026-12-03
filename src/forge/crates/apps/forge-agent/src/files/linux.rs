@@ -114,7 +114,12 @@ fn walk_from(start: &OwnedFd, comps: &[String]) -> Result<OwnedFd, String> {
     Ok(fd)
 }
 
-#[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::unnecessary_cast)]
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::unnecessary_cast,
+    reason = "stat field types differ between targets; the values fit"
+)]
 fn meta(st: &Stat) -> Meta {
     let kind = match FileType::from_raw_mode(st.st_mode as _) {
         FileType::RegularFile => Kind::File,
@@ -367,7 +372,7 @@ impl Fs for Root {
         Ok(())
     }
 
-    #[allow(clippy::unnecessary_cast)]
+    #[allow(clippy::unnecessary_cast, reason = "statvfs field types differ between targets")]
     fn free_bytes(&self, path: &[String]) -> Option<u64> {
         let parent = self.walk(path.split_last()?.1).ok()?;
         let s = fs::fstatvfs(&parent).ok()?;

@@ -323,7 +323,6 @@ pub fn verify(secret: &[u8], timestamp_secs: i64, body: &[u8], signature: &str) 
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use forge_core::notifications::DeliveryStatus;
     use forge_core::{ChannelId, EntityKind, EntityRef};
     use serde_json::json;

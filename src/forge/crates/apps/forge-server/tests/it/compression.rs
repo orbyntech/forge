@@ -1,7 +1,6 @@
 //! Response compression: ordinary responses are compressed with the best
 //! encoding the client accepts; responses that may carry a secret are never
 //! compressed (BREACH).
-#![allow(clippy::unwrap_used)]
 
 use crate::common::*;
 

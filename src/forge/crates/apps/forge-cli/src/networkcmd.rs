@@ -508,7 +508,6 @@ pub async fn run(g: &Global, cmd: NetworkCmd) -> Result<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

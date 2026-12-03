@@ -1,6 +1,5 @@
 //! Any-address console (D-167): links, same-origin checks, passkeys and
 //! allowed hosts follow the address the client used, not one fixed name.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};

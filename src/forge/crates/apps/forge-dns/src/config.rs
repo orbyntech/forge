@@ -60,7 +60,6 @@ pub fn default_upstreams(resolv_conf: &str, listen: &[SocketAddr]) -> Vec<Socket
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // Reason: test assertions.
 mod tests {
     use super::*;
 

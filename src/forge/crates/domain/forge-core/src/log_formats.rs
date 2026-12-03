@@ -460,7 +460,7 @@ fn json_time(v: &Value) -> Option<i64> {
             // Seconds until the year 2286; milliseconds after.
             let ms = if f < 1e10 { f * 1000.0 } else { f };
 
-            #[allow(clippy::cast_possible_truncation)] // reason: bounded epoch values
+            #[allow(clippy::cast_possible_truncation, reason = "bounded epoch values")]
             Some(ms as i64).filter(|ms| *ms > 0)
         }
         _ => None,
@@ -468,7 +468,6 @@ fn json_time(v: &Value) -> Option<i64> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
     use crate::logs::LogLevel;

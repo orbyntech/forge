@@ -238,7 +238,7 @@ fn spawn_input() -> tokio::sync::mpsc::Receiver<Input> {
 }
 
 /// Key events → the bytes an xterm sends (Windows console input).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "the key mapping is used only on Windows"))]
 mod keys {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 

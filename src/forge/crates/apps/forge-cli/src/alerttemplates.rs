@@ -266,7 +266,6 @@ pub async fn resolve(api: &mut Api, flags: &TemplateFlags) -> Result<Targets> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

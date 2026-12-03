@@ -107,7 +107,7 @@ impl Seen {
 pub type Rolled = Arc<RwLock<HashMap<(i64, &'static str), i64>>>;
 
 /// The writer thread's state.
-#[allow(missing_debug_implementations)] // reason: holds a DuckDB connection, which has no `Debug`
+#[allow(missing_debug_implementations, reason = "holds a DuckDB connection, which has no `Debug`")]
 pub struct Writer {
     pub(crate) catalog: Arc<Catalog>,
     pub(crate) conn: Connection,

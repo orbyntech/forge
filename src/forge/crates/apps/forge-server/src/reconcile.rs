@@ -892,7 +892,6 @@ fn poisoned() -> forge_core::DomainError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use forge_core::model::NodeRole;
 

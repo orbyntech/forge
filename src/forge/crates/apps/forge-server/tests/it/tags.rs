@@ -1,5 +1,4 @@
 //! Tags: set, read, counts, validation, authorization and audit.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::{Method, StatusCode};
 use serde_json::json;

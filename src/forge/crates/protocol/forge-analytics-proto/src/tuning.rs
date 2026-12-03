@@ -60,7 +60,7 @@ macro_rules! tuning {
         /// The name of one setting.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
         #[serde(rename_all = "snake_case")]
-        #[allow(non_camel_case_types)] // reason: variants are the settings' wire names
+        #[allow(non_camel_case_types, reason = "variants are the settings' wire names")]
         pub enum Setting {
             $( $name, )*
         }
@@ -221,7 +221,6 @@ pub fn shortened_retention(old: &Tuning, new: &Tuning) -> Vec<(Setting, f64, f64
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

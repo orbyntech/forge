@@ -521,7 +521,7 @@ pub fn render(routes: &[Route]) -> String {
     // Schemas by route index: [request, query, response].
     code.push_str(
         "/// Schemas of route `i` in [`ROUTES`]: `[request, query, response]`.\n\
-         #[allow(clippy::match_single_binding)]\n\
+         #[allow(clippy::match_single_binding, reason = \"generated: the match has one arm when no route has schemas\")]\n\
          pub(crate) fn route_schemas(i: usize, g: &mut schemars::SchemaGenerator) -> [Option<schemars::Schema>; 3] {\n\
          \x20   let _ = &g;\n\
          \x20   match i {\n",
@@ -546,7 +546,7 @@ pub fn render(routes: &[Route]) -> String {
     code.push_str("        _ => [None, None, None],\n    }\n}\n");
     let _ = writeln!(
         code,
-        "/// Routes registered twice (must be empty; checked by a test).\n#[cfg_attr(not(test), allow(dead_code))]\npub static DUPLICATE_ROUTES: &[&str] = &{:?};",
+        "/// Routes registered twice (must be empty; checked by a test).\n#[cfg_attr(not(test), allow(dead_code, reason = \"read only by a test\"))]\npub static DUPLICATE_ROUTES: &[&str] = &{:?};",
         duplicates(routes)
     );
 

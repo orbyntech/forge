@@ -3,7 +3,6 @@
 //! revisions and rollback targets, deploy jobs per node, **Create
 //! container**, secrets never returned, roles and audit. Running Compose
 //! itself needs a Linux node with Docker (lab test).
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

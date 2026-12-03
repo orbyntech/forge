@@ -306,7 +306,6 @@ pub fn redact_env(inspect: &mut serde_json::Value) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

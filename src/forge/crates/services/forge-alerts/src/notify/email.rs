@@ -183,7 +183,6 @@ pub fn body(p: &Payload) -> String {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use forge_core::alerts::Severity;
     use forge_core::{AlarmId, DeliveryId, SilenceId, Timestamp, WorkspaceId};
 

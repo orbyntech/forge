@@ -803,7 +803,6 @@ pub async fn oidc_callback(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

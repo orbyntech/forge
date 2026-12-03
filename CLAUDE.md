@@ -208,7 +208,9 @@ of their feature. `state.rs` builds the service and hands it the adapters.
     short `mod.rs` that only declares and re-exports.
   - Don't add to a file that is already over the limit. Split it first, in its
     own commit that only moves code.
-- **Every `#[allow(..)]` has a reason comment.**
+- **Every `#[allow(..)]` has a reason:** `#[allow(clippy::x, reason = "...")]`.
+  Clippy enforces it, along with `expect_used`, `fn_params_excessive_bools`,
+  `too_many_arguments` and the clock calls listed in `src/forge/clippy.toml`.
 
 ### Formatting and blank lines
 

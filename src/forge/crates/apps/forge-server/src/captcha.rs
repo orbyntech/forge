@@ -376,7 +376,7 @@ impl Rng {
         self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
     /// Uniform in `[lo, hi)`.
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(clippy::cast_precision_loss, reason = "small pixel coordinates")]
     fn range(&mut self, lo: f32, hi: f32) -> f32 {
         let unit = (self.next() >> 40) as f32 / (1u64 << 24) as f32;
         lo + (hi - lo) * unit
@@ -394,7 +394,12 @@ impl Canvas {
     }
 
     /// Darkens pixels within `width / 2` of the segment, anti-aliased.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "pixel coordinates inside the canvas"
+    )]
     fn line(&mut self, a: (f32, f32), b: (f32, f32), width: f32, ink: f32) {
         let r = width / 2.0 + 1.0;
         let x0 = (a.0.min(b.0) - r).floor().max(0.0) as usize;
@@ -425,9 +430,9 @@ impl Canvas {
             let (a, b) = (w[0], w[1]);
             let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
 
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a small positive step count")]
             let steps = ((len / 2.0).ceil() as usize).max(1);
-            #[allow(clippy::cast_precision_loss)]
+            #[allow(clippy::cast_precision_loss, reason = "small pixel coordinates")]
             let at = |i: usize| {
                 let t = i as f32 / steps as f32;
                 warp((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t))
@@ -440,7 +445,7 @@ impl Canvas {
 }
 
 /// Draws `text` warped, jittered and crossed by noise lines.
-#[allow(clippy::cast_precision_loss)]
+#[allow(clippy::cast_precision_loss, reason = "small pixel coordinates")]
 fn draw(text: &str) -> Canvas {
     let mut rng = Rng::new();
     let mut c = Canvas::new();
@@ -495,7 +500,7 @@ fn draw(text: &str) -> Canvas {
 #[must_use]
 pub fn render_png(text: &str) -> Vec<u8> {
     let c = draw(text);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=255 first")]
     let gray: Vec<u8> = c.px.iter().map(|v| v.clamp(0.0, 255.0).round() as u8).collect();
     encode_gray_png(WIDTH, HEIGHT, &gray)
 }
@@ -537,7 +542,6 @@ fn encode_gray_png(w: usize, h: usize, gray: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

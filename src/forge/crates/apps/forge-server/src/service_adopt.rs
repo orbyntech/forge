@@ -501,7 +501,6 @@ impl AdoptService {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: test fixtures
 mod tests {
     use super::*;
 

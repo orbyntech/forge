@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used)] // reason: tests
-
 use std::collections::HashSet;
 
 use super::*;

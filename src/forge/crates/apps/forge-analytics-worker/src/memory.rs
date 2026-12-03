@@ -242,7 +242,7 @@ impl AnalyticsStore for MemoryStore {
                 g.minutes += 1;
                 g.cpu_max = g.cpu_max.max(p.cpu);
                 g.mem_max = g.mem_max.max(p.mem);
-                #[allow(clippy::cast_precision_loss)] // reason: running averages for display
+                #[allow(clippy::cast_precision_loss, reason = "running averages for display")]
                 {
                     g.cpu_avg += (p.cpu - g.cpu_avg) / g.minutes as f32;
                 }
@@ -361,7 +361,6 @@ impl AnalyticsStore for MemoryStore {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use forge_core::ServiceId;
     use forge_core::logs::{IngestContext, LogFilter, SearchLimits, parse_batch};

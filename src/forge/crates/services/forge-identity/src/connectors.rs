@@ -115,7 +115,7 @@ impl IdentityService {
     /// The person approved the connector on the consent page: records the
     /// connection and returns the one-time code for `redirect_uri`. The code
     /// never carries MFA: agents cannot use step-up.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
     pub async fn approve_connection(
         &self,
         user: UserId,

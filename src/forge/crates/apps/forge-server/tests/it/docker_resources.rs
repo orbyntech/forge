@@ -1,7 +1,6 @@
 //! Docker images, volumes and networks on a node (D-157): who may change
 //! them, what is refused before anything reaches the node, and that slow
 //! operations become jobs. The node side runs in its root helper.
-#![allow(clippy::unwrap_used)]
 
 use forge_agent::AgentConfig;
 use forge_agent::StatePaths;

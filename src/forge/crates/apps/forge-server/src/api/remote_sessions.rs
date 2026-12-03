@@ -313,7 +313,6 @@ mod tests {
     /// D-114 review: places are held from the check to the registration, so
     /// concurrent opens cannot pass the limit together.
     #[test]
-    #[allow(clippy::unwrap_used)] // a test: a panic is the failure report
     fn places_are_reserved_until_registered() {
         let reg = RemoteSessions::default();
         let limits = Limits { per_user: 2, per_node: 3 };

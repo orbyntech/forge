@@ -1,7 +1,6 @@
 //! Stack edits are versioned (`PUT /stacks/{id}` with `version`): a stale
 //! version is refused with `409 stale_version`, two concurrent saves of the
 //! same version cannot both win, and a deploy does not change the version.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

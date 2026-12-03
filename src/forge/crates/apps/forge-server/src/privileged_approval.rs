@@ -197,7 +197,6 @@ fn covers(job: &Job, service: ServiceId, server: ServerId, needed: &[String]) ->
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: test fixtures
 mod tests {
     use forge_core::model::JobStatus;
     use forge_core::{EntityKind, EntityRef, UserId};

@@ -8,7 +8,6 @@
 //! The binary is looked up next to the test executable's target directory.
 //! When it is missing the test fails if `FORGE_REQUIRE_AGENT_BIN=1` (set in
 //! CI, which builds it first) and is skipped otherwise.
-#![allow(clippy::unwrap_used)]
 
 use std::time::{Duration, Instant};
 

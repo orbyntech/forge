@@ -131,7 +131,7 @@ mod unix {
 }
 
 #[cfg(all(test, unix))]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "test code; clippy's allow-unwrap-in-tests does not see cfg(all(test, unix))")]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

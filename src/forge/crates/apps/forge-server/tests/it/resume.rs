@@ -1,6 +1,5 @@
 //! Acceptance: killing the control plane mid-job and restarting it resumes
 //! the job from the last completed step.
-#![allow(clippy::unwrap_used)]
 
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;

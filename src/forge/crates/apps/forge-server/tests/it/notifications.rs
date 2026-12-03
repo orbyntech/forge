@@ -2,7 +2,6 @@
 //! its policy once, signed, and recovery follows; a failing receiver is
 //! retried and then recorded as failed without touching the alarm; channels
 //! are an administrator's, MFA-guarded and never give back their URL.
-#![allow(clippy::unwrap_used)]
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

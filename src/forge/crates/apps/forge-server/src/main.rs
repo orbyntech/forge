@@ -1,5 +1,10 @@
 //! `forge-server` command line.
 
+#![allow(
+    clippy::fn_params_excessive_bools,
+    reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
+)]
+
 use std::io::BufRead;
 use std::path::PathBuf;
 

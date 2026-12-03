@@ -219,7 +219,6 @@ impl AllowedHosts {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // tests
 mod tests {
     use super::*;
 

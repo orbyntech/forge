@@ -350,7 +350,6 @@ pub async fn open(state: &AppState, r: &OpenRequest) -> Result<NodeShell, OpenEr
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

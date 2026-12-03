@@ -259,7 +259,6 @@ pub async fn remove(iface: &str) -> Result<Value, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // Reason: test assertions.
 mod tests {
     use super::*;
 

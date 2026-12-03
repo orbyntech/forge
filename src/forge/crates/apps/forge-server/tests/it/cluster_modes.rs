@@ -1,6 +1,5 @@
 //! Cluster modes (D-154): chosen at creation, `default` when absent, never
 //! changed afterwards.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::json;

@@ -2,7 +2,6 @@
 //! the grant token, SFTP-only sessions, the protected-path policy, root
 //! confinement and revocation of open sessions; on Windows (agent in process)
 //! uploads and downloads against the real filesystem.
-#![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
 use std::time::Duration;

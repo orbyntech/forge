@@ -1,6 +1,5 @@
 //! Device sign-in (RFC 8628) and step-up for bearer tokens (RFC 9470), as
 //! `forge auth login --device` and the CLI's MFA prompt use them.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};

@@ -561,7 +561,10 @@ impl Tracker {
             let from = s.at.max(start);
             let to = next.min(s.valid_until).min(now);
             if to > from {
-                #[allow(clippy::cast_precision_loss)]
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "millisecond spans; f64 is exact far beyond any rule window"
+                )]
                 {
                     weighted += v * (to - from) as f64;
                 }
@@ -571,7 +574,7 @@ impl Tracker {
         if covered == 0 {
             return None;
         }
-        #[allow(clippy::cast_precision_loss)]
+        #[allow(clippy::cast_precision_loss, reason = "millisecond spans; f64 is exact far beyond any rule window")]
         Some((weighted / covered as f64, covered as f64 / window as f64))
     }
 }

@@ -7,7 +7,6 @@
 //!   install; a node that is not connected is not asked at all;
 //! * the state a deploy recorded survives following the container's logs;
 //! * `POST /sites` takes typed `targets` without an `upstreams` list.
-#![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

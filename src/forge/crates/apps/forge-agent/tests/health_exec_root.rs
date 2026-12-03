@@ -11,8 +11,14 @@
 //! with `--features test-unconfined`: then the rest runs unconfined, so the
 //! account switch, environment, timeout and containment are still
 //! exercised, and the write confinement is reported as not tested.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 #![cfg(target_os = "linux")]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::os::unix::process::CommandExt;
 use std::process::Command;
@@ -178,7 +184,7 @@ async fn nothing_left(what: &str) {
     }
 }
 
-#[allow(clippy::too_many_lines)] // one account setup and teardown around every case
+#[allow(clippy::too_many_lines, reason = "one account setup and teardown around every case")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn command_checks_run_as_the_app_confined_or_not_at_all() {
     if !root_tests() {

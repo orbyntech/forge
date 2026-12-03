@@ -362,7 +362,7 @@ pub async fn resolve_node(deps: &Deps<'_>, ws: WorkspaceId, all: &[Server], name
 /// Findings, ports and errors are computed on the interpolated tree, so
 /// `.env` values are redacted from their text (see [`cat::redact`]): plans
 /// are shown to readers of the stack and recorded in audit and job errors.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 pub async fn plan(
     deps: &Deps<'_>,
     ws: WorkspaceId,
@@ -393,7 +393,7 @@ pub async fn plan(
     Ok(p)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 async fn plan_unredacted(
     deps: &Deps<'_>,
     ws: WorkspaceId,
@@ -880,7 +880,6 @@ impl ContainerForm {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

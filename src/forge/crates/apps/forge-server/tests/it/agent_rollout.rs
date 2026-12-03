@@ -1,6 +1,5 @@
 //! Agent rollouts in batches (canary first, stop at the first failure) and
 //! the opt-in automatic update setting (issue #4 follow-up, D-071).
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

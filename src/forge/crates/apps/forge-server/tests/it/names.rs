@@ -2,7 +2,6 @@
 //! `names` command reaching every node. The agents here refuse that command
 //! (it is left out of their allow-list), so this machine's hosts file is
 //! never written; the refusal proves the command was sent and signed.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

@@ -2,7 +2,6 @@
 //! path validation, the protected-path policy and audit on every platform;
 //! on Windows (where the agent runs file operations in process) the whole
 //! read-write flow against the real filesystem.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

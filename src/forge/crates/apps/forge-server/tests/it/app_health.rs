@@ -1,6 +1,5 @@
 //! Service health checks (D-085): read, validate, save, authorization,
 //! MFA for command checks, fleet targets, stale writes and audit redaction.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};

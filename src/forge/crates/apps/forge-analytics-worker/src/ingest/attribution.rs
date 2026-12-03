@@ -94,7 +94,6 @@ pub fn clip(s: &str, max: usize) -> &str {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

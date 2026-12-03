@@ -1,6 +1,5 @@
 //! Agent enrollment, mTLS heartbeats, signed commands, job-runner and
 //! agent-level enforcement, revocation.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

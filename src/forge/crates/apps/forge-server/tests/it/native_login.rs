@@ -1,7 +1,6 @@
 //! Native clients (the `forge` CLI, apps): OAuth 2.1 + PKCE sign-in with a
 //! loopback redirect, bearer use, refresh, and sign-out that revokes the
 //! whole bearer session (access and refresh token).
-#![allow(clippy::unwrap_used)]
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

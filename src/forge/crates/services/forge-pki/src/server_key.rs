@@ -136,7 +136,6 @@ pub fn cert_key_fingerprint(pem: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
     use crate::{AgentCsr, CertificateAuthority};

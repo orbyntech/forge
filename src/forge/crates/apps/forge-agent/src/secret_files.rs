@@ -172,7 +172,6 @@ pub fn dir_of(spec: &forge_catalog::AppSpec) -> std::path::PathBuf {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // tests fail loudly on purpose
 mod tests {
     use std::os::unix::fs::MetadataExt;
 

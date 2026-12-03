@@ -104,7 +104,6 @@ pub async fn load(settings: &dyn forge_core::ports::SettingsRepository) -> anyho
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

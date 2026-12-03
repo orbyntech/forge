@@ -461,7 +461,6 @@ mod tests {
     }
 
     mod replay {
-        #![allow(clippy::unwrap_used)] // reason: tests
 
         use forge_core::ports::TenancyRepository;
         use forge_core::{ManualClock, ServiceId, Timestamp, UserId};

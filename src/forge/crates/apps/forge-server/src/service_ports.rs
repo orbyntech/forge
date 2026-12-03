@@ -334,7 +334,6 @@ pub fn package_ports(pkg: &forge_catalog::Package, params: &BTreeMap<String, Str
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

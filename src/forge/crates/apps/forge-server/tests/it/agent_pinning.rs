@@ -2,7 +2,6 @@
 //! by an address the server certificate does not name, agents enrolled
 //! before pin the key Forge announces over their existing link, and a key
 //! mismatch is reported clearly and fixed with a pin, without re-enrolling.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

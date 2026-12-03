@@ -1198,7 +1198,7 @@ pub async fn jobs(g: &Global, cmd: JobsCmd) -> Result<()> {
 // ------------------------------------------------------------------ audit
 
 #[derive(Subcommand, Debug)]
-#[allow(clippy::large_enum_variant)] // parsed once per run
+#[allow(clippy::large_enum_variant, reason = "parsed once per run")]
 pub enum AuditCmd {
     /// Recent entries, newest first. Filters run on the server over the
     /// newest 10,000 entries.

@@ -57,7 +57,6 @@ pub fn audit_detail(app: &Service, stack: &str, env: &BTreeMap<String, String>) 
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: test fixtures
 mod tests {
     use std::sync::Arc;
 

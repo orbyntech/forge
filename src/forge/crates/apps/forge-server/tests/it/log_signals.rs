@@ -1,5 +1,4 @@
 //! Log signals: save, list, rename, delete, validation and isolation.
-#![allow(clippy::unwrap_used)] // test code
 
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};

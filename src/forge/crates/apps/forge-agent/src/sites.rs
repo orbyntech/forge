@@ -515,7 +515,6 @@ pub async fn dns_action(op: &DnsOp) -> Result<Value, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::DnsOp;
 

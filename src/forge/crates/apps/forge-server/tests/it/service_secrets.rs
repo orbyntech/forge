@@ -3,7 +3,6 @@
 //! signed command; referencing an item needs the vault's use permission;
 //! an agent without the `service_files` fact is refused; and rotating the
 //! item marks the service for a redeploy until the next deploy.
-#![allow(clippy::unwrap_used)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

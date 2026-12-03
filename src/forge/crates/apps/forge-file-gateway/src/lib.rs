@@ -520,7 +520,7 @@ impl russh::server::Handler for SshSession {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
     async fn pty_request(
         &mut self,
         channel: ChannelId,

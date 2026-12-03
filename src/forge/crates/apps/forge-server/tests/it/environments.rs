@@ -1,6 +1,5 @@
 //! Environments live in clusters, names unique per cluster (D-056), and are
 //! the environments of a project (D-102).
-#![allow(clippy::unwrap_used)]
 
 use reqwest::{Method, StatusCode};
 use serde_json::json;

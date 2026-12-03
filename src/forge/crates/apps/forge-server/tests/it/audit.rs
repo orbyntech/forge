@@ -1,5 +1,4 @@
 //! Audit API: server-side filters, cursor pages, distinct actions and authorization.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::json;

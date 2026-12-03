@@ -197,7 +197,6 @@ where
 }
 
 #[cfg(all(test, unix))]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use forge_analytics_proto::{RESPONSE_LIMITS, Reply};
 

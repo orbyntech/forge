@@ -1,7 +1,6 @@
 //! F-03 / F-05: placing a native app on a Linux node prepares it (account,
 //! folder) through an `app.action` job, and the app gets a writable file
 //! root on its folder that goes away with the app.
-#![allow(clippy::unwrap_used)]
 
 use forge_core::files::{FileRepository, RootKind, RootSpec};
 use reqwest::{Method, StatusCode};

@@ -8,7 +8,6 @@
 //! ```
 //!
 //! Sizes come from `FORGE_SCALE_NODES` (1000) and `FORGE_SCALE_APPS` (15000).
-#![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};

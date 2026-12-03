@@ -2,7 +2,6 @@
 //! the node's approved file roots need `stack.privileged` (administrators,
 //! MFA), like compose stacks. A plain deploy cannot mount `/var/spool/cron`,
 //! `/home` or another environment's app folder (security regression).
-#![allow(clippy::unwrap_used)]
 
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};

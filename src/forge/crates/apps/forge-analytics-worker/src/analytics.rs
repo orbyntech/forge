@@ -328,7 +328,7 @@ impl Analytics {
             history.points.iter().map(|p| Peak { t: p.t, value: v(p) }).max_by(|a, b| a.value.total_cmp(&b.value))
         };
 
-        #[allow(clippy::cast_precision_loss)] // reason: percentages for display
+        #[allow(clippy::cast_precision_loss, reason = "percentages for display")]
         let pct = |used: u64, total: u64| if total == 0 { 0.0 } else { used as f64 * 100.0 / total as f64 };
         Ok(NodeReport {
             cpu_peak: peak(&|p| f64::from(p.cpu_max)),
@@ -385,7 +385,6 @@ pub async fn run(analytics: Arc<Analytics>, clock: Arc<dyn Clock>, mut shutdown:
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

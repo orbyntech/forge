@@ -60,7 +60,7 @@ impl Default for HealthPolicy {
     }
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 const fn is_true(b: &bool) -> bool {
     *b
 }
@@ -801,5 +801,4 @@ pub fn revision(listen_port: Option<u16>, policy: &HealthPolicy) -> i64 {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests;

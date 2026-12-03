@@ -1,7 +1,13 @@
 //! Access profiles (D-086): built-in profiles decide exactly like the roles
 //! they mirror, custom profiles grant only their listed actions, and no
 //! user input reaches policy text.
-#![allow(clippy::unwrap_used)]
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 
 use forge_authz::PolicyEngine;
 use forge_core::model::RoleBinding;

@@ -10,7 +10,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 /// Panics only if the operating system RNG is unavailable, in which case no
 /// secure operation is possible.
 #[must_use]
-#[allow(clippy::expect_used)]
+#[allow(clippy::expect_used, reason = "no secure operation is possible without the system RNG; see # Panics")]
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut buf = [0u8; N];
     SystemRandom::new().fill(&mut buf).expect("system RNG unavailable");

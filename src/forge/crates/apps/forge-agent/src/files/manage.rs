@@ -544,7 +544,7 @@ impl<F: Fs> Ops<'_, F> {
         Ok(old)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
     fn extract_into(
         &self,
         format: ArchiveFormat,

@@ -1148,7 +1148,6 @@ pub fn script(pkg: &Package) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

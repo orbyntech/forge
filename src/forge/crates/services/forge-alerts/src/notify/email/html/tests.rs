@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use forge_core::alerts::{AlarmState, Severity};
 use forge_core::notifications::DeliveryEvent;
 use forge_core::{AlarmId, AlertRuleId, DeliveryId, ServerId, SilenceId, Timestamp, WorkspaceId};

@@ -548,7 +548,6 @@ pub(crate) fn disk_usage(df: &Value) -> Value {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

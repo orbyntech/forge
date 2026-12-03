@@ -1,6 +1,5 @@
 //! `Idempotency-Key` on mutations (issue #5, D-074): replay, mismatch,
 //! per-person scope, released keys after failures, header validation.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};

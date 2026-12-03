@@ -6,7 +6,7 @@
 //! `from_core` functions match every variant, so a new variant in the real
 //! enum is a compile error here, and the test checks the wire names agree.
 // Schema-only types: `schemars` reads them, the server never builds a value.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "schema-only types: schemars reads them, the server never builds a value")]
 
 use schemars::JsonSchema;
 

@@ -84,7 +84,6 @@ pub fn renewal_due(not_before: Timestamp, not_after: Timestamp, now: Timestamp) 
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

@@ -206,7 +206,6 @@ fn join(e: &mut LogEvent, line: &str, open: bool) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
     use crate::{ServerId, Timestamp};

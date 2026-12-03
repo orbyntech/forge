@@ -1,5 +1,4 @@
 //! API-level enforcement: authentication, CSRF, Cedar authorization, audit.
-#![allow(clippy::unwrap_used)]
 
 use reqwest::{Method, StatusCode};
 use serde_json::json;

@@ -543,7 +543,6 @@ impl Target {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -953,7 +952,6 @@ impl IngressOp {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod traffic_tests {
 
     #[test]

@@ -1,5 +1,4 @@
 //! Passkeys end to end over the API, with a software authenticator (P-256).
-#![allow(clippy::unwrap_used)]
 
 use reqwest::{Method, StatusCode};
 use ring::rand::SystemRandom;

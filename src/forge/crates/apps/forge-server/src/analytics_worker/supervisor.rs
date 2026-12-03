@@ -556,7 +556,6 @@ async fn stop(mut child: Child, stdin: ChildStdin) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

@@ -1,6 +1,5 @@
 //! Agent certificate renewal: only the node's current certificate renews,
 //! only once renewal is due, and the replaced certificate is revoked.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

@@ -235,7 +235,6 @@ pub(crate) fn db_err(e: sqlx::Error) -> DomainError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // tests: a panic is the failure report
 mod postgres_migration_tests {
     use super::*;
 

@@ -265,7 +265,6 @@ pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

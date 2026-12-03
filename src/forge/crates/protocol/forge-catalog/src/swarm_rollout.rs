@@ -219,7 +219,6 @@ pub fn plan(input: &SwarmPlanInput<'_>) -> Result<SwarmPlan, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::deploy::{CanaryStep, Secs};

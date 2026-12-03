@@ -772,7 +772,6 @@ pub const NETWORK_WAITING_BLOCK: &str = "waiting for a block";
 pub const NETWORK_FAILED: &str = "failed";
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

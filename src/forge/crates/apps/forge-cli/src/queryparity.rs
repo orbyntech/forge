@@ -9,7 +9,13 @@
 //! (`"server_id": "--node"`). A mapping that does not start with `--` is the
 //! reason the parameter has no flag (the command fills it in itself).
 
-#[allow(dead_code, clippy::all, clippy::pedantic, clippy::nursery)]
+#[allow(
+    dead_code,
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    reason = "the server's build script, compiled here for a parity test; its lints belong to that crate"
+)]
 #[path = "../../forge-server/build_routes.rs"]
 mod build_routes;
 

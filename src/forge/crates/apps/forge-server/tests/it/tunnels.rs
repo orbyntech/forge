@@ -3,7 +3,6 @@
 //! plane → agent dial-back → the port), bytes flow both ways, access comes
 //! from an environment role or an explicit grant, raw ports need the
 //! administrator exception, lifetimes are capped, and closing ends every leg.
-#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

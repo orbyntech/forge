@@ -393,7 +393,6 @@ pub(crate) async fn hub_stream(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

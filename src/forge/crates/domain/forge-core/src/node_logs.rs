@@ -255,7 +255,7 @@ pub fn parse_gelf(text: &str, cx: NodeContext) -> Option<NodeMessage> {
     let app = GELF_APP_FIELDS.iter().find_map(|k| o.remove(*k)?.as_str().map(str::to_owned)).filter(|s| !s.is_empty());
     let message = o.remove("short_message").and_then(|v| v.as_str().map(str::to_owned));
     let full = o.remove("full_message").and_then(|v| v.as_str().map(str::to_owned));
-    #[allow(clippy::cast_possible_truncation)] // reason: bounded epoch seconds
+    #[allow(clippy::cast_possible_truncation, reason = "bounded epoch seconds")]
     let ts = o.remove("timestamp").and_then(|v| v.as_f64()).map(|s| (s * 1000.0) as i64).filter(|ms| *ms > 0);
     let level = o
         .remove("level")
@@ -294,7 +294,6 @@ pub fn parse_gelf(text: &str, cx: NodeContext) -> Option<NodeMessage> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
     use crate::logs::LogLevel;

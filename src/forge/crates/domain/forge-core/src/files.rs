@@ -587,7 +587,7 @@ pub const ARCHIVE_MAX_RATIO: u64 = 200;
 /// Items one bulk request may name.
 pub const BULK_MAX_ITEMS: usize = 500;
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -1282,7 +1282,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::unwrap_used)]
     fn new_flags_stay_off_the_wire_when_false_and_default_when_absent() {
         let plain = FileOp::Mkdir { root: RootSpec::Node, path: p("/a"), parents: false };
         let s = serde_json::to_string(&plain).unwrap();

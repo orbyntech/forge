@@ -355,7 +355,6 @@ pub async fn guard(
 pub const HEALTH_PATH: &str = "/api/health";
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // tests
 mod tests {
     use super::*;
 

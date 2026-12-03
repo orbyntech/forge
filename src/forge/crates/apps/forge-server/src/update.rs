@@ -453,7 +453,7 @@ fn restore_previous(a: &Applied, exe: &Path, dist: &Path) -> Vec<String> {
 }
 
 /// Downloads, verifies and installs `rel`. On success the caller restarts.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 pub async fn apply(
     rel: &Release,
     public_key: &str,
@@ -747,7 +747,6 @@ pub mod keys {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

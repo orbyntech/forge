@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used)]
-
 use base64::Engine as _;
 use forge_core::files::{FileOp, RootSpec};
 use serde_json::Value;

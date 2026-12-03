@@ -97,7 +97,6 @@ pub fn url(scheme: ConsoleScheme, host: &str, port: Option<u16>, path: &str) -> 
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

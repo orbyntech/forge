@@ -155,7 +155,7 @@ pub fn cpu_cap(quota_vcpu: f64) -> Option<u32> {
 
     let host = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // reason: validated to 0.1..=256 vCPU
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "validated to 0.1..=256 vCPU")]
     let want = quota_vcpu.ceil() as u32;
     Some(want.clamp(1, host.max(1)))
 }
@@ -676,7 +676,6 @@ mod stale {
     }
 
     #[cfg(all(test, target_os = "linux"))]
-    #[allow(clippy::unwrap_used)] // reason: tests
     mod tests {
         use super::*;
 
@@ -706,7 +705,6 @@ mod stale {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // reason: tests
 mod tests {
     use super::*;
 

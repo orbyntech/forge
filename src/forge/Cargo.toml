@@ -128,6 +128,13 @@ all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 dbg_macro = "warn"
 todo = "warn"
+# The rules in CLAUDE.md that Clippy can check (refactor plan P3). Thresholds
+# and the disallowed clock calls are in clippy.toml.
+expect_used = "warn"
+too_many_arguments = "warn"
+fn_params_excessive_bools = "warn"
+allow_attributes_without_reason = "warn"
+disallowed_methods = "warn"
 
 [profile.release]
 opt-level = 3

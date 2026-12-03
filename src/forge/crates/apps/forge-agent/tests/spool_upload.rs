@@ -1,7 +1,13 @@
 //! The node spool against the real analytics worker listener (D-142):
 //! mTLS, trust rules, file-id dedupe across a worker restart, back-pressure
 //! and end to end from spool to store.
-#![allow(clippy::unwrap_used, clippy::expect_used)] // reason: tests
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
+)]
 
 use std::net::SocketAddr;
 use std::path::Path;
