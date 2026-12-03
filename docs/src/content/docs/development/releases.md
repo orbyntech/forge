@@ -158,8 +158,16 @@ It uses the same pinned image, in-container paths (`/work`, `/cargo`,
 `/work/target/alpine`) and cargo commands as the release, the server build
 and then the CLI build, so Cargo considers the restored DuckDB and the
 CLI's other dependencies up to date. The release then compiles only the
-workspace crates (`forge-*`). The release's **Restore the prebuilt
-DuckDB** step logs one of:
+workspace crates (`forge-*`).
+
+Each Linux target builds in two parallel jobs, **Build <target> (server)**
+and **Build <target> (cli)**. Both restore the artifact. The server job runs
+the server, agent and services command (`alpine.sh build <target> --no-cli`);
+the CLI job runs the CLI command (`--cli-only`). Each job runs the same cargo
+command as a full build, so features unify as before. The package job merges
+their `bin-<target>-<group>` artifacts.
+
+The release's **Restore the prebuilt DuckDB** step logs one of:
 
 - `prebuilt DuckDB restored from …`: DuckDB is not compiled;
 - `prebuilt DuckDB not found` or `mismatched`: the release compiles DuckDB

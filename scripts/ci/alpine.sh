@@ -4,7 +4,7 @@
 # C++ (D-166). Used by release.yml and duckdb-prebuilt.yml; run from the
 # repository root on a Linux runner whose architecture matches <target>.
 #
-#   scripts/ci/alpine.sh build   <target> [--no-cli]  # release cargo builds
+#   scripts/ci/alpine.sh build   <target> [--no-cli|--cli-only]  # release cargo builds
 #   scripts/ci/alpine.sh ref     <target>             # print the GHCR reference
 #   scripts/ci/alpine.sh restore <target>             # pull + unpack; never fails
 #   scripts/ci/alpine.sh pack    <target> <file>      # tar the reusable outputs
@@ -61,7 +61,13 @@ ref() {
 
 case "$cmd" in
   build)
-    cli=true; [ "${3:-}" = --no-cli ] && cli=false
+    # --no-cli: server, agent and services only. --cli-only: the CLI only.
+    # Either way each cargo command is the same as in a full build, so the
+    # prebuilt artifact's fingerprints match and feature unification is
+    # unchanged (refactor plan B2).
+    cli=true; server=true
+    case "${3:-}" in --no-cli) cli=false ;; --cli-only) server=false ;; "") ;; *)
+      echo "::error::alpine.sh build: unknown option ${3}"; exit 2 ;; esac
     in_container '
       trap "chown -R \"$OWNER\" /work/src/forge/target/alpine /cargo" EXIT
       apk add -q --no-cache build-base g++ perl linux-headers
@@ -71,7 +77,9 @@ case "$cmd" in
       # with rerun-if-changed would then rerun (DuckDB too). Their content
       # is checksum-pinned by Cargo.lock, so an old mtime is truthful.
       find /cargo/registry/src -exec touch -h -d "2000-01-01 00:00:00" {} +
-      cargo build -j "$JOBS" --locked --release --target "$T" '"${SERVER_PKGS[*]}"'
+      if [ '"$server"' = true ]; then
+        cargo build -j "$JOBS" --locked --release --target "$T" '"${SERVER_PKGS[*]}"'
+      fi
       if [ '"$cli"' = true ]; then
         # The CLI separately: its keyring features stay out of the server.
         cargo build -j "$JOBS" --locked --release --target "$T" -p forge-cli
