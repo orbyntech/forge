@@ -11,10 +11,18 @@ Orbyn Forge is an open-source (Apache-2.0) Rust orchestration layer for
 Windows and Linux fleets. It drives existing engines (Docker, K3s, Caddy,
 PowerDNS, guacd, databases) and never reimplements them.
 
-- **Done:** Phase 1, the core foundation. It covers identity, Cedar
-  authorization, agents, durable jobs, audit, plugins and the console.
+- **Built so far:** the core foundation (identity, Cedar authorization,
+  agents, durable jobs, audit, plugins, the console) and the features on top
+  of it: services and release rollouts, compose stacks and Swarm, sites and
+  ingress, cluster networking and DNS, the file explorer and SFTP gateway,
+  terminals and port tunnels, health checks, alerts and notifications, logs
+  and analytics, the `forge` CLI and the MCP endpoint. `README.md` has the
+  feature table.
 - **Read first:** `ARCHITECTURE.md`, then `DECISIONS.md`. The product plan is
   `design/plans/inital_plan.md`.
+- **Refactor in progress:** `design/plans/refactor-plan.md` is the ordered
+  plan for code quality, crate structure and build speed.
+  `design/plans/code-quality.md` is the detailed work list it draws on.
 - **Repository:** `github.com/orbyntech/forge` holds the source, releases and
   issues. Contributors fork it and open PRs into `master` (see `CONTRIBUTING.md`).
 
@@ -36,15 +44,15 @@ anywhere else, and don't add new top-level folders for code.
 | Path | Contents |
 | --- | --- |
 | `src/forge/crates/domain/forge-core` | Types, typed ids, access vocabulary, **ports** (traits). No I/O. |
-| `src/forge/crates/services/*` | `forge-authz` (Cedar), `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, … |
+| `src/forge/crates/services/*` | `forge-authz` (Cedar), `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules`. Feature logic belongs here, one crate per product area |
 | `src/forge/crates/adapters/*` | `forge-store` (sqlx repositories and migrations; SQLite default, `postgres` feature), `forge-docker`, `forge-ssh`, `forge-analytics*` |
 | `src/forge/crates/protocol/*` | `forge-proto` (agent wire protocol), `forge-sdk` (WIT, manifest, signing, release feed), `forge-catalog` |
-| `src/forge/crates/apps/*` | `forge-server` (composition root: `src/state.rs`), `forge-agent` (+ helper), `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` |
+| `src/forge/crates/apps/*` | `forge-server` (HTTP API, agent hub, start-up and the composition root `src/state.rs`), `forge-agent` (+ helper), `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` |
 | `src/forge/tools/fleet-sim` | Fleet benchmark (never shipped) |
 | `src/forge/plugins/uptime-probe` | Sample signed plugin (component WAT) |
 | `src/console` | Web console: React, TypeScript, Vite |
 | `docs/` | Astro Starlight docs, served at `/docs/` |
-| `design/` | Product plans (`plans/`) and brand assets (`branding/`) |
+| `design/` | Product plans (`plans/`), the full text of older decisions (`decisions/`) and brand assets (`branding/`) |
 | `scripts/` | Packaging (`packaging/`), CI helpers (`ci/`), developer tools (`dev/`), test labs (`lab/`, `setup_testing/`) |
 | `.claude/agents/` | Subagent definitions for this repo |
 
@@ -93,6 +101,14 @@ target/release/fleet-sim --agents 50 --agents 1000     # updates BENCHMARKS.md
 1. **Dependencies point inward.** Services depend on `forge-core` ports, never
    on `forge-store` or other adapters. Concrete types are wired only in
    `src/forge/crates/apps/forge-server/src/state.rs`.
+   - **Feature logic lives in a service crate**, not in `forge-server`. The
+     server crate holds HTTP handlers, the agent hub, configuration, start-up
+     and wiring. `ARCHITECTURE.md` section 7 has the target crate map.
+   - A new product area starts as a crate under `crates/services/`. A new
+     use case in an existing area goes into that area's crate once it exists.
+   - Existing `forge-server` modules move in the order
+     `design/plans/refactor-plan.md` gives. Don't move them in passing, and
+     don't add new business logic to the ones still waiting.
 2. **Authorize where it takes effect:** in the API handler (`Caller::authorize`),
    the job runner (every step), the agent hub, the agent and the plugin host.
    Never rely on the UI.
@@ -108,8 +124,9 @@ target/release/fleet-sim --agents 50 --agents 1000     # updates BENCHMARKS.md
    - `0001_initial.sql` is the baseline. Add every change as a new migration
      after it, and never edit a released one.
 6. **Steps are idempotent.** A job step may run twice after a crash.
-7. **No Phase 2+ features** (browser access, deployments, proxies, DNS,
-   containers) unless asked. Design the extension points only.
+7. **No new product areas unless asked.** Features on the roadmap that are not
+   built yet (backups, database management, scheduled automation and the
+   like) wait for a request. Design the extension points only.
 
 ## Security rules
 
@@ -126,8 +143,26 @@ target/release/fleet-sim --agents 50 --agents 1000     # updates BENCHMARKS.md
 ## Rust code quality
 
 These rules apply to new and changed code. Known debt is listed in
-`design/plans/code-quality.md`. Do not add to it, and do not start a repo-wide clean-up
-unless asked.
+`design/plans/code-quality.md`, and `design/plans/refactor-plan.md` sets the
+order it is paid down in. Do not add to the debt. Clean-up work follows the
+plan, one step per pull request; do not start a clean-up outside it unless
+asked.
+
+### Shape of a feature
+
+Every feature has the same four parts. `forge-files` is the model.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Types and ports | `forge-core` | Typed ids, serde enums and structs, and the traits (ports) the feature needs from storage, nodes or other engines. No I/O |
+| Service | `crates/services/<area>` | A struct that holds `Arc<dyn Port>` fields. One public method per use case, returning `DomainResult`. All business rules, multi-step writes and reconcilers |
+| Adapter | `crates/adapters/*` | Implements the ports (`forge-store` for SQL). No business rules |
+| Handler | `forge-server/src/api` | Parses the request, authorizes, calls one service method, audits and responds |
+
+Job handlers (`JobHandler`) and background loops belong to the service crate
+of their feature. `state.rs` builds the service and hands it the adapters.
+
+### Rules
 
 - **Thin handlers.**
   - An API handler parses, authorizes, calls, audits and responds.
@@ -165,6 +200,13 @@ unless asked.
 - **Small functions and parameter structs.**
   - No `#[allow(clippy::too_many_arguments)]`.
   - Avoid two or more `bool` parameters.
+- **Small files, one purpose each.**
+  - A new source file stays under 500 lines, not counting tests. Tests go in a
+    sibling `tests.rs` or the crate's `tests/` folder.
+  - A module that needs more becomes a folder with one file per use case and a
+    short `mod.rs` that only declares and re-exports.
+  - Don't add to a file that is already over the limit. Split it first, in its
+    own commit that only moves code.
 - **Every `#[allow(..)]` has a reason comment.**
 
 ### Formatting and blank lines
@@ -248,6 +290,14 @@ pub fn process_orders(orders: &[Order], limit: usize) -> Result<Summary, Error> 
 - Work in that one clone. Don't create git worktrees or sibling copies.
 - Make small commits with imperative subjects.
 - Keep `DECISIONS.md` current for significant choices.
+  - Add an entry with the next number: **Status**, **Decision**, **Why** and
+    optional **Notes**, about 100 words in all. Long background, measurements
+    and rejected options go in the pull request or a file under `design/`.
+  - Never renumber or delete an entry: code comments cite the numbers. When a
+    decision changes, add a new entry and set the old one's status to
+    `Amended by D-NNN` or `Superseded by D-NNN`.
+  - `design/decisions/archive-2026-12.md` holds the full original text of
+    D-001 to D-206. Read it when a short entry is not enough; don't edit it.
 - Tests poll with deadlines, never fixed sleeps. Use real SQLite in `tempfile` dirs.
 - A change is not done until the docs describe it (see `docs/CLAUDE.md`). Also
   keep these current:
