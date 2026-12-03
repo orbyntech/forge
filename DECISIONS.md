@@ -6361,3 +6361,11 @@ hand.
 **Why.** A crash between claiming an approval and recording its outcome left it `approved` forever, looking like it was still running. Replaying it could repeat a change that already happened. Agents retry calls after timeouts; without a key each retry queued another approval the person had to tell apart.
 
 **Trade-offs.** Ten minutes is a guess at the longest synchronous run; a slower run is shown as `unknown` until it finishes. Changes that run directly in `auto` mode leave no record, so a key does not deduplicate them. Recording direct runs, and reconciling `unknown` approvals against job ids, are not done. Identical arguments without a key are never treated as a duplicate, because restarting a service twice can be intended.
+
+## D-213 What an agent reads is redacted, and its sensitive reads are audited
+
+**Decision.** Every result an agent reads passes one function: decode text, apply the tool's field allowlist, then redact. That covers a direct call's result and an approved request's stored result (which `forge_approval_status` returns). Redaction replaces non-empty values under secret-like field names (`password`, `secret`, `token`, `private_key`, `api_key`, `authorization`, `credential`, `cookie`, `dsn`, `sealed`, …) except reference names (`*_id`, `*_at`, `*_count`, `*_keys`, `*_name`), and masks URL passwords in values and error text. Before this, an approved request stored the approver's full REST response, unprojected, for the agent to read. With `[mcp] audit_reads` (default on), each call to `forge_read_file`, `forge_search_files`, `forge_search_logs` or `forge_audit_log` records `mcp.tool.read` with the tool, node, HTTP status and size, never the path, query or contents. An audit write failure is logged and the read still answers, as for other MCP audit events.
+
+**Why.** Field allowlists exist only for some tools; a name-based pass is a backstop for the rest. Reads of files and logs are where an agent can collect data, so a record of who read what kind of thing, and how much, is needed without storing the data again.
+
+**Trade-offs.** Name matching misses secrets under ordinary names, and in free text, and can hide a harmless value under a secret-like name. `{"key": "API_TOKEN", "value": "…"}` pairs are not recognised. Paths are not audited, so the audit shows that a node's files were read, not which ones.

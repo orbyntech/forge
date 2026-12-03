@@ -436,6 +436,22 @@ A successful call returns:
 | `content` | `[{"type": "text", "text": "<JSON of the REST response>"}]` |
 | `structuredContent` | The REST response, when it is a JSON object and the result was not cut |
 
+Before a result reaches the agent, Forge:
+
+1. Decodes text (below).
+2. Keeps only the tool's allowed fields, for tools that have an allowlist
+   ([preview read tools](#preview-read-tools)).
+3. Redacts secrets: a non-empty value under a field name containing
+   `password`, `passwd`, `secret`, `token`, `private_key`, `api_key`,
+   `authorization`, `credential`, `cookie`, `dsn` or `sealed` (any case)
+   becomes `"[redacted]"`, unless the name ends in `_id`, `_ids`, `_at`,
+   `_count`, `_keys` or `_name`. Passwords in URLs become `***`.
+
+The same steps apply to an approved request's stored `result`, which the
+agent reads with `forge_approval_status`, and URL passwords are masked in
+error messages. Redaction cannot find a secret written into free text,
+such as a file or a log line: treat those as sensitive.
+
 Fields ending in `_b64` whose value decodes to UTF-8 text are replaced by
 `_text` fields (for example `content_b64` becomes `content_text`). Results
 over 64 KiB are cut and end with
@@ -529,6 +545,7 @@ item, so the agent can read and act on them:
 | `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers. Also caps clients first seen through a metadata document |
 | `mcp.metadata_allow_local` | boolean | `false` | none | Labs and tests only: read client metadata documents over `http` and from private and loopback addresses |
 | `mcp.preview_tools` | boolean | `false` | none | Offer the [preview read tools](#preview-read-tools) |
+| `mcp.audit_reads` | boolean | `true` | none | Audit each read of file contents, logs or the audit log as `mcp.tool.read`, without contents |
 
 `public_url` sets the issuer, the resource identifier `<public_url>/mcp`
 and the allowed `Origin`.
@@ -706,6 +723,7 @@ send `resource`; it gets `400 invalid_target`.
 | `mcp.approval.decide` (denied) | The person who decided | `reason: "<tool> denied: <approval id>"` | **Deny** |
 | `mcp.approval.decide` (denied) | The person who tried | `reason: "<approval id> (<tool>): <why>"` | An approve or deny was refused: wrong person or session, `step_up_required`, connection or connector revoked, MCP turned off, mode no longer allows it, or already decided or expired |
 | `mcp.approval.cancel` | The person who revoked | `approval`, `connection`, `client_name`, `reason: "connection revoked"` | A pending approval is cancelled because its connection or connector was revoked |
+| `mcp.tool.read` (success or failure) | The person who owns the connection | `tool`, `node`, `http_status`, `bytes`, `via`; never the path, query or contents | `forge_read_file`, `forge_search_files`, `forge_search_logs` or `forge_audit_log` ran, while `[mcp] audit_reads` is on (the default) |
 | `mcp.tool.denied` (denied) | The person who owns the connection | `tool`, `reason`, `via` | Forge refused a call before it reached a handler: a read-only connection, the rate or concurrency limit, or too many pending approvals |
 
 Every event the API records during a connector's tool call, including
@@ -721,4 +739,4 @@ person as the actor and add:
 ```json
 "via": {"approval": "ap_<random>", "connector": "Claude"}
 ```
-Reads are not audited, as in the console.
+Other reads are not audited, as in the console.

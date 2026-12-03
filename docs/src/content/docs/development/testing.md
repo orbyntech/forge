@@ -31,6 +31,7 @@ the server binary. Nothing security-relevant is mocked.
 | MCP: concurrent requests never pass the pending-approval cap; the server-wide call bound holds | `mcp.rs` — `concurrent_requests_never_pass_the_pending_approval_cap`; `src/api/mcp.rs` — `the_server_wide_bound_holds_across_connections_and_frees_on_drop` |
 | MCP: scoped connections reach only their projects and environments; bad scopes are refused | `mcp.rs` — `scoped_connections_reach_only_their_projects_and_environments` |
 | MCP: an operation key names one change; a run Forge never finished becomes `unknown` and never runs again | `mcp.rs` — `an_operation_key_names_one_change_however_often_it_is_asked`, `a_run_forge_never_finished_is_unknown_and_never_runs_again` |
+| MCP: sensitive reads are audited without contents; results and approval results are redacted | `mcp.rs` — `sensitive_reads_are_audited_without_their_contents`; unit tests in `src/api/mcp/redact.rs` |
 | MCP: stable tool catalog, bounded rate-limit table | `src/api/mcp.rs` — `the_catalog_is_unchanged`, `schemas_are_closed_objects_without_header_mirrors`, `the_connection_table_is_bounded_and_never_evicts_a_live_limit` |
 
 ## Per crate

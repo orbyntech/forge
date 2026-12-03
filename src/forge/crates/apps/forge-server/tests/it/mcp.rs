@@ -1613,3 +1613,38 @@ async fn a_run_forge_never_finished_is_unknown_and_never_runs_again() {
     h.app.state.store.finish_approval(&id, "executed", Some(&done), None).await.unwrap();
     assert_eq!(approval(&web, &id).await["status"], "executed");
 }
+
+/// `mcp.tool.read` entries in the audit log.
+async fn read_entries(web: &Client) -> Vec<Value> {
+    let (_, log) = web.get("/api/v1/audit?action=mcp.tool.read&limit=200").await;
+
+    log.as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn sensitive_reads_are_audited_without_their_contents() {
+    let h = start_mcp_with(|_| {}).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "read_only").await;
+
+    // An ordinary read leaves no read entry; the audit log is a sensitive one.
+    rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_nodes", "arguments": {} })).await;
+    assert!(read_entries(&web).await.is_empty());
+
+    let audit = json!({ "name": "forge_audit_log", "arguments": { "limit": 5 } });
+    let r = rpc_ok(&h, &access, "tools/call", audit).await;
+    assert!(r["result"]["isError"].is_null(), "{r}");
+
+    let entries = read_entries(&web).await;
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let e = entries[0].to_string();
+    assert!(e.contains("forge_audit_log") && e.contains("\"bytes\"") && e.contains("\"http_status\":200"), "{e}");
+    assert!(!e.contains("connector.approve"), "the contents stay out: {e}");
+
+    // Off: nothing is recorded.
+    let quiet = start_mcp_with(|c| c.mcp.audit_reads = false).await;
+    let web = Client::login(&quiet.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&quiet, &web, "read_only").await;
+    rpc_ok(&quiet, &access, "tools/call", json!({ "name": "forge_audit_log", "arguments": {} })).await;
+    assert!(read_entries(&web).await.is_empty());
+}

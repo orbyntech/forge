@@ -303,6 +303,9 @@ pub struct McpSettings {
     /// deployments, releases, sites). Off until per-connection data scopes
     /// exist.
     pub preview_tools: bool,
+    /// Audit each MCP read of file contents, logs or the audit log
+    /// (`mcp.tool.read`, without contents).
+    pub audit_reads: bool,
 }
 
 impl Default for McpSettings {
@@ -313,6 +316,7 @@ impl Default for McpSettings {
             registrations_per_hour: 30,
             metadata_allow_local: false,
             preview_tools: false,
+            audit_reads: true,
         }
     }
 }

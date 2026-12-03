@@ -34,6 +34,7 @@ use crate::mcp_guard::{Guard, Target, TargetKind};
 use crate::state::AppState;
 
 pub mod protocol;
+pub mod redact;
 
 /// Revisions negotiated through `initialize`, newest first.
 pub const PROTOCOL_VERSIONS: &[&str] = protocol::LEGACY_VERSIONS;
@@ -1266,14 +1267,17 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
     };
 
     drop(slot);
-    let mut value: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes)));
+    let value: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes)));
 
-    if !status.is_success() {
-        return Ok(tool_error(explain(status, &value)));
+    if SENSITIVE_READS.contains(&t.name) && state.config.mcp.audit_reads {
+        read_audited(state, c, t, &args, ReadOutcome { status, bytes: bytes.len() }).await;
     }
 
-    decode_text(&mut value);
-    project(t.name, &mut value);
+    if !status.is_success() {
+        return Ok(tool_error(redact::redact_text(&explain(status, &value))));
+    }
+
+    let value = agent_view(t.name, value);
     let text = serde_json::to_string(&value).unwrap_or_default();
     if text.len() > MAX_RESULT_BYTES {
         let mut end = MAX_RESULT_BYTES;
@@ -1592,6 +1596,43 @@ fn keep(v: &mut Value, fields: &[&str]) {
 /// Per-tool allowlist applied to a REST result before the model sees it
 /// (default deny for the preview tools that need one). Tools not named
 /// here return the handler's own view.
+/// A REST result as an agent may see it: text decoded, cut to the tool's
+/// allowed fields, secrets redacted (D-209, D-213). Direct calls and
+/// approval results both pass through here.
+pub(crate) fn agent_view(tool: &str, mut v: Value) -> Value {
+    decode_text(&mut v);
+    project(tool, &mut v);
+    redact::redact(&mut v);
+
+    v
+}
+
+/// Reads that return contents someone else wrote (files, logs, the audit
+/// log): each call is audited when `[mcp] audit_reads` is on (D-213).
+const SENSITIVE_READS: [&str; 4] = ["forge_read_file", "forge_search_files", "forge_search_logs", "forge_audit_log"];
+
+/// How a sensitive read ended, for its audit entry.
+struct ReadOutcome {
+    status: StatusCode,
+    bytes: usize,
+}
+
+/// Records a sensitive read: which tool, which node, how it ended and how
+/// much it returned. Never the contents, the path or the query.
+async fn read_audited(state: &AppState, c: &AgentConnection, t: &Tool, args: &Value, o: ReadOutcome) {
+    let actor = forge_core::Principal::User(c.user_id).to_string();
+    let outcome = if o.status.is_success() { AuditOutcome::Success } else { AuditOutcome::Failure };
+    let node = args.get("node").and_then(Value::as_str).map(|n| n.chars().take(64).collect::<String>());
+    let ev = AuditEvent::new(&actor, "mcp.tool.read", EntityRef::platform(), outcome).with_details(json!({
+        "tool": t.name, "node": node, "http_status": o.status.as_u16(), "bytes": o.bytes,
+        "via": { "connector": c.client_name, "client_id": c.client_id, "connection": c.id, "mode": c.mode },
+    }));
+
+    if let Err(e) = state.audit.append(ev).await {
+        tracing::error!(error = %e, "audit write failed");
+    }
+}
+
 fn project(tool: &str, v: &mut Value) {
     match tool {
         "forge_list_sites" | "forge_get_site" => keep(v, SITE_FIELDS),

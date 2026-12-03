@@ -236,9 +236,11 @@ pub async fn approve(
         )
         .await;
 
+    // The stored outcome is what the agent reads back, so it passes the same
+    // projection and redaction as a direct call's result (D-213).
     let (status, result, error) = match run(&router, &headers, &a).await {
-        Ok(v) => ("executed", Some(v), None),
-        Err(e) => ("failed", None, Some(e)),
+        Ok(v) => ("executed", Some(super::mcp::agent_view(&a.action, v)), None),
+        Err(e) => ("failed", None, Some(super::mcp::redact::redact_text(&e))),
     };
 
     state.store.finish_approval(&id, status, result.as_ref(), error.as_deref()).await?;
