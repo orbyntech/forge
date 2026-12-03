@@ -21,9 +21,9 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, develop]
   pull_request:
-    branches: [master]
+    branches: [master, develop]
   workflow_dispatch:
     inputs:
       full:
@@ -70,7 +70,7 @@ jobs:
           full=false
           [ "$EVENT" = workflow_dispatch ] && [ "$FULL_INPUT" = true ] && full=true
           [ "$REF" = refs/heads/master ] && [ "$EVENT" = push ] && full=true
-          [ "$EVENT" = pull_request ] && [ "$BASE_REF" = master ] && full=true
+          [ "$EVENT" = pull_request ] && { [ "$BASE_REF" = master ] || [ "$BASE_REF" = develop ]; } && full=true
           case "$MSG" in *"[full-ci]"*) full=true ;; esac
 
           base="$PR_BASE"; [ -n "$base" ] || base="$BEFORE"
