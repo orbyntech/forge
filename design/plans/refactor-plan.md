@@ -109,6 +109,53 @@ build the server, agent and worker (only workspace crates compile, with fat
 LTO), and 7.5 minutes to build the CLI, which recompiles about 100
 dependencies that are not in the prebuilt artifact.
 
+### Build timings
+
+Step P1, measured on `master` at `360609f` on 2026-12-03 with rustc 1.100.0:
+`cargo build --workspace --timings` into an empty target directory, no
+sccache, on a 16-thread Xeon E5-2620 v2 with 62 GiB of memory. Other work ran
+on the machine during the `dev` build, so treat it as within a minute or so.
+
+| Profile | Wall time | Units | Critical path |
+| --- | --- | --- | --- |
+| `dev` | 12 min 30 s | 847 | `forge-server` library (527 s, from 194 s to 721 s) |
+| `perf` (thin LTO, 16 codegen units) | 20 min 23 s | 939 | `forge-server` library (685 s, from 341 s to 1,026 s), then its binary (162 s) |
+
+The ten slowest units. A unit is one crate target; the `perf` binaries
+include their link-time optimisation:
+
+| # | `dev` | Time | `perf` | Time |
+| --- | --- | --- | --- | --- |
+| 1 | `libduckdb-sys` build script | 636 s | `libduckdb-sys` build script | 1,017 s |
+| 2 | `forge-server` library | 527 s | `forge-cli` binary | 699 s |
+| 3 | `forge-agent` library | 119 s | `forge-server` library | 685 s |
+| 4 | `cranelift-codegen` | 109 s | `forge-agent-helper` binary | 567 s |
+| 5 | `forge-cli` binary | 103 s | `fleet-sim` binary | 422 s |
+| 6 | `cedar-policy-core` | 91 s | `forge-agent` binary | 373 s |
+| 7 | `wasmtime` | 46 s | `forge-plugin-runner` binary | 287 s |
+| 8 | `forge-catalog` | 44 s | `forge-server` binary | 162 s |
+| 9 | `forge-store` | 42 s | `libsqlite3-sys` build script | 159 s |
+| 10 | `cranelift-assembler-x64` | 36 s | `cedar-policy-core` | 139 s |
+
+`libduckdb-sys` is the longest unit in both profiles but runs alongside the
+rest; `forge-server` decides the wall time. In `perf`, five binaries spend
+five to twelve minutes each in thin LTO.
+
+**CI with a cold cache.** The last **Rust (Linux)** job without a cache
+(`rust-cache`: "No cache found") is run 46147258748, a push to `master` at
+`a4fb079` on 2026-11-28:
+
+| Step | Cold (2026-11-28) | Warm (run 47062391104, 2026-12-03) |
+| --- | --- | --- |
+| Clippy | 11 min 3 s | 1 min 4 s |
+| Build agent and worker binaries | 8 min 54 s | 27 s |
+| Test | 7 min 46 s | 6 min 22 s |
+| **Rust (Linux) job** | **28 min 25 s** | **8 min 56 s** |
+| Whole CI run | 28 min 45 s | 9 min 0 s |
+
+In the cold run the other jobs ran alongside: **cargo deny + cargo audit**
+4 min 6 s, **Store on PostgreSQL** 3 min 45 s, **UI and docs** 31 s.
+
 ## The target in short
 
 `CLAUDE.md` ("Shape of a feature") and `ARCHITECTURE.md` section 7 are the
@@ -494,7 +541,7 @@ its own.
 
 | Step | Title | Size | Status |
 | --- | --- | --- | --- |
-| P1 | Record build timings | S | Open |
+| P1 | Record build timings | S | Done |
 | P2 | Debt guardrail | M | Done |
 | P3 | Lints match the rules | M | Open |
 | P4 | Refresh the work list | S | Open |
