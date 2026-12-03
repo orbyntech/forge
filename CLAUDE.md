@@ -87,7 +87,7 @@ target/release/fleet-sim --agents 50 --agents 1000     # updates BENCHMARKS.md
 
 - `--release` (fat LTO, one codegen unit) is for shipping. Use `perf` locally.
 - sccache: set `[build] rustc-wrapper = "sccache"` in your user-level
-  `~/.cargo/config.toml`, **never** in the repo's `src/forge/.cargo/config.toml`, where it
+  `~/.cargo/config.toml` (it also caches DuckDB's C++, D-211), **never** in the repo's `src/forge/.cargo/config.toml`, where it
   breaks CI and `cross`. `python3 scripts/dev/build_env.py` reports your setup.
 - Reclaim disk with `python3 scripts/dev/build_env.py --sweep` before `cargo clean`.
 - On Windows, build on the Windows filesystem, not through WSL on `/mnt/<drive>`.

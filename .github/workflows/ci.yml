@@ -107,6 +107,10 @@ jobs:
     name: Rust (Linux)
     timeout-minutes: 90
     runs-on: ubuntu-latest
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      CC: sccache cc
+      CXX: sccache c++
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -115,6 +119,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/forge
+      # DuckDB's bundled C++ (and the other C/C++ build scripts) through
+      # sccache with the Actions cache, so a cold rust-cache run, e.g. after a
+      # Cargo.lock change, does not compile DuckDB again. Rust compiles stay
+      # with rust-cache (refactor plan B3, D-211).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Format
         run: cargo fmt --all -- --check
       # Counts of known debt (Result<_, String>, state.store in handlers, json!,
@@ -132,6 +141,9 @@ jobs:
         env:
           FORGE_REQUIRE_AGENT_BIN: "1"
           FORGE_REQUIRE_WORKER_BIN: "1"
+      - name: sccache statistics
+        if: always()
+        run: sccache --show-stats
 
   rust-windows:
     defaults:
@@ -172,12 +184,21 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.store == 'true' }}
     timeout-minutes: 60
     runs-on: ubuntu-latest
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      CC: sccache cc
+      CXX: sccache c++
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/forge
+      # DuckDB's bundled C++ (and the other C/C++ build scripts) through
+      # sccache with the Actions cache, so a cold rust-cache run, e.g. after a
+      # Cargo.lock change, does not compile DuckDB again. Rust compiles stay
+      # with rust-cache (refactor plan B3, D-211).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Build with PostgreSQL driver
         run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo build -p forge-server --features postgres
 

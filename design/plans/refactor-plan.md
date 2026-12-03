@@ -270,6 +270,14 @@ everything else.
   that has never built DuckDB does not compile C++, and the release build is
   unchanged.
 - **Record:** a new decision that amends D-143 and D-166.
+- **Outcome (option 2, D-211):** both checks passed, but the official
+  linux-amd64 library needs an x86-64-v3 CPU (it fails with "Illegal
+  instruction" on the P1 machine) and linking it needs new build crates, so
+  the maintainer chose sccache. "Done when" for option 2: a clean build with a
+  warm cache compiles no C++. Measured on the P1 machine,
+  `cargo test -p forge-analytics-duckdb --no-run` into an empty target
+  directory: 476 s cold, 83 s warm, with 316 of 316 C/C++ compiles from the
+  cache. CI's Linux jobs send C/C++ to sccache with the Actions cache.
 
 #### B4. `cargo deny` no longer breaks unrelated pull requests (S)
 
@@ -536,7 +544,7 @@ its own.
 | Decision | Options | Needed before |
 | --- | --- | --- |
 | Web console work | After stage 3 (current choice), or alongside stage 2 | Stage 2 |
-| DuckDB outside releases | Prebuilt library, or cached compile | B3, after its two checks |
+| DuckDB outside releases | Cached compile (option 2), chosen; see D-211 | Decided |
 | Thin LTO for releases | Keep fat LTO, or switch | B6, after its numbers |
 | `forge-workloads` and `forge-stacks` | Two crates with shared types in `forge-core`, or one crate | S1 |
 
@@ -551,7 +559,7 @@ its own.
 | P5 | `ARCHITECTURE.md` section 5 | S | Done |
 | B1 | Prebuild the CLI's dependencies | S | Done (verify on the next release) |
 | B2 | Parallel release builds | M | Open |
-| B3 | DuckDB without compiling | M | Open |
+| B3 | DuckDB without compiling | M | Done |
 | B4 | `cargo deny` scheduling | S | Done |
 | B5 | Smaller dependency tree | M | Open |
 | B6 | Thin LTO decision | S | Open |
