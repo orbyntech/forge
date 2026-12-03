@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 use forge_core::model::Approval;
-use forge_core::ports::ApprovalRepository;
+use forge_core::ports::{ApprovalRepository, ApprovalSweep, Queued};
 use forge_core::*;
 use sqlx::any::AnyRow;
 
@@ -24,6 +24,7 @@ fn approval_row(r: &AnyRow) -> DomainResult<Approval> {
         summary: text(r, "summary")?,
         mfa_required: flag(r, "mfa_required")?,
         status: text(r, "status")?,
+        operation_key: opt_text(r, "operation_key")?,
         created_at: ts(r, "created_at")?,
         expires_at: ts(r, "expires_at")?,
         decided_by: opt_text(r, "decided_by")?.and_then(|s| s.parse().ok()),
@@ -40,8 +41,8 @@ where
 {
     sqlx::query(
         "INSERT INTO approvals (id, kind, user_id, connection_id, requester, action, request, summary, mfa_required,
-                                status, created_at, expires_at, decided_by, decided_at, result, error)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                                status, created_at, expires_at, decided_by, decided_at, result, error, operation_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(&a.id)
     .bind(&a.kind)
@@ -59,6 +60,7 @@ where
     .bind(a.decided_at.map(|t| t.0))
     .bind(a.result.as_ref().map(ToString::to_string))
     .bind(a.error.clone())
+    .bind(a.operation_key.clone())
     .execute(e)
     .await
     .map_err(db_err)?;
@@ -72,7 +74,7 @@ impl ApprovalRepository for Store {
         insert(self.pool(), a).await
     }
 
-    async fn create_approval_capped(&self, a: &Approval, cap: u64) -> DomainResult<bool> {
+    async fn create_approval_capped(&self, a: &Approval, cap: u64) -> DomainResult<Queued> {
         let Some(conn) = a.connection_id.as_deref() else {
             return Err(DomainError::Invalid("a capped approval needs a connection".into()));
         };
@@ -88,7 +90,21 @@ impl ApprovalRepository for Store {
             .map_err(db_err)?;
 
         if locked.rows_affected() != 1 {
-            return Ok(false);
+            return Ok(Queued::Full);
+        }
+
+        // Under the same lock, so two calls with one key cannot both insert.
+        if let Some(key) = &a.operation_key {
+            let r = sqlx::query("SELECT * FROM approvals WHERE connection_id = $1 AND operation_key = $2")
+                .bind(conn)
+                .bind(key)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_err)?;
+
+            if let Some(r) = r {
+                return Ok(Queued::Existing(Box::new(approval_row(&r)?)));
+            }
         }
 
         let r = sqlx::query(
@@ -101,13 +117,13 @@ impl ApprovalRepository for Store {
         .map_err(db_err)?;
 
         if u64::try_from(int(&r, "n")?).unwrap_or(u64::MAX) >= cap {
-            return Ok(false);
+            return Ok(Queued::Full);
         }
 
         insert(&mut *tx, a).await?;
         tx.commit().await.map_err(db_err)?;
 
-        Ok(true)
+        Ok(Queued::Created)
     }
 
     async fn get_approval(&self, id: &str) -> DomainResult<Option<Approval>> {
@@ -171,32 +187,48 @@ impl ApprovalRepository for Store {
         result: Option<&serde_json::Value>,
         error: Option<&str>,
     ) -> DomainResult<()> {
-        sqlx::query("UPDATE approvals SET status = $1, result = $2, error = $3 WHERE id = $4")
-            .bind(status)
-            .bind(result.map(ToString::to_string))
-            .bind(error)
-            .bind(id)
-            .execute(self.pool())
-            .await
-            .map_err(db_err)?;
+        // A run that outlived the sweep's patience still records its outcome.
+        sqlx::query(
+            "UPDATE approvals SET status = $1, result = $2, error = $3
+             WHERE id = $4 AND status IN ('approved', 'unknown')",
+        )
+        .bind(status)
+        .bind(result.map(ToString::to_string))
+        .bind(error)
+        .bind(id)
+        .execute(self.pool())
+        .await
+        .map_err(db_err)?;
+
         Ok(())
     }
 
-    async fn sweep_approvals(&self, now: Timestamp, drop_before: Timestamp) -> DomainResult<u64> {
+    async fn sweep_approvals(&self, sweep: ApprovalSweep) -> DomainResult<u64> {
         let expired =
             sqlx::query("UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= $1")
-                .bind(now.0)
-                .execute(self.pool())
-                .await
-                .map_err(db_err)?;
-        let dropped =
-            sqlx::query("DELETE FROM approvals WHERE status <> 'pending' AND status <> 'approved' AND created_at < $1")
-                .bind(drop_before.0)
+                .bind(sweep.now.0)
                 .execute(self.pool())
                 .await
                 .map_err(db_err)?;
 
-        Ok(expired.rows_affected() + dropped.rows_affected())
+        // Claimed but never finished: Forge stopped mid-run. Never replayed.
+        let unknown = sqlx::query(
+            "UPDATE approvals SET status = 'unknown',
+                    error = 'Forge stopped before it recorded the outcome: check the target before asking again'
+             WHERE status = 'approved' AND decided_at < $1",
+        )
+        .bind(sweep.stale_before.0)
+        .execute(self.pool())
+        .await
+        .map_err(db_err)?;
+        let dropped =
+            sqlx::query("DELETE FROM approvals WHERE status <> 'pending' AND status <> 'approved' AND created_at < $1")
+                .bind(sweep.drop_before.0)
+                .execute(self.pool())
+                .await
+                .map_err(db_err)?;
+
+        Ok(expired.rows_affected() + unknown.rows_affected() + dropped.rows_affected())
     }
 
     async fn cancel_pending_approvals(

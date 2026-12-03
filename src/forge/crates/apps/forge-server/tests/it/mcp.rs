@@ -1531,3 +1531,85 @@ async fn scoped_connections_reach_only_their_projects_and_environments() {
     let scopes: Vec<&Value> = apps["connections"].as_array().unwrap().iter().map(|c| &c["scope"]).collect();
     assert!(scopes.iter().any(|s| s["projects"] == json!([project_b])), "{apps}");
 }
+
+#[tokio::test]
+async fn an_operation_key_names_one_change_however_often_it_is_asked() {
+    let h = start_mcp("ask").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+    let refresh = |stack: &str, key: &str| {
+        json!({ "name": "forge_refresh_stack", "arguments": { "stack": stack, "operation_key": key } })
+    };
+
+    // Change tools take a key; reads do not.
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let schema = |n: &str| tools.iter().find(|t| t["name"] == n).unwrap()["inputSchema"].clone();
+    assert!(schema("forge_refresh_stack")["properties"]["operation_key"].is_object());
+    assert!(schema("forge_list_nodes")["properties"]["operation_key"].is_null());
+
+    // A retry returns the first request; nothing new is queued.
+    let first = rpc_ok(&h, &access, "tools/call", refresh(STACK, "retry-1")).await;
+    let again = rpc_ok(&h, &access, "tools/call", refresh(STACK, "retry-1")).await;
+    let id = first["result"]["structuredContent"]["approval_id"].as_str().unwrap();
+    assert_eq!(again["result"]["structuredContent"]["approval_id"], id, "{again}");
+    assert_eq!(pending(&web).await, 1);
+    assert_eq!(approval(&web, id).await["operation_key"], "retry-1");
+
+    // The key outlives the decision: a denied change stays denied.
+    let (s, _) = web.post(&format!("/api/v1/approvals/{id}/deny"), json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    let after = rpc_ok(&h, &access, "tools/call", refresh(STACK, "retry-1")).await;
+    assert_eq!(after["result"]["structuredContent"]["status"], "denied", "{after}");
+    assert_eq!(pending(&web).await, 0);
+
+    // One key, one change: other arguments are refused.
+    let other = rpc_ok(&h, &access, "tools/call", refresh("01a1d3c4-8250-754a-988c-8474d92c6a86", "retry-1")).await;
+    assert_eq!(other["result"]["isError"], true);
+    assert!(other["result"]["content"][0]["text"].as_str().unwrap().contains("different change"), "{other}");
+
+    // Keys are short plain strings, and only for changes.
+    let r = rpc_ok(&h, &access, "tools/call", refresh(STACK, "no spaces")).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let read = json!({ "name": "forge_list_nodes", "arguments": { "operation_key": "k" } });
+    let r = rpc_ok(&h, &access, "tools/call", read).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // Another connection's keys are its own.
+    let other_access = connected(&h, &web, "ask").await;
+    let r = rpc_ok(&h, &other_access, "tools/call", refresh(STACK, "retry-1")).await;
+    assert_ne!(r["result"]["structuredContent"]["approval_id"], id, "{r}");
+}
+
+#[tokio::test]
+async fn a_run_forge_never_finished_is_unknown_and_never_runs_again() {
+    use forge_core::ports::ApprovalRepository as _;
+
+    let h = start_mcp("ask").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+    let id = ask(&h, &access, "forge_refresh_stack").await;
+
+    // Forge stopped after claiming the approval and before recording the
+    // outcome: approved long ago, nothing finished.
+    let a = h.app.state.store.get_approval(&id).await.unwrap().unwrap();
+    let long_ago = forge_core::Timestamp(h.app.state.clock.now().0 - 11 * 60 * 1000);
+    assert!(h.app.state.store.decide_approval(&id, "approved", a.user_id, long_ago).await.unwrap());
+    let claimed = h.app.state.store.get_approval(&id).await.unwrap().unwrap();
+    assert_eq!(claimed.status, "approved", "{claimed:?}");
+
+    let seen = approval(&web, &id).await;
+    assert_eq!(seen["status"], "unknown", "{seen}");
+    assert!(seen["error"].as_str().unwrap().contains("check the target"), "{seen}");
+
+    let (s, _) = web.post(&format!("/api/v1/approvals/{id}/approve"), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "an unknown run is never approved again");
+    let status = json!({ "name": "forge_approval_status", "arguments": { "approval": id } });
+    let st = rpc_ok(&h, &access, "tools/call", status).await;
+    assert_eq!(st["result"]["structuredContent"]["status"], "unknown", "{st}");
+
+    // A run that was only slow still records what happened.
+    let done = json!({ "ok": true });
+    h.app.state.store.finish_approval(&id, "executed", Some(&done), None).await.unwrap();
+    assert_eq!(approval(&web, &id).await["status"], "executed");
+}

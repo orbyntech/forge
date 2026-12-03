@@ -654,6 +654,34 @@ pub(crate) fn still_allowed(name: &str, mode: AgentMode) -> bool {
     tool(name).is_some_and(|t| usable(t, mode))
 }
 
+/// The argument every change tool takes for its operation key (D-212).
+const OPERATION_KEY: &str = "operation_key";
+const MAX_OPERATION_KEY: usize = 128;
+const OPERATION_KEY_PATTERN: &str = "^[A-Za-z0-9._:-]{1,128}$";
+
+/// Takes the operation key out of a change's arguments: it is Forge's, not
+/// the REST endpoint's. `Err` for a key that is not a short plain string.
+fn take_operation_key(t: &Tool, args: &mut Value) -> Result<Option<String>, String> {
+    if t.effect == Effect::Read {
+        return Ok(None);
+    }
+
+    let Some(v) = args.as_object_mut().and_then(|m| m.remove(OPERATION_KEY)) else {
+        return Ok(None);
+    };
+
+    let ok = |k: &str| {
+        !k.is_empty()
+            && k.len() <= MAX_OPERATION_KEY
+            && k.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+    };
+
+    match v.as_str() {
+        Some(k) if ok(k) => Ok(Some(k.to_owned())),
+        _ => Err(format!("`{OPERATION_KEY}` must be 1-{MAX_OPERATION_KEY} letters, digits, '.', '_', ':' or '-'")),
+    }
+}
+
 fn input_schema(t: &Tool) -> Value {
     let mut props = Map::new();
     let mut required = Vec::new();
@@ -669,6 +697,19 @@ fn input_schema(t: &Tool) -> Value {
         if a.required {
             required.push(a.name);
         }
+    }
+
+    if t.effect != Effect::Read {
+        props.insert(
+            OPERATION_KEY.into(),
+            json!({
+                "type": "string",
+                "description": "Your own id for this change (1-128 letters, digits, '.', '_', ':' or '-'). Asking \
+                                again with the same key returns the first request instead of a second one.",
+                "pattern": OPERATION_KEY_PATTERN,
+                "maxLength": MAX_OPERATION_KEY,
+            }),
+        );
     }
 
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })
@@ -1110,7 +1151,7 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
         return Err((protocol::INVALID_PARAMS, format!("unknown tool `{name}`")));
     };
 
-    let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let mut args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
 
     // Modern schemas say what they mean: a null is not "left out". Legacy
     // clients keep the older reading (null = omitted).
@@ -1119,6 +1160,11 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
     {
         return Ok(tool_error(format!("`{k}` must not be null: leave it out instead")));
     }
+
+    let key = match take_operation_key(t, &mut args) {
+        Ok(k) => k,
+        Err(m) => return Ok(tool_error(m)),
+    };
 
     let mut verdict = call_decision(t, c.mode, &args);
 
@@ -1187,7 +1233,9 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
                 }
             };
 
-            return queue(state, c, t, &args, console, target.as_ref()).await;
+            let ask = Ask { tool: t, args: &args, target: target.as_ref(), key: key.as_deref() };
+
+            return queue(state, c, ask, console).await;
         }
         Decision::Run => {}
     }
@@ -1263,12 +1311,12 @@ const APPROVAL_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 async fn queue(
     state: &AppState,
     c: &AgentConnection,
-    t: &Tool,
-    args: &Value,
+    ask: Ask<'_>,
     console: &str,
-    target: Option<&Target>,
 ) -> Result<Value, (i64, String)> {
-    use forge_core::ports::ApprovalRepository;
+    use forge_core::ports::{ApprovalRepository, Queued};
+
+    let Ask { tool: t, args, target, key } = ask;
 
     let (method, uri, body) = match plan_request(t, args) {
         Ok(p) => p,
@@ -1277,11 +1325,8 @@ async fn queue(
 
     // Expired requests no longer count against the limit; old decided ones go.
     let now = state.clock.now();
-    state
-        .store
-        .sweep_approvals(now, forge_core::Timestamp(now.0 - APPROVAL_RETENTION_MS))
-        .await
-        .map_err(|e| (-32603, e.to_string()))?;
+    sweep_approvals(state).await.map_err(|e| (-32603, e.to_string()))?;
+
     let a = forge_core::model::Approval {
         id: format!("ap_{}", forge_secrets::crypto::random_token::<12>()),
         kind: "mcp.tool".into(),
@@ -1293,6 +1338,7 @@ async fn queue(
         summary: format!("{}: {method} {uri}{}", t.title, target.map_or("", target_note)),
         mfa_required: needs_mfa(t),
         status: "pending".into(),
+        operation_key: key.map(str::to_owned),
         created_at: now,
         expires_at: forge_core::Timestamp(now.0 + APPROVAL_TTL_MS),
         decided_by: None,
@@ -1303,12 +1349,25 @@ async fn queue(
 
     // The cap is checked and the row written in one transaction, so racing
     // calls cannot pass it together.
-    let created =
+    let queued =
         state.store.create_approval_capped(&a, MAX_PENDING_APPROVALS).await.map_err(|e| (-32603, e.to_string()))?;
 
-    if !created {
-        denied(state, c, t.name, "too many requests waiting for approval").await;
-        return Ok(tool_error("too many requests are waiting for approval; ask the person to decide them first"));
+    match queued {
+        Queued::Created => {}
+        Queued::Full => {
+            denied(state, c, t.name, "too many requests waiting for approval").await;
+            return Ok(tool_error("too many requests are waiting for approval; ask the person to decide them first"));
+        }
+        Queued::Existing(first) => {
+            // The same key names one change: same tool, same arguments.
+            if first.action != t.name || first.request["arguments"] != *args {
+                return Ok(tool_error(format!(
+                    "`{OPERATION_KEY}` was already used for a different change; use a new key"
+                )));
+            }
+
+            return Ok(pending_answer(&first, console));
+        }
     }
 
     let actor = forge_core::Principal::User(c.user_id).to_string();
@@ -1322,16 +1381,55 @@ async fn queue(
         tracing::error!(error = %e, "audit write failed");
     }
 
+    Ok(pending_answer(&a, console))
+}
+
+/// One change a call asks a person to approve.
+struct Ask<'a> {
+    tool: &'a Tool,
+    args: &'a Value,
+    target: Option<&'a Target>,
+    key: Option<&'a str>,
+}
+
+/// What the agent hears about a queued approval: a new one, or the first
+/// one asked for with the same operation key, in whatever state it is now.
+fn pending_answer(a: &forge_core::model::Approval, console: &str) -> Value {
     let url = format!("{console}/approvals?id={}", a.id);
 
-    Ok(json!({
-        "content": [{ "type": "text", "text": format!(
+    let text = if a.status == "pending" {
+        format!(
             "Waiting for approval {}: the person who connected you approves or denies it in the Forge console \
              ({url}). It expires in 15 minutes. Check the outcome with forge_approval_status.",
             a.id
-        ) }],
-        "structuredContent": { "approval_id": a.id, "status": "pending", "url": url, "expires_at": a.expires_at },
-    }))
+        )
+    } else {
+        format!("Approval {} was asked for before and is {}. Check it with forge_approval_status.", a.id, a.status)
+    };
+
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "structuredContent": { "approval_id": a.id, "status": a.status, "url": url, "expires_at": a.expires_at },
+    })
+}
+
+/// How long an approved request may run before a sweep calls its outcome
+/// unknown. Approving runs the request inside the approve call, so a live
+/// run takes far less; a claim this old means Forge stopped mid-run.
+const APPROVAL_RUN_LIMIT_MS: i64 = 10 * 60 * 1000;
+
+/// Expires, settles and drops approvals (D-073, D-212).
+pub(crate) async fn sweep_approvals(state: &AppState) -> forge_core::DomainResult<u64> {
+    use forge_core::ports::{ApprovalRepository, ApprovalSweep};
+
+    let now = state.clock.now();
+    let sweep = ApprovalSweep {
+        now,
+        stale_before: forge_core::Timestamp(now.0 - APPROVAL_RUN_LIMIT_MS),
+        drop_before: forge_core::Timestamp(now.0 - APPROVAL_RETENTION_MS),
+    };
+
+    state.store.sweep_approvals(sweep).await
 }
 
 /// Which record names a tool's target environment.

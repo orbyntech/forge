@@ -31,6 +31,7 @@ fn view(a: &Approval, now: i64) -> Value {
         "action": a.action, "request": a.request, "summary": a.summary, "mfa_required": a.mfa_required,
         "created_at": a.created_at, "expires_at": a.expires_at, "decided_by": a.decided_by,
         "decided_at": a.decided_at, "result": a.result, "error": a.error, "user_id": a.user_id,
+        "operation_key": a.operation_key,
     })
 }
 
@@ -56,6 +57,10 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query
     } else {
         Some(caller.session.user.id)
     };
+
+    // Settle claims that never finished, so the list never shows a
+    // stopped run as still running.
+    super::mcp::sweep_approvals(&state).await?;
 
     let now = state.clock.now().0;
     let items: Vec<Value> = state
@@ -89,7 +94,9 @@ async fn load(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Approval
 /// `GET /api/v1/approvals/{id}`: one approval; also what
 /// `forge_approval_status` reads for the agent that asked.
 pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    super::mcp::sweep_approvals(&state).await?;
     let a = load(&state, &caller, &id).await?;
+
     Ok(Json(view(&a, state.clock.now().0)))
 }
 

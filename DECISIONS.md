@@ -6353,3 +6353,11 @@ hand.
 **Why.** Mode alone could not keep an agent away from unrelated projects. Fleet-wide reads (nodes, jobs, files, logs, audit) have no project boundary to filter on, so refusing them is the only way to keep a scope honest without filtering inside every handler.
 
 **Trade-offs.** Scoped connections are much less capable: no node, job, file or log tools. Filtering list endpoints by scope before pagination would bring some back and is not done. Scopes cannot be edited; revoke and reconnect instead. Rolling back to a build before migration 0019 leaves the column unread, which drops every scope and widens scoped connections: revoke scoped connections before such a rollback.
+
+## D-212 Approvals that never finished are unknown; operation keys name one change
+
+**Decision.** An approval claimed for running (`approved`) and still unfinished 10 minutes after approval becomes `unknown` the next time approvals are read, listed or queued, with an error telling the person to check the target. Forge never runs an `unknown` approval again; a run that finishes late still records `executed` or `failed`. Change tools take an optional `operation_key` (1–128 safe characters). It is stored in `approvals.operation_key` (migration 0020), unique per connection. The lookup, the pending cap and the insert run under the same connection-row lock. The same key with the same tool and arguments returns the first approval in its current state; with anything else it is refused. Keys are not sent to the REST endpoint.
+
+**Why.** A crash between claiming an approval and recording its outcome left it `approved` forever, looking like it was still running. Replaying it could repeat a change that already happened. Agents retry calls after timeouts; without a key each retry queued another approval the person had to tell apart.
+
+**Trade-offs.** Ten minutes is a guess at the longest synchronous run; a slower run is shown as `unknown` until it finishes. Changes that run directly in `auto` mode leave no record, so a key does not deduplicate them. Recording direct runs, and reconciling `unknown` approvals against job ids, are not done. Identical arguments without a key are never treated as a duplicate, because restarting a service twice can be intended.

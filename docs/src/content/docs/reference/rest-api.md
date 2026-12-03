@@ -678,7 +678,8 @@ a handler error is recorded in `error`, not returned as the HTTP status.
 | --- | --- | --- |
 | `id` | string | `ap_…` |
 | `kind` | string | `mcp.tool` |
-| `status` | string | `pending`, `approved` (running now), `executed`, `failed`, `denied`, `expired` or `cancelled` (its connection or client was revoked). A pending approval past `expires_at` reads as `expired`, and is stored as `expired` the next time any connector queues a request |
+| `status` | string | `pending`, `approved` (running now), `executed`, `failed`, `denied`, `expired`, `cancelled` (its connection or client was revoked) or `unknown` (approved, but Forge stopped before it recorded the outcome; never run again). A pending approval past `expires_at` reads as `expired`. Reading or listing approvals, and queuing one, stores pending ones past `expires_at` as `expired` and approved ones still unfinished 10 minutes after approval as `unknown` |
+| `operation_key` | string \| null | The agent's own key for the change, when it sent one |
 | `user_id` | string | The person who owns the connection and decides |
 | `connection_id` | string \| null | `ac_…`: the connection that asked |
 | `requester` | string | The connector's registered name |
@@ -691,7 +692,7 @@ a handler error is recorded in `error`, not returned as the HTTP status.
 | `decided_by` | string \| null | User id of the person who decided |
 | `decided_at` | integer \| null | Epoch ms |
 | `result` | any \| null | The REST response, once `executed` |
-| `error` | string \| null | Why it failed, once `failed` |
+| `error` | string \| null | Why it failed, once `failed`; for `unknown`, `Forge stopped before it recorded the outcome: check the target before asking again` |
 
 `GET /approvals` returns `{"approvals": [...]}`.
 

@@ -407,8 +407,14 @@ pub struct Approval {
     pub request: Value,
     pub summary: String,
     pub mfa_required: bool,
-    /// `pending`, `approved` (running), `executed`, `failed`, `denied`.
+    /// `pending`, `approved` (running), `executed`, `failed`, `denied`,
+    /// `expired`, `cancelled`, or `unknown`: claimed to run, but Forge
+    /// stopped before it recorded the outcome (D-212). An `unknown` approval
+    /// is never run again by Forge.
     pub status: String,
+    /// The agent's own key for this change, unique per connection (D-212).
+    #[serde(default)]
+    pub operation_key: Option<String>,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
     pub decided_by: Option<UserId>,

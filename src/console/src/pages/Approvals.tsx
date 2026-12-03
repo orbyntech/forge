@@ -317,6 +317,12 @@ function ApprovalDetail({ id, fallback, onClose }: { id: string; fallback?: Appr
           )}
           {status === "denied" && <Note tone="muted">You denied this request. Nothing ran.</Note>}
           {status === "expired" && <Note tone="muted">This request expired before anyone decided. Nothing ran; the agent can ask again.</Note>}
+          {status === "unknown" && (
+            <Note tone="warn">
+              Approved, but Forge stopped before it recorded what happened. It may or may not have run, and Forge will not run it again. Check the stack or job
+              before you let the agent ask again.
+            </Note>
+          )}
           {status === "approved" && (
             <Note tone="muted" icon={<Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin" />}>
               Approved; running now.

@@ -387,6 +387,7 @@ other id gives `not found`.
 | `denied` | The person denied it; nothing ran | `null` |
 | `expired` | Nobody decided within 15 minutes; nothing ran | `null` |
 | `cancelled` | The connection or its connector was revoked first; nothing ran | `null` |
+| `unknown` | Approved, but Forge stopped before it recorded the outcome. It may or may not have run; Forge never runs it again | `error`: `Forge stopped before it recorded the outcome: check the target before asking again` |
 
 Rules:
 
@@ -401,7 +402,26 @@ Rules:
 | Use | Single use: the first approve or deny wins; later ones get `409` |
 | Lifetime | 15 minutes from the call |
 | Pending per connection | At most 10 unexpired. Expired requests do not count; they are stored as `expired` when the next request is queued |
+| Unfinished runs | An approval still `approved` 10 minutes after it was approved becomes `unknown` the next time approvals are read, listed or queued. A run that finishes later still records `executed` or `failed` |
 | Storage | Table `approvals` (migration `0014`); survives a restart. Decided, expired and cancelled approvals are deleted 90 days after they were created; the audit log keeps the record |
+
+### Operation keys
+
+Every change tool (write and destructive) takes an optional
+`operation_key`: 1–128 letters, digits, `.`, `_`, `:` or `-`. Read tools
+refuse it as an unknown argument. Send a new key for each change you mean,
+and the same key when you retry one.
+
+| Call | Result |
+| --- | --- |
+| A key this connection has not used | Queued as usual; the approval stores the key |
+| The same key, same tool and arguments | The first approval, in its current state (`pending`, `denied`, `executed`, …); nothing new is queued |
+| The same key with another tool or other arguments | Tool error `` `operation_key` was already used for a different change; use a new key `` |
+
+Keys are unique per connection and last as long as the approval
+(90 days after it was created). A change that runs directly in `auto`
+mode is not recorded, so its key does not stop a retry from running it
+again.
 
 For the console and REST side, see
 [REST API: Approvals](/docs/reference/rest-api/#approvals) and

@@ -12,7 +12,8 @@ import { ApiError, get, post } from "./client";
 
 const enc = encodeURIComponent;
 
-export type ApprovalStatus = "pending" | "approved" | "executed" | "failed" | "denied" | "expired";
+/** `unknown`: approved, but Forge stopped before it recorded the outcome (D-212). Never run again. */
+export type ApprovalStatus = "pending" | "approved" | "executed" | "failed" | "denied" | "expired" | "cancelled" | "unknown";
 
 export interface ApprovalRequest {
   method: string;
