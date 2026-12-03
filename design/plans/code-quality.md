@@ -734,7 +734,6 @@ Largest files (lines):
 | --- | --- |
 | 1601 | `src/forge/crates/apps/forge-agent/src/self_update.rs` |
 | 1532 | `src/forge/crates/domain/forge-core/src/files.rs` |
-| 1521 | `src/forge/crates/apps/forge-agent/src/health_exec.rs` |
 | 1511 | `src/forge/crates/apps/forge-cli/src/cmds.rs` |
 
 `forge-files/src/lib.rs` (1,456) was split into a folder per use case in
