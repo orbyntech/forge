@@ -6393,3 +6393,11 @@ hand.
 **Why.** Deployment documents can mount host paths, request privileged containers or carry secrets, so an agent works only with releases a person already created. An explicit number binds what the person approves to what runs. The REST handlers keep their own gates (four-eyes `deploy.approve`, MFA, privileged mounts), and they run as the approving person.
 
 **Trade-offs.** An agent cannot propose a new release. Instance `stop` runs directly in Auto mode in an unprotected environment, like the stack service action. The tools stay off until the threat model sign-off, so most Forges do not see them.
+
+## D-217 Forge's MCP endpoint is set up directly, not listed in vendor directories
+
+**Decision.** Forge supports AI apps only by direct setup: a person adds their own Forge's `/mcp` URL. Orbyn submits to no vendor directory and runs no relay, hosted OAuth broker or tenant registry. An MCP Registry entry with a templated host (`design/mcp/server.json.draft`) may be published after the P0 provider tests pass and the owner approves. Public claims follow `design/plans/mcp-qualification.md`.
+
+**Why.** The Claude and ChatGPT directories review and list one live endpoint run by the publisher. Each Forge lives at its customer's address, and a central endpoint would put customer credentials and data through Orbyn. The MCP Registry supports URL template variables for multi-tenant servers.
+
+**Trade-offs.** Forge does not appear in in-app directories, so users need the setup guide. A central broker would need its own architecture and security decision.

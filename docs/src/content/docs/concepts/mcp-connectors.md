@@ -362,6 +362,28 @@ Forge protects itself and the nodes from runaway agents:
 Rate limits are counted in memory per server process. Approvals are stored
 in the database and survive a restart.
 
+## Where your data goes
+
+The AI app connects straight to your Forge. Orbyn runs no relay, broker or
+registry in between and never sees connector tokens or tool results.
+
+- **Opt-in.** The endpoint is off until an administrator turns it on, and
+  each connection needs a person's consent with a chosen mode and scope.
+- **What leaves Forge.** Tool results go to the AI provider whose app you
+  connected. They are handled under your agreement with that provider,
+  not under Forge's control.
+- **What Forge keeps.** The audit log records each grant, change, denial
+  and, with `audit_reads` on, each read. It does not record result
+  contents.
+- **Revocation.** Revoking stops further access at once. It does not
+  delete data the provider already received.
+
+### Why Forge is not in AI app directories
+
+Directories such as Claude's and ChatGPT's list one endpoint that the
+publisher runs. Every Forge is self-hosted at its own address, so you add
+it to your AI app as a custom connector instead.
+
 ## What is not supported yet
 
 - **Approval notifications.** Forge does not notify the person of a new
