@@ -10,9 +10,9 @@
 
 use std::str::FromStr;
 
-use forge_core::ids::StackId;
+use forge_core::ids::{ServiceId, StackId};
 use forge_core::model::ConnectionScope;
-use forge_core::ports::{ProjectRepository, TenancyRepository};
+use forge_core::ports::{ProjectRepository, ServiceRepository, TenancyRepository};
 use forge_core::stacks::StackRepository;
 use forge_core::{DomainError, DomainResult, EnvironmentId};
 use serde::{Deserialize, Serialize};
@@ -52,6 +52,8 @@ impl Target {
 pub enum TargetKind {
     /// The `id` argument names a stack.
     Stack,
+    /// The `id` argument names a service (MCP-06 lifecycle tools).
+    Service,
     /// No resolver: every change of this tool counts as [`Target::Unknown`].
     None,
 }
@@ -59,6 +61,7 @@ pub enum TargetKind {
 /// Resolves targets from the stores.
 pub struct Guard<'a> {
     pub stacks: &'a dyn StackRepository,
+    pub services: &'a dyn ServiceRepository,
     pub tenancy: &'a dyn TenancyRepository,
 }
 
@@ -67,16 +70,23 @@ impl Guard<'_> {
     /// [`Target::Unknown`]; a store failure is an error, so a change never
     /// runs because a lookup failed.
     pub async fn resolve(&self, kind: TargetKind, id: Option<&str>) -> DomainResult<Target> {
-        let stack = match (kind, id.map(StackId::from_str)) {
-            (TargetKind::Stack, Some(Ok(s))) => s,
-            _ => return Ok(Target::Unknown),
+        let environment = match (kind, id) {
+            (TargetKind::Stack, Some(id)) => match StackId::from_str(id) {
+                Ok(s) => self.stacks.get_stack(s).await?.map(|s| s.environment_id),
+                Err(_) => None,
+            },
+            (TargetKind::Service, Some(id)) => match ServiceId::from_str(id) {
+                Ok(s) => self.services.get_service(s).await?.map(|s| s.environment_id),
+                Err(_) => None,
+            },
+            _ => None,
         };
 
-        let Some(stack) = self.stacks.get_stack(stack).await? else {
+        let Some(environment) = environment else {
             return Ok(Target::Unknown);
         };
 
-        let env = self.tenancy.get_environment(stack.environment_id).await?;
+        let env = self.tenancy.get_environment(environment).await?;
 
         Ok(if env.protected {
             Target::Protected { environment: env.id }

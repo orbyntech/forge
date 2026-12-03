@@ -1741,3 +1741,64 @@ async fn the_console_reads_the_mcp_setup_and_pending_counts() {
     let public = st["checks"].as_array().unwrap().iter().find(|c| c["id"] == "public_url").unwrap().clone();
     assert_eq!(public["ok"], false);
 }
+
+#[tokio::test]
+async fn lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_person() {
+    let names = |list: &Value| -> Vec<String> {
+        list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+    };
+    let service = "01a1d3c4-8250-754a-988c-8474d92c6a86";
+    let deploy = json!({ "name": "forge_deploy_release", "arguments": { "service": service, "release": 2 } });
+
+    // Off: not listed, and calling one is an unknown tool.
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "auto").await;
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    assert!(!names(&list).iter().any(|n| n == "forge_deploy_release"), "{list}");
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": deploy.clone() });
+    let r = rpc(&h, Some(&access), call).await;
+    let r: Value = r.json().await.unwrap();
+    assert!(r.get("error").is_some() || r["result"]["isError"] == true, "{r}");
+
+    // On: listed; a rollout waits for approval even in auto mode, with the
+    // release number bound in the stored request.
+    let h = start_mcp_with(|c| c.mcp.lifecycle_tools = true).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "auto").await;
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+
+    let lifecycle = ["forge_deploy_release", "forge_rollback_release", "forge_service_instance_action"];
+
+    for n in lifecycle {
+        assert!(names(&list).iter().any(|x| x == n), "{n} listed: {list}");
+    }
+
+    let r = rpc_ok(&h, &access, "tools/call", deploy).await;
+    let id = r["result"]["structuredContent"]["approval_id"].as_str().unwrap_or_else(|| panic!("queued: {r}"));
+    let a = approval(&web, id).await;
+    assert_eq!(a["request"]["body"], json!({ "release": 2 }), "{a}");
+    assert_eq!(a["mfa_required"], true);
+    assert_eq!(pending(&web).await, 1);
+
+    // A rollback names its release; no default "the one before".
+    let rb = json!({ "name": "forge_rollback_release", "arguments": { "service": service } });
+    let r = rpc_ok(&h, &access, "tools/call", rb).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // Instances take start, stop and restart only.
+    let act = |a: &str| {
+        json!({ "name": "forge_service_instance_action",
+                "arguments": { "service": service, "node": "01a1d3c4-8250-754a-988c-8474d92c6a87", "action": a } })
+    };
+
+    for bad in ["remove", "deploy", "prepare"] {
+        let r = rpc_ok(&h, &access, "tools/call", act(bad)).await;
+        assert_eq!(r["result"]["isError"], true, "{bad}: {r}");
+    }
+
+    // An unknown service is not a known unprotected environment: it waits.
+    let r = rpc_ok(&h, &access, "tools/call", act("restart")).await;
+    assert!(r["result"]["structuredContent"]["approval_id"].is_string(), "{r}");
+    assert_eq!(pending(&web).await, 2);
+}

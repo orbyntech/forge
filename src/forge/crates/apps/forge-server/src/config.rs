@@ -306,6 +306,10 @@ pub struct McpSettings {
     /// Audit each MCP read of file contents, logs or the audit log
     /// (`mcp.tool.read`, without contents).
     pub audit_reads: bool,
+    /// Offer the release and service lifecycle tools (MCP-06): roll out
+    /// or roll back a release, start, stop or restart a service instance,
+    /// read deployment events. Off until the MCP threat model is signed off.
+    pub lifecycle_tools: bool,
 }
 
 impl Default for McpSettings {
@@ -317,6 +321,7 @@ impl Default for McpSettings {
             metadata_allow_local: false,
             preview_tools: false,
             audit_reads: true,
+            lifecycle_tools: false,
         }
     }
 }

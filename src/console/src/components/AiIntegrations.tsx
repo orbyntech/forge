@@ -160,6 +160,8 @@ export function AiIntegrationsPanel() {
               <dd className="tabular-nums">{st.admin.registrations_per_hour}</dd>
               <dt className="text-muted">Preview read tools</dt>
               <dd>{st.admin.preview_tools ? "On" : "Off"}</dd>
+              <dt className="text-muted">Release and service tools</dt>
+              <dd>{st.admin.lifecycle_tools ? "On: rollouts always wait for approval" : "Off"}</dd>
               <dt className="text-muted">Audit sensitive reads</dt>
               <dd>{st.admin.audit_reads ? "On" : "Off"}</dd>
               {st.admin.metadata_allow_local && (

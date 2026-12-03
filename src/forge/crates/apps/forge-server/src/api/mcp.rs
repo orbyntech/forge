@@ -570,20 +570,100 @@ pub static PREVIEW_TOOLS: &[Tool] = &[
     },
 ];
 
-/// The tools offered: the catalog, plus the preview tools when enabled.
-fn catalog(preview: bool) -> impl Iterator<Item = &'static Tool> {
-    let extra: &'static [Tool] = if preview { PREVIEW_TOOLS } else { &[] };
+const SERVICE: Arg = path("service", "id", "Service id (from forge_list_services)");
+/// The release a rollout binds to: an explicit number, so what a person
+/// approves is exactly what runs.
+const RELEASE: Arg = body("release", "integer", true, "Release number (from forge_list_releases)");
 
-    TOOLS.iter().chain(extra)
+/// Release and service lifecycle changes (MCP-06); the matching reads
+/// (releases, deployments, events) are preview tools. Off unless
+/// `[mcp] lifecycle_tools` is set, after the threat model sign-off
+/// (`design/plans/mcp-threat-model.md`). Rollouts and rollbacks are
+/// destructive: a person approves each one in every mode, and Forge's own
+/// release gates (four-eyes, MFA, privileged mounts) still apply when it runs.
+pub static LIFECYCLE_TOOLS: &[Tool] = &[
+    Tool {
+        name: "forge_service_instance_action",
+        title: "Start, stop or restart a service instance",
+        description: "Starts, stops or restarts a service on one node it is placed on. Returns the job; follow it \
+                      with forge_get_job.",
+        method: "POST",
+        route: "/services/{id}/instances/{server_id}/actions",
+        args: &[
+            SERVICE,
+            path("node", "server_id", "Node id the service is placed on"),
+            body("action", "string", true, "start, stop or restart"),
+        ],
+        effect: Effect::Write,
+        idempotent: true,
+    },
+    Tool {
+        name: "forge_deploy_release",
+        title: "Roll out a release",
+        description: "Rolls out an existing release of a service with its rollout policy. Always waits for \
+                      approval. Returns the deployment; follow it with forge_get_job.",
+        method: "POST",
+        route: "/services/{id}/deployments",
+        args: &[SERVICE, RELEASE],
+        effect: Effect::Destructive,
+        idempotent: false,
+    },
+    Tool {
+        name: "forge_rollback_release",
+        title: "Roll back to a release",
+        description: "Rolls a service back to an earlier release, named explicitly. Always waits for approval.",
+        method: "POST",
+        route: "/services/{id}/rollback",
+        args: &[SERVICE, RELEASE],
+        effect: Effect::Destructive,
+        idempotent: false,
+    },
+];
+
+/// Which optional tool sets a Forge offers (`[mcp] preview_tools`,
+/// `[mcp] lifecycle_tools`).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Offer {
+    pub preview: bool,
+    pub lifecycle: bool,
 }
 
-fn find_tool(name: &str, preview: bool) -> Option<&'static Tool> {
-    catalog(preview).find(|t| t.name == name)
+impl Offer {
+    pub(crate) const fn of(s: &crate::config::McpSettings) -> Self {
+        Self { preview: s.preview_tools, lifecycle: s.lifecycle_tools }
+    }
 }
 
-/// Approvals only ever hold catalog tools: preview tools are reads.
+/// The tools offered: the catalog, plus the optional sets when enabled.
+fn catalog(offer: Offer) -> impl Iterator<Item = &'static Tool> {
+    let preview: &'static [Tool] = if offer.preview { PREVIEW_TOOLS } else { &[] };
+    let lifecycle: &'static [Tool] = if offer.lifecycle { LIFECYCLE_TOOLS } else { &[] };
+
+    TOOLS.iter().chain(preview).chain(lifecycle)
+}
+
+fn find_tool(name: &str, offer: Offer) -> Option<&'static Tool> {
+    catalog(offer).find(|t| t.name == name)
+}
+
+/// Tools an approval can hold: the catalog and the lifecycle tools.
+/// Preview tools are reads and never wait for a person.
 fn tool(name: &str) -> Option<&'static Tool> {
-    TOOLS.iter().find(|t| t.name == name)
+    TOOLS.iter().chain(LIFECYCLE_TOOLS).find(|t| t.name == name)
+}
+
+/// Whether `name` is one of the lifecycle tools (`[mcp] lifecycle_tools`).
+pub(crate) fn lifecycle_tool(name: &str) -> bool {
+    LIFECYCLE_TOOLS.iter().any(|t| t.name == name)
+}
+
+/// Values a string argument may take, where the REST handler accepts more
+/// than an agent may ask for.
+fn allowed_values(tool: &str, arg: &str) -> Option<&'static [&'static str]> {
+    match (tool, arg) {
+        ("forge_service_instance_action", "action") => Some(&["start", "stop", "restart"]),
+        _ => None,
+    }
 }
 
 /// Whether approving the tool needs an MFA-verified session: the route's
@@ -688,10 +768,14 @@ fn input_schema(t: &Tool) -> Value {
     let mut required = Vec::new();
 
     for a in t.args {
-        let schema = match a.ty {
+        let mut schema = match a.ty {
             "array" => json!({ "type": "array", "items": { "type": "string" }, "description": a.description }),
             ty => json!({ "type": ty, "description": a.description }),
         };
+
+        if let Some(values) = allowed_values(t.name, a.name) {
+            schema["enum"] = json!(values);
+        }
 
         props.insert(a.name.into(), schema);
 
@@ -1016,7 +1100,7 @@ async fn legacy(ctx: &Ctx<'_>, id: Value, method: &str, params: &Value) -> Respo
     let reply = match method {
         "initialize" => rpc_result(id, initialize(params, c)),
         "ping" => rpc_result(id, json!({})),
-        "tools/list" => rpc_result(id, json!({ "tools": list(c, ctx.state.config.mcp.preview_tools) })),
+        "tools/list" => rpc_result(id, json!({ "tools": list(c, Offer::of(&ctx.state.config.mcp)) })),
         "tools/call" => match call(ctx, params, Era::Legacy).await {
             Ok(r) => rpc_result(id, r),
             Err((code, m)) => rpc_error(id, code, &m),
@@ -1038,7 +1122,7 @@ async fn modern(ctx: &Ctx<'_>, id: Value, method: &str, params: &Value) -> Respo
     let result = match method {
         "server/discover" => cacheable(discover(c)),
         "ping" => json!({}),
-        "tools/list" => cacheable(json!({ "tools": list(c, ctx.state.config.mcp.preview_tools) })),
+        "tools/list" => cacheable(json!({ "tools": list(c, Offer::of(&ctx.state.config.mcp)) })),
         "tools/call" => match call(ctx, params, Era::Modern).await {
             Ok(r) => r,
             Err((code, m)) => {
@@ -1131,8 +1215,8 @@ fn initialize(params: &Value, c: &AgentConnection) -> Value {
     })
 }
 
-fn list(c: &AgentConnection, preview: bool) -> Vec<Value> {
-    catalog(preview)
+fn list(c: &AgentConnection, offer: Offer) -> Vec<Value> {
+    catalog(offer)
         .filter(|t| usable(t, c.mode) && (c.scope.is_none() || scoped_tool(t.name)))
         .map(|t| tool_view(t, decision(t, c.mode) == Decision::Approve))
         .collect()
@@ -1148,7 +1232,7 @@ async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, St
     let (state, router, token, c, console) = (ctx.state, ctx.router, ctx.token, ctx.connection, ctx.console.as_str());
     let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
 
-    let Some(t) = find_tool(name, state.config.mcp.preview_tools) else {
+    let Some(t) = find_tool(name, Offer::of(&state.config.mcp)) else {
         return Err((protocol::INVALID_PARAMS, format!("unknown tool `{name}`")));
     };
 
@@ -1565,6 +1649,7 @@ fn target_kind(name: &str) -> TargetKind {
         | "forge_refresh_stack"
         | "forge_stack_service_action"
         | "forge_deploy_stack" => TargetKind::Stack,
+        "forge_deploy_release" | "forge_rollback_release" | "forge_service_instance_action" => TargetKind::Service,
         _ => TargetKind::None,
     }
 }
@@ -1582,6 +1667,7 @@ pub(crate) async fn target_of(state: &AppState, t: &Tool, args: &Value) -> forge
     let kind = target_kind(t.name);
     let id = match kind {
         TargetKind::Stack => args.get("stack").and_then(Value::as_str),
+        TargetKind::Service => args.get("service").and_then(Value::as_str),
         TargetKind::None => None,
     };
 
@@ -1589,7 +1675,7 @@ pub(crate) async fn target_of(state: &AppState, t: &Tool, args: &Value) -> forge
 }
 
 fn guard(state: &AppState) -> Guard<'_> {
-    Guard { stacks: &state.store, tenancy: &state.store }
+    Guard { stacks: &state.store, services: &state.store, tenancy: &state.store }
 }
 
 /// Whether a connection's scope still covers an approval's target, for
@@ -1759,6 +1845,15 @@ fn project(tool: &str, v: &mut Value) {
         "forge_list_sites" | "forge_get_site" => keep(v, SITE_FIELDS),
         "forge_list_alert_rules" => keep(v, RULE_FIELDS),
         "forge_list_releases" | "forge_get_release" => keep(v, RELEASE_FIELDS),
+        // A started rollout: the deployment record, not its plan (which
+        // carries the release's runtime spec) or runtime installs.
+        "forge_deploy_release" | "forge_rollback_release" => {
+            keep(v, &["deployment"]);
+
+            if let Some(d) = v.get_mut("deployment") {
+                keep(d, DEPLOYMENT_FIELDS);
+            }
+        }
         "forge_get_deployment" => {
             keep(v, &["deployment", "service", "steps", "events"]);
 
@@ -1825,6 +1920,12 @@ fn plan_request(t: &Tool, args: &Value) -> Result<(Method, String, Option<Value>
 
         if !ok {
             return Err(format!("`{}` must be a {}", a.name, a.ty));
+        }
+
+        if let Some(values) = allowed_values(t.name, a.name)
+            && !v.as_str().is_some_and(|s| values.contains(&s))
+        {
+            return Err(format!("`{}` must be one of: {}", a.name, values.join(", ")));
         }
 
         if a.name == "root" && v.as_str().is_some_and(|r| r.trim().is_empty() || r.trim() == NODE_ROOT) {
@@ -1898,7 +1999,7 @@ mod tests {
 
     #[test]
     fn every_tool_wraps_a_real_route_with_its_method() {
-        for t in TOOLS.iter().chain(PREVIEW_TOOLS) {
+        for t in TOOLS.iter().chain(PREVIEW_TOOLS).chain(LIFECYCLE_TOOLS) {
             let full = format!("/api/v1{}", t.route);
             let r = super::super::openapi::ROUTES.iter().find(|r| r.method == t.method && r.path == full);
             assert!(r.is_some(), "{}: no {} {} in the route inventory", t.name, t.method, full);
@@ -1917,10 +2018,10 @@ mod tests {
             assert!(t.name.starts_with("forge_") && t.name.len() <= 64, "{}", t.name);
         }
 
-        let mut names: Vec<&str> = TOOLS.iter().chain(PREVIEW_TOOLS).map(|t| t.name).collect();
+        let mut names: Vec<&str> = TOOLS.iter().chain(PREVIEW_TOOLS).chain(LIFECYCLE_TOOLS).map(|t| t.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), TOOLS.len() + PREVIEW_TOOLS.len(), "tool names are unique");
+        assert_eq!(names.len(), TOOLS.len() + PREVIEW_TOOLS.len() + LIFECYCLE_TOOLS.len(), "tool names are unique");
     }
 
     #[test]
@@ -2038,7 +2139,7 @@ mod tests {
     /// are invalid, and no argument here needs one.
     #[test]
     fn schemas_are_closed_objects_without_header_mirrors() {
-        for t in TOOLS {
+        for t in TOOLS.iter().chain(LIFECYCLE_TOOLS) {
             let s = input_schema(t);
             assert_eq!(s["type"], "object", "{}", t.name);
             assert_eq!(s["additionalProperties"], false, "{}", t.name);
@@ -2048,6 +2149,68 @@ mod tests {
                 assert!(matches!(a.ty, "string" | "integer" | "boolean" | "array" | "object"), "{}", t.name);
             }
         }
+    }
+
+    #[test]
+    fn lifecycle_tools_are_offered_only_when_enabled_and_rollouts_always_wait() {
+        let on = Offer { preview: false, lifecycle: true };
+        assert!(find_tool("forge_deploy_release", Offer::default()).is_none());
+        assert!(find_tool("forge_deploy_release", on).is_some());
+        assert_eq!(catalog(on).count(), TOOLS.len() + LIFECYCLE_TOOLS.len());
+
+        for name in ["forge_deploy_release", "forge_rollback_release"] {
+            let t = tool(name).unwrap_or_else(|| unreachable!());
+            assert!(lifecycle_tool(name));
+            assert_eq!(decision(t, AgentMode::Auto), Decision::Approve, "{name}");
+            assert_eq!(decision(t, AgentMode::ReadOnly), Decision::Refuse, "{name}");
+            assert!(needs_mfa(t), "{name}");
+            assert_eq!(target_kind(name), TargetKind::Service);
+        }
+    }
+
+    #[test]
+    fn rollouts_bind_an_explicit_release_and_instances_take_only_safe_actions() {
+        let deploy = tool("forge_deploy_release").unwrap_or_else(|| unreachable!());
+        let svc = "01a1d3c4-8250-754a-988c-8474d92c6a86";
+        assert!(plan_request(deploy, &json!({ "service": svc })).is_err(), "release is required");
+        assert!(plan_request(deploy, &json!({ "service": svc, "release": "3" })).is_err());
+        let (_, uri, body) =
+            plan_request(deploy, &json!({ "service": svc, "release": 3 })).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(uri, format!("/services/{svc}/deployments"));
+        assert_eq!(body, Some(json!({ "release": 3 })));
+
+        let act = tool("forge_service_instance_action").unwrap_or_else(|| unreachable!());
+        let args = |a: &str| json!({ "service": svc, "node": "01a1d3c4-8250-754a-988c-8474d92c6a87", "action": a });
+
+        for ok in ["start", "stop", "restart"] {
+            assert!(plan_request(act, &args(ok)).is_ok(), "{ok}");
+        }
+
+        for bad in ["deploy", "prepare", "remove", "logs", "follow", "status", "START", ""] {
+            assert!(plan_request(act, &args(bad)).is_err(), "{bad}");
+        }
+
+        assert_eq!(input_schema(act)["properties"]["action"]["enum"], json!(["start", "stop", "restart"]));
+
+        // No manifest, spec, environment or path field reaches a lifecycle handler.
+        for t in LIFECYCLE_TOOLS {
+            for a in t.args {
+                assert!(matches!(a.ty, "string" | "integer"), "{}: {}", t.name, a.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_started_rollout_shows_the_deployment_not_its_plan() {
+        let v = json!({
+            "deployment": { "id": "d1", "state": "running", "job_id": "j1", "plan": { "spec": { "password": "x" } } },
+            "plan": { "env": [{ "name": "DB_PASSWORD", "value": "hunter2" }] },
+            "installs": [],
+        });
+        let out = agent_view("forge_deploy_release", v);
+        assert_eq!(out["deployment"]["job_id"], "j1");
+        assert!(out.get("plan").is_none() && out["deployment"].get("plan").is_none(), "{out}");
+        assert!(!out.to_string().contains("hunter2"));
     }
 
     #[test]
@@ -2094,10 +2257,11 @@ mod tests {
     #[test]
     fn preview_tools_are_reads_offered_only_when_enabled() {
         assert!(PREVIEW_TOOLS.iter().all(|t| t.effect == Effect::Read && t.method == "GET"));
-        assert_eq!(catalog(false).count(), TOOLS.len());
-        assert_eq!(catalog(true).count(), TOOLS.len() + PREVIEW_TOOLS.len());
-        assert!(find_tool("forge_search_logs", false).is_none());
-        assert!(find_tool("forge_search_logs", true).is_some());
+        let preview = Offer { preview: true, lifecycle: false };
+        assert_eq!(catalog(Offer::default()).count(), TOOLS.len());
+        assert_eq!(catalog(preview).count(), TOOLS.len() + PREVIEW_TOOLS.len());
+        assert!(find_tool("forge_search_logs", Offer::default()).is_none());
+        assert!(find_tool("forge_search_logs", preview).is_some());
         assert!(tool("forge_search_logs").is_none(), "never an approval target");
     }
 

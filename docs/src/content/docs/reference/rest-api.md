@@ -624,7 +624,7 @@ none contacts an AI provider.
 | `url` | string \| null | `<public_url>/mcp`; `null` without a pinned public address |
 | `max_mode` | string | `[mcp] max_mode` |
 | `checks` | array | `{"id", "ok", "detail"}` with `id` one of `enabled`, `public_url`, `https` (the address uses https), `reachable_name` (not loopback, link-local or private) |
-| `admin` | object \| null | `registrations_per_hour`, `preview_tools`, `audit_reads`, `metadata_allow_local`, `active_connections`, `pending_approvals` (all connections); `null` without `user.manage` |
+| `admin` | object | null | `registrations_per_hour`, `preview_tools`, `audit_reads`, `lifecycle_tools`,\| null | `registrations_per_hour`, `preview_tools`, `audit_reads`, `metadata_allow_local`, `active_connections`, `pending_approvals` (all connections); `null` without `user.manage` |
 
 Example:
 

@@ -162,6 +162,10 @@ async fn still_permitted(state: &AppState, a: &Approval) -> ApiResult<()> {
         return Err(gone());
     }
 
+    if super::mcp::lifecycle_tool(&a.action) && !state.config.mcp.lifecycle_tools {
+        return Err(ApiError::conflict("release and service tools are turned off on this Forge"));
+    }
+
     if !super::mcp::still_allowed(&a.action, c.mode.min(state.config.mcp.max_mode)) {
         return Err(ApiError::conflict("the connector's mode no longer allows this change"));
     }

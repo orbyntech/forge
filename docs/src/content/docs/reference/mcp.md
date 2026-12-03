@@ -210,6 +210,60 @@ with the signed-in person's permissions, like the other reads.
 The dropped fields can hold environment values, credentials or full
 configuration, so they never reach an agent.
 
+### Release and service tools
+
+With `[mcp] lifecycle_tools = true`, connections also see three change
+tools for services. They are off by default: turn them on only after a
+security reviewer signs off the MCP threat model. While the setting is off
+a call answers "unknown tool", and approving an approval queued earlier
+for one of them returns `409`. Turn on `preview_tools` as well so the
+agent can find releases and follow rollouts.
+
+| Tool | Effect | Wraps | Cedar action | Read-only | Ask | Auto |
+| --- | --- | --- | --- | --- | --- | --- |
+| `forge_service_instance_action` | write | `POST /services/{id}/instances/{server_id}/actions` | `deploy` | refused | wait | run in an unprotected environment; wait otherwise |
+| `forge_deploy_release` | destructive | `POST /services/{id}/deployments` | `deploy` | refused | wait | wait |
+| `forge_rollback_release` | destructive | `POST /services/{id}/rollback` | `deploy` | refused | wait | wait |
+
+| Tool | Argument | Type | Description |
+| --- | --- | --- | --- |
+| `forge_service_instance_action` | `service` | string, required | Service id |
+| | `node` | string, required | Node the service is placed on |
+| | `action` | string, required | `start`, `stop` or `restart`. Other handler actions (`deploy`, `prepare`, `remove`, `logs`, …) are refused with a tool error |
+| `forge_deploy_release` | `service` | string, required | Service id |
+| | `release` | integer, required | Release number. The approval stores it, so the release that runs is the one the person approved |
+| `forge_rollback_release` | `service` | string, required | Service id |
+| | `release` | integer, required | Release to roll back to. Unlike the REST endpoint, there is no default to the previous release |
+
+No argument takes a manifest, spec, environment value, mount or path.
+Agents roll out releases that already exist; they cannot create one.
+
+When a rollout runs, it runs as the approving person, through the same
+handler as the console. Forge's own release rules still apply: the
+deployment's approval step (`deploy.approve`, by someone other than the
+person who started it), MFA, and privileged mounts. Approving a rollout
+needs an MFA-verified session when the server requires MFA. The result
+the agent reads keeps only the `deployment` record (every field but
+`plan` and `request`); follow it with `forge_get_job` on its `job_id`, or
+`forge_get_deployment` and `forge_deployment_events` with
+`preview_tools`.
+
+| Failure | Tool result |
+| --- | --- |
+| Unknown or invisible service | `404`, as a tool error |
+| Release number that does not exist, or a rollback to a release that is not earlier | The handler's `4xx` error |
+| Service not placed on `node` | `404` `the service is not placed on this node` |
+| An adopted unit | Not reached: only `start`, `stop` and `restart` are allowed |
+
+Not offered, with the reason:
+
+| Candidate | Why not |
+| --- | --- |
+| `POST /deployments/plan`, `POST /deployments/validate` | They take a full deployment document, which can mount host paths, ask for privileged containers or carry secrets. Agents work only with releases that exist |
+| `POST /deployments` (apply a document) | Same; it also creates releases |
+| `POST /deployments/{id}/{action}` (pause, abort, approve) | Approving a deployment is a person's four-eyes step; abort and pause need their own review |
+| Service delete, scale, convert, env reveal | Destructive or reveal secrets |
+
 ### Annotations and schemas
 
 Every tool in `tools/list` has `name`, `title`, `description`, an
@@ -338,7 +392,7 @@ A scoped connection:
 
 | | |
 | --- | --- |
-| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`) and `forge_approval_status` |
+| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`, and with `lifecycle_tools` `forge_service_instance_action`, `forge_deploy_release`, `forge_rollback_release`) and `forge_approval_status` |
 | Calls another tool | Tool error `<tool>: this tool is outside this connection's scope`; audited as `mcp.tool.denied` |
 | Calls a stack outside its scope, or one Forge has no record of | Tool error `<tool>: the target is outside this connection's scope`; nothing is queued |
 | Approval | Approving checks the scope again; outside it, `409` and nothing runs |
@@ -563,6 +617,7 @@ item, so the agent can read and act on them:
 | `mcp.metadata_allow_local` | boolean | `false` | none | Labs and tests only: read client metadata documents over `http` and from private and loopback addresses |
 | `mcp.preview_tools` | boolean | `false` | none | Offer the [preview read tools](#preview-read-tools) |
 | `mcp.audit_reads` | boolean | `true` | none | Audit each read of file contents, logs or the audit log as `mcp.tool.read`, without contents |
+| `mcp.lifecycle_tools` | boolean | `false` | none | Offer the [release and service tools](#release-and-service-tools). Turn on only after the MCP threat model is signed off |
 
 `public_url` sets the issuer, the resource identifier `<public_url>/mcp`
 and the allowed `Origin`.

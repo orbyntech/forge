@@ -6385,3 +6385,11 @@ hand.
 **Why.** People need the exact address and an honest reason when an AI app cannot connect. Forge does not make outbound calls to AI providers to test reachability, so the page says what it checked and what it cannot know.
 
 **Trade-offs.** A passing check does not prove that a cloud AI provider can reach Forge (firewalls, proxies, certificates). Setup steps for third-party apps can go out of date between app versions.
+
+## D-216 MCP release and service tools: existing releases only, behind a switch
+
+**Decision.** `[mcp] lifecycle_tools` (default off) offers `forge_service_instance_action` (`start`, `stop`, `restart` only, write), `forge_deploy_release` and `forge_rollback_release` (destructive: a person approves each one in every mode, with MFA). Each names a service, which Forge resolves to its environment for the protected-environment guard and connection scopes. Rollouts take an explicit release number and nothing else; rollback has no "previous release" default. Results keep only the deployment record. Approving a lifecycle approval while the switch is off returns `409`. Planning, validating or applying deployment documents, and deployment pause, abort or approve, are not offered.
+
+**Why.** Deployment documents can mount host paths, request privileged containers or carry secrets, so an agent works only with releases a person already created. An explicit number binds what the person approves to what runs. The REST handlers keep their own gates (four-eyes `deploy.approve`, MFA, privileged mounts), and they run as the approving person.
+
+**Trade-offs.** An agent cannot propose a new release. Instance `stop` runs directly in Auto mode in an unprotected environment, like the stack service action. The tools stay off until the threat model sign-off, so most Forges do not see them.

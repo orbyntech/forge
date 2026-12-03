@@ -298,6 +298,7 @@ export interface McpStatus {
     registrations_per_hour: number;
     preview_tools: boolean;
     audit_reads: boolean;
+    lifecycle_tools: boolean;
     metadata_allow_local: boolean;
     active_connections: number;
     pending_approvals: number;
@@ -328,6 +329,7 @@ export const useMcpStatus = () =>
             registrations_per_hour: n(a.registrations_per_hour),
             preview_tools: a.preview_tools === true,
             audit_reads: a.audit_reads === true,
+            lifecycle_tools: a.lifecycle_tools === true,
             metadata_allow_local: a.metadata_allow_local === true,
             active_connections: n(a.active_connections),
             pending_approvals: n(a.pending_approvals),
