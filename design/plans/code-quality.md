@@ -751,7 +751,7 @@ Longest functions (approximate):
 | 434 | `forge-cli/src/rescmd.rs:947 services` | Not read (the review's `rescmd.rs apps` no longer exists) |
 | 393 | `forge-server/src/api/mod.rs:140 router` | Route table; leave |
 | 335 | `forge-server/src/install/mod.rs:237 render_script` | Not read |
-| 311 | `forge-server/src/main.rs:311 main` | Not read |
+| 311 | `forge-server/src/main.rs:46 main` | Not read |
 | 263 | `forge-catalog/src/apps.rs:650 validate` | Not read |
 | 209 | `forge-cli/src/cmds/nodes.rs:133 nodes` | Not read |
 | 199 | `forge-cli/src/tunnelcmd.rs:385 resolve` | Not read |
