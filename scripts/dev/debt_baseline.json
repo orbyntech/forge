@@ -10,7 +10,7 @@
     "unwrap_or_default": 158
   },
   "forge-alerts": {
-    "files_over_limit": 3,
+    "files_over_limit": 2,
     "json_macro": 3,
     "result_string": 1,
     "unwrap_or_default": 5
