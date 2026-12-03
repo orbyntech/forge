@@ -172,7 +172,7 @@ pub fn ip_allowed(list: &[String], ip: Option<IpAddr>) -> bool {
     })
 }
 
-fn valid_ip_entry(e: &str) -> bool {
+pub(crate) fn valid_ip_entry(e: &str) -> bool {
     match e.split_once('/') {
         None => e.parse::<IpAddr>().is_ok(),
         Some((n, b)) => match (n.parse::<IpAddr>(), b.parse::<u32>()) {
@@ -184,7 +184,7 @@ fn valid_ip_entry(e: &str) -> bool {
 }
 
 impl FileService {
-    fn grants_repo(&self) -> FileResult<&std::sync::Arc<dyn forge_core::files::FileGrantRepository>> {
+    pub(crate) fn grants_repo(&self) -> FileResult<&std::sync::Arc<dyn forge_core::files::FileGrantRepository>> {
         self.grants
             .as_ref()
             .ok_or_else(|| FileError::Invalid("temporary SFTP access is not enabled on this server".into()))
@@ -253,7 +253,7 @@ impl FileService {
     /// The expiry asked for: `never` (allowed only when the administrator
     /// enabled it, and only to `file.admin`) or `minutes` from now within
     /// the configured maximum. `None` when neither is given.
-    async fn expiry(
+    pub(crate) async fn expiry(
         &self,
         actor: &Actor,
         server: &Server,
@@ -290,7 +290,7 @@ impl FileService {
 
     /// Normalises and validates a grant's settings. The issuer must hold
     /// everything the grant carries, on every root, right now.
-    async fn checked(&self, actor: &Actor, server: &Server, mut g: FileGrant) -> FileResult<FileGrant> {
+    pub(crate) async fn checked(&self, actor: &Actor, server: &Server, mut g: FileGrant) -> FileResult<FileGrant> {
         g.name = g.name.trim().to_owned();
 
         if g.name.is_empty() || g.name.len() > 120 {
@@ -344,7 +344,7 @@ impl FileService {
 
     /// A grant of this server the caller may manage: its creator, or
     /// `file.admin`. Changing it also needs a recent MFA check.
-    async fn managed_grant(
+    pub(crate) async fn managed_grant(
         &self,
         actor: &Actor,
         server: &Server,

@@ -31,11 +31,11 @@ pub const ARCHIVE_TTL_MS: i64 = 60 * 60 * 1000;
 
 /// Who made a temporary archive, where, and until when it may be read.
 #[derive(Debug, Clone)]
-struct ArchiveOwner {
-    actor: String,
-    server: ServerId,
-    root: String,
-    expires_at: i64,
+pub(crate) struct ArchiveOwner {
+    pub(crate) actor: String,
+    pub(crate) server: ServerId,
+    pub(crate) root: String,
+    pub(crate) expires_at: i64,
 }
 /// Largest upload accepted.
 pub const MAX_UPLOAD_BYTES: u64 = 50 * 1024 * 1024 * 1024;
@@ -66,7 +66,7 @@ impl Actor {
         }
     }
 
-    fn request(&self, action: Action, server: ServerId) -> AccessRequest {
+    pub(crate) fn request(&self, action: Action, server: ServerId) -> AccessRequest {
         match self {
             Self::User { principal, ctx } => {
                 AccessRequest::new(principal.clone(), action, EntityRef::new(EntityKind::Server, server), *ctx)
@@ -153,10 +153,10 @@ pub struct RootView {
 
 /// A resolved root.
 #[derive(Debug, Clone)]
-struct Resolved {
-    id: String,
-    spec: RootSpec,
-    read_only: bool,
+pub(crate) struct Resolved {
+    pub(crate) id: String,
+    pub(crate) spec: RootSpec,
+    pub(crate) read_only: bool,
 }
 
 /// Whether to record an audit event for a call.
@@ -168,7 +168,7 @@ pub enum Audit {
 }
 
 /// The audit action name of an operation.
-fn audit_name(op: &FileOp) -> &'static str {
+pub(crate) fn audit_name(op: &FileOp) -> &'static str {
     match op {
         FileOp::List { .. } => "file.list",
         FileOp::Stat { .. } => "file.stat",
@@ -231,7 +231,7 @@ pub fn actions_for(op: &FileOp) -> Vec<Action> {
     }
 }
 
-fn b64(data: &[u8]) -> String {
+pub(crate) fn b64(data: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.encode(data)
 }
@@ -284,31 +284,31 @@ pub fn node_error(err: &str) -> FileError {
 /// File browsing and transfer on nodes, authorized per operation.
 #[derive(Debug)]
 pub struct FileService {
-    repo: Arc<dyn FileRepository>,
-    servers: Arc<dyn ServerRepository>,
-    authz: Arc<dyn Authorizer>,
-    audit: Arc<dyn AuditRecorder>,
-    transport: Arc<dyn FileTransport>,
-    clock: Arc<dyn Clock>,
+    pub(crate) repo: Arc<dyn FileRepository>,
+    pub(crate) servers: Arc<dyn ServerRepository>,
+    pub(crate) authz: Arc<dyn Authorizer>,
+    pub(crate) audit: Arc<dyn AuditRecorder>,
+    pub(crate) transport: Arc<dyn FileTransport>,
+    pub(crate) clock: Arc<dyn Clock>,
     /// Temporary SFTP access grants (`None`: SFTP access disabled).
-    grants: Option<Arc<dyn forge_core::files::FileGrantRepository>>,
+    pub(crate) grants: Option<Arc<dyn forge_core::files::FileGrantRepository>>,
     /// Longest grant lifetime, in minutes.
-    max_grant_minutes: i64,
+    pub(crate) max_grant_minutes: i64,
     /// Whether grants without an expiry may be issued (`[sftp] allow_never_expiry`).
-    allow_never_expiry: bool,
+    pub(crate) allow_never_expiry: bool,
     /// Grant ids whose open SFTP sessions must close now (revoked, password
     /// reset or narrowed). The gateway subscribes.
-    grant_drops: tokio::sync::broadcast::Sender<String>,
+    pub(crate) grant_drops: tokio::sync::broadcast::Sender<String>,
     /// Running searches, one per caller per node.
-    searches: Mutex<HashSet<(String, ServerId)>>,
+    pub(crate) searches: Mutex<HashSet<(String, ServerId)>>,
     /// Temporary archives by id: only their creator, through the same root
     /// of the same server, may read or delete them. Kept in memory: an
     /// archive lives an hour, and one made before a restart is made again.
-    archives: Mutex<HashMap<String, ArchiveOwner>>,
+    pub(crate) archives: Mutex<HashMap<String, ArchiveOwner>>,
     /// Puts concurrent chunk requests of one upload in offset order.
-    gates: Mutex<HashMap<String, Arc<UploadGate>>>,
+    pub(crate) gates: Mutex<HashMap<String, Arc<UploadGate>>>,
     /// Bytes of chunks waiting for earlier ones, across all uploads.
-    waiting_bytes: std::sync::atomic::AtomicUsize,
+    pub(crate) waiting_bytes: std::sync::atomic::AtomicUsize,
 }
 
 /// Upload requests a client may have in flight at once (issue #15): the
@@ -317,26 +317,26 @@ pub struct FileService {
 pub const UPLOAD_PARALLEL: usize = 3;
 
 /// How long a chunk waits for the chunks before it.
-const GATE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+pub(crate) const GATE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Chunk bytes that may wait for earlier chunks across all uploads at once;
 /// each waiting chunk keeps its body in memory.
-const MAX_WAITING_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_WAITING_BYTES: usize = 64 * 1024 * 1024;
 
 /// The next offset the node expects for one upload, and who waits for it.
 #[derive(Debug, Default)]
-struct UploadGate {
-    next: tokio::sync::Mutex<Option<u64>>,
-    moved: tokio::sync::Notify,
+pub(crate) struct UploadGate {
+    pub(crate) next: tokio::sync::Mutex<Option<u64>>,
+    pub(crate) moved: tokio::sync::Notify,
     /// Chunks of this upload waiting for earlier ones.
-    waiting: std::sync::atomic::AtomicUsize,
+    pub(crate) waiting: std::sync::atomic::AtomicUsize,
 }
 
 /// One chunk's place in the waiting counts; released when dropped.
-struct Waiting<'a> {
-    gate: &'a UploadGate,
-    total: &'a std::sync::atomic::AtomicUsize,
-    bytes: usize,
+pub(crate) struct Waiting<'a> {
+    pub(crate) gate: &'a UploadGate,
+    pub(crate) total: &'a std::sync::atomic::AtomicUsize,
+    pub(crate) bytes: usize,
 }
 
 impl Drop for Waiting<'_> {
@@ -348,9 +348,9 @@ impl Drop for Waiting<'_> {
 }
 
 /// Releases a search slot when dropped.
-struct SearchSlot<'a> {
-    set: &'a Mutex<HashSet<(String, ServerId)>>,
-    key: (String, ServerId),
+pub(crate) struct SearchSlot<'a> {
+    pub(crate) set: &'a Mutex<HashSet<(String, ServerId)>>,
+    pub(crate) key: (String, ServerId),
 }
 
 impl Drop for SearchSlot<'_> {
@@ -392,7 +392,7 @@ impl FileService {
 
     /// Whether `actor` made archive `id` on this server and root, and it has
     /// not expired.
-    fn owns_archive(&self, actor: &Actor, server: ServerId, root: &str, id: &str) -> bool {
+    pub(crate) fn owns_archive(&self, actor: &Actor, server: ServerId, root: &str, id: &str) -> bool {
         let now = self.clock.now().0;
         self.archives.lock().is_ok_and(|m| {
             m.get(id)
@@ -400,7 +400,7 @@ impl FileService {
         })
     }
 
-    fn remember_archive(&self, actor: &Actor, server: ServerId, root: &str, id: &str) {
+    pub(crate) fn remember_archive(&self, actor: &Actor, server: ServerId, root: &str, id: &str) {
         let now = self.clock.now().0;
 
         if let Ok(mut m) = self.archives.lock() {
@@ -446,7 +446,14 @@ impl FileService {
         self.grant_drops.subscribe()
     }
 
-    async fn record(&self, actor: &Actor, action: &str, server: &Server, outcome: AuditOutcome, details: Value) {
+    pub(crate) async fn record(
+        &self,
+        actor: &Actor,
+        action: &str,
+        server: &Server,
+        outcome: AuditOutcome,
+        details: Value,
+    ) {
         let ev = AuditEvent::new(actor.key(), action, EntityRef::new(EntityKind::Server, server.id), outcome)
             .in_org(Some(server.workspace_id))
             .with_details(details);
@@ -456,11 +463,11 @@ impl FileService {
         }
     }
 
-    async fn denied(&self, actor: &Actor, action: &str, server: &Server, reason: &str) {
+    pub(crate) async fn denied(&self, actor: &Actor, action: &str, server: &Server, reason: &str) {
         self.record(actor, action, server, AuditOutcome::Denied, json!({ "reason": reason })).await;
     }
 
-    async fn server(&self, id: ServerId) -> FileResult<Server> {
+    pub(crate) async fn server(&self, id: ServerId) -> FileResult<Server> {
         let s = self.servers.get_server(id).await.map_err(|_| FileError::NotFound("server not found".into()))?;
         if s.status == AgentStatus::Revoked {
             return Err(FileError::Conflict("the server is revoked".into()));
@@ -469,12 +476,12 @@ impl FileService {
         Ok(s)
     }
 
-    async fn can(&self, actor: &Actor, action: Action, server: ServerId) -> bool {
+    pub(crate) async fn can(&self, actor: &Actor, action: Action, server: ServerId) -> bool {
         self.authz.is_allowed(&actor.request(action, server)).await
     }
 
     /// Authorizes `action`; a refusal is audited.
-    async fn require(&self, actor: &Actor, action: Action, server: &Server) -> FileResult<()> {
+    pub(crate) async fn require(&self, actor: &Actor, action: Action, server: &Server) -> FileResult<()> {
         match self.authz.authorize(&actor.request(action, server.id)).await {
             Ok(()) => Ok(()),
             Err(e) => {
@@ -553,7 +560,7 @@ impl FileService {
         Ok((os, out))
     }
 
-    async fn resolve(&self, actor: &Actor, server: &Server, root_id: &str) -> FileResult<Resolved> {
+    pub(crate) async fn resolve(&self, actor: &Actor, server: &Server, root_id: &str) -> FileResult<Resolved> {
         if root_id == NODE_ROOT {
             self.require(actor, Action::FileNode, server).await?;
             return Ok(Resolved { id: NODE_ROOT.into(), spec: RootSpec::Node, read_only: false });
@@ -578,12 +585,12 @@ impl FileService {
         Ok(Resolved { id: root.id, spec, read_only: root.read_only })
     }
 
-    fn os_for(server: &Server, spec: &RootSpec) -> NodeOs {
+    pub(crate) fn os_for(server: &Server, spec: &RootSpec) -> NodeOs {
         if matches!(spec, RootSpec::Container { .. }) { NodeOs::Linux } else { NodeOs::from_reported(&server.os) }
     }
 
     /// Authorizes, resolves and checks an operation; returns it bound to its root.
-    async fn prepare(
+    pub(crate) async fn prepare(
         &self,
         actor: &Actor,
         server: &Server,
@@ -640,12 +647,12 @@ impl FileService {
         Ok((op, root))
     }
 
-    async fn call(&self, actor: &Actor, server: &Server, op: &FileOp) -> FileResult<Value> {
+    pub(crate) async fn call(&self, actor: &Actor, server: &Server, op: &FileOp) -> FileResult<Value> {
         let r = self.transport.call(server.id, &actor.key(), op).await;
         r.map_err(|e| node_error(&e))
     }
 
-    fn details(root: &Resolved, op: &FileOp, out: Option<&Value>) -> Value {
+    pub(crate) fn details(root: &Resolved, op: &FileOp, out: Option<&Value>) -> Value {
         let mut d = json!({ "root": root.id });
 
         // An app root (D-083): which app, from our side; the account the
@@ -834,7 +841,7 @@ impl FileService {
     }
 
     /// The caller's own, unexpired upload.
-    async fn upload(&self, actor: &Actor, id: &str) -> FileResult<FileUpload> {
+    pub(crate) async fn upload(&self, actor: &Actor, id: &str) -> FileResult<FileUpload> {
         let up = self
             .repo
             .get_upload(id)
@@ -850,7 +857,7 @@ impl FileService {
         Ok(up)
     }
 
-    fn gate(&self, id: &str) -> Option<Arc<UploadGate>> {
+    pub(crate) fn gate(&self, id: &str) -> Option<Arc<UploadGate>> {
         let mut gates = self.gates.lock().ok()?;
         if gates.len() > 4096 {
             gates.retain(|_, g| Arc::strong_count(g) > 1);
@@ -859,7 +866,7 @@ impl FileService {
         Some(gates.entry(id.to_owned()).or_default().clone())
     }
 
-    fn forget_gate(&self, id: &str) {
+    pub(crate) fn forget_gate(&self, id: &str) {
         if let Ok(mut gates) = self.gates.lock() {
             gates.remove(id);
         }
@@ -926,7 +933,7 @@ impl FileService {
     /// A place among the chunks waiting for earlier ones: at most
     /// [`UPLOAD_PARALLEL`] per upload and [`MAX_WAITING_BYTES`] in all;
     /// beyond that the chunk is refused at once.
-    fn wait_slot<'a>(&'a self, gate: &'a UploadGate, bytes: usize) -> FileResult<Waiting<'a>> {
+    pub(crate) fn wait_slot<'a>(&'a self, gate: &'a UploadGate, bytes: usize) -> FileResult<Waiting<'a>> {
         use std::sync::atomic::Ordering;
 
         if gate.waiting.fetch_add(1, Ordering::SeqCst) >= UPLOAD_PARALLEL {
@@ -946,7 +953,7 @@ impl FileService {
         Ok(Waiting { gate, total: &self.waiting_bytes, bytes })
     }
 
-    async fn upload_chunk_now(&self, actor: &Actor, id: &str, offset: u64, data: &[u8]) -> FileResult<u64> {
+    pub(crate) async fn upload_chunk_now(&self, actor: &Actor, id: &str, offset: u64, data: &[u8]) -> FileResult<u64> {
         // Up to `API_TRANSFER_BYTES` from a client: node-sized chunks in one round trip.
         if data.len() > MAX_CHUNK_BYTES && data.len() <= forge_core::files::API_TRANSFER_BYTES {
             let chunks: Vec<&[u8]> = data.chunks(MAX_CHUNK_BYTES).collect();
@@ -1408,7 +1415,7 @@ impl FileService {
 
 /// Whether two root specs cover the same folder (roots approved before
 /// D-083 on an app folder count as that app's root).
-fn same_spec(os: NodeOs, a: &RootSpec, b: &RootSpec) -> bool {
+pub(crate) fn same_spec(os: NodeOs, a: &RootSpec, b: &RootSpec) -> bool {
     let norm = |s: &RootSpec| {
         if os == NodeOs::Linux { s.clone().for_linux_apps().unwrap_or_else(|_| s.clone()) } else { s.clone() }
     };
@@ -1417,7 +1424,7 @@ fn same_spec(os: NodeOs, a: &RootSpec, b: &RootSpec) -> bool {
 
 /// Drops exact duplicates (same kind, folder, service and read-only
 /// flag), keeping the oldest of each.
-fn dedupe_roots(os: NodeOs, mut roots: Vec<ApprovedRoot>) -> Vec<ApprovedRoot> {
+pub(crate) fn dedupe_roots(os: NodeOs, mut roots: Vec<ApprovedRoot>) -> Vec<ApprovedRoot> {
     let mut by_age: Vec<usize> = (0..roots.len()).collect();
     by_age.sort_by_key(|&i| (roots[i].created_at.0, roots[i].id.clone()));
     let mut keep = vec![false; roots.len()];
@@ -1448,7 +1455,7 @@ fn dedupe_roots(os: NodeOs, mut roots: Vec<ApprovedRoot>) -> Vec<ApprovedRoot> {
 mod tests;
 
 /// The bytes of a node read answer.
-fn decode_b64(v: &Value) -> FileResult<Vec<u8>> {
+pub(crate) fn decode_b64(v: &Value) -> FileResult<Vec<u8>> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD
         .decode(v["content_b64"].as_str().unwrap_or_default())
