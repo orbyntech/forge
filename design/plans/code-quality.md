@@ -733,7 +733,6 @@ Largest files (lines):
 | Lines | File |
 | --- | --- |
 | 1532 | `src/forge/crates/domain/forge-core/src/files.rs` |
-| 1511 | `src/forge/crates/apps/forge-cli/src/cmds.rs` |
 
 `forge-files/src/lib.rs` (1,456) was split into a folder per use case in
 refactor step C1.
@@ -755,7 +754,7 @@ Longest functions (approximate):
 | 335 | `forge-server/src/install/mod.rs:237 render_script` | Not read |
 | 311 | `forge-server/src/main.rs:311 main` | Not read |
 | 263 | `forge-catalog/src/apps.rs:650 validate` | Not read |
-| 209 | `forge-cli/src/cmds.rs:591 nodes` | Not read |
+| 209 | `forge-cli/src/cmds/nodes.rs:133 nodes` | Not read |
 | 199 | `forge-cli/src/tunnelcmd.rs:385 resolve` | Not read |
 | 198 | `forge-server/src/service_ports.rs:115 catalogue` | Not read |
 
