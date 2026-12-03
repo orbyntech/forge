@@ -738,7 +738,6 @@ Largest files (lines):
 | 1933 | `src/forge/crates/protocol/forge-catalog/src/compose_native.rs` |
 | 1601 | `src/forge/crates/apps/forge-agent/src/self_update.rs` |
 | 1558 | `src/forge/crates/apps/forge-agent/src/health.rs` |
-| 1540 | `src/forge/crates/protocol/forge-catalog/src/apps.rs` |
 | 1532 | `src/forge/crates/domain/forge-core/src/files.rs` |
 | 1521 | `src/forge/crates/apps/forge-agent/src/health_exec.rs` |
 | 1511 | `src/forge/crates/apps/forge-cli/src/cmds.rs` |
