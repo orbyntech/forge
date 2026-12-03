@@ -34,14 +34,14 @@ pub const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05
 /// Largest tool result returned to the agent; longer results are cut.
 pub const MAX_RESULT_BYTES: usize = 64 * 1024;
 /// Largest handler response read before it is cut to `MAX_RESULT_BYTES`.
-const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// Largest JSON-RPC request accepted.
-const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 /// Tool calls per connection: sustained rate and burst.
-const CALLS_PER_MINUTE: f64 = 60.0;
-const BURST: f64 = 20.0;
+pub(crate) const CALLS_PER_MINUTE: f64 = 60.0;
+pub(crate) const BURST: f64 = 20.0;
 /// Tool calls one connection may run at the same time.
-const MAX_IN_FLIGHT: u32 = 4;
+pub(crate) const MAX_IN_FLIGHT: u32 = 4;
 
 /// The `/api/v1` router the tools dispatch through.
 #[derive(Clone)]
@@ -90,20 +90,20 @@ pub struct Tool {
     pub idempotent: bool,
 }
 
-const fn path(name: &'static str, placeholder: &'static str, description: &'static str) -> Arg {
+pub(crate) const fn path(name: &'static str, placeholder: &'static str, description: &'static str) -> Arg {
     Arg { name, loc: Loc::Path(placeholder), ty: "string", required: true, description }
 }
-const fn q(name: &'static str, ty: &'static str, description: &'static str) -> Arg {
+pub(crate) const fn q(name: &'static str, ty: &'static str, description: &'static str) -> Arg {
     Arg { name, loc: Loc::Query, ty, required: false, description }
 }
-const fn body(name: &'static str, ty: &'static str, required: bool, description: &'static str) -> Arg {
+pub(crate) const fn body(name: &'static str, ty: &'static str, required: bool, description: &'static str) -> Arg {
     Arg { name, loc: Loc::Body, ty, required, description }
 }
 
-const NODE: Arg = path("node", "id", "Node id (from forge_list_nodes)");
+pub(crate) const NODE: Arg = path("node", "id", "Node id (from forge_list_nodes)");
 /// Agents browse approved folders and containers only: the whole-node root
 /// holds keys and system secrets that must not reach a model provider.
-const ROOT: Arg = Arg {
+pub(crate) const ROOT: Arg = Arg {
     name: "root",
     loc: Loc::Query,
     ty: "string",
@@ -112,8 +112,8 @@ const ROOT: Arg = Arg {
                   available to agents)",
 };
 /// The whole-node file root id, refused for connector calls.
-const NODE_ROOT: &str = "node";
-const STACK: Arg = path("stack", "id", "Stack id (from forge_list_stacks)");
+pub(crate) const NODE_ROOT: &str = "node";
+pub(crate) const STACK: Arg = path("stack", "id", "Stack id (from forge_list_stacks)");
 
 /// The curated tool catalog. Each entry maps to one REST route; a test
 /// checks every route exists in the build-time inventory with the same
@@ -394,7 +394,7 @@ pub static TOOLS: &[Tool] = &[
     },
 ];
 
-fn tool(name: &str) -> Option<&'static Tool> {
+pub(crate) fn tool(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.name == name)
 }
 
@@ -402,11 +402,11 @@ fn tool(name: &str) -> Option<&'static Tool> {
 /// Cedar action is under the MFA guardrail, or the tool is destructive (its
 /// handler may resolve a guarded action from the request, such as
 /// `stack.privileged` for a deploy, which the route alone does not show).
-fn needs_mfa(t: &Tool) -> bool {
+pub(crate) fn needs_mfa(t: &Tool) -> bool {
     t.effect == Effect::Destructive || route_needs_mfa(t)
 }
 
-fn route_needs_mfa(t: &Tool) -> bool {
+pub(crate) fn route_needs_mfa(t: &Tool) -> bool {
     let full = format!("/api/v1{}", t.route);
     super::openapi::ROUTES
         .iter()
@@ -428,7 +428,7 @@ pub enum Decision {
 /// Reads run; changes are refused in read-only, wait for approval in Ask,
 /// and run in Auto, except destructive and MFA-guarded tools, which always
 /// wait for a person.
-fn decision(t: &Tool, mode: AgentMode) -> Decision {
+pub(crate) fn decision(t: &Tool, mode: AgentMode) -> Decision {
     let sensitive = needs_mfa(t) || t.effect == Effect::Destructive;
 
     match (t.effect, mode) {
@@ -444,10 +444,10 @@ fn decision(t: &Tool, mode: AgentMode) -> Decision {
 /// any readable file on the node (configuration with secrets, keys), so a
 /// call there waits for the person in every mode (#13 inventory). On a named
 /// file root they run like other reads.
-const CONTENT_READS: [&str; 2] = ["forge_read_file", "forge_search_files"];
+pub(crate) const CONTENT_READS: [&str; 2] = ["forge_read_file", "forge_search_files"];
 
 /// [`decision`] for one call, which also looks at its arguments.
-fn call_decision(t: &Tool, mode: AgentMode, args: &Value) -> Decision {
+pub(crate) fn call_decision(t: &Tool, mode: AgentMode, args: &Value) -> Decision {
     let whole_node = args.get("root").and_then(Value::as_str) == Some(NODE_ROOT);
 
     match decision(t, mode) {
@@ -457,7 +457,7 @@ fn call_decision(t: &Tool, mode: AgentMode, args: &Value) -> Decision {
 }
 
 /// Tools listed for the connection.
-fn usable(t: &Tool, mode: AgentMode) -> bool {
+pub(crate) fn usable(t: &Tool, mode: AgentMode) -> bool {
     decision(t, mode) != Decision::Refuse
 }
 
@@ -467,7 +467,7 @@ pub(crate) fn still_allowed(name: &str, mode: AgentMode) -> bool {
     tool(name).is_some_and(|t| usable(t, mode))
 }
 
-fn input_schema(t: &Tool) -> Value {
+pub(crate) fn input_schema(t: &Tool) -> Value {
     let mut props = Map::new();
     let mut required = Vec::new();
 
@@ -487,7 +487,7 @@ fn input_schema(t: &Tool) -> Value {
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })
 }
 
-fn tool_view(t: &Tool, approval: bool) -> Value {
+pub(crate) fn tool_view(t: &Tool, approval: bool) -> Value {
     let description = if approval {
         format!("{} Waits for approval in the Forge console by the person who connected you.", t.description)
     } else {
@@ -512,16 +512,16 @@ fn tool_view(t: &Tool, approval: bool) -> Value {
 // ------------------------------------------------------------ limits
 
 #[derive(Debug)]
-struct Bucket {
-    tokens: f64,
-    at: Instant,
-    in_flight: u32,
+pub(crate) struct Bucket {
+    pub(crate) tokens: f64,
+    pub(crate) at: Instant,
+    pub(crate) in_flight: u32,
 }
 
 /// One running tool call of a connection.
-struct Slot<'a> {
-    limits: &'a McpLimits,
-    connection: String,
+pub(crate) struct Slot<'a> {
+    pub(crate) limits: &'a McpLimits,
+    pub(crate) connection: String,
 }
 
 impl Drop for Slot<'_> {
@@ -537,12 +537,12 @@ pub struct McpLimits(Mutex<HashMap<String, Bucket>>);
 impl McpLimits {
     /// Takes a slot; it is given back when the guard drops, also when the
     /// request is abandoned midway.
-    fn acquire(&self, connection: &str) -> Result<Slot<'_>, &'static str> {
+    pub(crate) fn acquire(&self, connection: &str) -> Result<Slot<'_>, &'static str> {
         self.take(connection)?;
         Ok(Slot { limits: self, connection: connection.to_owned() })
     }
 
-    fn take(&self, connection: &str) -> Result<(), &'static str> {
+    pub(crate) fn take(&self, connection: &str) -> Result<(), &'static str> {
         let Ok(mut m) = self.0.lock() else { return Err("busy") };
         if m.len() > 10_000 {
             m.retain(|_, b| b.in_flight > 0 || b.at.elapsed().as_secs() < 300);
@@ -567,7 +567,7 @@ impl McpLimits {
         Ok(())
     }
 
-    fn release(&self, connection: &str) {
+    pub(crate) fn release(&self, connection: &str) {
         if let Ok(mut m) = self.0.lock()
             && let Some(b) = m.get_mut(connection)
         {
@@ -578,7 +578,7 @@ impl McpLimits {
 
 // ------------------------------------------------------------ transport
 
-fn unauthorized(state: &AppState, error: Option<&str>) -> Response {
+pub(crate) fn unauthorized(state: &AppState, error: Option<&str>) -> Response {
     let header = match www_authenticate(state, error) {
         Ok(h) => h,
         Err(e) => return e.into_response(),
@@ -593,11 +593,11 @@ fn unauthorized(state: &AppState, error: Option<&str>) -> Response {
     r
 }
 
-fn rpc_error(id: Value, code: i64, message: &str) -> Value {
+pub(crate) fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-fn rpc_result(id: Value, result: Value) -> Value {
+pub(crate) fn rpc_result(id: Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
@@ -606,7 +606,7 @@ fn rpc_result(id: Value, result: Value) -> Value {
 /// protection: with allowed hosts `*` a rebound name is its own origin, so
 /// only the bearer token stops it; narrow `allowed_hosts` to block
 /// rebinding). Server-to-server connectors send none.
-fn origin_ok(state: &AppState, origin: &crate::request_origin::RequestOrigin, headers: &HeaderMap) -> bool {
+pub(crate) fn origin_ok(state: &AppState, origin: &crate::request_origin::RequestOrigin, headers: &HeaderMap) -> bool {
     crate::request_origin::origin_header_ok(state, origin, headers)
 }
 
@@ -718,7 +718,7 @@ pub async fn post(
     r
 }
 
-fn initialize(params: &Value, c: &AgentConnection) -> Value {
+pub(crate) fn initialize(params: &Value, c: &AgentConnection) -> Value {
     let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or_default();
     let version = if PROTOCOL_VERSIONS.contains(&asked) { asked } else { PROTOCOL_VERSIONS[0] };
 
@@ -741,17 +741,17 @@ fn initialize(params: &Value, c: &AgentConnection) -> Value {
     })
 }
 
-fn list(c: &AgentConnection) -> Vec<Value> {
+pub(crate) fn list(c: &AgentConnection) -> Vec<Value> {
     TOOLS.iter().filter(|t| usable(t, c.mode)).map(|t| tool_view(t, decision(t, c.mode) == Decision::Approve)).collect()
 }
 
 /// A tool error the agent sees (`isError`), as MCP recommends for
 /// failures the model can act on.
-fn tool_error(message: impl Into<String>) -> Value {
+pub(crate) fn tool_error(message: impl Into<String>) -> Value {
     json!({ "content": [{ "type": "text", "text": message.into() }], "isError": true })
 }
 
-async fn call(
+pub(crate) async fn call(
     state: &AppState,
     router: &McpRouter,
     token: &str,
@@ -842,16 +842,16 @@ async fn call(
 }
 
 /// Requests waiting for approval per connection, at most.
-const MAX_PENDING_APPROVALS: u64 = 10;
+pub(crate) const MAX_PENDING_APPROVALS: u64 = 10;
 /// How long a person has to decide.
-const APPROVAL_TTL_MS: i64 = 15 * 60 * 1000;
+pub(crate) const APPROVAL_TTL_MS: i64 = 15 * 60 * 1000;
 /// How long decided approvals stay listed (the audit log keeps the record).
-const APPROVAL_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+pub(crate) const APPROVAL_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 
 /// Turns a change into a pending approval for the connection's owner
 /// (D-073). Nothing runs until they approve it in the console.
 /// Queues an approval; `console` is the console address the link names.
-async fn queue(
+pub(crate) async fn queue(
     state: &AppState,
     c: &AgentConnection,
     t: &Tool,
@@ -922,7 +922,7 @@ async fn queue(
 
 /// Records a tool call the server refused before it reached a handler
 /// (mode, destructive, MFA, rate limit). Handlers audit their own denials.
-async fn denied(state: &AppState, c: &AgentConnection, tool: &str, reason: &str) {
+pub(crate) async fn denied(state: &AppState, c: &AgentConnection, tool: &str, reason: &str) {
     let actor = forge_core::Principal::User(c.user_id).to_string();
     let ev =
         AuditEvent::new(&actor, "mcp.tool.denied", EntityRef::platform(), AuditOutcome::Denied).with_details(json!({
@@ -954,7 +954,7 @@ pub(crate) fn explain(status: StatusCode, v: &Value) -> String {
 }
 
 /// Turns `*_b64` fields that hold UTF-8 into `*_text`, for the model.
-fn decode_text(v: &mut Value) {
+pub(crate) fn decode_text(v: &mut Value) {
     let Some(m) = v.as_object_mut() else { return };
     let keys: Vec<String> = m.keys().filter(|k| k.ends_with("_b64")).cloned().collect();
 
@@ -970,7 +970,7 @@ fn decode_text(v: &mut Value) {
 
 /// Validates a tool's arguments into the method, URI (under `/api/v1`)
 /// and JSON body of its REST request.
-fn plan_request(t: &Tool, args: &Value) -> Result<(Method, String, Option<Value>), String> {
+pub(crate) fn plan_request(t: &Tool, args: &Value) -> Result<(Method, String, Option<Value>), String> {
     let empty = Map::new();
 
     let args = match args {
@@ -1053,7 +1053,7 @@ fn plan_request(t: &Tool, args: &Value) -> Result<(Method, String, Option<Value>
 /// Builds the REST request for a tool call from scratch: only the
 /// connector's own token and the in-process marker; nothing from the
 /// incoming request is copied.
-fn build_request(t: &Tool, args: &Value, token: &str, c: &AgentConnection) -> Result<Request<Body>, String> {
+pub(crate) fn build_request(t: &Tool, args: &Value, token: &str, c: &AgentConnection) -> Result<Request<Body>, String> {
     let (method, uri, body) = plan_request(t, args)?;
     let has_body = body.is_some();
     let mut req = Request::builder()
