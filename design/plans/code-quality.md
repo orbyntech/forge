@@ -739,8 +739,7 @@ refactor step C1.
 
 The files in the review's table that dropped out are still large:
 `filescmd.rs` 1,355, `agent/files/mod.rs` 1,380, `api/files.rs` 1,281,
-`forge-catalog/src/lib.rs` 1,259, `api/tunnels.rs` 1,357, `tunnelcmd.rs`
-1,279, `api/mcp.rs` 1,190. `api/storage.rs` is gone (D-180).
+`forge-catalog/src/lib.rs` 1,259, `tunnelcmd.rs` 1,279, `api/mcp.rs` 1,190. `api/storage.rs` is gone (D-180).
 
 Longest functions (approximate):
 

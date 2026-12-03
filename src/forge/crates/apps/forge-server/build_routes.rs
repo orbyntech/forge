@@ -1,9 +1,10 @@
 //! Build-time route inventory (GitHub issue #5, phase 0).
 //!
-//! Reads `src/api/*.rs`, finds every `.route("path", get(h).post(h2)…)`,
-//! resolves each handler function and records its doc summary, the first
-//! `Action::…` it authorizes, whether it takes a `Caller` (authenticated)
-//! and its transport (WebSocket, SSE, byte stream). The server turns this
+//! Reads `src/api/*.rs` and module folders `src/api/<module>/`, finds
+//! every `.route("path", get(h).post(h2)…)`, resolves each handler
+//! function and records its doc summary, the first `Action::…` it
+//! authorizes, whether it takes a `Caller` (authenticated) and its
+//! transport (WebSocket, SSE, byte stream). The server turns this
 //! into `/api/openapi.json`, and the CLI's parity checks use it, so a new
 //! route is documented automatically and nobody maintains a list by hand.
 //! Standard library only (no build dependencies).
@@ -413,6 +414,34 @@ fn handler_info(src: &str, name: &str) -> Option<HandlerInfo> {
     })
 }
 
+/// The source of API module `module`: `<module>.rs`, or every `.rs` file of
+/// the folder `<module>/` joined in name order, so a module split into a
+/// folder is read as one.
+pub fn module_source(api_dir: &Path, module: &str) -> Option<String> {
+    let file = api_dir.join(format!("{module}.rs"));
+
+    if let Ok(src) = std::fs::read_to_string(&file) {
+        return Some(src);
+    }
+
+    let mut files: Vec<_> = std::fs::read_dir(api_dir.join(module))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "rs"))
+        .collect();
+    files.sort();
+
+    let mut src = String::new();
+
+    for p in files {
+        src.push_str(&std::fs::read_to_string(p).ok()?);
+        src.push('\n');
+    }
+
+    Some(src)
+}
+
 /// Scans `api_dir` and returns every route, sorted by path and method.
 pub fn scan(api_dir: &Path) -> Vec<Route> {
     let mut sources: BTreeMap<String, String> = BTreeMap::new();
@@ -420,10 +449,14 @@ pub fn scan(api_dir: &Path) -> Vec<Route> {
     if let Ok(rd) = std::fs::read_dir(api_dir) {
         for e in rd.flatten() {
             let p = e.path();
-            if p.extension().is_some_and(|x| x == "rs")
-                && let (Some(stem), Ok(src)) = (p.file_stem().and_then(|s| s.to_str()), std::fs::read_to_string(&p))
+            let stem = p.file_stem().and_then(|s| s.to_str()).map(str::to_owned);
+            let module = p.extension().is_some_and(|x| x == "rs") || p.is_dir();
+
+            if module
+                && let Some(stem) = stem
+                && let Some(src) = module_source(api_dir, &stem)
             {
-                sources.insert(stem.to_owned(), src);
+                sources.insert(stem, src);
             }
         }
     }
