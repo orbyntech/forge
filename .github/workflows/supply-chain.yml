@@ -1,0 +1,66 @@
+name: Supply chain
+
+# cargo deny and cargo audit against master, once a day and by hand. A new
+# advisory or a yanked crate shows up here instead of failing every open
+# pull request; ci.yml runs the same checks on a pull request only when it
+# changes Cargo.lock, a Cargo.toml, deny.toml or .cargo/audit.toml.
+#
+# A failing run opens an issue titled "Supply chain check failing on master"
+# (or comments on the open one), so the failure is not only a red run in
+# the Actions tab. See docs: development/releases ("Continuous integration").
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supply-chain
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: cargo deny + cargo audit
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/forge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src/forge/Cargo.toml
+          command: check
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo audit
+        run: |
+          command -v cargo-audit >/dev/null || cargo install --locked cargo-audit
+          cargo audit
+
+  report:
+    name: Report a failure
+    needs: check
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Supply chain check failing on master"
+          body="cargo deny or cargo audit failed on master: $RUN"
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+                --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
