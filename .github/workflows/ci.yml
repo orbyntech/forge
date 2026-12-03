@@ -6,8 +6,8 @@ name: CI
 #
 #   every push / PR         plan, Rust (Linux): fmt, clippy, build, tests
 #   when their paths change  PostgreSQL build, UI + docs builds (+ npm audit)
-#   "full" (every job above, whatever changed): pushes to master, PRs into
-#   master, "[full-ci]" in the commit message, or a manual run with "full"
+#   "full" (every job above, whatever changed): pushes to master or develop,
+#   PRs into either, "[full-ci]" in the commit message, or a manual run with "full"
 #   only when dependency     cargo deny + audit, on every event including
 #   files change             full runs; supply-chain.yml runs it daily on
 #                            master, so a new advisory or a yanked crate

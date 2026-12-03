@@ -12,10 +12,10 @@ a local tool you run by hand.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `master` and on pull
-requests into `master`. It runs light jobs only. Jobs whose files did not change are
-skipped, except on **full** runs: pushes to `master`, pull requests into
-`master`, `[full-ci]` in the commit message, and manual runs with **full**
+`.github/workflows/ci.yml` runs on every push to `master` or `develop` and on
+pull requests into either. It runs light jobs only. Jobs whose files did not
+change are skipped, except on **full** runs: pushes to `master` or `develop`,
+pull requests into either, `[full-ci]` in the commit message, and manual runs with **full**
 ticked (unticked by default).
 
 | Job | Checks | Runs |
