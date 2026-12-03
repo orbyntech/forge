@@ -141,20 +141,3 @@ async fn with_mfa_off_a_stolen_session_still_cannot_replace_a_factor() {
     let replace = json!({"secret": t2["secret"], "code": code(&secret2, now())});
     assert_eq!(admin.post("/api/v1/auth/totp/confirm", replace).await.0, StatusCode::NO_CONTENT);
 }
-
-/// Waits until at least 5 seconds remain in the current 30-second TOTP step,
-/// so a "previous" code computed next is still one step old, inside the
-/// allowed drift, when the server checks it.
-async fn clear_of_step_boundary() {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-
-    loop {
-        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-
-        if secs % 30 < 25 || std::time::Instant::now() > deadline {
-            return;
-        }
-
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-}

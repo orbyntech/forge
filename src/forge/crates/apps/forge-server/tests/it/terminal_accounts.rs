@@ -46,6 +46,7 @@ async fn step_up(c: &mut Client) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         format!("{:06}", totp::code_at(&secret, i64::try_from(now).unwrap() + offset))
     };
+    clear_of_step_boundary().await;
     let enroll = json!({"password": PASSWORD, "secret": t["secret"], "code": code(-30)});
     let (s, _) = c.post("/api/v1/auth/totp/confirm", enroll).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
