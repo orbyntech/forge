@@ -106,6 +106,10 @@ jobs:
           workspaces: src/forge
       - name: Format
         run: cargo fmt --all -- --check
+      # Counts of known debt (Result<_, String>, state.store in handlers, json!,
+      # oversized files, ...) per crate may only go down (refactor plan, P2).
+      - name: Debt counts
+        run: python3 "$GITHUB_WORKSPACE/scripts/dev/debt_check.py" --check
       - name: Clippy
         run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo clippy --workspace --all-targets -- -D warnings
       # The forge-agent binary for the startup smoke test (it::agent_binary_smoke)
