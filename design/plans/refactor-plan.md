@@ -498,7 +498,7 @@ its own.
 | P2 | Debt guardrail | M | Done |
 | P3 | Lints match the rules | M | Open |
 | P4 | Refresh the work list | S | Open |
-| P5 | `ARCHITECTURE.md` section 5 | S | Open |
+| P5 | `ARCHITECTURE.md` section 5 | S | Done |
 | B1 | Prebuild the CLI's dependencies | S | Done (verify on the next release) |
 | B2 | Parallel release builds | M | Open |
 | B3 | DuckDB without compiling | M | Open |
