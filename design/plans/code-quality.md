@@ -6,6 +6,10 @@ code smells, the React UI), with evidence, a fix for each item and a way to
 tell when the item is done. You do not need any other context to start, apart
 from `CLAUDE.md`, `ARCHITECTURE.md` and `DECISIONS.md`.
 
+The order to work in is set by [`refactor-plan.md`](refactor-plan.md), which
+groups these items into steps and adds the crate structure and build-speed
+work. Pick items in that order.
+
 Security issues are not tracked here. Report them privately as `SECURITY.md`
 describes, through GitHub Security Advisories. Some entries name an earlier
 security finding ID (for example S1) for context only.
@@ -21,7 +25,7 @@ security finding ID (for example S1) for context only.
 3. Check the **Confidence** line. "Read" means a reviewer opened the code and
    traced it. "Counted" means a search matched and nobody inspected each hit.
    Counted items need a first pass to separate real cases from false ones.
-4. Follow the repository rules in `CLAUDE.md`: branch from `origin/develop`,
+4. Follow the repository rules in `CLAUDE.md`: branch from `upstream/master`,
    small commits, docs in the same change, new migration files only, no new
    dependency without asking.
 5. Refactors must not change behaviour. Keep the wire format, the REST API,

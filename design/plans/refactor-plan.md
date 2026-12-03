@@ -1,0 +1,510 @@
+# Refactor plan: code quality, crate structure and build speed
+
+This is the ordered plan for bringing the Orbyn Forge code base into the shape
+its own rules describe. It covers three things:
+
+1. **Code quality:** small files, thin handlers, types instead of strings,
+   typed errors.
+2. **Crate structure:** feature logic out of `forge-server` and into service
+   crates, so the compiler enforces the layering.
+3. **Build and pipeline speed:** local builds, pull-request checks and
+   releases.
+
+Nothing in this plan changes what Forge does for its users. The REST API, the
+wire protocol, the database schema, the CLI output and the release packages
+stay as they are unless a step says otherwise.
+
+Read `CLAUDE.md` and `ARCHITECTURE.md` (section 7) before starting a step.
+[`code-quality.md`](code-quality.md) holds the evidence and the fix for each
+item this plan refers to by ID (`A1`, `R4`, `U2` and so on).
+
+## How to use this plan
+
+1. Take the first step whose status is **Open** and whose dependencies are
+   **Done**. The [order](#order-of-work) section says what can run side by
+   side.
+2. One step is one pull request, or a short series when the step says so.
+   Branch from `upstream/master` as `chore/<step-id>-<short-name>`.
+3. Follow the [rules for every step](#rules-for-every-step).
+4. In the same pull request, set the step's status in the
+   [status table](#status) and update the documents the step names.
+
+## Rules for every step
+
+- **No behaviour change.** A refactor pull request moves or reshapes code. A
+  bug found on the way gets its own pull request first.
+- **Moves and edits are separate commits.** A commit that moves code changes
+  nothing else, so the reviewer can check it by diffing the moved text.
+- **The gate passes.** Run the commands in `CLAUDE.md` before pushing. A step
+  that touches only one crate may iterate with `cargo check -p` and
+  `cargo test -p`, but the workspace gate runs before the push.
+- **Tests stay.** A step does not delete or weaken a test. Tests move with the
+  code they cover.
+- **The debt count only goes down.** Once step P2 is in, CI refuses a change
+  that raises a count. A step that lowers a count commits the new baseline.
+- **Documents move with the code.** Update `ARCHITECTURE.md` when a crate is
+  added or a module changes crates, `DECISIONS.md` for a choice not already
+  recorded, and `code-quality.md` when an item is finished.
+- **No new dependency** without the check `CLAUDE.md` asks for.
+
+## Baseline
+
+Measured on `master` at `5cc379c` on 2026-12-03. The counts are search matches
+in `src/forge/crates`, inline test modules included, and nobody has inspected
+each hit. Step P2 turns them into a script so they can be repeated exactly.
+
+| Measure | Value | Search |
+| --- | --- | --- |
+| `state.store` in API handlers | 493 in 51 files | `state\.store` under `forge-server/src/api` |
+| `Result<_, String>` | about 555 | `Result<[^>]*, *String>` |
+| `json!` bodies | about 2,360 | `json!\(` |
+| `Json<Value>` | about 158 | `Json<(serde_json::)?Value>` |
+| `.unwrap_or_default()` | about 795 | `unwrap_or_default\(\)` |
+| `map_err(\|e\| e.to_string())` | about 188 | |
+| Direct clock calls | about 228 | `SystemTime::now\|Utc::now\|Instant::now` |
+| `too_many_arguments` allows | 13 | |
+| `#[allow(` | about 225 | |
+| Source files over 60 KB | 13 | |
+| Public fields on `Services` | about 70 | `state.rs` |
+| Packages in `Cargo.lock` | 748 | |
+
+| Crate | Rust source |
+| --- | --- |
+| `forge-server` | 3.5 MB, 246 files |
+| `forge-agent` | 1.4 MB, 68 files |
+| `forge-cli` | 0.9 MB, 44 files |
+| `forge-catalog` | 0.8 MB, 32 files |
+| `forge-core` | 0.5 MB, 34 files |
+
+| Pipeline | Recent duration |
+| --- | --- |
+| CI on pull requests and `master` | 7 to 10 min with a warm cache |
+| Docs | 1 to 2 min |
+| Release (tag) | 26 to 31 min |
+| Prebuilt DuckDB (on `master`) | 31 to 50 min |
+
+The v0.0.3-rc-04 release build for `x86_64-unknown-linux-musl` took 29
+minutes: 43 seconds to restore the prebuilt dependencies, 20.5 minutes to
+build the server, agent and worker (only workspace crates compile, with fat
+LTO), and 7.5 minutes to build the CLI, which recompiles about 100
+dependencies that are not in the prebuilt artifact.
+
+## The target in short
+
+`CLAUDE.md` ("Shape of a feature") and `ARCHITECTURE.md` section 7 are the
+reference. In one paragraph: a feature is types and ports in `forge-core`, a
+service struct in a crate under `crates/services/` that holds `Arc<dyn Port>`
+fields and returns `DomainResult`, adapters that implement the ports, and an
+Axum handler that parses, authorizes, calls one service method, audits and
+responds. `forge-server` keeps the API, the agent hub, configuration,
+start-up and the composition root. Files stay under 500 lines.
+
+## Steps
+
+Each step has an ID. **P** is preparation, **B** is build and pipelines, **C**
+is code quality, **S** is crate structure, **U** is the web console. Sizes
+are rough: **S** is one small pull request, **M** is one large or a few small
+ones, **L** is a series over weeks.
+
+### P. Preparation
+
+#### P1. Record build timings (S)
+
+- **Work:** run `cargo build --timings` for a clean `dev` build and a clean
+  `perf` build of the workspace, and save the per-crate table. Note the job
+  times of one CI run with a cold cache.
+- **Output:** a "Build timings" table appended to this file's baseline.
+- **Done when:** the ten slowest crates and the cold-cache CI time are
+  written down.
+- **Why first:** steps B3, B5 and B6 are judged against these numbers.
+
+#### P2. Debt guardrail (M)
+
+- **Work:** add `scripts/dev/debt_check.py` (standard library only). It counts
+  the patterns in the baseline table per crate, plus files over the size
+  limit, and compares them with a committed baseline file. `--check` fails
+  when any count is higher; `--update` rewrites the baseline. Add it to CI
+  and to the gate in `CLAUDE.md`.
+- **Done when:** a pull request that adds a `Result<_, String>` or a
+  `state.store` call in a handler fails CI.
+- **Covers:** part of R8.
+
+#### P3. Lints match the rules (M)
+
+- **Work:** turn the `CLAUDE.md` rules that Clippy can check into workspace
+  lints: `expect_used`, `too_many_arguments`, `fn_params_excessive_bools`,
+  `allow_attributes_without_reason`, and a `disallowed-methods` list in
+  `clippy.toml` for the system clock outside the `Clock` adapter. Crates that
+  cannot pass yet get a crate-level `#![allow(..)]` with a reason that names
+  the step which removes it.
+- **Done when:** `cargo lint` is clean, and every crate-level allow names its
+  step.
+- **Covers:** R8.
+
+#### P4. Refresh the work list (S)
+
+- **Work:** re-run every search in `code-quality.md`, correct the counts and
+  line references, and mark anything already fixed.
+- **Done when:** each item's evidence matches `master`.
+
+#### P5. Bring `ARCHITECTURE.md` section 5 up to date (S)
+
+- **Work:** section 5 lists extension points "for later phases" that have
+  since been built (terminals, deployments, containers, DNS). Rewrite it
+  against `design/plans/inital_plan.md` and the roadmap so it lists only what
+  is still ahead.
+- **Done when:** no row describes a built feature as future work.
+
+### B. Build and pipelines
+
+These steps touch CI, scripts and `Cargo.toml` only, so they run alongside
+everything else.
+
+#### B1. Prebuild the CLI's dependencies (S)
+
+- **Work:** `duckdb-prebuilt.yml` builds the release dependencies of the
+  server, agent and worker. Add the CLI's cargo invocation to it, with the
+  same flags `release.yml` uses, so the artifact also holds the CLI's
+  dependency builds.
+- **Done when:** a release log shows the CLI build compiling workspace crates
+  only.
+- **Expect:** most of the 7.5-minute CLI build removed. Measure before
+  claiming a figure.
+- **Record:** an amendment to D-166.
+
+#### B2. Build release binaries in parallel (M)
+
+- **Work:** split the Linux build into jobs per binary group (server, agent
+  and worker, CLI) that each restore the prebuilt artifact. Collect the
+  binaries in the packaging job.
+- **Check first:** each job downloads the 2.5 GB artifact, about 40 seconds.
+  Feature unification must stay as it is today: the binaries built together
+  now must be built together after the split, or their features change.
+- **Done when:** the release wall-clock time is below the baseline and the
+  packages are byte-comparable in content (same files, same versions).
+
+#### B3. DuckDB without compiling it, outside releases (M)
+
+- **Problem:** `libduckdb-sys` with the `bundled` feature compiles 2,129 C++
+  files. Releases skip that through the prebuilt artifact; local builds and
+  pull-request checks do not, and each cargo profile compiles its own copy.
+- **Option 1 (preferred):** make `bundled` a feature that only release builds
+  enable. Other builds link a prebuilt `libduckdb` of the same version.
+- **Option 2 (fallback):** keep `bundled` everywhere and route the C++
+  compile through `sccache`, so profiles and CI runs share one compile.
+- **Check first, for option 1:** that `libduckdb-sys` 1.20001 links an
+  external library through its documented environment variables, and that
+  the official prebuilt library contains the JSON extension Forge enables.
+  If either fails, take option 2.
+- **Done when:** a clean `cargo test -p forge-analytics-duckdb` on a machine
+  that has never built DuckDB does not compile C++, and the release build is
+  unchanged.
+- **Record:** a new decision that amends D-143 and D-166.
+
+#### B4. `cargo deny` no longer breaks unrelated pull requests (S)
+
+- **Problem:** a yanked crate or a new advisory fails every open pull
+  request, whatever it changes.
+- **Work:** run `cargo deny check` and `cargo audit` on a daily schedule
+  against `master`, and on pull requests only when `Cargo.lock`,
+  `Cargo.toml` or `deny.toml` changes.
+- **Done when:** a pull request that touches no dependency file skips the
+  job, and the scheduled run reports failures.
+
+#### B5. Smaller dependency tree (M)
+
+- **Work:** sort the output of `cargo tree -d` into real duplicate versions
+  and repeated listings. For each real duplicate, find the dependency that
+  pins the old version and update or replace it. Use the P1 timings to pick
+  default features worth switching off, starting with `wasmtime`.
+- **Done when:** the number of real duplicates and the clean build time are
+  both below the baseline, and both figures are in this file.
+
+#### B6. Decide on thin LTO for releases (S)
+
+- **Work:** D-166 found no gain from thin LTO, when DuckDB dominated the
+  build. With DuckDB prebuilt, LTO is the critical path. Build one release
+  with `lto = "thin"` on a branch and compare build time, binary sizes and
+  the `fleet-sim` figures.
+- **Done when:** the numbers are in a decision entry and the maintainer has
+  chosen.
+
+### C. Code quality
+
+#### C1. Make `forge-files` the model (M)
+
+- **Work:** `forge-files` is named as the model in `CLAUDE.md`, but its
+  `lib.rs` is 55 KB. Split it into a folder per use case, under the file
+  limit, with tests beside the code. No logic change.
+- **Done when:** no file in the crate is over 500 lines without tests, and
+  `CLAUDE.md` can point at it without a caveat.
+
+#### C2. Split the oversized files (L, one pull request per file or crate)
+
+- **Work:** turn each file into a module folder with one file per command,
+  use case or section. Moves only.
+- **Order:** files that change most often first.
+
+| File | Size |
+| --- | --- |
+| `forge-agent/src/apps.rs` | 85 KB |
+| `forge-cli/src/admincmd.rs` | 84 KB |
+| `forge-catalog/src/sites.rs` | 80 KB |
+| `forge-cli/src/rescmd.rs` | 79 KB |
+| `forge-cli/src/notifycmd.rs` | 78 KB |
+| `forge-alerts/src/notify.rs` | 76 KB |
+| `forge-catalog/src/stacks.rs` | 71 KB |
+| `forge-catalog/src/compose_native.rs` | 68 KB |
+| `forge-agent/src/health.rs` | 66 KB |
+| `forge-agent/src/health_exec.rs` | 63 KB |
+| `forge-agent/src/self_update.rs` | 62 KB |
+| `forge-catalog/src/apps.rs` | 61 KB |
+| `forge-server/tests/it/api_authz.rs` | 65 KB |
+
+- **Then:** the `forge-server` files between 40 and 55 KB (`config.rs`,
+  `names.rs`, `api/tunnels.rs`, `api/terminal.rs`, `jobs/app.rs`,
+  `agent_keys.rs`, `reconcile.rs`, `api/sites.rs`, `api/files.rs`,
+  `api/services.rs`, `api/stacks.rs`, `api/mcp.rs`, `main.rs`). Files that an
+  S step is about to move are split as part of that step instead.
+- **Done when:** the guardrail's "files over the limit" count is zero.
+- **Covers:** R5 in part.
+
+#### C3. Cheap, high-value fixes (M, one pull request per item)
+
+- **R4:** stop hiding store and decode failures behind defaults.
+- **R6:** one definition of each copied helper (`EntityRef` constructors
+  first).
+- **R10:** audit action names and error codes as constants.
+- **R11:** fix the test that asserts against a route that does not exist.
+- **R13:** the low-impact Rust items.
+- **Done when:** the five items are **Done** in `code-quality.md`.
+
+#### C4. Types instead of strings and raw JSON (L, one pull request per item and crate)
+
+- **R2 and A4:** serde enums for actions, ops, statuses, runtimes and OS
+  names.
+- **R1:** a `thiserror` enum per crate in the agent and the catalog.
+- **A2:** `agent.command` as a typed command enum instead of a JSON pipeline.
+- **R3:** typed request and response structs in the API and the CLI.
+- **Done when:** the `Result<_, String>`, `json!` and `Json<Value>` counts are
+  at the level the remaining justified uses explain, and each of those has a
+  comment.
+- **Note:** A2 and R3 change types on the wire boundary. The serialised form
+  must stay identical; add a test that pins it before changing the type.
+
+#### C5. The remaining items (L)
+
+- **A3:** process-global state becomes fields on `Services`.
+- **Clock:** every time read goes through the `Clock` port.
+- **R7:** no blocking I/O in async functions.
+- **R9:** tests poll with deadlines; shared test helpers.
+- **R12:** batch store and authorize calls in list endpoints.
+- **A5 to A10:** port gaps, the two grant models, the settings registry,
+  pagination, PostgreSQL tests in CI, the smaller structural items.
+- **R5:** long functions and parameter lists that are left after C2.
+- **Done when:** every A and R item in `code-quality.md` is **Done**, and the
+  crate-level allows from P3 are gone.
+
+### S. Crate structure
+
+`ARCHITECTURE.md` section 7 has the target map. The S steps build three
+enablers, then extract one product area at a time.
+
+#### S1. Confirm the crate map (S)
+
+- **Work:** commit the reference-count check used to draw the map as
+  `scripts/dev/crate_map.py`, re-run it, and settle the one open boundary:
+  `forge-workloads` and `forge-stacks` reference each other in about 15
+  places. Either move the shared types into `forge-core` or make them one
+  crate.
+- **Done when:** the map in `ARCHITECTURE.md` has no "to be resolved" note,
+  and D-208 is updated if the map changed.
+
+#### S2. A port for commands to nodes (M)
+
+- **Work:** feature modules call the agent hub's `CommandQueue` directly. Add
+  a port in `forge-core` for sending a signed command to a node and awaiting
+  its result, implement it on the hub, and change the feature modules to
+  take the port.
+- **Done when:** no module outside `agent_hub/`, `api/` and `state.rs` names
+  `CommandQueue`.
+- **Covers:** part of A5.
+
+#### S3. Job handlers register from their feature (M)
+
+- **Work:** job handlers live in `forge-server/src/jobs/` and reach into the
+  server's state. Give each handler the ports it needs through its
+  constructor, and register handlers in `state.rs` from a list each feature
+  exports.
+- **Done when:** no handler takes `AppState` or `Services`.
+
+#### S4. Per-feature state (M)
+
+- **Work:** split `Services` into one state struct per product area, and let
+  each router take the state of its area (Axum `FromRef`). The concrete
+  `store` field stops being public.
+- **Done when:** a handler can only reach the services of its own area, and
+  nothing outside `state.rs` reads `Services::store`.
+- **Covers:** part of A1.
+
+#### S5 to S12. Extract one product area (L each)
+
+Each extraction follows the [procedure](#procedure-for-one-extraction) below.
+The order goes from the least coupled area to the most, so the first ones
+test the procedure cheaply.
+
+| Step | Area | Result |
+| --- | --- | --- |
+| S5 | Sign-in | `throttle`, `challenge`, `captcha`, `password_recovery`, `mfa_config`, `access`, `console_access`, `system_email` move into `forge-identity` |
+| S6 | Telemetry | new `forge-telemetry` |
+| S7 | Remote access | new `forge-remote` |
+| S8 | Health and alerting | the health and alert modules move into `forge-health` and `forge-alerts` |
+| S9 | Nodes | new `forge-nodes` |
+| S10 | Ingress | new `forge-ingress` |
+| S11 | Stacks | new `forge-stacks` |
+| S12 | Workloads | new `forge-workloads` |
+
+- **Done when, for each:** the area's handlers contain no `state.store` call,
+  the new crate does not depend on `forge-store`, `axum` or `forge-server`,
+  and the area's tests pass unchanged.
+- **Covers:** A1.
+
+#### S13. `forge-catalog` joins the domain layer (L)
+
+- **Work:** move the crate from `protocol/` to `domain/` and split it by
+  area (catalog and recipes, sites and ingress, stacks and compose, Swarm,
+  rollout planning). Where a part is used by one service crate only, move it
+  into that crate.
+- **Done when:** nothing under `protocol/` holds domain rules.
+
+#### S14. `forge-agent` by node feature (L)
+
+- **Work:** one module folder per node feature (apps, stacks, health, files,
+  fabric, updates, telemetry), each built on the typed commands of A2, with a
+  typed error per feature.
+- **Depends on:** C4 (A2 and R1).
+
+#### S15. `forge-cli` by command group (L)
+
+- **Work:** one module folder per command group on a shared typed API client.
+- **Depends on:** C4 (R3).
+
+#### S16. `forge-file-gateway` as a library (S)
+
+- **Work:** move the gateway's library into `crates/services/` and keep a
+  thin binary crate under `apps/`, so `forge-server` depends on no other
+  application crate.
+
+#### S17. Group `forge-core` by feature (M)
+
+- **Work:** split `ports.rs` and `model.rs` (36 KB each) and `files.rs`
+  (57 KB) into per-feature modules. Public paths stay available through
+  re-exports until callers are moved.
+
+### U. Web console
+
+The items U1 to U10 in `code-quality.md` (ESLint, tests, the data layer,
+oversized components, generated types, loading and error states, hook bugs,
+accessibility, duplicated helpers). They are independent of the Rust work.
+The current decision is to start them after stage 3 below; see
+[open decisions](#open-decisions).
+
+## Procedure for one extraction
+
+Used by S5 to S12. Each numbered item is one commit or one pull request.
+
+1. **Check the boundary.** Run `scripts/dev/crate_map.py` for the area. List
+   every reference from the area's modules to the rest of `forge-server`.
+2. **Cut the references.** Replace each one with a port, a value passed in,
+   or a type moved to `forge-core`. The area still lives in `forge-server`
+   and still compiles.
+3. **Move the handlers' logic.** For each handler in the area, move
+   everything between "authorize" and "audit" into a service method. The
+   handler now parses, authorizes, calls, audits and responds.
+4. **Create the crate** under `crates/services/` and move the modules, the
+   job handlers and their tests. Moves only.
+5. **Wire it** in `state.rs`: build the service, pass the adapters, register
+   the job handlers and loops.
+6. **Tighten.** Remove the crate-level allows the area no longer needs, lower
+   the guardrail baseline, and update `ARCHITECTURE.md` section 7 ("Today"
+   and the map).
+
+## Order of work
+
+Steps inside one stage can run side by side. A stage starts when the stage
+before it is done, except where the table says otherwise.
+
+| Stage | Steps | Goal |
+| --- | --- | --- |
+| 1 | P1, P2, P3, P4, P5 | The debt cannot grow, and the numbers are trustworthy |
+| 1, alongside | B1, B4 | Quick pipeline wins that depend on nothing |
+| 2 | B2, B3, B5, B6 | Builds and releases are fast |
+| 2, alongside | C1, C2, C3 | The model crate is right, files are small, cheap fixes are in |
+| 3 | S1, S2, S3, S4, then S5 and S6 | The enablers exist and two extractions have proved the procedure |
+| 3, alongside | C4 | Types replace strings and raw JSON |
+| 4 | S7 to S12 | `forge-server` holds only server concerns |
+| 4, alongside | C5, U | The remaining items, and the console |
+| 5 | S13 to S17 | The other large crates follow the same rule |
+
+Feature work continues throughout. The guardrail keeps new code clean, and
+no step holds a long-lived branch: each pull request merges to `master` on
+its own.
+
+## Risks
+
+| Risk | How the plan handles it |
+| --- | --- |
+| A move changes behaviour by accident | Move commits change nothing else; the full test suite runs on each |
+| Refactor pull requests conflict with feature work | Small pull requests, merged quickly; split a file just before working in it |
+| A wire or API type changes shape during C4 | A test pins the serialised form before the type changes |
+| A new crate boundary turns out to be wrong | S5 and S6 are the cheapest areas and go first; S1 re-checks the map |
+| More crates slow the build | Feature crates build in parallel and are rebuilt less often than one 3.5 MB crate; P1 and B5 measure it |
+| The prebuilt DuckDB path differs from the release path | Releases keep `bundled`; CI keeps one job that builds the release configuration |
+
+## Open decisions
+
+| Decision | Options | Needed before |
+| --- | --- | --- |
+| Web console work | After stage 3 (current choice), or alongside stage 2 | Stage 2 |
+| DuckDB outside releases | Prebuilt library, or cached compile | B3, after its two checks |
+| Thin LTO for releases | Keep fat LTO, or switch | B6, after its numbers |
+| `forge-workloads` and `forge-stacks` | Two crates with shared types in `forge-core`, or one crate | S1 |
+
+## Status
+
+| Step | Title | Size | Status |
+| --- | --- | --- | --- |
+| P1 | Record build timings | S | Open |
+| P2 | Debt guardrail | M | Open |
+| P3 | Lints match the rules | M | Open |
+| P4 | Refresh the work list | S | Open |
+| P5 | `ARCHITECTURE.md` section 5 | S | Open |
+| B1 | Prebuild the CLI's dependencies | S | Open |
+| B2 | Parallel release builds | M | Open |
+| B3 | DuckDB without compiling | M | Open |
+| B4 | `cargo deny` scheduling | S | Open |
+| B5 | Smaller dependency tree | M | Open |
+| B6 | Thin LTO decision | S | Open |
+| C1 | `forge-files` as the model | M | Open |
+| C2 | Split the oversized files | L | Open |
+| C3 | Cheap fixes | M | Open |
+| C4 | Types instead of strings | L | Open |
+| C5 | Remaining items | L | Open |
+| S1 | Confirm the crate map | S | Open |
+| S2 | Node command port | M | Open |
+| S3 | Job handler registration | M | Open |
+| S4 | Per-feature state | M | Open |
+| S5 | Sign-in into `forge-identity` | L | Open |
+| S6 | `forge-telemetry` | L | Open |
+| S7 | `forge-remote` | L | Open |
+| S8 | Health and alerting | L | Open |
+| S9 | `forge-nodes` | L | Open |
+| S10 | `forge-ingress` | L | Open |
+| S11 | `forge-stacks` | L | Open |
+| S12 | `forge-workloads` | L | Open |
+| S13 | `forge-catalog` to the domain layer | L | Open |
+| S14 | `forge-agent` by feature | L | Open |
+| S15 | `forge-cli` by command group | L | Open |
+| S16 | `forge-file-gateway` as a library | S | Open |
+| S17 | Group `forge-core` by feature | M | Open |
+| U | Web console items U1 to U10 | L | Open |
