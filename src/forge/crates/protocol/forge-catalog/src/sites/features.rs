@@ -14,7 +14,7 @@ pub const CACHE_DIR: &str = "/var/cache/nginx/forge";
 /// Directory of the per-endpoint access and error logs.
 pub const LOG_DIR: &str = "/var/log/nginx/forge";
 
-const fn yes() -> bool {
+pub(crate) const fn yes() -> bool {
     true
 }
 
@@ -76,10 +76,10 @@ pub struct ProxyOptions {
     pub buffering: bool,
 }
 
-const fn read_timeout() -> u32 {
+pub(crate) const fn read_timeout() -> u32 {
     300
 }
-const fn connect_timeout() -> u32 {
+pub(crate) const fn connect_timeout() -> u32 {
     5
 }
 
@@ -102,7 +102,7 @@ impl ProxyOptions {
         *self == Self::default()
     }
 
-    pub(super) fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         if !(1..=3600).contains(&self.read_timeout_s) || !(1..=300).contains(&self.connect_timeout_s) {
             return Err("timeouts: read 1–3600 s, connect 1–300 s".into());
         }
@@ -124,19 +124,19 @@ pub struct RedirectTo {
     pub keep_path: bool,
 }
 
-const fn moved() -> u16 {
+pub(crate) const fn moved() -> u16 {
     301
 }
 
 impl RedirectTo {
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         valid_code(self.code)?;
         valid_url(&self.to)
     }
 
     /// The `return` target: with `keep_path`, the request URI (which starts
     /// with `/`) follows the URL without a doubled slash.
-    fn target(&self, uri_var: &str) -> String {
+    pub(crate) fn target(&self, uri_var: &str) -> String {
         if self.keep_path { format!("{}{uri_var}", self.to.trim_end_matches('/')) } else { self.to.clone() }
     }
 }
@@ -155,12 +155,12 @@ pub struct StaticRoot {
     pub spa: bool,
 }
 
-fn index_html() -> String {
+pub(crate) fn index_html() -> String {
     "index.html".into()
 }
 
 impl StaticRoot {
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         valid_dir(&self.root)?;
 
         if self.index.is_empty()
@@ -208,7 +208,7 @@ pub struct RouteRule {
 }
 
 impl RouteRule {
-    pub(super) fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         valid_path(&self.path, self.match_kind)?;
 
         if self.match_kind == MatchKind::Prefix && self.path == "/" {
@@ -226,7 +226,7 @@ impl RouteRule {
     }
 
     /// The `location` line opening this rule.
-    pub(super) fn location(&self) -> String {
+    pub(crate) fn location(&self) -> String {
         match self.match_kind {
             MatchKind::Prefix => format!("location {}", self.path),
             MatchKind::Exact => format!("location = {}", self.path),
@@ -236,7 +236,7 @@ impl RouteRule {
 }
 
 /// Checks what a rule of `kind` needs (shared by path rules and the default rule).
-pub(super) fn check_kind(
+pub(crate) fn check_kind(
     kind: RuleKind,
     upstreams: &[String],
     standby: &[String],
@@ -281,18 +281,18 @@ pub struct CacheSpec {
     pub max_size_mb: u32,
 }
 
-fn cache_key() -> String {
+pub(crate) fn cache_key() -> String {
     "$scheme$request_method$host$request_uri".into()
 }
-const fn cache_ttl() -> u32 {
+pub(crate) const fn cache_ttl() -> u32 {
     60
 }
-const fn cache_size() -> u32 {
+pub(crate) const fn cache_size() -> u32 {
     1024
 }
 
 impl CacheSpec {
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         let k = &self.key;
         if k.is_empty()
             || k.len() > 200
@@ -324,15 +324,15 @@ pub struct GzipSpec {
     pub types: Vec<String>,
 }
 
-const fn gzip_level() -> u8 {
+pub(crate) const fn gzip_level() -> u8 {
     5
 }
-fn gzip_types() -> Vec<String> {
+pub(crate) fn gzip_types() -> Vec<String> {
     ["text/css", "text/plain", "application/javascript", "application/json", "image/svg+xml"].map(String::from).to_vec()
 }
 
 impl GzipSpec {
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         if !(1..=9).contains(&self.level) {
             return Err("gzip level: 1–9".into());
         }
@@ -401,7 +401,7 @@ pub struct BasicAuth {
     pub users: Vec<BasicAuthUser>,
 }
 
-fn realm() -> String {
+pub(crate) fn realm() -> String {
     "Restricted".into()
 }
 
@@ -445,7 +445,7 @@ impl AccessSpec {
         !self.deny.is_empty() || !self.allow.is_empty() || self.basic_auth.is_some()
     }
 
-    pub(super) fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         if self.deny.len() + self.allow.len() > 500 {
             return Err("at most 500 allow and deny entries".into());
         }
@@ -532,7 +532,7 @@ impl RedirectRule {
         self.from.starts_with('/')
     }
 
-    pub(super) fn validate(&self, domains: &[String]) -> Result<(), String> {
+    pub(crate) fn validate(&self, domains: &[String]) -> Result<(), String> {
         valid_code(self.code)?;
         valid_url(&self.to)?;
 
@@ -546,7 +546,7 @@ impl RedirectRule {
     }
 
     /// The `return` statement (path redirects keep the query string).
-    pub(super) fn ret(&self) -> String {
+    pub(crate) fn ret(&self) -> String {
         let to = RedirectTo { to: self.to.clone(), code: self.code, keep_path: self.keep_path };
 
         if self.is_path() {
@@ -558,11 +558,11 @@ impl RedirectRule {
     }
 }
 
-pub(super) fn redirect_return(r: &RedirectTo) -> String {
+pub(crate) fn redirect_return(r: &RedirectTo) -> String {
     format!("return {} {};", r.code, r.target("$request_uri"))
 }
 
-fn valid_code(code: u16) -> Result<(), String> {
+pub(crate) fn valid_code(code: u16) -> Result<(), String> {
     if matches!(code, 301 | 302 | 307 | 308) { Ok(()) } else { Err("redirect code: 301, 302, 307 or 308".into()) }
 }
 
@@ -586,7 +586,7 @@ pub fn valid_url(u: &str) -> Result<(), String> {
 
 /// A rule path: prefix and exact paths are plain URI paths; a regex may not
 /// contain whitespace, quotes, `;`, braces or a trailing backslash.
-fn valid_path(p: &str, kind: MatchKind) -> Result<(), String> {
+pub(crate) fn valid_path(p: &str, kind: MatchKind) -> Result<(), String> {
     let ok = match kind {
         MatchKind::Prefix | MatchKind::Exact => {
             p.starts_with('/')
@@ -618,7 +618,7 @@ pub fn valid_dir(d: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err(format!("`{d}` is not an absolute directory path")) }
 }
 
-fn valid_extensions(exts: &[String]) -> Result<(), String> {
+pub(crate) fn valid_extensions(exts: &[String]) -> Result<(), String> {
     if exts.len() > 50 {
         return Err("at most 50 file types".into());
     }
@@ -629,7 +629,7 @@ fn valid_extensions(exts: &[String]) -> Result<(), String> {
     }
 }
 
-fn valid_ip_or_cidr(s: &str) -> bool {
+pub(crate) fn valid_ip_or_cidr(s: &str) -> bool {
     let (ip, bits) = s.split_once('/').map_or((s, None), |(a, b)| (a, Some(b)));
     match ip.parse::<std::net::IpAddr>() {
         Ok(std::net::IpAddr::V4(_)) => bits.is_none_or(|b| b.parse::<u8>().is_ok_and(|b| b <= 32)),
@@ -639,11 +639,11 @@ fn valid_ip_or_cidr(s: &str) -> bool {
 }
 
 /// `(a|b|c)` for a regex over validated extensions.
-pub(super) fn ext_group(exts: &[String]) -> String {
+pub(crate) fn ext_group(exts: &[String]) -> String {
     format!("({})", exts.join("|"))
 }
 
-pub(super) fn validate_features(
+pub(crate) fn validate_features(
     cache: Option<&CacheSpec>,
     gzip: Option<&GzipSpec>,
     access: &AccessSpec,
