@@ -32,9 +32,10 @@ pub const STACK_LABEL: &str = "forge.stack";
 
 /// Host paths a bind mount may never reach, even for privileged stacks
 /// (only the Docker socket is allowed with `stack.privileged`).
-const DOCKER_SOCKETS: &[&str] = &["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock"];
+pub(crate) const DOCKER_SOCKETS: &[&str] =
+    &["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock"];
 /// Host paths that make a bind mount privileged even inside an approved root.
-const SENSITIVE: &[&str] = &[
+pub(crate) const SENSITIVE: &[&str] = &[
     "/",
     "/etc",
     "/root",
@@ -130,7 +131,7 @@ impl Report {
     }
 }
 
-fn describe(f: &Finding) -> String {
+pub(crate) fn describe(f: &Finding) -> String {
     let what = match f.severity {
         Severity::Blocked => "not allowed",
         Severity::Privileged => "needs stack.privileged",
@@ -219,7 +220,8 @@ pub fn is_system_path(path: &str) -> bool {
 }
 
 /// Forge's own folders on a node (stack folders hold other stacks' `.env`).
-const FORGE_PATHS: &[&str] = &[STACKS_DIR, "/opt/forge", "/var/lib/forge", "/var/lib/forge-agent", "/etc/forge"];
+pub(crate) const FORGE_PATHS: &[&str] =
+    &[STACKS_DIR, "/opt/forge", "/var/lib/forge", "/var/lib/forge-agent", "/etc/forge"];
 
 /// Why an absolute host path may never be mounted into a service
 /// container, or `None`: the Docker sockets, system paths and Forge's own
@@ -240,7 +242,7 @@ pub fn protected_host_path(path: &str) -> Option<&'static str> {
 
 /// Files under `/etc` that hold credentials or Forge's own settings: never
 /// mounted, not even read-only.
-const ETC_CREDENTIALS: &[&str] = &[
+pub(crate) const ETC_CREDENTIALS: &[&str] = &[
     "/etc/shadow",
     "/etc/gshadow",
     "/etc/shadow-",
@@ -265,7 +267,7 @@ pub fn read_only_system_mount_ok(path: &str) -> bool {
 }
 
 /// Resolves a bind source relative to the stack directory.
-fn resolve_source(src: &str, stack_dir: &str) -> Option<String> {
+pub(crate) fn resolve_source(src: &str, stack_dir: &str) -> Option<String> {
     if src.starts_with('/') {
         return normalize_abs(src);
     }
@@ -279,12 +281,12 @@ fn resolve_source(src: &str, stack_dir: &str) -> Option<String> {
 }
 
 /// Is this short-syntax volume source a host path (rather than a named volume)?
-fn is_path_source(src: &str) -> bool {
+pub(crate) fn is_path_source(src: &str) -> bool {
     src.starts_with('/') || src.starts_with('.') || src.starts_with('~')
 }
 
 /// Checks one host path used by a bind mount, `env_file`, config or secret.
-fn check_host_path(r: &mut Report, svc: &str, what: &str, src: &str, p: &Policy) {
+pub(crate) fn check_host_path(r: &mut Report, svc: &str, what: &str, src: &str, p: &Policy) {
     if src.starts_with('~') {
         r.push(svc, Severity::Blocked, format!("{what} `{src}`: home-relative paths are not allowed"));
         return;
@@ -443,7 +445,7 @@ pub fn redact(text: &str, env: &BTreeMap<String, String>) -> String {
 
 /// `text` with every stand-alone `needle` (not touching a letter, digit,
 /// `_` or `.` on either side) replaced by `with`.
-fn replace_token(text: &str, needle: &str, with: &str) -> String {
+pub(crate) fn replace_token(text: &str, needle: &str, with: &str) -> String {
     let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -562,7 +564,7 @@ pub fn interpolate(tree: &Value, env: &BTreeMap<String, String>) -> Result<Value
     })
 }
 
-fn interpolate_str(s: &str, env: &BTreeMap<String, String>) -> Result<String, String> {
+pub(crate) fn interpolate_str(s: &str, env: &BTreeMap<String, String>) -> Result<String, String> {
     if !s.contains('$') {
         return Ok(s.to_owned());
     }
@@ -630,7 +632,7 @@ fn interpolate_str(s: &str, env: &BTreeMap<String, String>) -> Result<String, St
     Ok(out)
 }
 
-fn expand(inner: &str, env: &BTreeMap<String, String>) -> Result<String, String> {
+pub(crate) fn expand(inner: &str, env: &BTreeMap<String, String>) -> Result<String, String> {
     let name_end = inner.bytes().position(|c| !(c.is_ascii_alphanumeric() || c == b'_')).unwrap_or(inner.len());
     let (name, rest) = inner.split_at(name_end);
     if name.is_empty() {
@@ -700,7 +702,7 @@ fn expand(inner: &str, env: &BTreeMap<String, String>) -> Result<String, String>
 // ---- the policy ---------------------------------------------------------------------
 
 /// Service keys that can never be used.
-const BLOCKED_KEYS: &[(&str, &str)] = &[
+pub(crate) const BLOCKED_KEYS: &[(&str, &str)] = &[
     ("build", "images only: `build:` is not supported"),
     ("extends", "`extends` reads other files and is not supported"),
 ];
@@ -708,7 +710,7 @@ const BLOCKED_KEYS: &[(&str, &str)] = &[
 /// Service keys of the Compose specification Forge accepts (plus `x-*`).
 /// Anything else is refused, so a new Compose feature that reaches the host
 /// is never let through by default. Some of these are checked further.
-const SERVICE_KEYS: &[&str] = &[
+pub(crate) const SERVICE_KEYS: &[&str] = &[
     "annotations",
     "attach",
     "blkio_config",
@@ -799,7 +801,7 @@ const SERVICE_KEYS: &[&str] = &[
 ];
 
 /// Top-level keys allowed in a compose file (plus `x-*` extensions).
-const TOP_KEYS: &[&str] = &["version", "name", "services", "networks", "volumes", "configs", "secrets"];
+pub(crate) const TOP_KEYS: &[&str] = &["version", "name", "services", "networks", "volumes", "configs", "secrets"];
 
 /// Checks an (interpolated) compose tree against the policy.
 #[must_use]
@@ -880,7 +882,7 @@ pub fn check(tree: &Value, p: &Policy) -> Report {
 
 /// The Docker name of a top-level network when it is fixed (`name:`, or
 /// the key of an `external` network); `None` for project networks.
-fn docker_network_name<'a>(key: &'a str, v: &'a Value) -> Option<&'a str> {
+pub(crate) fn docker_network_name<'a>(key: &'a str, v: &'a Value) -> Option<&'a str> {
     if let Some(n) = v.get("name").and_then(Value::as_str) {
         return Some(n);
     }
@@ -897,7 +899,7 @@ fn docker_network_name<'a>(key: &'a str, v: &'a Value) -> Option<&'a str> {
 /// sources again at every container start. So no bind source and no file
 /// Compose reads may lie inside another writable bind of the stack, and no
 /// writable bind may contain the stack folder (`compose.yaml`, `.env`).
-fn check_nesting(r: &mut Report, tree: &Value, p: &Policy) {
+pub(crate) fn check_nesting(r: &mut Report, tree: &Value, p: &Policy) {
     let all = binds(tree, &p.stack_dir);
 
     // A writable bind of a system path already needs `stack.privileged` and
@@ -944,7 +946,7 @@ fn check_nesting(r: &mut Report, tree: &Value, p: &Policy) {
     }
 }
 
-fn truthy(v: Option<&Value>) -> bool {
+pub(crate) fn truthy(v: Option<&Value>) -> bool {
     match v {
         Some(Value::Bool(b)) => *b,
         Some(Value::String(s)) => matches!(s.to_ascii_lowercase().as_str(), "true" | "yes" | "on" | "1"),
@@ -953,7 +955,7 @@ fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
-fn strings(v: Option<&Value>) -> Vec<String> {
+pub(crate) fn strings(v: Option<&Value>) -> Vec<String> {
     match v {
         Some(Value::String(s)) => vec![s.clone()],
         Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
@@ -961,7 +963,7 @@ fn strings(v: Option<&Value>) -> Vec<String> {
     }
 }
 
-fn check_service(r: &mut Report, name: &str, svc: &Value, p: &Policy, stack_services: &BTreeSet<&str>) {
+pub(crate) fn check_service(r: &mut Report, name: &str, svc: &Value, p: &Policy, stack_services: &BTreeSet<&str>) {
     if !valid_service_name(name) {
         r.push(name, Severity::Blocked, "service names use letters, digits, `.`, `_` and `-`");
     }
@@ -1082,7 +1084,7 @@ fn check_service(r: &mut Report, name: &str, svc: &Value, p: &Policy, stack_serv
     }
 }
 
-fn env_files(v: Option<&Value>) -> Vec<String> {
+pub(crate) fn env_files(v: Option<&Value>) -> Vec<String> {
     match v {
         Some(Value::String(s)) => vec![s.clone()],
         Some(Value::Array(a)) => a
@@ -1093,7 +1095,7 @@ fn env_files(v: Option<&Value>) -> Vec<String> {
     }
 }
 
-fn check_volume(r: &mut Report, svc: &str, v: &Value, p: &Policy) {
+pub(crate) fn check_volume(r: &mut Report, svc: &str, v: &Value, p: &Policy) {
     match v {
         Value::String(spec) => {
             let src = spec.split(':').next().unwrap_or_default();
@@ -1120,16 +1122,16 @@ fn check_volume(r: &mut Report, svc: &str, v: &Value, p: &Policy) {
 
 // ---- ports ---------------------------------------------------------------------------
 
-fn is_public_addr(ip: &str) -> bool {
+pub(crate) fn is_public_addr(ip: &str) -> bool {
     matches!(ip, "" | "0.0.0.0" | "::" | "[::]")
 }
 
-fn bracket(ip: &str) -> String {
+pub(crate) fn bracket(ip: &str) -> String {
     if ip.contains(':') && !ip.starts_with('[') { format!("[{ip}]") } else { ip.to_owned() }
 }
 
 /// Ports the service marks public: `x-forge: { public: [8080, "443"] }`.
-fn public_ports(svc: &Value) -> BTreeSet<String> {
+pub(crate) fn public_ports(svc: &Value) -> BTreeSet<String> {
     match svc.pointer("/x-forge/public") {
         Some(Value::Array(a)) => a
             .iter()
@@ -1215,7 +1217,7 @@ pub fn bind_ports(tree: &mut Value, internal_ip: &str, r: &mut Report) -> Vec<Pu
     out
 }
 
-fn scalar(v: &Value) -> String {
+pub(crate) fn scalar(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
@@ -1224,7 +1226,7 @@ fn scalar(v: &Value) -> String {
 }
 
 /// `[ip:][published:]target[/proto]` → (ip, published, target, proto).
-fn parse_short_port(s: &str) -> Option<(String, String, String, String)> {
+pub(crate) fn parse_short_port(s: &str) -> Option<(String, String, String, String)> {
     let (rest, proto) = match s.rsplit_once('/') {
         Some((r, p)) if matches!(p, "tcp" | "udp" | "sctp") => (r, p.to_owned()),
         Some(_) => return None,
@@ -1341,7 +1343,7 @@ pub fn with_dependencies(tree: &Value, selected: &[String]) -> BTreeSet<String> 
     out
 }
 
-fn named_volumes(svc: &Value) -> Vec<String> {
+pub(crate) fn named_volumes(svc: &Value) -> Vec<String> {
     let mut out = Vec::new();
 
     for v in svc.get("volumes").and_then(Value::as_array).into_iter().flatten() {
@@ -1364,7 +1366,7 @@ fn named_volumes(svc: &Value) -> Vec<String> {
     out
 }
 
-fn named_refs(svc: &Value, key: &str) -> Vec<String> {
+pub(crate) fn named_refs(svc: &Value, key: &str) -> Vec<String> {
     match svc.get(key) {
         Some(Value::Array(a)) => a
             .iter()
@@ -1487,7 +1489,7 @@ pub fn to_yaml(v: &Value) -> String {
     out
 }
 
-fn yaml_key(k: &str) -> String {
+pub(crate) fn yaml_key(k: &str) -> String {
     let plain = !k.is_empty()
         && k.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/'))
         && k.as_bytes()[0].is_ascii_alphabetic()
@@ -1498,7 +1500,7 @@ fn yaml_key(k: &str) -> String {
     if plain { k.to_owned() } else { serde_json::to_string(k).unwrap_or_default() }
 }
 
-fn scalar_yaml(v: &Value) -> String {
+pub(crate) fn scalar_yaml(v: &Value) -> String {
     match v {
         Value::Null => "null".into(),
         Value::Bool(b) => b.to_string(),
@@ -1509,7 +1511,7 @@ fn scalar_yaml(v: &Value) -> String {
     }
 }
 
-fn is_block(v: &Value) -> bool {
+pub(crate) fn is_block(v: &Value) -> bool {
     match v {
         Value::Object(m) => !m.is_empty(),
         Value::Array(a) => !a.is_empty(),
@@ -1517,7 +1519,7 @@ fn is_block(v: &Value) -> bool {
     }
 }
 
-fn write_map(out: &mut String, m: &Map<String, Value>, indent: usize) {
+pub(crate) fn write_map(out: &mut String, m: &Map<String, Value>, indent: usize) {
     for (k, v) in m {
         out.push_str(&" ".repeat(indent));
         out.push_str(&yaml_key(k));
@@ -1541,7 +1543,7 @@ fn write_map(out: &mut String, m: &Map<String, Value>, indent: usize) {
     }
 }
 
-fn write_seq(out: &mut String, a: &[Value], indent: usize) {
+pub(crate) fn write_seq(out: &mut String, a: &[Value], indent: usize) {
     for v in a {
         out.push_str(&" ".repeat(indent));
         out.push('-');
@@ -1676,12 +1678,12 @@ pub const MESH_NETWORK_KEY: &str = "forge-mesh";
 
 /// Prefix of every cluster container network's Docker name
 /// (`fabric::network_name` of a `forge…` interface).
-const MESH_NETWORK_PREFIX: &str = "forge-forge";
+pub(crate) const MESH_NETWORK_PREFIX: &str = "forge-forge";
 
 /// Refuses a network whose Docker name is a cluster container network
 /// unless it is this part's own (`mesh`): a stack cannot join another
 /// cluster's network, or this one where the server did not put it.
-fn check_mesh_refs(tree: &Value, mesh: Option<&str>) -> Result<(), String> {
+pub(crate) fn check_mesh_refs(tree: &Value, mesh: Option<&str>) -> Result<(), String> {
     for (key, v) in tree.get("networks").and_then(Value::as_object).into_iter().flatten() {
         let Some(name) = docker_network_name(key, v) else { continue };
 
@@ -1695,7 +1697,7 @@ fn check_mesh_refs(tree: &Value, mesh: Option<&str>) -> Result<(), String> {
 
 /// Whether `x-forge.mesh` is explicitly `false` on `v` (a service or the
 /// top level). Absent or anything else keeps the default, `true`.
-fn mesh_off(v: &Value) -> bool {
+pub(crate) fn mesh_off(v: &Value) -> bool {
     v.pointer("/x-forge/mesh") == Some(&Value::Bool(false))
 }
 
@@ -1879,7 +1881,7 @@ pub fn escape_dollars(v: &Value) -> Value {
 /// Most registry credentials one stack command carries.
 pub const MAX_REGISTRY_AUTHS: usize = 32;
 
-fn check_auths(auths: &[crate::swarm::RegistryAuth]) -> Result<(), String> {
+pub(crate) fn check_auths(auths: &[crate::swarm::RegistryAuth]) -> Result<(), String> {
     if auths.len() > MAX_REGISTRY_AUTHS || !auths.iter().all(crate::swarm::RegistryAuth::valid) {
         return Err("invalid registry credentials".into());
     }
