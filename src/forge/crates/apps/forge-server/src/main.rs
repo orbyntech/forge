@@ -13,19 +13,19 @@ use forge_server::{App, ServerConfig, Services, bootstrap};
 
 #[derive(Parser)]
 #[command(name = "forge-server", version = forge_server::VERSION, about = "Orbyn Forge control plane")]
-struct Cli {
+pub(crate) struct Cli {
     /// Path to forge.toml.
     #[arg(long, short, env = "FORGE_CONFIG", global = true)]
-    config: Option<PathBuf>,
+    pub(crate) config: Option<PathBuf>,
     /// Log as JSON lines.
     #[arg(long, global = true)]
-    json_logs: bool,
+    pub(crate) json_logs: bool,
     #[command(subcommand)]
-    command: Option<Cmd>,
+    pub(crate) command: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
-enum Cmd {
+pub(crate) enum Cmd {
     /// Runs the control plane (default).
     Serve,
     /// Creates the first platform administrator. The password is read from
@@ -148,7 +148,7 @@ enum Cmd {
 }
 
 #[derive(Subcommand)]
-enum AnalyticsCmd {
+pub(crate) enum AnalyticsCmd {
     /// Copies the engine binary to `<data_dir>/analytics/bin/clickhouse`
     /// after checking its SHA-256. Restart forge-server to start it.
     Install {
@@ -162,7 +162,7 @@ enum AnalyticsCmd {
 }
 
 #[derive(Subcommand)]
-enum DbCmd {
+pub(crate) enum DbCmd {
     /// Tests the connection and reports what the database holds (missing,
     /// empty, Forge, newer Forge or other tables). Exits 0 when Forge can
     /// use it, 4 when it cannot. Never changes anything unless `--create`.
@@ -182,14 +182,14 @@ enum DbCmd {
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
-enum MfaAction {
+pub(crate) enum MfaAction {
     Status,
     On,
     Off,
 }
 
 #[derive(Subcommand)]
-enum AddressAction {
+pub(crate) enum AddressAction {
     /// Prints the address links use and where it comes from.
     Get,
     /// Sets it: an absolute http(s) origin such as https://forge.example.com.
@@ -199,7 +199,7 @@ enum AddressAction {
 }
 
 #[derive(Subcommand)]
-enum SystemEmailAction {
+pub(crate) enum SystemEmailAction {
     /// Prints the SMTP settings (never the password).
     Get,
     /// Sets the SMTP server. With `--username`, give the password with
@@ -239,7 +239,7 @@ enum SystemEmailAction {
 }
 
 #[derive(Subcommand)]
-enum HostsAction {
+pub(crate) enum HostsAction {
     /// Prints the allowed host patterns.
     Get,
     /// Replaces the list, for example `forge.example.com 192.0.2.1`.
@@ -252,7 +252,7 @@ enum HostsAction {
 }
 
 #[derive(Subcommand)]
-enum AgentKeyCmd {
+pub(crate) enum AgentKeyCmd {
     /// Prints the current and next key fingerprints and the rotation status.
     Show,
     /// Lists the keys and, per agent, which of them it has pinned.
@@ -275,7 +275,7 @@ enum AgentKeyCmd {
 }
 
 #[derive(Subcommand)]
-enum ReleaseCmd {
+pub(crate) enum ReleaseCmd {
     /// New Ed25519 key: the private key (keep secret) and the public key.
     Keygen,
     /// Signs a file (e.g. SHA256SUMS) with FORGE_RELEASE_KEY.
@@ -626,7 +626,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 /// `forge-server allowed-hosts get|set|clear`.
-async fn allowed_hosts(config: ServerConfig, action: HostsAction) -> anyhow::Result<()> {
+pub(crate) async fn allowed_hosts(config: ServerConfig, action: HostsAction) -> anyhow::Result<()> {
     use forge_server::api::server_settings::{AUDIT_ALLOWED_HOSTS_CLEAR, AUDIT_ALLOWED_HOSTS_UPDATE};
     let state = Services::build(config).await?;
     let hosts = &state.allowed_hosts;
@@ -658,7 +658,7 @@ async fn allowed_hosts(config: ServerConfig, action: HostsAction) -> anyhow::Res
 }
 
 /// `forge-server agent-key show|list|rotate [--now]` (D-167).
-async fn agent_key(config: ServerConfig, cmd: AgentKeyCmd) -> anyhow::Result<()> {
+pub(crate) async fn agent_key(config: ServerConfig, cmd: AgentKeyCmd) -> anyhow::Result<()> {
     use forge_server::agent_keys::{
         AUDIT_KEY_REVOKE, AUDIT_KEY_ROTATE, AUDIT_KEY_ROTATE_REQUEST, LABEL_CURRENT, LABEL_NEXT, RotateMode,
     };
@@ -750,7 +750,7 @@ async fn agent_key(config: ServerConfig, cmd: AgentKeyCmd) -> anyhow::Result<()>
 
 /// `forge-server public-address get|set|clear`.
 /// `forge-server system-email get|set|clear|test`.
-async fn system_email(config: ServerConfig, action: SystemEmailAction) -> anyhow::Result<()> {
+pub(crate) async fn system_email(config: ServerConfig, action: SystemEmailAction) -> anyhow::Result<()> {
     use forge_alerts::notify::SendOutcome;
     use forge_alerts::notify::direct::{DirectMail, accepted};
     use forge_server::system_email::{AUDIT_CLEAR, AUDIT_TEST, AUDIT_UPDATE, SystemEmailInput};
@@ -830,7 +830,7 @@ async fn system_email(config: ServerConfig, action: SystemEmailAction) -> anyhow
     Ok(())
 }
 
-async fn public_address(config: ServerConfig, action: AddressAction) -> anyhow::Result<()> {
+pub(crate) async fn public_address(config: ServerConfig, action: AddressAction) -> anyhow::Result<()> {
     use forge_server::api::server_settings::{AUDIT_PUBLIC_ADDRESS_CLEAR, AUDIT_PUBLIC_ADDRESS_UPDATE};
     let state = Services::build(config).await?;
     let addr = &state.public_address;
@@ -891,7 +891,7 @@ async fn shutdown_signal() {
 /// Fails when a command or flag of this binary is missing from its reference
 /// page (`docs/src/content/docs/reference/cli/forge-server.md`): every subcommand has a
 /// `## forge-server <path>` (or `### …`) heading and every flag and argument appears.
-async fn db_command(config: &ServerConfig, cmd: DbCmd) -> anyhow::Result<()> {
+pub(crate) async fn db_command(config: &ServerConfig, cmd: DbCmd) -> anyhow::Result<()> {
     use forge_store::provision::{self, Contents};
 
     match cmd {
