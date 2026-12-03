@@ -190,6 +190,26 @@ refused for every agent, administrators included, because it holds keys
 and system secrets that must not reach a model provider. See
 [File explorer](/docs/concepts/file-explorer/).
 
+### Preview read tools
+
+With `[mcp] preview_tools = true`, connections also see these read-only
+tools. They are off by default until scoped grants arrive; a call to one
+while the setting is off answers "unknown tool". Each runs in every mode,
+with the signed-in person's permissions, like the other reads.
+
+| Tool | Wraps | Result keeps |
+| --- | --- | --- |
+| `forge_list_projects`, `forge_get_project` | `GET /projects`, `GET /projects/{id}` | everything |
+| `forge_list_alarms`, `forge_get_alarm` | `GET /alarms`, `GET /alarms/{id}` | everything |
+| `forge_list_alert_rules` | `GET /alert-rules` | every field but `spec` |
+| `forge_search_logs`, `forge_log_counts` | `GET /logs`, `GET /logs/histogram` | everything; log lines are untrusted data and are not redacted |
+| `forge_get_deployment`, `forge_deployment_events` | `GET /deployments/{id}`, `GET /deployments/{id}/events` | every field but `plan` and `request` |
+| `forge_list_releases`, `forge_get_release` | `GET /services/{id}/releases`, `…/releases/{number}` | `id`, `service_id`, `workspace_id`, `number`, `description`, `created_by`, `created_at` |
+| `forge_list_sites`, `forge_get_site` | `GET /sites`, `GET /sites/{id}` | every field but `config` |
+
+The dropped fields can hold environment values, credentials or full
+configuration, so they never reach an agent.
+
 ### Annotations and schemas
 
 Every tool in `tools/list` has `name`, `title`, `description`, an
@@ -445,6 +465,7 @@ item, so the agent can read and act on them:
 | `mcp.max_mode` | string | `"auto"` | `FORGE_MCP_MAX_MODE` | Highest mode a person may give: `read_only`, `ask` or `auto`. Also caps the consent page's default (`ask`). Other values stop Forge from starting |
 | `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers. Also caps clients first seen through a metadata document |
 | `mcp.metadata_allow_local` | boolean | `false` | none | Labs and tests only: read client metadata documents over `http` and from private and loopback addresses |
+| `mcp.preview_tools` | boolean | `false` | none | Offer the [preview read tools](#preview-read-tools) |
 
 `public_url` sets the issuer, the resource identifier `<public_url>/mcp`
 and the allowed `Origin`.

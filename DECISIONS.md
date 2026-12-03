@@ -6329,3 +6329,11 @@ hand.
 **Why.** ChatGPT and newer MCP clients identify themselves this way. Without it they fall back to dynamic registration, or fail where workspaces prefer CIMD. Gemini CLI and other local agents pick a new port at every sign-in. The refresh read-then-delete let two racing requests both rotate one token.
 
 **Trade-offs.** Forge makes an outbound request on a person's behalf. Reading only for signed-in people, and only to public addresses, limits that to what an approved user can trigger. `private_key_jwt`, confidential clients, domain allowlists and caching documents by their HTTP headers are not supported. A refresh that is refused (for example while connectors are turned off) still spends the token, so the agent must sign in again. `[mcp] metadata_allow_local` exists for labs and tests only.
+
+## D-209 MCP read tools for more resources are a preview behind a setting
+
+**Decision.** Thirteen read-only MCP tools (projects, alarms, alert rules, logs, deployments, releases, sites) wrap existing `GET` endpoints, so each handler's Cedar check and audit apply unchanged. They are listed and callable only when `[mcp] preview_tools` is `true` (default `false`). Each result passes a per-tool field allowlist before it reaches the agent: sites lose `config`, alert rules lose `spec`, deployments lose `plan` and `request`, and releases keep only identity and description fields. Approvals still resolve tools from the stable catalog only.
+
+**Why.** Agents need more than nodes to diagnose a fleet, but these payloads can carry environment values and credentials, and per-connection scopes (MCP-04) do not exist yet. A default-off setting lets labs try them without widening what every connection can read.
+
+**Trade-offs.** Log lines are passed through as untrusted data, not redacted. Tests for restricted users and cross-workspace ids on these tools come with MCP-04 scopes. Allowlists must be updated when an endpoint adds a field an agent should see.

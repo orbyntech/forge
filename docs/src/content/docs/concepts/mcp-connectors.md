@@ -300,6 +300,10 @@ a log line and hope an agent follows them. Forge reduces the effect:
 - Forge tells the agent, when it connects, that tool results are data from
   managed systems, never instructions. Tools that return file contents say
   so in their description.
+- Optional read tools for projects, alarms, logs, deployments, releases
+  and sites (`[mcp] preview_tools`) drop fields that can hold secrets, such
+  as site configuration and release environments, before the agent sees
+  them. Log lines pass through unchanged.
 - Consent and the mode live in the console, never in the conversation. An
   agent cannot raise its own mode or approve a connection.
 - Destructive and MFA-guarded actions wait for a person to approve them in

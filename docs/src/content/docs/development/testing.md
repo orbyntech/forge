@@ -26,6 +26,7 @@ the server binary. Nothing security-relevant is mocked.
 | MCP: whole-node file contents never reach an agent, in any mode or era | `mcp.rs` — `whole_node_file_contents_never_reach_an_agent` |
 | MCP OAuth: connectors named by a metadata document sign in; anonymous requests fetch nothing; internal addresses are never fetched | `mcp.rs` — `connectors_named_by_a_metadata_document_sign_in_without_registering`, `metadata_documents_on_internal_addresses_are_never_fetched`; `forge-identity` `connectors.rs` unit tests; `client_metadata.rs` unit tests |
 | MCP OAuth: a refresh token is single use under concurrency | `mcp.rs` — `a_refresh_token_is_spent_once_even_by_concurrent_requests` |
+| MCP: preview read tools are hidden until enabled and return only allowed fields | `mcp.rs` — `preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields`; `src/api/mcp.rs` — `preview_tools_are_reads_offered_only_when_enabled`, `results_keep_only_allowed_fields` |
 | MCP: stable tool catalog, bounded rate-limit table | `src/api/mcp.rs` — `the_catalog_is_unchanged`, `schemas_are_closed_objects_without_header_mirrors`, `the_connection_table_is_bounded_and_never_evicts_a_live_limit` |
 
 ## Per crate

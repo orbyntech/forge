@@ -1064,14 +1064,19 @@ async fn oversized_requests_are_refused_before_they_are_read() {
 /// A Forge that may read client metadata documents from loopback over
 /// `http` (labs and tests only).
 async fn start_mcp_local_metadata() -> Harness {
+    start_mcp_with(|c| c.mcp.metadata_allow_local = true).await
+}
+
+/// A pinned, MCP-enabled Forge with `tweak` applied to its configuration.
+async fn start_mcp_with(tweak: impl FnOnce(&mut forge_server::config::ServerConfig)) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let mut config = test_config(dir.path());
     let api = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let agent = TcpListener::bind("127.0.0.1:0").await.unwrap();
     config.public_url = Some(format!("http://{}", api.local_addr().unwrap()));
     config.mcp.enabled = true;
-    config.mcp.metadata_allow_local = true;
     config.dev_skip_mfa = false;
+    tweak(&mut config);
     let state = Services::build(config).await.unwrap();
     let init =
         forge_server::bootstrap::init_admin(&state, None, Some(ADMIN_EMAIL), "Admin", PASSWORD, false).await.unwrap();
@@ -1278,4 +1283,55 @@ async fn a_refresh_token_is_spent_once_even_by_concurrent_requests() {
     // Replaying the spent token fails too.
     let (s, _) = token(&h, &form).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+// ------------------------------------------------------------ read-only preview tools (MCP-03)
+
+#[tokio::test]
+async fn preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields() {
+    let off = start_mcp("auto").await;
+    let web = Client::login(&off.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&off, &web, "read_only").await;
+    let list = rpc_ok(&off, &access, "tools/list", json!({})).await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(!names.contains(&"forge_list_projects"), "{names:?}");
+    let r = rpc_ok(&off, &access, "tools/call", json!({ "name": "forge_list_projects", "arguments": {} })).await;
+    assert_eq!(r["error"]["code"], -32602, "unknown while off: {r}");
+
+    let h = start_mcp_with(|c| c.mcp.preview_tools = true).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (s, p) = web.post("/api/v1/projects", json!({ "name": "payments" })).await;
+    assert!(s.is_success(), "{p}");
+    let access = connected(&h, &web, "read_only").await;
+
+    // Listed in read-only mode, as reads.
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+
+    for name in ["forge_list_projects", "forge_list_alarms", "forge_search_logs", "forge_list_sites"] {
+        let t = tools.iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("{name} not listed"));
+        assert_eq!(t["annotations"]["readOnlyHint"], true, "{name}");
+    }
+
+    // They run the REST handlers with the person's permissions.
+    let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_projects", "arguments": {} })).await;
+    assert!(r["result"]["isError"].is_null(), "{r}");
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("payments"), "{r}");
+    let firing = json!({ "name": "forge_list_alarms", "arguments": { "active": true } });
+    let r = rpc_ok(&h, &access, "tools/call", firing).await;
+    assert!(r["result"]["isError"].is_null(), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_sites", "arguments": {} })).await;
+    assert!(r["result"]["isError"].is_null(), "{r}");
+
+    // Arguments are checked before any handler runs.
+    let bad = json!({ "name": "forge_get_release", "arguments": { "service": "../x", "number": "1" } });
+    let r = rpc_ok(&h, &access, "tools/call", bad).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let bad = json!({ "name": "forge_list_alarms", "arguments": { "limit": "lots" } });
+    let r = rpc_ok(&h, &access, "tools/call", bad).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // Reads never create approvals or jobs.
+    assert_eq!(pending(&web).await, 0);
 }

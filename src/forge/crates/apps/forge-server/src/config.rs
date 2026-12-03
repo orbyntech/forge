@@ -299,6 +299,10 @@ pub struct McpSettings {
     /// Labs and tests only: client metadata documents may be read over
     /// `http` and from private and loopback addresses.
     pub metadata_allow_local: bool,
+    /// Offer the read-only preview tools (projects, alarms, logs,
+    /// deployments, releases, sites). Off until per-connection data scopes
+    /// exist.
+    pub preview_tools: bool,
 }
 
 impl Default for McpSettings {
@@ -308,6 +312,7 @@ impl Default for McpSettings {
             max_mode: forge_core::model::AgentMode::Auto,
             registrations_per_hour: 30,
             metadata_allow_local: false,
+            preview_tools: false,
         }
     }
 }
