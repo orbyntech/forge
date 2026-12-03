@@ -93,7 +93,7 @@ openidconnect = { version = "4", default-features = false, features = ["reqwest"
 wasmtime = { version = "49", default-features = false, features = ["runtime", "cranelift", "component-model", "wat", "std", "anyhow"] }
 
 # platform
-zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
 windows-sys = { version = "0.61", features = ["Win32_System_Services", "Win32_Foundation"] }
 # Directory-relative, no-follow file access for the agent file explorer.
 # SFTP subsystem for the Forge-managed file gateway (Apache-2.0; D-051).
