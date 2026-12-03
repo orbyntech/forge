@@ -20,7 +20,7 @@ fn stack_row(r: &AnyRow) -> DomainResult<Stack> {
         workspace_id: parsed(r, "workspace_id")?,
         environment_id: parsed(r, "environment_id")?,
         name: text(r, "name")?,
-        kind: StackKind::parse(&text(r, "kind")?).unwrap_or(StackKind::Compose),
+        kind: enum_col(r, "kind", StackKind::parse)?,
         default_server: parsed(r, "default_server_id")?,
         dir: opt_text(r, "dir")?,
         revision: int(r, "revision")?,
