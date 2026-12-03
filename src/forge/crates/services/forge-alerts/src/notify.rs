@@ -260,10 +260,10 @@ impl std::fmt::Debug for EmailInput {
 
 /// What an email channel stores: the settings people see, and the sealed
 /// password (or sealed nothing).
-struct CheckedEmail {
-    settings: EmailSettings,
-    target: String,
-    sealed: String,
+pub(crate) struct CheckedEmail {
+    pub(crate) settings: EmailSettings,
+    pub(crate) target: String,
+    pub(crate) sealed: String,
 }
 
 impl std::fmt::Debug for ChannelInput {
@@ -333,17 +333,17 @@ pub enum TestError {
 pub struct ChannelPauses(Arc<std::sync::Mutex<HashMap<ChannelId, (u32, Timestamp)>>>);
 
 impl ChannelPauses {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<ChannelId, (u32, Timestamp)>> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<ChannelId, (u32, Timestamp)>> {
         // The map holds counters only; a panic elsewhere leaves it usable.
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn paused(&self, channel: ChannelId, now: Timestamp) -> bool {
+    pub(crate) fn paused(&self, channel: ChannelId, now: Timestamp) -> bool {
         self.lock().get(&channel).is_some_and(|(_, until)| now < *until)
     }
 
     /// Counts a timeout; pauses the channel when `limit` came in a row.
-    fn timed_out(&self, channel: ChannelId, limit: u32, until: Timestamp) {
+    pub(crate) fn timed_out(&self, channel: ChannelId, limit: u32, until: Timestamp) {
         let mut map = self.lock();
         let entry = map.entry(channel).or_insert((0, Timestamp(0)));
         entry.0 += 1;
@@ -354,7 +354,7 @@ impl ChannelPauses {
     }
 
     /// The receiver answered (whatever it said): it is not hung.
-    fn answered(&self, channel: ChannelId) {
+    pub(crate) fn answered(&self, channel: ChannelId) {
         self.lock().remove(&channel);
     }
 }
@@ -372,7 +372,7 @@ pub struct DispatchReport {
 }
 
 impl DispatchReport {
-    fn count(&mut self, o: Outcome) {
+    pub(crate) fn count(&mut self, o: Outcome) {
         match o {
             Outcome::Sent => self.sent += 1,
             Outcome::Retried => self.retried += 1,
@@ -388,21 +388,21 @@ impl DispatchReport {
 /// What became of one delivery in a pass, and the failure class if an
 /// attempt was made and failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Done {
-    outcome: Outcome,
-    error: Option<FailureClass>,
+pub(crate) struct Done {
+    pub(crate) outcome: Outcome,
+    pub(crate) error: Option<FailureClass>,
     /// An attempt reached the receiver's answer or its absence.
-    attempted: bool,
+    pub(crate) attempted: bool,
 }
 
 impl Done {
-    const fn idle(outcome: Outcome) -> Self {
+    pub(crate) const fn idle(outcome: Outcome) -> Self {
         Self { outcome, error: None, attempted: false }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outcome {
+pub(crate) enum Outcome {
     Sent,
     Retried,
     Failed,
@@ -415,7 +415,7 @@ enum Outcome {
 
 /// Whether a delivery may go out now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Gate {
+pub(crate) enum Gate {
     Send,
     Cancel(&'static str),
     /// Wait for the firing message of the same alarm and channel.
@@ -428,26 +428,26 @@ enum Gate {
 /// people through an email channel (D-117). Recoveries and the messages
 /// after a silence are decided per lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Lane {
-    channel: ChannelId,
-    people_of: Option<NotificationPolicyId>,
+pub(crate) struct Lane {
+    pub(crate) channel: ChannelId,
+    pub(crate) people_of: Option<NotificationPolicyId>,
 }
 
 impl Lane {
-    fn of(d: &Delivery) -> Self {
+    pub(crate) fn of(d: &Delivery) -> Self {
         Self { channel: d.channel_id, people_of: d.recipients.as_ref().and(d.policy_id) }
     }
 }
 
 /// Why a delivery is suppressed, for the delivery history. The silence's
 /// end is not repeated here: it can move, and `silence_id` leads to it.
-fn silenced_detail(s: &Silence) -> String {
+pub(crate) fn silenced_detail(s: &Silence) -> String {
     format!("silenced: {}", s.reason.chars().take(200).collect::<String>())
 }
 
 /// What one attempt sends.
 #[derive(Debug)]
-enum Message {
+pub(crate) enum Message {
     Http(Outbound),
     Mail(OutboundMail),
 }
@@ -465,21 +465,21 @@ pub fn same_server(old: &EmailSettings, new: &EmailSettings, u: &str) -> bool {
 }
 
 /// An email channel's SMTP server, ready to send to.
-struct Smtp<'a> {
-    settings: &'a EmailSettings,
-    host: String,
-    password: Option<String>,
+pub(crate) struct Smtp<'a> {
+    pub(crate) settings: &'a EmailSettings,
+    pub(crate) host: String,
+    pub(crate) password: Option<String>,
 }
 
 /// Why a request could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Refusal {
-    class: FailureClass,
-    retry: bool,
+pub(crate) struct Refusal {
+    pub(crate) class: FailureClass,
+    pub(crate) retry: bool,
 }
 
 impl Refusal {
-    const fn fatal(class: FailureClass) -> Self {
+    pub(crate) const fn fatal(class: FailureClass) -> Self {
         Self { class, retry: false }
     }
 }
@@ -509,7 +509,7 @@ pub const fn retryable_smtp(code: u16) -> bool {
     code >= 400 && code <= 499
 }
 
-const fn retryable_failure(class: FailureClass) -> bool {
+pub(crate) const fn retryable_failure(class: FailureClass) -> bool {
     // A blocked target, an unusable configuration or a missing secret needs
     // a person, not another try.
     matches!(class, FailureClass::Timeout | FailureClass::Connect | FailureClass::Tls)
@@ -528,7 +528,7 @@ pub fn retry_delay(retry: Backoff, attempts: u32, id: DeliveryId) -> Duration {
     ceiling / 2 + (ceiling / 2).mul_f64(spread)
 }
 
-fn clean_name(name: &str) -> DomainResult<String> {
+pub(crate) fn clean_name(name: &str) -> DomainResult<String> {
     let n = name.trim();
     if n.is_empty() || n.chars().count() > MAX_NAME || n.chars().any(char::is_control) {
         return Err(DomainError::Invalid(format!("name: 1 to {MAX_NAME} characters, without control characters")));
@@ -537,7 +537,7 @@ fn clean_name(name: &str) -> DomainResult<String> {
     Ok(n.to_owned())
 }
 
-fn ms(d: Duration) -> i64 {
+pub(crate) fn ms(d: Duration) -> i64 {
     i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
 
@@ -572,7 +572,7 @@ impl Notifier {
         self.store.get_channel(id).await?.ok_or_else(|| DomainError::NotFound("notification channel".into()))
     }
 
-    fn check_channel(input: &ChannelInput) -> DomainResult<String> {
+    pub(crate) fn check_channel(input: &ChannelInput) -> DomainResult<String> {
         if input.kind == ChannelKind::Slack && input.secret_item.is_some() {
             return Err(DomainError::Invalid(
                 "secret_item: only webhook channels sign their messages; a Slack-compatible URL is its own secret"
@@ -602,7 +602,12 @@ impl Notifier {
     /// Checks an email channel's settings and seals its password. `old` is
     /// the stored channel on an update: its password is kept when no new
     /// one is given and the user name stays set.
-    fn check_email(&self, id: ChannelId, input: &EmailInput, old: Option<&Channel>) -> DomainResult<CheckedEmail> {
+    pub(crate) fn check_email(
+        &self,
+        id: ChannelId,
+        input: &EmailInput,
+        old: Option<&Channel>,
+    ) -> DomainResult<CheckedEmail> {
         let bad = |m: String| DomainError::Invalid(m);
         let mut settings = self.check_smtp(input)?;
 
@@ -706,7 +711,7 @@ impl Notifier {
         })
     }
 
-    fn address(&self, field: &str, raw: &str) -> DomainResult<String> {
+    pub(crate) fn address(&self, field: &str, raw: &str) -> DomainResult<String> {
         let raw = raw.trim();
         if raw.is_empty() || raw.len() > MAX_EMAIL_ADDRESS {
             return Err(DomainError::Invalid(format!("{field}: an address of 1 to {MAX_EMAIL_ADDRESS} bytes")));
@@ -716,7 +721,7 @@ impl Notifier {
     }
 
     /// Refuses a signing secret that is missing or too short to sign with.
-    async fn check_secret(&self, workspace: WorkspaceId, item: Option<VaultItemId>) -> DomainResult<()> {
+    pub(crate) async fn check_secret(&self, workspace: WorkspaceId, item: Option<VaultItemId>) -> DomainResult<()> {
         let Some(item) = item else { return Ok(()) };
         let secret = self.secrets.signing_secret(workspace, item).await.map_err(|e| match e {
             DomainError::NotFound(_) => DomainError::Invalid("secret_item: no such vault item".into()),
@@ -920,7 +925,7 @@ impl Notifier {
     }
 
     /// Checks a policy's fields against the workspace it belongs to.
-    async fn check_policy(&self, workspace: WorkspaceId, input: PolicyInput) -> DomainResult<PolicyInput> {
+    pub(crate) async fn check_policy(&self, workspace: WorkspaceId, input: PolicyInput) -> DomainResult<PolicyInput> {
         let name = clean_name(&input.name)?;
         let mut events = Vec::new();
 
@@ -1143,7 +1148,7 @@ impl Notifier {
 
     // ---- planning --------------------------------------------------------
 
-    fn new_delivery(
+    pub(crate) fn new_delivery(
         alarm: &Alarm,
         event: DeliveryEvent,
         occurrence: i64,
@@ -1185,7 +1190,7 @@ impl Notifier {
     /// now. The addresses are kept with the delivery, so retries and the
     /// message after a silence go to the same people. A policy whose people
     /// all resolve to nobody records a `cancelled` delivery that says so.
-    async fn people_deliveries(
+    pub(crate) async fn people_deliveries(
         &self,
         alarm: &Alarm,
         event: DeliveryEvent,
@@ -1229,7 +1234,7 @@ impl Notifier {
 
     /// Whether a delivery with this dedupe key exists for the alarm and
     /// channel.
-    async fn planned(&self, alarm: AlarmId, channel: ChannelId, key: &str) -> DomainResult<bool> {
+    pub(crate) async fn planned(&self, alarm: AlarmId, channel: ChannelId, key: &str) -> DomainResult<bool> {
         let filter = DeliveryFilter { alarm: Some(alarm), channel: Some(channel), ..DeliveryFilter::default() };
         Ok(self.store.list_deliveries(&filter, 500).await?.iter().any(|d| d.dedupe_key == key))
     }
@@ -1237,7 +1242,7 @@ impl Notifier {
     /// The deliveries of one alarm event: one per enabled channel of every
     /// matching policy. A channel reached through two policies gets one
     /// message (the first policy by name).
-    fn fan_out(
+    pub(crate) fn fan_out(
         alarm: &Alarm,
         event: DeliveryEvent,
         occurrence: i64,
@@ -1289,7 +1294,7 @@ impl Notifier {
     ///   where the channel had been told the alarm fired;
     /// * otherwise nothing (an alarm that fired and closed inside the
     ///   silence sends no message at all).
-    async fn plan_after_silences(&self, now: Timestamp) -> DomainResult<usize> {
+    pub(crate) async fn plan_after_silences(&self, now: Timestamp) -> DomainResult<usize> {
         let ended = self.store.ended_suppressions(now, self.config.batch.max(1) * 4).await?;
         let mut alarms: Vec<AlarmId> = Vec::new();
         let mut orphans: Vec<DeliveryId> = Vec::new();
@@ -1321,7 +1326,7 @@ impl Notifier {
     }
 
     /// Settles one alarm's suppressed deliveries. Returns the messages added.
-    async fn settle_alarm(&self, alarm_id: AlarmId, now: Timestamp) -> DomainResult<usize> {
+    pub(crate) async fn settle_alarm(&self, alarm_id: AlarmId, now: Timestamp) -> DomainResult<usize> {
         // The whole group, not only the part a batch happened to hold: the
         // decision below is made once per alarm and channel.
         let held = self.store.unsettled_suppressions(alarm_id).await?;
@@ -1375,7 +1380,7 @@ impl Notifier {
 
     /// The message that stands for a suppressed delivery once its silence
     /// has ended.
-    fn after_silence(held: &Delivery, now: Timestamp) -> Delivery {
+    pub(crate) fn after_silence(held: &Delivery, now: Timestamp) -> Delivery {
         let id = DeliveryId::new();
 
         let dedupe_key = match (held.alarm_id, held.silence_id, Lane::of(held).people_of) {
@@ -1408,7 +1413,7 @@ impl Notifier {
     }
 
     /// The deliveries of one transition, added with its "planned" mark.
-    async fn plan_one(
+    pub(crate) async fn plan_one(
         &self,
         t: &forge_core::notifications::AlarmTransition,
         policies: &[NotificationPolicy],
@@ -1436,7 +1441,7 @@ impl Notifier {
         self.store.plan_transition(t, &deliveries, now).await
     }
 
-    async fn plan_transitions(&self, now: Timestamp, report: &mut PlanReport) -> DomainResult<()> {
+    pub(crate) async fn plan_transitions(&self, now: Timestamp, report: &mut PlanReport) -> DomainResult<()> {
         let transitions = self.store.unplanned_transitions(self.config.batch.max(1) * 4).await?;
         let mut policies: HashMap<WorkspaceId, Vec<NotificationPolicy>> = HashMap::new();
         let mut channels: HashMap<WorkspaceId, HashMap<ChannelId, Channel>> = HashMap::new();
@@ -1492,7 +1497,7 @@ impl Notifier {
     /// a policy with a repeat interval matches. The reminder's number is the
     /// count of whole intervals since the alarm fired, so a pass that runs
     /// late adds one reminder, not one per interval missed.
-    async fn plan_reminders(&self, now: Timestamp) -> DomainResult<usize> {
+    pub(crate) async fn plan_reminders(&self, now: Timestamp) -> DomainResult<usize> {
         let repeating: Vec<NotificationPolicy> = self
             .store
             .list_policies(None)
@@ -1590,7 +1595,7 @@ impl Notifier {
     }
 
     /// One channel's due deliveries, in order, until the first timeout.
-    async fn dispatch_lane(&self, channel: ChannelId, lane: Vec<Delivery>) -> Vec<Outcome> {
+    pub(crate) async fn dispatch_lane(&self, channel: ChannelId, lane: Vec<Delivery>) -> Vec<Outcome> {
         let mut outcomes = Vec::new();
 
         for d in lane {
@@ -1637,7 +1642,7 @@ impl Notifier {
     /// holds it back. This is the one place a silence takes effect, and it
     /// runs just before the send: a silence that started after a delivery
     /// was planned (or while it waited for a retry) still covers it.
-    async fn gate(&self, d: &Delivery, alarm: Option<&Alarm>) -> DomainResult<Gate> {
+    pub(crate) async fn gate(&self, d: &Delivery, alarm: Option<&Alarm>) -> DomainResult<Gate> {
         let Some(alarm) = alarm else {
             // A test is sent by the request that asked for it. One found
             // here later was interrupted; nobody is waiting for it. A test
@@ -1674,7 +1679,7 @@ impl Notifier {
     /// Whether a recovery (resolved or ended) goes to a lane: only where
     /// the firing message arrived. A channel (or a policy's people) that
     /// never heard of the alarm gets no "recovered".
-    async fn recovery_gate(&self, alarm: AlarmId, lane: Lane) -> DomainResult<Gate> {
+    pub(crate) async fn recovery_gate(&self, alarm: AlarmId, lane: Lane) -> DomainResult<Gate> {
         let filter = DeliveryFilter { alarm: Some(alarm), channel: Some(lane.channel), ..DeliveryFilter::default() };
         let firing: Vec<Delivery> = self
             .store
@@ -1700,7 +1705,12 @@ impl Notifier {
     }
 
     /// The message for a delivery, or the reason it cannot be built.
-    async fn request(&self, d: &Delivery, channel: &Channel, alarm: Option<&Alarm>) -> Result<Message, Refusal> {
+    pub(crate) async fn request(
+        &self,
+        d: &Delivery,
+        channel: &Channel,
+        alarm: Option<&Alarm>,
+    ) -> Result<Message, Refusal> {
         let name = match alarm {
             Some(a) => self.names.name(&a.resource).await,
             None => None,
@@ -1736,7 +1746,7 @@ impl Notifier {
 
     /// The SMTP server of an email channel, checked against the current
     /// target rules, with its password opened.
-    fn smtp<'a>(&self, channel: &'a Channel) -> Result<Smtp<'a>, Refusal> {
+    pub(crate) fn smtp<'a>(&self, channel: &'a Channel) -> Result<Smtp<'a>, Refusal> {
         let e = channel.email.as_ref().ok_or(Refusal::fatal(FailureClass::Config))?;
         let host = self.smtp_host(e).map_err(Refusal::fatal)?;
 
@@ -1758,7 +1768,12 @@ impl Notifier {
     }
 
     /// The email of an email channel's delivery.
-    fn mail_request(&self, d: &Delivery, channel: &Channel, doc: &payload::Payload) -> Result<OutboundMail, Refusal> {
+    pub(crate) fn mail_request(
+        &self,
+        d: &Delivery,
+        channel: &Channel,
+        doc: &payload::Payload,
+    ) -> Result<OutboundMail, Refusal> {
         let Smtp { settings: e, host, password } = self.smtp(channel)?;
 
         // A policy's people get blind copies at the addresses planned with
@@ -1787,7 +1802,12 @@ impl Notifier {
     }
 
     /// The HTTP request of a webhook or Slack-compatible delivery.
-    async fn http_request(&self, d: &Delivery, channel: &Channel, doc: &payload::Payload) -> Result<Outbound, Refusal> {
+    pub(crate) async fn http_request(
+        &self,
+        d: &Delivery,
+        channel: &Channel,
+        doc: &payload::Payload,
+    ) -> Result<Outbound, Refusal> {
         let url =
             self.secrets.open_url(channel.id, &channel.sealed_url).map_err(|_| Refusal::fatal(FailureClass::Config))?;
 
@@ -1828,7 +1848,7 @@ impl Notifier {
         Ok(Outbound { url: target.url, headers, body })
     }
 
-    async fn dispatch_one(&self, d: Delivery) -> DomainResult<Done> {
+    pub(crate) async fn dispatch_one(&self, d: Delivery) -> DomainResult<Done> {
         let now = self.clock.now();
 
         let channel = match self.store.get_channel(d.channel_id).await? {
