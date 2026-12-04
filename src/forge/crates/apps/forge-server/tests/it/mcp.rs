@@ -1895,3 +1895,78 @@ async fn approving_refuses_a_target_that_left_the_scope_or_became_protected() {
     assert_eq!(approval(&web, &second).await["status"], "pending", "nothing ran");
     assert_eq!(refusals(&web, &first).await.len() + refusals(&web, &second).await.len(), 2, "each refusal is audited");
 }
+
+/// Connects `web`'s user with a fresh client in `mode`; returns the token.
+async fn connected_as(h: &Harness, web: &Client, mode: &str) -> String {
+    let (_, reg) = register(h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_owned();
+    let (tokens, _) = connect(h, web, &client_id, mode).await;
+
+    tokens["access_token"].as_str().unwrap().to_owned()
+}
+
+/// Two people with access to different environments each connect an agent
+/// with no connection scope: each agent reaches only its person's stacks,
+/// because Cedar runs in the handler as that person.
+#[tokio::test]
+async fn agents_of_people_with_disjoint_access_reach_only_their_own() {
+    let h = start_mcp("auto").await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (a, env_a, _) = seeded_stack(&h, &admin, "east", false).await;
+    let (b, env_b, _) = seeded_stack(&h, &admin, "west", false).await;
+    let dev_a = user_with_role(&h, &admin, "dev-a@example.com", "developer", &format!("environment:{env_a}")).await;
+    let dev_b = user_with_role(&h, &admin, "dev-b@example.com", "developer", &format!("environment:{env_b}")).await;
+    let agent_a = connected_as(&h, &dev_a, "auto").await;
+    let agent_b = connected_as(&h, &dev_b, "auto").await;
+    let call = |tool: &str, stack: &str| json!({ "name": tool, "arguments": { "stack": stack } });
+
+    for (agent, own, other) in [(&agent_a, &a, &b), (&agent_b, &b, &a)] {
+        let r = rpc_ok(&h, agent, "tools/call", call("forge_get_stack", own)).await;
+        assert_ne!(r["result"]["isError"], true, "own stack: {r}");
+        let r = rpc_ok(&h, agent, "tools/call", call("forge_get_stack", other)).await;
+        assert_eq!(r["result"]["isError"], true, "the other person's stack: {r}");
+        let r = rpc_ok(&h, agent, "tools/call", call("forge_refresh_stack", other)).await;
+        assert_eq!(r["result"]["isError"], true, "no change to the other person's stack: {r}");
+
+        // Listing shows only what the person may see.
+        let list = rpc_ok(&h, agent, "tools/call", json!({ "name": "forge_list_stacks", "arguments": {} })).await;
+        let text = list["result"].to_string();
+        assert!(text.contains(own.as_str()) && !text.contains(other.as_str()), "{list}");
+    }
+
+    assert_eq!(pending(&dev_a).await + pending(&dev_b).await, 0, "nothing was queued");
+}
+
+/// A person who loses access after their agent asked cannot run the change
+/// by approving it: the handler authorizes the person at approve time.
+#[tokio::test]
+async fn approving_after_the_owner_lost_access_runs_nothing() {
+    let h = start_mcp("auto").await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (a, env_a, _) = seeded_stack(&h, &admin, "north", false).await;
+    let dev = user_with_role(&h, &admin, "dev-n@example.com", "developer", &format!("environment:{env_a}")).await;
+    let agent = connected_as(&h, &dev, "ask").await;
+    let refresh = json!({ "name": "forge_refresh_stack", "arguments": { "stack": a } });
+    let r = rpc_ok(&h, &agent, "tools/call", refresh).await;
+    let id = r["result"]["structuredContent"]["approval_id"].as_str().unwrap().to_owned();
+
+    // The admin removes the person's only role.
+    let (_, bindings) = admin.get("/api/v1/role-bindings").await;
+    let me = dev.get("/api/v1/me").await.1;
+    let binding = bindings.as_array().unwrap().iter().find(|b| b["user_id"] == me["user"]["id"]).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, _) = admin.call(reqwest::Method::DELETE, &format!("/api/v1/role-bindings/{binding}"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+
+    // Approving runs the request as the person, and the handler refuses it.
+    let (s, d) = dev.post(&format!("/api/v1/approvals/{id}/approve"), json!({})).await;
+    assert_eq!((s, d["status"].as_str()), (StatusCode::OK, Some("failed")), "{d}");
+    assert!(d["error"].is_string(), "{d}");
+
+    // The agent's own reads are refused too.
+    let get = json!({ "name": "forge_get_stack", "arguments": { "stack": a } });
+    let r = rpc_ok(&h, &agent, "tools/call", get).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+}
