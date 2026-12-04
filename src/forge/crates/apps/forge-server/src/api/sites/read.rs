@@ -38,7 +38,7 @@ pub(crate) async fn load_visible(
 ) -> ApiResult<Site> {
     let site = load(state, ws, id).await?;
     if !visible_sites(caller, std::slice::from_ref(&site)).await.first().copied().unwrap_or(false) {
-        caller.authorize(Action::View, ws_ref(ws)).await?;
+        caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 
     Ok(site)
@@ -52,12 +52,12 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
 
     // `view` on the workspace shows every endpoint, those on no cluster or
     // edge included.
-    if caller.can(Action::View, ws_ref(ws)).await {
+    if caller.can(Action::View, EntityRef::workspace(ws)).await {
         return Ok(Json(sites.into_iter().map(redacted).collect()));
     }
 
     if !crate::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
-        caller.authorize(Action::View, ws_ref(ws)).await?;
+        caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 
     let allowed = visible_sites(&caller, &sites).await;
@@ -186,7 +186,7 @@ pub async fn preview(
     Ws(ws): Ws,
     Json(mut input): Json<SiteInput>,
 ) -> ApiResult<Json<Preview>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     check_targets_ws(&state, ws, &input).await?;
     resolve(&state, ws, &mut input).await?;
 

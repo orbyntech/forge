@@ -23,13 +23,13 @@ use forge_core::{Action, ClusterId, ServerId, StackId, VaultItemId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::clusters::cluster_ref;
 use super::stacks::ns_ref;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::swarm_stack::{KIND, Payload, StackAction};
 use crate::state::AppState;
 use crate::swarm_stacks::{AddressChoice, ConvertCheck};
+use forge_core::EntityRef;
 
 pub const AUDIT_STACK: &str = "swarm.stack";
 pub const AUDIT_STACK_SERVICE: &str = "swarm.stack.service";
@@ -65,7 +65,7 @@ pub async fn stacks(
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Vec<ClusterStack>>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     let mut out = Vec::new();
 
     for (e, s) in state.swarm_stacks.cluster_stacks(id).await? {
@@ -91,7 +91,7 @@ pub async fn networks(
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Vec<SwarmNetwork>>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     state.swarm.swarm_cluster(id).await?;
 
     Ok(Json(state.swarm_stacks.networks(id, &principal(&caller)).await?))
@@ -102,15 +102,15 @@ pub async fn ensure_shared(
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     state.swarm.swarm_cluster(id).await?;
 
     if let Err(e) = state.swarm_stacks.ensure_shared(id, &principal(&caller)).await {
-        caller.audit_failed(AUDIT_NETWORK_SHARED, &cluster_ref(id), None, json!({}), &e.to_string()).await;
+        caller.audit_failed(AUDIT_NETWORK_SHARED, &EntityRef::cluster(id), None, json!({}), &e.to_string()).await;
         return Err(e.into());
     }
 
-    caller.audit(AUDIT_NETWORK_SHARED, &cluster_ref(id), None, json!({})).await;
+    caller.audit(AUDIT_NETWORK_SHARED, &EntityRef::cluster(id), None, json!({})).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -127,7 +127,7 @@ pub async fn objects(
     Path(id): Path<ClusterId>,
     Query(q): Query<KindQuery>,
 ) -> ApiResult<Json<Vec<SwarmObject>>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     state.swarm.swarm_cluster(id).await?;
 
     Ok(Json(state.swarm_stacks.objects(id, q.kind, &principal(&caller)).await?))
@@ -160,7 +160,7 @@ pub async fn put_object(
     Path(id): Path<ClusterId>,
     Json(req): Json<ObjectInput>,
 ) -> ApiResult<(StatusCode, Json<ObjectPut>)> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let c = state.swarm.swarm_cluster(id).await?;
 
     let value = match (req.value, req.vault_item_id) {
@@ -177,12 +177,12 @@ pub async fn put_object(
 
     match state.swarm_stacks.put_object(id, req.kind, &req.name, &value, &principal(&caller)).await {
         Ok((docker_name, version)) => {
-            caller.audit(AUDIT_OBJECT_PUT, &cluster_ref(id), Some(c.workspace_id), details).await;
+            caller.audit(AUDIT_OBJECT_PUT, &EntityRef::cluster(id), Some(c.workspace_id), details).await;
             Ok((StatusCode::CREATED, Json(ObjectPut { docker_name, version })))
         }
         Err(e) => {
             caller
-                .audit_failed(AUDIT_OBJECT_PUT, &cluster_ref(id), Some(c.workspace_id), details, &e.to_string())
+                .audit_failed(AUDIT_OBJECT_PUT, &EntityRef::cluster(id), Some(c.workspace_id), details, &e.to_string())
                 .await;
             Err(e.into())
         }
@@ -194,16 +194,18 @@ pub async fn remove_object(
     caller: Caller,
     Path((id, kind, name)): Path<(ClusterId, ObjectKind, String)>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let c = state.swarm.swarm_cluster(id).await?;
     let details = json!({ "kind": kind.as_str(), "docker_name": name });
 
     if let Err(e) = state.swarm_stacks.remove_object(id, kind, &name, &principal(&caller)).await {
-        caller.audit_failed(AUDIT_OBJECT_REMOVE, &cluster_ref(id), Some(c.workspace_id), details, &e.to_string()).await;
+        caller
+            .audit_failed(AUDIT_OBJECT_REMOVE, &EntityRef::cluster(id), Some(c.workspace_id), details, &e.to_string())
+            .await;
         return Err(e.into());
     }
 
-    caller.audit(AUDIT_OBJECT_REMOVE, &cluster_ref(id), Some(c.workspace_id), details).await;
+    caller.audit(AUDIT_OBJECT_REMOVE, &EntityRef::cluster(id), Some(c.workspace_id), details).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -226,19 +228,25 @@ pub async fn prune_objects(
     Path(id): Path<ClusterId>,
     Json(req): Json<PruneInput>,
 ) -> ApiResult<Json<Pruned>> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let c = state.swarm.swarm_cluster(id).await?;
 
     match state.swarm_stacks.prune_objects(id, req.kind, &principal(&caller)).await {
         Ok(removed) => {
             let details = json!({ "kind": req.kind.as_str(), "removed": removed });
-            caller.audit(AUDIT_OBJECT_PRUNE, &cluster_ref(id), Some(c.workspace_id), details).await;
+            caller.audit(AUDIT_OBJECT_PRUNE, &EntityRef::cluster(id), Some(c.workspace_id), details).await;
             Ok(Json(Pruned { removed }))
         }
         Err(e) => {
             let details = json!({ "kind": req.kind.as_str() });
             caller
-                .audit_failed(AUDIT_OBJECT_PRUNE, &cluster_ref(id), Some(c.workspace_id), details, &e.to_string())
+                .audit_failed(
+                    AUDIT_OBJECT_PRUNE,
+                    &EntityRef::cluster(id),
+                    Some(c.workspace_id),
+                    details,
+                    &e.to_string(),
+                )
                 .await;
             Err(e.into())
         }
@@ -258,7 +266,7 @@ pub async fn addresses(
     Path(id): Path<ClusterId>,
     Query(q): Query<AddressQuery>,
 ) -> ApiResult<Json<Vec<AddressChoice>>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
 
     Ok(Json(state.swarm_stacks.addresses(id, q.server_id).await?))
 }
@@ -277,7 +285,7 @@ pub async fn task_stats(
     Path(id): Path<ClusterId>,
     Query(q): Query<StatsQuery>,
 ) -> ApiResult<Json<Vec<forge_catalog::swarm::TaskStat>>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     state.swarm.swarm_cluster(id).await?;
     let nodes: Vec<String> = q
         .nodes
@@ -307,7 +315,7 @@ pub async fn convert_check(
     Path(id): Path<ClusterId>,
     Query(q): Query<ConvertInput>,
 ) -> ApiResult<Json<ConvertCheck>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
 
     Ok(Json(state.swarm_stacks.convert_check(id, q.to).await?))
 }
@@ -318,17 +326,19 @@ pub async fn convert(
     Path(id): Path<ClusterId>,
     Json(req): Json<ConvertInput>,
 ) -> ApiResult<Json<ConvertCheck>> {
-    caller.authorize(Action::WorkspaceManage, cluster_ref(id)).await?;
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let details = json!({ "to": req.to.as_str() });
 
     match state.swarm_stacks.convert(id, req.to, &principal(&caller)).await {
         Ok(check) => {
-            caller.audit(AUDIT_CONVERT, &cluster_ref(id), None, json!({ "from": check.from, "to": check.to })).await;
+            caller
+                .audit(AUDIT_CONVERT, &EntityRef::cluster(id), None, json!({ "from": check.from, "to": check.to }))
+                .await;
             Ok(Json(check))
         }
         Err(e) => {
-            caller.audit_failed(AUDIT_CONVERT, &cluster_ref(id), None, details, &e.to_string()).await;
+            caller.audit_failed(AUDIT_CONVERT, &EntityRef::cluster(id), None, details, &e.to_string()).await;
             Err(e.into())
         }
     }

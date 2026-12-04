@@ -99,7 +99,7 @@ pub async fn ssh_cert(
         return Err(ApiError::conflict("hold the tunnel's control socket first"));
     }
 
-    let resource = server_ref(t.server_id);
+    let resource = EntityRef::server(t.server_id);
     let session = caller.session.session.id_hash.clone();
     if state.clock.now() >= t.expires_at || !still_allowed(&state, &caller, &session, &t).await {
         caller
@@ -231,7 +231,7 @@ pub async fn control(
         caller
             .audit(
                 "network.tunnel.close",
-                &server_ref(closed.server_id),
+                &EntityRef::server(closed.server_id),
                 Some(closed.workspace_id),
                 json!({
                     "tunnel": closed.id,

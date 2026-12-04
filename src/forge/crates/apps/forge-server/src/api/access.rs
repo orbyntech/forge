@@ -31,7 +31,7 @@ use forge_core::permissions::{
 use forge_core::ports::UserRepository;
 use forge_core::{
     AccessRequest, Action, AuthzContext, DomainError, EntityKind, EntityRef, GroupId, PermissionProfileId, Principal,
-    ProfileAssignmentId, Role, UserId, WorkspaceId,
+    ProfileAssignmentId, Role, UserId,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -39,10 +39,6 @@ use serde_json::{Value, json};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
-
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
 
 fn profile_ref(id: PermissionProfileId) -> EntityRef {
     // Profiles have no Cedar entity; audit names them under the platform.
@@ -72,7 +68,7 @@ async fn load(state: &AppState, id: PermissionProfileId) -> ApiResult<Permission
 
 /// `GET /access/catalog`.
 pub async fn catalog(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let mfa = super::openapi::mfa_actions();
     let mut roles_of: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
 
@@ -104,7 +100,7 @@ pub async fn catalog(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) 
 
 /// `GET /access/profiles`.
 pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let mut out = Vec::new();
 
     for p in state.store.list_profiles().await? {
@@ -121,7 +117,7 @@ pub async fn get(
     Ws(ws): Ws,
     Path(id): Path<PermissionProfileId>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let p = load(&state, id).await?;
     let mut v = view(&state, &p).await?;
     let revs: Vec<Value> = state
@@ -208,7 +204,7 @@ pub async fn create(
     Ws(ws): Ws,
     Json(req): Json<NewProfile>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let actions = parse_actions(&req.actions)?;
     let p = create_profile(&state, &caller, &req.name, &req.description, actions, None).await?;
 
@@ -229,7 +225,7 @@ pub async fn duplicate(
     Path(id): Path<PermissionProfileId>,
     Json(req): Json<Duplicate>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let src = load(&state, id).await?;
     let actions = crate::access::current_actions(&state, &src).await?;
     let p = create_profile(&state, &caller, &req.name, &src.description, actions, Some((src.id, src.revision))).await?;
@@ -263,7 +259,7 @@ pub async fn publish(
     Query(q): Query<DryRun>,
     Json(req): Json<Publish>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
     if !q.dry_run {
         caller.require_mfa("access.profile.publish", &profile_ref(id)).await?;
@@ -357,7 +353,7 @@ pub async fn archive(
     Ws(ws): Ws,
     Path(id): Path<PermissionProfileId>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let _serial = state.access_lock.lock().await;
     let p = load(&state, id).await?;
     if p.builtin {
@@ -545,7 +541,7 @@ fn group_view(g: Group, memberships: &[(GroupId, UserId)]) -> GroupView {
 
 /// `GET /access/groups`: every group with its members.
 pub async fn list_groups(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<GroupView>>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let memberships = state.store.list_memberships().await?;
 
     Ok(Json(state.store.list_groups().await?.into_iter().map(|g| group_view(g, &memberships)).collect()))
@@ -567,7 +563,7 @@ pub async fn create_group(
     Ws(ws): Ws,
     Json(req): Json<NewGroup>,
 ) -> ApiResult<(StatusCode, Json<GroupView>)> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let g = Group {
         id: GroupId::new(),
         name: check_name(&req.name)?,
@@ -603,7 +599,7 @@ pub async fn update_group(
     Path(id): Path<GroupId>,
     Json(req): Json<GroupPatch>,
 ) -> ApiResult<Json<GroupView>> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let mut g = load_group(&state, id).await?;
 
     if let Some(n) = req.name.as_deref() {
@@ -633,7 +629,7 @@ pub async fn delete_group(
     Ws(ws): Ws,
     Path(id): Path<GroupId>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let g = load_group(&state, id).await?;
     let _serial = state.access_lock.lock().await;
     let n = crate::access::delete_group(&state, id).await?;
@@ -653,7 +649,7 @@ pub async fn add_member(
     Ws(ws): Ws,
     Path((id, user_id)): Path<(GroupId, UserId)>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::UserManage, ws_ref(ws)).await?;
+    caller.authorize(Action::UserManage, EntityRef::workspace(ws)).await?;
     caller.require_mfa("access.group.member.add", &group_ref(id)).await?;
     let g = load_group(&state, id).await?;
     let user = state.store.get_user(user_id).await.map_err(|_| ApiError::not_found("no such user"))?;
@@ -703,7 +699,7 @@ pub async fn remove_member(
     Ws(ws): Ws,
     Path((id, user_id)): Path<(GroupId, UserId)>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::UserManage, ws_ref(ws)).await?;
+    caller.authorize(Action::UserManage, EntityRef::workspace(ws)).await?;
     let g = load_group(&state, id).await?;
     let _serial = state.access_lock.lock().await;
 

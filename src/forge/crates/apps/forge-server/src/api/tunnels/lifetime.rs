@@ -6,8 +6,6 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-use super::*;
-
 /// The expiry asked for, within the configured maximum and the grant's
 /// own expiry (`cap`). `never` needs `[tunnels] allow_never_expiry` and
 /// `access.manage`; denials are audited as `audit_action`.
@@ -33,7 +31,7 @@ pub(crate) async fn expiry(
             ));
         }
 
-        caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+        caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
         NEVER_EXPIRES
     } else {
         let m = i64::from(minutes.unwrap_or(t.default_lifetime_hours * 60));

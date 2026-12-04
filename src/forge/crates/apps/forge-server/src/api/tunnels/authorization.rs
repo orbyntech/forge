@@ -40,14 +40,17 @@ pub async fn allowance(
 ) -> Option<Allowance> {
     let by_role = match kind {
         TunnelTargetKind::Raw => {
-            return caller.can(Action::NetworkTunnelAny, server_ref(server)).await.then_some(Allowance { grant: None });
+            return caller
+                .can(Action::NetworkTunnelAny, EntityRef::server(server))
+                .await
+                .then_some(Allowance { grant: None });
         }
-        TunnelTargetKind::Ssh => caller.can(Action::TerminalOpen, server_ref(server)).await,
+        TunnelTargetKind::Ssh => caller.can(Action::TerminalOpen, EntityRef::server(server)).await,
         TunnelTargetKind::App | TunnelTargetKind::Stack => match environment_id {
             Some(ns) => caller.can(Action::NetworkTunnel, EntityRef::new(EntityKind::Environment, ns)).await,
             None => false,
         },
-        TunnelTargetKind::Package => caller.can(Action::NetworkTunnel, server_ref(server)).await,
+        TunnelTargetKind::Package => caller.can(Action::NetworkTunnel, EntityRef::server(server)).await,
     };
 
     if by_role {

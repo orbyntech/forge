@@ -4,19 +4,12 @@ use std::time::Duration;
 
 use forge_core::model::{AgentStatus, JobStatus, NewJob};
 use forge_core::ports::{JobRepository, ServerRepository};
-use forge_core::{EntityKind, EntityRef, ServerId};
+use forge_core::{EntityRef, ServerId};
 use serde_json::{Value, json};
 
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
-
-pub(crate) fn ws_ref(ws: forge_core::WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
-pub(crate) fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
 
 /// Runs one agent command as a job and waits up to `wait` for its result.
 pub async fn run_on_node(
@@ -72,7 +65,7 @@ pub(crate) async fn submit_and_wait(
         .submit(NewJob {
             kind: "agent.command".into(),
             workspace_id: Some(node.workspace_id),
-            resource: server_ref(server),
+            resource: EntityRef::server(server),
             principal,
             context,
             idempotency_key: None,

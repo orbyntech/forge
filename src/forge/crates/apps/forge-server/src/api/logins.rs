@@ -18,7 +18,7 @@ use axum::{Json, Router};
 use forge_core::ports::ServerRepository;
 use forge_core::tags::FactsRepository;
 use forge_core::tags::{NodeLoginRepository, valid_account_name, valid_login};
-use forge_core::{Action, DomainResult, EntityKind, EntityRef, ServerId, Timestamp};
+use forge_core::{Action, DomainResult, EntityRef, ServerId, Timestamp};
 use forge_proto::Command;
 use forge_proto::messages::TerminalAccount;
 use serde::Deserialize;
@@ -35,10 +35,6 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/servers/{id}/logins", get(list).put(set))
         .route("/servers/{id}/terminal-account", post(create_account))
-}
-
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
 }
 
 /// Adds `login` to the end of a node's saved list. Returns the list before
@@ -85,7 +81,7 @@ fn discovered(facts: Option<&Value>, saved: &[String]) -> Vec<String> {
 /// `{saved, discovered, logins}`: `logins` is `saved`, kept for older
 /// clients.
 pub async fn list(State(state): State<AppState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let saved = state.store.logins_of(id).await?;
     let facts = state.store.all_facts().await?;
@@ -105,7 +101,7 @@ pub async fn set(
     Path(id): Path<ServerId>,
     Json(req): Json<SetLogins>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let mut logins: Vec<String> = Vec::new();
 
@@ -127,7 +123,7 @@ pub async fn set(
 
     let before = state.store.logins_of(id).await?;
     state.store.set_logins(id, &logins, state.clock.now()).await?;
-    caller.audit("server.logins.update", &server_ref(id), None, json!({ "from": before, "to": logins })).await;
+    caller.audit("server.logins.update", &EntityRef::server(id), None, json!({ "from": before, "to": logins })).await;
 
     Ok(Json(json!({ "logins": logins })))
 }
@@ -152,7 +148,7 @@ pub async fn create_account(
     Path(id): Path<ServerId>,
     Json(req): Json<CreateAccount>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::ServerCommand, server_ref(id)).await?;
+    caller.authorize(Action::ServerCommand, EntityRef::server(id)).await?;
     let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let name = req.name.trim().to_owned();
     if !valid_account_name(&name) {
@@ -178,7 +174,7 @@ pub async fn create_account(
         .wait(&body.operation_id, Duration::from_secs(60))
         .await
         .ok_or_else(|| ApiError::new(StatusCode::GATEWAY_TIMEOUT, "timeout", "the node did not answer in time"))?;
-    let target = server_ref(id);
+    let target = EntityRef::server(id);
     let details = json!({ "name": name, "sudo": req.sudo });
 
     if !r.ok {

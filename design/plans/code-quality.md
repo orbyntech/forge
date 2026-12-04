@@ -833,6 +833,11 @@ removes that class of mistake.
 - Replace `now_ms` with the `Clock` port in the server; in the agent and CLI,
   keep one helper per crate.
 
+### Progress
+
+- `server_ref`, `ws_ref` and `cluster_ref`: replaced by `EntityRef::server`,
+  `EntityRef::workspace` and `EntityRef::cluster` (`forge-core/src/entity_refs.rs`).
+
 ### Done when
 
 Each helper in the table has one definition per crate at most, and
@@ -1592,7 +1597,7 @@ Update this table in the pull request that finishes an item.
 | R3 | Untyped JSON responses and CLI | High | Open |
 | R4 | Swallowed store errors | High | Done (C3) |
 | R5 | Oversized functions | Medium | Open |
-| R6 | Duplicated helpers | Medium | Open |
+| R6 | Duplicated helpers | Medium | In progress (C3: `EntityRef` constructors done) |
 | R7 | Blocking I/O in async | Medium | Open |
 | R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |

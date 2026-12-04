@@ -16,13 +16,13 @@ use forge_core::{Action, ClusterId, ServerId, ServiceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::clusters::cluster_ref;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::swarm::{InitSettings, KIND, MemberAction, Payload};
 use crate::jobs::swarm_service::ServiceAction;
 use crate::state::AppState;
 use crate::swarm::{NodeChange, SwarmView};
+use forge_core::EntityRef;
 
 pub const AUDIT_JOIN: &str = "swarm.member.join";
 pub const AUDIT_LEAVE: &str = "swarm.member.leave";
@@ -34,7 +34,7 @@ pub async fn get(
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<SwarmView>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     Ok(Json(state.swarm.view(id, &caller.principal().to_string()).await?))
 }
 
@@ -70,7 +70,7 @@ async fn submit(state: &AppState, caller: &Caller, cluster: ClusterId, p: &Paylo
         .submit(NewJob {
             kind: KIND.into(),
             workspace_id: Some(ws),
-            resource: cluster_ref(cluster),
+            resource: EntityRef::cluster(cluster),
             principal: caller.principal(),
             context: caller.ctx(),
             idempotency_key: None,
@@ -97,7 +97,7 @@ pub(super) async fn start_join(
     id: ClusterId,
     req: JoinInput,
 ) -> ApiResult<JoinStarted> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
 
     // Validated like the node will: address and pools.
     forge_catalog::swarm::SwarmOp::Init {
@@ -138,7 +138,7 @@ pub(super) async fn start_join(
     caller
         .audit(
             AUDIT_JOIN,
-            &cluster_ref(id),
+            &EntityRef::cluster(id),
             None,
             json!({ "server_id": req.server_id, "role": req.role.as_str(), "job_id": job.id }),
         )
@@ -160,7 +160,7 @@ pub async fn leave(
     Path((id, server)): Path<(ClusterId, ServerId)>,
     Query(q): Query<LeaveQuery>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let m = state.swarm.check_leave(id, server, q.force).await?;
     let payload = Payload {
         cluster_id: id,
@@ -173,7 +173,12 @@ pub async fn leave(
     };
     let job = submit(&state, &caller, id, &payload).await?;
     caller
-        .audit(AUDIT_LEAVE, &cluster_ref(id), None, json!({ "server_id": server, "force": q.force, "job_id": job.id }))
+        .audit(
+            AUDIT_LEAVE,
+            &EntityRef::cluster(id),
+            None,
+            json!({ "server_id": server, "force": q.force, "job_id": job.id }),
+        )
         .await;
 
     Ok((StatusCode::ACCEPTED, Json(job)))
@@ -198,7 +203,7 @@ pub async fn update_node(
     Path((id, server)): Path<(ClusterId, ServerId)>,
     Json(req): Json<NodeInput>,
 ) -> ApiResult<Json<SwarmNode>> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let details = json!({
         "server_id": server,
         "role": req.role.map(MemberRole::as_str),
@@ -208,11 +213,11 @@ pub async fn update_node(
     let change = NodeChange { role: req.role, availability: req.availability, labels: req.labels };
     match state.swarm.update_node(id, server, &caller.principal().to_string(), change).await {
         Ok(node) => {
-            caller.audit(AUDIT_NODE_UPDATE, &cluster_ref(id), None, details).await;
+            caller.audit(AUDIT_NODE_UPDATE, &EntityRef::cluster(id), None, details).await;
             Ok(Json(node))
         }
         Err(e) => {
-            caller.audit_failed(AUDIT_NODE_UPDATE, &cluster_ref(id), None, details, &e.to_string()).await;
+            caller.audit_failed(AUDIT_NODE_UPDATE, &EntityRef::cluster(id), None, details, &e.to_string()).await;
             Err(e.into())
         }
     }
@@ -232,16 +237,21 @@ pub async fn rotate_tokens(
     Path(id): Path<ClusterId>,
     Json(req): Json<RotateInput>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let details = json!({ "worker": req.worker, "manager": req.manager });
 
     if let Err(e) = state.swarm.rotate_tokens(id, &caller.principal().to_string(), req.worker, req.manager).await {
-        caller.audit_failed(AUDIT_TOKENS_ROTATE, &cluster_ref(id), None, details, &e.to_string()).await;
+        caller.audit_failed(AUDIT_TOKENS_ROTATE, &EntityRef::cluster(id), None, details, &e.to_string()).await;
         return Err(e.into());
     }
 
     caller
-        .audit(AUDIT_TOKENS_ROTATE, &cluster_ref(id), None, json!({ "worker": req.worker, "manager": req.manager }))
+        .audit(
+            AUDIT_TOKENS_ROTATE,
+            &EntityRef::cluster(id),
+            None,
+            json!({ "worker": req.worker, "manager": req.manager }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)

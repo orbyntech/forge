@@ -19,6 +19,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 use super::*;
+use forge_core::EntityRef;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct TerminalQuery {
@@ -118,11 +119,16 @@ pub(crate) async fn prepare(
         return Err(ApiError::bad_request("invalid login name"));
     }
 
-    caller.authorize(action, server_ref(id)).await?;
+    caller.authorize(action, EntityRef::server(id)).await?;
 
     if privileged_login(&q.login) && !node_bound(state, id).await {
         caller
-            .audit_denied(action.as_str(), &server_ref(id), None, "root on a node without node-bound certificates")
+            .audit_denied(
+                action.as_str(),
+                &EntityRef::server(id),
+                None,
+                "root on a node without node-bound certificates",
+            )
             .await;
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
@@ -195,7 +201,7 @@ pub(crate) async fn auto_endpoint(
     caller
         .audit(
             "server.ssh_endpoint",
-            &server_ref(server.id),
+            &EntityRef::server(server.id),
             Some(server.workspace_id),
             json!({ "host": endpoint.host, "port": endpoint.port, "host_key": endpoint.host_key_fingerprint, "source": "agent" }),
         )

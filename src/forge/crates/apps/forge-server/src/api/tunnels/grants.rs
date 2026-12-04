@@ -59,7 +59,7 @@ pub async fn list_grants(
     Ws(ws): Ws,
     Query(q): Query<GrantsQuery>,
 ) -> ApiResult<Json<Value>> {
-    let admin = caller.can(Action::AccessManage, ws_ref(ws)).await;
+    let admin = caller.can(Action::AccessManage, EntityRef::workspace(ws)).await;
     let me = caller.session.user.id;
     let user = if admin { q.user } else { Some(me) };
     if !admin && q.user.is_some_and(|u| u != me) {
@@ -116,7 +116,7 @@ pub async fn create_grant(
     Ws(ws): Ws,
     Json(req): Json<NewGrantRequest>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
     if !req.target.kind.grantable() {
         return Err(ApiError::bad_request("raw ports cannot be granted; they need `network.tunnel.any`"));
@@ -149,7 +149,7 @@ pub async fn create_grant(
         &caller,
         ws,
         "network.tunnel.grant.create",
-        &ws_ref(ws),
+        &EntityRef::workspace(ws),
         req.lifetime_minutes,
         req.never_expires,
         None,
@@ -175,7 +175,7 @@ pub async fn create_grant(
     caller
         .audit(
             "network.tunnel.grant.create",
-            &ws_ref(ws),
+            &EntityRef::workspace(ws),
             Some(ws),
             json!({
                 "grant": g.id, "user_id": g.user_id, "user": user, "target": { "kind": g.target_kind, "ref": g.target_ref, "name": first.name },
@@ -195,7 +195,7 @@ pub async fn revoke_grant(
     Ws(ws): Ws,
     Path(id): Path<TunnelGrantId>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let mut g = state
         .store
         .get_tunnel_grant(id)
@@ -218,7 +218,7 @@ pub async fn revoke_grant(
     caller
         .audit(
             "network.tunnel.grant.revoke",
-            &ws_ref(ws),
+            &EntityRef::workspace(ws),
             Some(ws),
             json!({ "grant": id, "user_id": g.user_id, "target": { "kind": g.target_kind, "ref": g.target_ref }, "tunnels_closed": live }),
         )

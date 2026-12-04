@@ -16,6 +16,7 @@ use crate::state::AppState;
 use crate::tunnels::{NewTunnel, Target};
 
 use super::*;
+use forge_core::EntityRef;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +51,7 @@ pub async fn open(
     let hits = resolve(&state, ws, &req.target, true).await?;
     let [entry] = hits.as_slice() else { return Ok(ambiguous(&hits)) };
     let server = state.store.get_server(entry.server_id).await.map_err(|_| ApiError::not_found("server not found"))?;
-    let resource = server_ref(server.id);
+    let resource = EntityRef::server(server.id);
     let raw = entry.kind == TunnelTargetKind::Raw;
 
     let Some(allowed) =

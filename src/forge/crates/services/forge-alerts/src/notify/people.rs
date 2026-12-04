@@ -35,16 +35,12 @@ pub struct People {
     pub resolver: Arc<dyn ResourceResolver>,
 }
 
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
-
 impl People {
     /// Checks that every id is a user of the workspace: an account that
     /// holds a role on the platform, the workspace or anything in it.
     pub async fn check_members(&self, workspace: WorkspaceId, ids: &[UserId]) -> DomainResult<()> {
         let found: HashSet<UserId> = self.users.get_users(ids).await?.into_iter().map(|u| u.id).collect();
-        let ws = ws_ref(workspace);
+        let ws = EntityRef::workspace(workspace);
 
         for id in ids {
             if !found.contains(id) {
@@ -102,7 +98,7 @@ impl People {
         match self.resolver.resolve(&alarm.resource).await {
             Ok(r) => Ok(r),
             Err(DomainError::NotFound(_)) => {
-                Ok(ResourceRef::new(alarm.resource.clone(), vec![ws_ref(alarm.workspace_id)]))
+                Ok(ResourceRef::new(alarm.resource.clone(), vec![EntityRef::workspace(alarm.workspace_id)]))
             }
             Err(e) => Err(e),
         }

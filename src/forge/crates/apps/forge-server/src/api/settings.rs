@@ -20,10 +20,6 @@ use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-fn ws_ref(ws: forge_core::WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
-
 /// Setting keys: `[a-z][a-z0-9_.-]{0,63}`.
 #[must_use]
 pub fn valid_setting_key(k: &str) -> bool {
@@ -76,7 +72,7 @@ fn reserved(key: &str) -> ApiResult<()> {
 }
 
 pub async fn get(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let users = state.store.list_users().await?;
     let mfa = users.iter().filter(|u| u.totp_secret_sealed.is_some()).count();
     let values: Vec<Value> = state
@@ -136,7 +132,7 @@ pub async fn put(
     Path(key): Path<String>,
     Json(req): Json<SettingValue>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
 
     if !valid_setting_key(&key) {
         return Err(ApiError::bad_request("key: lowercase letters, digits, `_`, `.`, `-` (max 64)"));
@@ -149,7 +145,7 @@ pub async fn put(
     }
 
     state.store.put_setting(&key, &req.value, state.clock.now()).await?;
-    caller.audit("settings.update", &ws_ref(ws), Some(ws), json!({ "key": key })).await;
+    caller.audit("settings.update", &EntityRef::workspace(ws), Some(ws), json!({ "key": key })).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -160,10 +156,10 @@ pub async fn delete(
     Ws(ws): Ws,
     Path(key): Path<String>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     reserved(&key)?;
     state.store.delete_setting(&key).await?;
-    caller.audit("settings.delete", &ws_ref(ws), Some(ws), json!({ "key": key })).await;
+    caller.audit("settings.delete", &EntityRef::workspace(ws), Some(ws), json!({ "key": key })).await;
 
     Ok(StatusCode::NO_CONTENT)
 }

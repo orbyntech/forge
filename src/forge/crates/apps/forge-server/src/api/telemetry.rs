@@ -14,7 +14,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use forge_core::model::{AgentStatus, NodeRole, Server};
 use forge_core::ports::{ServerRepository, SshEndpointRepository};
-use forge_core::{Action, EntityKind, EntityRef, ServerId};
+use forge_core::{Action, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -22,10 +22,6 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::metrics::{ProbeRun, Sample};
 use crate::state::AppState;
-
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MetricsQuery {
@@ -50,7 +46,7 @@ pub async fn metrics(
     Path(id): Path<ServerId>,
     Query(q): Query<MetricsQuery>,
 ) -> ApiResult<Json<MetricsResponse>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     state.telemetry.watch(id);
 
@@ -87,7 +83,7 @@ pub async fn history(
     Path(id): Path<ServerId>,
     Query(q): Query<HistoryQuery>,
 ) -> ApiResult<Json<forge_core::analytics::NodeHistory>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     let (from, to) = window(&state, &q);
 
     Ok(Json(state.analytics.node_history(id, from, to).await?))
@@ -101,7 +97,7 @@ pub async fn report(
     Path(id): Path<ServerId>,
     Query(q): Query<HistoryQuery>,
 ) -> ApiResult<Json<forge_core::analytics::NodeReport>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     let (from, to) = window(&state, &q);
 
     Ok(Json(state.analytics.node_report(id, from, to).await?))
@@ -125,7 +121,7 @@ pub async fn latest(State(state): State<AppState>, caller: Caller) -> ApiResult<
 
     for s in state.store.list_servers(None).await? {
         if let Some(sample) = state.telemetry.latest(s.id)
-            && caller.can(Action::View, server_ref(s.id)).await
+            && caller.can(Action::View, EntityRef::server(s.id)).await
         {
             out.insert(s.id.to_string(), serde_json::to_value(sample).unwrap_or(Value::Null));
         }
@@ -160,7 +156,7 @@ async fn peers(state: &AppState, caller: &Caller, node: &Server) -> ApiResult<Ve
             continue;
         }
 
-        if !caller.can(Action::View, server_ref(s.id)).await {
+        if !caller.can(Action::View, EntityRef::server(s.id)).await {
             continue;
         }
 
@@ -202,7 +198,7 @@ pub async fn connectivity(
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     let peers = peers(&state, &caller, &node).await?;
 
@@ -223,7 +219,7 @@ pub async fn probe(
     Path(id): Path<ServerId>,
     body: Option<Json<ProbeRequest>>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::bad_request("the node's agent must be online to run checks"));

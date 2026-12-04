@@ -18,10 +18,6 @@ use crate::events::ServerEvent;
 use crate::jobs::agent_command::parse_command;
 use crate::state::AppState;
 
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
-
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ServerQuery {
     #[serde(default)]
@@ -44,7 +40,7 @@ pub async fn list(
         .flat_map(|(_, v)| v.split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).collect::<Vec<_>>())
         .collect();
     let all = state.store.list_servers(q.workspace).await?;
-    let allowed = caller.can_many(Action::View, all.iter().map(|s| server_ref(s.id)).collect()).await;
+    let allowed = caller.can_many(Action::View, all.iter().map(|s| EntityRef::server(s.id)).collect()).await;
     let facts = state.store.all_facts().await?;
     let tags = state.store.tags_of_kind(TagKind::Server).await?;
     let mut out = Vec::new();
@@ -72,7 +68,7 @@ pub async fn get(
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<serde_json::Value>> {
     use forge_core::tags::{FactsRepository, TagKind, TagRepository};
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     let s = state.store.get_server(id).await?;
     let facts = state.store.all_facts().await?;
     let mut v = serde_json::to_value(&s).unwrap_or_default();
@@ -203,7 +199,7 @@ pub async fn revoke(
     Path(id): Path<ServerId>,
     body: Option<Json<RevokeRequest>>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;
     confirm(&state, &caller, &server, "server.revoke", body.map(|b| b.0).unwrap_or_default()).await?;
 
@@ -225,7 +221,7 @@ pub async fn revoke(
     caller
         .audit(
             "server.revoke",
-            &server_ref(id),
+            &EntityRef::server(id),
             Some(server.workspace_id),
             json!({ "cert_serial": server.cert_serial }),
         )
@@ -244,7 +240,7 @@ pub async fn remove(
     Path(id): Path<ServerId>,
     body: Option<Json<RevokeRequest>>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;
     if server.role == forge_core::model::NodeRole::Control {
         return Err(ApiError::conflict("the control node cannot be removed"));
@@ -275,7 +271,7 @@ pub async fn remove(
     caller
         .audit(
             "server.remove",
-            &server_ref(id),
+            &EntityRef::server(id),
             Some(server.workspace_id),
             json!({
                 "hostname": server.hostname,
@@ -301,7 +297,9 @@ async fn confirm(
     let id = server.id;
 
     if req.confirm_hostname.trim() != server.hostname {
-        caller.audit_denied(action, &server_ref(id), Some(server.workspace_id), "hostname confirmation mismatch").await;
+        caller
+            .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "hostname confirmation mismatch")
+            .await;
         return Err(ApiError::bad_request("type the node's hostname exactly to confirm"));
     }
 
@@ -320,7 +318,7 @@ async fn confirm(
 
         if code.is_empty() || state.identity.verify_step_up(&caller.session.user, code).await.is_err() {
             state.login_throttle.record_failure(&key);
-            caller.audit_denied(action, &server_ref(id), Some(server.workspace_id), "invalid MFA code").await;
+            caller.audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "invalid MFA code").await;
 
             return Err(ApiError::forbidden("a valid authenticator code is required to revoke or remove a node"));
         }
@@ -369,7 +367,7 @@ pub async fn command(
         .submit(NewJob {
             kind: "agent.command".into(),
             workspace_id: Some(server.workspace_id),
-            resource: server_ref(id),
+            resource: EntityRef::server(id),
             principal: caller.principal(),
             context: caller.ctx(),
             idempotency_key: req.idempotency_key,
@@ -396,7 +394,7 @@ pub async fn rename(
     Path(id): Path<ServerId>,
     Json(req): Json<RenameRequest>,
 ) -> ApiResult<Json<Server>> {
-    caller.authorize(Action::ServerRename, server_ref(id)).await?;
+    caller.authorize(Action::ServerRename, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;
     let name = req.name.trim();
     if name.chars().count() > 63 || name.chars().any(char::is_control) {
@@ -408,7 +406,7 @@ pub async fn rename(
     caller
         .audit(
             "server.rename",
-            &server_ref(id),
+            &EntityRef::server(id),
             Some(server.workspace_id),
             json!({ "from": server.display_name, "to": new, "hostname": server.hostname }),
         )
@@ -442,10 +440,12 @@ pub async fn undrain(
 }
 
 async fn set_drained(state: &AppState, caller: &Caller, id: ServerId, drained: bool) -> ApiResult<Json<Server>> {
-    caller.authorize(Action::NodeDrain, server_ref(id)).await?;
+    caller.authorize(Action::NodeDrain, EntityRef::server(id)).await?;
     let server = state.reconciler.set_drained(id, drained).await?;
     let action = if drained { AUDIT_DRAIN } else { AUDIT_UNDRAIN };
-    caller.audit(action, &server_ref(id), Some(server.workspace_id), json!({ "hostname": server.hostname })).await;
+    caller
+        .audit(action, &EntityRef::server(id), Some(server.workspace_id), json!({ "hostname": server.hostname }))
+        .await;
 
     Ok(Json(server))
 }

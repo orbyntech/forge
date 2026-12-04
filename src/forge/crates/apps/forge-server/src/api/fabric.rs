@@ -32,10 +32,6 @@ use crate::state::AppState;
 /// Settings key of the address pool clusters are carved from.
 pub const POOL_SETTING: &str = "fabric.pool";
 
-fn cluster_ref(id: ClusterId) -> EntityRef {
-    EntityRef::new(EntityKind::Cluster, id)
-}
-
 fn bad(e: impl std::fmt::Display) -> ApiError {
     ApiError::bad_request(e.to_string())
 }
@@ -111,7 +107,7 @@ pub async fn reallocate(state: &AppState, cluster: ClusterId) -> ApiResult<Optio
 }
 
 pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     let rec = state.store.get_fabric(id).await?;
     let (nodes, services) = owners(&state, id).await?;
     let mut members = Vec::new();
@@ -172,7 +168,7 @@ pub async fn suggest(
     Path(id): Path<ClusterId>,
     Json(req): Json<SuggestInput>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     let c = state.store.get_cluster(id).await?;
 
     suggestion(&state, c.workspace_id, Some(id), &c.name, req.prefix).await
@@ -233,7 +229,7 @@ pub async fn put(
     Path(id): Path<ClusterId>,
     Json(req): Json<FabricInput>,
 ) -> ApiResult<Json<Value>> {
-    let target = cluster_ref(id);
+    let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
     let c = state.store.get_cluster(id).await?;
     req.spec.validate().map_err(bad)?;
@@ -320,7 +316,7 @@ async fn authorize_members(
 /// `POST /clusters/{id}/fabric/apply`: bring every member to the plan. The
 /// reconciler then keeps them there, acting as this caller.
 pub async fn apply(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
-    let target = cluster_ref(id);
+    let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
     let c = state.store.get_cluster(id).await?;
     let members = authorize_members(&state, &caller, id).await?;
@@ -354,7 +350,7 @@ pub async fn resync(
     caller: Caller,
     Path((id, node)): Path<(ClusterId, ServerId)>,
 ) -> ApiResult<StatusCode> {
-    let target = cluster_ref(id);
+    let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
     caller.authorize(Action::ServerCommand, EntityRef::new(EntityKind::Server, node)).await?;
     let c = state.store.get_cluster(id).await?;
@@ -376,7 +372,7 @@ pub async fn delete(
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Value>> {
-    let target = cluster_ref(id);
+    let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
     let c = state.store.get_cluster(id).await?;
     let applied = state.store.get_fabric(id).await?.is_some_and(|r| r.status.get("applied_by").is_some());
