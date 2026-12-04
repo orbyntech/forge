@@ -839,6 +839,12 @@ removes that class of mistake.
   `EntityRef::workspace` and `EntityRef::cluster` (`forge-core/src/entity_refs.rs`).
 - `enc`: one definition in `forge-cli/src/encode.rs` (not `api.rs`, which is
   over the size limit); the agent keeps its own.
+- `write_private`: one per crate. The agent's two copies (`fabric.rs`, the
+  stricter `stacks.rs` one) became `forge-agent/src/private_file.rs`, which
+  every agent caller uses. The other crates keep their own: their contracts
+  differ (`create_new` for keys, truncate for config), and sharing one would
+  point adapters at a service crate.
+- `sha256_hex`: forge-server's wrapper is gone; it calls `forge_sdk` directly.
 
 ### Done when
 
@@ -1599,7 +1605,7 @@ Update this table in the pull request that finishes an item.
 | R3 | Untyped JSON responses and CLI | High | Open |
 | R4 | Swallowed store errors | High | Done (C3) |
 | R5 | Oversized functions | Medium | Open |
-| R6 | Duplicated helpers | Medium | In progress (C3: `EntityRef` constructors and `enc` done) |
+| R6 | Duplicated helpers | Medium | In progress (C3: `EntityRef` constructors, `enc`, `write_private` and `sha256_hex` done) |
 | R7 | Blocking I/O in async | Medium | Open |
 | R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |
