@@ -68,12 +68,12 @@ pub trait ResourceResolver: Send + Sync + std::fmt::Debug {
 
 #[async_trait]
 pub trait TenancyRepository: Send + Sync + std::fmt::Debug {
-    async fn create_workspace(&self, org: &Workspace) -> DomainResult<()>;
+    async fn create_workspace(&self, workspace: &Workspace) -> DomainResult<()>;
     async fn get_workspace(&self, id: WorkspaceId) -> DomainResult<Workspace>;
     async fn list_workspaces(&self) -> DomainResult<Vec<Workspace>>;
     async fn create_tenant(&self, tenant: &Tenant) -> DomainResult<()>;
     async fn get_tenant(&self, id: TenantId) -> DomainResult<Tenant>;
-    async fn list_tenants(&self, org: WorkspaceId) -> DomainResult<Vec<Tenant>>;
+    async fn list_tenants(&self, workspace: WorkspaceId) -> DomainResult<Vec<Tenant>>;
     /// Creates an environment; `Conflict` if its cluster already has one with
     /// that name.
     async fn create_environment(&self, ns: &Environment) -> DomainResult<()>;
@@ -259,8 +259,8 @@ pub trait ServerRepository: Send + Sync + std::fmt::Debug {
     async fn get_server(&self, id: ServerId) -> DomainResult<Server>;
     /// Sets (or clears) the console display name.
     async fn rename_server(&self, id: ServerId, display_name: Option<&str>) -> DomainResult<()>;
-    async fn list_servers(&self, org: Option<WorkspaceId>) -> DomainResult<Vec<Server>>;
-    async fn find_server_by_hostname(&self, org: WorkspaceId, hostname: &str) -> DomainResult<Option<Server>>;
+    async fn list_servers(&self, workspace: Option<WorkspaceId>) -> DomainResult<Vec<Server>>;
+    async fn find_server_by_hostname(&self, workspace: WorkspaceId, hostname: &str) -> DomainResult<Option<Server>>;
     async fn record_heartbeat(&self, id: ServerId, at: Timestamp, agent_version: &str) -> DomainResult<()>;
     async fn set_status(&self, id: ServerId, status: AgentStatus) -> DomainResult<()>;
     /// Deletes a node and everything recorded for it, in one transaction:
@@ -381,7 +381,7 @@ pub trait AuditRepository: Send + Sync + std::fmt::Debug {
     /// which keeps the chain linear even with concurrent writers.
     async fn insert_entry(&self, entry: &AuditEntry) -> DomainResult<()>;
     async fn entries_from(&self, from_seq: i64, limit: u32) -> DomainResult<Vec<AuditEntry>>;
-    async fn recent_entries(&self, org: Option<WorkspaceId>, limit: u32) -> DomainResult<Vec<AuditEntry>>;
+    async fn recent_entries(&self, workspace: Option<WorkspaceId>, limit: u32) -> DomainResult<Vec<AuditEntry>>;
     /// Entries matching `filter`, newest first, at most `filter.limit` (clamped to 1..=500).
     async fn search_entries(&self, filter: &AuditFilter) -> DomainResult<Vec<AuditEntry>>;
     /// How many entries match `filter`, ignoring `before` and `limit`.
@@ -392,7 +392,7 @@ pub trait AuditRepository: Send + Sync + std::fmt::Debug {
     async fn bucket_counts(&self, filter: &AuditFilter, from: i64, step_ms: i64)
     -> DomainResult<Vec<AuditBucketCount>>;
     /// Every distinct action with its count, sorted by action.
-    async fn distinct_actions(&self, org: Option<WorkspaceId>) -> DomainResult<Vec<AuditActionCount>>;
+    async fn distinct_actions(&self, workspace: Option<WorkspaceId>) -> DomainResult<Vec<AuditActionCount>>;
 }
 
 #[async_trait]

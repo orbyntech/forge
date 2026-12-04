@@ -42,8 +42,11 @@ pub(crate) fn opt_ts(row: &AnyRow, col: &str) -> DomainResult<Option<Timestamp>>
     opt_int(row, col).map(|v| v.map(Timestamp))
 }
 
+/// A counter column; a value outside `u32` is a corrupt row, not a cap.
 pub(crate) fn u32_col(row: &AnyRow, col: &str) -> DomainResult<u32> {
-    int(row, col).map(|v| u32::try_from(v).unwrap_or(u32::MAX))
+    let raw = int(row, col)?;
+
+    u32::try_from(raw).map_err(|_| DomainError::Internal(format!("{col} value {raw} is out of range")))
 }
 
 pub(crate) fn parsed<T>(row: &AnyRow, col: &str) -> DomainResult<T>

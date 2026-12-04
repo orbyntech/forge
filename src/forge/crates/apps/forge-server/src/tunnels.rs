@@ -318,7 +318,7 @@ impl Tunnels {
     /// id and token to sign into `TunnelOpen`, and the receiver of the
     /// node's stream.
     #[must_use]
-    pub fn expect(
+    pub fn expect_dial(
         &self,
         tunnel_id: &str,
         server_id: ServerId,
@@ -474,11 +474,11 @@ mod tests {
         let node = ServerId::new();
         let x = open(&t, UserId::new(), node).unwrap();
         let _rx = t.claim(&x.id).unwrap();
-        let (conn, token, _wait) = t.expect(&x.id, node, Timestamp(1_000));
+        let (conn, token, _wait) = t.expect_dial(&x.id, node, Timestamp(1_000));
         assert!(t.accept(&conn, Some(ServerId::new()), &token).is_none(), "another node");
-        let (conn, token, _wait) = t.expect(&x.id, node, Timestamp(1_000));
+        let (conn, token, _wait) = t.expect_dial(&x.id, node, Timestamp(1_000));
         assert!(t.accept(&conn, Some(node), "0".repeat(64).as_str()).is_none(), "wrong token");
-        let (conn, token2, _wait) = t.expect(&x.id, node, Timestamp(1_000));
+        let (conn, token2, _wait) = t.expect_dial(&x.id, node, Timestamp(1_000));
         assert!(t.accept(&conn, Some(node), &token2).is_some());
         assert!(t.accept(&conn, Some(node), &token2).is_none(), "single use");
         let _ = token;

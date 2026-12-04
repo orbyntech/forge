@@ -1,6 +1,6 @@
 //! The agent loop: heartbeat/long-poll, verify, execute, report, renew.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -396,9 +396,6 @@ impl Agent {
             _ => false,
         };
 
-        // Stop a running background operation: its task is dropped, which
-        // closes the helper connection, and the helper kills the recipe's
-        // whole process group.
         // Port tunnels (D-091) run in the agent itself: dial a local port,
         // then stream to the control plane. In the background, so a slow dial
         // never holds up other commands; the result follows on a heartbeat.
@@ -455,8 +452,11 @@ impl Agent {
             return None;
         }
 
+        // Stop a running background operation: its task is dropped, which
+        // closes the helper connection, and the helper kills the recipe's
+        // whole process group.
         if let forge_proto::Command::CancelAction(c) = command {
-            let handle = self.running.lock().ok().and_then(|mut r| r.remove(&c.operation_id));
+            let handle = self.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&c.operation_id);
             let found = handle.is_some();
 
             if let Some(h) = handle {
@@ -499,9 +499,7 @@ impl Agent {
             let task = tokio::spawn(async move {
                 let r = crate::progress::scope(op.clone(), exec.execute(&cmd, &signed)).await;
 
-                if let Ok(mut m) = running.lock() {
-                    m.remove(&op);
-                }
+                running.lock().unwrap_or_else(PoisonError::into_inner).remove(&op);
 
                 let result = to_result(r, op);
 
@@ -511,7 +509,9 @@ impl Agent {
                 }
             });
 
-            if let Ok(mut m) = self.running.lock() {
+            // A panic elsewhere must not stop cancel from finding the task
+            {
+                let mut m = self.running.lock().unwrap_or_else(PoisonError::into_inner);
                 m.retain(|_, h| !h.is_finished());
                 m.insert(key, task.abort_handle());
             }
