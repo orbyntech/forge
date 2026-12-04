@@ -190,9 +190,7 @@ impl Caller {
 
         self.audit_denied(action, resource, None, "an MFA-verified session is required").await;
 
-        Err(ApiError::new(
-            axum::http::StatusCode::FORBIDDEN,
-            "step_up_required",
+        Err(ApiError::step_up_required(
             "verify it's you with your code or passkey (step up); set up MFA in Profile → Password & security (/profile/security)",
         ))
     }
@@ -295,7 +293,7 @@ impl FromRequestParts<AppState> for Caller {
                 if !dispatched {
                     return Err(ApiError::new(
                         axum::http::StatusCode::UNAUTHORIZED,
-                        "invalid_token",
+                        crate::error_codes::INVALID_TOKEN,
                         "this token is for the MCP endpoint only",
                     ));
                 }
@@ -408,7 +406,7 @@ impl FromRequestParts<AppState> for Ws {
                 tracing::error!(count = more.len(), "more than one workspace in the store (D-016 allows one)");
                 Err(ApiError::new(
                     axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                    "multiple_workspaces",
+                    crate::error_codes::MULTIPLE_WORKSPACES,
                     "this deployment has more than one workspace, which Forge does not support (D-016); ask the operator to check the database",
                 ))
             }

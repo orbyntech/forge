@@ -434,7 +434,11 @@ pub async fn update(
     let errors = check(&state, &input.policy).await?;
     if !errors.is_empty() {
         let text: Vec<String> = errors.iter().map(|e| format!("{}: {}", e.field, e.message)).collect();
-        return Err(ApiError::new(axum::http::StatusCode::UNPROCESSABLE_ENTITY, "invalid", text.join("; ")));
+        return Err(ApiError::new(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            crate::error_codes::INVALID,
+            text.join("; "),
+        ));
     }
 
     let before = crate::app_health_status::policy_of(&app);
@@ -474,7 +478,7 @@ pub async fn update(
 
     caller
         .audit(
-            "service.health.update",
+            forge_core::audit_actions::SERVICE_HEALTH_UPDATE,
             &app_ref(id),
             Some(app.workspace_id),
             json!({ "service": app.name, "before": audit_view(&before), "after": audit_view(&input.policy) }),

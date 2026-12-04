@@ -264,7 +264,11 @@ pub const AUDIT_SERVICE: &str = "swarm.service";
 /// The Swarm cluster of a service, or `422` when it is not in one.
 async fn service_cluster(state: &AppState, app: &forge_core::model::Service) -> ApiResult<ClusterId> {
     state.swarm.swarm_of_environment(app.environment_id).await?.ok_or_else(|| {
-        ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", "this service is not in a Docker Swarm cluster")
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            crate::error_codes::INVALID,
+            "this service is not in a Docker Swarm cluster",
+        )
     })
 }
 

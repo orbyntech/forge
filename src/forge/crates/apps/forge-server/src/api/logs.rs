@@ -51,9 +51,11 @@ fn app_ref(id: ServiceId) -> EntityRef {
 
 fn logs_error(e: LogsError) -> ApiError {
     match e {
-        LogsError::BadKey => {
-            ApiError::new(StatusCode::UNAUTHORIZED, "invalid_api_key", "the log ingest key is missing or revoked")
-        }
+        LogsError::BadKey => ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            crate::error_codes::INVALID_API_KEY,
+            "the log ingest key is missing or revoked",
+        ),
         LogsError::Analytics(e) => e.into(),
         LogsError::Invalid(m) => ApiError::bad_request(m),
         LogsError::Domain(e) => e.into(),
@@ -629,10 +631,10 @@ async fn body_text(headers: &HeaderMap, fmt: BodyFormat, body: axum::body::Bytes
 
     decoded.map_err(|e| match e {
         forge_proto::otlp::BodyError::TooLarge(_) | forge_proto::otlp::BodyError::TooComplex(_) => {
-            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", e.to_string())
+            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::error_codes::TOO_LARGE, e.to_string())
         }
         forge_proto::otlp::BodyError::Encoding(_) | forge_proto::otlp::BodyError::ProtobufElsewhere => {
-            ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", e.to_string())
+            ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, crate::error_codes::UNSUPPORTED_MEDIA_TYPE, e.to_string())
         }
         other => ApiError::bad_request(other.to_string()),
     })

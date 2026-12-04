@@ -49,7 +49,9 @@ pub async fn create(
         updated_at: now,
     };
     save_claiming(&state, &site).await?;
-    caller.audit("site.create", &EntityRef::workspace(ws), Some(ws), audit_detail(&input)).await;
+    caller
+        .audit(forge_core::audit_actions::SITE_CREATE, &EntityRef::workspace(ws), Some(ws), audit_detail(&input))
+        .await;
 
     Ok((StatusCode::CREATED, Json(redacted(site))))
 }
@@ -78,7 +80,9 @@ pub async fn update(
     save_claiming(&state, &site).await?;
 
     // Custom configurations are versioned in the audit log.
-    caller.audit("site.update", &EntityRef::workspace(ws), Some(ws), audit_detail(&input)).await;
+    caller
+        .audit(forge_core::audit_actions::SITE_UPDATE, &EntityRef::workspace(ws), Some(ws), audit_detail(&input))
+        .await;
 
     Ok(Json(redacted(site)))
 }
@@ -115,7 +119,14 @@ pub async fn delete(
     }
 
     state.store.delete_site(&id).await?;
-    caller.audit("site.delete", &EntityRef::workspace(ws), Some(ws), json!({ "site": site.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::SITE_DELETE,
+            &EntityRef::workspace(ws),
+            Some(ws),
+            json!({ "site": site.name }),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -55,8 +55,10 @@ impl From<SignalError> for ApiError {
         match e {
             SignalError::Invalid(m) => ApiError::bad_request(m),
             SignalError::NotFound => ApiError::not_found(e.to_string()),
-            SignalError::NameTaken(_) => ApiError::new(StatusCode::CONFLICT, "signal_name_taken", e.to_string()),
-            SignalError::Limit => ApiError::new(StatusCode::CONFLICT, "signal_limit", e.to_string()),
+            SignalError::NameTaken(_) => {
+                ApiError::new(StatusCode::CONFLICT, crate::error_codes::SIGNAL_NAME_TAKEN, e.to_string())
+            }
+            SignalError::Limit => ApiError::new(StatusCode::CONFLICT, crate::error_codes::SIGNAL_LIMIT, e.to_string()),
             SignalError::Store(d) => d.into(),
         }
     }

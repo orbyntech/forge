@@ -104,7 +104,7 @@ pub async fn place(
 
     caller
         .audit(
-            "service.place",
+            forge_core::audit_actions::SERVICE_PLACE,
             &ns_ref(app.environment_id),
             Some(app.workspace_id),
             json!({ "service": app.name, "prepare_jobs": prepare_jobs }),

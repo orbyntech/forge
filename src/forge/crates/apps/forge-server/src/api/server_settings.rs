@@ -378,7 +378,7 @@ pub async fn test_system_email(
 
     let key = format!("system-email-test:{}", caller.session.user.id);
     if !state.password_reset_requests.allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many test messages; wait a minute"));
+        return Err(ApiError::throttled("too many test messages; wait a minute"));
     }
 
     let mail = DirectMail {
@@ -397,7 +397,7 @@ pub async fn test_system_email(
             caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "no system email server is set").await;
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
-                "not_configured",
+                crate::error_codes::NOT_CONFIGURED,
                 "set up the system email SMTP server first",
             ));
         }

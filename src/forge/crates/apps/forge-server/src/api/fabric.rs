@@ -271,7 +271,7 @@ pub async fn put(
 
     caller
         .audit(
-            "fabric.update",
+            forge_core::audit_actions::FABRIC_UPDATE,
             &target,
             Some(c.workspace_id),
             json!({ "subnet": req.spec.subnet, "mode": req.spec.mode, "domain": req.spec.domain, "pins": req.pins.len(), "moved": moved }),
@@ -337,7 +337,14 @@ pub async fn apply(State(state): State<AppState>, caller: Caller, Path(id): Path
 
     reset(&mut rec, None);
     state.store.put_fabric(&rec).await?;
-    caller.audit("fabric.apply", &target, Some(c.workspace_id), json!({ "nodes": members.len() })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::FABRIC_APPLY,
+            &target,
+            Some(c.workspace_id),
+            json!({ "nodes": members.len() }),
+        )
+        .await;
     let s = state.clone();
     tokio::spawn(async move { reconcile_cluster(&s, id).await });
 
@@ -358,7 +365,9 @@ pub async fn resync(
         state.store.get_fabric(id).await?.ok_or_else(|| ApiError::not_found("this cluster has no network yet"))?;
     reset(&mut rec, Some(&node.to_string()));
     state.store.put_fabric(&rec).await?;
-    caller.audit("fabric.resync", &target, Some(c.workspace_id), json!({ "server_id": node })).await;
+    caller
+        .audit(forge_core::audit_actions::FABRIC_RESYNC, &target, Some(c.workspace_id), json!({ "server_id": node }))
+        .await;
     let s = state.clone();
     tokio::spawn(async move { reconcile_cluster(&s, id).await });
 
@@ -395,7 +404,9 @@ pub async fn delete(
     }
 
     state.store.delete_fabric(id).await?;
-    caller.audit("fabric.delete", &target, Some(c.workspace_id), json!({ "not_cleaned": left })).await;
+    caller
+        .audit(forge_core::audit_actions::FABRIC_DELETE, &target, Some(c.workspace_id), json!({ "not_cleaned": left }))
+        .await;
 
     Ok(Json(json!({ "not_cleaned": left })))
 }

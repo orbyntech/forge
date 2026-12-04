@@ -269,8 +269,15 @@ fn console_caller(caller: &Caller) -> ApiResult<()> {
 async fn find(state: &AppState, caller: &Caller, code: &str) -> ApiResult<String> {
     let key = format!("device:{}", caller.session.user.id);
     if !state.login_throttle.allowed_up_to(&key, MAX_WRONG_CODES) {
-        caller.audit_denied("oauth.device.lookup", &EntityRef::platform(), None, "too many wrong codes").await;
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many wrong codes; wait a while"));
+        caller
+            .audit_denied(
+                forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,
+                &EntityRef::platform(),
+                None,
+                "too many wrong codes",
+            )
+            .await;
+        return Err(ApiError::throttled("too many wrong codes; wait a while"));
     }
 
     let found =
@@ -284,7 +291,14 @@ async fn find(state: &AppState, caller: &Caller, code: &str) -> ApiResult<String
         Some(c) => Ok(c),
         None => {
             state.login_throttle.record_failure(&key);
-            caller.audit_denied("oauth.device.lookup", &EntityRef::platform(), None, "unknown or expired code").await;
+            caller
+                .audit_denied(
+                    forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,
+                    &EntityRef::platform(),
+                    None,
+                    "unknown or expired code",
+                )
+                .await;
             Err(ApiError::not_found("no pending sign-in with that code; check it, or start again on the device"))
         }
     }
@@ -340,7 +354,7 @@ pub async fn decide(
             .device_requests
             .0
             .lock()
-            .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "busy", "try again"))?;
+            .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, crate::error_codes::BUSY, "try again"))?;
 
         // Decided once, under the same lock as the check: two answers racing
         // cannot overwrite each other.
@@ -357,14 +371,21 @@ pub async fn decide(
     if d.approve {
         caller
             .audit(
-                "oauth.device.approve",
+                forge_core::audit_actions::OAUTH_DEVICE_APPROVE,
                 &resource,
                 None,
                 json!({ "client_id": client_id, "user_code": code, "requested_from": from, "user_agent": agent }),
             )
             .await;
     } else {
-        caller.audit_denied("oauth.device.approve", &resource, None, "the person denied the device sign-in").await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::OAUTH_DEVICE_APPROVE,
+                &resource,
+                None,
+                "the person denied the device sign-in",
+            )
+            .await;
     }
 
     Ok(Json(json!({ "approved": d.approve })))

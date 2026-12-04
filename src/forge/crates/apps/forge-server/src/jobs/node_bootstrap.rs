@@ -117,7 +117,7 @@ pub async fn save_onboarding_login(
     after.push(login.to_owned());
     let ev = AuditEvent::new(
         principal,
-        "server.logins.update",
+        forge_core::audit_actions::SERVER_LOGINS_UPDATE,
         EntityRef::new(EntityKind::Server, server),
         AuditOutcome::Success,
     )

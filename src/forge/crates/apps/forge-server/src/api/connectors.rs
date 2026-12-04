@@ -53,17 +53,17 @@ pub struct ConsentRequests(Mutex<HashMap<String, PendingConsent>>);
 impl ConsentRequests {
     fn insert(&self, p: PendingConsent) -> ApiResult<String> {
         let Ok(mut m) = self.0.lock() else {
-            return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "consent store unavailable"));
+            return Err(ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                crate::error_codes::INTERNAL,
+                "consent store unavailable",
+            ));
         };
 
         m.retain(|_, v| v.at.elapsed() < CONSENT_TTL);
 
         if m.len() >= MAX_PENDING || m.values().filter(|v| v.user_id == p.user_id).count() >= MAX_PENDING_PER_USER {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "throttled",
-                "too many sign-in requests; try later",
-            ));
+            return Err(ApiError::throttled("too many sign-in requests; try later"));
         }
 
         let id = forge_secrets::crypto::random_token::<18>();
@@ -254,7 +254,7 @@ pub async fn connector_authorize(
     if q.resource.as_deref().is_some_and(|r| r.trim_end_matches('/') != resource) {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "invalid_target",
+            crate::error_codes::INVALID_TARGET,
             format!("the only resource is {resource}"),
         ));
     }
@@ -365,7 +365,14 @@ pub async fn consent_decide(
         }
 
         target.query_pairs_mut().append_pair("iss", &iss);
-        caller.audit_denied("connector.approve", &resource, None, &format!("{} was not approved", p.client_name)).await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::CONNECTOR_APPROVE,
+                &resource,
+                None,
+                &format!("{} was not approved", p.client_name),
+            )
+            .await;
 
         return Ok(Json(json!({ "redirect": target.as_str() })));
     }
@@ -391,7 +398,7 @@ pub async fn consent_decide(
     target.query_pairs_mut().append_pair("iss", &iss);
     caller
         .audit(
-            "connector.approve",
+            forge_core::audit_actions::CONNECTOR_APPROVE,
             &resource,
             None,
             json!({
@@ -456,7 +463,7 @@ pub async fn revoke_connection(
     state.identity.revoke_connection(&id).await?;
     caller
         .audit(
-            "connector.revoke",
+            forge_core::audit_actions::CONNECTOR_REVOKE,
             &EntityRef::platform(),
             None,
             json!({ "connection": c.id, "client_name": c.client_name, "owner": c.user_id }),
@@ -476,7 +483,7 @@ async fn cancel_approvals(state: &AppState, caller: &Caller, c: &AgentConnection
     for id in &ids {
         caller
             .audit(
-                "mcp.approval.cancel",
+                forge_core::audit_actions::MCP_APPROVAL_CANCEL,
                 &EntityRef::platform(),
                 None,
                 json!({ "approval": id, "connection": c.id, "client_name": c.client_name, "reason": "connection revoked" }),
@@ -505,7 +512,7 @@ pub async fn revoke_client(
     state.identity.revoke_client(&id).await?;
     caller
         .audit(
-            "oauth.client.revoke",
+            forge_core::audit_actions::OAUTH_CLIENT_REVOKE,
             &EntityRef::platform(),
             None,
             json!({ "client_id": id, "client_name": client.name }),

@@ -15,7 +15,7 @@ use crate::state::AppState;
 
 /// A 500 whose message is `e`, shown to the client.
 pub(crate) fn internal_with_detail(e: impl std::fmt::Display) -> ApiError {
-    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, crate::error_codes::INTERNAL, e.to_string())
 }
 
 pub(crate) fn ns_ref(id: EnvironmentId) -> EntityRef {

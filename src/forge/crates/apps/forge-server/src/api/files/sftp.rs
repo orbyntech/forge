@@ -93,7 +93,11 @@ pub async fn list_all_grants(
     if let Some(s) = f.status.as_deref()
         && !matches!(s, "active" | "expired" | "revoked")
     {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid", "status is active, expired or revoked"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            crate::error_codes::INVALID,
+            "status is active, expired or revoked",
+        ));
     }
 
     let now = state.clock.now();
@@ -155,7 +159,7 @@ pub async fn reset_grant_password(
     let Some(key) = state.sftp_host_key.as_ref() else {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "sftp_disabled",
+            crate::error_codes::SFTP_DISABLED,
             "the SFTP gateway is not enabled on this Forge",
         ));
     };
@@ -200,7 +204,7 @@ pub async fn create_grant(
     let Some(key) = state.sftp_host_key.as_ref() else {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "sftp_disabled",
+            crate::error_codes::SFTP_DISABLED,
             "the SFTP gateway is not enabled on this Forge",
         ));
     };

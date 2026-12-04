@@ -53,7 +53,7 @@ const REQUESTED: &str =
     "If this account can reset its password by email, a link is on its way. It works for 30 minutes.";
 
 fn throttled() -> ApiError {
-    ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many requests; try again in 15 minutes")
+    ApiError::throttled("too many requests; try again in 15 minutes")
 }
 
 /// Whether one more request for `login` from `ip` is allowed. A loopback

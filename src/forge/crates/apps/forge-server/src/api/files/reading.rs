@@ -159,14 +159,23 @@ pub async fn download(
     if size > MAX_DOWNLOAD {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "too_large",
+            crate::error_codes::TOO_LARGE,
             "files over 512 MiB cannot be downloaded through the console; use SFTP access",
         ));
     }
 
     let version = first["version"].as_str().unwrap_or_default().to_owned();
-    let head = decode(&first).map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, "bad_node_response", e))?;
-    state.files.audit(&who, id, "file.download", json!({ "root": root, "path": path.to_string(), "size": size })).await;
+    let head =
+        decode(&first).map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, crate::error_codes::BAD_NODE_RESPONSE, e))?;
+    state
+        .files
+        .audit(
+            &who,
+            id,
+            forge_core::audit_actions::FILE_DOWNLOAD,
+            json!({ "root": root, "path": path.to_string(), "size": size }),
+        )
+        .await;
 
     let start = head.len() as u64;
     let files = state.files.clone();

@@ -385,7 +385,14 @@ impl Drop for SshSession {
             let files = self.shared.files.clone();
             let peer = self.peer.ip().to_string();
             tokio::spawn(async move {
-                files.grant_event(&actor, "file.sftp.disconnect", AuditOutcome::Success, json!({ "peer": peer })).await;
+                files
+                    .grant_event(
+                        &actor,
+                        forge_core::audit_actions::FILE_SFTP_DISCONNECT,
+                        AuditOutcome::Success,
+                        json!({ "peer": peer }),
+                    )
+                    .await;
             });
         }
     }
@@ -412,7 +419,7 @@ impl russh::server::Handler for SshSession {
                         .files
                         .grant_event(
                             &actor,
-                            "file.sftp.connect",
+                            forge_core::audit_actions::FILE_SFTP_CONNECT,
                             AuditOutcome::Denied,
                             json!({ "peer": ip.to_string(), "reason": "session limit" }),
                         )
@@ -422,7 +429,12 @@ impl russh::server::Handler for SshSession {
 
                 self.shared
                     .files
-                    .grant_event(&actor, "file.sftp.connect", AuditOutcome::Success, json!({ "peer": ip.to_string() }))
+                    .grant_event(
+                        &actor,
+                        forge_core::audit_actions::FILE_SFTP_CONNECT,
+                        AuditOutcome::Success,
+                        json!({ "peer": ip.to_string() }),
+                    )
                     .await;
                 self.actor = Some(actor);
                 Ok(Auth::Accept)
@@ -452,7 +464,10 @@ impl russh::server::Handler for SshSession {
             let actor = self.actor.clone();
             if let Some(actor) = actor {
                 let reason = json!({ "peer": self.peer.ip().to_string(), "reason": "session limit" });
-                self.shared.files.grant_event(&actor, "file.sftp.connect", AuditOutcome::Denied, reason).await;
+                self.shared
+                    .files
+                    .grant_event(&actor, forge_core::audit_actions::FILE_SFTP_CONNECT, AuditOutcome::Denied, reason)
+                    .await;
             }
 
             return Ok(());

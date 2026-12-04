@@ -147,7 +147,12 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     }
 
     caller
-        .audit("service.delete", &ns_ref(app.environment_id), Some(app.workspace_id), json!({ "service": app.name }))
+        .audit(
+            forge_core::audit_actions::SERVICE_DELETE,
+            &ns_ref(app.environment_id),
+            Some(app.workspace_id),
+            json!({ "service": app.name }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)

@@ -174,7 +174,12 @@ pub async fn create(
     // The user and its service-account record in one transaction.
     state.store.create_service_account(&user, &sa).await?;
     caller
-        .audit("service_account.create", &user_ref(user.id), Some(ws), json!({ "name": username, "owner": owner.id }))
+        .audit(
+            forge_core::audit_actions::SERVICE_ACCOUNT_CREATE,
+            &user_ref(user.id),
+            Some(ws),
+            json!({ "name": username, "owner": owner.id }),
+        )
         .await;
 
     Ok((StatusCode::CREATED, Json(view(&state, &sa, &user).await?)))
@@ -272,7 +277,7 @@ pub async fn issue_token(
     }
 
     if existing.iter().filter(|k| k.created_at.0 > hour_ago).count() >= MAX_ISSUED_PER_HOUR {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many tokens issued this hour"));
+        return Err(ApiError::throttled("too many tokens issued this hour"));
     }
 
     if req.elevated {
@@ -284,7 +289,7 @@ pub async fn issue_token(
     let (key, secret) = super::settings::mint_key(&state, id, &req).await?;
     caller
         .audit(
-            "service_account.token.create",
+            forge_core::audit_actions::SERVICE_ACCOUNT_TOKEN_CREATE,
             &user_ref(id),
             Some(ws),
             json!({
@@ -315,7 +320,14 @@ pub async fn revoke_token(
     }
 
     state.remote_sessions.end_api_key(&token);
-    caller.audit("service_account.token.revoke", &user_ref(id), Some(ws), json!({ "token": token })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::SERVICE_ACCOUNT_TOKEN_REVOKE,
+            &user_ref(id),
+            Some(ws),
+            json!({ "token": token }),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }

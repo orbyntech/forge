@@ -146,14 +146,21 @@ pub async fn set(
     let tags = match normalise_tags(&req.tags) {
         Ok(t) => t,
         Err(e) => {
-            caller.audit_denied("tags.update", &t, None, &e).await;
+            caller.audit_denied(forge_core::audit_actions::TAGS_UPDATE, &t, None, &e).await;
             return Err(ApiError::bad_request(e));
         }
     };
 
     let before = state.store.tags_of(k, &id).await?;
     state.store.set_tags(k, &id, &tags, state.clock.now()).await?;
-    caller.audit("tags.update", &t, None, json!({ "kind": k.as_str(), "id": id, "from": before, "to": tags })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::TAGS_UPDATE,
+            &t,
+            None,
+            json!({ "kind": k.as_str(), "id": id, "from": before, "to": tags }),
+        )
+        .await;
 
     Ok(Json(json!({ "tags": tags })))
 }

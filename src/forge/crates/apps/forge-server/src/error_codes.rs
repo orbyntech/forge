@@ -1,0 +1,103 @@
+//! The `code` field of API error responses. Clients match on these, so each
+//! is defined once here.
+
+/// `agent_outdated`.
+pub const AGENT_OUTDATED: &str = "agent_outdated";
+/// `agent_update_required`.
+pub const AGENT_UPDATE_REQUIRED: &str = "agent_update_required";
+/// `bad_node_response`.
+pub const BAD_NODE_RESPONSE: &str = "bad_node_response";
+/// `bad_request`.
+pub const BAD_REQUEST: &str = "bad_request";
+/// `busy`.
+pub const BUSY: &str = "busy";
+/// `challenge_failed`.
+pub const CHALLENGE_FAILED: &str = "challenge_failed";
+/// `challenge_required`.
+pub const CHALLENGE_REQUIRED: &str = "challenge_required";
+/// `conflict`.
+pub const CONFLICT: &str = "conflict";
+/// `disabled`.
+pub const DISABLED: &str = "disabled";
+/// `elevated_tokens_disabled`.
+pub const ELEVATED_TOKENS_DISABLED: &str = "elevated_tokens_disabled";
+/// `escalation`.
+pub const ESCALATION: &str = "escalation";
+/// `file_error`.
+pub const FILE_ERROR: &str = "file_error";
+/// `forbidden`.
+pub const FORBIDDEN: &str = "forbidden";
+/// `idempotency_in_progress`.
+pub const IDEMPOTENCY_IN_PROGRESS: &str = "idempotency_in_progress";
+/// `idempotency_key_reused`.
+pub const IDEMPOTENCY_KEY_REUSED: &str = "idempotency_key_reused";
+/// `internal`.
+pub const INTERNAL: &str = "internal";
+/// `invalid`.
+pub const INVALID: &str = "invalid";
+/// `invalid_api_key`.
+pub const INVALID_API_KEY: &str = "invalid_api_key";
+/// `invalid_credentials`.
+pub const INVALID_CREDENTIALS: &str = "invalid_credentials";
+/// `invalid_grant`.
+pub const INVALID_GRANT: &str = "invalid_grant";
+/// `invalid_mfa`.
+pub const INVALID_MFA: &str = "invalid_mfa";
+/// `invalid_passkey`.
+pub const INVALID_PASSKEY: &str = "invalid_passkey";
+/// `invalid_password`.
+pub const INVALID_PASSWORD: &str = "invalid_password";
+/// `invalid_redirect_uri`.
+pub const INVALID_REDIRECT_URI: &str = "invalid_redirect_uri";
+/// `invalid_target`.
+pub const INVALID_TARGET: &str = "invalid_target";
+/// `invalid_token`.
+pub const INVALID_TOKEN: &str = "invalid_token";
+/// `mfa_required`.
+pub const MFA_REQUIRED: &str = "mfa_required";
+/// `multiple_workspaces`.
+pub const MULTIPLE_WORKSPACES: &str = "multiple_workspaces";
+/// `node_error`.
+pub const NODE_ERROR: &str = "node_error";
+/// `node_timeout`.
+pub const NODE_TIMEOUT: &str = "node_timeout";
+/// `not_configured`.
+pub const NOT_CONFIGURED: &str = "not_configured";
+/// `not_found`.
+pub const NOT_FOUND: &str = "not_found";
+/// `password_required`.
+pub const PASSWORD_REQUIRED: &str = "password_required";
+/// `pin_limit`.
+pub const PIN_LIMIT: &str = "pin_limit";
+/// `provider_error`.
+pub const PROVIDER_ERROR: &str = "provider_error";
+/// `rate_limited`.
+pub const RATE_LIMITED: &str = "rate_limited";
+/// `reauthentication_required`.
+pub const REAUTHENTICATION_REQUIRED: &str = "reauthentication_required";
+/// `rollout_running`.
+pub const ROLLOUT_RUNNING: &str = "rollout_running";
+/// `sftp_disabled`.
+pub const SFTP_DISABLED: &str = "sftp_disabled";
+/// `signal_limit`.
+pub const SIGNAL_LIMIT: &str = "signal_limit";
+/// `signal_name_taken`.
+pub const SIGNAL_NAME_TAKEN: &str = "signal_name_taken";
+/// `stale_version`.
+pub const STALE_VERSION: &str = "stale_version";
+/// `step_up_required`.
+pub const STEP_UP_REQUIRED: &str = "step_up_required";
+/// `throttled`.
+pub const THROTTLED: &str = "throttled";
+/// `timeout`.
+pub const TIMEOUT: &str = "timeout";
+/// `too_large`.
+pub const TOO_LARGE: &str = "too_large";
+/// `tunnel_limit`.
+pub const TUNNEL_LIMIT: &str = "tunnel_limit";
+/// `unauthenticated`.
+pub const UNAUTHENTICATED: &str = "unauthenticated";
+/// `unsupported_grant_type`.
+pub const UNSUPPORTED_GRANT_TYPE: &str = "unsupported_grant_type";
+/// `unsupported_media_type`.
+pub const UNSUPPORTED_MEDIA_TYPE: &str = "unsupported_media_type";

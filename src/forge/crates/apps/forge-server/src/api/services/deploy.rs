@@ -186,7 +186,7 @@ pub(crate) async fn deploy_service(
         mounts.iter().flatten().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     caller
         .audit(
-            "service.deploy",
+            forge_core::audit_actions::SERVICE_DEPLOY,
             &ns_ref(app.environment_id),
             Some(app.workspace_id),
             json!({

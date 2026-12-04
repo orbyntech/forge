@@ -254,7 +254,12 @@ pub async fn create_rule(
     };
     state.store.create_rule(&rule).await?;
     caller
-        .audit("alert.rule.create", &rule_ref(rule.id), Some(ws), json!({ "name": rule.name, "subject": rule.subject }))
+        .audit(
+            forge_core::audit_actions::ALERT_RULE_CREATE,
+            &rule_ref(rule.id),
+            Some(ws),
+            json!({ "name": rule.name, "subject": rule.subject }),
+        )
         .await;
 
     Ok((StatusCode::CREATED, Json(rule)))
@@ -299,7 +304,7 @@ pub async fn update_rule(
     state.store.update_rule(&rule).await?;
     caller
         .audit(
-            "alert.rule.update",
+            forge_core::audit_actions::ALERT_RULE_UPDATE,
             &rule_ref(id),
             Some(rule.workspace_id),
             json!({ "name": rule.name, "revision": rule.revision, "resets_evaluation": evaluated_changed }),
@@ -319,7 +324,14 @@ pub async fn delete_rule(
     let rule = state.store.get_rule(id).await.map_err(|_| ApiError::not_found("alert rule not found"))?;
     caller.authorize(Action::AlertManage, EntityRef::workspace(rule.workspace_id)).await?;
     state.store.delete_rule(id).await?;
-    caller.audit("alert.rule.delete", &rule_ref(id), Some(rule.workspace_id), json!({ "name": rule.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::ALERT_RULE_DELETE,
+            &rule_ref(id),
+            Some(rule.workspace_id),
+            json!({ "name": rule.name }),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -508,7 +520,14 @@ pub async fn acknowledge(
         detail: json!({ "note": note }),
     };
     state.store.acknowledge(id, Some(&who), now, &ev).await?;
-    caller.audit("alert.alarm.acknowledge", &a.resource, Some(a.workspace_id), json!({ "alarm": id })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::ALERT_ALARM_ACKNOWLEDGE,
+            &a.resource,
+            Some(a.workspace_id),
+            json!({ "alarm": id }),
+        )
+        .await;
 
     Ok(Json(state.store.get_alarm(id).await?))
 }
@@ -530,7 +549,14 @@ pub async fn unacknowledge(
         detail: json!({}),
     };
     state.store.acknowledge(id, None, now, &ev).await?;
-    caller.audit("alert.alarm.unacknowledge", &a.resource, Some(a.workspace_id), json!({ "alarm": id })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::ALERT_ALARM_UNACKNOWLEDGE,
+            &a.resource,
+            Some(a.workspace_id),
+            json!({ "alarm": id }),
+        )
+        .await;
 
     Ok(Json(state.store.get_alarm(id).await?))
 }
@@ -557,7 +583,9 @@ pub async fn add_note(
         detail: json!({ "note": note }),
     };
     state.store.add_alarm_event(&ev).await?;
-    caller.audit("alert.alarm.note", &a.resource, Some(a.workspace_id), json!({ "alarm": id })).await;
+    caller
+        .audit(forge_core::audit_actions::ALERT_ALARM_NOTE, &a.resource, Some(a.workspace_id), json!({ "alarm": id }))
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -51,11 +51,7 @@ pub async fn for_factor_change(
 
         deny("a session that verified a factor is required").await;
 
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "step_up_required",
-            "verify it's you with your code or passkey (step up) first",
-        ));
+        return Err(ApiError::step_up_required("verify it's you with your code or passkey (step up) first"));
     }
 
     if user.password_hash.is_none() {
@@ -71,7 +67,7 @@ pub async fn for_factor_change(
 
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "reauthentication_required",
+            crate::error_codes::REAUTHENTICATION_REQUIRED,
             "sign out and sign in again with single sign-on, then add it within 5 minutes",
         ));
     }
@@ -79,11 +75,7 @@ pub async fn for_factor_change(
     let throttle = format!("factor-change:{}", user.id);
     if !state.login_throttle.allowed(&throttle) {
         deny("throttled").await;
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "throttled",
-            "too many attempts; try again in 15 minutes",
-        ));
+        return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
     }
 
     let login = user.username.clone().or_else(|| user.email.clone()).unwrap_or_default();
@@ -92,7 +84,11 @@ pub async fn for_factor_change(
         state.login_throttle.record_failure(&throttle);
         deny("current password required").await;
 
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "password_required", "enter your current password first"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            crate::error_codes::PASSWORD_REQUIRED,
+            "enter your current password first",
+        ));
     }
 
     state.login_throttle.reset(&throttle);

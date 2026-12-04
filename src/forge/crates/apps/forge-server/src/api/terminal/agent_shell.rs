@@ -152,6 +152,8 @@ impl AgentShell {
             exit_code,
             error,
         };
-        self.caller.audit("container.exec_close", &resource, workspace, audit_value(&closed)).await;
+        self.caller
+            .audit(forge_core::audit_actions::CONTAINER_EXEC_CLOSE, &resource, workspace, audit_value(&closed))
+            .await;
     }
 }

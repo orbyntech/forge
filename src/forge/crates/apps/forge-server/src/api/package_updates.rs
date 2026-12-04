@@ -220,7 +220,7 @@ pub async fn update(
     let job = start_update(&state, caller.principal(), caller.ctx(), &inst, &req.build).await?;
     caller
         .audit(
-            "package.update",
+            forge_core::audit_actions::PACKAGE_UPDATE,
             &EntityRef::server(inst.server_id),
             Some(inst.workspace_id),
             json!({
@@ -323,7 +323,7 @@ pub async fn set_policy(
     state.store.put_installation(&inst).await?;
     caller
         .audit(
-            "package.update_policy",
+            forge_core::audit_actions::PACKAGE_UPDATE_POLICY,
             &EntityRef::server(inst.server_id),
             Some(inst.workspace_id),
             json!({ "package": inst.package, "version": inst.version, "update_policy": inst.update_policy }),
@@ -486,7 +486,7 @@ async fn pass(state: &AppState) {
                         let why = if found.is_ok() { "disabled" } else { "removed" };
                         let ev = AuditEvent::new(
                             "system:package-updates",
-                            "package.update",
+                            forge_core::audit_actions::PACKAGE_UPDATE,
                             EntityRef::server(i.server_id),
                             AuditOutcome::Denied,
                         )
@@ -517,7 +517,7 @@ async fn pass(state: &AppState) {
             let outcome = start_update(state, principal.clone(), owner.context, i, &build).await;
             let ev = AuditEvent::new(
                 "system:package-updates",
-                "package.update",
+                forge_core::audit_actions::PACKAGE_UPDATE,
                 EntityRef::server(i.server_id),
                 if outcome.is_ok() { AuditOutcome::Success } else { AuditOutcome::Failure },
             )

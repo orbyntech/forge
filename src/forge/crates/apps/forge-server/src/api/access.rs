@@ -187,7 +187,7 @@ async fn create_profile(
 
     caller
         .audit(
-            "access.profile.create",
+            forge_core::audit_actions::ACCESS_PROFILE_CREATE,
             &profile_ref(id),
             None,
             json!({ "name": p.name, "revision": 1, "actions": names(&rev.actions), "copied_from": copied_from.map(|(i, r)| json!({ "profile": i, "revision": r })) }),
@@ -262,18 +262,32 @@ pub async fn publish(
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
     if !q.dry_run {
-        caller.require_mfa("access.profile.publish", &profile_ref(id)).await?;
+        caller.require_mfa(forge_core::audit_actions::ACCESS_PROFILE_PUBLISH, &profile_ref(id)).await?;
     }
 
     let _serial = state.access_lock.lock().await;
     let p = load(&state, id).await?;
     if p.builtin {
-        caller.audit_denied("access.profile.publish", &profile_ref(id), None, "built-in profiles are read-only").await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::ACCESS_PROFILE_PUBLISH,
+                &profile_ref(id),
+                None,
+                "built-in profiles are read-only",
+            )
+            .await;
         return Err(ApiError::conflict("built-in profiles are read-only; duplicate it to change it"));
     }
 
     if p.archived_at.is_some() {
-        caller.audit_denied("access.profile.publish", &profile_ref(id), None, "the profile is archived").await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::ACCESS_PROFILE_PUBLISH,
+                &profile_ref(id),
+                None,
+                "the profile is archived",
+            )
+            .await;
         return Err(ApiError::conflict("the profile is archived"));
     }
 
@@ -319,7 +333,7 @@ pub async fn publish(
     if !blocked.is_empty() {
         caller
             .audit_denied(
-                "access.profile.publish",
+                forge_core::audit_actions::ACCESS_PROFILE_PUBLISH,
                 &profile_ref(id),
                 None,
                 "the caller lacks added actions at assigned scopes",
@@ -327,7 +341,7 @@ pub async fn publish(
             .await;
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "escalation",
+            crate::error_codes::ESCALATION,
             format!("you would grant actions you don't hold at {} assigned scope(s); see ?dry_run=true", blocked.len()),
         ));
     }
@@ -335,7 +349,7 @@ pub async fn publish(
     let rev = crate::access::publish(&state, &p, after, &caller.principal()).await?;
     caller
         .audit(
-            "access.profile.publish",
+            forge_core::audit_actions::ACCESS_PROFILE_PUBLISH,
             &profile_ref(id),
             None,
             json!({ "name": p.name, "revision": rev.revision, "added": names(&added), "removed": names(&removed), "assignments": assignments.len() }),
@@ -357,13 +371,25 @@ pub async fn archive(
     let _serial = state.access_lock.lock().await;
     let p = load(&state, id).await?;
     if p.builtin {
-        caller.audit_denied("access.profile.archive", &profile_ref(id), None, "built-in profiles are read-only").await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::ACCESS_PROFILE_ARCHIVE,
+                &profile_ref(id),
+                None,
+                "built-in profiles are read-only",
+            )
+            .await;
         return Err(ApiError::conflict("built-in profiles cannot be archived"));
     }
 
     let n = crate::access::archive(&state, &p).await?;
     caller
-        .audit("access.profile.archive", &profile_ref(id), None, json!({ "name": p.name, "assignments_unlinked": n }))
+        .audit(
+            forge_core::audit_actions::ACCESS_PROFILE_ARCHIVE,
+            &profile_ref(id),
+            None,
+            json!({ "name": p.name, "assignments_unlinked": n }),
+        )
         .await;
 
     Ok(Json(json!({ "archived": id, "assignments_unlinked": n })))
@@ -421,7 +447,7 @@ pub async fn assign(
 ) -> ApiResult<(StatusCode, Json<ProfileAssignment>)> {
     let scope = parse_scope(&req.scope)?;
     caller.authorize(Action::UserManage, scope.clone()).await?;
-    caller.require_mfa("access.assign", &scope).await?;
+    caller.require_mfa(forge_core::audit_actions::ACCESS_ASSIGN, &scope).await?;
 
     // The scope must exist (fails closed for forged ids).
     state.authz_resolve(&scope).await?;
@@ -460,11 +486,16 @@ pub async fn assign(
     let missing = crate::access::missing(&caller, &actions, &scope).await;
     if !missing.is_empty() {
         caller
-            .audit_denied("access.assign", &scope, None, "the caller lacks actions of the profile at this scope")
+            .audit_denied(
+                forge_core::audit_actions::ACCESS_ASSIGN,
+                &scope,
+                None,
+                "the caller lacks actions of the profile at this scope",
+            )
             .await;
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "escalation",
+            crate::error_codes::ESCALATION,
             format!("you can only hand out what you hold here; missing: {}", names(&missing).join(", ")),
         ));
     }
@@ -490,7 +521,7 @@ pub async fn assign(
     crate::access::assign(&state, &a).await?;
     caller
         .audit(
-            "access.assign",
+            forge_core::audit_actions::ACCESS_ASSIGN,
             &scope,
             None,
             json!({ "assignment": a.id, "user": user_id, "group": group_id, "profile": p.id, "profile_name": p.name, "revision": p.revision, "expires_at": a.expires_at }),
@@ -518,7 +549,7 @@ pub async fn unassign(
     crate::access::unassign(&state, id).await?;
     caller
         .audit(
-            "access.unassign",
+            forge_core::audit_actions::ACCESS_UNASSIGN,
             &a.scope,
             None,
             json!({ "assignment": id, "user": a.user_id, "group": a.group_id, "profile": a.profile_id }),
@@ -577,7 +608,9 @@ pub async fn create_group(
         r => r?,
     }
 
-    caller.audit("access.group.create", &group_ref(g.id), None, json!({ "name": g.name })).await;
+    caller
+        .audit(forge_core::audit_actions::ACCESS_GROUP_CREATE, &group_ref(g.id), None, json!({ "name": g.name }))
+        .await;
 
     Ok((StatusCode::CREATED, Json(GroupView { group: g, members: vec![] })))
 }
@@ -615,7 +648,7 @@ pub async fn update_group(
         r => r?,
     }
 
-    caller.audit("access.group.update", &group_ref(id), None, json!({ "name": g.name })).await;
+    caller.audit(forge_core::audit_actions::ACCESS_GROUP_UPDATE, &group_ref(id), None, json!({ "name": g.name })).await;
     let memberships = state.store.list_memberships().await?;
 
     Ok(Json(group_view(g, &memberships)))
@@ -634,7 +667,12 @@ pub async fn delete_group(
     let _serial = state.access_lock.lock().await;
     let n = crate::access::delete_group(&state, id).await?;
     caller
-        .audit("access.group.delete", &group_ref(id), None, json!({ "name": g.name, "assignments_removed": n }))
+        .audit(
+            forge_core::audit_actions::ACCESS_GROUP_DELETE,
+            &group_ref(id),
+            None,
+            json!({ "name": g.name, "assignments_removed": n }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)
@@ -650,7 +688,7 @@ pub async fn add_member(
     Path((id, user_id)): Path<(GroupId, UserId)>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::UserManage, EntityRef::workspace(ws)).await?;
-    caller.require_mfa("access.group.member.add", &group_ref(id)).await?;
+    caller.require_mfa(forge_core::audit_actions::ACCESS_GROUP_MEMBER_ADD, &group_ref(id)).await?;
     let g = load_group(&state, id).await?;
     let user = state.store.get_user(user_id).await.map_err(|_| ApiError::not_found("no such user"))?;
     let _serial = state.access_lock.lock().await;
@@ -667,7 +705,7 @@ pub async fn add_member(
         if !missing.is_empty() {
             caller
                 .audit_denied(
-                    "access.group.member.add",
+                    forge_core::audit_actions::ACCESS_GROUP_MEMBER_ADD,
                     &group_ref(id),
                     None,
                     "the caller lacks actions the group holds at an assigned scope",
@@ -675,7 +713,7 @@ pub async fn add_member(
                 .await;
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
-                "escalation",
+                crate::error_codes::ESCALATION,
                 format!("the group holds actions you don't at {}; missing: {}", a.scope, names(&missing).join(", ")),
             ));
         }
@@ -684,7 +722,12 @@ pub async fn add_member(
     let added = crate::access::add_member(&state, id, user.id).await?;
     if added {
         caller
-            .audit("access.group.member.add", &group_ref(id), None, json!({ "group": g.name, "user": user.id }))
+            .audit(
+                forge_core::audit_actions::ACCESS_GROUP_MEMBER_ADD,
+                &group_ref(id),
+                None,
+                json!({ "group": g.name, "user": user.id }),
+            )
             .await;
     }
 
@@ -705,7 +748,12 @@ pub async fn remove_member(
 
     if crate::access::remove_member(&state, id, user_id).await? {
         caller
-            .audit("access.group.member.remove", &group_ref(id), None, json!({ "group": g.name, "user": user_id }))
+            .audit(
+                forge_core::audit_actions::ACCESS_GROUP_MEMBER_REMOVE,
+                &group_ref(id),
+                None,
+                json!({ "group": g.name, "user": user_id }),
+            )
             .await;
     }
 

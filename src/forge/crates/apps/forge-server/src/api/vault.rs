@@ -244,7 +244,7 @@ pub async fn create(
     state.store.put_vault_item(&item).await?;
     caller
         .audit(
-            "vault.create",
+            forge_core::audit_actions::VAULT_CREATE,
             &EntityRef::new(EntityKind::Workspace, ws),
             Some(ws),
             json!({ "item": id, "name": item.name, "tags": item.tags, "links": item.links }),
@@ -296,7 +296,7 @@ pub async fn update(
 
     caller
         .audit(
-            "vault.update",
+            forge_core::audit_actions::VAULT_UPDATE,
             &EntityRef::new(EntityKind::Workspace, ws),
             Some(ws),
             json!({ "item": id, "name": item.name, "rotated": rotated, "services_to_redeploy": redeploy }),
@@ -320,7 +320,7 @@ pub async fn delete(
     state.store.delete_vault_item(id).await?;
     caller
         .audit(
-            "vault.delete",
+            forge_core::audit_actions::VAULT_DELETE,
             &EntityRef::new(EntityKind::Workspace, ws),
             Some(ws),
             json!({ "item": id, "name": item.name }),
@@ -426,7 +426,14 @@ pub async fn reveal(
     let target = EntityRef::new(EntityKind::Workspace, ws);
 
     if caller.via_api_key() {
-        caller.audit_denied("vault.reveal", &target, Some(ws), "passwords cannot be revealed with an API key").await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::VAULT_REVEAL,
+                &target,
+                Some(ws),
+                "passwords cannot be revealed with an API key",
+            )
+            .await;
         return Err(ApiError::forbidden("passwords cannot be revealed with an API key"));
     }
 
@@ -434,7 +441,9 @@ pub async fn reveal(
     let item = load(&state, ws, id).await?;
     let plain = state.envelope.open(&item.sealed, &aad(id)).map_err(DomainError::internal)?;
     let password = String::from_utf8(plain).map_err(|_| ApiError::conflict("stored password is not text"))?;
-    caller.audit("vault.reveal", &target, Some(ws), json!({ "item": id, "name": item.name })).await;
+    caller
+        .audit(forge_core::audit_actions::VAULT_REVEAL, &target, Some(ws), json!({ "item": id, "name": item.name }))
+        .await;
 
     Ok(Json(json!({ "password": password })))
 }

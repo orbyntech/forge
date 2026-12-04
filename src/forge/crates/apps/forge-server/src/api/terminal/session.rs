@@ -238,7 +238,9 @@ impl Session {
             "login": self.login, "host": self.endpoint.host, "port": self.endpoint.port,
             "client": self.client, "session": reg.id, "command": shown,
         });
-        self.caller.audit("terminal.exec", &resource, Some(self.workspace), details.clone()).await;
+        self.caller
+            .audit(forge_core::audit_actions::TERMINAL_EXEC, &resource, Some(self.workspace), details.clone())
+            .await;
 
         let opened = match self.remote().await {
             Ok(remote) => match remote.exec_stream(&command).await {
@@ -270,6 +272,6 @@ impl Session {
         end["bytes_out"] = json!(bytes_out);
         end["exit_status"] = json!(status);
         end["reason"] = json!(reason);
-        self.caller.audit("terminal.exec_close", &resource, Some(self.workspace), end).await;
+        self.caller.audit(forge_core::audit_actions::TERMINAL_EXEC_CLOSE, &resource, Some(self.workspace), end).await;
     }
 }

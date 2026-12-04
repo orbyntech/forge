@@ -144,7 +144,7 @@ async fn backup(state: &AppState, from: &str) -> Result<Option<PathBuf>, String>
 }
 
 async fn refuse<T>(caller: &Caller, msg: String) -> ApiResult<T> {
-    caller.audit_denied("system.update", &EntityRef::platform(), None, &msg).await;
+    caller.audit_denied(forge_core::audit_actions::SYSTEM_UPDATE, &EntityRef::platform(), None, &msg).await;
     Err(ApiError::conflict(msg))
 }
 
@@ -197,7 +197,7 @@ pub async fn apply(
     });
     caller
         .audit(
-            "system.update",
+            forge_core::audit_actions::SYSTEM_UPDATE,
             &platform,
             None,
             json!({ "from": from, "to": rel.version, "agents": agents, "batch": batch, "target": update::target() }),

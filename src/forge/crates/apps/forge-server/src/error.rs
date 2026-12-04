@@ -1,6 +1,7 @@
 //! API error type: maps domain errors to RFC 9457 problem responses without
 //! leaking internals.
 
+use crate::error_codes;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -21,29 +22,39 @@ impl ApiError {
     }
 
     pub fn bad_request(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "bad_request", message)
+        Self::new(StatusCode::BAD_REQUEST, error_codes::BAD_REQUEST, message)
     }
 
     pub fn unauthorized() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "unauthenticated", "authentication required")
+        Self::new(StatusCode::UNAUTHORIZED, error_codes::UNAUTHENTICATED, "authentication required")
     }
 
     pub fn forbidden(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::FORBIDDEN, "forbidden", message)
+        Self::new(StatusCode::FORBIDDEN, error_codes::FORBIDDEN, message)
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::NOT_FOUND, "not_found", message)
+        Self::new(StatusCode::NOT_FOUND, error_codes::NOT_FOUND, message)
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::CONFLICT, "conflict", message)
+        Self::new(StatusCode::CONFLICT, error_codes::CONFLICT, message)
+    }
+
+    /// 429: too many attempts; try again later.
+    pub fn throttled(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, error_codes::THROTTLED, message)
+    }
+
+    /// 403: the action needs a fresh second factor first.
+    pub fn step_up_required(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, error_codes::STEP_UP_REQUIRED, message)
     }
 
     /// A 500 that logs `e` and tells the client only "internal error".
     pub fn internal(e: impl std::fmt::Display) -> Self {
         tracing::error!(error = %e, "internal error");
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error")
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, error_codes::INTERNAL, "internal error")
     }
 }
 
@@ -95,10 +106,10 @@ impl From<DomainError> for ApiError {
     fn from(e: DomainError) -> Self {
         match e {
             DomainError::NotFound(m) => Self::not_found(m),
-            DomainError::Conflict(m) => Self::new(StatusCode::CONFLICT, "conflict", m),
-            DomainError::Invalid(m) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", m),
+            DomainError::Conflict(m) => Self::new(StatusCode::CONFLICT, error_codes::CONFLICT, m),
+            DomainError::Invalid(m) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, error_codes::INVALID, m),
             DomainError::Denied(m) => match m.strip_prefix(forge_authz::MFA_REQUIRED_PREFIX) {
-                Some(rest) => Self::new(StatusCode::FORBIDDEN, "step_up_required", rest.trim().to_owned()),
+                Some(rest) => Self::step_up_required(rest.trim().to_owned()),
                 None => Self::forbidden(m),
             },
             DomainError::Unauthenticated => Self::unauthorized(),
@@ -111,26 +122,32 @@ impl From<IdentityError> for ApiError {
     fn from(e: IdentityError) -> Self {
         match e {
             IdentityError::InvalidCredentials => {
-                Self::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "invalid email or password")
+                Self::new(StatusCode::UNAUTHORIZED, error_codes::INVALID_CREDENTIALS, "invalid email or password")
             }
             IdentityError::MfaRequired => {
-                Self::new(StatusCode::UNAUTHORIZED, "mfa_required", "a one-time code is required")
+                Self::new(StatusCode::UNAUTHORIZED, error_codes::MFA_REQUIRED, "a one-time code is required")
             }
-            IdentityError::InvalidMfa => Self::new(StatusCode::UNAUTHORIZED, "invalid_mfa", "invalid one-time code"),
-            IdentityError::Disabled => Self::new(StatusCode::FORBIDDEN, "disabled", "account disabled"),
-            IdentityError::InvalidGrant(m) => Self::new(StatusCode::BAD_REQUEST, "invalid_grant", m),
+            IdentityError::InvalidMfa => {
+                Self::new(StatusCode::UNAUTHORIZED, error_codes::INVALID_MFA, "invalid one-time code")
+            }
+            IdentityError::Disabled => Self::new(StatusCode::FORBIDDEN, error_codes::DISABLED, "account disabled"),
+            IdentityError::InvalidGrant(m) => Self::new(StatusCode::BAD_REQUEST, error_codes::INVALID_GRANT, m),
             IdentityError::InvalidRequest(m) => Self::bad_request(m),
             IdentityError::Provider(m) => {
                 tracing::warn!(error = %m, "identity provider error");
-                Self::new(StatusCode::BAD_GATEWAY, "provider_error", "identity provider error")
+                Self::new(StatusCode::BAD_GATEWAY, error_codes::PROVIDER_ERROR, "identity provider error")
             }
-            IdentityError::InvalidRedirect(m) => Self::new(StatusCode::BAD_REQUEST, "invalid_redirect_uri", m),
+            IdentityError::InvalidRedirect(m) => {
+                Self::new(StatusCode::BAD_REQUEST, error_codes::INVALID_REDIRECT_URI, m)
+            }
             IdentityError::Throttled => {
-                Self::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many requests; try later")
+                Self::new(StatusCode::TOO_MANY_REQUESTS, error_codes::THROTTLED, "too many requests; try later")
             }
-            IdentityError::InvalidTarget => {
-                Self::new(StatusCode::BAD_REQUEST, "invalid_target", "this client cannot request that resource")
-            }
+            IdentityError::InvalidTarget => Self::new(
+                StatusCode::BAD_REQUEST,
+                error_codes::INVALID_TARGET,
+                "this client cannot request that resource",
+            ),
             IdentityError::Store(d) => d.into(),
         }
     }

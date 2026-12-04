@@ -284,8 +284,17 @@ pub async fn download_archive(
         |offset: u64| FileOp::TempRead { root: RootSpec::Node, id: archive.clone(), offset, length: MAX_READ_BYTES };
     let first = state.files.run(&who, id, &root, read(0), Audit::Skip).await.map_err(api_error)?;
     let size = first["size"].as_u64().unwrap_or(0);
-    let head = decode(&first).map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, "bad_node_response", e))?;
-    state.files.audit(&who, id, "file.download", json!({ "root": root, "archive": archive, "size": size })).await;
+    let head =
+        decode(&first).map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, crate::error_codes::BAD_NODE_RESPONSE, e))?;
+    state
+        .files
+        .audit(
+            &who,
+            id,
+            forge_core::audit_actions::FILE_DOWNLOAD,
+            json!({ "root": root, "archive": archive, "size": size }),
+        )
+        .await;
     let start = head.len() as u64;
     let (files, archive2, root2) = (state.files.clone(), archive.clone(), root.clone());
     let stream = futures::stream::unfold(

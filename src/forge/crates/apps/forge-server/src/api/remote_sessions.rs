@@ -274,7 +274,7 @@ pub async fn revoke(State(state): State<AppState>, caller: Caller, Path(id): Pat
     let resource = EntityRef::new(EntityKind::Server, entry.server_id);
     caller
         .audit(
-            "terminal.revoke",
+            forge_core::audit_actions::TERMINAL_REVOKE,
             &resource,
             None,
             json!({ "session": id, "owner": entry.user, "login": entry.login, "kind": entry.kind }),

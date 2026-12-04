@@ -251,7 +251,7 @@ pub async fn sweep(state: &AppState) {
         if removed {
             state
                 .audit_system(
-                    "access.assignment.expire",
+                    forge_core::audit_actions::ACCESS_ASSIGNMENT_EXPIRE,
                     serde_json::json!({ "assignment": a.id, "user": a.user_id, "group": a.group_id, "profile": a.profile_id, "scope": a.scope.to_string() }),
                 )
                 .await;

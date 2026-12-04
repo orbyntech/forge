@@ -60,8 +60,13 @@ pub async fn init_admin(
     state
         .audit
         .append(
-            AuditEvent::new(format!("user:{}", user.id), "platform.init", EntityRef::platform(), AuditOutcome::Success)
-                .with_details(json!({ "admin": user.login(), "default_org": org.id })),
+            AuditEvent::new(
+                format!("user:{}", user.id),
+                forge_core::audit_actions::PLATFORM_INIT,
+                EntityRef::platform(),
+                AuditOutcome::Success,
+            )
+            .with_details(json!({ "admin": user.login(), "default_org": org.id })),
         )
         .await?;
 
@@ -158,7 +163,7 @@ pub async fn local_enroll_token(
             state.store.create_cluster(&c).await?;
             state
                 .audit_system(
-                    "cluster.create",
+                    forge_core::audit_actions::CLUSTER_CREATE,
                     json!({ "cluster_id": c.id, "name": c.name, "via": "forge-server enroll-token" }),
                 )
                 .await;
@@ -182,7 +187,7 @@ pub async fn local_enroll_token(
     state.store.put_enrollment_target(&token.id, Some(cluster_id), Some(hostname), state.clock.now()).await?;
     state
         .audit_system(
-            "server.enrollment_token.create",
+            forge_core::audit_actions::SERVER_ENROLLMENT_TOKEN_CREATE,
             json!({
                 "token_id": token.id, "ttl_minutes": ttl, "cluster_id": cluster_id, "cluster_created": created,
                 "hostname": hostname, "filed_under": owner, "via": "forge-server enroll-token",

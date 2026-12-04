@@ -104,7 +104,7 @@ pub async fn ssh_cert(
     if state.clock.now() >= t.expires_at || !still_allowed(&state, &caller, &session, &t).await {
         caller
             .audit_denied(
-                "network.tunnel.direct",
+                forge_core::audit_actions::NETWORK_TUNNEL_DIRECT,
                 &resource,
                 Some(t.workspace_id),
                 "access withdrawn or tunnel expired",
@@ -122,7 +122,7 @@ pub async fn ssh_cert(
     t.last_activity.store(state.clock.now().0, Ordering::Relaxed);
     caller
         .audit(
-            "network.tunnel.direct",
+            forge_core::audit_actions::NETWORK_TUNNEL_DIRECT,
             &resource,
             Some(t.workspace_id),
             json!({
@@ -230,7 +230,7 @@ pub async fn control(
         let _ = socket.close().await;
         caller
             .audit(
-                "network.tunnel.close",
+                forge_core::audit_actions::NETWORK_TUNNEL_CLOSE,
                 &EntityRef::server(closed.server_id),
                 Some(closed.workspace_id),
                 json!({

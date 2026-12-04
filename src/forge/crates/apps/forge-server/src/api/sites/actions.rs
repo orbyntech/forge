@@ -39,7 +39,7 @@ pub async fn apply(
     let edges = on_edges(&state, &caller, &mut site, "apply", checked).await?;
     caller
         .audit(
-            "site.apply",
+            forge_core::audit_actions::SITE_APPLY,
             &EntityRef::workspace(site.workspace_id),
             Some(site.workspace_id),
             json!({ "site": site.name }),
@@ -72,7 +72,7 @@ pub async fn remove(
     let edges = on_edges(&state, &caller, &mut site, "remove", checked).await?;
     caller
         .audit(
-            "site.remove",
+            forge_core::audit_actions::SITE_REMOVE,
             &EntityRef::workspace(site.workspace_id),
             Some(site.workspace_id),
             json!({ "site": site.name }),
@@ -111,7 +111,14 @@ pub async fn clear_cache(
         results.push(json!({ "server_id": e, "result": r }));
     }
 
-    caller.audit("site.cache_clear", &EntityRef::workspace(ws), Some(ws), json!({ "site": site.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::SITE_CACHE_CLEAR,
+            &EntityRef::workspace(ws),
+            Some(ws),
+            json!({ "site": site.name }),
+        )
+        .await;
 
     Ok(Json(json!({ "edges": results })))
 }
@@ -169,7 +176,7 @@ pub async fn logs(
     .await?;
     caller
         .audit(
-            "site.logs_read",
+            forge_core::audit_actions::SITE_LOGS_READ,
             &EntityRef::workspace(ws),
             Some(ws),
             json!({ "site": site.name, "server_id": q.server_id, "log": action }),
@@ -228,7 +235,14 @@ pub async fn dns(
 
     if op["op"] != "zones" && op["op"] != "records" {
         let node = state.store.get_server(server).await?;
-        caller.audit("dns.change", &EntityRef::server(server), Some(node.workspace_id), json!({ "op": op })).await;
+        caller
+            .audit(
+                forge_core::audit_actions::DNS_CHANGE,
+                &EntityRef::server(server),
+                Some(node.workspace_id),
+                json!({ "op": op }),
+            )
+            .await;
     }
 
     Ok(Json(r))

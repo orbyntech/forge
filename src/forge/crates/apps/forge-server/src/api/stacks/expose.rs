@@ -99,7 +99,9 @@ pub async fn expose(
     let audit = json!({ "stack": stack.name, "service": input.service, "port": input.port, "domains": input.domains });
     let (status, Json(created)) =
         super::sites::create(State(state.clone()), caller.clone(), ws, Json(site_input)).await?;
-    caller.audit("stack.expose", &ns_ref(stack.environment_id), Some(stack.workspace_id), audit).await;
+    caller
+        .audit(forge_core::audit_actions::STACK_EXPOSE, &ns_ref(stack.environment_id), Some(stack.workspace_id), audit)
+        .await;
 
     Ok((status, Json(json!({ "site": created, "next": "Apply the site on its edges from Sites" }))))
 }
