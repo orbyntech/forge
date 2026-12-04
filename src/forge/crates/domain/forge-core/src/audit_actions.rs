@@ -102,6 +102,8 @@ pub const CONNECTOR_REVOKE: &str = "connector.revoke";
 pub const CONTAINER_ENV_REVEAL: &str = "container.env.reveal";
 /// `container.exec_close`.
 pub const CONTAINER_EXEC_CLOSE: &str = "container.exec_close";
+/// `deployment.succeeded`.
+pub const DEPLOYMENT_SUCCEEDED: &str = "deployment.succeeded";
 /// `dns.change`.
 pub const DNS_CHANGE: &str = "dns.change";
 /// `environment.create`.
@@ -192,6 +194,8 @@ pub const FILE_UPLOAD: &str = "file.upload";
 pub const FILE_UPLOAD_ABORT: &str = "file.upload.abort";
 /// `file.upload.chunk`.
 pub const FILE_UPLOAD_CHUNK: &str = "file.upload.chunk";
+/// `idempotency.replay`.
+pub const IDEMPOTENCY_REPLAY: &str = "idempotency.replay";
 /// `ingress.dns.failover`.
 pub const INGRESS_DNS_FAILOVER: &str = "ingress.dns.failover";
 /// `mcp.approval.cancel`.
@@ -224,6 +228,8 @@ pub const OAUTH_CLIENT_REVOKE: &str = "oauth.client.revoke";
 pub const OAUTH_DEVICE_APPROVE: &str = "oauth.device.approve";
 /// `oauth.device.lookup`.
 pub const OAUTH_DEVICE_LOOKUP: &str = "oauth.device.lookup";
+/// `oauth.device.token`.
+pub const OAUTH_DEVICE_TOKEN: &str = "oauth.device.token";
 /// `package.install`.
 pub const PACKAGE_INSTALL: &str = "package.install";
 /// `package.update`.
@@ -274,6 +280,12 @@ pub const SERVER_REVOKE: &str = "server.revoke";
 pub const SERVER_SSH_ENDPOINT: &str = "server.ssh_endpoint";
 /// `server.terminal_account.create`.
 pub const SERVER_TERMINAL_ACCOUNT_CREATE: &str = "server.terminal_account.create";
+/// `service_account.create`.
+pub const SERVICE_ACCOUNT_CREATE: &str = "service_account.create";
+/// `service_account.token.create`.
+pub const SERVICE_ACCOUNT_TOKEN_CREATE: &str = "service_account.token.create";
+/// `service_account.token.revoke`.
+pub const SERVICE_ACCOUNT_TOKEN_REVOKE: &str = "service_account.token.revoke";
 /// `service.create`.
 pub const SERVICE_CREATE: &str = "service.create";
 /// `service.delete`.
@@ -284,12 +296,6 @@ pub const SERVICE_DEPLOY: &str = "service.deploy";
 pub const SERVICE_HEALTH_UPDATE: &str = "service.health.update";
 /// `service.place`.
 pub const SERVICE_PLACE: &str = "service.place";
-/// `service_account.create`.
-pub const SERVICE_ACCOUNT_CREATE: &str = "service_account.create";
-/// `service_account.token.create`.
-pub const SERVICE_ACCOUNT_TOKEN_CREATE: &str = "service_account.token.create";
-/// `service_account.token.revoke`.
-pub const SERVICE_ACCOUNT_TOKEN_REVOKE: &str = "service_account.token.revoke";
 /// `settings.delete`.
 pub const SETTINGS_DELETE: &str = "settings.delete";
 /// `settings.update`.
@@ -298,6 +304,8 @@ pub const SETTINGS_UPDATE: &str = "settings.update";
 pub const SITE_APPLY: &str = "site.apply";
 /// `site.cache_clear`.
 pub const SITE_CACHE_CLEAR: &str = "site.cache_clear";
+/// `site.certificate.renew`.
+pub const SITE_CERTIFICATE_RENEW: &str = "site.certificate.renew";
 /// `site.create`.
 pub const SITE_CREATE: &str = "site.create";
 /// `site.delete`.

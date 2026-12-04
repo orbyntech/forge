@@ -888,7 +888,7 @@ impl DeployJob {
         self.audit(
             &principal,
             &d,
-            "deployment.succeeded",
+            forge_core::audit_actions::DEPLOYMENT_SUCCEEDED,
             true,
             json!({ "service": app.name, "release": d.release_number, "from": d.from_release }),
         )

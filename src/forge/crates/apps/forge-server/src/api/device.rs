@@ -236,7 +236,7 @@ pub async fn token(State(state): State<AppState>, body: Bytes) -> Response {
             Ok(t) => {
                 let ev = forge_core::model::AuditEvent::new(
                     format!("user:{user}"),
-                    "oauth.device.token",
+                    forge_core::audit_actions::OAUTH_DEVICE_TOKEN,
                     EntityRef::platform(),
                     forge_core::model::AuditOutcome::Success,
                 )

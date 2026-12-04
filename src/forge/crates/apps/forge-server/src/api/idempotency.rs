@@ -258,7 +258,7 @@ pub async fn guard(State(state): State<AppState>, req: Request, next: Next) -> R
 async fn audit_replay(state: &AppState, caller: &Caller, path: &str) {
     let ev = forge_core::model::AuditEvent::new(
         caller.principal().to_string(),
-        "idempotency.replay",
+        forge_core::audit_actions::IDEMPOTENCY_REPLAY,
         forge_core::EntityRef::platform(),
         forge_core::model::AuditOutcome::Success,
     )
