@@ -1590,7 +1590,7 @@ Update this table in the pull request that finishes an item.
 | R1 | String errors in the agent | High | Open |
 | R2 | String actions, statuses, OS | High | Open |
 | R3 | Untyped JSON responses and CLI | High | Open |
-| R4 | Swallowed store errors | High | Open |
+| R4 | Swallowed store errors | High | Done (C3) |
 | R5 | Oversized functions | Medium | Open |
 | R6 | Duplicated helpers | Medium | Open |
 | R7 | Blocking I/O in async | Medium | Open |

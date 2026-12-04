@@ -137,13 +137,13 @@
     "files_over_limit": 37,
     "json_macro": 762,
     "json_value": 158,
-    "map_err_to_string": 57,
-    "result_string": 67,
+    "map_err_to_string": 56,
+    "result_string": 66,
     "services_pub_fields": 72,
-    "state_store_in_api": 503,
+    "state_store_in_api": 500,
     "system_clock": 82,
     "too_many_arguments": 6,
-    "unwrap_or_default": 243
+    "unwrap_or_default": 226
   },
   "forge-ssh": {
     "allow_attributes": 1,
