@@ -1845,3 +1845,53 @@ async fn read_only_refuses_every_change_tool_and_queues_nothing() {
     assert_eq!(pending(&web).await, 0);
     assert_eq!(jobs().await, before, "no job ran");
 }
+
+/// Approving re-reads where the target lives. A stack moved out of the
+/// connection's scope, or an environment that became protected after the
+/// request was queued, is refused with `409` and nothing runs. No API moves
+/// a stack, so the test changes the records directly.
+#[tokio::test]
+async fn approving_refuses_a_target_that_left_the_scope_or_became_protected() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (a, env_a, _) = seeded_stack(&h, &web, "gamma", false).await;
+    let (_, env_b, _) = seeded_stack(&h, &web, "delta", false).await;
+    let (_, reg) = register(&h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_owned();
+    let answer = json!({ "approve": true, "mode": "ask", "scope": { "environments": [env_a] } });
+    let (tokens, _) = connect_with(&h, &web, &client_id, answer).await;
+    let access = tokens["access_token"].as_str().unwrap().to_owned();
+    let pool = h.app.state.store.pool();
+    let refresh = |key: &str| {
+        json!({ "name": "forge_refresh_stack", "arguments": { "stack": a, "operation_key": key } })
+    };
+    let queue = |r: Value| r["result"]["structuredContent"]["approval_id"].as_str().unwrap().to_owned();
+
+    // The stack moves to an environment outside the scope.
+    let first = queue(rpc_ok(&h, &access, "tools/call", refresh("move-1")).await);
+    sqlx::query("UPDATE stacks SET environment_id = $1 WHERE id = $2")
+        .bind(&env_b)
+        .bind(&a)
+        .execute(pool)
+        .await
+        .unwrap();
+    let (s, e) = web.post(&format!("/api/v1/approvals/{first}/approve"), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e.to_string().contains("scope"), "{e}");
+    assert_eq!(approval(&web, &first).await["status"], "pending", "nothing ran");
+
+    // Back in scope, but its environment became protected since the request.
+    sqlx::query("UPDATE stacks SET environment_id = $1 WHERE id = $2")
+        .bind(&env_a)
+        .bind(&a)
+        .execute(pool)
+        .await
+        .unwrap();
+    let second = queue(rpc_ok(&h, &access, "tools/call", refresh("protect-1")).await);
+    sqlx::query("UPDATE environments SET protected = 1 WHERE id = $1").bind(&env_a).execute(pool).await.unwrap();
+    let (s, e) = web.post(&format!("/api/v1/approvals/{second}/approve"), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e.to_string().contains("target changed"), "{e}");
+    assert_eq!(approval(&web, &second).await["status"], "pending", "nothing ran");
+    assert_eq!(refusals(&web, &first).await.len() + refusals(&web, &second).await.len(), 2, "each refusal is audited");
+}

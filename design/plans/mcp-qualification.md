@@ -51,7 +51,7 @@ Automated tests are in `src/forge/crates/apps/forge-server/tests/it/mcp.rs`
 | E2E-02 | `read_only_refuses_every_change_tool_and_queues_nothing` | — |
 | E2E-03 | `ask_mode_waits_for_the_owner_who_runs_it_in_the_console`, `expired_requests_do_not_block_new_ones` | Staging restart against a real node (lab) |
 | E2E-04 | `auto_mode_runs_changes_directly_only_outside_protected_environments`, `auto_mode_runs_changes_through_the_rest_handlers_and_never_mfa`, `lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_person` | — |
-| E2E-05 | `approving_rechecks_that_connectors_are_on_and_the_mode_still_allows_it`, revocation test above | Target moved and scope narrowed at approve time: no API moves a stack; owner role loss not tested |
+| E2E-05 | `approving_rechecks_that_connectors_are_on_and_the_mode_still_allows_it`, `approving_refuses_a_target_that_left_the_scope_or_became_protected`, revocation test above | Owner role loss not tested |
 | E2E-06 | Scope test; Cedar in every handler (existing `api_authz` suite) | Two users with disjoint projects through MCP not tested |
 | E2E-07 | `a_refresh_token_is_spent_once_even_by_concurrent_requests`, `metadata_documents_on_internal_addresses_are_never_fetched`, `malformed_or_mismatched_requests_never_dispatch`, MCP-02 OAuth tests | Proxy/forwarded-header manipulation not tested |
 | E2E-08 | `whole_node_file_contents_never_reach_an_agent`, `sensitive_reads_are_audited_without_their_contents`, redaction unit tests | Prompt injection through real log content (lab) |

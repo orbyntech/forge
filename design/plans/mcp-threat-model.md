@@ -40,8 +40,8 @@ reviewer signs it off (section 6).**
 | T4 | **Privileged but over-scoped human session**: an admin connects an agent and the agent inherits admin rights | Scope picker on consent; `max_mode`; protected environments never run directly; approval re-checks mode, scope and target at approve time (D-210, D-211) | scope tests; approve-time checks in `still_permitted` | Unscoped connections keep the person's full rights; that is the documented default |
 | T5 | **Cross-tenant / cross-resource access** | Cedar in every REST handler; scope IDs must belong to the person's workspace (`check_scope`); targets resolved from Forge's records, never from arguments | scope validation test; unknown stack queues | Tools with no target resolver are treated as Unknown, so a scoped connection cannot use them at all |
 | T6 | **Registration abuse** (DCR floods, hostile metadata) | `registrations_per_hour`; global and per-user pending-consent caps (1000 / 10); CIMD fetch blocks local addresses unless `metadata_allow_local` | MCP-02 tests | Rate limits are per process, not distributed |
-| T7 | **Approval floods** | At most 10 pending per connection, checked and inserted in one transaction; 15-minute expiry; per-connection rate (60/min, burst 20) and 4 in flight; global 256 in flight; bounded bucket table (10,000) | `concurrent_requests_never_pass_the_pending_approval_cap` | PostgreSQL concurrency path not yet exercised in CI |
-| T8 | **Stale state**: target moves to production, mode lowered, scope shrunk after queuing | Approve re-reads connection, client, mode, scope and the target's environment; any change → `409`, nothing runs | Mode/revocation tests; target-moved path untested (no API moves a stack) | See section 5 |
+| T7 | **Approval floods** | At most 10 pending per connection, checked and inserted in one transaction; 15-minute expiry; per-connection rate (60/min, burst 20) and 4 in flight; global 256 in flight; bounded bucket table (10,000) | `concurrent_requests_never_pass_the_pending_approval_cap` | PostgreSQL path tested in CI's PostgreSQL job once it runs |
+| T8 | **Stale state**: target moves to production, mode lowered, scope shrunk after queuing | Approve re-reads connection, client, mode, scope and the target's environment; any change → `409`, nothing runs | Mode/revocation tests; `approving_refuses_a_target_that_left_the_scope_or_became_protected` (records changed directly: no API moves a stack) | See section 5 |
 | T9 | **Revocation races**: approve while the connection is revoked | Revocation cancels pending rows with a guarded update; approve claims with a guarded `pending → approved` update; only one wins | cancel/approve tests | Narrow window where approve passed `still_permitted` just before revocation; the claim still wins once |
 | T10 | **Restart / crash mid-run**, and retries running a change twice | Claim before run; sweep marks claims older than 10 minutes `unknown`, never replayed; operation keys deduplicate queued **and** direct runs (D-212, D-214) | `a_run_forge_never_finished_is_unknown_and_never_runs_again`, `a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice`, `an_operation_key_names_one_change_however_often_it_is_asked` | A change Forge started but never recorded must be checked by a person |
 | T11 | **Secret leakage** in results, errors, approvals, audit | Per-tool field allowlists; name-based redaction; URL password masking in values and errors; approved results stored redacted; sensitive reads audited without contents; request logs record paths only | `redact.rs` unit tests, `sensitive_reads_are_audited_without_their_contents` | Secrets in free text or under ordinary names are not found (D-213) |
@@ -60,15 +60,9 @@ That matches the existing outage policy for console actions.
 ## 5. Known gaps (accepted for review, not hidden)
 
 - Nothing in this branch has been compiled locally; CI is the first build.
-- Approve-time "target moved" and "left scope" `409` paths are untested:
-  no API moves a stack between environments.
-- PostgreSQL concurrency for the pending cap is reasoned (row lock), not
-  tested.
-- Migration upgrade with existing connections (AC-04.6) is not tested
-  end to end. Existing connections get `scope = NULL` (unscoped, same as
-  before) and no operation keys; nothing widens. Rollback: migrations
-  0019 and 0020 only add nullable columns and an index; an older server
-  ignores them.
+- Migrations 0019 and 0020 only add nullable columns and an index; an
+  older server ignores them (upgrade tested on SQLite in
+  `connections_and_approvals_survive_the_upgrade_unchanged`).
 - Bounded-state stress (AC-04.5) has unit-level bounds but no recorded
   stress baseline.
 - Limits are per process; several Forge processes multiply them.
