@@ -17,6 +17,7 @@ use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
 use crate::Global;
+use crate::api::now_ms;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 use filter::Filter;
@@ -214,12 +215,6 @@ fn without_userinfo(s: &str) -> String {
         }
         _ => s.to_owned(),
     }
-}
-
-fn now_ms() -> i64 {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
 }
 
 // ------------------------------------------------------------------ commands

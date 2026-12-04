@@ -140,10 +140,7 @@ const LOG_LINES: usize = 400;
 
 /// Appends lines to the job's console log (`state.log`: `[{t, step, line}]`),
 /// shown as a terminal view while onboarding. `secret` is masked first.
-fn log(ctx: &mut StepContext, step: &str, text: &str, secret: Option<&str>) {
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+fn log(ctx: &mut StepContext, t: u64, step: &str, text: &str, secret: Option<&str>) {
     let mut lines: Vec<Value> = ctx.state_value("log").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut live = Vec::new();
 
@@ -159,7 +156,7 @@ fn log(ctx: &mut StepContext, step: &str, text: &str, secret: Option<&str>) {
     }
 
     // Also to the live console, so the browser sees it while the step runs.
-    crate::api::onboarding::push(&crate::api::onboarding::job_key(ctx.job.id), step, &live);
+    crate::api::onboarding::push(&crate::api::onboarding::job_key(ctx.job.id), step, &live, t);
     let excess = lines.len().saturating_sub(LOG_LINES);
     lines.drain(..excess);
     ctx.set_state("log", Value::Array(lines));
@@ -178,6 +175,11 @@ fn classify(e: DomainError) -> StepError {
 }
 
 impl NodeBootstrapJob {
+    /// Now in epoch milliseconds, for log lines.
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.clock.now().0).unwrap_or(0)
+    }
+
     fn payload(ctx: &StepContext) -> Result<BootstrapPayload, StepError> {
         serde_json::from_value(ctx.job.payload.clone()).map_err(|e| fatal(format!("bad payload: {e}")))
     }
@@ -201,7 +203,13 @@ impl NodeBootstrapJob {
         .map_err(classify)?;
 
         if saved {
-            log(ctx, "await_online", &format!("saved `{login}` as a terminal login for this node"), None);
+            log(
+                ctx,
+                self.now_ms(),
+                "await_online",
+                &format!("saved `{login}` as a terminal login for this node"),
+                None,
+            );
         }
 
         Ok(())
@@ -278,13 +286,13 @@ impl NodeBootstrapJob {
                     // Complete lines only; keep the rest for the next read.
                     if let Some(cut) = partial.rfind('\n') {
                         let done: String = partial.drain(..=cut).collect();
-                        log(ctx, "install", &done, Some(token));
+                        log(ctx, self.now_ms(), "install", &done, Some(token));
                         all.push_str(&done);
                     }
 
                     if let Ok(rc) = head.trim().parse::<i32>() {
                         if !partial.is_empty() {
-                            log(ctx, "install", &partial, Some(token));
+                            log(ctx, self.now_ms(), "install", &partial, Some(token));
                             all.push_str(&partial);
                         }
 
@@ -301,7 +309,7 @@ impl NodeBootstrapJob {
             }
 
             if tokio::time::Instant::now() >= deadline {
-                log(ctx, "install", "the installer is still running after 20 minutes; giving up", None);
+                log(ctx, self.now_ms(), "install", "the installer is still running after 20 minutes; giving up", None);
                 return (all, None);
             }
 
@@ -344,12 +352,14 @@ impl NodeBootstrapJob {
 
         log(
             ctx,
+            self.now_ms(),
             "connect",
             &format!("connected to {}:{} as {}", p.target.host, p.target.port, p.target.username),
             None,
         );
         log(
             ctx,
+            self.now_ms(),
             "connect",
             &format!(
                 "detected {os} {arch} · {} · {} · {}",
@@ -422,7 +432,7 @@ impl NodeBootstrapJob {
 
         // A private directory (0700, the login user's) for the installer, its
         // runner, its output and its exit code.
-        log(ctx, "install", "$ mktemp -d /tmp/forge-install.XXXXXX  # upload the installer", None);
+        log(ctx, self.now_ms(), "install", "$ mktemp -d /tmp/forge-install.XXXXXX  # upload the installer", None);
         let up = s
             .exec(
                 "umask 077; d=$(mktemp -d /tmp/forge-install.XXXXXX) && cat > \"$d/install.sh\" && \
@@ -445,7 +455,7 @@ impl NodeBootstrapJob {
         // Run it as root in the background, detached from this SSH channel,
         // and follow its output while it runs.
         let root = ctx.state_value("root").and_then(Value::as_bool).unwrap_or(false);
-        log(ctx, "install", &format!("$ {}sh {dir}/install.sh", if root { "" } else { "sudo " }), None);
+        log(ctx, self.now_ms(), "install", &format!("$ {}sh {dir}/install.sh", if root { "" } else { "sudo " }), None);
         let (cmd, stdin) = Self::as_root(
             ctx,
             &cred,
@@ -471,7 +481,7 @@ impl NodeBootstrapJob {
         s.close().await;
         let rc = rc.ok_or_else(|| StepError::Retryable("lost track of the installer; it is retried".into()))?;
         if rc != 0 {
-            log(ctx, "install", &format!("installer exited with status {rc}"), None);
+            log(ctx, self.now_ms(), "install", &format!("installer exited with status {rc}"), None);
             let tail: String = output
                 .lines()
                 .filter(|l| !l.trim().is_empty())
@@ -507,13 +517,14 @@ impl NodeBootstrapJob {
             ctx.set_state("server_id", json!(id));
             log(
                 ctx,
+                self.now_ms(),
                 "install",
                 &format!("this machine is already enrolled as {}; it is updated in place", server.hostname),
                 None,
             );
         }
 
-        log(ctx, "install", "waiting for the agent to enroll and connect", None);
+        log(ctx, self.now_ms(), "install", "waiting for the agent to enroll and connect", None);
 
         Ok(())
     }
@@ -549,6 +560,7 @@ impl NodeBootstrapJob {
                         .map_err(classify)?;
                     log(
                         ctx,
+                        self.now_ms(),
                         "await_online",
                         &format!("enrolled as {}; placed in the selected cluster", server.hostname),
                         None,
@@ -571,6 +583,7 @@ impl NodeBootstrapJob {
                     self.save_ssh_login(ctx, &p, id).await?;
                     log(
                         ctx,
+                        self.now_ms(),
                         "await_online",
                         &format!("agent enrolled as {} and online (agent {})", server.hostname, server.agent_version),
                         None,
@@ -593,13 +606,13 @@ impl NodeBootstrapJob {
         if !p.keep_credential {
             self.secrets.delete_secret(p.secret_id).await.map_err(classify)?;
             ctx.set_state("credential", json!("purged"));
-            log(ctx, "cleanup", "the SSH credential was deleted from the vault", None);
+            log(ctx, self.now_ms(), "cleanup", "the SSH credential was deleted from the vault", None);
         } else {
             ctx.set_state("credential", json!("kept for repairs"));
-            log(ctx, "cleanup", "the SSH credential is kept, sealed, for repairs", None);
+            log(ctx, self.now_ms(), "cleanup", "the SSH credential is kept, sealed, for repairs", None);
         }
 
-        log(ctx, "cleanup", "onboarding complete", None);
+        log(ctx, self.now_ms(), "cleanup", "onboarding complete", None);
 
         Ok(())
     }

@@ -35,6 +35,7 @@ mod tests;
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
+pub(crate) use crate::node_analytics::now_ms;
 use base64::Engine as _;
 use forge_core::files::{
     EDITABLE_BYTES, EntryKind, FileEntry, FileOp, FilePath, MAX_REVISIONS, NodeOs, Overwrite, RootSpec, UPLOAD_PREFIX,
@@ -398,12 +399,6 @@ pub(crate) fn sweep_stale_parts<F: Fs>(fs: &F, dir: &[String]) {
             let _ = fs.remove_file(&p);
         }
     }
-}
-
-pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 pub(crate) fn b64() -> base64::engine::GeneralPurpose {

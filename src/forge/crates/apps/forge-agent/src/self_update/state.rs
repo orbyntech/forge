@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub(crate) use crate::node_analytics::now_ms;
 use serde::{Deserialize, Serialize};
 
 /// Installed binaries.
@@ -42,13 +43,6 @@ pub struct Pending {
     /// (lowered when the counter restarts from zero). Absent until first read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_restarts_base: Option<u32>,
-}
-
-pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or_default()
 }
 
 /// Root-only state of the helper (staging, authoritative markers).

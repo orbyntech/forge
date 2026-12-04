@@ -57,7 +57,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<S
     let rev =
         state.store.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
     let ns = ns_name(&state, stack.environment_id).await?;
-    let env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal)?;
+    let env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal_with_detail)?;
 
     // A stack whose nodes or placement changed still opens; the preview says why.
     let p = plan(

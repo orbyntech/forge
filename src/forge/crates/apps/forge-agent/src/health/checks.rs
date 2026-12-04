@@ -6,6 +6,7 @@ use forge_catalog::apps::Runtime;
 use forge_catalog::health::{Check, Purpose};
 
 use super::*;
+pub(crate) use crate::node_analytics::now_ms;
 
 /// One exec or shell check: the node's helper runs it, by reference, as
 /// the app's own account or in its container (D-111). Every way it can't
@@ -198,12 +199,6 @@ pub(crate) fn container_attempt(v: &serde_json::Value) -> Attempt {
 
     Attempt { ok: true, reason: String::new(), detail: String::new(), generation }
 }
-pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}
-
 /// A random value for jitter (not security-relevant).
 pub(crate) fn rand_u16() -> u16 {
     use std::hash::{BuildHasher, Hasher};

@@ -81,16 +81,12 @@ pub(crate) async fn node_of(
     let mut servers = state.store.list_servers(Some(ws)).await?;
     servers.retain(|s| s.status != AgentStatus::Revoked);
     let refs: Vec<&forge_core::model::Server> = servers.iter().collect();
-    let labels = crate::names::node_labels(&refs, &crate::names::stored_labels(state, ws).await.map_err(internal)?);
+    let labels =
+        crate::names::node_labels(&refs, &crate::names::stored_labels(state, ws).await.map_err(ApiError::internal)?);
     let found =
         servers.iter().find(|s| labels.get(&s.id).is_some_and(|l| l.label == spec.target) || s.hostname == spec.target);
 
     found.cloned().ok_or_else(|| ApiError::not_found(format!("no node named {:?}", spec.target)))
-}
-
-pub(crate) fn internal(e: String) -> ApiError {
-    tracing::error!(error = %e, "tunnel target resolution failed");
-    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error")
 }
 
 /// A `409 ambiguous_target` with the entries the client may choose from.
@@ -121,7 +117,7 @@ pub(crate) async fn resolve(
 ) -> ApiResult<Vec<ServicePort>> {
     if spec.kind == TunnelTargetKind::Raw {
         let server = node_of(state, ws, spec).await?;
-        let labels = crate::names::stored_labels(state, ws).await.map_err(internal)?;
+        let labels = crate::names::stored_labels(state, ws).await.map_err(ApiError::internal)?;
         let label = labels.get(&server.id).map_or_else(|| crate::names::derived_label(&server), |(l, _)| l.clone());
         let ports = spec.ports.clone().unwrap_or_default();
         if ports.is_empty() {
@@ -159,7 +155,7 @@ pub(crate) async fn resolve(
         return Err(ApiError::bad_request("`ref` names the service or node"));
     }
 
-    let all = crate::service_ports::catalogue(state, ws).await.map_err(internal)?;
+    let all = crate::service_ports::catalogue(state, ws).await.map_err(ApiError::internal)?;
     let mut hits: Vec<ServicePort> = all
         .into_iter()
         .filter(|e| e.kind == spec.kind && e.matches(&q))

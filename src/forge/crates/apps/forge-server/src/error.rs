@@ -39,6 +39,12 @@ impl ApiError {
     pub fn conflict(message: impl Into<String>) -> Self {
         Self::new(StatusCode::CONFLICT, "conflict", message)
     }
+
+    /// A 500 that logs `e` and tells the client only "internal error".
+    pub fn internal(e: impl std::fmt::Display) -> Self {
+        tracing::error!(error = %e, "internal error");
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error")
+    }
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -96,10 +102,7 @@ impl From<DomainError> for ApiError {
                 None => Self::forbidden(m),
             },
             DomainError::Unauthenticated => Self::unauthorized(),
-            DomainError::LeaseLost(_) | DomainError::Internal(_) => {
-                tracing::error!(error = %e, "internal error");
-                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error")
-            }
+            DomainError::LeaseLost(_) | DomainError::Internal(_) => Self::internal(e),
         }
     }
 }

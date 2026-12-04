@@ -59,12 +59,6 @@ fn consoles() -> &'static Mutex<HashMap<String, Console>> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
-}
-
 /// Console key of a job.
 #[must_use]
 pub fn job_key(id: JobId) -> String {
@@ -76,7 +70,7 @@ fn token_key(id: &str) -> String {
 }
 
 /// Appends lines (already masked) to a console.
-pub fn push(key: &str, step: &str, lines: &[String]) {
+pub fn push(key: &str, step: &str, lines: &[String], t: u64) {
     let Ok(mut all) = consoles().lock() else { return };
     if all.len() >= MAX_CONSOLES && !all.contains_key(key) {
         // Drop the oldest consoles.
@@ -90,7 +84,6 @@ pub fn push(key: &str, step: &str, lines: &[String]) {
     }
 
     let c = all.entry(key.to_owned()).or_default();
-    let t = now_ms();
 
     for l in lines {
         c.lines.push(Line { t, step: step.to_owned(), line: l.chars().take(400).collect() });
@@ -146,7 +139,7 @@ pub async fn progress(State(state): State<AppState>, headers: HeaderMap, body: B
         return StatusCode::TOO_MANY_REQUESTS;
     }
 
-    push(&key, "installer", &clean);
+    push(&key, "installer", &clean, u64::try_from(state.clock.now().0).unwrap_or(0));
 
     StatusCode::NO_CONTENT
 }
