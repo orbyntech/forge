@@ -21,7 +21,7 @@ pub(crate) fn group_ref(id: ProjectId) -> EntityRef {
 }
 
 /// Lower-case letters, digits and dashes, 1-63 characters.
-fn valid_name(name: &str) -> ApiResult<String> {
+fn valid_project_name(name: &str) -> ApiResult<String> {
     let n = name.trim();
     let ok =
         !n.is_empty() && n.len() <= 63 && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
@@ -134,7 +134,7 @@ pub async fn create(
     let g = Project {
         id: ProjectId::new(),
         workspace_id: ws,
-        name: valid_name(&req.name)?,
+        name: valid_project_name(&req.name)?,
         description: valid_description(&req.description),
         created_at: state.clock.now(),
     };
@@ -176,7 +176,7 @@ pub async fn update(
     let from = g.name.clone();
 
     if let Some(n) = &req.name {
-        g.name = valid_name(n)?;
+        g.name = valid_project_name(n)?;
     }
 
     if let Some(d) = &req.description {
@@ -214,10 +214,10 @@ mod tests {
 
     #[test]
     fn names_are_lower_case_slugs() {
-        assert_eq!(valid_name(" shop-2 ").ok().as_deref(), Some("shop-2"));
+        assert_eq!(valid_project_name(" shop-2 ").ok().as_deref(), Some("shop-2"));
 
         for bad in ["", "Shop", "shop_2", "shop 2", "a.b", &"x".repeat(64)] {
-            assert!(valid_name(bad).is_err(), "{bad:?}");
+            assert!(valid_project_name(bad).is_err(), "{bad:?}");
         }
     }
 }

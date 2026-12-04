@@ -352,16 +352,16 @@ fn never_follows_links_out_of_the_root() {
 #[cfg(windows)]
 #[test]
 fn rejects_windows_special_names() {
-    use super::windows::valid_name;
+    use super::windows::valid_windows_name;
 
     for bad in
         ["file.txt:secret", "CON", "con.txt", "LPT1", "COM9.log", "x.", "x ", "a*b", "nul", "PROGRA~3", "AGENT~1.TOM"]
     {
-        assert!(valid_name(bad).is_err(), "{bad} accepted");
+        assert!(valid_windows_name(bad).is_err(), "{bad} accepted");
     }
 
     for ok in ["file.txt", "CONFIG", "COMPUTER.txt", ".env", "LPT", "notes~1.backup", "~1"] {
-        assert!(valid_name(ok).is_ok(), "{ok} rejected");
+        assert!(valid_windows_name(ok).is_ok(), "{ok} rejected");
     }
 }
 

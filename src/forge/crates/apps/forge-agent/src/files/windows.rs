@@ -39,7 +39,7 @@ pub(crate) struct Root {
 }
 
 /// Characters, names and endings Windows treats specially.
-pub(crate) fn valid_name(c: &str) -> Result<(), String> {
+pub(crate) fn valid_windows_name(c: &str) -> Result<(), String> {
     if c.chars().any(|ch| (ch as u32) < 0x20 || matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\\')) {
         return Err(format!(
             "`{c}` contains a character Windows does not allow (alternate data streams are not supported)"
@@ -166,7 +166,7 @@ impl Root {
         };
 
         for (i, c) in rest.iter().enumerate() {
-            valid_name(c)?;
+            valid_windows_name(c)?;
             p.push(c);
             let last = i + 1 == rest.len();
 

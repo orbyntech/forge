@@ -14,7 +14,7 @@ use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-fn valid_name(name: &str) -> ApiResult<String> {
+fn valid_cluster_name(name: &str) -> ApiResult<String> {
     let n = name.trim();
     let ok = !n.is_empty()
         && n.len() <= 63
@@ -129,7 +129,7 @@ pub async fn create(
     let c = Cluster {
         id: ClusterId::new(),
         workspace_id: ws,
-        name: valid_name(&req.name)?,
+        name: valid_cluster_name(&req.name)?,
         description: req.description.chars().take(500).collect(),
         environment_id: req.environment_id,
         abbr: valid_abbr(req.abbr.as_deref().unwrap_or(""))?,
@@ -168,7 +168,7 @@ pub async fn update(
     }
 
     check_env(&state, c.workspace_id, req.environment_id).await?;
-    c.name = valid_name(&req.name)?;
+    c.name = valid_cluster_name(&req.name)?;
     c.description = req.description.chars().take(500).collect();
     c.environment_id = req.environment_id;
 

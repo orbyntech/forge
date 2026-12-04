@@ -21,7 +21,7 @@ fn workspace_ref(id: WorkspaceId) -> EntityRef {
     EntityRef::new(EntityKind::Workspace, id)
 }
 
-fn valid_name(name: &str) -> ApiResult<String> {
+fn valid_tenancy_name(name: &str) -> ApiResult<String> {
     let n = name.trim();
     if n.is_empty() || n.len() > 100 {
         return Err(ApiError::bad_request("name must be 1-100 characters"));
@@ -70,8 +70,12 @@ pub async fn create_tenant(
     Json(req): Json<CreateNamed>,
 ) -> ApiResult<(StatusCode, Json<Tenant>)> {
     caller.authorize(Action::WorkspaceManage, workspace_ref(org)).await?;
-    let t =
-        Tenant { id: TenantId::new(), workspace_id: org, name: valid_name(&req.name)?, created_at: state.clock.now() };
+    let t = Tenant {
+        id: TenantId::new(),
+        workspace_id: org,
+        name: valid_tenancy_name(&req.name)?,
+        created_at: state.clock.now(),
+    };
     state.store.create_tenant(&t).await?;
     caller
         .audit("tenant.create", &EntityRef::new(EntityKind::Tenant, t.id), Some(org), json!({ "name": t.name }))
@@ -187,7 +191,7 @@ pub async fn create_environment(
         workspace_id: ws,
         project_id: Some(project_id),
         cluster_id: Some(cluster_id),
-        name: valid_name(&req.name)?,
+        name: valid_tenancy_name(&req.name)?,
         protected: req.protected,
         created_at: state.clock.now(),
     };
@@ -219,7 +223,7 @@ pub async fn rename_environment(
     let target = EntityRef::new(EntityKind::Environment, id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
     let mut e = state.store.get_environment(id).await?;
-    let name = valid_name(&req.name)?;
+    let name = valid_tenancy_name(&req.name)?;
     if name != e.name {
         state.store.rename_environment(id, &name).await.map_err(name_taken)?;
         caller.audit("environment.rename", &target, Some(e.workspace_id), json!({ "from": e.name, "to": name })).await;

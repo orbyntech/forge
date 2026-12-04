@@ -374,7 +374,7 @@ fn err(field: &str, message: impl Into<String>) -> FieldError {
 
 /// A check name: lowercase letters, digits and dashes, at most 40.
 #[must_use]
-pub fn valid_name(s: &str) -> bool {
+pub fn valid_check_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 40
         && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -544,7 +544,7 @@ fn check_exit_codes(codes: &[i32], at: &str, errs: &mut Vec<FieldError>) {
 
 impl Check {
     fn validate(&self, purpose: Purpose, at: &str, errs: &mut Vec<FieldError>) {
-        if !valid_name(&self.name) {
+        if !valid_check_name(&self.name) {
             errs.push(err(&format!("{at}.name"), "lowercase letters, digits and dashes, at most 40"));
         }
 

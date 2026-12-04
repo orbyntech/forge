@@ -50,7 +50,7 @@ impl CheckRef {
             return Err(RefError::App);
         }
 
-        if !forge_catalog::health::valid_name(&self.check) {
+        if !forge_catalog::health::valid_check_name(&self.check) {
             return Err(RefError::Check);
         }
 
