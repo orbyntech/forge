@@ -14,10 +14,10 @@ fn parse_id<T: std::str::FromStr>(e: &EntityRef) -> DomainResult<T> {
 }
 
 impl Store {
-    async fn workspace_chain(&self, org: WorkspaceId) -> DomainResult<Vec<EntityRef>> {
+    async fn workspace_chain(&self, workspace: WorkspaceId) -> DomainResult<Vec<EntityRef>> {
         // Validate existence so that a forged id cannot borrow a scope.
-        self.get_workspace(org).await?;
-        Ok(vec![EntityRef::new(EntityKind::Workspace, org)])
+        self.get_workspace(workspace).await?;
+        Ok(vec![EntityRef::new(EntityKind::Workspace, workspace)])
     }
 
     /// Environment → (project →) workspace. An environment's project is an

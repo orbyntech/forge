@@ -54,12 +54,12 @@ fn not_found(what: &str, id: impl std::fmt::Display) -> DomainError {
 
 #[async_trait]
 impl TenancyRepository for Store {
-    async fn create_workspace(&self, org: &Workspace) -> DomainResult<()> {
+    async fn create_workspace(&self, workspace: &Workspace) -> DomainResult<()> {
         sqlx::query("INSERT INTO workspaces (id, name, slug, created_at) VALUES ($1, $2, $3, $4)")
-            .bind(org.id.to_string())
-            .bind(&org.name)
-            .bind(&org.slug)
-            .bind(org.created_at.0)
+            .bind(workspace.id.to_string())
+            .bind(&workspace.name)
+            .bind(&workspace.slug)
+            .bind(workspace.created_at.0)
             .execute(self.pool())
             .await
             .map_err(db_err)?;
@@ -102,9 +102,9 @@ impl TenancyRepository for Store {
         r.as_ref().map(tenant_row).transpose()?.ok_or_else(|| not_found("tenant", id))
     }
 
-    async fn list_tenants(&self, org: WorkspaceId) -> DomainResult<Vec<Tenant>> {
+    async fn list_tenants(&self, workspace: WorkspaceId) -> DomainResult<Vec<Tenant>> {
         let rows = sqlx::query("SELECT * FROM tenants WHERE workspace_id = $1 ORDER BY name")
-            .bind(org.to_string())
+            .bind(workspace.to_string())
             .fetch_all(self.pool())
             .await
             .map_err(db_err)?;

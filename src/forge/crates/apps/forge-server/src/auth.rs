@@ -174,8 +174,8 @@ impl Caller {
     }
 
     /// Records a successful mutating action.
-    pub async fn audit(&self, action: &str, resource: &EntityRef, org: Option<WorkspaceId>, details: Value) {
-        self.record(action, resource, org, AuditOutcome::Success, details).await;
+    pub async fn audit(&self, action: &str, resource: &EntityRef, workspace: Option<WorkspaceId>, details: Value) {
+        self.record(action, resource, workspace, AuditOutcome::Success, details).await;
     }
 
     /// Requires an MFA-verified session (or MFA turned off for the server)
@@ -196,8 +196,8 @@ impl Caller {
     }
 
     /// Records a refused mutating action with the reason.
-    pub async fn audit_denied(&self, action: &str, resource: &EntityRef, org: Option<WorkspaceId>, reason: &str) {
-        self.record(action, resource, org, AuditOutcome::Denied, serde_json::json!({ "reason": reason })).await;
+    pub async fn audit_denied(&self, action: &str, resource: &EntityRef, workspace: Option<WorkspaceId>, reason: &str) {
+        self.record(action, resource, workspace, AuditOutcome::Denied, serde_json::json!({ "reason": reason })).await;
     }
 
     /// Records an allowed action that failed where it took effect (e.g. a node
@@ -206,20 +206,20 @@ impl Caller {
         &self,
         action: &str,
         resource: &EntityRef,
-        org: Option<WorkspaceId>,
+        workspace: Option<WorkspaceId>,
         details: Value,
         error: &str,
     ) {
         let mut details = if details.is_object() { details } else { serde_json::json!({}) };
         details["error"] = Value::from(error);
-        self.record(action, resource, org, AuditOutcome::Failure, details).await;
+        self.record(action, resource, workspace, AuditOutcome::Failure, details).await;
     }
 
     async fn record(
         &self,
         action: &str,
         resource: &EntityRef,
-        org: Option<WorkspaceId>,
+        workspace: Option<WorkspaceId>,
         outcome: AuditOutcome,
         details: Value,
     ) {
@@ -243,7 +243,7 @@ impl Caller {
             m.insert("elevated".into(), Value::from(self.elevated_token));
         }
 
-        let ev = AuditEvent::new(self.principal(), action, resource, outcome).in_org(org).with_details(details);
+        let ev = AuditEvent::new(self.principal(), action, resource, outcome).in_org(workspace).with_details(details);
         if let Err(e) = self.state.audit.append(ev).await {
             tracing::error!(error = %e, "audit write failed");
         }

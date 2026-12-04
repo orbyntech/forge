@@ -265,7 +265,7 @@ pub async fn connect(
         let _slot = slot;
         let (mut tx, mut rx) = socket.split();
         let now = state.clock.now();
-        let (conn, token, node_rx) = state.tunnels.expect(&id, t.server_id, now);
+        let (conn, token, node_rx) = state.tunnels.expect_dial(&id, t.server_id, now);
         let cmd = forge_proto::Command::TunnelOpen(forge_proto::messages::TunnelOpen {
             connection_id: conn,
             port: u32::from(t.port),

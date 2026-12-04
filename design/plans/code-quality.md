@@ -1160,6 +1160,27 @@ Fix when you are in the file.
   (`forge-core/src/permissions.rs:144`) is a `String` where a typed id
   exists.
 
+### Progress
+
+Done for the items that are fixes; the rest are recorded here for later.
+
+- Fixed: the misplaced cancel comment in `agent.rs`; the cancel map
+  recovers a poisoned lock (`PoisonError::into_inner`) instead of reporting
+  `cancelled: false`; `u32_col` returns an error for an out-of-range value
+  instead of clamping; `org` parameters renamed `workspace` (ports, store,
+  `Caller::audit*`); `Tunnels::expect` renamed `expect_dial`.
+- Already done before R13: the dead-code allows carry reasons;
+  `NodeRole::parse` and `AgentStatus::parse` return `Option` and unknown
+  values are errors (`enum_col`).
+- Left for later, each needing more than a local edit: unbounded channels and
+  dropped `tokio::spawn` handles (behaviour under load; C4 or a later pass),
+  the legacy migration paths in `apps.rs` (retiring them needs a supported
+  upgrade floor), duplicated list queries per workspace filter (R12), typed
+  `ServiceAccount.created_by` (C4).
+- For the maintainer: `revoke_token` authorizes `UserManage` while the file's
+  other mutations use `AccessManage`, and `issue_token` returns `token` and
+  `token_id` with the same value. Both are API-visible, so they are unchanged.
+
 ---
 
 # Part C: the web console (`src/console`)
@@ -1652,7 +1673,7 @@ Update this table in the pull request that finishes an item.
 | R10 | Audit and error-code constants | Medium | Done (C3) |
 | R11 | Idempotency test on a non-existent route | Medium | Done (C3) |
 | R12 | Per-row queries | Medium | Open |
-| R13 | Low-impact Rust items | Low | Open |
+| R13 | Low-impact Rust items | Low | Done (C3) |
 | U1 | ESLint | High | Open |
 | U2 | UI tests | High | Open |
 | U3 | Data layer | High | Open |
