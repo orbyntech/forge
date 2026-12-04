@@ -374,7 +374,9 @@ everything else.
 
   One run of 20 agents cannot show a runtime difference either way; it shows
   no regression. The release pipeline builds more targets than this, so its
-  saving would differ. Waiting for the maintainer's choice.
+  saving would differ.
+- **Decision (2026-12-04):** keep fat LTO. The runtime evidence covers 20
+  agents only; revisit once `fleet-sim` can run 50 and 1,000 agents again.
 
 ### C. Code quality
 
@@ -645,7 +647,7 @@ its own.
 | B3 | DuckDB without compiling | M | Done |
 | B4 | `cargo deny` scheduling | S | Done |
 | B5 | Smaller dependency tree | M | Done |
-| B6 | Thin LTO decision | S | Waiting for the maintainer (D-212) |
+| B6 | Thin LTO decision | S | Done: keep fat LTO (D-212) |
 | C1 | `forge-files` as the model | M | Done |
 | C2 | Split the oversized files | L | In progress |
 | C3 | Cheap fixes | M | Done |
