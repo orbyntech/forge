@@ -30,18 +30,16 @@ pub(super) async fn ca(State(state): State<AppState>) -> Response {
     ([(header::CONTENT_TYPE, "application/x-pem-file")], state.ca.cert_pem().to_owned()).into_response()
 }
 
-/// Enrollment attempts per client address per minute.
-const ENROLL_PER_MINUTE: usize = 20;
-
 pub(super) async fn enroll(
     State(state): State<AppState>,
     Extension(PeerAddr(addr)): Extension<PeerAddr>,
     body: Bytes,
 ) -> Response {
-    // Before any lookup or audit row: an address gets a few tries a minute.
+    // Before any lookup or audit row: an address gets a few tries a minute
+    // (`[security.rate_limit] enroll_per_minute`, 20 by default).
     if !state.enroll_attempts.allow(
         &crate::rate_limit::client_key(addr.ip()),
-        ENROLL_PER_MINUTE,
+        usize::try_from(state.config.security.rate_limit.enroll_per_minute).unwrap_or(usize::MAX),
         std::time::Duration::from_secs(60),
     ) {
         return reject(StatusCode::TOO_MANY_REQUESTS, "too many enrollment attempts; try again in a minute");

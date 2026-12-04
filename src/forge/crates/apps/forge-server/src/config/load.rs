@@ -98,6 +98,15 @@ impl ServerConfig {
             tracing::warn!("storage_allow_loopback is ignored: Object Storage was removed (D-180)");
         }
 
+        let enroll = cfg.security.rate_limit.enroll_per_minute;
+        if enroll > super::settings::DEFAULT_ENROLL_PER_MINUTE {
+            tracing::warn!(
+                enroll_per_minute = enroll,
+                "[security.rate_limit] enroll_per_minute is above the default of {}: enrollment tokens can be guessed faster",
+                super::settings::DEFAULT_ENROLL_PER_MINUTE
+            );
+        }
+
         if cfg.remote_access.is_some() {
             tracing::warn!("[remote_access] is ignored: WireGuard remote access was replaced by port tunnels (D-100)");
         }
@@ -160,6 +169,13 @@ impl ServerConfig {
         let r = &self.security.rate_limit;
         if r.enabled && r.per_ip_per_minute < 60 {
             anyhow::bail!("[security.rate_limit] per_ip_per_minute is at least 60");
+        }
+
+        if r.enroll_per_minute < super::settings::MIN_ENROLL_PER_MINUTE {
+            anyhow::bail!(
+                "[security.rate_limit] enroll_per_minute is at least {}",
+                super::settings::MIN_ENROLL_PER_MINUTE
+            );
         }
 
         // Never lock out the machine itself: with an allow list, loopback

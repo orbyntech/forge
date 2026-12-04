@@ -271,11 +271,22 @@ pub struct RateLimitSettings {
     pub enabled: bool,
     /// Requests from one address (an IPv6 /64) per minute.
     pub per_ip_per_minute: u32,
+    /// Enrollment attempts from one address per minute, on the agent
+    /// listener. It slows guessing of enrollment tokens. Read from the
+    /// config file only (D-213); raise it only for test rigs such as
+    /// `fleet-sim`, where every agent shares one address.
+    pub enroll_per_minute: u32,
 }
+
+/// Default for `[security.rate_limit] enroll_per_minute`.
+pub const DEFAULT_ENROLL_PER_MINUTE: u32 = 20;
+/// Lowest accepted `enroll_per_minute`: a handful of nodes behind one NAT can
+/// still enroll together.
+pub const MIN_ENROLL_PER_MINUTE: u32 = 5;
 
 impl Default for RateLimitSettings {
     fn default() -> Self {
-        Self { enabled: true, per_ip_per_minute: 1200 }
+        Self { enabled: true, per_ip_per_minute: 1200, enroll_per_minute: DEFAULT_ENROLL_PER_MINUTE }
     }
 }
 
