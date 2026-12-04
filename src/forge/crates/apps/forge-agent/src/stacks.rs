@@ -29,6 +29,7 @@ use forge_catalog::stacks::{
 use serde_json::{Value, json};
 use tokio::process::Command;
 
+use crate::private_file::write_private;
 use crate::stack_auth::DockerConfig;
 
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -228,24 +229,6 @@ pub(crate) fn ensure_dir_in(base: &str, dir: &str) -> Result<(), String> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750)).map_err(|e| format!("{dir}: {e}"))
 }
 
-pub(crate) fn write_private(path: &str, content: &str) -> Result<(), String> {
-    use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt;
-    let tmp = format!("{path}.forge-tmp");
-    let _ = std::fs::remove_file(&tmp);
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or(0))
-        .open(&tmp)
-        .map_err(|e| format!("{tmp}: {e}"))?;
-    f.write_all(content.as_bytes()).and_then(|()| f.sync_all()).map_err(|e| format!("{tmp}: {e}"))?;
-    drop(f);
-
-    std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
-}
-
 /// Walks an absolute host path from `/` one component at a time without
 /// following links (`O_NOFOLLOW`, `*at` calls). With `create`, missing
 /// folders are made (0755, root) the same way, so Docker never creates a
@@ -370,8 +353,8 @@ async fn deploy(
     recheck_links(&tree, part)?;
     compose_available(&tree).await?;
     ensure_dir(&part.dir)?;
-    write_private(&format!("{}/{COMPOSE_FILE}", part.dir), &to_yaml(&tree))?;
-    write_private(&format!("{}/{ENV_FILE}", part.dir), &render_env(&part.env))?;
+    write_private(Path::new(&format!("{}/{COMPOSE_FILE}", part.dir)), &to_yaml(&tree))?;
+    write_private(Path::new(&format!("{}/{ENV_FILE}", part.dir)), &render_env(&part.env))?;
     let project = part.project();
     let mut args =
         vec!["up", "--detach", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "600", "--pull"];

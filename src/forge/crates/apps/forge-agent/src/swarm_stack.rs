@@ -126,7 +126,7 @@ pub async fn deploy(part: &SwarmStackPart) -> Result<Value, String> {
     let write_file = file.clone();
     tokio::task::spawn_blocking(move || {
         crate::stacks::ensure_dir_in(SWARM_STACKS_DIR, &write_dir)?;
-        crate::stacks::write_private(&write_file, &yaml)
+        crate::private_file::write_private(std::path::Path::new(&write_file), &yaml)
     })
     .await
     .map_err(|e| e.to_string())??;

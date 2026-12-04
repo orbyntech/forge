@@ -61,6 +61,7 @@ pub mod node_analytics;
 pub mod node_receivers;
 pub mod pins;
 pub mod policy;
+mod private_file;
 pub mod probe;
 pub mod processes;
 #[cfg(windows)]

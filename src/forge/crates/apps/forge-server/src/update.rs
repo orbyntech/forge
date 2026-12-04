@@ -255,10 +255,6 @@ async fn download(c: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
     Ok(r.bytes().await.map_err(|e| e.to_string())?.to_vec())
 }
 
-fn sha256_hex(b: &[u8]) -> String {
-    forge_sdk::release::sha256_hex(b)
-}
-
 /// Files of a release this node needs: (asset name, where it goes, executable).
 fn plan(rel: &Release, exe: &Path, dist: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let t = target();
@@ -488,7 +484,7 @@ pub async fn apply(
         set_state("downloading", Some(format!("Downloading {asset}")));
         let bytes = download(&c, &rel.assets[asset]).await?;
         let want = sums.get(asset).ok_or_else(|| format!("{asset} is not listed in the signed SHA256SUMS"))?;
-        if &sha256_hex(&bytes) != want {
+        if &forge_sdk::release::sha256_hex(&bytes) != want {
             return Err(format!("{asset}: checksum mismatch"));
         }
 
