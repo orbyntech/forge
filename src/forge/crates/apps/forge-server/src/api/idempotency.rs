@@ -54,6 +54,24 @@ fn scope(caller: &Caller) -> String {
 
 /// Responses that can carry a credential or a revealed secret are never
 /// stored for replay (the same paths are never compressed).
+/// Routes (method and path as registered) whose answer carries a secret in a
+/// field the OpenAPI schema does not show (an untyped `Value`, or a type
+/// without a schema). A test checks that each one exists and that
+/// `super::never_compressed` covers it; typed answers are found from their schema.
+#[cfg_attr(not(test), allow(dead_code, reason = "read only by a test"))]
+const SECRET_ROUTES: &[(&str, &str)] = &[
+    ("POST", "/api/v1/api-keys"),
+    ("POST", "/api/v1/services/{id}/log-keys"),
+    ("POST", "/api/v1/webhooks"),
+    ("POST", "/api/v1/webhooks/{id}/rotate"),
+    ("POST", "/api/v1/enrollment-tokens"),
+    ("POST", "/api/v1/service-accounts/{id}/tokens"),
+    ("POST", "/api/v1/servers/{id}/files/grants"),
+    ("POST", "/api/v1/servers/{id}/files/grants/{grant}/reset-password"),
+    ("POST", "/api/v1/tunnel-grants"),
+    ("POST", "/api/v1/vault/items/{id}/reveal"),
+];
+
 fn storable_path(path: &str) -> bool {
     !super::NO_COMPRESSION.iter().any(|p| path.contains(p))
 }
@@ -271,13 +289,112 @@ async fn audit_replay(state: &AppState, caller: &Caller, path: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
+
+    /// Field names that carry a secret in a response body.
+    const SECRET_FIELDS: [&str; 9] = [
+        "secret",
+        "token",
+        "password",
+        "private_key",
+        "key_openssh",
+        "client_secret",
+        "access_token",
+        "refresh_token",
+        "api_key",
+    ];
+
+    /// Property names reachable from `schema`, following `$ref`s into `defs`.
+    fn field_names(
+        schema: &serde_json::Value,
+        defs: &serde_json::Value,
+        seen: &mut HashSet<String>,
+        out: &mut HashSet<String>,
+    ) {
+        if let Some(r) = schema.get("$ref").and_then(serde_json::Value::as_str) {
+            let name = r.rsplit('/').next().unwrap_or_default().to_owned();
+
+            if seen.insert(name.clone()) {
+                field_names(&defs[&name], defs, seen, out);
+            }
+
+            return;
+        }
+
+        if let Some(props) = schema.get("properties").and_then(serde_json::Value::as_object) {
+            for (k, v) in props {
+                out.insert(k.to_ascii_lowercase());
+                field_names(v, defs, seen, out);
+            }
+        }
+
+        for key in ["items", "additionalProperties"] {
+            if let Some(v) = schema.get(key) {
+                field_names(v, defs, seen, out);
+            }
+        }
+
+        for key in ["allOf", "anyOf", "oneOf"] {
+            for v in schema.get(key).and_then(serde_json::Value::as_array).into_iter().flatten() {
+                field_names(v, defs, seen, out);
+            }
+        }
+    }
+
+    /// Security review: no real route whose answer carries a secret field is
+    /// compressed (BREACH). Some are still stored, sealed, for replays (D-074).
+    #[test]
+    fn secret_bearing_routes_are_never_compressed() {
+        let doc = super::super::openapi::document("http://x");
+        let defs = &doc["components"]["schemas"];
+        let mut checked = 0;
+        let mut leaks = Vec::new();
+
+        for (path, item) in doc["paths"].as_object().into_iter().flatten() {
+            for (method, op) in item.as_object().into_iter().flatten() {
+                let mut names = HashSet::new();
+
+                for (_, resp) in op["responses"].as_object().into_iter().flatten() {
+                    let schema = &resp["content"]["application/json"]["schema"];
+                    field_names(schema, defs, &mut HashSet::new(), &mut names);
+                }
+
+                if names.iter().any(|n| SECRET_FIELDS.contains(&n.as_str())) {
+                    checked += 1;
+
+                    if !super::super::never_compressed(&path.to_ascii_lowercase()) {
+                        leaks.push(format!("{} {path}", method.to_uppercase()));
+                    }
+                }
+            }
+        }
+
+        // Routes whose secret the schema does not show are declared
+        for (method, path) in super::SECRET_ROUTES {
+            let known = doc["paths"][*path].get(method.to_ascii_lowercase()).is_some();
+            assert!(known, "SECRET_ROUTES names {method} {path}, which is not a route");
+            checked += 1;
+
+            if !super::super::never_compressed(&path.to_ascii_lowercase()) {
+                leaks.push(format!("{method} {path}"));
+            }
+        }
+
+        assert!(checked > 10, "only {checked} secret-bearing routes found: the schema walk is broken");
+        assert!(leaks.is_empty(), "secret-bearing routes that may be compressed: {leaks:#?}");
+    }
 
     /// Security review: a reveal or a token is never stored for replay.
     #[test]
     fn secret_bearing_paths_are_not_stored() {
-        for p in ["/api/v1/vault/items/x/reveal", "/api/v1/auth/totp", "/api/v1/me/password", "/api/v1/api-keys/token"]
+        let doc = super::super::openapi::document("http://x");
+
+        for p in
+            ["/api/v1/vault/items/{id}/reveal", "/api/v1/auth/totp", "/api/v1/me/password", "/api/v1/enrollment-tokens"]
         {
+            assert!(doc["paths"][p].get("post").is_some(), "{p} is not a route");
             assert!(!storable_path(p), "{p}");
         }
 

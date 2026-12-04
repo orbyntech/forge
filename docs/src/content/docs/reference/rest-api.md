@@ -45,7 +45,7 @@ for 24 hours. The `forge` CLI sends one with every change.
 | Same key, same request | The stored response again: same status and body, with `Idempotent-Replayed: true`. Nothing runs again; the replay is audited as `idempotency.replay` (path only) |
 | Same key, still running | `409` `idempotency_in_progress` with `Retry-After: 1` |
 | Same key, different request | `422` `idempotency_key_reused`. The request is compared by method, path with query, and body |
-| What is stored | Only `2xx` answers with a JSON or empty body up to 256 KiB, encrypted with the server's vault key, because some carry a one-time secret. Answers on sign-in, token, reveal and other secret-bearing paths (`/auth/`, `/oauth/`, `/me/`, `/secrets`, `/vault/`, `reveal`, `token`, `/sftp`, `grant`, `/enroll`, `/mcp`) are never stored: the header is ignored there |
+| What is stored | Only `2xx` answers with a JSON or empty body up to 256 KiB, encrypted with the server's vault key, because some carry a one-time secret. Answers on sign-in, token, reveal and other secret-bearing paths (`/auth/`, `/oauth/`, `/me/`, `/secrets`, `/vault/`, `reveal`, `token`, `/sftp`, `grant`, `/enroll`, `/mcp`) are never stored: the header is ignored there. Secret-bearing answers, including new API, log and webhook keys and SSH certificates, are never compressed |
 | Limit | 1,000 unexpired keys per person and credential kind; beyond that, requests run without a stored answer |
 | Failures | Any other answer (`4xx`, `5xx`, a step-up demand) frees the key, so a retry runs again |
 | Lifetime | 24 hours. A key whose request was cut off by a server restart is free again after 10 minutes |
