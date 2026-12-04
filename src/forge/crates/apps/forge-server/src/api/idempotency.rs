@@ -80,7 +80,7 @@ fn fingerprint(method: &Method, path_and_query: &str, body: &[u8]) -> String {
 fn in_progress() -> Response {
     let mut r = ApiError::new(
         StatusCode::CONFLICT,
-        "idempotency_in_progress",
+        crate::error_codes::IDEMPOTENCY_IN_PROGRESS,
         "a request with this Idempotency-Key is still running; retry shortly",
     )
     .into_response();
@@ -94,7 +94,7 @@ fn replay(state: &AppState, rec: &IdempotencyRecord, request_hash: &str) -> Resp
     if rec.request_hash != request_hash {
         return ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "idempotency_key_reused",
+            crate::error_codes::IDEMPOTENCY_KEY_REUSED,
             "this Idempotency-Key was used for a different request; use a new key",
         )
         .into_response();
@@ -108,7 +108,8 @@ fn replay(state: &AppState, rec: &IdempotencyRecord, request_hash: &str) -> Resp
         Ok(b) => b.unwrap_or_default(),
         Err(e) => {
             tracing::error!(error = %e, "stored idempotent response cannot be opened");
-            return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error").into_response();
+            return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, crate::error_codes::INTERNAL, "internal error")
+                .into_response();
         }
     };
 
@@ -161,7 +162,12 @@ pub async fn guard(State(state): State<AppState>, req: Request, next: Next) -> R
     let bytes: Bytes = match axum::body::to_bytes(body, super::MAX_BODY).await {
         Ok(b) => b,
         Err(_) => {
-            return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "request body too large").into_response();
+            return ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                crate::error_codes::TOO_LARGE,
+                "request body too large",
+            )
+            .into_response();
         }
     };
 
@@ -214,7 +220,8 @@ pub async fn guard(State(state): State<AppState>, req: Request, next: Next) -> R
 
     let Ok(bytes) = axum::body::to_bytes(body, usize::try_from(MAX_STORED).unwrap_or(usize::MAX)).await else {
         release(state, principal, key).await;
-        return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error").into_response();
+        return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, crate::error_codes::INTERNAL, "internal error")
+            .into_response();
     };
 
     let sealed =
@@ -251,7 +258,7 @@ pub async fn guard(State(state): State<AppState>, req: Request, next: Next) -> R
 async fn audit_replay(state: &AppState, caller: &Caller, path: &str) {
     let ev = forge_core::model::AuditEvent::new(
         caller.principal().to_string(),
-        "idempotency.replay",
+        forge_core::audit_actions::IDEMPOTENCY_REPLAY,
         forge_core::EntityRef::platform(),
         forge_core::model::AuditOutcome::Success,
     )

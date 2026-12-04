@@ -135,7 +135,7 @@ pub async fn run(
                     let Some(env) = env else {
                         return Err(ApiError::new(
                             axum::http::StatusCode::CONFLICT,
-                            "agent_update_required",
+                            crate::error_codes::AGENT_UPDATE_REQUIRED,
                             "this node's agent does not return environment values; update the agent (Software → Updates → Agents)",
                         ));
                     };
@@ -148,7 +148,7 @@ pub async fn run(
 
                     caller
                         .audit(
-                            "container.env.reveal",
+                            forge_core::audit_actions::CONTAINER_ENV_REVEAL,
                             &resource,
                             Some(server.workspace_id),
                             json!({ "container": req.id, "variables": count, "job_id": j.id }),

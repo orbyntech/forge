@@ -146,7 +146,7 @@ pub async fn create_enrollment_token(
 
     caller
         .audit(
-            "server.enrollment_token.create",
+            forge_core::audit_actions::SERVER_ENROLLMENT_TOKEN_CREATE,
             &scope,
             Some(org),
             json!({ "token_id": token.id, "ttl_minutes": ttl, "cluster_id": req.cluster_id }),
@@ -220,7 +220,7 @@ pub async fn revoke(
 
     caller
         .audit(
-            "server.revoke",
+            forge_core::audit_actions::SERVER_REVOKE,
             &EntityRef::server(id),
             Some(server.workspace_id),
             json!({ "cert_serial": server.cert_serial }),
@@ -270,7 +270,7 @@ pub async fn remove(
     crate::names::poke();
     caller
         .audit(
-            "server.remove",
+            forge_core::audit_actions::SERVER_REMOVE,
             &EntityRef::server(id),
             Some(server.workspace_id),
             json!({
@@ -309,11 +309,7 @@ async fn confirm(
         // Same throttle as step-up: an inline code is no side door for guessing.
         let key = format!("step-up:{}", caller.session.user.id);
         if !state.login_throttle.allowed(&key) {
-            return Err(ApiError::new(
-                axum::http::StatusCode::TOO_MANY_REQUESTS,
-                "throttled",
-                "too many attempts; try again in 15 minutes",
-            ));
+            return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
         }
 
         if code.is_empty() || state.identity.verify_step_up(&caller.session.user, code).await.is_err() {
@@ -405,7 +401,7 @@ pub async fn rename(
     state.store.rename_server(id, new).await?;
     caller
         .audit(
-            "server.rename",
+            forge_core::audit_actions::SERVER_RENAME,
             &EntityRef::server(id),
             Some(server.workspace_id),
             json!({ "from": server.display_name, "to": new, "hostname": server.hostname }),

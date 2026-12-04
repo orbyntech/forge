@@ -128,7 +128,7 @@ async fn check_site(state: &AppState, site: &mut Site, principal: Principal, ctx
 
             let ev = AuditEvent::new(
                 principal.to_string(),
-                "site.certificate.renew",
+                forge_core::audit_actions::SITE_CERTIFICATE_RENEW,
                 EntityRef::new(EntityKind::Server, edge),
                 if ok { AuditOutcome::Success } else { AuditOutcome::Failure },
             )

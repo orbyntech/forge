@@ -160,6 +160,6 @@ pub async fn cancel(State(state): State<AppState>, caller: Caller, Path(id): Pat
 
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::new(StatusCode::CONFLICT, "conflict", "job already finished"))
+        Err(ApiError::new(StatusCode::CONFLICT, crate::error_codes::CONFLICT, "job already finished"))
     }
 }

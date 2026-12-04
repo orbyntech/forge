@@ -239,7 +239,7 @@ pub async fn create(
     state.store.put_certificate(&cert).await?;
     caller
         .audit(
-            "certificate.upload",
+            forge_core::audit_actions::CERTIFICATE_UPLOAD,
             &EntityRef::workspace(ws),
             Some(ws),
             json!({ "certificate": id, "name": cert.name, "domains": cert.domains, "not_after": cert.not_after, "fingerprint": cert.fingerprint }),
@@ -264,7 +264,7 @@ pub async fn delete(
     state.store.delete_certificate(cert.id).await?;
     caller
         .audit(
-            "certificate.delete",
+            forge_core::audit_actions::CERTIFICATE_DELETE,
             &EntityRef::workspace(ws),
             Some(ws),
             json!({ "certificate": cert.id, "name": cert.name }),

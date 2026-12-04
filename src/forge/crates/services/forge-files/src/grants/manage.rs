@@ -33,7 +33,7 @@ impl FileService {
         let server = self.server(server_id).await?;
 
         if !ctx.mfa {
-            self.denied(actor, "file.grant.create", &server, "MFA required").await;
+            self.denied(actor, forge_core::audit_actions::FILE_GRANT_CREATE, &server, "MFA required").await;
             return Err(FileError::StepUp("creating SFTP access needs a recent MFA check".into()));
         }
 
@@ -316,7 +316,14 @@ impl FileService {
         let token = random_token::<32>();
         g.token_hash = sha256_hex(token.as_bytes());
         repo.put_grant(&g).await.map_err(|e| FileError::Internal(e.to_string()))?;
-        self.record(actor, "file.grant.reset_password", &server, AuditOutcome::Success, json!({ "grant": g.id })).await;
+        self.record(
+            actor,
+            forge_core::audit_actions::FILE_GRANT_RESET_PASSWORD,
+            &server,
+            AuditOutcome::Success,
+            json!({ "grant": g.id }),
+        )
+        .await;
         let _ = self.grant_drops.send(g.id.clone());
 
         Ok(IssuedGrant { grant: g, token })
@@ -397,7 +404,14 @@ impl FileService {
             repo.put_grant(&g).await.map_err(|e| FileError::Internal(e.to_string()))?;
         }
 
-        self.record(actor, "file.grant.revoke", &server, AuditOutcome::Success, json!({ "grant": g.id })).await;
+        self.record(
+            actor,
+            forge_core::audit_actions::FILE_GRANT_REVOKE,
+            &server,
+            AuditOutcome::Success,
+            json!({ "grant": g.id }),
+        )
+        .await;
         let _ = self.grant_drops.send(g.id.clone());
 
         Ok(g)

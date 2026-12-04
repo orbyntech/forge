@@ -113,7 +113,14 @@ pub async fn put_ssh(
     if let Some(reason) =
         endpoint_belongs_to(&state, &caller, &server, host, req.port, &req.host_key_fingerprint).await?
     {
-        caller.audit_denied("server.ssh_endpoint", &EntityRef::server(id), Some(server.workspace_id), &reason).await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::SERVER_SSH_ENDPOINT,
+                &EntityRef::server(id),
+                Some(server.workspace_id),
+                &reason,
+            )
+            .await;
         return Err(ApiError::bad_request(reason));
     }
 
@@ -127,7 +134,7 @@ pub async fn put_ssh(
     state.store.put_ssh_endpoint(&endpoint).await?;
     caller
         .audit(
-            "server.ssh_endpoint",
+            forge_core::audit_actions::SERVER_SSH_ENDPOINT,
             &EntityRef::server(id),
             Some(server.workspace_id),
             json!({ "host": endpoint.host, "port": endpoint.port, "host_key": endpoint.host_key_fingerprint }),

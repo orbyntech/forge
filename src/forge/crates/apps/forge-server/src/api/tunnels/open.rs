@@ -68,7 +68,7 @@ pub async fn open(
 
         caller
             .audit_denied(
-                "network.tunnel.open",
+                forge_core::audit_actions::NETWORK_TUNNEL_OPEN,
                 &resource,
                 Some(server.workspace_id),
                 &format!("{} port {}: {why}", entry.label, entry.port),
@@ -135,7 +135,7 @@ pub async fn open(
 
     caller
         .audit(
-            "network.tunnel.open",
+            forge_core::audit_actions::NETWORK_TUNNEL_OPEN,
             &resource,
             Some(server.workspace_id),
             json!({

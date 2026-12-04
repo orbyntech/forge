@@ -336,7 +336,7 @@ pub async fn test_channel(
             let e = TestError::Cooldown(secs).to_string();
             caller.audit_denied(AUDIT_CHANNEL_TEST, &EntityRef::workspace(ws), Some(ws), &e).await;
 
-            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", e));
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, crate::error_codes::RATE_LIMITED, e));
         }
         // A request may have left before this failure: it is on record
         // either way.

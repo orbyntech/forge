@@ -88,7 +88,7 @@ pub async fn create(
     state.analytics_maps.nudge();
     caller
         .audit(
-            "service.create",
+            forge_core::audit_actions::SERVICE_CREATE,
             &ns_ref(ns_id),
             Some(app.workspace_id),
             json!({ "service": app.name, "runtime": app.runtime, "vault_items": items }),

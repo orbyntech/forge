@@ -100,7 +100,7 @@ pub async fn ensure(
         "root": root.id, "kind": root.kind, "spec": root.spec, "read_only": false,
         "service_id": app.id, "service": app.name, "automatic": true,
     });
-    record(audit, actor, "file.root.create", app, server.id, details).await;
+    record(audit, actor, forge_core::audit_actions::FILE_ROOT_CREATE, app, server.id, details).await;
 
     Ok(Some(root))
 }
@@ -124,7 +124,7 @@ pub async fn remove(
         {
             files.delete_root(&r.id).await?;
             let details = json!({ "root": r.id, "service_id": app.id, "service": app.name, "automatic": true });
-            record(audit, actor, "file.root.delete", app, server_id, details).await;
+            record(audit, actor, forge_core::audit_actions::FILE_ROOT_DELETE, app, server_id, details).await;
             n += 1;
         }
     }

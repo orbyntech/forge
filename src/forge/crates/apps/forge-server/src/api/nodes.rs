@@ -215,7 +215,7 @@ pub async fn onboard(
 
     caller
         .audit(
-            "node.onboard",
+            forge_core::audit_actions::NODE_ONBOARD,
             &EntityRef::new(EntityKind::Workspace, ws),
             Some(ws),
             json!({ "target": format!("{}@{}:{}", target.username, target.host, target.port), "job_id": job.id, "host_key": target.host_key_fingerprint, "keep_credential": req.keep_credential }),
@@ -285,10 +285,13 @@ pub async fn download(
     let (path, sum) = state.dist.binary(&os, &arch, &bin).ok_or_else(|| ApiError::not_found("no such agent build"))?;
 
     // Public and large: streamed in chunks, and only so many at once.
-    let permit =
-        state.downloads.clone().try_acquire_owned().map_err(|_| {
-            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "busy", "too many downloads; try again shortly")
-        })?;
+    let permit = state.downloads.clone().try_acquire_owned().map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            crate::error_codes::BUSY,
+            "too many downloads; try again shortly",
+        )
+    })?;
     let file = tokio::fs::File::open(&path).await.map_err(DomainError::internal)?;
     let len = file.metadata().await.map_err(DomainError::internal)?.len();
     let stream = futures::stream::unfold((file, permit), |(mut file, permit)| async move {
@@ -366,7 +369,7 @@ pub async fn delete_secret(
     state.store.delete_secret(id).await?;
     caller
         .audit(
-            "secret.delete",
+            forge_core::audit_actions::SECRET_DELETE,
             &EntityRef::new(EntityKind::Workspace, rec.workspace_id),
             Some(rec.workspace_id),
             json!({ "secret_id": id, "label": rec.label }),

@@ -229,7 +229,7 @@ pub(crate) async fn start_install(state: &AppState, caller: &Caller, req: Instal
         let job = submit(state, caller, &inst, "install").await?;
         caller
             .audit(
-                "package.install",
+                forge_core::audit_actions::PACKAGE_INSTALL,
                 &EntityRef::server(server.id),
                 Some(server.workspace_id),
                 json!({ "package": inst.package, "version": inst.version, "params": inst.params, "job_id": job.id }),

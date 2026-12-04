@@ -140,7 +140,7 @@ pub async fn create(
     state.store.create_cluster(&c).await?;
     caller
         .audit(
-            "cluster.create",
+            forge_core::audit_actions::CLUSTER_CREATE,
             &EntityRef::cluster(c.id),
             Some(ws),
             json!({ "name": c.name, "mode": c.mode.as_str() }),
@@ -181,7 +181,14 @@ pub async fn update(
     }
 
     state.store.update_cluster(&c).await?;
-    caller.audit("cluster.update", &EntityRef::cluster(id), Some(c.workspace_id), json!({ "name": c.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::CLUSTER_UPDATE,
+            &EntityRef::cluster(id),
+            Some(c.workspace_id),
+            json!({ "name": c.name }),
+        )
+        .await;
 
     Ok(Json(c))
 }
@@ -205,7 +212,14 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     forge_core::ports::ClusterProfileRepository::delete_cluster_profile(&state.store, id).await?;
     forge_core::ports::FabricRepository::delete_fabric(&state.store, id).await?;
     state.store.delete_cluster(id).await?;
-    caller.audit("cluster.delete", &EntityRef::cluster(id), Some(c.workspace_id), json!({ "name": c.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::CLUSTER_DELETE,
+            &EntityRef::cluster(id),
+            Some(c.workspace_id),
+            json!({ "name": c.name }),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -307,7 +321,7 @@ pub async fn assign(
 
     caller
         .audit(
-            "server.assign",
+            forge_core::audit_actions::SERVER_ASSIGN,
             &EntityRef::new(EntityKind::Server, id),
             Some(server.workspace_id),
             json!({ "cluster_id": req.cluster_id, "environment_id": req.environment_id }),

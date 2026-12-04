@@ -211,7 +211,7 @@ async fn check_cluster(state: &AppState, cluster: ClusterId) -> Result<(), Strin
 
         let ev = AuditEvent::new(
             "system:ingress-health",
-            "ingress.dns.failover",
+            forge_core::audit_actions::INGRESS_DNS_FAILOVER,
             EntityRef::new(EntityKind::Cluster, cluster),
             if ok { AuditOutcome::Success } else { AuditOutcome::Failure },
         )

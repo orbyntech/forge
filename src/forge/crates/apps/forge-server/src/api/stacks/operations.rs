@@ -146,7 +146,7 @@ pub async fn deploy(
     let jobs = deploy_jobs(&state, &caller, &stack, &p, revision, &input.services, input.pull).await?;
     caller
         .audit(
-            "stack.deploy",
+            forge_core::audit_actions::STACK_DEPLOY,
             &ns_ref(stack.environment_id),
             Some(stack.workspace_id),
             json!({
@@ -195,7 +195,7 @@ pub async fn services(
     let job = submit(&state, &caller, &stack, payload).await?;
     caller
         .audit(
-            "stack.service",
+            forge_core::audit_actions::STACK_SERVICE,
             &ns_ref(stack.environment_id),
             Some(stack.workspace_id),
             json!({ "stack": stack.name, "server_id": input.server_id, "action": input.action, "services": input.services }),
@@ -269,7 +269,11 @@ pub async fn logs(
                 return Ok(Json(json!({ "job_id": j.id, "logs": j.state.pointer("/output/logs") })));
             }
             JobStatus::Failed | JobStatus::Cancelled => {
-                return Err(ApiError::new(StatusCode::BAD_GATEWAY, "node_error", j.last_error.unwrap_or_default()));
+                return Err(ApiError::new(
+                    StatusCode::BAD_GATEWAY,
+                    crate::error_codes::NODE_ERROR,
+                    j.last_error.unwrap_or_default(),
+                ));
             }
             _ if tokio::time::Instant::now() >= deadline => {
                 return Ok(Json(json!({ "job_id": j.id, "status": "running" })));
@@ -325,7 +329,7 @@ pub async fn down(
 
     caller
         .audit(
-            "stack.down",
+            forge_core::audit_actions::STACK_DOWN,
             &ns_ref(stack.environment_id),
             Some(stack.workspace_id),
             json!({ "stack": stack.name, "volumes_removed": input.volumes, "nodes": jobs.len() }),

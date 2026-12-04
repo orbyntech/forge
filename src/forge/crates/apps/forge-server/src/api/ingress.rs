@@ -157,7 +157,7 @@ pub async fn put(
         .await?;
     caller
         .audit(
-            "cluster.profile.update",
+            forge_core::audit_actions::CLUSTER_PROFILE_UPDATE,
             &EntityRef::cluster(id),
             Some(cluster.workspace_id),
             json!({ "profile": profile }),
@@ -272,7 +272,7 @@ pub async fn apply(State(state): State<AppState>, caller: Caller, Path(id): Path
     save_status(&state, id, &profile, status).await?;
     caller
         .audit(
-            "cluster.profile.apply",
+            forge_core::audit_actions::CLUSTER_PROFILE_APPLY,
             &EntityRef::cluster(id),
             Some(cluster.workspace_id),
             json!({ "cluster": cluster.name }),
@@ -313,7 +313,7 @@ pub async fn remove(
     save_status(&state, id, &profile, status).await?;
     caller
         .audit(
-            "cluster.profile.remove",
+            forge_core::audit_actions::CLUSTER_PROFILE_REMOVE,
             &EntityRef::cluster(id),
             Some(cluster.workspace_id),
             json!({ "cluster": cluster.name }),

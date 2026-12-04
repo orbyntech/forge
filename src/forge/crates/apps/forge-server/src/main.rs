@@ -70,7 +70,10 @@ async fn main() -> anyhow::Result<()> {
                 let name = |v: bool| if v { "required" } else { "off" };
                 tracing::info!(old = old.map(name), new = name(new), "MFA setting");
                 app.state
-                    .audit_system("config.mfa", serde_json::json!({ "old": old.map(name), "new": name(new) }))
+                    .audit_system(
+                        forge_core::audit_actions::CONFIG_MFA,
+                        serde_json::json!({ "old": old.map(name), "new": name(new) }),
+                    )
                     .await;
             }
 
@@ -78,7 +81,7 @@ async fn main() -> anyhow::Result<()> {
                 tracing::info!(from = %a.from, to = %a.to, "update completed");
                 app.state
                     .audit_system(
-                        "system.update.completed",
+                        forge_core::audit_actions::SYSTEM_UPDATE_COMPLETED,
                         serde_json::json!({ "from": a.from, "to": a.to, "backup": a.backup }),
                     )
                     .await;
@@ -89,7 +92,7 @@ async fn main() -> anyhow::Result<()> {
                 tracing::error!(from = %a.from, to = %a.to, "update installed, but the server restarted into the old version");
                 app.state
                     .audit_system(
-                        "system.update.failed",
+                        forge_core::audit_actions::SYSTEM_UPDATE_FAILED,
                         serde_json::json!({ "from": a.from, "to": a.to, "reason": "restarted into the old version" }),
                     )
                     .await;
@@ -113,7 +116,7 @@ async fn main() -> anyhow::Result<()> {
                         tracing::error!(error = %e, "update installed, but the server cannot restart itself");
                         app.state
                             .audit_system(
-                                "system.update.failed",
+                                forge_core::audit_actions::SYSTEM_UPDATE_FAILED,
                                 serde_json::json!({ "to": forge_server::update::status().latest.map(|r| r.version), "reason": e }),
                             )
                             .await;
@@ -147,7 +150,7 @@ async fn main() -> anyhow::Result<()> {
             let keys = forge_core::ports::ApiKeyRepository::delete_user_api_keys(&state.store, user.id).await?;
             state
                 .audit_system(
-                    "auth.mfa.reset",
+                    forge_core::audit_actions::AUTH_MFA_RESET,
                     serde_json::json!({
                         "user": user.id,
                         "passkeys_removed": removed,

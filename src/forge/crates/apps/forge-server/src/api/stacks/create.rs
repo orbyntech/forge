@@ -159,7 +159,7 @@ pub(crate) async fn create_stack(
     state.store.create_stack(&stack, &rev).await?;
     caller
         .audit(
-            "stack.create",
+            forge_core::audit_actions::STACK_CREATE,
             &ns_ref(ns.id),
             Some(ns.workspace_id),
             json!({

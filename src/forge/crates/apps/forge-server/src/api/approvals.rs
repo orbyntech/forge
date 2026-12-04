@@ -8,7 +8,7 @@
 
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::http::{HeaderMap, Request, header};
 use axum::{Extension, Json};
 use forge_core::model::{Approval, SessionKind};
 use forge_core::ports::ApprovalRepository;
@@ -125,7 +125,7 @@ fn owner_not_connector(caller: &Caller, a: &Approval) -> ApiResult<()> {
 async fn refused(caller: &Caller, a: &Approval, e: ApiError) -> ApiError {
     caller
         .audit_denied(
-            "mcp.approval.decide",
+            forge_core::audit_actions::MCP_APPROVAL_DECIDE,
             &EntityRef::platform(),
             None,
             &format!("{} ({}): {}", a.id, a.action, e.message),
@@ -174,7 +174,12 @@ pub async fn deny(State(state): State<AppState>, caller: Caller, Path(id): Path<
     }
 
     caller
-        .audit_denied("mcp.approval.decide", &EntityRef::platform(), None, &format!("{} denied: {}", a.action, a.id))
+        .audit_denied(
+            forge_core::audit_actions::MCP_APPROVAL_DECIDE,
+            &EntityRef::platform(),
+            None,
+            &format!("{} denied: {}", a.action, a.id),
+        )
         .await;
     let a = load(&state, &caller, &id).await?;
 
@@ -199,11 +204,7 @@ pub async fn approve(
     }
 
     if a.mfa_required && state.config.mfa_required() && !caller.ctx().mfa {
-        let e = ApiError::new(
-            StatusCode::FORBIDDEN,
-            "step_up_required",
-            "this action needs an MFA-verified session: verify it's you, then approve",
-        );
+        let e = ApiError::step_up_required("this action needs an MFA-verified session: verify it's you, then approve");
         return Err(refused(&caller, &a, e).await);
     }
 
@@ -214,7 +215,7 @@ pub async fn approve(
 
     caller
         .audit(
-            "mcp.approval.decide",
+            forge_core::audit_actions::MCP_APPROVAL_DECIDE,
             &EntityRef::platform(),
             None,
             json!({ "approval": a.id, "action": a.action, "approved": true, "requester": a.requester }),

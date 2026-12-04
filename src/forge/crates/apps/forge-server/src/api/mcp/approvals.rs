@@ -65,11 +65,16 @@ pub(crate) async fn queue(
     };
     state.store.create_approval(&a).await.map_err(|e| (-32603, e.to_string()))?;
     let actor = forge_core::Principal::User(c.user_id).to_string();
-    let ev = AuditEvent::new(&actor, "mcp.approval.request", EntityRef::platform(), AuditOutcome::Success)
-        .with_details(json!({
-            "approval": a.id, "tool": t.name, "summary": a.summary,
-            "via": { "connector": c.client_name, "client_id": c.client_id, "connection": c.id, "mode": c.mode },
-        }));
+    let ev = AuditEvent::new(
+        &actor,
+        forge_core::audit_actions::MCP_APPROVAL_REQUEST,
+        EntityRef::platform(),
+        AuditOutcome::Success,
+    )
+    .with_details(json!({
+        "approval": a.id, "tool": t.name, "summary": a.summary,
+        "via": { "connector": c.client_name, "client_id": c.client_id, "connection": c.id, "mode": c.mode },
+    }));
 
     if let Err(e) = state.audit.append(ev).await {
         tracing::error!(error = %e, "audit write failed");
@@ -91,11 +96,16 @@ pub(crate) async fn queue(
 /// (mode, destructive, MFA, rate limit). Handlers audit their own denials.
 pub(crate) async fn denied(state: &AppState, c: &AgentConnection, tool: &str, reason: &str) {
     let actor = forge_core::Principal::User(c.user_id).to_string();
-    let ev =
-        AuditEvent::new(&actor, "mcp.tool.denied", EntityRef::platform(), AuditOutcome::Denied).with_details(json!({
-            "tool": tool, "reason": reason,
-            "via": { "connector": c.client_name, "client_id": c.client_id, "connection": c.id, "mode": c.mode },
-        }));
+    let ev = AuditEvent::new(
+        &actor,
+        forge_core::audit_actions::MCP_TOOL_DENIED,
+        EntityRef::platform(),
+        AuditOutcome::Denied,
+    )
+    .with_details(json!({
+        "tool": tool, "reason": reason,
+        "via": { "connector": c.client_name, "client_id": c.client_id, "connection": c.id, "mode": c.mode },
+    }));
 
     if let Err(e) = state.audit.append(ev).await {
         tracing::error!(error = %e, "audit write failed");

@@ -427,8 +427,11 @@ impl russh_sftp::server::Handler for SftpSession {
             }
         }
 
-        self.audit("file.list", json!({ "root": root, "path": p.to_string(), "entries": files.len(), "via": "sftp" }))
-            .await;
+        self.audit(
+            forge_core::audit_actions::FILE_LIST,
+            json!({ "root": root, "path": p.to_string(), "entries": files.len(), "via": "sftp" }),
+        )
+        .await;
 
         Ok(Name { id, files })
     }
@@ -575,7 +578,7 @@ impl russh_sftp::server::Handler for SftpSession {
                 self.record_usage(0, true).await;
                 result?;
                 self.audit(
-                    "file.sftp.upload",
+                    forge_core::audit_actions::FILE_SFTP_UPLOAD,
                     json!({ "root": up.root, "path": up.path.to_string(), "size": up.next }),
                 )
                 .await;
@@ -584,8 +587,11 @@ impl russh_sftp::server::Handler for SftpSession {
                 self.record_usage(0, true).await;
 
                 if sent > 0 {
-                    self.audit("file.sftp.download", json!({ "root": root, "path": path.to_string(), "bytes": sent }))
-                        .await;
+                    self.audit(
+                        forge_core::audit_actions::FILE_SFTP_DOWNLOAD,
+                        json!({ "root": root, "path": path.to_string(), "bytes": sent }),
+                    )
+                    .await;
                 }
             }
             Some(Open::Dir { .. }) => {}

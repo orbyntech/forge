@@ -132,7 +132,7 @@ pub(crate) async fn prepare(
             .await;
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
-            "agent_update_required",
+            crate::error_codes::AGENT_UPDATE_REQUIRED,
             "this node's agent does not bind terminal certificates to the node, so a root certificate would also              work on other such nodes. Update the agent (Software → Updates → Agents), or sign in with another account",
         ));
     }
@@ -200,7 +200,7 @@ pub(crate) async fn auto_endpoint(
     state.store.put_ssh_endpoint(&endpoint).await?;
     caller
         .audit(
-            "server.ssh_endpoint",
+            forge_core::audit_actions::SERVER_SSH_ENDPOINT,
             &EntityRef::server(server.id),
             Some(server.workspace_id),
             json!({ "host": endpoint.host, "port": endpoint.port, "host_key": endpoint.host_key_fingerprint, "source": "agent" }),

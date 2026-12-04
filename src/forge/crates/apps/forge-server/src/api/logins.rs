@@ -123,7 +123,14 @@ pub async fn set(
 
     let before = state.store.logins_of(id).await?;
     state.store.set_logins(id, &logins, state.clock.now()).await?;
-    caller.audit("server.logins.update", &EntityRef::server(id), None, json!({ "from": before, "to": logins })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::SERVER_LOGINS_UPDATE,
+            &EntityRef::server(id),
+            None,
+            json!({ "from": before, "to": logins }),
+        )
+        .await;
 
     Ok(Json(json!({ "logins": logins })))
 }
@@ -169,17 +176,21 @@ pub async fn create_account(
         Duration::from_secs(120),
     );
     state.hub.enqueue(id, &body.operation_id, signed).map_err(|e| ApiError::conflict(e.to_string()))?;
-    let r = state
-        .hub
-        .wait(&body.operation_id, Duration::from_secs(60))
-        .await
-        .ok_or_else(|| ApiError::new(StatusCode::GATEWAY_TIMEOUT, "timeout", "the node did not answer in time"))?;
+    let r = state.hub.wait(&body.operation_id, Duration::from_secs(60)).await.ok_or_else(|| {
+        ApiError::new(StatusCode::GATEWAY_TIMEOUT, crate::error_codes::TIMEOUT, "the node did not answer in time")
+    })?;
     let target = EntityRef::server(id);
     let details = json!({ "name": name, "sudo": req.sudo });
 
     if !r.ok {
         caller
-            .audit_failed("server.terminal_account.create", &target, Some(node.workspace_id), details, &r.error)
+            .audit_failed(
+                forge_core::audit_actions::SERVER_TERMINAL_ACCOUNT_CREATE,
+                &target,
+                Some(node.workspace_id),
+                details,
+                &r.error,
+            )
             .await;
         return Err(ApiError::conflict(format!("the node refused: {}", r.error)));
     }
@@ -187,7 +198,7 @@ pub async fn create_account(
     let created = serde_json::from_str::<Value>(&r.output).ok().and_then(|v| v["created"].as_bool()).unwrap_or(false);
     caller
         .audit(
-            "server.terminal_account.create",
+            forge_core::audit_actions::SERVER_TERMINAL_ACCOUNT_CREATE,
             &target,
             Some(node.workspace_id),
             json!({ "name": name, "sudo": req.sudo, "created": created }),
@@ -198,7 +209,12 @@ pub async fn create_account(
         let mut after = before.clone();
         after.push(name.clone());
         caller
-            .audit("server.logins.update", &target, Some(node.workspace_id), json!({ "from": before, "to": after }))
+            .audit(
+                forge_core::audit_actions::SERVER_LOGINS_UPDATE,
+                &target,
+                Some(node.workspace_id),
+                json!({ "from": before, "to": after }),
+            )
             .await;
     }
 

@@ -41,6 +41,7 @@ pub mod docker_engine;
 pub mod docker_resources;
 pub mod endpoints;
 pub mod error;
+pub mod error_codes;
 pub mod events;
 pub mod facts;
 pub mod file_transport;

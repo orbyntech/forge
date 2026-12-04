@@ -102,7 +102,7 @@ pub(crate) async fn agent_shell_target(state: &AppState, caller: &Caller, id: Se
         Some((f, _)) if f.get("container_exec").and_then(serde_json::Value::as_bool) != Some(true) => {
             Err(ApiError::new(
                 axum::http::StatusCode::CONFLICT,
-                "agent_update_required",
+                crate::error_codes::AGENT_UPDATE_REQUIRED,
                 "container shells need a current agent on a Linux node whose helper is pinned: update the agent \
                  (Software → Updates → Agents), or pass `login` to use SSH",
             ))

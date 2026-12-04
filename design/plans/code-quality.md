@@ -1025,6 +1025,17 @@ log misses half.
 - `ApiError::throttled()` and `ApiError::step_up_required()` constructors
   beside the existing `bad_request` and `not_found`.
 
+### Progress
+
+- Done in C3. `forge-core/src/audit_actions.rs` holds the 176 audit action
+  names used by `forge-server`, `forge-files`, `forge-file-gateway` and
+  `forge-plugin-host`; every call site uses the constant. The two older
+  constants for the same strings (`AUDIT_REMOVED`, `AUDIT_DEPLOY`) are now
+  aliases of it.
+- `forge-server/src/error_codes.rs` holds the 50 API error codes;
+  `ApiError::throttled` and `ApiError::step_up_required` replace the repeated
+  `ApiError::new(…, "throttled" | "step_up_required", …)` calls.
+
 ### Done when
 
 Audit action names and error codes are each defined once.
@@ -1623,7 +1634,7 @@ Update this table in the pull request that finishes an item.
 | R7 | Blocking I/O in async | Medium | Open |
 | R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |
-| R10 | Audit and error-code constants | Medium | Open |
+| R10 | Audit and error-code constants | Medium | Done (C3) |
 | R11 | Idempotency test on a non-existent route | Medium | Open |
 | R12 | Per-row queries | Medium | Open |
 | R13 | Low-impact Rust items | Low | Open |

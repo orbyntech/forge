@@ -57,9 +57,10 @@ pub async fn challenge(
     }
 
     let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
-    let c = state.login_challenges.issue(q.login.as_deref(), Some(ip)).ok_or_else(|| {
-        ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many sign-in attempts; try later")
-    })?;
+    let c = state
+        .login_challenges
+        .issue(q.login.as_deref(), Some(ip))
+        .ok_or_else(|| ApiError::throttled("too many sign-in attempts; try later"))?;
     let expires_at = state.clock.now().0 + i64::try_from(c.expires_in.as_millis()).unwrap_or(120_000);
 
     Ok(Json(json!({
@@ -87,9 +88,7 @@ pub async fn captcha(
         return Ok(Json(json!({ "required": false })));
     }
 
-    let c = state.captchas.issue(ip).ok_or_else(|| {
-        ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many sign-in attempts; try later")
-    })?;
+    let c = state.captchas.issue(ip).ok_or_else(|| ApiError::throttled("too many sign-in attempts; try later"))?;
     use base64::Engine as _;
     let image = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&c.png));
     let expires_at = state.clock.now().0 + i64::try_from(c.expires_in.as_millis()).unwrap_or(120_000);
@@ -142,7 +141,7 @@ pub(super) fn check_challenge(
     let (Some(id), Some(nonce)) = answer else {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "challenge_required",
+            crate::error_codes::CHALLENGE_REQUIRED,
             "solve a login challenge first (GET /api/v1/auth/challenge)",
         ));
     };
@@ -154,7 +153,7 @@ pub(super) fn check_challenge(
             crate::challenge::Refusal::Wrong => "the login challenge was not solved",
         };
 
-        ApiError::new(StatusCode::BAD_REQUEST, "challenge_failed", m)
+        ApiError::new(StatusCode::BAD_REQUEST, crate::error_codes::CHALLENGE_FAILED, m)
     })
 }
 
@@ -169,8 +168,8 @@ fn with_cookies(mut resp: Response, cookies: [String; 2]) -> Response {
 }
 
 async fn audit_login(state: &AppState, actor: &str, outcome: AuditOutcome, method: &str) {
-    let ev =
-        AuditEvent::new(actor, "auth.login", EntityRef::platform(), outcome).with_details(json!({ "method": method }));
+    let ev = AuditEvent::new(actor, forge_core::audit_actions::AUTH_LOGIN, EntityRef::platform(), outcome)
+        .with_details(json!({ "method": method }));
 
     if let Err(e) = state.audit.append(ev).await {
         tracing::error!(error = %e, "audit write failed");
@@ -192,7 +191,7 @@ pub async fn login(
     let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
     let limits = crate::throttle::login_keys(&key, ip);
     if !limits.iter().all(|l| state.login_throttle.allowed_up_to(&l.key, l.max)) {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many failed attempts; try later"));
+        return Err(ApiError::throttled("too many failed attempts; try later"));
     }
 
     check_challenge(&state, (req.challenge_id.as_deref(), req.nonce.as_deref()), &key, ip)?;
@@ -323,7 +322,9 @@ pub async fn logout(
         kind = "bearer";
     }
 
-    caller.audit("auth.logout", &EntityRef::platform(), None, json!({ "session": kind })).await;
+    caller
+        .audit(forge_core::audit_actions::AUTH_LOGOUT, &EntityRef::platform(), None, json!({ "session": kind }))
+        .await;
 
     Ok(with_cookies(StatusCode::NO_CONTENT.into_response(), clear_cookies(secure)))
 }
@@ -381,14 +382,14 @@ pub async fn update_me(
     {
         Ok(u) => u,
         Err(e) => {
-            caller.audit_denied("user.profile.update", &target, None, &e.to_string()).await;
+            caller.audit_denied(forge_core::audit_actions::USER_PROFILE_UPDATE, &target, None, &e.to_string()).await;
             return Err(e.into());
         }
     };
 
     caller
         .audit(
-            "user.profile.update",
+            forge_core::audit_actions::USER_PROFILE_UPDATE,
             &target,
             None,
             json!({
@@ -424,26 +425,24 @@ pub async fn change_password(
 
     let key = format!("password:{}", user.id);
     if !state.login_throttle.allowed(&key) {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "throttled",
-            "too many attempts; try again in 15 minutes",
-        ));
+        return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
     }
 
     if let Err(e) = state.identity.change_password(user, &req.current_password, &req.new_password).await {
         if matches!(e, forge_identity::IdentityError::InvalidCredentials) {
             state.login_throttle.record_failure(&key);
-            caller.audit_denied("user.password.change", &target, None, "wrong current password").await;
+            caller
+                .audit_denied(forge_core::audit_actions::USER_PASSWORD_CHANGE, &target, None, "wrong current password")
+                .await;
 
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
-                "invalid_password",
+                crate::error_codes::INVALID_PASSWORD,
                 "the current password is not correct",
             ));
         }
 
-        caller.audit_denied("user.password.change", &target, None, &e.to_string()).await;
+        caller.audit_denied(forge_core::audit_actions::USER_PASSWORD_CHANGE, &target, None, &e.to_string()).await;
 
         return Err(e.into());
     }
@@ -455,7 +454,9 @@ pub async fn change_password(
     // their refresh tokens. A browser session that made the change gets a
     // fresh session of the same kind (same MFA state); API keys stay.
     state.identity.revoke_all(user.id).await?;
-    caller.audit("user.password.change", &target, None, json!({ "other_sessions_ended": true })).await;
+    caller
+        .audit(forge_core::audit_actions::USER_PASSWORD_CHANGE, &target, None, json!({ "other_sessions_ended": true }))
+        .await;
 
     if caller.session.session.kind != SessionKind::Web {
         return Ok(StatusCode::NO_CONTENT.into_response());
@@ -502,18 +503,21 @@ pub async fn step_up(
 
     let key = format!("step-up:{}", user.id);
     if !state.login_throttle.allowed(&key) {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "throttled",
-            "too many attempts; try again in 15 minutes",
-        ));
+        return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
     }
 
     if state.identity.verify_step_up(user, req.code.trim()).await.is_err() {
         state.login_throttle.record_failure(&key);
-        caller.audit_denied("auth.step_up", &EntityRef::new(EntityKind::User, user.id), None, "invalid code").await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::AUTH_STEP_UP,
+                &EntityRef::new(EntityKind::User, user.id),
+                None,
+                "invalid code",
+            )
+            .await;
 
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid_mfa", "that code is not valid"));
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, crate::error_codes::INVALID_MFA, "that code is not valid"));
     }
 
     state.login_throttle.reset(&key);
@@ -522,7 +526,12 @@ pub async fn step_up(
     if caller.session.session.kind == SessionKind::Bearer {
         let tokens = state.identity.step_up_bearer(&caller.session.session).await?;
         caller
-            .audit("auth.step_up", &EntityRef::new(EntityKind::User, user.id), None, json!({ "session": "bearer" }))
+            .audit(
+                forge_core::audit_actions::AUTH_STEP_UP,
+                &EntityRef::new(EntityKind::User, user.id),
+                None,
+                json!({ "session": "bearer" }),
+            )
             .await;
         let mut resp = Json(tokens).into_response();
         resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -536,7 +545,9 @@ pub async fn step_up(
         state.identity.logout(old).await?;
     }
 
-    caller.audit("auth.step_up", &EntityRef::new(EntityKind::User, user.id), None, json!({})).await;
+    caller
+        .audit(forge_core::audit_actions::AUTH_STEP_UP, &EntityRef::new(EntityKind::User, user.id), None, json!({}))
+        .await;
     let ttl = state.identity.config().web_session_ttl.as_secs();
     let body = Json(json!({ "mfa": true, "csrf_token": tokens.csrf_token })).into_response();
 
@@ -571,7 +582,9 @@ pub async fn totp_confirm(
     let user = &caller.session.user;
     let me = EntityRef::new(EntityKind::User, user.id);
     state.identity.confirm_totp(user.id, &req.secret, &req.code).await?;
-    caller.audit("auth.totp.enroll", &me, None, json!({ "replaced": user.mfa_enabled() })).await;
+    caller
+        .audit(forge_core::audit_actions::AUTH_TOTP_ENROLL, &me, None, json!({ "replaced": user.mfa_enabled() }))
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -610,7 +623,11 @@ pub async fn oauth_authorize(
     }
 
     if q.resource.is_some() {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_target", "this client cannot request a resource"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            crate::error_codes::INVALID_TARGET,
+            "this client cannot request a resource",
+        ));
     }
 
     let session = match cookie(&headers, SESSION_COOKIE) {
@@ -704,7 +721,13 @@ pub async fn oauth_token(State(state): State<AppState>, Form(req): Form<TokenReq
                 )
                 .await?
         }
-        _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "unsupported_grant_type", "unsupported grant_type")),
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                crate::error_codes::UNSUPPORTED_GRANT_TYPE,
+                "unsupported grant_type",
+            ));
+        }
     };
 
     let mut resp = Json(tokens).into_response();

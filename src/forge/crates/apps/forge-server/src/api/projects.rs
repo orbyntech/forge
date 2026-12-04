@@ -139,7 +139,9 @@ pub async fn create(
         created_at: state.clock.now(),
     };
     state.store.create_project(&g).await.map_err(name_taken)?;
-    caller.audit("project.create", &group_ref(g.id), Some(ws), json!({ "name": g.name })).await;
+    caller
+        .audit(forge_core::audit_actions::PROJECT_CREATE, &group_ref(g.id), Some(ws), json!({ "name": g.name }))
+        .await;
 
     Ok((StatusCode::CREATED, Json(view(&state, &caller, g).await?)))
 }
@@ -184,7 +186,14 @@ pub async fn update(
     }
 
     state.store.update_project(id, &g.name, &g.description).await.map_err(name_taken)?;
-    caller.audit("project.update", &group_ref(id), Some(g.workspace_id), json!({ "from": from, "name": g.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::PROJECT_UPDATE,
+            &group_ref(id),
+            Some(g.workspace_id),
+            json!({ "from": from, "name": g.name }),
+        )
+        .await;
 
     Ok(Json(view(&state, &caller, g).await?))
 }
@@ -203,7 +212,14 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     }
 
     state.store.delete_project(id).await?;
-    caller.audit("project.delete", &group_ref(id), Some(g.workspace_id), json!({ "name": g.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::PROJECT_DELETE,
+            &group_ref(id),
+            Some(g.workspace_id),
+            json!({ "name": g.name }),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -78,7 +78,12 @@ pub async fn create_tenant(
     };
     state.store.create_tenant(&t).await?;
     caller
-        .audit("tenant.create", &EntityRef::new(EntityKind::Tenant, t.id), Some(org), json!({ "name": t.name }))
+        .audit(
+            forge_core::audit_actions::TENANT_CREATE,
+            &EntityRef::new(EntityKind::Tenant, t.id),
+            Some(org),
+            json!({ "name": t.name }),
+        )
         .await;
 
     Ok((StatusCode::CREATED, Json(t)))
@@ -198,7 +203,7 @@ pub async fn create_environment(
     state.store.create_environment(&e).await.map_err(name_taken)?;
     caller
         .audit(
-            "environment.create",
+            forge_core::audit_actions::ENVIRONMENT_CREATE,
             &EntityRef::new(EntityKind::Environment, e.id),
             Some(ws),
             json!({ "name": e.name, "protected": e.protected, "cluster_id": e.cluster_id, "project_id": e.project_id }),
@@ -226,7 +231,14 @@ pub async fn rename_environment(
     let name = valid_tenancy_name(&req.name)?;
     if name != e.name {
         state.store.rename_environment(id, &name).await.map_err(name_taken)?;
-        caller.audit("environment.rename", &target, Some(e.workspace_id), json!({ "from": e.name, "to": name })).await;
+        caller
+            .audit(
+                forge_core::audit_actions::ENVIRONMENT_RENAME,
+                &target,
+                Some(e.workspace_id),
+                json!({ "from": e.name, "to": name }),
+            )
+            .await;
         e.name = name;
     }
 
@@ -256,7 +268,7 @@ pub async fn delete_environment(
     state.store.delete_environment(id).await?;
     caller
         .audit(
-            "environment.delete",
+            forge_core::audit_actions::ENVIRONMENT_DELETE,
             &target,
             Some(e.workspace_id),
             json!({ "name": e.name, "cluster_id": e.cluster_id, "project_id": e.project_id }),
@@ -287,7 +299,12 @@ pub async fn set_environment_project(
     let group = checked_project(&state, &caller, e.workspace_id, req.project_id).await?;
     state.store.set_environment_project(id, Some(group)).await?;
     caller
-        .audit("environment.set_project", &target, Some(e.workspace_id), json!({ "from": e.project_id, "to": group }))
+        .audit(
+            forge_core::audit_actions::ENVIRONMENT_SET_PROJECT,
+            &target,
+            Some(e.workspace_id),
+            json!({ "from": e.project_id, "to": group }),
+        )
         .await;
     e.project_id = Some(group);
 
@@ -315,7 +332,12 @@ pub async fn set_environment_cluster(
     let cluster_id = checked_cluster(&state, &caller, e.workspace_id, req.cluster_id).await?;
     state.store.set_environment_cluster(id, cluster_id).await.map_err(name_taken)?;
     caller
-        .audit("environment.move", &target, Some(e.workspace_id), json!({ "from": e.cluster_id, "to": cluster_id }))
+        .audit(
+            forge_core::audit_actions::ENVIRONMENT_MOVE,
+            &target,
+            Some(e.workspace_id),
+            json!({ "from": e.cluster_id, "to": cluster_id }),
+        )
         .await;
     e.cluster_id = Some(cluster_id);
 
@@ -349,14 +371,14 @@ pub async fn create_user(
     Json(req): Json<CreateUser>,
 ) -> ApiResult<(StatusCode, Json<forge_core::model::User>)> {
     caller.authorize(Action::UserManage, EntityRef::platform()).await?;
-    caller.require_mfa("user.create", &EntityRef::platform()).await?;
+    caller.require_mfa(forge_core::audit_actions::USER_CREATE, &EntityRef::platform()).await?;
     let user = state
         .identity
         .create_account(req.username.as_deref(), req.email.as_deref(), &req.display_name, &req.password)
         .await?;
     caller
         .audit(
-            "user.create",
+            forge_core::audit_actions::USER_CREATE,
             &EntityRef::new(EntityKind::User, user.id),
             None,
             json!({ "username": user.username, "email": user.email }),
@@ -425,7 +447,7 @@ pub async fn create_binding(
     }
 
     caller.authorize(Action::UserManage, scope.clone()).await?;
-    caller.require_mfa("role.grant", &scope).await?;
+    caller.require_mfa(forge_core::audit_actions::ROLE_GRANT, &scope).await?;
 
     // Validate the scope exists (fails closed for forged ids).
     state.authz_resolve(&scope).await?;
@@ -455,7 +477,7 @@ pub async fn create_binding(
     state.grant(&binding).await?;
     caller
         .audit(
-            "role.grant",
+            forge_core::audit_actions::ROLE_GRANT,
             &scope,
             None,
             json!({ "binding_id": binding.id, "user_id": user.id, "role": binding.role }),
@@ -491,7 +513,7 @@ pub async fn delete_binding(
             .collect();
 
         if let Some(reason) = admin_revoke_block(me, binding.user_id, &admins) {
-            caller.audit_denied("role.revoke", &binding.scope, None, reason).await;
+            caller.audit_denied(forge_core::audit_actions::ROLE_REVOKE, &binding.scope, None, reason).await;
             return Err(ApiError::conflict(reason));
         }
     }
@@ -499,7 +521,7 @@ pub async fn delete_binding(
     state.revoke(id).await?;
     caller
         .audit(
-            "role.revoke",
+            forge_core::audit_actions::ROLE_REVOKE,
             &binding.scope,
             None,
             json!({ "binding_id": id, "user_id": binding.user_id, "role": binding.role }),

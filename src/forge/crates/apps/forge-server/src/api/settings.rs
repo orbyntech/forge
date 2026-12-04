@@ -145,7 +145,9 @@ pub async fn put(
     }
 
     state.store.put_setting(&key, &req.value, state.clock.now()).await?;
-    caller.audit("settings.update", &EntityRef::workspace(ws), Some(ws), json!({ "key": key })).await;
+    caller
+        .audit(forge_core::audit_actions::SETTINGS_UPDATE, &EntityRef::workspace(ws), Some(ws), json!({ "key": key }))
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -159,7 +161,9 @@ pub async fn delete(
     caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     reserved(&key)?;
     state.store.delete_setting(&key).await?;
-    caller.audit("settings.delete", &EntityRef::workspace(ws), Some(ws), json!({ "key": key })).await;
+    caller
+        .audit(forge_core::audit_actions::SETTINGS_DELETE, &EntityRef::workspace(ws), Some(ws), json!({ "key": key }))
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -246,7 +250,7 @@ pub(crate) async fn check_elevated(
         caller.audit_denied(action, resource, None, "elevated tokens are turned off for this server").await;
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "elevated_tokens_disabled",
+            crate::error_codes::ELEVATED_TOKENS_DISABLED,
             "elevated tokens are turned off for this server ([security] allow_elevated_tokens = false)",
         ));
     }
@@ -322,11 +326,16 @@ pub async fn create_key(
             let missing = crate::access::missing(&caller, &g.actions, &g.scope).await;
             if !missing.is_empty() {
                 caller
-                    .audit_denied("apikey.create", &me, None, "the token lists actions its owner does not hold")
+                    .audit_denied(
+                        forge_core::audit_actions::APIKEY_CREATE,
+                        &me,
+                        None,
+                        "the token lists actions its owner does not hold",
+                    )
                     .await;
                 return Err(ApiError::new(
                     StatusCode::FORBIDDEN,
-                    "escalation",
+                    crate::error_codes::ESCALATION,
                     format!(
                         "you can only give a token what you hold; at {} you lack: {}",
                         g.scope,
@@ -340,7 +349,7 @@ pub async fn create_key(
     let (key, secret) = mint_key(&state, caller.session.user.id, &req).await?;
     caller
         .audit(
-            "apikey.create",
+            forge_core::audit_actions::APIKEY_CREATE,
             &me,
             None,
             json!({
@@ -366,7 +375,12 @@ pub async fn delete_key(
     // Terminals and exec sessions opened with the key end now.
     state.remote_sessions.end_api_key(&id);
     caller
-        .audit("apikey.revoke", &EntityRef::new(EntityKind::User, caller.session.user.id), None, json!({ "id": id }))
+        .audit(
+            forge_core::audit_actions::APIKEY_REVOKE,
+            &EntityRef::new(EntityKind::User, caller.session.user.id),
+            None,
+            json!({ "id": id }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)
@@ -396,12 +410,12 @@ pub async fn delete_user_key(
     caller.authorize(forge_core::Action::UserManage, EntityRef::platform()).await?;
 
     if !state.store.delete_api_key(user, &id).await? {
-        caller.audit_denied("apikey.revoke", &target, None, "not found").await;
+        caller.audit_denied(forge_core::audit_actions::APIKEY_REVOKE, &target, None, "not found").await;
         return Err(ApiError::not_found("API key not found"));
     }
 
     state.remote_sessions.end_api_key(&id);
-    caller.audit("apikey.revoke", &target, None, json!({ "id": id, "by_admin": true })).await;
+    caller.audit(forge_core::audit_actions::APIKEY_REVOKE, &target, None, json!({ "id": id, "by_admin": true })).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -416,7 +430,7 @@ pub async fn delete_user_keys(
     caller.authorize(forge_core::Action::UserManage, EntityRef::platform()).await?;
     let n = state.store.delete_user_api_keys(user).await?;
     state.remote_sessions.end_user_api_keys(user);
-    caller.audit("apikey.revoke_all", &target, None, json!({ "revoked": n })).await;
+    caller.audit(forge_core::audit_actions::APIKEY_REVOKE_ALL, &target, None, json!({ "revoked": n })).await;
 
     Ok(Json(json!({ "revoked": n })))
 }

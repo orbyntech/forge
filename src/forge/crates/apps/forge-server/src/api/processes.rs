@@ -75,7 +75,11 @@ pub async fn list(
     );
     state.hub.enqueue(id, &body.operation_id, signed).map_err(|e| ApiError::conflict(e.to_string()))?;
     let r = state.hub.wait(&body.operation_id, Duration::from_secs(20)).await.ok_or_else(|| {
-        ApiError::new(axum::http::StatusCode::GATEWAY_TIMEOUT, "timeout", "the node did not answer in time")
+        ApiError::new(
+            axum::http::StatusCode::GATEWAY_TIMEOUT,
+            crate::error_codes::TIMEOUT,
+            "the node did not answer in time",
+        )
     })?;
 
     if !r.ok {
@@ -145,7 +149,11 @@ async fn act(
 
     let Some(r) = state.hub.wait(&body.operation_id, Duration::from_secs(30)).await else {
         caller.audit_failed(event, &target, Some(node.workspace_id), details, "the node did not answer in time").await;
-        return Err(ApiError::new(StatusCode::GATEWAY_TIMEOUT, "timeout", "the node did not answer in time"));
+        return Err(ApiError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            crate::error_codes::TIMEOUT,
+            "the node did not answer in time",
+        ));
     };
 
     if !r.ok {

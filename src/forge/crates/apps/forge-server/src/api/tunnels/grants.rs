@@ -174,7 +174,7 @@ pub async fn create_grant(
     let user = grantee.username.clone().or_else(|| grantee.email.clone()).unwrap_or_else(|| grantee.id.to_string());
     caller
         .audit(
-            "network.tunnel.grant.create",
+            forge_core::audit_actions::NETWORK_TUNNEL_GRANT_CREATE,
             &EntityRef::workspace(ws),
             Some(ws),
             json!({
@@ -217,7 +217,7 @@ pub async fn revoke_grant(
 
     caller
         .audit(
-            "network.tunnel.grant.revoke",
+            forge_core::audit_actions::NETWORK_TUNNEL_GRANT_REVOKE,
             &EntityRef::workspace(ws),
             Some(ws),
             json!({ "grant": id, "user_id": g.user_id, "target": { "kind": g.target_kind, "ref": g.target_ref }, "tunnels_closed": live }),

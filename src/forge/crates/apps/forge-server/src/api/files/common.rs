@@ -69,17 +69,19 @@ pub(crate) fn api_error(e: FileError) -> ApiError {
     let msg = e.to_string();
 
     match e {
-        FileError::Invalid(_) => ApiError::new(StatusCode::BAD_REQUEST, "bad_request", msg),
+        FileError::Invalid(_) => ApiError::new(StatusCode::BAD_REQUEST, crate::error_codes::BAD_REQUEST, msg),
         FileError::Denied(_) => ApiError::forbidden(msg),
-        FileError::StepUp(_) => ApiError::new(StatusCode::FORBIDDEN, "step_up_required", msg),
+        FileError::StepUp(_) => ApiError::step_up_required(msg),
         FileError::NotFound(_) => ApiError::not_found(msg),
         FileError::Conflict(_) => ApiError::conflict(msg),
-        FileError::TooLarge(_) => ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", msg),
-        FileError::Busy(_) => ApiError::new(StatusCode::TOO_MANY_REQUESTS, "busy", msg),
-        FileError::Unavailable(_) => ApiError::new(StatusCode::GATEWAY_TIMEOUT, "node_timeout", msg),
-        FileError::Outdated => ApiError::new(StatusCode::NOT_IMPLEMENTED, "agent_outdated", msg),
-        FileError::Node(_) => ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "file_error", msg),
-        FileError::Internal(_) => ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error"),
+        FileError::TooLarge(_) => ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::error_codes::TOO_LARGE, msg),
+        FileError::Busy(_) => ApiError::new(StatusCode::TOO_MANY_REQUESTS, crate::error_codes::BUSY, msg),
+        FileError::Unavailable(_) => ApiError::new(StatusCode::GATEWAY_TIMEOUT, crate::error_codes::NODE_TIMEOUT, msg),
+        FileError::Outdated => ApiError::new(StatusCode::NOT_IMPLEMENTED, crate::error_codes::AGENT_OUTDATED, msg),
+        FileError::Node(_) => ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::error_codes::FILE_ERROR, msg),
+        FileError::Internal(_) => {
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, crate::error_codes::INTERNAL, "internal error")
+        }
     }
 }
 

@@ -105,7 +105,7 @@ async fn submit_rollout(
             for id in &nodes {
                 state
                     .audit_system_outcome(
-                        "agent.auto_update.node_refused",
+                        forge_core::audit_actions::AGENT_AUTO_UPDATE_NODE_REFUSED,
                         forge_core::model::AuditOutcome::Denied,
                         json!({ "as": principal.to_string(), "server_id": id, "target": target_version(state) }),
                     )
@@ -174,14 +174,16 @@ pub async fn rollout(
     let job = match submit_rollout(&state, ids, req.batch, caller.principal(), caller.ctx(), "manual").await {
         Ok(j) => j,
         Err(e) => {
-            caller.audit_denied("agent.rollout", &EntityRef::platform(), None, &e.message).await;
+            caller
+                .audit_denied(forge_core::audit_actions::AGENT_ROLLOUT, &EntityRef::platform(), None, &e.message)
+                .await;
             return Err(e);
         }
     };
 
     caller
         .audit(
-            "agent.rollout",
+            forge_core::audit_actions::AGENT_ROLLOUT,
             &EntityRef::new(EntityKind::Job, job.id),
             job.workspace_id,
             json!({ "nodes": n, "batch": req.batch, "batches": batches, "target": target_version(&state) }),
@@ -240,7 +242,7 @@ pub(crate) async fn update_follow_up(state: AppState, f: crate::update::AgentFol
     if ids.is_empty() {
         state
             .audit_system(
-                "system.update.agents",
+                forge_core::audit_actions::SYSTEM_UPDATE_AGENTS,
                 json!({ "as": who, "target": target_version(&state), "nodes": 0, "result": "nothing to update" }),
             )
             .await;
@@ -253,7 +255,7 @@ pub(crate) async fn update_follow_up(state: AppState, f: crate::update::AgentFol
         Ok(job) => {
             state
                 .audit_system(
-                    "system.update.agents",
+                    forge_core::audit_actions::SYSTEM_UPDATE_AGENTS,
                     json!({ "as": who, "job": job.id, "nodes": n, "batch": f.batch, "target": target_version(&state) }),
                 )
                 .await;
@@ -268,7 +270,7 @@ pub(crate) async fn update_follow_up(state: AppState, f: crate::update::AgentFol
             tracing::warn!(error = %e.message, "agent follow-up of the update was not started");
             state
                 .audit_system_outcome(
-                    "system.update.agents",
+                    forge_core::audit_actions::SYSTEM_UPDATE_AGENTS,
                     outcome,
                     json!({ "as": who, "target": target_version(&state), "nodes": n, "error": e.message }),
                 )
@@ -442,12 +444,8 @@ pub async fn auto_put(
     let platform = EntityRef::platform();
 
     if state.config.mfa_required() && !caller.ctx().mfa {
-        caller.audit_denied("agent.auto_update.update", &platform, None, "MFA required").await;
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "step_up_required",
-            "changing automatic agent updates needs an MFA-verified session",
-        ));
+        caller.audit_denied(forge_core::audit_actions::AGENT_AUTO_UPDATE_UPDATE, &platform, None, "MFA required").await;
+        return Err(ApiError::step_up_required("changing automatic agent updates needs an MFA-verified session"));
     }
 
     caller.authorize(Action::SystemUpdate, platform.clone()).await?;
@@ -472,7 +470,7 @@ pub async fn auto_put(
     save_auto(&state, &a).await?;
     caller
         .audit(
-            "agent.auto_update.update",
+            forge_core::audit_actions::AGENT_AUTO_UPDATE_UPDATE,
             &platform,
             None,
             json!({ "enabled": a.enabled, "days": a.days, "start": a.start, "end": a.end, "batch": a.batch }),
@@ -549,7 +547,7 @@ async fn auto_tick(state: &AppState) -> ApiResult<()> {
     let (last_target, last_job, last_error) = if let Some(why) = auto_refusal(user.as_ref(), &by, now) {
         state
             .audit_system_outcome(
-                "agent.auto_update.refused",
+                forge_core::audit_actions::AGENT_AUTO_UPDATE_REFUSED,
                 AuditOutcome::Denied,
                 json!({ "as": who, "target": target, "reason": why }),
             )
@@ -560,7 +558,7 @@ async fn auto_tick(state: &AppState) -> ApiResult<()> {
             Ok(job) => {
                 state
                     .audit_system(
-                        "agent.auto_update.start",
+                        forge_core::audit_actions::AGENT_AUTO_UPDATE_START,
                         json!({ "as": who, "job": job.id, "nodes": ids.len(), "batch": a.batch, "target": target }),
                     )
                     .await;
@@ -577,7 +575,7 @@ async fn auto_tick(state: &AppState) -> ApiResult<()> {
 
                 state
                     .audit_system_outcome(
-                        "agent.auto_update.failed",
+                        forge_core::audit_actions::AGENT_AUTO_UPDATE_FAILED,
                         outcome,
                         json!({ "as": who, "target": target, "error": e.message }),
                     )
@@ -926,7 +924,14 @@ async fn submit(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<Jo
         && other.idempotency_key.as_deref() != Some(key.as_str())
     {
         let why = format!("another update of this node is queued or running (job {})", other.id);
-        caller.audit_denied("agent.update", &EntityRef::server(id), Some(node.workspace_id), &why).await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::AGENT_UPDATE,
+                &EntityRef::server(id),
+                Some(node.workspace_id),
+                &why,
+            )
+            .await;
 
         return Err(ApiError::conflict(why));
     }

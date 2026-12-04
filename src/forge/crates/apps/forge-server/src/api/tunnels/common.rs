@@ -37,7 +37,7 @@ pub(crate) fn limits(state: &AppState) -> Limits {
 pub(crate) fn refusal(r: &Refusal) -> ApiError {
     match r {
         Refusal::Gone => ApiError::not_found("no open tunnel with this id"),
-        _ => ApiError::new(StatusCode::CONFLICT, "tunnel_limit", r.to_string()),
+        _ => ApiError::new(StatusCode::CONFLICT, crate::error_codes::TUNNEL_LIMIT, r.to_string()),
     }
 }
 

@@ -75,7 +75,7 @@ pub(crate) async fn set_tag(
     if tag.is_some() && !uses_tag_variable(&rev.content) {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "invalid",
+            crate::error_codes::INVALID,
             format!(
                 "the stack's compose file does not use ${{{TAG_VARIABLE}}}; write the images that follow a delivery's tag as `image: <repo>:${{{TAG_VARIABLE}}}`"
             ),
@@ -103,7 +103,7 @@ pub(crate) async fn set_tag(
 pub(crate) fn stale_version() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
-        "stale_version",
+        crate::error_codes::STALE_VERSION,
         "the stack changed since you loaded it; reload it and apply your change again",
     )
 }
@@ -232,7 +232,7 @@ pub(crate) async fn update_stack(
     state.store.put_stack(&stack).await?;
     caller
         .audit(
-            "stack.update",
+            forge_core::audit_actions::STACK_UPDATE,
             &ns_ref(stack.environment_id),
             Some(stack.workspace_id),
             json!({
@@ -259,7 +259,12 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
 
     state.store.delete_stack(id).await?;
     caller
-        .audit("stack.delete", &ns_ref(stack.environment_id), Some(stack.workspace_id), json!({ "stack": stack.name }))
+        .audit(
+            forge_core::audit_actions::STACK_DELETE,
+            &ns_ref(stack.environment_id),
+            Some(stack.workspace_id),
+            json!({ "stack": stack.name }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)

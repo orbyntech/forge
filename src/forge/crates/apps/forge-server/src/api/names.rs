@@ -164,7 +164,7 @@ pub async fn set_dns_name(
     let name = crate::names::node_name(&after, id).map(|r| r.name.clone());
     caller
         .audit(
-            "server.dns_rename",
+            forge_core::audit_actions::SERVER_DNS_RENAME,
             &EntityRef::server(id),
             Some(server.workspace_id),
             json!({
@@ -247,12 +247,8 @@ pub async fn put_suffix(
     let platform = EntityRef::platform();
 
     if state.config.mfa_required() && !caller.ctx().mfa {
-        caller.audit_denied("names.suffix.update", &platform, None, "MFA required").await;
-        return Err(ApiError::new(
-            axum::http::StatusCode::FORBIDDEN,
-            "step_up_required",
-            "changing the local name suffix needs an MFA-verified session",
-        ));
+        caller.audit_denied(forge_core::audit_actions::NAMES_SUFFIX_UPDATE, &platform, None, "MFA required").await;
+        return Err(ApiError::step_up_required("changing the local name suffix needs an MFA-verified session"));
     }
 
     caller.authorize(Action::SystemUpdate, platform.clone()).await?;
@@ -260,7 +256,7 @@ pub async fn put_suffix(
     if !new.is_empty()
         && let Err(e) = forge_catalog::names::check_suffix(&new)
     {
-        caller.audit_denied("names.suffix.update", &platform, None, &e).await;
+        caller.audit_denied(forge_core::audit_actions::NAMES_SUFFIX_UPDATE, &platform, None, &e).await;
         return Err(ApiError::bad_request(e));
     }
 
@@ -275,7 +271,7 @@ pub async fn put_suffix(
     let view = suffix_view(&state).await?;
     caller
         .audit(
-            "names.suffix.update",
+            forge_core::audit_actions::NAMES_SUFFIX_UPDATE,
             &platform,
             None,
             json!({ "from": old, "from_source": old_source, "to": view["suffix"], "source": view["source"] }),

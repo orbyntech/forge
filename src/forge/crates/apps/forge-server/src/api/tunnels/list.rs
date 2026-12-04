@@ -104,7 +104,7 @@ pub async fn close(State(state): State<AppState>, caller: Caller, Path(id): Path
     end_tunnel(&state, &id, "closed").await;
     caller
         .audit(
-            "network.tunnel.revoke",
+            forge_core::audit_actions::NETWORK_TUNNEL_REVOKE,
             &EntityRef::server(t.server_id),
             Some(t.workspace_id),
             json!({ "tunnel": id, "owner": t.user, "target": target_json(&t.target), "port": t.port }),

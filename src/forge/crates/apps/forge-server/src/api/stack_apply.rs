@@ -37,7 +37,7 @@ use crate::state::AppState;
 /// Audit action of a plan.
 const AUDIT_PLAN: &str = "stack.plan";
 /// Audit action of the rollout start (the existing deploy action).
-const AUDIT_DEPLOY: &str = "stack.deploy";
+const AUDIT_DEPLOY: &str = forge_core::audit_actions::STACK_DEPLOY;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -214,7 +214,7 @@ async fn prepare(
     let env = match (env_input(input.env.as_deref())?, &existing) {
         (Some(e), _) => e,
         (None, Some(s)) => open_env(&state.envelope, s.id, s.env_sealed.as_deref())
-            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e))?,
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, crate::error_codes::INTERNAL, e))?,
         (None, None) => BTreeMap::new(),
     };
 
@@ -333,7 +333,7 @@ pub async fn apply(
     {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "rollout_running",
+            crate::error_codes::ROLLOUT_RUNNING,
             format!("a rollout of this stack is already running (job {job})"),
         ));
     }

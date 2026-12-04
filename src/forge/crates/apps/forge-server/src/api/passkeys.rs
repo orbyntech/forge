@@ -48,7 +48,7 @@ fn err(e: PasskeyError) -> ApiError {
         PasskeyError::Domain(d) => d.into(),
         PasskeyError::Disabled => ApiError::forbidden("account disabled"),
         PasskeyError::Invalid(m) => ApiError::bad_request(m),
-        other => ApiError::new(StatusCode::UNAUTHORIZED, "invalid_passkey", other.to_string()),
+        other => ApiError::new(StatusCode::UNAUTHORIZED, crate::error_codes::INVALID_PASSKEY, other.to_string()),
     }
 }
 
@@ -108,7 +108,7 @@ pub async fn register_begin(
     let user = &caller.session.user;
     let me = EntityRef::new(EntityKind::User, user.id);
     let options = state.passkeys.register_begin(user, &relying_party(&origin)?).await.map_err(err)?;
-    caller.audit("auth.passkey.add_begin", &me, None, json!({})).await;
+    caller.audit(forge_core::audit_actions::AUTH_PASSKEY_ADD_BEGIN, &me, None, json!({})).await;
 
     Ok(Json(options))
 }
@@ -130,7 +130,7 @@ pub async fn register_finish(
         Ok(p) => {
             caller
                 .audit(
-                    "auth.passkey.add",
+                    forge_core::audit_actions::AUTH_PASSKEY_ADD,
                     &EntityRef::new(EntityKind::User, user.id),
                     None,
                     json!({ "passkey": p.id, "name": p.name }),
@@ -140,7 +140,12 @@ pub async fn register_finish(
         }
         Err(e) => {
             caller
-                .audit_denied("auth.passkey.add", &EntityRef::new(EntityKind::User, user.id), None, &e.to_string())
+                .audit_denied(
+                    forge_core::audit_actions::AUTH_PASSKEY_ADD,
+                    &EntityRef::new(EntityKind::User, user.id),
+                    None,
+                    &e.to_string(),
+                )
                 .await;
             Err(err(e))
         }
@@ -163,7 +168,7 @@ pub async fn rename(
     if state.passkeys.rename(user, &id, &req.name).await.map_err(err)? {
         caller
             .audit(
-                "auth.passkey.rename",
+                forge_core::audit_actions::AUTH_PASSKEY_RENAME,
                 &EntityRef::new(EntityKind::User, user),
                 None,
                 json!({ "passkey": id, "name": req.name.trim() }),
@@ -182,11 +187,25 @@ pub async fn remove(State(state): State<AppState>, caller: Caller, Path(id): Pat
     super::reauth::for_factor_change(&state, &caller, None, "auth.passkey.remove").await?;
     let user = caller.session.user.id;
     if !state.passkeys.remove(user, &id).await.map_err(err)? {
-        caller.audit_denied("auth.passkey.remove", &EntityRef::new(EntityKind::User, user), None, "not found").await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::AUTH_PASSKEY_REMOVE,
+                &EntityRef::new(EntityKind::User, user),
+                None,
+                "not found",
+            )
+            .await;
         return Err(ApiError::not_found("passkey not found"));
     }
 
-    caller.audit("auth.passkey.remove", &EntityRef::new(EntityKind::User, user), None, json!({ "passkey": id })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::AUTH_PASSKEY_REMOVE,
+            &EntityRef::new(EntityKind::User, user),
+            None,
+            json!({ "passkey": id }),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -217,11 +236,7 @@ fn begin_allowed() -> bool {
 /// Options for signing in with a passkey.
 pub async fn login_begin(State(state): State<AppState>, origin: RequestOrigin) -> ApiResult<Json<Value>> {
     if !begin_allowed() {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "throttled",
-            "too many sign-ins right now; try again",
-        ));
+        return Err(ApiError::throttled("too many sign-ins right now; try again"));
     }
 
     Ok(Json(state.passkeys.login_begin(&relying_party(&origin)?).await.map_err(err)?))
@@ -238,7 +253,13 @@ pub async fn login_finish(
     origin: RequestOrigin,
     Json(req): Json<AssertionResponse>,
 ) -> ApiResult<Response> {
-    let generic = || ApiError::new(StatusCode::UNAUTHORIZED, "invalid_passkey", "passkey sign-in failed; try again");
+    let generic = || {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            crate::error_codes::INVALID_PASSKEY,
+            "passkey sign-in failed; try again",
+        )
+    };
 
     if req.credential_id.is_empty() || req.credential_id.len() > MAX_CREDENTIAL_ID_B64 {
         return Err(generic());
@@ -246,7 +267,7 @@ pub async fn login_finish(
 
     let key = format!("passkey:{}", req.credential_id);
     if !state.login_throttle.allowed(&key) {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many failed attempts; try later"));
+        return Err(ApiError::throttled("too many failed attempts; try later"));
     }
 
     let (user, passkey) = match state.passkeys.login_finish(&req, &relying_party(&origin)?).await {
@@ -329,18 +350,21 @@ pub async fn step_up_finish(
 
     let key = format!("step-up:{}", user.id);
     if !state.login_throttle.allowed(&key) {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "throttled",
-            "too many attempts; try again in 15 minutes",
-        ));
+        return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
     }
 
     let passkey = match state.passkeys.step_up_finish(user, &req, &relying_party(&origin)?).await {
         Ok(p) => p,
         Err(e) => {
             state.login_throttle.record_failure(&key);
-            caller.audit_denied("auth.step_up", &EntityRef::new(EntityKind::User, user.id), None, &e.to_string()).await;
+            caller
+                .audit_denied(
+                    forge_core::audit_actions::AUTH_STEP_UP,
+                    &EntityRef::new(EntityKind::User, user.id),
+                    None,
+                    &e.to_string(),
+                )
+                .await;
 
             return Err(err(e));
         }
@@ -354,7 +378,7 @@ pub async fn step_up_finish(
         let tokens = state.identity.step_up_bearer(&caller.session.session).await?;
         caller
             .audit(
-                "auth.step_up",
+                forge_core::audit_actions::AUTH_STEP_UP,
                 &EntityRef::new(EntityKind::User, user.id),
                 None,
                 json!({ "method": "passkey", "passkey": passkey, "session": "bearer" }),
@@ -374,7 +398,7 @@ pub async fn step_up_finish(
 
     caller
         .audit(
-            "auth.step_up",
+            forge_core::audit_actions::AUTH_STEP_UP,
             &EntityRef::new(EntityKind::User, user.id),
             None,
             json!({ "method": "passkey", "passkey": passkey }),
@@ -401,12 +425,15 @@ pub async fn remove_all(
     caller.authorize(Action::UserManage, EntityRef::platform()).await?;
 
     if !caller.ctx().mfa {
-        caller.audit_denied("auth.passkey.remove_all", &target, Some(ws), "an MFA session is required").await;
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "step_up_required",
-            "removing someone's passkeys needs an MFA session",
-        ));
+        caller
+            .audit_denied(
+                forge_core::audit_actions::AUTH_PASSKEY_REMOVE_ALL,
+                &target,
+                Some(ws),
+                "an MFA session is required",
+            )
+            .await;
+        return Err(ApiError::step_up_required("removing someone's passkeys needs an MFA session"));
     }
 
     state.store.get_user(id).await.map_err(|_| ApiError::not_found("user not found"))?;
@@ -419,7 +446,7 @@ pub async fn remove_all(
     state.remote_sessions.end_user_api_keys(id);
     caller
         .audit(
-            "auth.passkey.remove_all",
+            forge_core::audit_actions::AUTH_PASSKEY_REMOVE_ALL,
             &target,
             Some(ws),
             json!({ "removed": n, "sessions_revoked": true, "api_keys_revoked": keys }),

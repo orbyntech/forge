@@ -56,7 +56,7 @@ pub const AUDIT_APPLY: &str = "services.apply";
 /// Audit: a service's node count changed.
 pub const AUDIT_SCALE: &str = "service.scale";
 /// Audit: a removed service was deleted after its instances were gone.
-pub const AUDIT_REMOVED: &str = "service.delete";
+pub const AUDIT_REMOVED: &str = forge_core::audit_actions::SERVICE_DELETE;
 
 /// What happens to one service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
