@@ -837,6 +837,8 @@ removes that class of mistake.
 
 - `server_ref`, `ws_ref` and `cluster_ref`: replaced by `EntityRef::server`,
   `EntityRef::workspace` and `EntityRef::cluster` (`forge-core/src/entity_refs.rs`).
+- `enc`: one definition in `forge-cli/src/encode.rs` (not `api.rs`, which is
+  over the size limit); the agent keeps its own.
 
 ### Done when
 
@@ -1597,7 +1599,7 @@ Update this table in the pull request that finishes an item.
 | R3 | Untyped JSON responses and CLI | High | Open |
 | R4 | Swallowed store errors | High | Done (C3) |
 | R5 | Oversized functions | Medium | Open |
-| R6 | Duplicated helpers | Medium | In progress (C3: `EntityRef` constructors done) |
+| R6 | Duplicated helpers | Medium | In progress (C3: `EntityRef` constructors and `enc` done) |
 | R7 | Blocking I/O in async | Medium | Open |
 | R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |

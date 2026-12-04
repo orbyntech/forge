@@ -5,6 +5,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use serde_json::{Value, json};
 
 use crate::api::Api;
+pub(crate) use crate::encode::enc;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col, Format};
 use crate::{Global, connect, target};
@@ -12,10 +13,6 @@ use crate::{Global, connect, target};
 pub(crate) fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);
     Ok(())
-}
-
-pub(crate) fn enc(s: &str) -> String {
-    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
 pub(crate) fn looks_like_id(s: &str) -> bool {

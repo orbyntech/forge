@@ -30,6 +30,7 @@ mod deploycmd;
 mod dockercmd;
 #[cfg(test)]
 mod docs_sync;
+mod encode;
 mod error;
 mod filescmd;
 mod history;

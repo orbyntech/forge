@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::admincmd::read_json;
 use crate::cmds::{confirm, resolve_node};
+use crate::encode::enc;
 use crate::error::Result;
 use crate::out::{self, Col};
 use crate::{Global, alerttemplates, connect, notifycmd, silencecmd, target};
@@ -209,10 +210,6 @@ fn describe_spec(spec: &Value) -> String {
 fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);
     Ok(())
-}
-
-fn enc(s: &str) -> String {
-    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
 pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
