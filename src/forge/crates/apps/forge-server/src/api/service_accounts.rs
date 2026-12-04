@@ -312,6 +312,8 @@ pub async fn revoke_token(
     Ws(ws): Ws,
     Path((id, token)): Path<(UserId, String)>,
 ) -> ApiResult<StatusCode> {
+    // Not `access.manage` like the rest of this file: that action is under the
+    // MFA guardrail, and revoking a leaked token must never wait for a step-up.
     caller.authorize(Action::UserManage, EntityRef::workspace(ws)).await?;
     load(&state, id).await?;
 
