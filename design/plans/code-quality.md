@@ -1180,9 +1180,14 @@ Done for the items that are fixes; the rest are recorded here for later.
   the legacy migration paths in `apps.rs` (retiring them needs a supported
   upgrade floor), duplicated list queries per workspace filter (R12), typed
   `ServiceAccount.created_by` (C4).
-- For the maintainer: `revoke_token` authorizes `UserManage` while the file's
-  other mutations use `AccessManage`, and `issue_token` returns `token` and
-  `token_id` with the same value. Both are API-visible, so they are unchanged.
+- `revoke_token` keeps `UserManage` (maintainer, 2026-12-04): revoking a
+  token must not need MFA, and `access.manage` is under the MFA guardrail. A
+  comment on the authorize line says so. Built-in roles hold both actions
+  (platform and workspace admins). A custom access profile can hold
+  `access.manage` without `user.manage`, and can then issue a token it cannot
+  revoke. Reported; roles and policies unchanged.
+- The token audit details are tracked separately (`token` kept, the duplicate
+  `token_id` dropped from the create record).
 
 ---
 
