@@ -355,7 +355,15 @@ pub fn ingest(state: &AppState, server: ServerId, reports: Vec<HealthReport>) {
     tokio::spawn(async move {
         // Apps placed on this node, by their slugs.
         let mut by_slug: HashMap<(String, String), Service> = HashMap::new();
-        let instances = state.store.list_all_instances(None).await.unwrap_or_default();
+
+        let instances = match state.store.list_all_instances(None).await {
+            Ok(i) => i,
+            Err(e) => {
+                tracing::warn!(%server, error = %e, "cannot read the instances; dropping these health reports");
+
+                return;
+            }
+        };
 
         for i in instances.iter().filter(|i| i.server_id == server) {
             if let Ok(Some(app)) = state.store.get_service(i.service_id).await {

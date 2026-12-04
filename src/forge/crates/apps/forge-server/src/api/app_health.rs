@@ -269,10 +269,11 @@ pub struct ValidateResult {
 }
 
 /// Host names and fabric addresses of every node: probes may not target them.
-async fn fleet_targets(state: &AppState) -> HashSet<String> {
+/// A failed read is an error: an empty set would let a probe through.
+async fn fleet_targets(state: &AppState) -> ApiResult<HashSet<String>> {
     let mut out = HashSet::new();
 
-    for s in state.store.list_servers(None).await.unwrap_or_default() {
+    for s in state.store.list_servers(None).await? {
         out.insert(s.hostname.to_ascii_lowercase());
 
         if let Some(d) = s.display_name {
@@ -280,7 +281,7 @@ async fn fleet_targets(state: &AppState) -> HashSet<String> {
         }
     }
 
-    for f in state.store.list_fabrics(None).await.unwrap_or_default() {
+    for f in state.store.list_fabrics(None).await? {
         for lease in f.leases.as_array().into_iter().flatten() {
             if let Some(ip) = lease.get("cidr").and_then(Value::as_str).and_then(|c| c.split('/').next()) {
                 out.insert(ip.to_owned());
@@ -288,13 +289,13 @@ async fn fleet_targets(state: &AppState) -> HashSet<String> {
         }
     }
 
-    out
+    Ok(out)
 }
 
 /// Catalog validation plus the fleet rule.
-async fn check(state: &AppState, p: &HealthPolicy) -> Vec<FieldError> {
+async fn check(state: &AppState, p: &HealthPolicy) -> ApiResult<Vec<FieldError>> {
     let mut errs = p.validate();
-    let fleet = fleet_targets(state).await;
+    let fleet = fleet_targets(state).await?;
 
     for (purpose, list) in
         [(Purpose::Startup, &p.startup), (Purpose::Readiness, &p.readiness), (Purpose::Liveness, &p.liveness)]
@@ -315,7 +316,7 @@ async fn check(state: &AppState, p: &HealthPolicy) -> Vec<FieldError> {
         }
     }
 
-    errs
+    Ok(errs)
 }
 
 pub async fn validate(
@@ -340,7 +341,7 @@ pub async fn validate(
     };
 
     let input = UpdateInput { policy, expected_updated_at: None };
-    let errors = check(&state, &input.policy).await;
+    let errors = check(&state, &input.policy).await?;
 
     Ok(Json(ValidateResult {
         valid: errors.is_empty(),
@@ -430,7 +431,7 @@ pub async fn update(
         return Err(ApiError::conflict("the service changed since you opened it; reload and apply again"));
     }
 
-    let errors = check(&state, &input.policy).await;
+    let errors = check(&state, &input.policy).await?;
     if !errors.is_empty() {
         let text: Vec<String> = errors.iter().map(|e| format!("{}: {}", e.field, e.message)).collect();
         return Err(ApiError::new(axum::http::StatusCode::UNPROCESSABLE_ENTITY, "invalid", text.join("; ")));

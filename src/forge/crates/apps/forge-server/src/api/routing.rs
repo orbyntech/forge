@@ -318,15 +318,16 @@ impl Resolver {
 }
 
 /// `<app>.<environment>.<cluster domain>` when the cluster has a network.
-async fn internal_name(state: &AppState, r: &Resolver, app: ServiceId) -> Option<(String, String)> {
-    let a = state.store.get_service(app).await.ok()??;
-    let ns = state.store.get_environment(a.environment_id).await.ok()?;
+/// `None` when the service is gone.
+async fn internal_name(state: &AppState, r: &Resolver, app: ServiceId) -> ApiResult<Option<(String, String)>> {
+    let Some(a) = state.store.get_service(app).await? else { return Ok(None) };
+    let ns = state.store.get_environment(a.environment_id).await?;
     let name = match ns.cluster_id.and_then(|c| r.domains.get(&c)) {
         Some(d) => format!("{}.{}.{d}", a.name, ns.name),
         None => format!("{}.{}", a.name, ns.name),
     };
 
-    Some((a.name, name))
+    Ok(Some((a.name, name)))
 }
 
 pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
@@ -372,9 +373,9 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<C
             for t in list {
                 let (label, internal) = match &t {
                     Target::App { service_id, .. } => match service_id.parse().ok() {
-                        Some(a) => {
-                            internal_name(&state, &r, a).await.map_or((service_id.clone(), None), |(n, i)| (n, Some(i)))
-                        }
+                        Some(a) => internal_name(&state, &r, a)
+                            .await?
+                            .map_or((service_id.clone(), None), |(n, i)| (n, Some(i))),
                         None => (service_id.clone(), None),
                     },
                     Target::Node { server_id, port } => {

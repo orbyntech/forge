@@ -153,10 +153,10 @@ fn row(i: &Installation, releases: &BTreeMap<String, Vec<PackageRelease>>) -> Op
     })
 }
 
-async fn releases_by_product(state: &AppState) -> BTreeMap<String, Vec<PackageRelease>> {
+async fn releases_by_product(state: &AppState) -> forge_core::DomainResult<BTreeMap<String, Vec<PackageRelease>>> {
     let mut by: BTreeMap<String, Vec<PackageRelease>> = BTreeMap::new();
 
-    for r in state.store.list_releases().await.unwrap_or_default() {
+    for r in state.store.list_releases().await? {
         by.entry(r.product.clone()).or_default().push(r);
     }
 
@@ -165,7 +165,7 @@ async fn releases_by_product(state: &AppState) -> BTreeMap<String, Vec<PackageRe
         list.sort_by(|a, b| compare(&b.line, &a.line));
     }
 
-    by
+    Ok(by)
 }
 
 /// Vendor release lines per catalog product (public vendor data).
@@ -176,7 +176,7 @@ pub async fn releases(State(state): State<AppState>, _caller: Caller) -> ApiResu
 pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Vec<UpdateRow>>> {
     let all = state.store.list_installations(None).await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|i| server_ref(i.server_id)).collect()).await;
-    let releases = releases_by_product(&state).await;
+    let releases = releases_by_product(&state).await?;
 
     Ok(Json(all.iter().zip(allowed).filter(|(_, ok)| *ok).filter_map(|(i, _)| row(i, &releases)).collect()))
 }
@@ -379,7 +379,15 @@ pub fn parse_releases(product: &str, doc: &Value, now: Timestamp) -> Vec<Package
 /// unless `force`). Failures keep the previous data.
 pub(crate) async fn refresh_releases(state: AppState, force: bool) {
     let now = state.clock.now();
-    let stored = releases_by_product(&state).await;
+
+    let stored = match releases_by_product(&state).await {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!(error = %e, "cannot read stored release data; skipping the refresh");
+
+            return;
+        }
+    };
 
     let Ok(client) = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
@@ -439,8 +447,15 @@ pub(crate) async fn refresh_releases(state: AppState, force: bool) {
 async fn pass(state: &AppState) {
     refresh_releases(state.clone(), false).await;
     let Ok(all) = state.store.list_installations(None).await else { return };
-    let enabled_by: BTreeMap<String, String> =
-        state.store.all_settings().await.unwrap_or_default().into_iter().collect();
+
+    let enabled_by: BTreeMap<String, String> = match state.store.all_settings().await {
+        Ok(all) => all.into_iter().collect(),
+        Err(e) => {
+            tracing::warn!(error = %e, "cannot read settings; skipping this update pass");
+
+            return;
+        }
+    };
 
     for i in all.iter().filter(|i| checkable(i)) {
         let Some(last) = i.last_job_id else { continue };

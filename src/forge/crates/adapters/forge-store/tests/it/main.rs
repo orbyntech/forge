@@ -10,6 +10,7 @@
 
 mod alerts;
 mod audit;
+mod connectors;
 mod deploy;
 mod files;
 mod log_signals;

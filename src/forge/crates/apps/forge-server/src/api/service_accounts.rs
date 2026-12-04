@@ -57,11 +57,17 @@ async fn load(state: &AppState, id: UserId) -> ApiResult<(ServiceAccount, User)>
     Ok((sa, user))
 }
 
-async fn view(state: &AppState, sa: &ServiceAccount, user: &User) -> Value {
-    let owner = state.store.get_user(sa.owner_id).await.ok();
-    let tokens = state.store.list_api_keys(user.id).await.unwrap_or_default();
+async fn view(state: &AppState, sa: &ServiceAccount, user: &User) -> ApiResult<Value> {
+    // A deleted owner shows as none; any other failure is an error.
+    let owner = match state.store.get_user(sa.owner_id).await {
+        Ok(u) => Some(u),
+        Err(forge_core::DomainError::NotFound(_)) => None,
+        Err(e) => return Err(e.into()),
+    };
 
-    json!({
+    let tokens = state.store.list_api_keys(user.id).await?;
+
+    Ok(json!({
         "id": user.id,
         "name": user.username,
         "description": sa.description,
@@ -74,7 +80,7 @@ async fn view(state: &AppState, sa: &ServiceAccount, user: &User) -> Value {
         "last_used_at": tokens.iter().filter_map(|k| k.last_used_at).max(),
         "created_by": sa.created_by,
         "created_at": sa.created_at,
-    })
+    }))
 }
 
 /// `GET /service-accounts`.
@@ -84,7 +90,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
 
     for sa in state.store.list_service_accounts().await? {
         if let Ok(user) = state.store.get_user(sa.user_id).await {
-            out.push(view(&state, &sa, &user).await);
+            out.push(view(&state, &sa, &user).await?);
         }
     }
 
@@ -175,7 +181,7 @@ pub async fn create(
         .audit("service_account.create", &user_ref(user.id), Some(ws), json!({ "name": username, "owner": owner.id }))
         .await;
 
-    Ok((StatusCode::CREATED, Json(view(&state, &sa, &user).await)))
+    Ok((StatusCode::CREATED, Json(view(&state, &sa, &user).await?)))
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -224,7 +230,7 @@ pub async fn update(
 
     let user = state.store.get_user(id).await?;
 
-    Ok(Json(view(&state, &sa, &user).await))
+    Ok(Json(view(&state, &sa, &user).await?))
 }
 
 /// `GET /service-accounts/{id}/tokens`: names, prefixes, expiry and last use.

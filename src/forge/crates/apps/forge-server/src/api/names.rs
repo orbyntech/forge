@@ -88,7 +88,7 @@ pub async fn list(
         }
     }
 
-    let (suffix, suffix_source) = crate::names::suffix_with_source(&state).await;
+    let (suffix, suffix_source) = crate::names::suffix_with_source(&state).await?;
 
     Ok(Json(json!({
         "enabled": state.config.names.enabled,
@@ -204,14 +204,15 @@ pub async fn of_node(state: &AppState, server: &forge_core::model::Server) -> Va
 
 /// The suffix answer: the one in use, where it comes from, and the config
 /// file's value (what clearing the setting goes back to).
-async fn suffix_view(state: &AppState) -> Value {
-    let (suffix, source) = crate::names::suffix_with_source(state).await;
-    json!({
+async fn suffix_view(state: &AppState) -> ApiResult<Value> {
+    let (suffix, source) = crate::names::suffix_with_source(state).await?;
+
+    Ok(json!({
         "suffix": suffix,
         "source": source,
         "config_suffix": state.config.names.suffix,
         "default_suffix": forge_catalog::names::DEFAULT_SUFFIX,
-    })
+    }))
 }
 
 /// `GET /api/v1/names/suffix`: the suffix every local name ends in and
@@ -227,7 +228,7 @@ pub async fn get_suffix(
         caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
     }
 
-    Ok(Json(suffix_view(&state).await))
+    Ok(Json(suffix_view(&state).await?))
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -267,7 +268,7 @@ pub async fn put_suffix(
         return Err(ApiError::bad_request(e));
     }
 
-    let (old, old_source) = crate::names::suffix_with_source(&state).await;
+    let (old, old_source) = crate::names::suffix_with_source(&state).await?;
 
     if new.is_empty() {
         state.store.delete_setting(crate::names::SUFFIX_KEY).await?;
@@ -275,7 +276,7 @@ pub async fn put_suffix(
         state.store.put_setting(crate::names::SUFFIX_KEY, &new, state.clock.now()).await?;
     }
 
-    let view = suffix_view(&state).await;
+    let view = suffix_view(&state).await?;
     caller
         .audit(
             "names.suffix.update",

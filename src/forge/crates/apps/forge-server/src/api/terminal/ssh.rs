@@ -114,7 +114,8 @@ pub async fn put_ssh(
         return Err(ApiError::bad_request("port and a SHA256 host-key fingerprint are required"));
     }
 
-    if let Err(reason) = endpoint_belongs_to(&state, &caller, &server, host, req.port, &req.host_key_fingerprint).await
+    if let Some(reason) =
+        endpoint_belongs_to(&state, &caller, &server, host, req.port, &req.host_key_fingerprint).await?
     {
         caller.audit_denied("server.ssh_endpoint", &server_ref(id), Some(server.workspace_id), &reason).await;
         return Err(ApiError::bad_request(reason));
@@ -158,6 +159,7 @@ pub(crate) fn agent_address(
 /// another node, another node's `host:port`, or another node's agent address
 /// (unless this node shares it, behind the same NAT). When this node's agent
 /// is online and reports its host keys, the fingerprint must be one of them.
+/// Returns the reason when it refuses.
 pub(crate) async fn endpoint_belongs_to(
     state: &AppState,
     caller: &Caller,
@@ -165,10 +167,10 @@ pub(crate) async fn endpoint_belongs_to(
     host: &str,
     port: u16,
     fingerprint: &str,
-) -> Result<(), String> {
+) -> ApiResult<Option<String>> {
     use forge_core::tags::FactsRepository;
-    let others = state.store.list_servers(None).await.map_err(|e| e.to_string())?;
-    let facts = state.store.all_facts().await.unwrap_or_default();
+    let others = state.store.list_servers(None).await?;
+    let facts = state.store.all_facts().await?;
     let own_address = agent_address(server.id, &facts);
 
     for o in others.iter().filter(|o| o.id != server.id) {
@@ -176,11 +178,11 @@ pub(crate) async fn endpoint_belongs_to(
 
         if let Ok(Some(e)) = state.store.get_ssh_endpoint(o.id).await {
             if e.host_key_fingerprint == fingerprint {
-                return Err(format!("this host key is pinned for node {name}"));
+                return Ok(Some(format!("this host key is pinned for node {name}")));
             }
 
             if same_host(&e.host, host) && e.port == port {
-                return Err(format!("{host}:{port} is the SSH endpoint of node {name}"));
+                return Ok(Some(format!("{host}:{port} is the SSH endpoint of node {name}")));
             }
         }
 
@@ -188,7 +190,7 @@ pub(crate) async fn endpoint_belongs_to(
             && same_host(&addr, host)
             && !own_address.as_deref().is_some_and(|own| same_host(own, &addr))
         {
-            return Err(format!("{host} is the address of node {name}"));
+            return Ok(Some(format!("{host} is the address of node {name}")));
         }
     }
 
@@ -210,11 +212,11 @@ pub(crate) async fn endpoint_belongs_to(
             .unwrap_or_default();
 
         if !reported.is_empty() && !reported.iter().any(|f| f == fingerprint) {
-            return Err("this host key is not one of the keys the node's agent reports".into());
+            return Ok(Some("this host key is not one of the keys the node's agent reports".into()));
         }
     }
 
-    Ok(())
+    Ok(None)
 }
 
 pub(crate) fn fingerprint_of(line: &str) -> Option<String> {

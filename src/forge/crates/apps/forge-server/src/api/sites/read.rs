@@ -103,7 +103,12 @@ pub(crate) async fn check_targets_ws(
         match t {
             Target::Node { server_id, .. } => {
                 let id: ServerId = server_id.parse().map_err(|_| ApiError::bad_request("invalid node id"))?;
-                let found = state.store.get_server(id).await.ok().is_some_and(|s| s.workspace_id == ws);
+                let found = match state.store.get_server(id).await {
+                    Ok(s) => s.workspace_id == ws,
+                    Err(forge_core::DomainError::NotFound(_)) => false,
+                    Err(e) => return Err(e.into()),
+                };
+
                 if !found {
                     return Err(ApiError::bad_request(format!("node {server_id} not found")));
                 }
@@ -111,7 +116,7 @@ pub(crate) async fn check_targets_ws(
             Target::App { service_id, .. } => {
                 let id: forge_core::ServiceId =
                     service_id.parse().map_err(|_| ApiError::bad_request("invalid service id"))?;
-                let found = state.store.get_service(id).await.ok().flatten().is_some_and(|a| a.workspace_id == ws);
+                let found = state.store.get_service(id).await?.is_some_and(|a| a.workspace_id == ws);
                 if !found {
                     return Err(ApiError::bad_request(format!("service {service_id} not found")));
                 }
@@ -119,10 +124,12 @@ pub(crate) async fn check_targets_ws(
             Target::Swarm { cluster_id, .. } => {
                 let id: forge_core::ClusterId =
                     cluster_id.parse().map_err(|_| ApiError::bad_request("invalid cluster id"))?;
-                let found = forge_core::ports::ClusterRepository::get_cluster(&state.store, id)
-                    .await
-                    .ok()
-                    .is_some_and(|c| c.workspace_id == ws);
+
+                let found = match forge_core::ports::ClusterRepository::get_cluster(&state.store, id).await {
+                    Ok(c) => c.workspace_id == ws,
+                    Err(forge_core::DomainError::NotFound(_)) => false,
+                    Err(e) => return Err(e.into()),
+                };
 
                 if !found {
                     return Err(ApiError::bad_request(format!("cluster {cluster_id} not found")));

@@ -94,7 +94,11 @@ pub async fn publish(
 
     let cid = cluster.to_string();
     let mut records = Vec::new();
-    let sites = state.store.list_sites().await.unwrap_or_default();
+
+    let sites = match state.store.list_sites().await {
+        Ok(s) => s,
+        Err(e) => return fail(format!("cannot read the sites: {e}")),
+    };
 
     for site in sites.iter().filter(|s| s.config["cluster_id"].as_str() == Some(cid.as_str())) {
         for domain in site.config["spec"]["domains"].as_array().into_iter().flatten().filter_map(Value::as_str) {
@@ -195,7 +199,16 @@ async fn check_cluster(state: &AppState, cluster: ClusterId) -> Result<(), Strin
         let ok = result.get("error").is_none()
             && result["records"].as_array().is_some_and(|r| r.iter().all(|x| x["status"] == "succeeded"));
         status["dns"] = result;
-        let ws = state.store.get_cluster(cluster).await.ok().map(|c| c.workspace_id);
+
+        // The event is recorded either way; without the cluster it has no workspace.
+        let ws = match state.store.get_cluster(cluster).await {
+            Ok(c) => Some(c.workspace_id),
+            Err(e) => {
+                tracing::warn!(%cluster, error = %e, "cannot read the cluster for the failover audit event");
+                None
+            }
+        };
+
         let ev = AuditEvent::new(
             "system:ingress-health",
             "ingress.dns.failover",
