@@ -313,6 +313,29 @@ everything else.
   default features worth switching off, starting with `wasmtime`.
 - **Done when:** the number of real duplicates and the clean build time are
   both below the baseline, and both figures are in this file.
+- **Result (2026-12-04):** `cargo tree -d` for `x86_64-unknown-linux-gnu`
+  (normal and build edges) lists 37 crates built in two or more versions; the
+  other entries are one version listed under several feature sets. The agent
+  now uses zbus 5, the version `keyring` already pulls in, which removes
+  `zbus` and `zbus_macros`: **35**. The other 35 are pinned by crates already
+  on their latest release (`openidconnect`/`oauth2`, `wasmtime`, `russh`,
+  `arrow`, `cedar-policy`, `x509-parser`, `axum`); `sqlx` 0.9 was tried and
+  leaves the count at 37. Clean builds, measured like P1 (empty target
+  directory, no sccache, same machine):
+
+  | Build | Wall time | Units |
+  | --- | --- | --- |
+  | `dev`, P1 baseline | 12 min 30 s | 847 |
+  | `dev`, `develop` before this change | 10 min 33 s | 847 |
+  | `dev`, with this change | 10 min 27 s | 842 |
+  | `perf`, P1 baseline | 20 min 23 s | 939 |
+  | `perf`, with this change | 20 min 08 s | 934 |
+
+  Both are below the baseline, but this change saves only about 6 s in
+  `dev`, within run-to-run noise; most of the `dev` gap is P1's busy machine
+  and the work merged since. No default features were switched off: the
+  P1 table shows `wasmtime` and `cranelift` off the critical path, which the
+  DuckDB chain and `forge-server` decide.
 
 #### B6. Decide on thin LTO for releases (S)
 
@@ -591,7 +614,7 @@ its own.
 | B2 | Parallel release builds | M | Done (verify on the next release) |
 | B3 | DuckDB without compiling | M | Done |
 | B4 | `cargo deny` scheduling | S | Done |
-| B5 | Smaller dependency tree | M | Open |
+| B5 | Smaller dependency tree | M | Done |
 | B6 | Thin LTO decision | S | Open |
 | C1 | `forge-files` as the model | M | Done |
 | C2 | Split the oversized files | L | In progress |
