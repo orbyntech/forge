@@ -279,12 +279,16 @@ impl Api {
             .await?)
     }
 
+    /// Agents the API lists as online. A failed request counts as none and
+    /// is printed, so a timeout says why.
     async fn online(&self) -> usize {
-        self.get("/api/v1/servers")
-            .await
-            .ok()
-            .and_then(|v| v.as_array().cloned())
-            .map_or(0, |a| a.iter().filter(|s| s["status"] == "online").count())
+        match self.get("/api/v1/servers").await {
+            Ok(v) => v.as_array().map_or(0, |a| a.iter().filter(|s| s["status"] == "online").count()),
+            Err(e) => {
+                eprintln!("listing servers failed: {e:#}");
+                0
+            }
+        }
     }
 }
 
