@@ -271,6 +271,16 @@ async fn service_accounts_use_tokens_only_and_get_access_only_by_assignment() {
     }
 
     assert!(!text.contains(t["secret"].as_str().unwrap()), "no token in the audit log");
+
+    // The create record names the token in `token`; `token_id` is only ever
+    // the API key the caller used, and this caller used a session.
+    let created = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "service_account.token.create" && e["details"]["token"] == t["id"])
+        .expect("token create audited");
+    assert!(created["details"].get("token_id").is_none(), "{created}");
 }
 
 #[tokio::test]

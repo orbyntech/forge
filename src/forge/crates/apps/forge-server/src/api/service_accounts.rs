@@ -293,7 +293,7 @@ pub async fn issue_token(
             &user_ref(id),
             Some(ws),
             json!({
-                "token": key.id, "token_id": key.id, "prefix": key.prefix,
+                "token": key.id, "prefix": key.prefix,
                 "expires_at": key.expires_at, "elevated": key.elevated,
                 "restricted": key.restrictions.as_ref().map(Vec::len),
             }),
