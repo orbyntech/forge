@@ -237,6 +237,10 @@ many of them read:
 | D-206 | One batched runtime read per node for the console | In force |
 | D-207 | The decision log holds short entries; the full text of D-001 to D-206 is archived | In force |
 | D-208 | Feature logic moves out of `forge-server` into service crates | In force |
+| D-209 | Dependency checks run daily on `master`, and on pull requests only when dependency files change | In force |
+| D-210 | The prebuilt DuckDB artifact also holds the CLI's dependencies | In force |
+| D-211 | DuckDB's C++ is cached with sccache outside releases | In force |
+| D-212 | Thin LTO for releases: measured, waiting for the maintainer | Proposed |
 
 ## Entries
 
@@ -1901,4 +1905,11 @@ many of them read:
 **Decision.** Every build keeps the `bundled` and `json` features. Outside releases, the C/C++ that build scripts compile goes through sccache: locally through the user-level `rustc-wrapper = "sccache"`, which the `cc` crate also uses, and in CI's Linux jobs through `CC`/`CXX = sccache …` with the GitHub Actions cache. Releases are unchanged (D-166).
 **Why.** Linking the official libduckdb was possible, but its linux-amd64 build needs an x86-64-v3 CPU, and downloading it adds four build crates. With sccache, a clean `dev` build of `forge-analytics-duckdb` fell from 476 s to 83 s.
 **Notes.** The cache is per profile and checkout path. A machine compiles DuckDB once.
+
+## D-212 Thin LTO for releases: measured, waiting for the maintainer
+
+**Status.** Proposed. The release profile stays `lto = "fat"` until the maintainer chooses.
+**Decision.** None yet. One clean build of each at `1f3c051` (no sccache, 16 threads): thin LTO builds the five release packages in 26 min 49 s against 31 min 20 s (−14 %). Binaries grow 0.7–7 %: `forge-server` 49.3 → 51.4 MB, `forge-agent` 10.6 → 11.0 MB. `fleet-sim` with 20 agents shows no slowdown (API p50 14.4 vs 14.3 ms).
+**Why.** Refactor step B6: with DuckDB prebuilt, LTO is the release critical path.
+**Notes.** `fleet-sim` cannot run 50 or 1,000 agents: enrollment allows 20 a minute per address. Full figures in `design/plans/refactor-plan.md`, B6.
 

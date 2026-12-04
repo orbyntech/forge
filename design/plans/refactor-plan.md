@@ -345,6 +345,36 @@ everything else.
   the `fleet-sim` figures.
 - **Done when:** the numbers are in a decision entry and the maintainer has
   chosen.
+- **Result (2026-12-04, D-212):** one clean build of each at `1f3c051`:
+  `cargo build --release` of `forge-server`, `forge-agent`,
+  `forge-plugin-runner`, `forge-analytics-worker` and `fleet-sim`, empty
+  target directory, no sccache, same machine as P1. Thin LTO was set with
+  `CARGO_PROFILE_RELEASE_LTO=thin`; nothing else changed.
+
+  | | Fat (current) | Thin | Change |
+  | --- | --- | --- | --- |
+  | Build time | 31 min 20 s | 26 min 49 s | −14 % |
+  | `forge-server` | 49.3 MB | 51.4 MB | +4.2 % |
+  | `forge-agent` | 10.6 MB | 11.0 MB | +4.6 % |
+  | `forge-agent-helper` | 11.0 MB | 11.8 MB | +6.7 % |
+  | `forge-plugin-runner` | 11.8 MB | 12.6 MB | +7.0 % |
+  | `forge-analytics-worker` | 60.7 MB | 61.1 MB | +0.7 % |
+
+  `fleet-sim` fails at 50 agents: the server allows 20 enrollments a minute
+  per address (`ENROLL_PER_MINUTE`), and every simulated agent comes from
+  127.0.0.1. With 20 agents, one run each:
+
+  | | Fat | Thin |
+  | --- | --- | --- |
+  | All online | 4.4 s | 3.4 s |
+  | Control plane RSS avg / max | 46.2 / 47.6 MB | 44.0 / 45.2 MB |
+  | Control plane CPU, idle | 4.4 % | 1.2 % |
+  | API p50 / p99 | 14.4 / 19.8 ms | 14.3 / 18.0 ms |
+  | Reconnect storm | 2.8 s | 2.1 s |
+
+  One run of 20 agents cannot show a runtime difference either way; it shows
+  no regression. The release pipeline builds more targets than this, so its
+  saving would differ. Waiting for the maintainer's choice.
 
 ### C. Code quality
 
@@ -615,7 +645,7 @@ its own.
 | B3 | DuckDB without compiling | M | Done |
 | B4 | `cargo deny` scheduling | S | Done |
 | B5 | Smaller dependency tree | M | Done |
-| B6 | Thin LTO decision | S | Open |
+| B6 | Thin LTO decision | S | Waiting for the maintainer (D-212) |
 | C1 | `forge-files` as the model | M | Done |
 | C2 | Split the oversized files | L | In progress |
 | C3 | Cheap fixes | M | Open |
