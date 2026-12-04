@@ -436,7 +436,9 @@ everything else.
 - **R6:** one definition of each copied helper (`EntityRef` constructors
   first).
 - **R10:** audit action names and error codes as constants.
-- **R11:** fix the test that asserts against a route that does not exist.
+- **R11:** fix the test that asserts against a route that does not exist;
+  secret-bearing answers are never compressed, and one-time secrets stay
+  replayable, sealed, for their owner (D-074).
 - **R13:** the low-impact Rust items.
 - **Done when:** the five items are **Done** in `code-quality.md`.
 

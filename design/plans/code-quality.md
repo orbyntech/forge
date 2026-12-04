@@ -1052,7 +1052,7 @@ Audit action names and error codes are each defined once.
 `api/idempotency.rs:272` checks `"/api/v1/api-keys/token"`. The real routes
 are `/api-keys` and `/api-keys/{id}` (`api/mod.rs:361-362`). The test passes
 only because the path contains the substring `token`. Secret-bearing routes
-are identified by substring (`"token"`, `"grant"`, `"reveal"`), not by a
+were identified by substring (`"token"`, `"grant"`, `"reveal"`), not by a
 marker on the route.
 
 ### Fix
@@ -1063,8 +1063,11 @@ the same change.
 
 ### Done when
 
-The test fails if a route that returns a `secret` field is replayable or
-compressible.
+The test fails if a route that returns a `secret` field is compressible, or
+if a reveal, sign-in or token path is stored for `Idempotency-Key` replays.
+A one-time secret returned at creation (a new API, log or webhook key, an SSH
+certificate) is still stored, sealed with the vault key, for its owner's
+replay (D-074).
 
 ### Progress
 
@@ -1076,10 +1079,10 @@ compressed: `POST /api-keys`, `POST /webhooks`, `POST /webhooks/{id}/rotate`
 and `POST /tunnels/{id}/ssh-cert`. They (and `/log-keys`) are now never
 compressed (`NO_COMPRESSION_REPLAYABLE`). They stay replayable: a one-time
 secret is stored sealed for its owner by design (D-074, covered by the
-`idempotency` integration test), so "replayable" in the Done-when is not
-enforced. `secret_bearing_paths_are_not_stored` now names real routes. A
-marker in `build_routes.rs` was not added: most of these answers are untyped,
-so the list is the marker until C4 types them.
+`idempotency` integration test); the Done-when above says so.
+`secret_bearing_paths_are_not_stored` now names real routes. A marker in
+`build_routes.rs` was not added: most of these answers are untyped, so the
+list is the marker until C4 types them.
 
 ---
 
