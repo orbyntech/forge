@@ -45,8 +45,8 @@ pub async fn list(
         .collect();
     let all = state.store.list_servers(q.workspace).await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|s| server_ref(s.id)).collect()).await;
-    let facts = state.store.all_facts().await.unwrap_or_default();
-    let tags = state.store.tags_of_kind(TagKind::Server).await.unwrap_or_default();
+    let facts = state.store.all_facts().await?;
+    let tags = state.store.tags_of_kind(TagKind::Server).await?;
     let mut out = Vec::new();
 
     for (s, ok) in all.into_iter().zip(allowed) {
@@ -74,10 +74,10 @@ pub async fn get(
     use forge_core::tags::{FactsRepository, TagKind, TagRepository};
     caller.authorize(Action::View, server_ref(id)).await?;
     let s = state.store.get_server(id).await?;
-    let facts = state.store.all_facts().await.unwrap_or_default();
+    let facts = state.store.all_facts().await?;
     let mut v = serde_json::to_value(&s).unwrap_or_default();
     v["facts"] = crate::facts::with_live(&state, id, facts.get(&id));
-    v["tags"] = serde_json::json!(state.store.tags_of(TagKind::Server, &id.to_string()).await.unwrap_or_default());
+    v["tags"] = serde_json::json!(state.store.tags_of(TagKind::Server, &id.to_string()).await?);
     v["dns"] = super::names::of_node(&state, &s).await;
 
     Ok(Json(v))

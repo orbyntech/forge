@@ -56,6 +56,8 @@ pub async fn allowance(
 
     let now = state.clock.now();
     let user = caller.session.user.id;
+
+    // Fails closed: a failed read allows nothing.
     let grants = state.store.list_tunnel_grants(Some(user)).await.ok()?;
 
     grants

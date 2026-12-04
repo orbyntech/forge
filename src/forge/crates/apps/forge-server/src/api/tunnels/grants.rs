@@ -68,7 +68,7 @@ pub async fn list_grants(
 
     let now = state.clock.now();
     let grants = state.store.list_tunnel_grants(user).await?;
-    let (users, names) = (user_names(&state).await, target_names(&state, ws).await);
+    let (users, names) = (user_names(&state).await?, target_names(&state, ws).await);
     let items: Vec<Value> = grants
         .iter()
         .filter(|g| q.all || g.is_active(now))

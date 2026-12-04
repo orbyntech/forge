@@ -131,7 +131,7 @@ pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServiceP
 
     for i in instances.iter().filter(|i| i.role != "standby" && by_id.contains_key(&i.server_id)) {
         if let std::collections::hash_map::Entry::Vacant(v) = apps.entry(i.service_id) {
-            v.insert(state.store.get_service(i.service_id).await.ok().flatten());
+            v.insert(state.store.get_service(i.service_id).await.map_err(e)?);
         }
 
         let Some(Some(app)) = apps.get(&i.service_id) else { continue };
@@ -283,7 +283,7 @@ pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServiceP
 
     // SSH: every node, on its configured endpoint port (22 by default).
     for s in &servers {
-        let port = state.store.get_ssh_endpoint(s.id).await.ok().flatten().map_or(22, |ep| ep.port);
+        let port = state.store.get_ssh_endpoint(s.id).await.map_err(e)?.map_or(22, |ep| ep.port);
         out.push(ServicePort {
             kind: TunnelTargetKind::Ssh,
             id: s.id.to_string(),

@@ -648,7 +648,7 @@ its own.
 | B6 | Thin LTO decision | S | Waiting for the maintainer (D-212) |
 | C1 | `forge-files` as the model | M | Done |
 | C2 | Split the oversized files | L | In progress |
-| C3 | Cheap fixes | M | Open |
+| C3 | Cheap fixes | M | In progress |
 | C4 | Types instead of strings | L | Open |
 | C5 | Remaining items | L | Open |
 | S1 | Confirm the crate map | S | Open |

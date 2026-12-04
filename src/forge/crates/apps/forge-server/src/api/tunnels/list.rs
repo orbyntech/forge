@@ -25,28 +25,30 @@ pub struct ListQuery {
     pub state: Option<String>,
 }
 
+/// Display names by id, for lists.
+pub(crate) type NameMap<K> = std::collections::HashMap<K, String>;
+
 /// Display names of users, for lists.
-pub(crate) async fn user_names(state: &AppState) -> std::collections::HashMap<UserId, String> {
-    state
+pub(crate) async fn user_names(state: &AppState) -> forge_core::DomainResult<NameMap<UserId>> {
+    Ok(state
         .store
         .list_users()
-        .await
-        .unwrap_or_default()
+        .await?
         .into_iter()
         .map(|u| (u.id, u.username.clone().or_else(|| u.email.clone()).unwrap_or_else(|| u.id.to_string())))
-        .collect()
+        .collect())
 }
 
-pub(crate) async fn node_names(state: &AppState) -> std::collections::HashMap<ServerId, String> {
-    let servers = state.store.list_servers(None).await.unwrap_or_default();
+pub(crate) async fn node_names(state: &AppState) -> forge_core::DomainResult<NameMap<ServerId>> {
+    let servers = state.store.list_servers(None).await?;
     let refs: Vec<&forge_core::model::Server> = servers.iter().collect();
     let ws = servers.first().map(|s| s.workspace_id);
     let stored = match ws {
-        Some(ws) => crate::names::stored_labels(state, ws).await.unwrap_or_default(),
+        Some(ws) => crate::names::stored_labels(state, ws).await.map_err(forge_core::DomainError::internal)?,
         None => Default::default(),
     };
 
-    crate::names::node_labels(&refs, &stored).into_iter().map(|(id, l)| (id, l.label)).collect()
+    Ok(crate::names::node_labels(&refs, &stored).into_iter().map(|(id, l)| (id, l.label)).collect())
 }
 
 /// `GET /api/v1/tunnels`.
@@ -69,7 +71,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query
 
     if which != "open" {
         let rows = state.store.list_tunnels((!q.all).then_some(me), HISTORY_LIMIT).await?;
-        let (users, nodes) = (user_names(&state).await, node_names(&state).await);
+        let (users, nodes) = (user_names(&state).await?, node_names(&state).await?);
 
         for r in rows {
             if r.closed_at.is_none() {

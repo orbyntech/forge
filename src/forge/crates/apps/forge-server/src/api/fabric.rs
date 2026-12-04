@@ -213,7 +213,7 @@ async fn suggestion(
     Ok(Json(json!({
         "subnet": subnet,
         "pool": pool,
-        "domain": format!("{slug}.{}", crate::names::suffix(state).await),
+        "domain": format!("{slug}.{}", crate::names::suffix(state).await?),
         "taken": taken,
     })))
 }

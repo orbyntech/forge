@@ -256,7 +256,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
                 continue;
             }
 
-            let target = state.store.get_enrollment_target(&tid).await.ok().flatten();
+            let target = state.store.get_enrollment_target(&tid).await?;
             let l = lines(&token_key(&tid)).unwrap_or_default();
             let failed = l.iter().any(|x| x.line.starts_with("installer failed") || x.line.starts_with("error: "));
             let done = l.iter().any(|x| x.line == "installer finished");

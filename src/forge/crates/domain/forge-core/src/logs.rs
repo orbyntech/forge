@@ -314,6 +314,7 @@ fn is_prop_name(s: &str) -> bool {
 
 impl LogFilter {
     /// Parses the search box. Never fails: what is not a property filter is text.
+    /// Lenient by design: the input is what a person types.
     #[must_use]
     pub fn parse(input: &str) -> Self {
         let mut props = Vec::new();
@@ -694,6 +695,8 @@ pub(crate) struct Parts {
 
 pub(crate) fn finish(cx: Base, p: Parts) -> LogEvent {
     let Parts { ts, level, template, message, exception, event_id, trace_id, span_id, props } = p;
+
+    // Lenient by design: these lines come from other applications' loggers.
     let level = level.as_deref().and_then(LogLevel::parse_lenient).unwrap_or(LogLevel::Information);
     let template = template.or_else(|| message.clone()).unwrap_or_default();
     let message = message.unwrap_or_else(|| render_template(&template, &props));

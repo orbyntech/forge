@@ -92,6 +92,8 @@ pub(crate) async fn refreshed(state: &AppState, caller: &Caller, text: &str) -> 
 
     let token = v["token"].as_str().filter(|t| t.len() <= 512)?;
     let hash = forge_secrets::crypto::sha256_hex(token.as_bytes());
+
+    // Fails closed: a failed read refuses the refresh.
     let s = state.store.get_session(&hash).await.ok()??;
     let same = s.user_id == caller.session.user.id
         && s.expires_at > state.clock.now()

@@ -365,31 +365,34 @@ pub enum SuffixSource {
     Default,
 }
 
-/// The suffix set at runtime, when there is a valid one.
-pub async fn stored_suffix(state: &AppState) -> Option<String> {
-    let all = state.store.all_settings().await.ok()?;
-    all.into_iter()
+/// The suffix set at runtime, when there is a valid one. A store failure is
+/// an error, never "not set": falling back would rename the fleet.
+pub async fn stored_suffix(state: &AppState) -> forge_core::DomainResult<Option<String>> {
+    let all = state.store.all_settings().await?;
+
+    Ok(all
+        .into_iter()
         .find(|(k, _)| k == SUFFIX_KEY)
         .map(|(_, v)| v)
-        .filter(|v| forge_catalog::names::check_suffix(v).is_ok())
+        .filter(|v| forge_catalog::names::check_suffix(v).is_ok()))
 }
 
 /// The suffix in use and where it comes from: the runtime setting, else the
 /// config file, else `local`.
-pub async fn suffix_with_source(state: &AppState) -> (String, SuffixSource) {
-    if let Some(s) = stored_suffix(state).await {
-        return (s, SuffixSource::Setting);
+pub async fn suffix_with_source(state: &AppState) -> forge_core::DomainResult<(String, SuffixSource)> {
+    if let Some(s) = stored_suffix(state).await? {
+        return Ok((s, SuffixSource::Setting));
     }
 
     let c = &state.config.names.suffix;
     let src = if c == forge_catalog::names::DEFAULT_SUFFIX { SuffixSource::Default } else { SuffixSource::Config };
 
-    (c.clone(), src)
+    Ok((c.clone(), src))
 }
 
 /// The suffix in use.
-pub async fn suffix(state: &AppState) -> String {
-    suffix_with_source(state).await.0
+pub async fn suffix(state: &AppState) -> forge_core::DomainResult<String> {
+    Ok(suffix_with_source(state).await?.0)
 }
 
 /// Rows every workspace's lists are built from, loaded once per pass
@@ -406,7 +409,7 @@ struct Shared {
 
 async fn load_shared(state: &AppState, servers: &[Server]) -> Result<Shared, String> {
     let e = |e: forge_core::DomainError| e.to_string();
-    let suffix = suffix(state).await;
+    let suffix = suffix(state).await.map_err(e)?;
     let instances = state.store.list_all_instances(None).await.map_err(e)?;
     let ids: Vec<ServiceId> = instances
         .iter()

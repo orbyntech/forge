@@ -287,7 +287,11 @@ async fn pass(state: &AppState, cluster: ClusterId) -> bool {
         all.into_iter().filter(|s| s.cluster_id == Some(cluster) && s.status != AgentStatus::Revoked).collect();
     let iface = interface_name(&cluster.to_string());
     let now = state.clock.now().0;
-    let hosts = cluster_hosts(state, cluster, &spec, &leases, &members).await;
+
+    let Some(hosts) = cluster_hosts(state, cluster, &spec, &leases, &members).await else {
+        return false; // logged; a partial hosts block would drop names from every node
+    };
+
     let docker_facts = docker_versions(state).await;
 
     let swarm = match state.store.get_cluster(cluster).await {
@@ -490,15 +494,23 @@ async fn cluster_hosts(
     spec: &FabricSpec,
     leases: &[Lease],
     members: &[Server],
-) -> Vec<HostEntry> {
+) -> Option<Vec<HostEntry>> {
     let ip_of = |id: &str| leases.iter().find(|l| l.kind == LeaseKind::Node && l.owner == id).map(|l| l.cidr.first());
 
     // The same labels as the fleet's names (D-084), so a rename applies here too.
     let labels = match members.first() {
         Some(m) => {
             let ws = m.workspace_id;
-            let all = state.store.list_servers(Some(ws)).await.unwrap_or_default();
-            let stored = crate::names::stored_labels(state, ws).await.unwrap_or_default();
+            let all = state
+                .store
+                .list_servers(Some(ws))
+                .await
+                .inspect_err(|e| tracing::warn!(error = %e, %cluster, "reading the nodes failed"))
+                .ok()?;
+            let stored = crate::names::stored_labels(state, ws)
+                .await
+                .inspect_err(|e| tracing::warn!(error = %e, %cluster, "reading the node labels failed"))
+                .ok()?;
             crate::names::node_labels(&all.iter().collect::<Vec<_>>(), &stored)
         }
         None => HashMap::new(),
@@ -512,7 +524,12 @@ async fn cluster_hosts(
         }
     }
 
-    let Ok(instances) = state.store.list_all_instances(None).await else { return out };
+    let instances = state
+        .store
+        .list_all_instances(None)
+        .await
+        .inspect_err(|e| tracing::warn!(error = %e, %cluster, "reading the instances failed"))
+        .ok()?;
     let mut apps: HashMap<ServiceId, Option<String>> = HashMap::new();
 
     for i in instances.iter().filter(|i| i.role != "standby") {
@@ -525,13 +542,31 @@ async fn cluster_hosts(
         let name = match apps.get(&i.service_id) {
             Some(n) => n.clone(),
             None => {
-                let n = async {
-                    let a = state.store.get_service(i.service_id).await.ok()??;
-                    let ns = state.store.get_environment(a.environment_id).await.ok()?;
-                    (ns.cluster_id == Some(cluster)).then_some(())?;
-                    Some(format!("{}.{}.{}", label(&a.name)?, label(&ns.name)?, spec.domain))
-                }
-                .await;
+                // A service that is gone has no name; a failed read skips the pass.
+                let a = match state.store.get_service(i.service_id).await {
+                    Ok(a) => a,
+                    Err(e) => {
+                        tracing::warn!(error = %e, %cluster, "reading a service failed");
+
+                        return None;
+                    }
+                };
+
+                let n = match a {
+                    Some(a) => {
+                        let ns = state
+                            .store
+                            .get_environment(a.environment_id)
+                            .await
+                            .inspect_err(|e| tracing::warn!(error = %e, %cluster, "reading an environment failed"))
+                            .ok()?;
+                        (ns.cluster_id == Some(cluster))
+                            .then(|| Some(format!("{}.{}.{}", label(&a.name)?, label(&ns.name)?, spec.domain)))
+                            .flatten()
+                    }
+                    None => None,
+                };
+
                 apps.insert(i.service_id, n.clone());
                 n
             }
@@ -546,7 +581,7 @@ async fn cluster_hosts(
     out.sort_by(|a, b| a.name.cmp(&b.name).then(a.ip.cmp(&b.ip)));
     out.dedup();
 
-    out
+    Some(out)
 }
 
 /// Background loop: a pass over every fabric every 20 seconds.
