@@ -87,7 +87,7 @@ impl DockerConfig {
         let cfg = Self { dir };
 
         let file = cfg.dir.join("config.json");
-        crate::stacks::write_private(&file.to_string_lossy(), &json)?;
+        crate::private_file::write_private(&file, &json)?;
 
         if Path::new(ROOT_PLUGINS).is_dir() {
             std::os::unix::fs::symlink(ROOT_PLUGINS, cfg.dir.join("cli-plugins")).map_err(err)?;

@@ -18,6 +18,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::executor::CommandError;
+use crate::private_file::write_private;
 
 #[cfg(unix)]
 pub mod dns;
@@ -80,35 +81,6 @@ fn wg() -> String {
 
 #[cfg(windows)]
 const WIREGUARD_EXE: &str = r"C:\Program Files\WireGuard\wireguard.exe";
-
-/// Write a file only root (or SYSTEM / Administrators) can read.
-fn write_private(path: &Path, content: &str) -> Result<(), String> {
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
-    }
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let tmp = path.with_extension("tmp");
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
-            .map_err(|e| format!("{}: {e}", tmp.display()))?;
-        f.write_all(content.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        f.sync_all().map_err(|e| format!("{}: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
-    }
-    #[cfg(not(unix))]
-    {
-        // %ProgramData%\OrbynForge is created by install.ps1, owned by
-        // Administrators, for SYSTEM and Administrators only (D-079).
-        std::fs::write(path, content).map_err(|e| format!("{}: {e}", path.display()))
-    }
-}
 
 async fn installed() -> bool {
     #[cfg(windows)]
