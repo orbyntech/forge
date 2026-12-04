@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::api::Api;
 use crate::cmds::{confirm, resolve_node};
+use crate::encode::enc;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col, Format};
 use crate::{Global, connect, target};
@@ -493,10 +494,6 @@ fn print_connection(output: Format, v: &Value) {
     } else {
         out::result(output, v, None);
     }
-}
-
-fn enc(s: &str) -> String {
-    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
 /// `?root=…&path=…` (+ extra pairs).

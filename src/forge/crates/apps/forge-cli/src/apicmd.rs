@@ -10,6 +10,7 @@ use clap::Subcommand;
 use reqwest::Method;
 use serde_json::{Value, json};
 
+use crate::encode::enc;
 use crate::error::{CliError, Exit, Result};
 use crate::out;
 use crate::{Global, connect, target};
@@ -72,10 +73,6 @@ pub enum ApiCmd {
 
 fn kv(s: &str) -> std::result::Result<(String, String), String> {
     s.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())).ok_or_else(|| format!("expected key=value, got `{s}`"))
-}
-
-fn enc(s: &str) -> String {
-    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
 fn read_body(spec: Option<&str>) -> Result<Option<Value>> {
