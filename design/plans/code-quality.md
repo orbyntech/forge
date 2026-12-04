@@ -850,6 +850,15 @@ removes that class of mistake.
   `valid_service_account_name`, `valid_context_name` (CLI),
   `valid_dns_name` and `valid_check_name` (catalog), `valid_windows_name`
   (agent). The rules differ on purpose, so none are shared.
+- `now_ms`: one per crate (`forge-agent/src/node_analytics.rs`,
+  `forge-cli/src/api.rs`). The server's onboarding log takes the time from the
+  `Clock` port, as does the node bootstrap job's log, which read the system
+  clock inline.
+- `internal`: `ApiError::internal` (logs, answers "internal error") replaces the
+  `service_ports` and `tunnels/targets` copies; `access.rs` calls
+  `DomainError::internal`. The stacks API's helper shows the error to the
+  client, a different contract, so it is now `internal_with_detail`.
+- `load_or_create`: already one per crate (seven crates).
 
 ### Done when
 
@@ -1610,7 +1619,7 @@ Update this table in the pull request that finishes an item.
 | R3 | Untyped JSON responses and CLI | High | Open |
 | R4 | Swallowed store errors | High | Done (C3) |
 | R5 | Oversized functions | Medium | Open |
-| R6 | Duplicated helpers | Medium | In progress (C3: `EntityRef` constructors, `enc`, `write_private`, `sha256_hex` and `valid_name` done) |
+| R6 | Duplicated helpers | Medium | Done (C3) |
 | R7 | Blocking I/O in async | Medium | Open |
 | R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |
