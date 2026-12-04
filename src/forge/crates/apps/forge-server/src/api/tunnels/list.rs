@@ -105,7 +105,7 @@ pub async fn close(State(state): State<AppState>, caller: Caller, Path(id): Path
     caller
         .audit(
             "network.tunnel.revoke",
-            &server_ref(t.server_id),
+            &EntityRef::server(t.server_id),
             Some(t.workspace_id),
             json!({ "tunnel": id, "owner": t.user, "target": target_json(&t.target), "port": t.port }),
         )

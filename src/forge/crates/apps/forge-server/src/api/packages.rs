@@ -18,7 +18,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use forge_core::model::{Installation, Job, NewJob};
 use forge_core::ports::{InstallationRepository, ServerRepository};
-use forge_core::{Action, EntityKind, EntityRef, InstallationId, ServerId};
+use forge_core::{Action, EntityRef, InstallationId, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -26,10 +26,6 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::package::busy_status;
 use crate::state::AppState;
-
-pub(crate) fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
 
 #[derive(Debug, Serialize)]
 pub struct RoadmapItem {
@@ -73,7 +69,7 @@ pub async fn list(
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Installation>>> {
     let all = state.store.list_installations(q.server_id).await?;
-    let allowed = caller.can_many(Action::View, all.iter().map(|i| server_ref(i.server_id)).collect()).await;
+    let allowed = caller.can_many(Action::View, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
 
     Ok(Json(all.into_iter().zip(allowed).filter_map(|(i, ok)| ok.then_some(i)).collect()))
 }
@@ -121,7 +117,7 @@ pub(crate) async fn submit_as(
         .submit(NewJob {
             kind: "package.action".into(),
             workspace_id: Some(i.workspace_id),
-            resource: server_ref(i.server_id),
+            resource: EntityRef::server(i.server_id),
             principal,
             context,
             idempotency_key: None,
@@ -161,7 +157,7 @@ pub(crate) async fn start_install(state: &AppState, caller: &Caller, req: Instal
     let mut targets = Vec::new();
 
     for &id in &req.server_ids {
-        caller.authorize(Action::PackageManage, server_ref(id)).await?;
+        caller.authorize(Action::PackageManage, EntityRef::server(id)).await?;
         let server = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
         if !v.package.os.contains(&server.os.as_str()) {
             return Err(ApiError::bad_request(format!(
@@ -234,7 +230,7 @@ pub(crate) async fn start_install(state: &AppState, caller: &Caller, req: Instal
         caller
             .audit(
                 "package.install",
-                &server_ref(server.id),
+                &EntityRef::server(server.id),
                 Some(server.workspace_id),
                 json!({ "package": inst.package, "version": inst.version, "params": inst.params, "job_id": job.id }),
             )
@@ -265,7 +261,7 @@ pub async fn action(
 
     let read_only = forge_catalog::READ_ONLY_ACTIONS.contains(&req.action.as_str());
     let needed = if read_only { Action::ServerManage } else { Action::PackageManage };
-    caller.authorize(needed, server_ref(inst.server_id)).await?;
+    caller.authorize(needed, EntityRef::server(inst.server_id)).await?;
 
     if inst.status.ends_with("ing") && !read_only {
         return Err(ApiError::conflict(format!("{} is {}; wait for it to finish", inst.package, inst.status)));
@@ -286,7 +282,7 @@ pub async fn action(
         caller
             .audit(
                 &format!("package.{}", req.action),
-                &server_ref(inst.server_id),
+                &EntityRef::server(inst.server_id),
                 Some(inst.workspace_id),
                 json!({ "package": inst.package, "version": inst.version, "job_id": job.id }),
             )

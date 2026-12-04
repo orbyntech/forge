@@ -14,6 +14,7 @@ use crate::auth::Caller;
 use crate::state::AppState;
 
 use super::*;
+use forge_core::EntityRef;
 
 pub(crate) struct Session {
     pub(crate) state: AppState,
@@ -92,7 +93,7 @@ impl Recheck<'_> {
     /// session's action (`terminal.open` or `container.exec`).
     pub(crate) async fn still_allowed(&self) -> bool {
         crate::auth::still_signed_in(self.state, self.caller).await
-            && self.caller.can(self.action, server_ref(self.server_id)).await
+            && self.caller.can(self.action, EntityRef::server(self.server_id)).await
     }
 }
 
@@ -129,7 +130,7 @@ impl Session {
         let mut reg = self.register(kind);
 
         let started = Instant::now();
-        let resource = server_ref(self.server_id);
+        let resource = EntityRef::server(self.server_id);
         let mut details = json!({
             "login": self.login, "host": self.endpoint.host, "port": self.endpoint.port,
             "client": self.client, "session": reg.id,
@@ -229,7 +230,7 @@ impl Session {
 
         let mut reg = self.register("exec");
         let started = Instant::now();
-        let resource = server_ref(self.server_id);
+        let resource = EntityRef::server(self.server_id);
 
         // The command is audited (truncated): pass secrets on stdin, not in arguments.
         let shown: String = command.chars().take(1000).collect();

@@ -14,10 +14,6 @@ use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-pub(super) fn cluster_ref(id: ClusterId) -> EntityRef {
-    EntityRef::new(EntityKind::Cluster, id)
-}
-
 fn valid_name(name: &str) -> ApiResult<String> {
     let n = name.trim();
     let ok = !n.is_empty()
@@ -53,7 +49,7 @@ pub async fn list(
     let mut out = Vec::new();
 
     for c in state.store.list_clusters(ws).await? {
-        if !caller.can(Action::View, cluster_ref(c.id)).await {
+        if !caller.can(Action::View, EntityRef::cluster(c.id)).await {
             continue;
         }
 
@@ -143,14 +139,19 @@ pub async fn create(
     };
     state.store.create_cluster(&c).await?;
     caller
-        .audit("cluster.create", &cluster_ref(c.id), Some(ws), json!({ "name": c.name, "mode": c.mode.as_str() }))
+        .audit(
+            "cluster.create",
+            &EntityRef::cluster(c.id),
+            Some(ws),
+            json!({ "name": c.name, "mode": c.mode.as_str() }),
+        )
         .await;
 
     Ok((StatusCode::CREATED, Json(c)))
 }
 
 pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Cluster>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     Ok(Json(state.store.get_cluster(id).await?))
 }
 
@@ -160,7 +161,7 @@ pub async fn update(
     Path(id): Path<ClusterId>,
     Json(req): Json<ClusterInput>,
 ) -> ApiResult<Json<Cluster>> {
-    caller.authorize(Action::WorkspaceManage, cluster_ref(id)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
     let mut c = state.store.get_cluster(id).await?;
     if req.mode.is_some_and(|m| m != c.mode) {
         return Err(ApiError::bad_request("a cluster's mode cannot be changed after it is created"));
@@ -180,13 +181,13 @@ pub async fn update(
     }
 
     state.store.update_cluster(&c).await?;
-    caller.audit("cluster.update", &cluster_ref(id), Some(c.workspace_id), json!({ "name": c.name })).await;
+    caller.audit("cluster.update", &EntityRef::cluster(id), Some(c.workspace_id), json!({ "name": c.name })).await;
 
     Ok(Json(c))
 }
 
 pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<StatusCode> {
-    caller.authorize(Action::WorkspaceManage, cluster_ref(id)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
     let c = state.store.get_cluster(id).await?;
 
     // Environments always live in a cluster (D-056): they must move first.
@@ -204,7 +205,7 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     forge_core::ports::ClusterProfileRepository::delete_cluster_profile(&state.store, id).await?;
     forge_core::ports::FabricRepository::delete_fabric(&state.store, id).await?;
     state.store.delete_cluster(id).await?;
-    caller.audit("cluster.delete", &cluster_ref(id), Some(c.workspace_id), json!({ "name": c.name })).await;
+    caller.audit("cluster.delete", &EntityRef::cluster(id), Some(c.workspace_id), json!({ "name": c.name })).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -240,7 +241,7 @@ pub async fn assign(
         }
 
         // Moving a node into a cluster requires management rights on the cluster too.
-        caller.authorize(Action::ServerEnroll, cluster_ref(c)).await?;
+        caller.authorize(Action::ServerEnroll, EntityRef::cluster(c)).await?;
     }
 
     check_env(&state, server.workspace_id, req.environment_id).await?;
@@ -258,7 +259,7 @@ pub async fn assign(
     }
 
     if let Some(old) = server.cluster_id.filter(|old| Some(*old) != req.cluster_id) {
-        caller.authorize(Action::ServerEnroll, cluster_ref(old)).await?;
+        caller.authorize(Action::ServerEnroll, EntityRef::cluster(old)).await?;
     }
 
     let leaving = server.cluster_id.filter(|old| Some(*old) != req.cluster_id);

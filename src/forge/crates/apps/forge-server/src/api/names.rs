@@ -14,10 +14,6 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
-
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct NamesQuery {
     /// Only this workspace's names.
@@ -60,7 +56,7 @@ pub async fn list(
 ) -> ApiResult<Json<Value>> {
     let app = stack_filter(&state, &caller, q.stack).await?;
     let servers = state.store.list_servers(q.workspace).await?;
-    let allowed = caller.can_many(Action::View, servers.iter().map(|s| server_ref(s.id)).collect()).await;
+    let allowed = caller.can_many(Action::View, servers.iter().map(|s| EntityRef::server(s.id)).collect()).await;
     let visible: HashMap<ServerId, WorkspaceId> =
         servers.iter().zip(allowed).filter(|(_, ok)| *ok).map(|(s, _)| (s.id, s.workspace_id)).collect();
     let workspaces: BTreeSet<String> = visible.values().map(ToString::to_string).collect();
@@ -115,7 +111,7 @@ pub async fn set_dns_name(
     Path(id): Path<ServerId>,
     Json(req): Json<DnsNameRequest>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::ServerRename, server_ref(id)).await?;
+    caller.authorize(Action::ServerRename, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;
     let label = req.label.trim();
     if !label.is_empty() {
@@ -169,7 +165,7 @@ pub async fn set_dns_name(
     caller
         .audit(
             "server.dns_rename",
-            &server_ref(id),
+            &EntityRef::server(id),
             Some(server.workspace_id),
             json!({
                 "from": old.as_ref().map(|l| &l.label),

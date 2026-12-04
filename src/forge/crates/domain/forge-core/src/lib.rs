@@ -13,6 +13,7 @@ pub mod backoff;
 pub mod catalog;
 pub mod clock;
 pub mod deploy;
+mod entity_refs;
 pub mod error;
 pub mod files;
 pub mod ids;

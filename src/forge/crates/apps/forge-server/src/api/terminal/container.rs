@@ -16,6 +16,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 use super::*;
+use forge_core::EntityRef;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ContainerShellQuery {
@@ -69,7 +70,7 @@ pub(crate) async fn refuse(
     workspace: Option<forge_core::WorkspaceId>,
     e: ApiError,
 ) -> ApiError {
-    caller.audit_denied(EXEC_OPEN, &server_ref(id), workspace, &e.message).await;
+    caller.audit_denied(EXEC_OPEN, &EntityRef::server(id), workspace, &e.message).await;
     e
 }
 
@@ -81,7 +82,7 @@ pub(crate) async fn agent_shell_target(state: &AppState, caller: &Caller, id: Se
 
     use super::remote_sessions::Limits;
     use crate::container_exec::{MAX_PER_NODE, MAX_PER_USER};
-    caller.authorize(Action::ContainerExec, server_ref(id)).await?;
+    caller.authorize(Action::ContainerExec, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     let ws = Some(server.workspace_id);
 

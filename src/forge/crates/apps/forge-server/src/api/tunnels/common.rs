@@ -25,14 +25,6 @@ pub(crate) const HISTORY_LIMIT: u32 = 200;
 /// (a never-expiring tunnel has no finite deadline).
 pub(crate) const MAX_SLEEP: Duration = Duration::from_secs(24 * 3600);
 
-pub(crate) fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
-
-pub(crate) fn ws_ref(id: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, id)
-}
-
 pub(crate) fn limits(state: &AppState) -> Limits {
     let t = &state.config.tunnels;
     Limits {

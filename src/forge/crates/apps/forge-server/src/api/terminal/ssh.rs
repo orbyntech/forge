@@ -6,7 +6,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use forge_core::model::SshEndpoint;
 use forge_core::ports::{ServerRepository, SshEndpointRepository};
-use forge_core::{Action, EntityKind, EntityRef, ServerId};
+use forge_core::{Action, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -25,10 +25,6 @@ pub(crate) const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_LIFETIME: Duration = Duration::from_secs(12 * 3600);
 /// How often an open terminal re-checks the session and `terminal.open`.
 pub(crate) const RECHECK: Duration = Duration::from_secs(30);
-
-pub(crate) fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
 
 /// The certificate principal for `login` on a node: `forge.<server_id>.<login>`
 /// when the node accepts only certificates bound to it (D-069; the agent's
@@ -78,7 +74,7 @@ pub async fn get_ssh(
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<SshInfo>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     Ok(Json(SshInfo {
         endpoint: state.store.get_ssh_endpoint(id).await?,
         ca_public_key: state.ssh_ca.public_openssh(),
@@ -99,11 +95,11 @@ pub async fn put_ssh(
     Path(id): Path<ServerId>,
     Json(req): Json<PutSsh>,
 ) -> ApiResult<Json<SshEndpoint>> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
 
     // Where root terminals for this node connect to: as strong as running a
     // command on it (MFA).
-    caller.authorize(Action::ServerCommand, server_ref(id)).await?;
+    caller.authorize(Action::ServerCommand, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     let host = req.host.trim();
     if host.is_empty() || host.len() > 253 || host.chars().any(|c| c.is_whitespace() || c == '/') {
@@ -117,7 +113,7 @@ pub async fn put_ssh(
     if let Some(reason) =
         endpoint_belongs_to(&state, &caller, &server, host, req.port, &req.host_key_fingerprint).await?
     {
-        caller.audit_denied("server.ssh_endpoint", &server_ref(id), Some(server.workspace_id), &reason).await;
+        caller.audit_denied("server.ssh_endpoint", &EntityRef::server(id), Some(server.workspace_id), &reason).await;
         return Err(ApiError::bad_request(reason));
     }
 
@@ -132,7 +128,7 @@ pub async fn put_ssh(
     caller
         .audit(
             "server.ssh_endpoint",
-            &server_ref(id),
+            &EntityRef::server(id),
             Some(server.workspace_id),
             json!({ "host": endpoint.host, "port": endpoint.port, "host_key": endpoint.host_key_fingerprint }),
         )

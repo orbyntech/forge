@@ -29,10 +29,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use super::packages::{server_ref, submit_as};
+use super::packages::submit_as;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
+use forge_core::EntityRef;
 
 /// How often nodes are asked for their builds.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
@@ -175,7 +176,7 @@ pub async fn releases(State(state): State<AppState>, _caller: Caller) -> ApiResu
 
 pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Vec<UpdateRow>>> {
     let all = state.store.list_installations(None).await?;
-    let allowed = caller.can_many(Action::View, all.iter().map(|i| server_ref(i.server_id)).collect()).await;
+    let allowed = caller.can_many(Action::View, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
     let releases = releases_by_product(&state).await?;
 
     Ok(Json(all.iter().zip(allowed).filter(|(_, ok)| *ok).filter_map(|(i, _)| row(i, &releases)).collect()))
@@ -188,7 +189,8 @@ fn checkable(i: &Installation) -> bool {
 /// Asks every node the caller manages for fresh build facts.
 pub async fn check(State(state): State<AppState>, caller: Caller) -> ApiResult<(StatusCode, Json<Value>)> {
     let all: Vec<Installation> = state.store.list_installations(None).await?.into_iter().filter(checkable).collect();
-    let allowed = caller.can_many(Action::ServerManage, all.iter().map(|i| server_ref(i.server_id)).collect()).await;
+    let allowed =
+        caller.can_many(Action::ServerManage, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
     let mut jobs = 0;
 
     for (i, _) in all.iter().zip(allowed).filter(|(_, ok)| *ok) {
@@ -214,12 +216,12 @@ pub async fn update(
     Json(req): Json<UpdateRequest>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let inst = state.store.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
-    caller.authorize(Action::PackageManage, server_ref(inst.server_id)).await?;
+    caller.authorize(Action::PackageManage, EntityRef::server(inst.server_id)).await?;
     let job = start_update(&state, caller.principal(), caller.ctx(), &inst, &req.build).await?;
     caller
         .audit(
             "package.update",
-            &server_ref(inst.server_id),
+            &EntityRef::server(inst.server_id),
             Some(inst.workspace_id),
             json!({
                 "package": inst.package,
@@ -302,7 +304,7 @@ pub async fn set_policy(
 
     let mut inst =
         state.store.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
-    caller.authorize(Action::PackageManage, server_ref(inst.server_id)).await?;
+    caller.authorize(Action::PackageManage, EntityRef::server(inst.server_id)).await?;
 
     if req.update_policy == "auto_patch" {
         let by = super::fabric_reconcile::AppliedBy {
@@ -322,7 +324,7 @@ pub async fn set_policy(
     caller
         .audit(
             "package.update_policy",
-            &server_ref(inst.server_id),
+            &EntityRef::server(inst.server_id),
             Some(inst.workspace_id),
             json!({ "package": inst.package, "version": inst.version, "update_policy": inst.update_policy }),
         )
@@ -485,7 +487,7 @@ async fn pass(state: &AppState) {
                         let ev = AuditEvent::new(
                             "system:package-updates",
                             "package.update",
-                            server_ref(i.server_id),
+                            EntityRef::server(i.server_id),
                             AuditOutcome::Denied,
                         )
                         .in_org(Some(i.workspace_id))
@@ -516,7 +518,7 @@ async fn pass(state: &AppState) {
             let ev = AuditEvent::new(
                 "system:package-updates",
                 "package.update",
-                server_ref(i.server_id),
+                EntityRef::server(i.server_id),
                 if outcome.is_ok() { AuditOutcome::Success } else { AuditOutcome::Failure },
             )
             .in_org(Some(i.workspace_id))

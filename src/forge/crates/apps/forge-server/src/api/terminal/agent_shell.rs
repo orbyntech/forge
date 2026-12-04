@@ -12,6 +12,7 @@ use crate::auth::Caller;
 use crate::state::AppState;
 
 use super::*;
+use forge_core::EntityRef;
 
 /// A container shell through the agent link (D-114).
 pub(crate) struct AgentShell {
@@ -58,7 +59,7 @@ pub(crate) fn audit_value(v: &impl Serialize) -> serde_json::Value {
 impl AgentShell {
     pub(crate) async fn run(self, mut socket: WebSocket) {
         use crate::container_exec::{OpenRequest, ShellEnd};
-        let resource = server_ref(self.server_id);
+        let resource = EntityRef::server(self.server_id);
         let workspace = Some(self.target.workspace);
 
         if !authenticate(&self.caller, &mut socket).await {

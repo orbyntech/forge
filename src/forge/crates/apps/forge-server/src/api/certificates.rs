@@ -14,7 +14,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_core::model::TlsCertificate;
 use forge_core::ports::{CertificateRepository, SiteRepository};
-use forge_core::{Action, CertificateId, DomainError, EntityKind, EntityRef, Timestamp, WorkspaceId};
+use forge_core::{Action, CertificateId, DomainError, EntityRef, Timestamp, WorkspaceId};
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use serde::Deserialize;
@@ -24,10 +24,6 @@ use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::agent_command::certificate_aad;
 use crate::state::AppState;
-
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 pub struct Upload {
@@ -179,9 +175,9 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
     // the workspace sees the certificates the endpoints they may view serve
     // (and only those endpoints in "used by"). Without any role here the
     // request is refused (and recorded).
-    let whole = caller.can(Action::View, ws_ref(ws)).await;
+    let whole = caller.can(Action::View, EntityRef::workspace(ws)).await;
     if !whole && !crate::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
-        caller.authorize(Action::View, ws_ref(ws)).await?;
+        caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 
     let used = usage(&state, &caller, whole).await?;
@@ -214,7 +210,7 @@ pub async fn create(
     Ws(ws): Ws,
     Json(req): Json<Upload>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     let name = req.name.trim().to_owned();
     if name.is_empty() || name.len() > 100 {
         return Err(ApiError::bad_request("name: 1 to 100 characters"));
@@ -244,7 +240,7 @@ pub async fn create(
     caller
         .audit(
             "certificate.upload",
-            &ws_ref(ws),
+            &EntityRef::workspace(ws),
             Some(ws),
             json!({ "certificate": id, "name": cert.name, "domains": cert.domains, "not_after": cert.not_after, "fingerprint": cert.fingerprint }),
         )
@@ -259,7 +255,7 @@ pub async fn delete(
     Ws(ws): Ws,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     let cert = load(&state, ws, &id).await.map_err(|_| ApiError::not_found("certificate not found"))?;
     if let Some(users) = usage(&state, &caller, true).await?.get(&cert.id.to_string()) {
         return Err(ApiError::conflict(format!("used by {}; switch those endpoints first", users.join(", "))));
@@ -267,7 +263,12 @@ pub async fn delete(
 
     state.store.delete_certificate(cert.id).await?;
     caller
-        .audit("certificate.delete", &ws_ref(ws), Some(ws), json!({ "certificate": cert.id, "name": cert.name }))
+        .audit(
+            "certificate.delete",
+            &EntityRef::workspace(ws),
+            Some(ws),
+            json!({ "certificate": cert.id, "name": cert.name }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)

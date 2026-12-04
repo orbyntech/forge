@@ -11,8 +11,6 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-use super::*;
-
 /// DNS settings of an endpoint.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DnsConfig {
@@ -222,7 +220,7 @@ pub(crate) async fn authorize_custom(caller: &Caller, custom: &str, edges: &[Ser
     }
 
     for e in edges {
-        caller.authorize(Action::ServerCommand, server_ref(*e)).await?;
+        caller.authorize(Action::ServerCommand, EntityRef::server(*e)).await?;
     }
 
     Ok(())
@@ -254,7 +252,7 @@ pub(crate) async fn authorize_static(
     }
 
     for e in edges {
-        caller.authorize(Action::FileRead, server_ref(*e)).await?;
+        caller.authorize(Action::FileRead, EntityRef::server(*e)).await?;
     }
 
     Ok(state.endpoints.check_static_roots(edges, spec).await?)
@@ -278,7 +276,7 @@ pub(crate) fn site_scopes(site: &Site) -> Vec<EntityRef> {
         .into_iter()
         .flatten()
         .filter_map(|e| e.as_str()?.parse::<ServerId>().ok())
-        .map(server_ref);
+        .map(EntityRef::server);
 
     cluster.into_iter().chain(edges).collect()
 }

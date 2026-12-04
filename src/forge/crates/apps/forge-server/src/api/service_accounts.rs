@@ -20,7 +20,7 @@ use axum::http::StatusCode;
 use forge_core::model::User;
 use forge_core::permissions::{PermissionRepository, ServiceAccount};
 use forge_core::ports::{ApiKeyRepository, UserRepository};
-use forge_core::{Action, EntityKind, EntityRef, UserId, WorkspaceId};
+use forge_core::{Action, EntityKind, EntityRef, UserId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -32,10 +32,6 @@ use crate::state::AppState;
 const MAX_TOKENS: usize = 10;
 /// Most tokens issued for one service account per hour.
 const MAX_ISSUED_PER_HOUR: usize = 20;
-
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
 
 fn user_ref(id: UserId) -> EntityRef {
     EntityRef::new(EntityKind::User, id)
@@ -85,7 +81,7 @@ async fn view(state: &AppState, sa: &ServiceAccount, user: &User) -> ApiResult<V
 
 /// `GET /service-accounts`.
 pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let mut out = Vec::new();
 
     for sa in state.store.list_service_accounts().await? {
@@ -116,7 +112,7 @@ pub async fn create(
     Ws(ws): Ws,
     Json(req): Json<NewServiceAccount>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
     if caller.via_api_key() {
         return Err(ApiError::forbidden("service accounts are created in the console or the CLI, not with an API key"));
@@ -201,7 +197,7 @@ pub async fn update(
     Path(id): Path<UserId>,
     Json(req): Json<Change>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let (sa, _) = load(&state, id).await?;
 
     if let Some(d) = req.disabled {
@@ -240,7 +236,7 @@ pub async fn tokens(
     Ws(ws): Ws,
     Path(id): Path<UserId>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     load(&state, id).await?;
 
     Ok(Json(json!(state.store.list_api_keys(id).await?)))
@@ -257,7 +253,7 @@ pub async fn issue_token(
     Path(id): Path<UserId>,
     Json(req): Json<super::settings::NewKey>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
     if caller.via_api_key() {
         return Err(ApiError::forbidden("tokens are issued in the console or the CLI, not with an API key"));
@@ -311,7 +307,7 @@ pub async fn revoke_token(
     Ws(ws): Ws,
     Path((id, token)): Path<(UserId, String)>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::UserManage, ws_ref(ws)).await?;
+    caller.authorize(Action::UserManage, EntityRef::workspace(ws)).await?;
     load(&state, id).await?;
 
     if !state.store.delete_api_key(id, &token).await? {

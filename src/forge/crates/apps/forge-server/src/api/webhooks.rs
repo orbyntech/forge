@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_core::webhooks::{Delivery, Signature, Webhook, WebhookTarget};
-use forge_core::{Action, EntityKind, EntityRef, WebhookId, WorkspaceId};
+use forge_core::{Action, EntityRef, WebhookId, WorkspaceId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,10 +20,6 @@ pub const AUDIT_CREATE: &str = "webhook.create";
 pub const AUDIT_UPDATE: &str = "webhook.update";
 pub const AUDIT_ROTATE: &str = "webhook.rotate";
 pub const AUDIT_DELETE: &str = "webhook.delete";
-
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct WebhookBody {
@@ -69,7 +65,7 @@ async fn authorize_target(state: &AppState, caller: &Caller, target: WebhookTarg
 }
 
 pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Webhook>>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     Ok(Json(state.webhooks.repo.list_webhooks(ws).await?))
 }
 
@@ -79,7 +75,7 @@ pub async fn create(
     Ws(ws): Ws,
     Json(body): Json<WebhookBody>,
 ) -> ApiResult<(StatusCode, Json<Minted>)> {
-    caller.authorize(Action::WebhookManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WebhookManage, EntityRef::workspace(ws)).await?;
     let target_ws = authorize_target(&state, &caller, body.target).await?;
     if target_ws != ws {
         return Err(crate::error::ApiError::bad_request("the target belongs to another workspace"));
@@ -90,7 +86,7 @@ pub async fn create(
     caller
         .audit(
             AUDIT_CREATE,
-            &ws_ref(ws),
+            &EntityRef::workspace(ws),
             Some(ws),
             json!({ "id": w.id, "name": w.name, "target": w.target, "signature": w.signature }),
         )
@@ -101,7 +97,7 @@ pub async fn create(
 
 async fn owned(state: &AppState, caller: &Caller, id: WebhookId) -> ApiResult<Webhook> {
     let w = state.webhooks.get(id).await?;
-    caller.authorize(Action::WebhookManage, ws_ref(w.workspace_id)).await?;
+    caller.authorize(Action::WebhookManage, EntityRef::workspace(w.workspace_id)).await?;
     authorize_target(state, caller, w.target).await?;
 
     Ok(w)
@@ -118,7 +114,7 @@ pub async fn update(
     caller
         .audit(
             AUDIT_UPDATE,
-            &ws_ref(w.workspace_id),
+            &EntityRef::workspace(w.workspace_id),
             Some(w.workspace_id),
             json!({ "id": id, "enabled": updated.enabled, "tag_pattern": updated.tag_pattern }),
         )
@@ -134,7 +130,7 @@ pub async fn rotate(
 ) -> ApiResult<Json<Minted>> {
     let w = owned(&state, &caller, id).await?;
     let minted = state.webhooks.rotate(id, &caller.principal()).await?;
-    caller.audit(AUDIT_ROTATE, &ws_ref(w.workspace_id), Some(w.workspace_id), json!({ "id": id })).await;
+    caller.audit(AUDIT_ROTATE, &EntityRef::workspace(w.workspace_id), Some(w.workspace_id), json!({ "id": id })).await;
 
     Ok(Json(minted))
 }
@@ -143,7 +139,12 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     let w = owned(&state, &caller, id).await?;
     state.webhooks.delete(id).await?;
     caller
-        .audit(AUDIT_DELETE, &ws_ref(w.workspace_id), Some(w.workspace_id), json!({ "id": id, "name": w.name }))
+        .audit(
+            AUDIT_DELETE,
+            &EntityRef::workspace(w.workspace_id),
+            Some(w.workspace_id),
+            json!({ "id": id, "name": w.name }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)
@@ -155,7 +156,7 @@ pub async fn deliveries(
     Path(id): Path<WebhookId>,
 ) -> ApiResult<Json<Vec<Delivery>>> {
     let w = state.webhooks.get(id).await?;
-    caller.authorize(Action::View, ws_ref(w.workspace_id)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(w.workspace_id)).await?;
 
     Ok(Json(state.webhooks.repo.list_deliveries(id, forge_core::webhooks::DELIVERIES_KEPT).await?))
 }

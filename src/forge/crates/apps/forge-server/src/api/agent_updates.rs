@@ -94,7 +94,7 @@ async fn submit_rollout(
     let mut refused: Option<(forge_core::DomainError, Vec<ServerId>)> = None;
 
     for id in &ids {
-        let req = forge_core::AccessRequest::new(principal.clone(), Action::ServerCommand, server_ref(*id), ctx);
+        let req = forge_core::AccessRequest::new(principal.clone(), Action::ServerCommand, EntityRef::server(*id), ctx);
         if let Err(e) = state.authz.authorize(&req).await {
             refused.get_or_insert_with(|| (e, Vec::new())).1.push(*id);
         }
@@ -797,10 +797,6 @@ mod tests {
     }
 }
 
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
-
 /// One node in `GET /agents/versions`.
 #[derive(Debug, Serialize)]
 pub struct AgentVersionRow {
@@ -835,7 +831,7 @@ pub struct VersionsView {
 /// Agent versions of the nodes you can see, with what an update would do.
 pub async fn versions(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<VersionsView>> {
     let all = state.agent_updates.nodes().await?;
-    let allowed = caller.can_many(Action::View, all.iter().map(|n| server_ref(n.server.id)).collect()).await;
+    let allowed = caller.can_many(Action::View, all.iter().map(|n| EntityRef::server(n.server.id)).collect()).await;
     let target = state.agent_updates.target().to_owned();
     let nodes: Vec<AgentVersionRow> = all
         .into_iter()
@@ -915,7 +911,7 @@ async fn learn_download_address(state: &AppState, caller: &Caller, origin: &Requ
 }
 
 async fn submit(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<Job> {
-    caller.authorize(Action::ServerCommand, server_ref(id)).await?;
+    caller.authorize(Action::ServerCommand, EntityRef::server(id)).await?;
     let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if node.status == AgentStatus::Revoked {
         return Err(ApiError::conflict("the node is revoked"));
@@ -930,7 +926,7 @@ async fn submit(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<Jo
         && other.idempotency_key.as_deref() != Some(key.as_str())
     {
         let why = format!("another update of this node is queued or running (job {})", other.id);
-        caller.audit_denied("agent.update", &server_ref(id), Some(node.workspace_id), &why).await;
+        caller.audit_denied("agent.update", &EntityRef::server(id), Some(node.workspace_id), &why).await;
 
         return Err(ApiError::conflict(why));
     }
@@ -940,7 +936,7 @@ async fn submit(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<Jo
         .submit(NewJob {
             kind: "agent.update".into(),
             workspace_id: Some(node.workspace_id),
-            resource: server_ref(id),
+            resource: EntityRef::server(id),
             principal: caller.principal(),
             context: caller.ctx(),
             idempotency_key: Some(key),

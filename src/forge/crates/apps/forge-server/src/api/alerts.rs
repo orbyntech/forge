@@ -22,10 +22,6 @@ use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
-
 fn rule_ref(id: AlertRuleId) -> EntityRef {
     // Rules have no entity of their own; audit records name them by id.
     EntityRef::new(EntityKind::Workspace, format!("alert-rule:{id}"))
@@ -58,7 +54,7 @@ pub async fn list_rules(
     Query(q): Query<WsQuery>,
 ) -> ApiResult<Json<Vec<AlertRule>>> {
     let ws = q.workspace.unwrap_or(default);
-    caller.authorize(Action::AlertView, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
 
     Ok(Json(state.store.list_rules(Some(ws)).await?))
 }
@@ -70,7 +66,7 @@ pub async fn get_rule(
     Path(id): Path<AlertRuleId>,
 ) -> ApiResult<Json<Value>> {
     let rule = state.store.get_rule(id).await.map_err(|_| ApiError::not_found("alert rule not found"))?;
-    caller.authorize(Action::AlertView, ws_ref(rule.workspace_id)).await?;
+    caller.authorize(Action::AlertView, EntityRef::workspace(rule.workspace_id)).await?;
     let describe = forge_alerts::parse_spec(&rule.spec).map(|s| s.describe()).ok();
     let mut v = serde_json::to_value(&rule).unwrap_or_default();
     v["condition"] = json!(describe);
@@ -192,7 +188,7 @@ pub async fn list_subjects(
     Query(q): Query<SubjectsQuery>,
 ) -> ApiResult<Json<SubjectList>> {
     let ws = q.workspace.unwrap_or(default);
-    caller.authorize(Action::AlertView, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
     let seen_health = forge_alerts::catalog::seen_health_subjects(&state.store, &state.store, ws).await?;
 
     Ok(Json(SubjectList { subjects: forge_alerts::catalog::subjects(), seen_health }))
@@ -217,7 +213,7 @@ pub async fn list_templates(
     Query(q): Query<TemplatesQuery>,
 ) -> ApiResult<Json<Vec<forge_alerts::catalog::AlertTemplate>>> {
     let ws = q.workspace.unwrap_or(default);
-    caller.authorize(Action::AlertView, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
 
     Ok(Json(forge_alerts::catalog::templates(q.place)))
 }
@@ -230,7 +226,7 @@ pub async fn create_rule(
     Json(input): Json<RuleInput>,
 ) -> ApiResult<(StatusCode, Json<AlertRule>)> {
     let ws = input.workspace_id.unwrap_or(default);
-    caller.authorize(Action::AlertManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertManage, EntityRef::workspace(ws)).await?;
     state.store.get_workspace(ws).await.map_err(|_| ApiError::bad_request("no such workspace"))?;
     let max = state.config.alerts.max_rules_per_workspace as usize;
     if state.store.list_rules(Some(ws)).await?.len() >= max {
@@ -274,7 +270,7 @@ pub async fn update_rule(
     Json(input): Json<RuleInput>,
 ) -> ApiResult<Json<AlertRule>> {
     let old = state.store.get_rule(id).await.map_err(|_| ApiError::not_found("alert rule not found"))?;
-    caller.authorize(Action::AlertManage, ws_ref(old.workspace_id)).await?;
+    caller.authorize(Action::AlertManage, EntityRef::workspace(old.workspace_id)).await?;
 
     if input.workspace_id.is_some_and(|w| w != old.workspace_id) {
         return Err(ApiError::bad_request("a rule cannot move to another workspace"));
@@ -321,7 +317,7 @@ pub async fn delete_rule(
     Path(id): Path<AlertRuleId>,
 ) -> ApiResult<StatusCode> {
     let rule = state.store.get_rule(id).await.map_err(|_| ApiError::not_found("alert rule not found"))?;
-    caller.authorize(Action::AlertManage, ws_ref(rule.workspace_id)).await?;
+    caller.authorize(Action::AlertManage, EntityRef::workspace(rule.workspace_id)).await?;
     state.store.delete_rule(id).await?;
     caller.audit("alert.rule.delete", &rule_ref(id), Some(rule.workspace_id), json!({ "name": rule.name })).await;
 
@@ -379,9 +375,9 @@ async fn with_silences(state: &AppState, alarms: Vec<Alarm>) -> ApiResult<Vec<Al
 fn view_target(a: &Alarm) -> EntityRef {
     match a.resource.kind {
         EntityKind::Installation => {
-            a.server.map_or_else(|| ws_ref(a.workspace_id), |s| EntityRef::new(EntityKind::Server, s))
+            a.server.map_or_else(|| EntityRef::workspace(a.workspace_id), |s| EntityRef::new(EntityKind::Server, s))
         }
-        EntityKind::Certificate => ws_ref(a.workspace_id),
+        EntityKind::Certificate => EntityRef::workspace(a.workspace_id),
         _ => a.resource.clone(),
     }
 }
@@ -402,7 +398,7 @@ pub async fn list_alarms(
     Query(q): Query<AlarmQuery>,
 ) -> ApiResult<Json<Vec<AlarmView>>> {
     let ws = q.workspace.unwrap_or(default);
-    caller.authorize(Action::AlertView, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
     let limit = q.limit.unwrap_or(100).clamp(1, 500);
     let mut filter = AlarmFilter {
         workspaces: Some(vec![ws]),
@@ -456,7 +452,7 @@ async fn alarm_for(state: &AppState, caller: &Caller, id: AlarmId, action: Actio
         return Err(ApiError::not_found("alarm not found"));
     }
 
-    caller.authorize(action, ws_ref(a.workspace_id)).await?;
+    caller.authorize(action, EntityRef::workspace(a.workspace_id)).await?;
 
     Ok(a)
 }

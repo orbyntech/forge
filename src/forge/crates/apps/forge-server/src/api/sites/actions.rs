@@ -16,6 +16,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 use super::*;
+use forge_core::EntityRef;
 
 /// Applies an endpoint's configuration to its edges.
 pub async fn apply(
@@ -36,7 +37,14 @@ pub async fn apply(
     })
     .map_err(forge_core::DomainError::internal)?;
     let edges = on_edges(&state, &caller, &mut site, "apply", checked).await?;
-    caller.audit("site.apply", &ws_ref(site.workspace_id), Some(site.workspace_id), json!({ "site": site.name })).await;
+    caller
+        .audit(
+            "site.apply",
+            &EntityRef::workspace(site.workspace_id),
+            Some(site.workspace_id),
+            json!({ "site": site.name }),
+        )
+        .await;
 
     // When the cluster's ingress profile publishes DNS (with health-based
     // failover), it owns the records; per-endpoint records would fight it.
@@ -63,7 +71,12 @@ pub async fn remove(
     let checked = authorize_edges(&state, &caller, &site, "remove").await?;
     let edges = on_edges(&state, &caller, &mut site, "remove", checked).await?;
     caller
-        .audit("site.remove", &ws_ref(site.workspace_id), Some(site.workspace_id), json!({ "site": site.name }))
+        .audit(
+            "site.remove",
+            &EntityRef::workspace(site.workspace_id),
+            Some(site.workspace_id),
+            json!({ "site": site.name }),
+        )
         .await;
 
     Ok(Json(json!({ "edges": edges })))
@@ -98,7 +111,7 @@ pub async fn clear_cache(
         results.push(json!({ "server_id": e, "result": r }));
     }
 
-    caller.audit("site.cache_clear", &ws_ref(ws), Some(ws), json!({ "site": site.name })).await;
+    caller.audit("site.cache_clear", &EntityRef::workspace(ws), Some(ws), json!({ "site": site.name })).await;
 
     Ok(Json(json!({ "edges": results })))
 }
@@ -139,7 +152,7 @@ pub async fn logs(
         return Err(ApiError::bad_request("that node is not one of this endpoint's edges"));
     }
 
-    caller.authorize(Action::ServerManage, server_ref(q.server_id)).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(q.server_id)).await?;
 
     let action = match q.log {
         LogKind::Access => "access_log",
@@ -157,7 +170,7 @@ pub async fn logs(
     caller
         .audit(
             "site.logs_read",
-            &ws_ref(ws),
+            &EntityRef::workspace(ws),
             Some(ws),
             json!({ "site": site.name, "server_id": q.server_id, "log": action }),
         )
@@ -181,7 +194,7 @@ pub(crate) async fn publish_dns(
     spec: &SiteSpec,
     d: &DnsConfig,
 ) -> ApiResult<Vec<Value>> {
-    caller.authorize(Action::ProxyManage, server_ref(d.server_id)).await?;
+    caller.authorize(Action::ProxyManage, EntityRef::server(d.server_id)).await?;
     let chosen: Vec<&String> =
         if d.mode == "active_standby" { d.addresses.iter().take(1).collect() } else { d.addresses.iter().collect() };
     let mut out = Vec::new();
@@ -215,7 +228,7 @@ pub async fn dns(
 
     if op["op"] != "zones" && op["op"] != "records" {
         let node = state.store.get_server(server).await?;
-        caller.audit("dns.change", &server_ref(server), Some(node.workspace_id), json!({ "op": op })).await;
+        caller.audit("dns.change", &EntityRef::server(server), Some(node.workspace_id), json!({ "op": op })).await;
     }
 
     Ok(Json(r))

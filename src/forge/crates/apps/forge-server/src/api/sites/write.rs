@@ -22,7 +22,7 @@ pub async fn create(
     Ws(ws): Ws,
     Json(mut input): Json<SiteInput>,
 ) -> ApiResult<(StatusCode, Json<Site>)> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     check_targets_ws(&state, ws, &input).await?;
     resolve(&state, ws, &mut input).await?;
     crate::endpoints::prepare_basic_auth(&mut input.spec, None)?;
@@ -49,7 +49,7 @@ pub async fn create(
         updated_at: now,
     };
     save_claiming(&state, &site).await?;
-    caller.audit("site.create", &ws_ref(ws), Some(ws), audit_detail(&input)).await;
+    caller.audit("site.create", &EntityRef::workspace(ws), Some(ws), audit_detail(&input)).await;
 
     Ok((StatusCode::CREATED, Json(redacted(site))))
 }
@@ -62,7 +62,7 @@ pub async fn update(
     Path(id): Path<String>,
     Json(mut input): Json<SiteInput>,
 ) -> ApiResult<Json<Site>> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     let mut site = load(&state, ws, &id).await?;
     input.spec.name.clone_from(&site.name);
     check_targets_ws(&state, ws, &input).await?;
@@ -78,7 +78,7 @@ pub async fn update(
     save_claiming(&state, &site).await?;
 
     // Custom configurations are versioned in the audit log.
-    caller.audit("site.update", &ws_ref(ws), Some(ws), audit_detail(&input)).await;
+    caller.audit("site.update", &EntityRef::workspace(ws), Some(ws), audit_detail(&input)).await;
 
     Ok(Json(redacted(site)))
 }
@@ -105,7 +105,7 @@ pub async fn delete(
     Ws(ws): Ws,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     let site = load(&state, ws, &id).await?;
     if site.edge_status.as_object().is_some_and(|m| m.values().any(|v| v["status"] == "applied")) {
         return Err(ApiError::conflict(format!(
@@ -115,11 +115,12 @@ pub async fn delete(
     }
 
     state.store.delete_site(&id).await?;
-    caller.audit("site.delete", &ws_ref(ws), Some(ws), json!({ "site": site.name })).await;
+    caller.audit("site.delete", &EntityRef::workspace(ws), Some(ws), json!({ "site": site.name })).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
 
+use forge_core::EntityRef;
 use forge_core::model::domain_key;
 
 /// Writes `site` and claims its domains in one transaction (D-203): the
@@ -208,7 +209,7 @@ pub(crate) async fn authorize_edges(
     }
 
     for e in &edges {
-        caller.authorize(Action::ProxyManage, server_ref(*e)).await?;
+        caller.authorize(Action::ProxyManage, EntityRef::server(*e)).await?;
     }
 
     if action == "apply" {
@@ -218,7 +219,7 @@ pub(crate) async fn authorize_edges(
         // (and only these): its own permission. The job runner checks it again
         // on each edge before the key is unsealed.
         if spec.tls == forge_catalog::sites::Tls::Uploaded {
-            caller.authorize(Action::CertificateUse, ws_ref(site.workspace_id)).await?;
+            caller.authorize(Action::CertificateUse, EntityRef::workspace(site.workspace_id)).await?;
         }
 
         // The edges may have changed with the cluster profile since saving.
