@@ -38,7 +38,7 @@ fn user_ref(id: UserId) -> EntityRef {
 }
 
 /// `[a-z0-9-]`, 3 to 40 characters, not starting or ending with `-`.
-fn valid_name(n: &str) -> bool {
+fn valid_service_account_name(n: &str) -> bool {
     (3..=40).contains(&n.len())
         && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !n.starts_with('-')
@@ -119,7 +119,7 @@ pub async fn create(
     }
 
     let name = req.name.trim().to_ascii_lowercase();
-    if !valid_name(&name) {
+    if !valid_service_account_name(&name) {
         return Err(ApiError::bad_request("name: 3–40 of a-z, 0-9 and -, not starting or ending with -"));
     }
 

@@ -48,7 +48,7 @@ pub struct Context {
 }
 
 /// Context names: letters, digits, `.`, `_`, `-`; 1–64 characters.
-pub fn valid_name(name: &str) -> Result<()> {
+pub fn valid_context_name(name: &str) -> Result<()> {
     let ok = !name.is_empty()
         && name.len() <= 64
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
@@ -244,10 +244,10 @@ mod tests {
 
     #[test]
     fn names_are_checked() {
-        assert!(valid_name("company-a").is_ok());
-        assert!(valid_name("").is_err());
-        assert!(valid_name("a b").is_err());
-        assert!(valid_name("../x").is_err());
+        assert!(valid_context_name("company-a").is_ok());
+        assert!(valid_context_name("").is_err());
+        assert!(valid_context_name("a b").is_err());
+        assert!(valid_context_name("../x").is_err());
     }
 
     #[test]

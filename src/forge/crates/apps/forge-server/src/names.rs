@@ -551,7 +551,7 @@ async fn build_fleet(
 
         parts.push(&suffix);
         let n = parts.join(".");
-        forge_catalog::names::valid_name(&n).then_some(n)
+        forge_catalog::names::valid_dns_name(&n).then_some(n)
     };
     let mut rows = Vec::new();
 

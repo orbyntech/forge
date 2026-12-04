@@ -135,7 +135,7 @@ pub(crate) fn safe_entry(raw: &str) -> Result<Vec<String>, String> {
 
     #[cfg(windows)]
     for comp in &out {
-        super::windows::valid_name(comp).map_err(|e| format!("unsafe archive entry `{raw}`: {e}"))?;
+        super::windows::valid_windows_name(comp).map_err(|e| format!("unsafe archive entry `{raw}`: {e}"))?;
     }
     Ok(out)
 }

@@ -48,7 +48,7 @@ pub enum ContextsCmd {
 pub async fn contexts(g: &Global, cmd: ContextsCmd) -> Result<()> {
     match cmd {
         ContextsCmd::Add { name, server, ca_file, no_use } => {
-            ctx::valid_name(&name)?;
+            ctx::valid_context_name(&name)?;
             let server = ctx::normalise_server(&server)?;
             let ca = ca_file.map(|p| p.to_string_lossy().into_owned());
             ctx::Config::update(|c| {

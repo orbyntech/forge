@@ -79,7 +79,7 @@ pub fn check_label(l: &str) -> Result<(), String> {
 /// A full name: at least two valid labels, at most 253 characters, and no
 /// label that would shadow `localhost`.
 #[must_use]
-pub fn valid_name(n: &str) -> bool {
+pub fn valid_dns_name(n: &str) -> bool {
     n.len() <= 253
         && n.contains('.')
         && n.split('.').all(valid_label)
@@ -147,7 +147,7 @@ pub struct NameEntry {
 impl NameEntry {
     /// A valid name and a usable unicast address.
     pub fn validate(&self) -> Result<(), String> {
-        if !valid_name(&self.name) {
+        if !valid_dns_name(&self.name) {
             return Err(format!("invalid name `{}`", self.name.escape_default()));
         }
 
@@ -310,11 +310,11 @@ mod tests {
             assert!(check_label(bad).is_err(), "{bad:?}");
         }
 
-        assert!(valid_name("web-1.lab.local"));
-        assert!(!valid_name("web"), "one label");
-        assert!(!valid_name("localhost.local"));
-        assert!(!valid_name("web..local"));
-        assert!(!valid_name(&format!("{}.local", vec!["a".repeat(63); 4].join("."))), "over 253");
+        assert!(valid_dns_name("web-1.lab.local"));
+        assert!(!valid_dns_name("web"), "one label");
+        assert!(!valid_dns_name("localhost.local"));
+        assert!(!valid_dns_name("web..local"));
+        assert!(!valid_dns_name(&format!("{}.local", vec!["a".repeat(63); 4].join("."))), "over 253");
     }
 
     #[test]

@@ -845,6 +845,11 @@ removes that class of mistake.
   differ (`create_new` for keys, truncate for config), and sharing one would
   point adapters at a service crate.
 - `sha256_hex`: forge-server's wrapper is gone; it calls `forge_sdk` directly.
+- `valid_name`: renamed by what each checks: `valid_cluster_name`,
+  `valid_tenancy_name` (tenants and environments), `valid_project_name`,
+  `valid_service_account_name`, `valid_context_name` (CLI),
+  `valid_dns_name` and `valid_check_name` (catalog), `valid_windows_name`
+  (agent). The rules differ on purpose, so none are shared.
 
 ### Done when
 
@@ -1605,7 +1610,7 @@ Update this table in the pull request that finishes an item.
 | R3 | Untyped JSON responses and CLI | High | Open |
 | R4 | Swallowed store errors | High | Done (C3) |
 | R5 | Oversized functions | Medium | Open |
-| R6 | Duplicated helpers | Medium | In progress (C3: `EntityRef` constructors, `enc`, `write_private` and `sha256_hex` done) |
+| R6 | Duplicated helpers | Medium | In progress (C3: `EntityRef` constructors, `enc`, `write_private`, `sha256_hex` and `valid_name` done) |
 | R7 | Blocking I/O in async | Medium | Open |
 | R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |
