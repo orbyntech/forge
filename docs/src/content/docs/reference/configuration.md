@@ -86,6 +86,7 @@ from a `trusted_proxies` peer.
 | `security.access.nodes_allow` | list of IP addresses or CIDRs | `[]` | When not empty, only these may fetch the node installers and agent downloads (`/install.sh`, `/install.ps1`, `/agent/download/*`). `allow` does not apply to them |
 | `security.rate_limit.enabled` | boolean | `true` | Limits requests per client address |
 | `security.rate_limit.per_ip_per_minute` | integer | `1200` | Requests per minute from one address; an IPv6 `/64` counts as one address. At least `60`. Beyond it: `429` with `Retry-After: 60`. `/api/health` is never limited |
+| `security.rate_limit.enroll_per_minute` | integer | `20` | Agent enrollment attempts per minute from one address, on the agent port, whether `enabled` is on or off. It slows guessing of enrollment tokens. At least `5`. Set only in this file; the server logs a warning at start-up when it is above `20`. Raise it only for test rigs where many agents share one address |
 
 ```toml
 [security.access]
@@ -97,10 +98,11 @@ nodes_allow = []
 [security.rate_limit]
 enabled = true
 per_ip_per_minute = 1200
+enroll_per_minute = 20
 ```
 
-Agent enrollment is limited separately to 20 attempts per minute per address,
-and at most 16 agent downloads stream at once.
+Agent enrollment is limited separately (`enroll_per_minute`, 20 attempts per
+minute per address by default), and at most 16 agent downloads stream at once.
 
 :::caution
 An `allow` list that misses the address you manage Forge from locks you out

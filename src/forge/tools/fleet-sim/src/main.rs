@@ -159,6 +159,10 @@ struct ServerProc {
     child: Option<Child>,
 }
 
+/// Every simulated agent enrolls from 127.0.0.1, so the sim's own server
+/// allows more than the default 20 a minute per address (D-213).
+const ENROLL_PER_MINUTE: u32 = 100_000;
+
 impl ServerProc {
     fn new(bin: PathBuf, dir: &Path, hold: u32, names: bool) -> anyhow::Result<Self> {
         let (api, agent) = (free_port()?, free_port()?);
@@ -166,7 +170,8 @@ impl ServerProc {
         let toml = format!(
             "data_dir = '{data}'\napi_listen = '127.0.0.1:{api}'\nagent_listen = '127.0.0.1:{agent}'\n\
              public_url = 'http://127.0.0.1:{api}'\ncookie_secure = false\nheartbeat_hold_secs = {hold}\n\
-             [names]\nenabled = {names}\n"
+             [names]\nenabled = {names}\n\
+             [security.rate_limit]\nenroll_per_minute = {ENROLL_PER_MINUTE}\n"
         );
         let config = dir.join("forge.toml");
         std::fs::write(&config, toml)?;

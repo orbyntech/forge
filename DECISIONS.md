@@ -241,6 +241,7 @@ many of them read:
 | D-210 | The prebuilt DuckDB artifact also holds the CLI's dependencies | In force |
 | D-211 | DuckDB's C++ is cached with sccache outside releases | In force |
 | D-212 | Releases keep fat LTO (thin LTO measured) | Decided: keep fat LTO |
+| D-213 | The enrollment limit per address is a config-file setting | In force |
 
 ## Entries
 
@@ -1913,3 +1914,9 @@ many of them read:
 **Why.** Refactor step B6: with DuckDB prebuilt, LTO is the release critical path. The runtime evidence covers 20 agents only, too few to trade runtime for build time.
 **Notes.** `fleet-sim` cannot run 50 or 1,000 agents: enrollment allows 20 a minute per address. Revisit once `fleet-sim` can run 50 and 1,000 agents again. Full figures in `design/plans/refactor-plan.md`, B6.
 
+## D-213 The enrollment limit per address is a config-file setting
+
+**Status.** In force.
+**Decision.** `[security.rate_limit] enroll_per_minute` sets the enrollment attempts allowed per client address per minute. The default stays 20 and the floor is 5. It is read from the config file only: no environment variable, API, console or CLI changes it. The server logs a warning at start-up when it is above 20.
+**Why.** The limit slows guessing of enrollment tokens. `fleet-sim` enrolls every agent from 127.0.0.1, so it could not run 50 or 1,000 agents (D-212).
+**Notes.** `fleet-sim` sets it in the config file it writes for its own server.

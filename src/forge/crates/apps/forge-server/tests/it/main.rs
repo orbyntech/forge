@@ -48,6 +48,7 @@ mod docker_resources;
 mod edge_security;
 mod elevated_tokens;
 mod endpoints;
+mod enroll_limit;
 mod environments;
 mod files;
 mod idempotency;
