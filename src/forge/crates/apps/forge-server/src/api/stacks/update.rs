@@ -82,7 +82,8 @@ pub(crate) async fn set_tag(
         ));
     }
 
-    let previous = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal)?.remove(TAG_VARIABLE);
+    let previous =
+        open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal_with_detail)?.remove(TAG_VARIABLE);
     let input = UpdateInput {
         content: None,
         env: None,
@@ -139,7 +140,7 @@ pub(crate) async fn update_stack(
     let current =
         state.store.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
 
-    let stored_env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal)?;
+    let stored_env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal_with_detail)?;
     let mut env = env_input(input.env.as_deref())?.unwrap_or_else(|| stored_env.clone());
 
     for (k, v) in &input.env_set {
@@ -225,7 +226,7 @@ pub(crate) async fn update_stack(
         stack.revision = n;
     }
 
-    stack.env_sealed = seal_env(&state.envelope, id, &env).map_err(internal)?;
+    stack.env_sealed = seal_env(&state.envelope, id, &env).map_err(internal_with_detail)?;
     stack.env_keys = env.keys().cloned().collect();
     stack.updated_at = now;
     state.store.put_stack(&stack).await?;

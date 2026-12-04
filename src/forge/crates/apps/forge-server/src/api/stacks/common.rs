@@ -13,7 +13,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::stacks::{Deps, Plan, ns_slug, plan};
 use crate::state::AppState;
 
-pub(crate) fn internal(e: impl std::fmt::Display) -> ApiError {
+/// A 500 whose message is `e`, shown to the client.
+pub(crate) fn internal_with_detail(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
 }
 

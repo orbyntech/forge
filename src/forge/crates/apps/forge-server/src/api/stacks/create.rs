@@ -141,7 +141,7 @@ pub(crate) async fn create_stack(
         dir,
         revision: 1,
         deployed_revision: 0,
-        env_sealed: seal_env(&state.envelope, id, &env).map_err(internal)?,
+        env_sealed: seal_env(&state.envelope, id, &env).map_err(internal_with_detail)?,
         env_keys: env.keys().cloned().collect(),
         created_by: caller.principal(),
         created_at: now,

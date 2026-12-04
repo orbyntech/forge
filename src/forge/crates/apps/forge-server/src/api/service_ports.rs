@@ -13,11 +13,6 @@ use crate::error::{ApiError, ApiResult};
 use crate::service_ports::ServicePort;
 use crate::state::AppState;
 
-fn internal(e: String) -> ApiError {
-    tracing::error!(error = %e, "service port catalogue failed");
-    ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error")
-}
-
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct CatalogueQuery {
     /// A service by name, id, `<environment>/<name>` or `<stack>/<service>`.
@@ -62,7 +57,7 @@ pub async fn list(
         };
 
     let granted = |e: &ServicePort| grants.iter().any(|g| g.covers(user, e.kind, &e.id, e.server_id, e.port, now));
-    let all = crate::service_ports::catalogue(&state, ws).await.map_err(internal)?;
+    let all = crate::service_ports::catalogue(&state, ws).await.map_err(ApiError::internal)?;
     let wanted: Vec<ServicePort> = all
         .into_iter()
         .filter(|e| q.kind.is_none_or(|k| e.kind == k))
@@ -90,7 +85,7 @@ pub async fn for_server(
     let server = forge_core::ports::ServerRepository::get_server(&state.store, id)
         .await
         .map_err(|_| ApiError::not_found("server not found"))?;
-    let all = crate::service_ports::catalogue(&state, server.workspace_id).await.map_err(internal)?;
+    let all = crate::service_ports::catalogue(&state, server.workspace_id).await.map_err(ApiError::internal)?;
     let ports: Vec<ServicePort> = all.into_iter().filter(|e| e.server_id == id).collect();
 
     Ok(Json(serde_json::json!({ "server_id": id, "ports": ports })))

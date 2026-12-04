@@ -30,6 +30,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, watch};
 
+pub(crate) use crate::node_analytics::now_ms;
 use crate::spool::{Spool, SpoolError};
 
 /// The listener's port (Seq's).
@@ -227,12 +228,6 @@ fn reply(status: StatusCode, body: &'static str) -> Response<Full<Bytes>> {
     r.headers_mut().insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("application/json"));
 
     r
-}
-
-pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// Answers one request.

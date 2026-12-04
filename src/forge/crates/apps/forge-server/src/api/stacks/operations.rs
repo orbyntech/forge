@@ -126,7 +126,7 @@ pub async fn deploy(
 
     let rev = state.store.get_revision(id, revision).await?.ok_or_else(|| ApiError::not_found("revision not found"))?;
     let ns = ns_name(&state, stack.environment_id).await?;
-    let env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal)?;
+    let env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal_with_detail)?;
     let p = plan_for(
         &state,
         stack.workspace_id,

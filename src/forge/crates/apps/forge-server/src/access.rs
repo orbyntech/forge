@@ -93,10 +93,6 @@ pub async fn load(
     Ok(())
 }
 
-fn internal(e: impl std::fmt::Display) -> DomainError {
-    DomainError::internal(e.to_string())
-}
-
 /// The actions of `profile`'s latest revision.
 pub async fn current_actions(state: &AppState, profile: &PermissionProfile) -> DomainResult<Vec<Action>> {
     Ok(state.store.get_revision(profile.id, profile.revision).await?.map(|r| r.actions).unwrap_or_default())
@@ -126,17 +122,17 @@ pub async fn assign(state: &AppState, a: &ProfileAssignment) -> DomainResult<()>
     }
 
     let actions = current_actions(state, &p).await?;
-    state.policy.add_profile_revision(p.id, p.revision, &actions).map_err(internal)?;
+    state.policy.add_profile_revision(p.id, p.revision, &actions).map_err(DomainError::internal)?;
 
     // Fails closed if the profile was archived or published meanwhile.
     state.store.create_assignment(a, p.revision).await?;
 
-    state.policy.link_assignment(a, p.revision).map_err(internal)
+    state.policy.link_assignment(a, p.revision).map_err(DomainError::internal)
 }
 
 /// Unlinks and deletes an assignment. Idempotent.
 pub async fn unassign(state: &AppState, id: forge_core::ProfileAssignmentId) -> DomainResult<bool> {
-    state.policy.unlink_assignment(id).map_err(internal)?;
+    state.policy.unlink_assignment(id).map_err(DomainError::internal)?;
     state.store.delete_assignment(id).await
 }
 
@@ -167,13 +163,13 @@ pub async fn delete_group(state: &AppState, group: GroupId) -> DomainResult<usiz
     state.policy.drop_group(group);
 
     for a in state.store.list_assignments().await?.into_iter().filter(|a| a.group_id == Some(group)) {
-        state.policy.unlink_assignment(a.id).map_err(internal)?;
+        state.policy.unlink_assignment(a.id).map_err(DomainError::internal)?;
     }
 
     let removed = state.store.delete_group(group).await?;
 
     for id in &removed {
-        state.policy.unlink_assignment(*id).map_err(internal)?;
+        state.policy.unlink_assignment(*id).map_err(DomainError::internal)?;
     }
 
     Ok(removed.len())
@@ -205,12 +201,12 @@ pub async fn publish(
         created_by: by.to_string(),
         created_at: now,
     };
-    state.policy.add_profile_revision(profile.id, rev.revision, &rev.actions).map_err(internal)?;
+    state.policy.add_profile_revision(profile.id, rev.revision, &rev.actions).map_err(DomainError::internal)?;
     state.store.publish_revision(&rev, now).await?;
 
     for a in state.store.list_assignments().await?.into_iter().filter(|a| a.profile_id == profile.id && !a.expired(now))
     {
-        state.policy.link_assignment(&a, rev.revision).map_err(internal)?;
+        state.policy.link_assignment(&a, rev.revision).map_err(DomainError::internal)?;
     }
 
     Ok(rev)
@@ -222,7 +218,7 @@ pub async fn archive(state: &AppState, profile: &PermissionProfile) -> DomainRes
     let mut n = 0;
 
     for a in state.store.list_assignments().await?.into_iter().filter(|a| a.profile_id == profile.id) {
-        state.policy.unlink_assignment(a.id).map_err(internal)?;
+        state.policy.unlink_assignment(a.id).map_err(DomainError::internal)?;
         n += 1;
     }
 
