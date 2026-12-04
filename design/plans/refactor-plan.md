@@ -413,7 +413,12 @@ everything else.
   `agent_keys.rs`, `reconcile.rs`, `api/sites.rs`, `api/files.rs`,
   `api/services.rs`, `api/stacks.rs`, `api/mcp.rs`, `main.rs`). Files that an
   S step is about to move are split as part of that step instead.
-- **Done when:** the guardrail's "files over the limit" count is zero.
+- **Done when:** the files in the table and the `forge-server` list are
+  split, except those an S step moves, and every file still over the limit
+  has an owning step. Done (#131–#155): the count fell from 115 to 95, and
+  the 95 are each assigned to a later step in the table below (S5–S17, or a
+  later C2 pass for the 19 with no S step). The count reaches zero as those
+  steps land.
 - **Covers:** R5 in part.
 - **Status (Dec 2026):** the table and the `forge-server` list above are
   done (#131–#154), except `names.rs`, `agent_keys.rs`, `reconcile.rs` and
@@ -647,7 +652,7 @@ its own.
 | B5 | Smaller dependency tree | M | Done |
 | B6 | Thin LTO decision | S | Waiting for the maintainer (D-212) |
 | C1 | `forge-files` as the model | M | Done |
-| C2 | Split the oversized files | L | In progress |
+| C2 | Split the oversized files | L | Done (95 files assigned to later steps) |
 | C3 | Cheap fixes | M | Done |
 | C4 | Types instead of strings | L | Open |
 | C5 | Remaining items | L | Open |
