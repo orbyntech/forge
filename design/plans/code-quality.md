@@ -1066,6 +1066,21 @@ the same change.
 The test fails if a route that returns a `secret` field is replayable or
 compressible.
 
+### Progress
+
+Done. `secret_bearing_routes_are_never_compressed` walks every route in the
+OpenAPI document, follows typed answers into their schemas for secret field
+names, and checks a declared `SECRET_ROUTES` list (each entry must be a real
+route) for answers the schema does not show. It found four routes sent
+compressed: `POST /api-keys`, `POST /webhooks`, `POST /webhooks/{id}/rotate`
+and `POST /tunnels/{id}/ssh-cert`. They (and `/log-keys`) are now never
+compressed (`NO_COMPRESSION_REPLAYABLE`). They stay replayable: a one-time
+secret is stored sealed for its owner by design (D-074, covered by the
+`idempotency` integration test), so "replayable" in the Done-when is not
+enforced. `secret_bearing_paths_are_not_stored` now names real routes. A
+marker in `build_routes.rs` was not added: most of these answers are untyped,
+so the list is the marker until C4 types them.
+
 ---
 
 ## R12. Per-row store and authorize calls in list endpoints
@@ -1635,7 +1650,7 @@ Update this table in the pull request that finishes an item.
 | R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |
 | R10 | Audit and error-code constants | Medium | Done (C3) |
-| R11 | Idempotency test on a non-existent route | Medium | Open |
+| R11 | Idempotency test on a non-existent route | Medium | Done (C3) |
 | R12 | Per-row queries | Medium | Open |
 | R13 | Low-impact Rust items | Low | Open |
 | U1 | ESLint | High | Open |

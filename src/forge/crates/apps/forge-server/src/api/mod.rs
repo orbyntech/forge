@@ -106,6 +106,16 @@ pub(crate) const NO_COMPRESSION: &[&str] = &[
     "/docker/engine/",
 ];
 
+/// Paths whose answer carries a one-time secret (a new API, log or webhook
+/// key, an SSH private key) that is still stored, sealed, for
+/// `Idempotency-Key` replays (D-074), but never compressed.
+pub(crate) const NO_COMPRESSION_REPLAYABLE: &[&str] = &["/api-keys", "/log-keys", "/ssh-cert", "/webhooks"];
+
+/// Whether a response on `path` (lower case) is sent uncompressed.
+pub(crate) fn never_compressed(path: &str) -> bool {
+    NO_COMPRESSION.iter().chain(NO_COMPRESSION_REPLAYABLE).any(|p| path.contains(p))
+}
+
 /// Drops `Accept-Encoding` on secret-bearing paths so the compression layer
 /// sends them as-is.
 async fn no_compression_for_secrets(
@@ -113,7 +123,7 @@ async fn no_compression_for_secrets(
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let path = req.uri().path().to_ascii_lowercase();
-    if NO_COMPRESSION.iter().any(|p| path.contains(p)) {
+    if never_compressed(&path) {
         req.headers_mut().remove(header::ACCEPT_ENCODING);
     }
 
