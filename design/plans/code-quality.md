@@ -1713,3 +1713,17 @@ Found by the branch's quality review. These are not bugs, just debt to pay down 
 - **Unbounded lists:** add clamped `limit` parameters to the registry and webhook lists.
 
 - **CODE-02, no compare-and-set on `put_service`:** `ServiceRepository::put_service` overwrites the whole row. Two writers (a webhook tag change and a console edit, or the webhook's compensating restore after a failed deploy) can lose each other's change. Add a version or `updated_at` precondition (`UPDATE … WHERE id = $1 AND updated_at = $2`) and return a conflict when it does not match.
+
+## fleet-sim findings, left for later (2026-12-05)
+
+Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
+
+- **Server CPU grows faster than the fleet.** Idle control-plane CPU is 2.4 %
+  of one core at 50 agents, 20.1 % at 500 and 51.5 % at 1,000 (release build,
+  `src/forge/BENCHMARKS.md`). Doubling from 500 to 1,000 agents costs 2.6 times
+  the CPU. Profile the heartbeat path before 5,000-agent runs.
+- **Simulated agents fight over the node's fixed log ports.** Every agent in
+  the `fleet-sim` process tries to open the node log receivers (5514 and 12201,
+  UDP and TCP) and the log listener (5341). Only the first can bind, so a
+  500-agent run logs about 500 "address already in use" warnings per port.
+  Give simulated agents no fixed ports, as #177 did for the process list.

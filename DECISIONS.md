@@ -1912,7 +1912,7 @@ many of them read:
 **Status.** Decided: keep fat LTO (2026-12-04, maintainer).
 **Decision.** The release profile stays `lto = "fat"`. One clean build of each at `1f3c051` (no sccache, 16 threads): thin LTO builds the five release packages in 26 min 49 s against 31 min 20 s (−14 %). Binaries grow 0.7–7 %: `forge-server` 49.3 → 51.4 MB, `forge-agent` 10.6 → 11.0 MB. `fleet-sim` with 20 agents shows no slowdown (API p50 14.4 vs 14.3 ms).
 **Why.** Refactor step B6: with DuckDB prebuilt, LTO is the release critical path. The runtime evidence covers 20 agents only, too few to trade runtime for build time.
-**Notes.** `fleet-sim` cannot run 50 or 1,000 agents: enrollment allows 20 a minute per address. Revisit once `fleet-sim` can run 50 and 1,000 agents again. Full figures in `design/plans/refactor-plan.md`, B6.
+**Notes.** `fleet-sim` cannot run 50 or 1,000 agents: enrollment allows 20 a minute per address. Revisit once `fleet-sim` can run 50 and 1,000 agents again. Full figures in `design/plans/refactor-plan.md`, B6. Since 2026-12-05 it can (D-213, #177, #180): 50, 500 and 1,000 agents complete on Linux, figures in `src/forge/BENCHMARKS.md`. The decision is unchanged until thin LTO is measured at those sizes.
 
 ## D-213 The enrollment limit per address is a config-file setting
 

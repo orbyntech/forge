@@ -7,9 +7,10 @@ connection), samples the control plane for 60 s idle, measures 200 sequential
 `GET /api/v1/servers`, then hard-kills and restarts the server and times until
 every agent has reconnected.
 
-**Environment:** Windows 11 (x86_64), single developer workstation, all agents
-simulated in one process on the same host, 2026-11-09, commit after `82b741d`.
-Linux VM numbers are still to be recorded (see "Not yet measured").
+**Environment:** each results section names its machine. All agents are
+simulated in one process on the same host as the server. The latest results
+are from Linux; the earlier ones from a Windows workstation. The two machines
+differ, so Linux and Windows figures are not comparable with each other.
 
 ## Scale test: 1,000 nodes, 15,000 apps (`tests/it/scale.rs`)
 
@@ -49,7 +50,33 @@ about 7–15 µs per row (15,000 apps: 204 ms). The unfiltered `/applications`
 list is the only endpoint that reads that many rows. The console no longer
 calls it on normal pages.
 
-## Results (2026-11-14, after the #15 file-transfer changes)
+## Results, Linux (2026-12-05)
+
+Ubuntu 24.04 (x86_64), Intel Xeon E5-2620 v2 (16 threads), 62 GB, a
+developer machine with other work running. Commit `fcf5b3b`.
+
+| Agents | Enroll (s) | All online (s) | CP RSS avg / max (MB) | CP CPU avg (% of one core) | API p50 / p99 (ms) | Reconnect storm (s) | DB (MB) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 50 | 0.6 | 0.3 | 51.3 / 52.8 | 2.41 | 24.6 / 31.3 | 2.9 | 1.69 |
+| 500 | 9.2 | 1.0 | 123.3 / 132.9 | 20.09 | 209.5 / 411.2 | 14.2 | 6.64 |
+| 1000 | 32.9 | 2.0 | 248.5 / 266.6 | 51.50 | 439.3 / 967.6 | 13.2 | 14.38 |
+
+Real `forge-agent` process, idle: **RSS 11.5 MB avg (11.6 MB max), CPU 0.14 % of one core.**
+
+**Read these with care:**
+- **Not comparable with the Windows figures below.** The machine, OS and
+  background load all differ.
+- **Simulated agents skip the process list** (`top_processes = false`, #177).
+  The list scans the whole host, and N agents in one process scanned the same
+  host N times in turn. A real node scans once a minute.
+- **1,000 agents run here for the first time on Linux.** Before #180, each
+  simulated agent held one of tokio's 512 blocking threads for its whole life,
+  so agents beyond 512 never came online. Real nodes run one agent each and
+  were not affected.
+- **Server CPU grows faster than the fleet:** 2.4 % at 50 agents, 20.1 % at
+  500 and 51.5 % at 1,000. That is open in `design/plans/code-quality.md`.
+
+## Results, Windows (2026-11-14, after the #15 file-transfer changes)
 
 Windows 11 workstation, idle machine, commit `cb5cb5c`.
 
@@ -72,7 +99,7 @@ from 72.8 to 87.1 MB, and the reconnect storm from 8.9 to 12.0 s. The
 `forge-agent-helper` binary grew from 0.3 to 4.7 MB and `forge-server` from
 14.3 to 27.8 MB.
 
-## Results (2026-11-09, after node telemetry, fabric and live output)
+## Results, Windows (2026-11-09, after node telemetry, fabric and live output)
 
 Windows 11 workstation, idle machine, commit `764c4bd`.
 
@@ -98,7 +125,7 @@ telemetry load.
 2. Send telemetry every few heartbeats when nobody is watching the node (live charts already shorten the hold).
 3. Reuse the `sysinfo` handles in the agent sampler instead of re-reading every disk.
 
-## Previous results
+## Previous results, Windows
 
 | Agents | Enroll (s) | All online (s) | CP RSS avg / max (MB) | CP CPU avg (% of one core) | API p50 / p99 (ms) | Reconnect storm (s) | DB (MB) |
 |---:|---:|---:|---:|---:|---:|---:|---:|
@@ -132,8 +159,8 @@ Release binary sizes (Windows x86_64): `forge-agent` 4.1 MB, `forge-agent-helper
 
 ## Not yet measured
 
-- Linux (Ubuntu) and Windows Server VMs, 24-hour agent idle run.
-- 100 and 5,000 agents; PostgreSQL profile.
+- Linux and Windows Server VMs (the Linux figures above are from a developer machine), 24-hour agent idle run.
+- 5,000 agents; PostgreSQL profile.
 - 100 parallel deploys (Phase 3).
 - CI regression gate (> 10 % fails the build): CI currently runs a 50-agent smoke run and uploads the result.
 
