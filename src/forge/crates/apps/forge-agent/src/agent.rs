@@ -155,7 +155,11 @@ impl Agent {
             running: Arc::default(),
             pending_results: Vec::new(),
             started: Instant::now(),
-            sampler: crate::metrics::Sampler::new(),
+            sampler: if config.top_processes {
+                crate::metrics::Sampler::new()
+            } else {
+                crate::metrics::Sampler::without_top_processes()
+            },
             health: crate::health::Runner::default(),
             exec_shells: crate::container_exec::ShellCount::default(),
             containers: None,

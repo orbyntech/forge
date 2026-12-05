@@ -16,6 +16,8 @@ pub struct Sampler {
     last: Instant,
     /// When the top-process list was last attached (once a minute).
     last_top: Option<Instant>,
+    /// Whether the top-process list is attached at all.
+    top: bool,
 }
 
 /// How often the heartbeat carries the top-process list.
@@ -43,7 +45,14 @@ impl Sampler {
             nets: Networks::new_with_refreshed_list(),
             last: Instant::now(),
             last_top: None,
+            top: true,
         }
+    }
+
+    /// A sampler that never lists processes (`top_processes = false`).
+    #[must_use]
+    pub fn without_top_processes() -> Self {
+        Self { top: false, ..Self::new() }
     }
 
     pub fn sample(&mut self) -> NodeMetrics {
@@ -164,7 +173,7 @@ impl Sampler {
 impl Sampler {
     /// The top processes when a minute has passed since the last list.
     fn top_due(&mut self) -> Vec<forge_proto::messages::TopProcess> {
-        if self.last_top.is_some_and(|t| t.elapsed() < TOP_EVERY) {
+        if !self.top || self.last_top.is_some_and(|t| t.elapsed() < TOP_EVERY) {
             return Vec::new();
         }
 

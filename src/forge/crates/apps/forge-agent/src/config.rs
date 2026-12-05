@@ -24,6 +24,20 @@ pub struct AgentConfig {
     /// heartbeats keep it current.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analytics_url: Option<String>,
+    /// Whether heartbeats include the busiest processes once a minute. On by
+    /// default; only the fleet-sim benchmark turns it off, because its
+    /// simulated agents share one host and one process list.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub top_processes: bool,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+const fn is_true(v: &bool) -> bool {
+    *v
 }
 
 fn default_allowed() -> Vec<String> {
@@ -68,6 +82,7 @@ impl AgentConfig {
             allowed_commands: default_allowed(),
             offered_commands: default_allowed(),
             analytics_url: None,
+            top_processes: true,
         }
     }
 
@@ -213,6 +228,7 @@ mod tests {
             allowed_commands: vec!["ping".into()],
             offered_commands: vec![],
             analytics_url: None,
+            top_processes: true,
         };
         let added = old.offer_new_commands();
         assert!(added.contains(&"files".to_owned()));
@@ -253,6 +269,7 @@ mod tests {
             allowed_commands: vec![],
             offered_commands: vec![],
             analytics_url: None,
+            top_processes: true,
         };
         assert!(!legacy.offer_new_commands().contains(&shell));
 
@@ -261,6 +278,19 @@ mod tests {
         let cmd = forge_proto::Command::ContainerExecOpen(forge_proto::messages::ContainerExecOpen::default());
         assert!(only_containers.check(&cmd).is_err());
         assert!(crate::policy::LocalPolicy::new(&[shell]).check(&cmd).is_ok());
+    }
+
+    /// The process list is on unless a config turns it off; only fleet-sim
+    /// does, and a written config keeps the key out.
+    #[test]
+    fn the_process_list_is_on_by_default() {
+        assert!(AgentConfig::new("x").top_processes);
+
+        let parsed: AgentConfig = toml::from_str("server_url = \"x\"\n").unwrap();
+        assert!(parsed.top_processes);
+
+        let written = toml::to_string_pretty(&AgentConfig::new("x")).unwrap();
+        assert!(!written.contains("top_processes"));
     }
 }
 
