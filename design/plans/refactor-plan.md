@@ -489,6 +489,15 @@ enablers, then extract one product area at a time.
   crate.
 - **Done when:** the map in `ARCHITECTURE.md` has no "to be resolved" note,
   and D-208 is updated if the map changed.
+- **Re-run (2026-12-05, `019d02d`):** `crate_map.py` counts 63 references
+  between the groups (the map said fewer than 45) and 27 between
+  `forge-workloads` and `forge-stacks` (it said 15): 16 from workloads to
+  stacks, 11 back. They fall into five seams: node and fabric helpers that
+  live in `stacks.rs` (`bind_roots`, the mesh decision, `open_env`; 10),
+  image pinning in `tag_watch` (5), Swarm-mode services, which hold
+  `SwarmService` and reuse the deploy job (8), the port-conflict check in
+  `service_ports` that plans every stack (4), and `RegistryService` (2). The
+  boundary is waiting for the maintainer's choice.
 
 #### S2. A port for commands to nodes (M)
 
@@ -660,7 +669,7 @@ its own.
 | C3 | Cheap fixes | M | Done |
 | C4 | Types instead of strings | L | Open |
 | C5 | Remaining items | L | Open |
-| S1 | Confirm the crate map | S | Open |
+| S1 | Confirm the crate map | S | In progress: `crate_map.py` committed; waiting for the maintainer on workloads and stacks |
 | S2 | Node command port | M | Open |
 | S3 | Job handler registration | M | Open |
 | S4 | Per-feature state | M | Open |
