@@ -243,6 +243,11 @@ Sites, all under `src/forge/crates/apps/forge-server/src/`:
 - `api/passkeys.rs:201`
 - `api/storage.rs` is gone (Object Storage removed, D-180).
 
+The agent has the same pattern: `src/forge/crates/apps/forge-agent/src/processes.rs:41`
+keeps one process-wide `Mutex<Sampler>` for the process list. Every agent in
+one process (fleet-sim runs hundreds) shares it, so their scans queue behind
+each other. It belongs on the agent, like `metrics::Sampler`.
+
 ### Example
 
 Two test servers in one binary both write node facts into the map in
@@ -256,7 +261,8 @@ Move each registry into a field on `Services`, as `telemetry`, `tunnels` and
 ### Done when
 
 `grep -rn "static .*OnceLock" src/forge/crates/apps/forge-server/src` shows no per-server
-state (constants and compiled regexes may stay).
+state (constants and compiled regexes may stay), and the agent's process
+sampler is a field of `Agent`.
 
 ---
 

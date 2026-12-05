@@ -464,7 +464,7 @@ everything else.
 
 #### C5. The remaining items (L)
 
-- **A3:** process-global state becomes fields on `Services`.
+- **A3:** process-global state becomes fields on `Services` (in the agent, on `Agent`).
 - **Clock:** every time read goes through the `Clock` port.
 - **R7:** no blocking I/O in async functions.
 - **R9:** tests poll with deadlines; shared test helpers.

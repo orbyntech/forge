@@ -187,7 +187,7 @@ impl Agent {
         let containers = self.poll_containers().await;
         let (stack_states, stack_hash) = self.poll_stack_states().await.unzip();
         let (app_states, app_hash) = self.poll_app_states().await.unzip();
-        let mut metrics = self.sampler.sample();
+        let mut metrics = self.sampler.sample().await;
         let now = crate::node_analytics::now_ms();
 
         if let Some(a) = &mut self.analytics {
