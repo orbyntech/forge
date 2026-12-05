@@ -51,10 +51,7 @@ type Queue = mpsc::Sender<(BodyFormat, String)>;
 /// log listener's address set; only the IPs are used.
 pub async fn run(spool: Arc<Spool>, mut wanted: watch::Receiver<Vec<SocketAddr>>, mut shutdown: watch::Receiver<bool>) {
     let (tx, rx) = mpsc::channel(QUEUE);
-    let writer = tokio::task::spawn_blocking({
-        let spool = spool.clone();
-        move || write_all(&spool, rx)
-    });
+    let writer = tokio::spawn(write_all(spool.clone(), rx));
     let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let mut bound: HashMap<IpAddr, Vec<JoinHandle<()>>> = HashMap::new();
 
@@ -120,9 +117,28 @@ fn offer(tx: &Queue, spool: &Spool, fmt: BodyFormat, text: String) {
     }
 }
 
-/// Appends queued messages until every sender is gone.
-fn write_all(spool: &Spool, mut rx: mpsc::Receiver<(BodyFormat, String)>) {
-    while let Some((fmt, text)) = rx.blocking_recv() {
+/// Most messages handed to one blocking write.
+const WRITE_BATCH: usize = 256;
+
+/// Appends queued messages, in order, until every sender is gone and the
+/// queue is empty. It waits on the queue without a blocking-pool thread
+/// and borrows one only to write what has arrived.
+async fn write_all(spool: Arc<Spool>, mut rx: mpsc::Receiver<(BodyFormat, String)>) {
+    let mut batch = Vec::with_capacity(WRITE_BATCH);
+
+    while rx.recv_many(&mut batch, WRITE_BATCH).await > 0 {
+        let spool = spool.clone();
+        let msgs = std::mem::take(&mut batch);
+
+        if let Err(e) = tokio::task::spawn_blocking(move || write_batch(&spool, msgs)).await {
+            tracing::warn!(error = %e, "a batch of node log messages was not spooled");
+        }
+    }
+}
+
+/// Appends one batch of messages to the spool.
+fn write_batch(spool: &Spool, msgs: Vec<(BodyFormat, String)>) {
+    for (fmt, text) in msgs {
         if spool.accepting().is_err() {
             spool.count_refused();
             continue;
@@ -423,10 +439,7 @@ mod tests {
         .unwrap();
         let spool = Arc::new(spool);
         let (tx, rx) = mpsc::channel(16);
-        let writer = tokio::task::spawn_blocking({
-            let spool = spool.clone();
-            move || write_all(&spool, rx)
-        });
+        let writer = tokio::spawn(write_all(spool.clone(), rx));
 
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
@@ -457,5 +470,60 @@ mod tests {
         g.abort();
         drop(tx);
         writer.await.unwrap();
+    }
+
+    fn test_spool(dir: &std::path::Path) -> Arc<Spool> {
+        let (spool, _) = Spool::open(
+            dir,
+            uuid::Uuid::nil(),
+            crate::spool::Limits::default(),
+            Arc::new(crate::spool::SystemFreeDisk),
+            0,
+        )
+        .unwrap();
+
+        Arc::new(spool)
+    }
+
+    /// Everything queued when the agent stops is written before the writer
+    /// ends, across several batches.
+    #[tokio::test]
+    async fn queued_messages_are_written_on_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let spool = test_spool(dir.path());
+        let (tx, rx) = mpsc::channel(4 * WRITE_BATCH);
+        let mut total = 0;
+
+        for i in 0..(3 * WRITE_BATCH + 7) {
+            let text = format!("<13>api: message {i}");
+            total += text.len();
+            tx.try_send((BodyFormat::Syslog, text)).unwrap();
+        }
+
+        drop(tx);
+        write_all(spool.clone(), rx).await;
+
+        assert!(spool.buffered() >= total, "every queued message was appended");
+    }
+
+    /// An idle writer holds no blocking-pool thread: with a pool of one,
+    /// other blocking work still runs while the writer waits.
+    #[test]
+    fn an_idle_writer_holds_no_blocking_thread() {
+        let rt = tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).enable_all().build().unwrap();
+
+        rt.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let spool = test_spool(dir.path());
+            let (tx, rx) = mpsc::channel(16);
+            let writer = tokio::spawn(write_all(spool, rx));
+            tokio::task::yield_now().await;
+
+            let other = tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| 7)).await;
+            assert_eq!(other.unwrap().unwrap(), 7, "the blocking pool was free");
+
+            drop(tx);
+            writer.await.unwrap();
+        });
     }
 }
