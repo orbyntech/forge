@@ -709,12 +709,14 @@ or the server's state.
 | `forge-health`, `forge-alerts` (exist) | Health and alerting | gain `health_ingest`, `health_secrets`, `app_health_status`, `measures`, `alerting`, `notifying`, `notify_mail` |
 
 The map comes from the modules' own descriptions and from counting references
-between them: the groups above reference each other in fewer than 45 places
-in total, against several hundred references from the API into them.
-`forge-workloads` and `forge-stacks` reference each other (15 places); the
-plan resolves that before either crate is cut, by moving the shared types
-down into `forge-core` or by making them one crate. Each extraction starts
-by re-checking its group's boundary.
+between them with `scripts/dev/crate_map.py`. Re-run on `develop` at
+`019d02d`, the groups above reference each other in 63 places, against 396
+references from the rest of `forge-server` into them. `forge-workloads` and
+`forge-stacks` reference each other in 27 places (16 one way, 11 the other)
+and are still to be resolved: either the shared types and helpers move down
+into `forge-core`, or the two become one crate (refactor plan, step S1).
+Each extraction starts by re-checking its group's boundary with
+`crate_map.py --area <group>`.
 
 Three things make the extractions possible, and the plan builds them first:
 
