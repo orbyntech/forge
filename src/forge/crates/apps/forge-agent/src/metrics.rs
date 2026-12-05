@@ -55,7 +55,7 @@ impl Sampler {
         Self { top: false, ..Self::new() }
     }
 
-    pub fn sample(&mut self) -> NodeMetrics {
+    pub async fn sample(&mut self) -> NodeMetrics {
         let elapsed = self.last.elapsed().as_secs_f64().max(0.001);
         self.last = Instant::now();
         self.sys.refresh_cpu_usage();
@@ -162,7 +162,7 @@ impl Sampler {
             cpu_count: u32::try_from(self.sys.cpus().len()).unwrap_or(u32::MAX),
             volumes,
             traffic: route_traffic(),
-            top_processes: self.top_due(),
+            top_processes: self.top_due().await,
             // Filled by the agent from the helper's container samples.
             containers: Vec::new(),
         }
@@ -171,15 +171,20 @@ impl Sampler {
 
 /// Edge nodes: the last minute of proxied traffic, for the console.
 impl Sampler {
-    /// The top processes when a minute has passed since the last list.
-    fn top_due(&mut self) -> Vec<forge_proto::messages::TopProcess> {
+    /// The top processes when a minute has passed since the last list. The
+    /// scan reads all of `/proc`, so it runs off the async threads.
+    async fn top_due(&mut self) -> Vec<forge_proto::messages::TopProcess> {
         if !self.top || self.last_top.is_some_and(|t| t.elapsed() < TOP_EVERY) {
             return Vec::new();
         }
 
         self.last_top = Some(Instant::now());
 
-        crate::processes::top(TOP_N)
+        // A scan that panicked sends no list this minute, as an empty scan would.
+        tokio::task::spawn_blocking(|| crate::processes::top(TOP_N)).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the process scan failed");
+            Vec::new()
+        })
     }
 }
 
@@ -226,10 +231,10 @@ fn is_overlay(fs: &str) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn samples_are_sane() {
+    #[tokio::test]
+    async fn samples_are_sane() {
         let mut s = Sampler::new();
-        let m = s.sample();
+        let m = s.sample().await;
         assert!(m.mem_total_bytes > 0 && m.mem_used_bytes <= m.mem_total_bytes);
         assert!((0.0..=100.0).contains(&m.cpu_percent));
         assert!(m.cpu_count > 0);
