@@ -70,7 +70,11 @@ For each value of `--agents`, in a new temporary directory:
    They allow only the `ping` and `collect_facts` commands and refuse every
    other command locally, so they never change the benchmark host (such as
    its hosts file). The server still builds, signs and delivers each command
-   and receives the refusal as its result.
+   and receives the refusal as its result. They also skip the list of busiest
+   processes (`top_processes = false` in their agent config): that list scans
+   the whole host, and N simulated agents in one process would scan the same
+   host N times, one after another. The setting exists for this benchmark; a
+   real agent keeps the list on.
 4. Waits up to 300 s until every agent is online.
 5. On the first fleet size only, unless `--no-agent-process`: enrolls and
    starts one real `forge-agent` process and waits up to 60 s for it. On

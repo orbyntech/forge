@@ -134,10 +134,13 @@ struct RunResult {
 /// must never change it: they allow only read-only commands and refuse the
 /// rest locally (the server still builds, signs and delivers every command,
 /// and gets a result). Before this, each simulated agent rewrote the host's
-/// real hosts file when the names sync reached it.
+/// real hosts file when the names sync reached it. They also skip the
+/// process list: it scans the whole host behind one process-wide lock, so
+/// N agents in this process queued N scans (about 0.2 s each on Linux).
 fn sim_config(url: String) -> AgentConfig {
     let mut cfg = AgentConfig::new(url);
     cfg.allowed_commands = vec!["ping".into(), "collect_facts".into()];
+    cfg.top_processes = false;
 
     cfg
 }

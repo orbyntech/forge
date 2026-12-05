@@ -524,6 +524,7 @@ rejected.
 | `server_url` | string | required | `https://host:port` of the agent listener |
 | `allowed_commands` | string array | see below | Local allowlist of command names. The agent refuses any other command, even when it is correctly signed |
 | `offered_commands` | string array | written by the agent | Command names an install or update has already offered. Managed by Forge; do not edit. A name listed here but missing from `allowed_commands` was removed on purpose and stays removed |
+| `top_processes` | bool | `true` | Send the busiest processes with the heartbeat once a minute. Only the `fleet-sim` benchmark turns this off; leave it on for real nodes |
 | `analytics_url` | string | written by the agent | `https://host:port` of the analytics worker's upload listener, from enrollment. Heartbeat answers keep it current; do not edit. Missing when analytics was off at enrollment |
 
 The control-plane keys the agent pins are not in `agent.toml`. They live in
