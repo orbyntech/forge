@@ -35,7 +35,6 @@ const fn default_true() -> bool {
     true
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
 const fn is_true(v: &bool) -> bool {
     *v
 }
