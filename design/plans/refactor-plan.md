@@ -528,14 +528,24 @@ enablers, then extract one product area at a time.
   constructor, and register handlers in `state.rs` from a list each feature
   exports.
 - **Done when:** no handler takes `AppState` or `Services`.
+- **Status:** Done without code changes (2026-12-06). After S2, each of the
+  15 `JobHandler` types under `jobs/` is built in `state.rs` from ports and
+  services passed in its fields. None of them, and none of the services they
+  hold, names `AppState`, `Services` or the store. The registration list
+  moves with each area instead: step 5 of the
+  [procedure](#procedure-for-one-extraction) has each extracted crate export
+  its handler list.
 
 #### S4. Per-feature state (M)
 
 - **Work:** split `Services` into one state struct per product area, and let
   each router take the state of its area (Axum `FromRef`). The concrete
   `store` field stops being public.
-- **Done when:** a handler can only reach the services of its own area, and
-  nothing outside `state.rs` reads `Services::store`.
+- **Done when:** a handler can only reach the state of its own area.
+- **Not in this step:** taking away store access. Each area's state struct
+  keeps it until that area is extracted (S5 to S12); S12 ends it.
+- **How:** small pull requests, one area or a few at a time, straight into
+  `develop`, starting with the sign-in area so S5 has its state first.
 - **Covers:** part of A1.
 
 #### S5 to S12. Extract one product area (L each)
@@ -560,9 +570,14 @@ test the procedure cheaply.
   registry access, Swarm cluster access) are real ports, each with a use
   beyond keeping the two crates apart. If they exist only for that, stop and
   ask the maintainer about one crate.
+- **Each also:** the area's state struct from S4 loses its store access
+  when the area is extracted.
 - **Done when, for each:** the area's handlers contain no `state.store` call,
-  the new crate does not depend on `forge-store`, `axum` or `forge-server`,
-  and the area's tests pass unchanged.
+  the area's state struct holds no store, the new crate does not depend on
+  `forge-store`, `axum` or `forge-server`, and the area's tests pass
+  unchanged.
+- **S12 also done when:** nothing outside `state.rs` reads the store (moved
+  here from S4).
 - **Covers:** A1.
 
 #### S13. `forge-catalog` joins the domain layer (L)
@@ -620,7 +635,10 @@ Used by S5 to S12. Each numbered item is one commit or one pull request.
 4. **Create the crate** under `crates/services/` and move the modules, the
    job handlers and their tests. Moves only.
 5. **Wire it** in `state.rs`: build the service, pass the adapters, register
-   the job handlers and loops.
+   the job handlers and loops. The crate exports its area's job handler list
+   (one function that returns the handlers, built from their ports), and
+   `state.rs` registers that list instead of each handler by name. Remove the
+   area's store access from its S4 state struct.
 6. **Tighten.** Remove the crate-level allows the area no longer needs, lower
    the guardrail baseline, and update `ARCHITECTURE.md` section 7 ("Today"
    and the map).
@@ -688,7 +706,7 @@ its own.
 | C5 | Remaining items | L | Open |
 | S1 | Confirm the crate map | S | Done: two crates, Swarm membership with `forge-nodes` (D-208) |
 | S2 | Node command port | M | Done |
-| S3 | Job handler registration | M | Open |
+| S3 | Job handler registration | M | Done: held after S2; each extraction exports its handler list |
 | S4 | Per-feature state | M | Open |
 | S5 | Sign-in into `forge-identity` | L | Open |
 | S6 | `forge-telemetry` | L | Open |
