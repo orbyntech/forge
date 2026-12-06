@@ -1,0 +1,7 @@
+//! Per-area state (refactor step S4): each product area's handlers take the
+//! state of their own area through Axum's `FromRef`, so a handler reaches
+//! only what its area holds. `Services` keeps one field per area.
+
+mod sign_in;
+
+pub use sign_in::{SignIn, SignInHandles, SignInState};

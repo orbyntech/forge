@@ -12,6 +12,7 @@ use forge_identity::LoginOutcome;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::{SignIn, SignInState};
 use crate::auth::{Caller, SESSION_COOKIE, clear_cookies, cookie, session_cookies};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -47,7 +48,7 @@ pub struct ChallengeQuery {
 /// `GET /auth/challenge`: a proof-of-work challenge for the next sign-in
 /// (D-064). `{required: false}` when the server does not ask for one.
 pub async fn challenge(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<ChallengeQuery>,
@@ -77,7 +78,7 @@ pub async fn challenge(
 /// address needs the image CAPTCHA and, if so, a new picture (a PNG data
 /// URL; the characters are never in the response as text).
 pub async fn captcha(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<ChallengeQuery>,
@@ -104,7 +105,7 @@ pub async fn captcha(
 
 /// Checks the image CAPTCHA when this sign-in needs one. Every answer uses
 /// the picture up; the client fetches a new one.
-fn check_captcha(state: &AppState, req: &LoginRequest, key: &str, ip: std::net::IpAddr) -> ApiResult<()> {
+fn check_captcha(state: &SignIn, req: &LoginRequest, key: &str, ip: std::net::IpAddr) -> ApiResult<()> {
     if !state.captchas.required(Some(key), ip, state.config.security.captcha_after_failures) {
         return Ok(());
     }
@@ -129,7 +130,7 @@ fn check_captcha(state: &AppState, req: &LoginRequest, key: &str, ip: std::net::
 /// Checks the login challenge of a password sign-in (also used by the
 /// forgot-password request): `answer` is the challenge id and its nonce.
 pub(super) fn check_challenge(
-    state: &AppState,
+    state: &SignIn,
     answer: (Option<&str>, Option<&str>),
     key: &str,
     ip: std::net::IpAddr,
@@ -167,7 +168,7 @@ fn with_cookies(mut resp: Response, cookies: [String; 2]) -> Response {
     resp
 }
 
-async fn audit_login(state: &AppState, actor: &str, outcome: AuditOutcome, method: &str) {
+async fn audit_login(state: &SignIn, actor: &str, outcome: AuditOutcome, method: &str) {
     let ev = AuditEvent::new(actor, forge_core::audit_actions::AUTH_LOGIN, EntityRef::platform(), outcome)
         .with_details(json!({ "method": method }));
 
@@ -177,7 +178,7 @@ async fn audit_login(state: &AppState, actor: &str, outcome: AuditOutcome, metho
 }
 
 pub async fn login(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     origin: crate::request_origin::RequestOrigin,
@@ -214,7 +215,7 @@ pub async fn login(
         }
     };
 
-    crate::access::refuse_service_account(&state, user.id).await?;
+    crate::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
 
     // The address-wide count stays: one success does not clear spraying.
     for l in limits.iter().filter(|l| l.clear_on_success) {
@@ -236,7 +237,7 @@ pub async fn login(
 /// built without a request when no address is pinned (D-167). Never fails
 /// the sign-in: a store error is logged.
 pub(crate) async fn record_admin_address(
-    state: &AppState,
+    state: &SignIn,
     user: forge_core::UserId,
     origin: &crate::request_origin::RequestOrigin,
 ) {
@@ -304,7 +305,7 @@ pub(crate) async fn record_admin_address(
 }
 
 pub async fn logout(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     caller: Caller,
     headers: HeaderMap,
@@ -329,7 +330,7 @@ pub async fn logout(
     Ok(with_cookies(StatusCode::NO_CONTENT.into_response(), clear_cookies(secure)))
 }
 
-pub async fn me(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
+pub async fn me(State(state): State<SignInState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
     let bindings = state.store.list_bindings_for_user(caller.session.user.id).await?;
     Ok(Json(json!({
         "user": caller.session.user,
@@ -356,7 +357,7 @@ pub struct UpdateProfile {
 /// `PATCH /me`: the signed-in user changes their own username, email and
 /// display name. Blank values clear a field; one of username/email must stay.
 pub async fn update_me(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     Json(req): Json<UpdateProfile>,
 ) -> ApiResult<Json<serde_json::Value>> {
@@ -411,7 +412,7 @@ pub struct ChangePassword {
 
 /// `POST /me/password`: the signed-in user changes their own password.
 pub async fn change_password(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     caller: Caller,
     Json(req): Json<ChangePassword>,
@@ -448,7 +449,7 @@ pub async fn change_password(
     }
 
     state.login_throttle.reset(&key);
-    crate::bootstrap::forget_initial_password(&state, user.id).await;
+    crate::bootstrap::forget_initial_password(state.settings.as_ref(), &state.config.data_dir, user.id).await;
 
     // Every other sign-in ends: web sessions, app and connector tokens with
     // their refresh tokens. A browser session that made the change gets a
@@ -483,7 +484,7 @@ pub struct StepUp {
 /// with a fresh authenticator code. The session is replaced (new cookies), the
 /// old one is ended.
 pub async fn step_up(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     caller: Caller,
     headers: HeaderMap,
@@ -554,7 +555,7 @@ pub async fn step_up(
     Ok(with_cookies(body, session_cookies(&tokens.session_token, &tokens.csrf_token, ttl, secure)))
 }
 
-pub async fn totp_begin(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
+pub async fn totp_begin(State(state): State<SignInState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
     let (secret, uri) = state.identity.new_totp_secret(&caller.session.user);
     Ok(Json(json!({ "secret": secret, "otpauth_uri": uri })))
 }
@@ -574,7 +575,7 @@ pub struct TotpConfirm {
 /// add one: with a factor already set up the session must be MFA-verified,
 /// otherwise the current password is required. API keys are refused.
 pub async fn totp_confirm(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     Json(req): Json<TotpConfirm>,
 ) -> ApiResult<StatusCode> {
@@ -758,7 +759,7 @@ fn oidc_state_bound(headers: &HeaderMap, state: &str) -> bool {
 }
 
 pub async fn oidc_login(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
 ) -> ApiResult<Response> {
     let provider = state.oidc.as_ref().ok_or_else(|| ApiError::not_found("SSO is not configured"))?;
@@ -781,7 +782,7 @@ pub struct OidcCallback {
 }
 
 pub async fn oidc_callback(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     headers: HeaderMap,
     Query(q): Query<OidcCallback>,
@@ -806,7 +807,7 @@ pub async fn oidc_callback(
         }
     };
 
-    crate::access::refuse_service_account(&state, user.id).await?;
+    crate::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
 
     // Do not assume the IdP performed MFA: without verified `amr` evidence the
     // session is not MFA-verified, so sensitive actions still need step-up.

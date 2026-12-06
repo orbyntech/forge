@@ -75,21 +75,21 @@ pub async fn init_admin(
 
 /// Deletes the installer's saved password once `user` (the administrator it
 /// belongs to) has chosen a new one.
-pub async fn forget_initial_password(state: &AppState, user: UserId) {
-    let Ok(settings) = state.store.all_settings().await else { return };
+pub async fn forget_initial_password(settings_repo: &dyn SettingsRepository, data_dir: &std::path::Path, user: UserId) {
+    let Ok(settings) = settings_repo.all_settings().await else { return };
     let ours = settings.iter().any(|(k, v)| k == INITIAL_PASSWORD_USER && *v == user.to_string());
     if !ours {
         return;
     }
 
-    let path = state.config.data_dir.join(INITIAL_PASSWORD_FILE);
+    let path = data_dir.join(INITIAL_PASSWORD_FILE);
     match std::fs::remove_file(&path) {
         Ok(()) => tracing::info!(path = %path.display(), "removed the installer's initial administrator password"),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => tracing::warn!(path = %path.display(), error = %e, "could not remove the initial password file"),
     }
 
-    let _ = state.store.delete_setting(INITIAL_PASSWORD_USER).await;
+    let _ = settings_repo.delete_setting(INITIAL_PASSWORD_USER).await;
 }
 
 /// `forge-server enroll-token` (D-099): an enrollment token made on the
@@ -242,7 +242,7 @@ pub async fn local_reset_password(
 
     let api_keys_revoked = if revoke_api_keys { Some(state.store.delete_user_api_keys(user.id).await?) } else { None };
 
-    forget_initial_password(state, user.id).await;
+    forget_initial_password(&state.store, &state.config.data_dir, user.id).await;
     let report = LocalReset {
         user_id: user.id,
         disabled: user.disabled,

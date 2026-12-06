@@ -10,7 +10,7 @@ use forge_authz::{CedarAuthorizer, PolicyEngine};
 use forge_core::model::RoleBinding;
 use forge_core::ports::{Authorizer, RoleBindingRepository};
 use forge_core::{Backoff, Clock, DomainResult, RoleBindingId, SystemClock};
-use forge_identity::oidc::{OidcConfig, OidcProvider, OpenIdConnectProvider, PendingLogins};
+use forge_identity::oidc::{OidcConfig, OidcProvider, OpenIdConnectProvider};
 use forge_identity::{IdentityConfig, IdentityService};
 use forge_jobs::{EngineConfig, JobEngine, JobRegistry};
 use forge_pki::CertificateAuthority;
@@ -26,7 +26,6 @@ use crate::config::ServerConfig;
 use crate::events::ServerEvent;
 use crate::install::AgentDist;
 use crate::jobs::{AgentCommandJob, DiagnosticsJob, NodeBootstrapJob};
-use crate::throttle::LoginThrottle;
 
 pub type AppState = Arc<Services>;
 
@@ -39,10 +38,8 @@ pub struct Services {
     pub authz: Arc<dyn Authorizer>,
     pub audit: Arc<AuditLog>,
     pub identity: IdentityService,
-    /// Passkeys (WebAuthn) for sign-in and step-up.
-    pub passkeys: forge_identity::passkeys::PasskeyService,
-    pub oidc: Option<Arc<dyn OidcProvider>>,
-    pub oidc_pending: PendingLogins,
+    /// The sign-in area's state (S4): throttles, challenges, factors, OIDC.
+    pub sign_in: crate::api::areas::SignInState,
     /// Connector sign-ins waiting for consent (issue #6).
     pub consents: crate::api::connectors::ConsentRequests,
     /// Device sign-ins waiting for approval (RFC 8628).
@@ -79,11 +76,6 @@ pub struct Services {
     pub hub: Arc<CommandQueue>,
     pub clock: Arc<dyn Clock>,
     pub events: broadcast::Sender<ServerEvent>,
-    pub login_throttle: LoginThrottle,
-    /// Proof-of-work challenges for password sign-in (D-064).
-    pub login_challenges: crate::challenge::LoginChallenges,
-    /// Image CAPTCHA after failed sign-ins (T01).
-    pub captchas: crate::captcha::Captchas,
     pub envelope: Envelope,
     pub ssh: Arc<dyn forge_core::remote::RemoteConnector>,
     /// Signs short-lived user certificates for browser terminal sessions.
@@ -152,10 +144,6 @@ pub struct Services {
     pub notifier: forge_alerts::notify::Notifier,
     /// The SMTP server Forge sends account mail through (#57).
     pub system_email: crate::system_email::SystemEmail,
-    /// Forgot-password links by email (#57).
-    pub password_recovery: crate::password_recovery::PasswordRecovery,
-    /// Forgot-password requests per sign-in name and per client address.
-    pub password_reset_requests: crate::rate_limit::Windows<String>,
     /// SFTP gateway host key (`None` when the gateway is disabled).
     pub sftp_host_key: Option<Arc<forge_file_gateway::HostKey>>,
     /// Address the SFTP gateway actually listens on (set at start).
@@ -783,6 +771,21 @@ impl Services {
             Arc::new(store.clone()),
             dist.clone(),
         ));
+        let remote_sessions = crate::api::remote_sessions::RemoteSessions::default();
+        let sign_in = crate::api::areas::SignInState::new(crate::api::areas::SignInHandles {
+            config: config.clone(),
+            store: store.clone(),
+            clock: clock.clone(),
+            audit: audit.clone(),
+            authz: authz.clone(),
+            identity: identity.clone(),
+            passkeys,
+            oidc,
+            password_recovery,
+            public_address: public_address.clone(),
+            allowed_hosts: allowed_hosts.clone(),
+            remote_sessions: remote_sessions.clone(),
+        });
         let state = Arc::new(Self {
             config,
             store,
@@ -790,13 +793,11 @@ impl Services {
             authz,
             audit,
             identity,
-            passkeys,
-            oidc,
-            oidc_pending: PendingLogins::default(),
+            sign_in,
             consents: crate::api::connectors::ConsentRequests::default(),
             device_requests: crate::api::device::DeviceRequests::default(),
             mcp_limits: crate::api::mcp::McpLimits::default(),
-            remote_sessions: crate::api::remote_sessions::RemoteSessions::default(),
+            remote_sessions,
             access_lock: tokio::sync::Mutex::new(()),
             signed_out,
             tunnels: crate::tunnels::Tunnels::default(),
@@ -813,9 +814,6 @@ impl Services {
             hub,
             clock,
             events,
-            login_throttle: LoginThrottle::default(),
-            login_challenges: crate::challenge::LoginChallenges::default(),
-            captchas: crate::captcha::Captchas::default(),
             envelope,
             ssh,
             ssh_ca,
@@ -850,8 +848,6 @@ impl Services {
             health_secrets,
             notifier,
             system_email,
-            password_recovery,
-            password_reset_requests: crate::rate_limit::Windows::default(),
             sftp_host_key,
             sftp_bound: std::sync::OnceLock::new(),
             public_address,

@@ -23,8 +23,11 @@ use crate::state::AppState;
 /// Refuses an interactive sign-in for a service account (D-086). They have
 /// no password, passkey, authenticator or SSO link, so this is belt and
 /// braces against a future credential path.
-pub async fn refuse_service_account(state: &AppState, user: forge_core::UserId) -> Result<(), crate::error::ApiError> {
-    match state.store.get_service_account(user).await {
+pub async fn refuse_service_account(
+    accounts: &dyn PermissionRepository,
+    user: forge_core::UserId,
+) -> Result<(), crate::error::ApiError> {
+    match accounts.get_service_account(user).await {
         Ok(None) => Ok(()),
         Ok(Some(_)) => Err(crate::error::ApiError::forbidden("service accounts don't sign in; they use tokens")),
         Err(e) => Err(e.into()),

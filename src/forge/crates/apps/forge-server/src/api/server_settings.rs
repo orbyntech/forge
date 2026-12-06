@@ -377,7 +377,7 @@ pub async fn test_system_email(
     }
 
     let key = format!("system-email-test:{}", caller.session.user.id);
-    if !state.password_reset_requests.allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
+    if !state.sign_in.password_reset_requests.allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
         return Err(ApiError::throttled("too many test messages; wait a minute"));
     }
 

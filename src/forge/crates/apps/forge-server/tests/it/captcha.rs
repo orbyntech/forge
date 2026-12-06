@@ -50,7 +50,7 @@ async fn the_third_attempt_needs_the_picture_and_a_right_answer_signs_in() {
     assert!(c["image"].as_str().unwrap().starts_with("data:image/png;base64,iVBOR"), "a PNG");
     assert!(c.get("answer").is_none() && c.get("text").is_none(), "the characters are never sent as text");
 
-    let captchas = &h.app.state.captchas;
+    let captchas = &h.app.state.sign_in.captchas;
 
     // A wrong answer uses the picture up; so does a reused one.
     let id = captchas.issue_known(LOOPBACK, "AC3D4E");

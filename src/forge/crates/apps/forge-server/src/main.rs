@@ -142,7 +142,7 @@ async fn main() -> anyhow::Result<()> {
             }
             .ok_or_else(|| anyhow::anyhow!("no user `{login}`"))?;
 
-            let removed = state.passkeys.remove_all(user.id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let removed = state.sign_in.passkeys.remove_all(user.id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
             state.store.set_totp_secret(user.id, None).await?;
             state.identity.revoke_all(user.id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
 

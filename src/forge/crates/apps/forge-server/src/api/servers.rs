@@ -308,18 +308,18 @@ async fn confirm(
 
         // Same throttle as step-up: an inline code is no side door for guessing.
         let key = format!("step-up:{}", caller.session.user.id);
-        if !state.login_throttle.allowed(&key) {
+        if !state.sign_in.login_throttle.allowed(&key) {
             return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
         }
 
         if code.is_empty() || state.identity.verify_step_up(&caller.session.user, code).await.is_err() {
-            state.login_throttle.record_failure(&key);
+            state.sign_in.login_throttle.record_failure(&key);
             caller.audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "invalid MFA code").await;
 
             return Err(ApiError::forbidden("a valid authenticator code is required to revoke or remove a node"));
         }
 
-        state.login_throttle.reset(&key);
+        state.sign_in.login_throttle.reset(&key);
     }
 
     Ok(())

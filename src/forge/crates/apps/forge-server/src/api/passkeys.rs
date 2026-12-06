@@ -25,6 +25,7 @@ use forge_identity::webauthn::RelyingParty;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{SignIn, SignInState};
 use crate::auth::{Caller, SESSION_COOKIE, Ws, cookie, session_cookies};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
@@ -62,7 +63,7 @@ fn with_cookies(mut resp: Response, cookies: [String; 2]) -> Response {
     resp
 }
 
-async fn audit_anon(state: &AppState, actor: &str, action: &str, outcome: AuditOutcome, details: Value) {
+async fn audit_anon(state: &SignIn, actor: &str, action: &str, outcome: AuditOutcome, details: Value) {
     let ev = AuditEvent::new(actor, action, EntityRef::platform(), outcome).with_details(details);
     if let Err(e) = state.audit.append(ev).await {
         tracing::error!(error = %e, "audit write failed");
@@ -80,7 +81,7 @@ fn view(p: &forge_core::passkey::Passkey) -> Value {
 }
 
 /// Your passkeys (names and dates; never key material).
-pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Vec<Value>>> {
+pub async fn list(State(state): State<SignInState>, caller: Caller) -> ApiResult<Json<Vec<Value>>> {
     let keys = state.passkeys.list(caller.session.user.id).await.map_err(err)?;
     Ok(Json(keys.iter().map(view).collect()))
 }
@@ -98,7 +99,7 @@ pub struct RegisterBegin {
 /// required. A passkey grants MFA sign-ins, so a stolen session alone must
 /// never be able to add one.
 pub async fn register_begin(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     origin: RequestOrigin,
     body: Option<Json<RegisterBegin>>,
@@ -115,7 +116,7 @@ pub async fn register_begin(
 
 /// Verifies and stores a new passkey.
 pub async fn register_finish(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     origin: RequestOrigin,
     Json(req): Json<RegistrationResponse>,
@@ -159,7 +160,7 @@ pub struct Rename {
 
 /// Renames one of your passkeys.
 pub async fn rename(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     Path(id): Path<String>,
     Json(req): Json<Rename>,
@@ -183,7 +184,7 @@ pub async fn rename(
 /// Removes one of your passkeys.
 /// Needs a session that verified a factor itself (see `reauth`): a stolen
 /// session must not strip the owner's second factor.
-pub async fn remove(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub async fn remove(State(state): State<SignInState>, caller: Caller, Path(id): Path<String>) -> ApiResult<StatusCode> {
     super::reauth::for_factor_change(&state, &caller, None, "auth.passkey.remove").await?;
     let user = caller.session.user.id;
     if !state.passkeys.remove(user, &id).await.map_err(err)? {
@@ -234,7 +235,7 @@ fn begin_allowed() -> bool {
 }
 
 /// Options for signing in with a passkey.
-pub async fn login_begin(State(state): State<AppState>, origin: RequestOrigin) -> ApiResult<Json<Value>> {
+pub async fn login_begin(State(state): State<SignInState>, origin: RequestOrigin) -> ApiResult<Json<Value>> {
     if !begin_allowed() {
         return Err(ApiError::throttled("too many sign-ins right now; try again"));
     }
@@ -248,7 +249,7 @@ const MAX_CREDENTIAL_ID_B64: usize = 1366;
 /// Signs in with a passkey: an MFA-verified session. Every failure gives the
 /// same answer, so nothing is learnt about credentials or accounts.
 pub async fn login_finish(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     origin: RequestOrigin,
     Json(req): Json<AssertionResponse>,
@@ -303,7 +304,7 @@ pub async fn login_finish(
     };
 
     state.login_throttle.reset(&key);
-    crate::access::refuse_service_account(&state, user.id).await?;
+    crate::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
     let tokens = state.identity.create_web_session(user.id, true).await?;
     audit_anon(
         &state,
@@ -322,7 +323,7 @@ pub async fn login_finish(
 
 /// Options for stepping up with one of your passkeys.
 pub async fn step_up_begin(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     origin: RequestOrigin,
 ) -> ApiResult<Json<Value>> {
@@ -335,7 +336,7 @@ pub async fn step_up_begin(
 
 /// Steps up with a passkey: same result as a one-time code.
 pub async fn step_up_finish(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     caller: Caller,
     origin: RequestOrigin,
@@ -415,7 +416,7 @@ pub async fn step_up_finish(
 /// administrator must not strip a platform administrator's keys) and an
 /// MFA session.
 pub async fn remove_all(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,

@@ -905,7 +905,7 @@ async fn learn_download_address(state: &AppState, caller: &Caller, origin: &Requ
     }
 
     let forge_core::Principal::User(user) = caller.principal();
-    super::session::record_admin_address(state, user, origin).await;
+    super::session::record_admin_address(&state.sign_in, user, origin).await;
 }
 
 async fn submit(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<Job> {
