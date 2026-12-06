@@ -1760,8 +1760,14 @@ Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
   them (7 %). Counting over 678 heartbeats from 50 agents: `node.load.per_cpu`
   passes its 1 % deadband on 90 % of beats, `node.cpu.percent` on 14 %, and
   every key is rewritten for freshness about every second beat; uptime is
-  written only by that refresh. Writing fewer measurements is being proposed
-  separately. The other options, for later:
+  written only by that refresh. Load per CPU now has an absolute 0.05 band
+  (it came after the published benchmark). The other options, for later:
+  - stretch the freshness refresh (S): node measurements are fresh for three
+    holds and rewritten once less than half is left, so every key is written
+    about every second beat; a longer window, or a refresh closer to expiry,
+    writes less often. A node's values then go unknown later when it keeps
+    heartbeating without measurements (going offline still clears them at
+    once);
   - keep each node's latest measurements in memory in the recorder (M): no
     read before each write; assumes this server is the only writer of those
     rows (this replaces the earlier `record_from_agent` item);
