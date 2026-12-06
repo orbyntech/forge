@@ -669,6 +669,9 @@ pub struct NodeNames {
     pub records: Option<Records>,
     /// The zone `records` answer for (`<cluster>.<suffix>`); empty without.
     pub zone: String,
+    /// `entries` as sent, serialised once per pass for every node that
+    /// shares this list. `None` until then; [`send`] serialises it itself.
+    pub entries_json: Option<Arc<str>>,
 }
 
 /// A node's names and their hash.
@@ -692,7 +695,12 @@ impl Fleet {
             let d = built
                 .entry(key)
                 .or_insert_with(|| {
-                    let names = NodeNames { entries: self.entries_for(s), ..self.records_for(s.cluster_id) };
+                    let mut names = NodeNames { entries: self.entries_for(s), ..self.records_for(s.cluster_id) };
+
+                    // A failure leaves it unset: `send` then serialises the
+                    // list itself and reports the error for that node.
+                    names.entries_json = serde_json::to_string(&names.entries).ok().map(Arc::from);
+
                     (hash(&names), Arc::new(names))
                 })
                 .clone();
@@ -728,7 +736,7 @@ impl Fleet {
             .collect();
         let records = build_records(std::slice::from_ref(&zone), &inputs, &[*subnet], 0);
 
-        NodeNames { entries: Vec::new(), records: Some(records), zone }
+        NodeNames { entries: Vec::new(), records: Some(records), zone, entries_json: None }
     }
 }
 
@@ -878,29 +886,60 @@ fn spawn_send(state: &AppState, server: ServerId, (h, list): Desired, suffix: St
 }
 
 async fn send(state: &AppState, server: ServerId, names: &NodeNames, suffix: String) -> Result<(), String> {
-    let entries_json = serde_json::to_string(&names.entries).map_err(|e| e.to_string())?;
+    let cmd = host_names_command(
+        names,
+        NamesContext {
+            suffix,
+            containers: state.config.names.containers,
+            upstream_forge_dns: state.config.dns.second_tier().iter().map(ToString::to_string).collect(),
+            now_ms: state.clock.now().0,
+        },
+    )
+    .map_err(|e| e.to_string())?;
 
-    let records_json = match &names.records {
-        Some(r) => {
-            let stamped = Records { generated_at_ms: state.clock.now().0, ..r.clone() };
-            serde_json::to_string(&stamped).map_err(|e| e.to_string())?
-        }
-        None => String::new(),
-    };
-
-    let cmd = Command::HostNames(HostNames {
-        entries_json,
-        containers: state.config.names.containers,
-        suffix,
-        records_json,
-        zone: names.zone.clone(),
-        upstream_forge_dns: state.config.dns.second_tier().iter().map(ToString::to_string).collect(),
-    });
+    // Signed for this node alone: the body names it, and any other node
+    // refuses the command (`CommandVerifier::verify`).
     let (body, signed) =
         state.signer.issue(&server.to_string(), SYSTEM_PRINCIPAL, cmd, state.clock.now(), Duration::from_secs(120));
     state.hub.enqueue(server, &body.operation_id, signed).map_err(|e| e.to_string())?;
     let r = state.hub.wait(&body.operation_id, Duration::from_secs(90)).await.ok_or("the node did not answer")?;
     if r.ok { Ok(()) } else { Err(r.error) }
+}
+
+/// What a `names` command carries besides the node's list.
+struct NamesContext {
+    suffix: String,
+    containers: bool,
+    upstream_forge_dns: Vec<String>,
+    /// Stamped on the record set: forge-dns uses it as the zone serial, so
+    /// it is the send time, not the time the list was built.
+    now_ms: i64,
+}
+
+/// The unsigned `names` command for one node's list. The hosts list is the
+/// one serialised for the pass when there is one.
+fn host_names_command(names: &NodeNames, ctx: NamesContext) -> serde_json::Result<Command> {
+    let entries_json = match &names.entries_json {
+        Some(j) => j.to_string(),
+        None => serde_json::to_string(&names.entries)?,
+    };
+
+    let records_json = match &names.records {
+        Some(r) => {
+            let stamped = Records { generated_at_ms: ctx.now_ms, ..r.clone() };
+            serde_json::to_string(&stamped)?
+        }
+        None => String::new(),
+    };
+
+    Ok(Command::HostNames(HostNames {
+        entries_json,
+        containers: ctx.containers,
+        suffix: ctx.suffix,
+        records_json,
+        zone: names.zone.clone(),
+        upstream_forge_dns: ctx.upstream_forge_dns,
+    }))
 }
 
 /// Rebuilds every node's list; nodes online with a changed list are sent
@@ -1256,6 +1295,66 @@ mod tests {
         assert!(Arc::ptr_eq(&lists[&servers[0].id].1, &lists[&servers[1].id].1), "same fabric shares one list");
         assert!(Arc::ptr_eq(&lists[&servers[3].id].1, &lists[&servers[4].id].1), "no fabric shares one list");
         assert!(!Arc::ptr_eq(&lists[&servers[3].id].1, &lists[&servers[5].id].1), "a loopback node gets its own");
+    }
+
+    /// Two nodes share one list, serialised once, but each gets a command
+    /// signed for it alone: the other node refuses it.
+    #[test]
+    fn a_shared_list_is_still_signed_for_one_node() {
+        let servers = vec![server("a", None, 1, None), server("b", None, 2, None)];
+        let rows = servers
+            .iter()
+            .enumerate()
+            .map(|(i, s)| NameRow {
+                name: format!("{}.local", s.hostname),
+                kind: "node",
+                server_id: s.id,
+                node: s.hostname.clone(),
+                cluster_id: None,
+                address: Some(format!("192.0.2.{}", i + 10).parse().unwrap()),
+                mesh_address: None,
+                app: None,
+                ports: vec![],
+                srv: None,
+            })
+            .collect();
+        let fleet = Fleet {
+            suffix: "local".into(),
+            servers: servers.clone(),
+            labels: HashMap::new(),
+            rows,
+            clusters: HashMap::new(),
+            subnets: HashMap::new(),
+        };
+        let lists = fleet.lists();
+        let (a, b) = (servers[0].id, servers[1].id);
+        let shared = &lists[&a].1;
+
+        assert!(Arc::ptr_eq(shared, &lists[&b].1));
+        assert_eq!(shared.entries_json.as_deref(), Some(serde_json::to_string(&shared.entries).unwrap().as_str()));
+
+        let ctx = || NamesContext { suffix: "local".into(), containers: false, upstream_forge_dns: vec![], now_ms: 0 };
+        let cmd = host_names_command(shared, ctx()).unwrap();
+        let signer = forge_proto::CommandSigner::generate().unwrap();
+        let now = Timestamp(1_764_115_200_000);
+        let (_, for_a) = signer.issue(&a.to_string(), SYSTEM_PRINCIPAL, cmd, now, Duration::from_secs(120));
+        let (_, for_b) = signer.issue(
+            &b.to_string(),
+            SYSTEM_PRINCIPAL,
+            host_names_command(shared, ctx()).unwrap(),
+            now,
+            Duration::from_secs(120),
+        );
+        let verifier =
+            |id: ServerId| forge_proto::CommandVerifier::new(signer.public_key(), id.to_string(), Timestamp(0));
+
+        assert_eq!(verifier(b).verify(&for_a, now), Err(forge_proto::VerifyError::WrongTarget));
+        assert_eq!(verifier(a).verify(&for_b, now), Err(forge_proto::VerifyError::WrongTarget));
+
+        let body = verifier(a).verify(&for_a, now).unwrap();
+        let Some(Command::HostNames(h)) = body.command else { panic!("not a names command") };
+        assert_eq!(h.entries_json, *shared.entries_json.as_deref().unwrap());
+        assert!(verifier(b).verify(&for_b, now).is_ok());
     }
 
     #[test]
