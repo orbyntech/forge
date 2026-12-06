@@ -734,7 +734,8 @@ Three things make the extractions possible, and the plan builds them first:
    state of its own area instead of every field. Each area's state is a
    struct in `forge-server/src/api/areas/` that handlers take as
    `State<…>` through Axum's `FromRef`; `Services` holds one field per area.
-   In progress (S4): the sign-in area (`SignInState`) is done. An area's
+   In progress (S4): the sign-in area (`SignInState`) and the access area
+   (`AccessState`: access profiles, groups, console capabilities) are done. An area's
    state keeps its store access until the area is extracted.
 
 The other three large crates follow the same rule once the server is done:

@@ -36,9 +36,9 @@ use forge_core::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{Access, AccessState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 fn profile_ref(id: PermissionProfileId) -> EntityRef {
     // Profiles have no Cedar entity; audit names them under the platform.
@@ -54,20 +54,20 @@ fn names(actions: &[Action]) -> Vec<&'static str> {
     actions.iter().map(|a| a.as_str()).collect()
 }
 
-async fn view(state: &AppState, p: &PermissionProfile) -> ApiResult<Value> {
-    let actions = crate::access::current_actions(state, p).await?;
+async fn view(state: &Access, p: &PermissionProfile) -> ApiResult<Value> {
+    let actions = crate::access::current_actions(state.deps(), p).await?;
     let mut v = serde_json::to_value(p).map_err(DomainError::internal)?;
     v["actions"] = json!(names(&actions));
 
     Ok(v)
 }
 
-async fn load(state: &AppState, id: PermissionProfileId) -> ApiResult<PermissionProfile> {
+async fn load(state: &Access, id: PermissionProfileId) -> ApiResult<PermissionProfile> {
     state.store.get_profile(id).await?.ok_or_else(|| ApiError::not_found("profile not found"))
 }
 
 /// `GET /access/catalog`.
-pub async fn catalog(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Value>> {
+pub async fn catalog(State(state): State<AccessState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let mfa = super::openapi::mfa_actions();
     let mut roles_of: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
@@ -99,7 +99,7 @@ pub async fn catalog(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) 
 }
 
 /// `GET /access/profiles`.
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
+pub async fn list(State(state): State<AccessState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let mut out = Vec::new();
 
@@ -112,7 +112,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
 
 /// `GET /access/profiles/{id}`: the profile and every revision.
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<PermissionProfileId>,
@@ -152,7 +152,7 @@ fn check_description(d: &str) -> ApiResult<String> {
 }
 
 async fn create_profile(
-    state: &AppState,
+    state: &Access,
     caller: &Caller,
     name: &str,
     description: &str,
@@ -199,7 +199,7 @@ async fn create_profile(
 
 /// `POST /access/profiles`.
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<NewProfile>,
@@ -219,7 +219,7 @@ pub struct Duplicate {
 
 /// `POST /access/profiles/{id}/duplicate`.
 pub async fn duplicate(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<PermissionProfileId>,
@@ -227,7 +227,7 @@ pub async fn duplicate(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let src = load(&state, id).await?;
-    let actions = crate::access::current_actions(&state, &src).await?;
+    let actions = crate::access::current_actions(state.deps(), &src).await?;
     let p = create_profile(&state, &caller, &req.name, &src.description, actions, Some((src.id, src.revision))).await?;
 
     Ok((StatusCode::CREATED, Json(view(&state, &p).await?)))
@@ -252,7 +252,7 @@ pub struct DryRun {
 /// moves to it, so the caller needs every new action at every assigned
 /// scope. `?dry_run=true` returns the impact without publishing.
 pub async fn publish(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<PermissionProfileId>,
@@ -295,7 +295,7 @@ pub async fn publish(
         return Err(ApiError::conflict(format!("the profile is at revision {} now", p.revision)));
     }
 
-    let before = crate::access::current_actions(&state, &p).await?;
+    let before = crate::access::current_actions(state.deps(), &p).await?;
     let after = parse_actions(&req.actions)?;
     let added: Vec<Action> = after.iter().copied().filter(|a| !before.contains(a)).collect();
     let removed: Vec<Action> = before.iter().copied().filter(|a| !after.contains(a)).collect();
@@ -346,7 +346,7 @@ pub async fn publish(
         ));
     }
 
-    let rev = crate::access::publish(&state, &p, after, &caller.principal()).await?;
+    let rev = crate::access::publish(state.deps(), &p, after, &caller.principal()).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_PROFILE_PUBLISH,
@@ -362,7 +362,7 @@ pub async fn publish(
 /// `DELETE /access/profiles/{id}`: archives; its assignments stop granting
 /// at once and it takes no new ones.
 pub async fn archive(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<PermissionProfileId>,
@@ -382,7 +382,7 @@ pub async fn archive(
         return Err(ApiError::conflict("built-in profiles cannot be archived"));
     }
 
-    let n = crate::access::archive(&state, &p).await?;
+    let n = crate::access::archive(state.deps(), &p).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_PROFILE_ARCHIVE,
@@ -400,7 +400,7 @@ pub async fn archive(
 /// `GET /access/assignments`: assignments at scopes where the caller has
 /// `user.manage`, and the caller's own.
 pub async fn list_assignments(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
 ) -> ApiResult<Json<Vec<ProfileAssignment>>> {
     let me = caller.session.user.id;
@@ -441,7 +441,7 @@ pub struct NewAssignment {
 
 /// `POST /access/assignments`.
 pub async fn assign(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Json(req): Json<NewAssignment>,
 ) -> ApiResult<(StatusCode, Json<ProfileAssignment>)> {
@@ -450,7 +450,7 @@ pub async fn assign(
     caller.require_mfa(forge_core::audit_actions::ACCESS_ASSIGN, &scope).await?;
 
     // The scope must exist (fails closed for forged ids).
-    state.authz_resolve(&scope).await?;
+    state.resolver.resolve(&scope).await?;
 
     let (user_id, group_id) = match (req.group_id, req.user_id, req.login.as_deref()) {
         (Some(g), None, None) => {
@@ -482,7 +482,7 @@ pub async fn assign(
         return Err(ApiError::conflict("the profile is archived"));
     }
 
-    let actions = crate::access::current_actions(&state, &p).await?;
+    let actions = crate::access::current_actions(state.deps(), &p).await?;
     let missing = crate::access::missing(&caller, &actions, &scope).await;
     if !missing.is_empty() {
         caller
@@ -518,7 +518,7 @@ pub async fn assign(
         created_by: caller.principal().to_string(),
         created_at: now,
     };
-    crate::access::assign(&state, &a).await?;
+    crate::access::assign(state.deps(), &a).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_ASSIGN,
@@ -533,7 +533,7 @@ pub async fn assign(
 
 /// `DELETE /access/assignments/{id}`: never needs MFA.
 pub async fn unassign(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Path(id): Path<ProfileAssignmentId>,
 ) -> ApiResult<StatusCode> {
@@ -546,7 +546,7 @@ pub async fn unassign(
         .ok_or_else(|| ApiError::not_found("assignment not found"))?;
     caller.authorize(Action::UserManage, a.scope.clone()).await?;
     let _serial = state.access_lock.lock().await;
-    crate::access::unassign(&state, id).await?;
+    crate::access::unassign(state.deps(), id).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_UNASSIGN,
@@ -561,7 +561,7 @@ pub async fn unassign(
 
 // ----------------------------------------------------------------- groups
 
-async fn load_group(state: &AppState, id: GroupId) -> ApiResult<Group> {
+async fn load_group(state: &Access, id: GroupId) -> ApiResult<Group> {
     state.store.get_group(id).await?.ok_or_else(|| ApiError::not_found("group not found"))
 }
 
@@ -571,7 +571,11 @@ fn group_view(g: Group, memberships: &[(GroupId, UserId)]) -> GroupView {
 }
 
 /// `GET /access/groups`: every group with its members.
-pub async fn list_groups(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<GroupView>>> {
+pub async fn list_groups(
+    State(state): State<AccessState>,
+    caller: Caller,
+    Ws(ws): Ws,
+) -> ApiResult<Json<Vec<GroupView>>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let memberships = state.store.list_memberships().await?;
 
@@ -589,7 +593,7 @@ pub struct NewGroup {
 /// `POST /access/groups` (`access.manage`). A new group has no members and
 /// grants nothing.
 pub async fn create_group(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<NewGroup>,
@@ -626,7 +630,7 @@ pub struct GroupPatch {
 
 /// `PATCH /access/groups/{id}`: name and description only.
 pub async fn update_group(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<GroupId>,
@@ -657,7 +661,7 @@ pub async fn update_group(
 /// `DELETE /access/groups/{id}`: the group, its memberships and its
 /// assignments; every grant through it ends at once.
 pub async fn delete_group(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<GroupId>,
@@ -665,7 +669,7 @@ pub async fn delete_group(
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let g = load_group(&state, id).await?;
     let _serial = state.access_lock.lock().await;
-    let n = crate::access::delete_group(&state, id).await?;
+    let n = crate::access::delete_group(state.deps(), id).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_GROUP_DELETE,
@@ -682,7 +686,7 @@ pub async fn delete_group(
 /// workspace, an MFA-verified session, and every action the group holds at
 /// every scope it is assigned (the escalation guard).
 pub async fn add_member(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path((id, user_id)): Path<(GroupId, UserId)>,
@@ -700,7 +704,7 @@ pub async fn add_member(
             continue;
         }
 
-        let actions = crate::access::current_actions(&state, &p).await?;
+        let actions = crate::access::current_actions(state.deps(), &p).await?;
         let missing = crate::access::missing(&caller, &actions, &a.scope).await;
         if !missing.is_empty() {
             caller
@@ -719,7 +723,7 @@ pub async fn add_member(
         }
     }
 
-    let added = crate::access::add_member(&state, id, user.id).await?;
+    let added = crate::access::add_member(state.deps(), id, user.id).await?;
     if added {
         caller
             .audit(
@@ -737,7 +741,7 @@ pub async fn add_member(
 /// `DELETE /access/groups/{id}/members/{user_id}`: never needs MFA; the
 /// user's grants through the group end at once.
 pub async fn remove_member(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path((id, user_id)): Path<(GroupId, UserId)>,
@@ -746,7 +750,7 @@ pub async fn remove_member(
     let g = load_group(&state, id).await?;
     let _serial = state.access_lock.lock().await;
 
-    if crate::access::remove_member(&state, id, user_id).await? {
+    if crate::access::remove_member(state.deps(), id, user_id).await? {
         caller
             .audit(
                 forge_core::audit_actions::ACCESS_GROUP_MEMBER_REMOVE,
@@ -802,7 +806,7 @@ pub struct Effective {
 /// assignments that reach it. Needs
 /// `user.manage` on the scope, or asking about oneself.
 pub async fn effective(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Query(q): Query<EffectiveQuery>,
 ) -> ApiResult<Json<Effective>> {
@@ -812,7 +816,7 @@ pub async fn effective(
         caller.authorize(Action::UserManage, scope.clone()).await?;
     }
 
-    let resolved = state.authz_resolve(&scope).await?;
+    let resolved = state.resolver.resolve(&scope).await?;
     let requests: Vec<AccessRequest> = Action::ALL
         .iter()
         .map(|a| AccessRequest::new(Principal::User(q.user_id), *a, scope.clone(), AuthzContext { mfa: true }))

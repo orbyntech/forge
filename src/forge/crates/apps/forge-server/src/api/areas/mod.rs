@@ -2,6 +2,8 @@
 //! state of their own area through Axum's `FromRef`, so a handler reaches
 //! only what its area holds. `Services` keeps one field per area.
 
+mod access;
 mod sign_in;
 
+pub use access::{Access, AccessHandles, AccessState};
 pub use sign_in::{SignIn, SignInHandles, SignInState};

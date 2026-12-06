@@ -96,8 +96,18 @@ pub async fn load(
     Ok(())
 }
 
+/// What the access functions read: the store, the policy engine and the
+/// clock. The handlers pass their area's state (S4); the sweep passes the
+/// server's.
+#[derive(Debug, Clone, Copy)]
+pub struct Deps<'a> {
+    pub store: &'a forge_store::Store,
+    pub policy: &'a forge_authz::PolicyEngine,
+    pub clock: &'a dyn forge_core::Clock,
+}
+
 /// The actions of `profile`'s latest revision.
-pub async fn current_actions(state: &AppState, profile: &PermissionProfile) -> DomainResult<Vec<Action>> {
+pub async fn current_actions(state: Deps<'_>, profile: &PermissionProfile) -> DomainResult<Vec<Action>> {
     Ok(state.store.get_revision(profile.id, profile.revision).await?.map(|r| r.actions).unwrap_or_default())
 }
 
@@ -113,7 +123,7 @@ pub async fn missing(caller: &crate::auth::Caller, actions: &[Action], scope: &E
 
 /// Stores and links a new assignment. The caller holds `access_lock`
 /// across its own checks and this call.
-pub async fn assign(state: &AppState, a: &ProfileAssignment) -> DomainResult<()> {
+pub async fn assign(state: Deps<'_>, a: &ProfileAssignment) -> DomainResult<()> {
     let p = state
         .store
         .get_profile(a.profile_id)
@@ -134,14 +144,14 @@ pub async fn assign(state: &AppState, a: &ProfileAssignment) -> DomainResult<()>
 }
 
 /// Unlinks and deletes an assignment. Idempotent.
-pub async fn unassign(state: &AppState, id: forge_core::ProfileAssignmentId) -> DomainResult<bool> {
+pub async fn unassign(state: Deps<'_>, id: forge_core::ProfileAssignmentId) -> DomainResult<bool> {
     state.policy.unlink_assignment(id).map_err(DomainError::internal)?;
     state.store.delete_assignment(id).await
 }
 
 /// Adds `user` to `group` in the store, then in the engine, so the grant
 /// only starts once it is recorded. Returns whether the user was added now.
-pub async fn add_member(state: &AppState, group: GroupId, user: UserId) -> DomainResult<bool> {
+pub async fn add_member(state: Deps<'_>, group: GroupId, user: UserId) -> DomainResult<bool> {
     let added = state.store.add_member(group, user, state.clock.now()).await?;
 
     if state.store.get_group(group).await?.is_none() {
@@ -155,14 +165,14 @@ pub async fn add_member(state: &AppState, group: GroupId, user: UserId) -> Domai
 
 /// Removes `user` from `group`: the engine first, so the grant ends at
 /// once even if the store write fails (fails closed until restart).
-pub async fn remove_member(state: &AppState, group: GroupId, user: UserId) -> DomainResult<bool> {
+pub async fn remove_member(state: Deps<'_>, group: GroupId, user: UserId) -> DomainResult<bool> {
     state.policy.remove_member(group, user);
     state.store.remove_member(group, user).await
 }
 
 /// Deletes a group with its memberships and assignments. The engine stops
 /// granting first; returns how many assignments were removed.
-pub async fn delete_group(state: &AppState, group: GroupId) -> DomainResult<usize> {
+pub async fn delete_group(state: Deps<'_>, group: GroupId) -> DomainResult<usize> {
     state.policy.drop_group(group);
 
     for a in state.store.list_assignments().await?.into_iter().filter(|a| a.group_id == Some(group)) {
@@ -191,7 +201,7 @@ pub fn reached_users(a: &ProfileAssignment, memberships: &[(GroupId, UserId)]) -
 /// Publishes `actions` as the profile's next revision and moves every
 /// assignment to it.
 pub async fn publish(
-    state: &AppState,
+    state: Deps<'_>,
     profile: &PermissionProfile,
     actions: Vec<Action>,
     by: &Principal,
@@ -216,7 +226,7 @@ pub async fn publish(
 }
 
 /// Archives a profile and unlinks every assignment of it at once.
-pub async fn archive(state: &AppState, profile: &PermissionProfile) -> DomainResult<usize> {
+pub async fn archive(state: Deps<'_>, profile: &PermissionProfile) -> DomainResult<usize> {
     state.store.archive_profile(profile.id, state.clock.now()).await?;
     let mut n = 0;
 
@@ -230,6 +240,7 @@ pub async fn archive(state: &AppState, profile: &PermissionProfile) -> DomainRes
 
 /// Removes assignments whose expiry passed; audited as the system.
 pub async fn sweep(state: &AppState) {
+    let deps = Deps { store: &state.store, policy: &state.policy, clock: state.clock.as_ref() };
     let now = state.clock.now();
 
     let all = match state.store.list_assignments().await {
@@ -243,7 +254,7 @@ pub async fn sweep(state: &AppState) {
     };
 
     for a in all.into_iter().filter(|a| a.expired(now)) {
-        let removed = match unassign(state, a.id).await {
+        let removed = match unassign(deps, a.id).await {
             Ok(r) => r,
             Err(e) => {
                 tracing::error!(assignment = %a.id, error = %e, "could not remove an expired access assignment");

@@ -5,10 +5,10 @@ use axum::Json;
 use axum::extract::State;
 use serde::Serialize;
 
+use crate::api::areas::AccessState;
 use crate::auth::{Caller, Ws};
 use crate::console_access::{ConsoleAccess, ConsoleCapabilities};
 use crate::error::ApiResult;
-use crate::state::AppState;
 
 /// One boolean per gated navigation entry.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -20,7 +20,7 @@ pub struct MyCapabilities {
 /// The caller's navigation capabilities. Hints for the console only: every
 /// endpoint still authorizes its own requests.
 pub async fn capabilities(
-    State(state): State<AppState>,
+    State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
 ) -> ApiResult<Json<MyCapabilities>> {
