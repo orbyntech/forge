@@ -23,6 +23,7 @@ pub mod log_signals;
 pub mod log_text;
 pub mod logs;
 pub mod model;
+pub mod node_commands;
 pub mod node_logs;
 pub mod notifications;
 pub mod observation;
