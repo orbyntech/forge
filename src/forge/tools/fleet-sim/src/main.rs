@@ -4,7 +4,10 @@
 //! enrolls N agents (in-process, each with its own key, certificate and
 //! HTTP/2 mTLS connection), then measures:
 //!
-//! * control-plane idle RSS and CPU while all agents long-poll,
+//! * the burst after enrolment: server CPU, average and peak, over a fixed
+//!   window (`--burst-secs`) from the moment all agents are online,
+//! * control-plane idle RSS and CPU (average and peak) while all agents
+//!   long-poll; the agents start together unless `--start-spread-secs`,
 //! * API p50/p99 latency of `GET /api/v1/servers`,
 //! * reconnect storm: kill + restart the server, time until all agents are back,
 //! * (once) a real `forge-agent` process: idle RSS and CPU.
@@ -108,33 +111,23 @@ struct Args {
     /// server sample and spool count.
     #[arg(long, default_value_t = 30)]
     settle_secs: u64,
-    /// Longest wait, in seconds, for the server to settle after the fleet
-    /// comes online, before the idle sample starts.
-    #[arg(long, default_value_t = 300)]
-    burst_max_secs: u64,
+    /// Seconds sampled right after the fleet comes online (the burst of
+    /// names sync and facts after enrolment), before the idle sample.
+    #[arg(long, default_value_t = 60)]
+    burst_secs: u64,
+    /// Spread the simulated agents' first heartbeat evenly over this many
+    /// seconds (0: all start together, as after a server restart).
+    #[arg(long, default_value_t = 0)]
+    start_spread_secs: u64,
 }
-
-/// The server counts as settled once its CPU stays below this (% of one
-/// core) for [`QUIET_SECS`] seconds in a row.
-const QUIET_CPU_PCT: f64 = 10.0;
-/// Longer than the names sync's 10 s change gap, so its waves count as one burst.
-const QUIET_SECS: usize = 15;
 
 #[derive(Debug, Default, Serialize)]
 struct Sample {
     rss_mb_avg: f64,
     rss_mb_max: f64,
     cpu_pct_avg: f64,
-}
-
-/// The server's work after the fleet comes online (names sync, facts),
-/// measured apart from the idle sample.
-#[derive(Debug, Default, Serialize)]
-struct Burst {
-    secs: f64,
-    cpu_pct_avg: f64,
-    /// False when the server was still busy after `--burst-max-secs`.
-    settled: bool,
+    /// The busiest one-second sample.
+    cpu_pct_peak: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -142,8 +135,10 @@ struct RunResult {
     agents: u32,
     enroll_secs: f64,
     all_online_secs: f64,
-    /// The work after enrolment: from all online until the server settles.
-    burst: Burst,
+    /// Seconds the agents' starts were spread over (0: together).
+    start_spread_secs: u64,
+    /// The server in the `--burst-secs` after all agents came online.
+    burst: Sample,
     server_idle: Sample,
     api_p50_ms: f64,
     api_p99_ms: f64,
@@ -332,37 +327,6 @@ async fn wait_online(api: &Api, n: usize, timeout: Duration) -> anyhow::Result<f
     Ok(start.elapsed().as_secs_f64())
 }
 
-/// Samples the server's CPU once per second until it has stayed below
-/// [`QUIET_CPU_PCT`] for [`QUIET_SECS`] seconds, or `max` passes. The quiet
-/// tail is not part of the burst.
-async fn settle(pid: Pid, max: Duration) -> Burst {
-    let mut sys = System::new();
-    let kind = ProcessRefreshKind::nothing().with_cpu();
-    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, kind);
-    let start = Instant::now();
-    let mut cpu = Vec::new();
-    let mut quiet = 0;
-
-    while quiet < QUIET_SECS {
-        if start.elapsed() > max {
-            return Burst { secs: start.elapsed().as_secs_f64(), cpu_pct_avg: avg(&cpu), settled: false };
-        }
-
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, kind);
-        let now = sys.process(pid).map_or(0.0, |p| f64::from(p.cpu_usage()));
-        cpu.push(now);
-        quiet = if now < QUIET_CPU_PCT { quiet + 1 } else { 0 };
-    }
-
-    let busy = &cpu[..cpu.len() - QUIET_SECS];
-
-    #[allow(clippy::cast_precision_loss, reason = "a count of seconds")]
-    let secs = busy.len() as f64;
-
-    Burst { secs, cpu_pct_avg: avg(busy), settled: true }
-}
-
 /// Samples RSS (MB) and CPU (% of one core) of `pids` once per second.
 async fn sample(pids: &[Pid], secs: u64) -> Vec<Sample> {
     let mut sys = System::new();
@@ -391,6 +355,7 @@ async fn sample(pids: &[Pid], secs: u64) -> Vec<Sample> {
             rss_mb_avg: avg(&rss),
             rss_mb_max: rss.iter().copied().fold(0.0, f64::max),
             cpu_pct_avg: avg(&cpu),
+            cpu_pct_peak: cpu.iter().copied().fold(0.0, f64::max),
         })
         .collect()
 }
@@ -447,9 +412,19 @@ async fn run(args: &Args, n: u32, with_agent_process: bool) -> anyhow::Result<Ru
 
     let (stop, rx) = tokio::sync::watch::channel(false);
 
-    for p in enrolled {
+    let spread = Duration::from_secs(args.start_spread_secs);
+
+    for (i, p) in enrolled.into_iter().enumerate() {
         let agent = Agent::load(p?)?;
-        tokio::spawn(agent.run(rx.clone()));
+        let rx = rx.clone();
+
+        // Agent i of n starts at i/n of the spread.
+        let delay = spread.mul_f64(f64::from(u32::try_from(i).unwrap_or(u32::MAX)) / f64::from(n));
+
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            agent.run(rx).await;
+        });
     }
 
     let all_online_secs = wait_online(&api, n as usize, Duration::from_secs(300)).await?;
@@ -497,8 +472,9 @@ async fn run(args: &Args, n: u32, with_agent_process: bool) -> anyhow::Result<Ru
         }
     }
 
-    // The burst after enrolment, then idle sampling of a settled server.
-    let burst = settle(server.pid().context("server pid")?, Duration::from_secs(args.burst_max_secs)).await;
+    // A fixed window for the burst after enrolment, then one for idle.
+    let burst =
+        sample(&[server.pid().context("server pid")?], args.burst_secs).await.into_iter().next().unwrap_or_default();
     let mut pids = vec![server.pid().context("server pid")?];
 
     if let Some(c) = &agent_child {
@@ -567,6 +543,7 @@ async fn run(args: &Args, n: u32, with_agent_process: bool) -> anyhow::Result<Ru
         agents: n,
         enroll_secs,
         all_online_secs,
+        start_spread_secs: args.start_spread_secs,
         burst,
         server_idle,
         api_p50_ms: percentile(&lat, 0.50),
@@ -579,21 +556,21 @@ async fn run(args: &Args, n: u32, with_agent_process: bool) -> anyhow::Result<Ru
 
 fn markdown(results: &[RunResult]) -> String {
     let mut s = String::from(
-        "| Agents | Enroll (s) | All online (s) | Burst (s) | Burst CPU (% core) | CP RSS avg / max (MB) | CP CPU avg (% core) | API p50 / p99 (ms) | Reconnect storm (s) | DB (MB) |\n|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
+        "| Agents | Enroll (s) | All online (s) | Burst CPU avg / peak (% core) | CP RSS avg / max (MB) | CP CPU avg / peak (% core) | API p50 / p99 (ms) | Reconnect storm (s) | DB (MB) |\n|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
     );
 
     for r in results {
         s.push_str(&format!(
-            "| {} | {:.1} | {:.1} | {:.0}{} | {:.0} | {:.1} / {:.1} | {:.2} | {:.1} / {:.1} | {:.1} | {:.2} |\n",
+            "| {} | {:.1} | {:.1} | {:.0} / {:.0} | {:.1} / {:.1} | {:.1} / {:.0} | {:.1} / {:.1} | {:.1} | {:.2} |\n",
             r.agents,
             r.enroll_secs,
             r.all_online_secs,
-            r.burst.secs,
-            if r.burst.settled { "" } else { "+" },
             r.burst.cpu_pct_avg,
+            r.burst.cpu_pct_peak,
             r.server_idle.rss_mb_avg,
             r.server_idle.rss_mb_max,
             r.server_idle.cpu_pct_avg,
+            r.server_idle.cpu_pct_peak,
             r.api_p50_ms,
             r.api_p99_ms,
             r.reconnect_storm_secs,
