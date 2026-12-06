@@ -45,13 +45,14 @@ GROUPS: dict[str, list[str]] = {
         "jobs::app", "jobs::deploy", "jobs::docker_op",
     ],
     "stacks": [
-        "stacks", "stack_apply", "stack_states", "stack_tag_watch", "swarm", "swarm_stacks",
-        "jobs::stack", "jobs::stack_rollout", "jobs::swarm", "jobs::swarm_rollout", "jobs::swarm_service",
+        "stacks", "stack_apply", "stack_states", "stack_tag_watch", "swarm_stacks",
+        "jobs::stack", "jobs::stack_rollout", "jobs::swarm_rollout", "jobs::swarm_service",
         "jobs::swarm_stack",
     ],
     "ingress": ["endpoints"],
     "nodes": [
         "agent_keys", "agent_update_overview", "agent_update_policy", "facts", "names", "node_rpc", "metrics",
+        "swarm", "jobs::swarm",
         "jobs::node_bootstrap", "jobs::node_op", "jobs::agent_command", "jobs::agent_rollout",
         "jobs::agent_update", "jobs::package", "jobs::docker_endpoint", "jobs::diagnostics",
     ],

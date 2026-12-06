@@ -700,9 +700,9 @@ or the server's state.
 | Service crate | Product area | `forge-server` modules that move into it |
 | --- | --- | --- |
 | `forge-workloads` (new) | Services, releases, the reconciler, registries, watched tags, deploy webhooks | `deploy`, `reconcile`, `service_*`, `privileged_approval`, `tag_watch`, `registries`, `container_runtime`, `docker_resources`, `webhooks`, `app_roots`, `store_upgrade`; jobs `app`, `deploy`, `docker_op` |
-| `forge-stacks` (new) | Compose stacks and Swarm | `stacks`, `stack_*`, `swarm`, `swarm_stacks`; jobs `stack*`, `swarm*` |
+| `forge-stacks` (new) | Compose stacks, Swarm stacks and Swarm-mode services | `stacks`, `stack_*`, `swarm_stacks`; jobs `stack*`, `swarm_rollout`, `swarm_service`, `swarm_stack` |
 | `forge-ingress` (new) | Sites, endpoints, routing, certificates, ingress DNS | `endpoints`, and the logic now in `api/sites.rs`, `api/routing.rs`, `api/ingress*.rs`, `api/cert*.rs` |
-| `forge-nodes` (new) | Enrollment, node facts, agent keys and updates, local names, the cluster fabric, packages | `agent_keys`, `agent_update_*`, `facts`, `names`, `node_rpc`, `metrics`, and the logic in `api/fabric*.rs`; jobs `node_*`, `agent_*`, `package`, `docker_endpoint` |
+| `forge-nodes` (new) | Enrollment, node facts, agent keys and updates, local names, the cluster fabric, Swarm cluster membership, packages | `agent_keys`, `agent_update_*`, `facts`, `names`, `node_rpc`, `metrics`, `swarm`, and the logic in `api/fabric*.rs`; jobs `node_*`, `agent_*`, `package`, `docker_endpoint`, `swarm` (`swarm.member`) |
 | `forge-remote` (new) | Terminals, port tunnels, container shells, the Docker Engine API | `tunnels`, `container_exec`, `docker_engine`, `file_transport`, and the logic in `api/terminal.rs` and `api/tunnels.rs` |
 | `forge-telemetry` (new) | Analytics control, the worker supervisor and client, service logs, log signals | `analytics_*`, `analytics_worker/`, `logs`, `log_signals`, `container_telemetry` |
 | `forge-identity` (exists) | Sign-in | gains `throttle`, `challenge`, `captcha`, `password_recovery`, `mfa_config`, `access`, `console_access`, `system_email` |
@@ -712,9 +712,12 @@ The map comes from the modules' own descriptions and from counting references
 between them with `scripts/dev/crate_map.py`. Re-run on `develop` at
 `019d02d`, the groups above reference each other in 63 places, against 396
 references from the rest of `forge-server` into them. `forge-workloads` and
-`forge-stacks` reference each other in 27 places (16 one way, 11 the other)
-and are still to be resolved: either the shared types and helpers move down
-into `forge-core`, or the two become one crate (refactor plan, step S1).
+`forge-stacks` reference each other in 24 places (13 one way, 11 the
+other). They stay two crates for now (D-208): what they share reaches the
+other side through four `forge-core` ports (image pinning, the port-conflict
+check, registry access and Swarm cluster access), and step S11 confirms the
+boundary. Swarm cluster membership (`swarm.rs`: join, leave, drain, tokens)
+is a node and cluster concern and sits with `forge-nodes`.
 Each extraction starts by re-checking its group's boundary with
 `crate_map.py --area <group>`.
 
