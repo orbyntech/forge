@@ -48,10 +48,8 @@ pub struct Services {
     pub mcp_limits: crate::api::mcp::McpLimits,
     /// Open terminal and exec sessions (`forge sessions`, issue #5).
     pub remote_sessions: crate::api::remote_sessions::RemoteSessions,
-    /// Serializes assigning, publishing and archiving access profiles, so an
-    /// assignment never stays linked to a revision or profile that changed
-    /// under it (D-086).
-    pub access_lock: tokio::sync::Mutex<()>,
+    /// The access area's state (S4): profiles, assignments, groups.
+    pub access: crate::api::areas::AccessState,
     /// Users whose every open stream (events) must end now, e.g. a disabled
     /// service account.
     pub signed_out: broadcast::Sender<forge_core::UserId>,
@@ -786,6 +784,12 @@ impl Services {
             allowed_hosts: allowed_hosts.clone(),
             remote_sessions: remote_sessions.clone(),
         });
+        let access = crate::api::areas::AccessState::new(crate::api::areas::AccessHandles {
+            store: store.clone(),
+            policy: policy.clone(),
+            clock: clock.clone(),
+            authz: authz.clone(),
+        });
         let state = Arc::new(Self {
             config,
             store,
@@ -798,7 +802,7 @@ impl Services {
             device_requests: crate::api::device::DeviceRequests::default(),
             mcp_limits: crate::api::mcp::McpLimits::default(),
             remote_sessions,
-            access_lock: tokio::sync::Mutex::new(()),
+            access,
             signed_out,
             tunnels: crate::tunnels::Tunnels::default(),
             docker,
