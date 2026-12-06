@@ -1732,14 +1732,16 @@ Found by the branch's quality review. These are not bugs, just debt to pay down 
 
 Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
 
-- **Server CPU grows faster than the fleet: diagnosed 2026-12-06.** The
-  "idle" figure (2.4 % at 50 agents, 20.1 % at 500, 51.5 % at 1,000) took its
-  60 s sample while the server was still busy after enrolment. Settled, the
-  server idles at 1 to 3.5 % with 1,000 agents. About 40 % of the burst is the
-  local-names sync: each node is sent the whole fleet's list, serialised and
-  signed for that node (O(N²) while a fleet enrolls). `fleet-sim` now
-  measures the burst apart from the idle sample. Signing once per list is
-  ruled out, because the signature binds the command to its node.
+- **Server CPU grows faster than the fleet: partly diagnosed 2026-12-06.**
+  With 1,000 agents the server does not settle into a low idle. Per-second
+  CPU sits near 1 % for 10 to 25 s, then spikes to 100 to 340 % for 3 to 4 s,
+  and repeats: about 37 % on average, close to what `fleet-sim` reports. The
+  agents come online together, and the likely cause is that their 25 s
+  long-polls stay in step, so heartbeats arrive in waves; not yet confirmed.
+  About 40 % of the busy time right after enrolment is the local-names sync:
+  each node is sent the whole fleet's list, serialised and signed for that
+  node (O(N²) while a fleet enrolls). Signing once per list is ruled out,
+  because the signature binds the command to its node.
 - **`ObservationRecorder::record_from_agent` reads the store on every
   heartbeat** that carries due measurements (`latest_for`, about 7 % of the
   server's busy time with 1,000 agents). Open: keep the last value in memory
