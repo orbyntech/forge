@@ -4,6 +4,8 @@
 
 mod access;
 mod sign_in;
+mod telemetry;
 
 pub use access::{Access, AccessHandles, AccessState};
 pub use sign_in::{SignIn, SignInHandles, SignInState};
+pub use telemetry::{TelemetryArea, TelemetryState};

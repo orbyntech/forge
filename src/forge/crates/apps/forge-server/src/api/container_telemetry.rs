@@ -16,6 +16,7 @@ use forge_core::{Action, EntityRef, ServerId};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
 use crate::container_telemetry::{AUDIT_SETTINGS_UPDATE, ContainerTelemetrySettings, TelemetryError};
 use crate::error::{ApiError, ApiResult};
@@ -46,14 +47,14 @@ pub struct ContainerMetricsQuery {
     pub limit: Option<u32>,
 }
 
-fn window(state: &AppState, q: &ContainerMetricsQuery) -> (i64, i64) {
+fn window(state: &TelemetryArea, q: &ContainerMetricsQuery) -> (i64, i64) {
     let to = q.to.unwrap_or_else(|| state.clock.now().0);
     (q.from.unwrap_or(to - 24 * 3_600_000), to)
 }
 
 /// `GET /api/v1/servers/{id}/container-metrics?from=&to=&limit=`
 pub async fn node_metrics(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<ContainerMetricsQuery>,
@@ -66,7 +67,7 @@ pub async fn node_metrics(
 
 /// `GET /api/v1/servers/{id}/container-metrics/{name}?from=&to=`
 pub async fn container_metrics(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path((id, name)): Path<(ServerId, String)>,
     Query(q): Query<ContainerMetricsQuery>,
@@ -82,7 +83,7 @@ pub async fn container_metrics(
 
 /// `GET /api/v1/servers/{id}/container-telemetry`
 pub async fn get_settings(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<ContainerTelemetrySettings>> {
@@ -111,7 +112,7 @@ fn yes() -> bool {
 
 /// `PUT /api/v1/servers/{id}/container-telemetry`
 pub async fn put_settings(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(body): Json<ContainerTelemetryBody>,
