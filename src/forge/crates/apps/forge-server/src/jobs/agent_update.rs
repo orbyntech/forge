@@ -35,7 +35,6 @@ use forge_proto::messages::{AgentUpdate, RefusalCode};
 use forge_proto::{Command, CommandSigner};
 use serde_json::{Value, json};
 
-use crate::agent_hub::CommandQueue;
 use crate::agent_update_policy::has_reached;
 use crate::install::AgentDist;
 
@@ -66,7 +65,7 @@ pub const NO_DOWNLOAD_ADDRESS: &str = "Forge does not know an address nodes can 
 
 #[derive(Debug)]
 pub struct AgentUpdateJob {
-    pub hub: Arc<CommandQueue>,
+    pub hub: Arc<dyn forge_core::node_commands::NodeCommands>,
     pub signer: Arc<CommandSigner>,
     pub servers: Arc<dyn ServerRepository>,
     pub dist: Arc<AgentDist>,
@@ -335,7 +334,7 @@ impl AgentUpdateJob {
             self.clock.now(),
             Duration::from_secs(240),
         );
-        self.hub.enqueue(id, &body.operation_id, signed).map_err(|e| StepError::Retryable(e.to_string()))?;
+        self.hub.enqueue(id, &body.operation_id, signed.into()).map_err(|e| StepError::Retryable(e.to_string()))?;
 
         let Some(r) = self.hub.wait(&body.operation_id, self.answer_wait(&ctx.job.payload)).await else {
             if ctx.job.payload.get("deadline_ms").is_some() && self.answer_wait(&ctx.job.payload).is_zero() {

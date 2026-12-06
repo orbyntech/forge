@@ -681,7 +681,7 @@ its own.
 | C4 | Types instead of strings | L | Open |
 | C5 | Remaining items | L | Open |
 | S1 | Confirm the crate map | S | Done: two crates, Swarm membership with `forge-nodes` (D-208) |
-| S2 | Node command port | M | In progress: port added; `node_rpc` and `file_transport` moved; jobs next |
+| S2 | Node command port | M | In progress: port added; `node_rpc`, `file_transport` and the job handlers moved; removing the string shim next |
 | S3 | Job handler registration | M | Open |
 | S4 | Per-feature state | M | Open |
 | S5 | Sign-in into `forge-identity` | L | Open |

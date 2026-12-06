@@ -16,11 +16,9 @@ use forge_proto::messages::{
 use forge_proto::{Command, CommandSigner};
 use serde_json::{Value, json};
 
-use crate::agent_hub::CommandQueue;
-
 #[derive(Debug)]
 pub struct AgentCommandJob {
-    pub hub: Arc<CommandQueue>,
+    pub hub: Arc<dyn forge_core::node_commands::NodeCommands>,
     pub signer: Arc<CommandSigner>,
     pub servers: Arc<dyn ServerRepository>,
     pub certificates: Arc<dyn CertificateRepository>,
@@ -312,7 +310,9 @@ impl AgentCommandJob {
             self.clock.now(),
             self.ttl,
         );
-        self.hub.enqueue(server_id, &body.operation_id, signed).map_err(StepError::Retryable)?;
+        self.hub
+            .enqueue(server_id, &body.operation_id, signed.into())
+            .map_err(|e| StepError::Retryable(e.to_string()))?;
         ctx.set_state("operation_id", json!(body.operation_id));
 
         Ok(())

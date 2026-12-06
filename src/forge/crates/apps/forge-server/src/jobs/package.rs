@@ -20,8 +20,6 @@ use forge_proto::{Command, CommandSigner};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::agent_hub::CommandQueue;
-
 /// How long the agent has to pick up the signed command.
 const COMMAND_TTL: Duration = Duration::from_secs(120);
 /// How long a recipe may run (the node helper stops it at 45 minutes).
@@ -40,7 +38,7 @@ struct Payload {
 
 #[derive(Debug)]
 pub struct PackageJob {
-    pub hub: Arc<CommandQueue>,
+    pub hub: Arc<dyn forge_core::node_commands::NodeCommands>,
     pub signer: Arc<CommandSigner>,
     pub servers: Arc<dyn ServerRepository>,
     pub installations: Arc<dyn InstallationRepository>,
@@ -87,7 +85,9 @@ impl PackageJob {
             self.clock.now(),
             COMMAND_TTL,
         );
-        self.hub.enqueue(p.server_id, &body.operation_id, signed).map_err(StepError::Retryable)?;
+        self.hub
+            .enqueue(p.server_id, &body.operation_id, signed.into())
+            .map_err(|e| StepError::Retryable(e.to_string()))?;
         ctx.set_state("operation_id", json!(body.operation_id));
         let action = p.action.clone();
 

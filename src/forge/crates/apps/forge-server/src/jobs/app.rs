@@ -38,8 +38,6 @@ use forge_secrets::Envelope;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::agent_hub::CommandQueue;
-
 const COMMAND_TTL: Duration = Duration::from_secs(120);
 
 /// AAD binding a sealed value to its service and variable.
@@ -191,7 +189,7 @@ pub fn privileged_mounts(spec: &AppSpec, roots: &[String]) -> Vec<String> {
 
 #[derive(Debug)]
 pub struct AppJob {
-    pub hub: Arc<CommandQueue>,
+    pub hub: Arc<dyn forge_core::node_commands::NodeCommands>,
     pub signer: Arc<CommandSigner>,
     pub servers: Arc<dyn ServerRepository>,
     pub apps: Arc<dyn ServiceRepository>,
@@ -686,7 +684,7 @@ impl AppJob {
             registry_auth,
         });
         let (body, signed) = self.signer.issue(&server.to_string(), principal, command, self.clock.now(), COMMAND_TTL);
-        self.hub.enqueue(server, &body.operation_id, signed).map_err(StepError::Retryable)?;
+        self.hub.enqueue(server, &body.operation_id, signed.into()).map_err(|e| StepError::Retryable(e.to_string()))?;
         let result = self
             .hub
             .wait(&body.operation_id, wait)
@@ -773,7 +771,9 @@ impl AppJob {
             self.clock.now(),
             COMMAND_TTL,
         );
-        self.hub.enqueue(p.server_id, &body.operation_id, signed).map_err(StepError::Retryable)?;
+        self.hub
+            .enqueue(p.server_id, &body.operation_id, signed.into())
+            .map_err(|e| StepError::Retryable(e.to_string()))?;
         ctx.set_state("operation_id", json!(body.operation_id));
         ctx.set_state("release", json!(spec.release));
         let busy = busy_status(&p.action);
