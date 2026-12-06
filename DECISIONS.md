@@ -242,6 +242,7 @@ many of them read:
 | D-211 | DuckDB's C++ is cached with sccache outside releases | In force |
 | D-212 | Releases keep fat LTO (thin LTO measured) | Decided: keep fat LTO |
 | D-213 | The enrollment limit per address is a config-file setting | In force |
+| D-214 | An idle heartbeat is held for a random 80–100 % of `heartbeat_hold_secs` | In force |
 
 ## Entries
 
@@ -1920,3 +1921,10 @@ many of them read:
 **Decision.** `[security.rate_limit] enroll_per_minute` sets the enrollment attempts allowed per client address per minute. The default stays 20 and the floor is 5. It is read from the config file only: no environment variable, API, console or CLI changes it. The server logs a warning at start-up when it is above 20.
 **Why.** The limit slows guessing of enrollment tokens. `fleet-sim` enrolls every agent from 127.0.0.1, so it could not run 50 or 1,000 agents (D-212).
 **Notes.** `fleet-sim` sets it in the config file it writes for its own server.
+
+## D-214 An idle heartbeat is held for a random 80–100 % of `heartbeat_hold_secs`
+
+**Status.** In force.
+**Decision.** The hub draws each idle hold at random between four fifths of `heartbeat_hold_secs` and all of it, 20 to 25 s by default (`agent_hub/hold.rs`). The longest hold is unchanged, so the agent's 90 s request timeout, `offline_after_secs` (90 s), the hub's "linked" window and observation freshness, which all derive from the maximum, are unaffected. No wire or agent change.
+**Why.** A push to every node (the names sync, a server restart) ends all held polls together; with a fixed hold the fleet then polled in step, and at 1,000 agents the server took every heartbeat in the same second, peaking at 340 % CPU every 25 s.
+**Notes.** Agent-side spreading (a short random wait after a command, a wider first reconnect) needs an agent release; see `design/plans/code-quality.md`.

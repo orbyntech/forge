@@ -328,7 +328,7 @@ pub(super) async fn heartbeat(
     let mut commands = state.hub.take(server.id, MAX_COMMANDS_PER_RESPONSE);
     if commands.is_empty() {
         let notify = state.hub.notifier(server.id);
-        let hold = Duration::from_secs(u64::from(state.config.heartbeat_hold_secs));
+        let hold = super::hold::idle_hold(Duration::from_secs(u64::from(state.config.heartbeat_hold_secs)));
 
         // Someone is watching this node's live charts: answer sooner.
         let hold = if state.telemetry.is_watched(server.id) { hold.min(crate::metrics::LIVE_HOLD) } else { hold };
