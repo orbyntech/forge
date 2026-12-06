@@ -23,7 +23,7 @@ rejected, so typos fail loudly.
 | `environment` | `"production"` | Where this control plane runs: `production`, `staging`, `development` or `test`. It does not decide whether MFA is required (see `[security]`). Env: `FORGE_ENVIRONMENT`. Installer: `--environment <name>` |
 | `dev_skip_mfa` | `false` | **Deprecated.** `true` is the same as `[security] require_mfa = false`, in any environment, and logs a deprecation warning at start. `forge-server mfa on\|off` sets it to `false` when it edits the file. Env: `FORGE_DEV_SKIP_MFA=1` (or `true`). Installer: `--dev-skip-mfa` (alias of `--mfa off`) |
 | `ui_dir` | none | Serve the built UI from this directory |
-| `heartbeat_hold_secs` | `25` | Long-poll hold for idle agents |
+| `heartbeat_hold_secs` | `25` | Longest long-poll hold for idle agents. Each hold is drawn at random between four fifths of it and all of it (20 to 25 s by default), so a fleet does not poll in step (D-214) |
 | `offline_after_secs` | `90` | Agents unseen this long are marked offline |
 | `container_shell_open_secs` | `15` | How long opening a container shell waits for the node to start it, 1 to 300. An agent that does not answer in time gets an "update the agent" error |
 | `plugin_runner` | next to `forge-server` | Path of `forge-plugin-runner` |

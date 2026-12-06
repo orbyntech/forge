@@ -1732,16 +1732,21 @@ Found by the branch's quality review. These are not bugs, just debt to pay down 
 
 Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
 
-- **Server CPU grows faster than the fleet: partly diagnosed 2026-12-06.**
-  With 1,000 agents the server does not settle into a low idle. Per-second
-  CPU sits near 1 % for 10 to 25 s, then spikes to 100 to 340 % for 3 to 4 s,
-  and repeats: about 37 % on average, close to what `fleet-sim` reports. The
-  agents come online together, and the likely cause is that their 25 s
-  long-polls stay in step, so heartbeats arrive in waves; not yet confirmed.
-  About 40 % of the busy time right after enrolment is the local-names sync:
-  each node is sent the whole fleet's list, serialised and signed for that
-  node (O(N²) while a fleet enrolls). Signing once per list is ruled out,
-  because the signature binds the command to its node.
+- **Server CPU grows faster than the fleet: diagnosed 2026-12-06.** With
+  1,000 agents, per-second CPU sat near 1 % and spiked to 100 to 340 % for
+  3 to 4 s every 25 s. Cause: a push to every node (the names sync, a
+  restart) ends all held polls at once, and a fixed 25 s hold kept the fleet
+  polling in step; spreading the agents' start did not help, turning the
+  names sync off did. The hub now holds each poll for a random 20 to 25 s
+  (D-214). Each node is still sent the whole fleet's list while a fleet
+  enrolls (O(N²)); the list is serialised once per pass, and signing once per
+  list is ruled out, because the signature binds the command to its node.
+- **Agent-side spreading, open (needs an agent release).** Two further ways
+  to keep a fleet from polling in step, both waiting for an agent release:
+  the agent waits a random 0 to 2 s before polling again after an answer that
+  carried commands (adds up to 2 s to the next command), and the agent
+  spreads its first reconnect after a failure over the hold instead of 0 to
+  1 s (helps only after a server restart).
 - **`ObservationRecorder::record_from_agent` reads the store on every
   heartbeat** that carries due measurements (`latest_for`, about 7 % of the
   server's busy time with 1,000 agents). Open: keep the last value in memory

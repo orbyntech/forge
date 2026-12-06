@@ -284,8 +284,12 @@ containers that vanished, and rebuilds the names. See
 
 ## Long-poll
 
-When no command is pending, the hub holds the heartbeat for
-`heartbeat_hold_secs` or until a command is queued. `next_interval_secs = 0`
+When no command is pending, the hub holds the heartbeat until a command is
+queued or the hold ends. Each hold is drawn at random between four fifths of
+`heartbeat_hold_secs` and all of it (20 to 25 s by default, D-214): a push to
+every node, such as the names sync, ends all held polls at once, and with a
+fixed hold the fleet would poll in step from then on. The hold is never
+longer than `heartbeat_hold_secs`. `next_interval_secs = 0`
 tells the agent to reconnect immediately; results of executed commands are
 sent on the next heartbeat straight away.
 

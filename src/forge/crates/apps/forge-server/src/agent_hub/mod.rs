@@ -9,6 +9,7 @@
 //! certificate, never from the request body.
 
 mod handlers;
+mod hold;
 pub(crate) use handlers::authenticated_server;
 mod node_commands;
 pub mod queue;
