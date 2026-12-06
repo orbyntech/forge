@@ -10,6 +10,7 @@
 
 mod handlers;
 pub(crate) use handlers::authenticated_server;
+mod node_commands;
 pub mod queue;
 mod tls;
 
