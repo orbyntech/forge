@@ -108,7 +108,7 @@ that never fires.
 | `node.disk.used_percent` | number, 0–100 | nodes | Heartbeat: the root filesystem (`/` on Linux, `C:\` on Windows) |
 | `node.disk.max_used_percent` | number, 0–100 | nodes | Heartbeat: the fullest local volume. Removable media and virtual filesystems (`tmpfs`, `devtmpfs`, `overlay`, `squashfs`, `iso9660` and kernel views) do not count. The observation detail names the mount point |
 | `node.swap.used_percent` | number, 0–100 | nodes | Heartbeat: swap in use. A node without swap reports `0` |
-| `node.load.per_cpu` | number (ratio) | nodes | Heartbeat: one-minute load average divided by the CPU count. Unknown on Windows and on agents that do not report a CPU count |
+| `node.load.per_cpu` | number (ratio) | nodes | Heartbeat: one-minute load average divided by the CPU count. Unknown on Windows and on agents that do not report a CPU count. Stored when it moves by 0.05 or more, so a load within 0.05 of a rule's threshold can take up to 40 seconds to count |
 | `node.uptime.seconds` | number, seconds | nodes | Heartbeat: time since the node booted. A drop means it rebooted |
 | `node.cert.expires_in_days` | number, days | nodes | Control plane: days until the agent's client certificate expires. The agent renews it before then; a low value means renewal is failing |
 | `app.instance.state` | `active`, `inactive`, `failed` (native services), `running`, `exited` (containers) | services | Control plane: the state each node last reported for its instance of the service. One series per node |
