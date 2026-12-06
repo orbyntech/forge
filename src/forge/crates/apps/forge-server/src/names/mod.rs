@@ -911,10 +911,14 @@ mod tests {
         assert_eq!(within(CHANGE_GAP, gap_ns), Duration::ZERO);
         assert_eq!(within(Duration::ZERO, 12_345), Duration::ZERO);
 
-        let delays: HashSet<Duration> = (0..1_000).map(|_| within(CHANGE_GAP, random_draw())).collect();
+        let by_draw: HashSet<Duration> = (0..1_000).map(|r| within(CHANGE_GAP, r * 9_999_999)).collect();
+
+        assert_eq!(by_draw.len(), 1_000, "different draws give different delays");
+
+        let delays: HashSet<Duration> = (0..100).map(|_| within(CHANGE_GAP, random_draw())).collect();
 
         assert!(delays.iter().all(|d| *d < CHANGE_GAP));
-        assert_eq!(delays.len(), 1_000, "each send draws its own delay");
+        assert!(delays.len() > 90, "each send draws its own delay: {}", delays.len());
     }
 
     /// The repair resend comes 10 to 12 minutes after the last send, drawn
