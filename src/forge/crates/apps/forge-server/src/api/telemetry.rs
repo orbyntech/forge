@@ -18,6 +18,7 @@ use forge_core::{Action, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::metrics::{ProbeRun, Sample};
@@ -41,7 +42,7 @@ pub struct MetricsResponse {
 }
 
 pub async fn metrics(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<MetricsQuery>,
@@ -70,7 +71,7 @@ pub struct HistoryQuery {
     pub to: Option<i64>,
 }
 
-fn window(state: &AppState, q: &HistoryQuery) -> (i64, i64) {
+fn window(state: &TelemetryArea, q: &HistoryQuery) -> (i64, i64) {
     let to = q.to.unwrap_or_else(|| state.clock.now().0);
     (q.from.unwrap_or(to - 24 * 3_600_000), to)
 }
@@ -78,7 +79,7 @@ fn window(state: &AppState, q: &HistoryQuery) -> (i64, i64) {
 /// `GET /api/v1/servers/{id}/history?from=&to=`: per-minute (up to two days)
 /// or hourly points from the analytics database.
 pub async fn history(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<HistoryQuery>,
@@ -92,7 +93,7 @@ pub async fn history(
 /// `GET /api/v1/servers/{id}/report?from=&to=`: history, peaks and the top
 /// processes by CPU and memory.
 pub async fn report(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<HistoryQuery>,
@@ -106,7 +107,7 @@ pub async fn report(
 /// `GET /api/v1/analytics/status`: engine, readiness, buffered rows and the
 /// analytics worker process.
 pub async fn analytics_status(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
 ) -> ApiResult<Json<crate::analytics_control::AnalyticsStatus>> {
     caller.authorize(Action::View, EntityRef::platform()).await?;
@@ -116,7 +117,7 @@ pub async fn analytics_status(
 /// `GET /api/v1/metrics/latest`: the newest sample of every node the caller
 /// can see (for utilization columns in node lists). Does not mark anything as
 /// watched.
-pub async fn latest(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Value>> {
+pub async fn latest(State(state): State<TelemetryState>, caller: Caller) -> ApiResult<Json<Value>> {
     let mut out = serde_json::Map::new();
 
     for s in state.store.list_servers(None).await? {
@@ -144,7 +145,7 @@ pub struct Peer {
 /// Peers of `node`: the other members of its cluster plus the control node
 /// (which takes part in every cluster); for the control node, every other
 /// node. Limited to what the caller may see.
-async fn peers(state: &AppState, caller: &Caller, node: &Server) -> ApiResult<Vec<Peer>> {
+async fn peers(state: &TelemetryArea, caller: &Caller, node: &Server) -> ApiResult<Vec<Peer>> {
     let mut out = Vec::new();
 
     for s in state.store.list_servers(None).await? {
@@ -194,7 +195,7 @@ fn agent_endpoint(url: &str) -> Option<String> {
 }
 
 pub async fn connectivity(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -213,6 +214,8 @@ pub struct ProbeRequest {
     pub count: Option<u32>,
 }
 
+/// Keeps `AppState`: it runs its check through the shared node command
+/// runner (`sites::run_on_node`), which is not yet behind a port.
 pub async fn probe(
     State(state): State<AppState>,
     caller: Caller,
@@ -220,12 +223,13 @@ pub async fn probe(
     body: Option<Json<ProbeRequest>>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let area = &state.telemetry_area;
+    let node = area.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::bad_request("the node's agent must be online to run checks"));
     }
 
-    let peers = peers(&state, &caller, &node).await?;
+    let peers = peers(area, &caller, &node).await?;
     if peers.is_empty() {
         return Err(ApiError::bad_request("this node has no peers: add it to a cluster first"));
     }

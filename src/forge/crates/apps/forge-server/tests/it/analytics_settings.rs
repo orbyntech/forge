@@ -140,9 +140,13 @@ async fn analytics_overrides_survive_a_restart() {
     h.app.stop().await;
 
     let state = forge_server::state::Services::build(test_config(h.dir.path())).await.unwrap();
-    let view = state.analytics_control.view().await;
+    let view = state.telemetry_area.analytics_control.view().await;
     let rows =
         view.settings.iter().find(|s| s.setting == forge_server::analytics_tuning::Setting::ingest_max_batch_rows);
     assert_eq!(rows.map(|s| s.effective), Some(5000.0));
-    assert_eq!(state.analytics_control.subscribe().borrow().ingest_max_batch_rows, 5000, "published to the worker");
+    assert_eq!(
+        state.telemetry_area.analytics_control.subscribe().borrow().ingest_max_batch_rows,
+        5000,
+        "published to the worker"
+    );
 }

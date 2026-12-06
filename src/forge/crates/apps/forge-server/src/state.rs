@@ -96,16 +96,12 @@ pub struct Services {
     pub analytics_worker: Arc<crate::analytics_worker::WorkerSupervisor>,
     /// Keeps the worker's node, service and key maps current.
     pub analytics_maps: Arc<crate::analytics_worker::MapsPublisher>,
-    /// Service logs: ingest keys and the log console (D-128).
-    pub logs: Arc<crate::logs::Logs>,
-    /// Per-user saved log filters (signals).
-    pub log_signals: Arc<crate::log_signals::LogSignalService>,
+    /// The telemetry area's state (S4): logs, metrics, analytics settings.
+    pub telemetry_area: crate::api::areas::TelemetryState,
     /// Per-user pins in the console sidebar.
     pub pins: Arc<crate::pins::PinService>,
     /// Logs and metrics of every Docker container on the nodes.
     pub container_telemetry: Arc<crate::container_telemetry::ContainerTelemetry>,
-    /// Analytics settings changed at runtime (D-136).
-    pub analytics_control: Arc<crate::analytics_control::AnalyticsControl>,
     /// Observations: validation, freshness and transitions (D-085).
     pub health: forge_health::ObservationRecorder,
     /// File explorer: roots, authorization, uploads and audit (API and SFTP).
@@ -790,6 +786,18 @@ impl Services {
             clock: clock.clone(),
             authz: authz.clone(),
         });
+        let telemetry_area = crate::api::areas::TelemetryState::new(crate::api::areas::TelemetryArea {
+            config: config.clone(),
+            store: store.clone(),
+            clock: clock.clone(),
+            hub: hub.clone(),
+            telemetry: telemetry.clone(),
+            analytics: analytics_client.clone(),
+            logs,
+            log_signals,
+            container_telemetry: container_telemetry.clone(),
+            analytics_control,
+        });
         let state = Arc::new(Self {
             config,
             store,
@@ -830,11 +838,9 @@ impl Services {
             analytics_client,
             analytics_worker,
             analytics_maps,
-            logs,
-            log_signals,
+            telemetry_area,
             pins,
             container_telemetry,
-            analytics_control,
             health,
             files,
             swarm,

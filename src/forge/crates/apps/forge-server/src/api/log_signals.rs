@@ -14,10 +14,10 @@ use forge_core::{EntityKind, EntityRef, LogSignalId, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::TelemetryState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::log_signals::{AUDIT_SIGNAL_CREATE, AUDIT_SIGNAL_DELETE, AUDIT_SIGNAL_UPDATE};
-use crate::state::AppState;
 
 /// A signal's filter, as the Logs page URL has it. Fields combine with AND.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -144,7 +144,7 @@ fn parse_id(id: &str) -> ApiResult<LogSignalId> {
 }
 
 /// The caller's signals, by name.
-pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<SignalList>> {
+pub async fn list(State(state): State<TelemetryState>, caller: Caller) -> ApiResult<Json<SignalList>> {
     let items = state.log_signals.list(caller.session.user.id).await?.iter().map(SignalItem::from).collect();
 
     Ok(Json(SignalList { items }))
@@ -152,7 +152,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Js
 
 /// Saves the caller's current filter as a new signal.
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Json(body): Json<SignalBody>,
 ) -> ApiResult<(StatusCode, Json<SignalItem>)> {
@@ -165,7 +165,7 @@ pub async fn create(
 
 /// Renames a signal or replaces its filter.
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<String>,
     Json(body): Json<SignalBody>,
@@ -179,7 +179,11 @@ pub async fn update(
 }
 
 /// Deletes a signal. Idempotent.
-pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub async fn delete(
+    State(state): State<TelemetryState>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
     let id = parse_id(&id)?;
 
     if state.log_signals.delete(caller.session.user.id, id).await? {
