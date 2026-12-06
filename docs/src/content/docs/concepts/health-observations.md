@@ -31,8 +31,9 @@ The value is a state:
 
 Forge records three measurements for every node from its heartbeats:
 `node.cpu.percent`, `node.mem.used_percent` and `node.disk.used_percent`
-(the root filesystem). A measurement is written when it moves by more than
-1 percentage point (1 % for other units), or to keep it fresh.
+(the root filesystem). A measurement is written when it moves by at least
+1 percentage point, 0.05 for load per CPU or 1 % for other units, or to keep
+it fresh, which happens about every second heartbeat.
 A failed check also carries a **reason**, so you can tell a service
 failure from a broken check: `app_failure`, `timeout`, `connect_failed`,
 `tls`, `auth`, `invalid_config`, `unsupported_executor`,

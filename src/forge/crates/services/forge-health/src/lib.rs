@@ -365,8 +365,10 @@ pub fn sanitize_detail(s: &str) -> String {
 mod tests;
 
 /// Whether a measurement moved enough to be written: ±1.0 for percentages,
-/// ±1 % of the previous value (at least one unit step) otherwise. Values of
-/// other kinds never use a deadband.
+/// ±0.05 for ratios (load per CPU, which otherwise moved past a relative band
+/// on nine heartbeats in ten), ±1 % of the previous value (at least one unit
+/// step) otherwise. Values of other kinds never use a deadband. A value
+/// within its band is still written by the freshness refresh.
 #[must_use]
 pub fn beyond_deadband(
     prev: forge_core::observation::ObservedValue,
@@ -380,6 +382,7 @@ pub fn beyond_deadband(
         {
             let band = match u1 {
                 Unit::Percent => 1_000,
+                Unit::Ratio => 50,
                 _ => (a.saturating_abs() / 100).max(1),
             };
 

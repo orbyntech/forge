@@ -206,6 +206,56 @@ async fn measures_use_a_deadband_and_no_feed_transitions() {
     assert_eq!(r.transitions.len(), 1);
 }
 
+/// Load per CPU is written when it moves by 0.05 or more, and otherwise by
+/// the freshness refresh once less than half of its window is left. A load
+/// alert reads the stored value (`forge-server`'s `ControlPlaneSource`), so
+/// a threshold crossed by more than the band shows at once, and one crossed
+/// by less shows by the next refresh; `forge-alerts`'
+/// `a_sustained_breach_opens_one_alarm_and_recovery_resolves_it` shows a
+/// stored value past its threshold opening an alarm.
+#[tokio::test]
+async fn load_is_written_past_its_band_and_by_the_freshness_refresh() {
+    use forge_core::observation::Unit;
+
+    let f = fixture().await;
+    let load = |milli: i64, at: i64| Observation {
+        key: ObservationKey {
+            resource: EntityRef::new(EntityKind::Server, f.node),
+            server: None,
+            subject: Subject::new("node.load.per_cpu").unwrap(),
+        },
+        value: ObservedValue::Measure { milli: Some(milli), unit: Unit::Ratio },
+        fresh_for_ms: 75_000,
+        ..obs(f.node, HealthState::Passing, at)
+    };
+    let key = load(0, 0).key;
+    let read = || async { f.store.latest_for(std::slice::from_ref(&key)).await.unwrap()[0].clone() };
+    let stored = |milli: i64| ObservedValue::Measure { milli: Some(milli), unit: Unit::Ratio };
+
+    f.rec.record_from_agent(f.node, vec![load(980, 1_000_000)]).await.unwrap();
+    let first = read().await;
+
+    // A threshold of 1.0, crossed by less than the band: not written yet.
+    f.clock.advance(Duration::from_secs(22));
+    f.rec.record_from_agent(f.node, vec![load(1_020, 1_022_000)]).await.unwrap();
+    let held = read().await;
+    assert_eq!(held.value, stored(980), "within 0.05: no write");
+    assert_eq!(held.received_at, first.received_at);
+
+    // The next heartbeat finds less than half of the 75 s window left: the
+    // refresh writes the current value, past the threshold.
+    f.clock.advance(Duration::from_secs(22));
+    f.rec.record_from_agent(f.node, vec![load(1_030, 1_044_000)]).await.unwrap();
+    let refreshed = read().await;
+    assert_eq!(refreshed.value, stored(1_030), "the refresh writes on time");
+    assert_eq!(refreshed.received_at, f.clock.now());
+
+    // A move of 0.05 or more is written at once.
+    f.clock.advance(Duration::from_secs(1));
+    f.rec.record_from_agent(f.node, vec![load(1_100, 1_045_000)]).await.unwrap();
+    assert_eq!(read().await.value, stored(1_100), "past the band: written at once");
+}
+
 #[test]
 fn deadbands_per_unit() {
     use forge_core::observation::{ObservedValue, Unit};
@@ -215,6 +265,10 @@ fn deadbands_per_unit() {
     assert!(!beyond_deadband(m(1_000_000, Unit::Bytes), m(1_009_000, Unit::Bytes)));
     assert!(beyond_deadband(m(1_000_000, Unit::Bytes), m(1_010_000, Unit::Bytes)));
     assert!(beyond_deadband(m(0, Unit::Count), m(1, Unit::Count)), "at least one step");
+    assert!(!beyond_deadband(m(1_000, Unit::Ratio), m(1_049, Unit::Ratio)), "load: below 0.05");
+    assert!(beyond_deadband(m(1_000, Unit::Ratio), m(1_050, Unit::Ratio)), "load: 0.05");
+    assert!(!beyond_deadband(m(100, Unit::Ratio), m(140, Unit::Ratio)), "absolute, not 1 % of a small load");
+    assert!(beyond_deadband(m(1_000, Unit::Ratio), m(900, Unit::Ratio)), "either way");
     assert!(!beyond_deadband(m(1, Unit::Percent), m(1, Unit::Bytes)), "different units never compare");
 }
 
