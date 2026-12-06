@@ -20,8 +20,11 @@
 //! reads each table once for the whole fleet, and nodes that see the same
 //! names share one list. A node whose list changed (at most once per
 //! [`CHANGE_GAP`]), that reconnected or that has not been sent its list for
-//! [`RESEND`] gets a signed `names` command on its next heartbeat. The agent replaces only its block, so a
-//! resend is a no-op on the node.
+//! [`RESEND`] (plus up to a fifth of it, drawn per send) gets a signed
+//! `names` command on its next heartbeat. A pass that finds many nodes due
+//! spreads their sends over [`CHANGE_GAP`], so their held polls do not all
+//! end together (a fleet would then poll in step, D-214). The agent
+//! replaces only its block, so a resend is a no-op on the node.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -895,6 +898,55 @@ mod tests {
         s.inflight.clear();
         s.failed.insert(id, (1, gap + 60_000, "x".into()));
         assert!(due_now(&mut s, id, gap + 2).is_none(), "backing off");
+    }
+
+    /// A pass spreads its sends over the change gap: every delay is below
+    /// it, so a node is sent a changed list within the same gap as before.
+    #[test]
+    fn pass_sends_are_spread_within_the_change_gap() {
+        let gap_ns = u64::try_from(CHANGE_GAP.as_nanos()).unwrap();
+
+        assert_eq!(within(CHANGE_GAP, 0), Duration::ZERO);
+        assert_eq!(within(CHANGE_GAP, gap_ns - 1), CHANGE_GAP - Duration::from_nanos(1));
+        assert_eq!(within(CHANGE_GAP, gap_ns), Duration::ZERO);
+        assert_eq!(within(Duration::ZERO, 12_345), Duration::ZERO);
+
+        let delays: HashSet<Duration> = (0..1_000).map(|_| within(CHANGE_GAP, random_draw())).collect();
+
+        assert!(delays.iter().all(|d| *d < CHANGE_GAP));
+        assert_eq!(delays.len(), 1_000, "each send draws its own delay");
+    }
+
+    /// The repair resend comes 10 to 12 minutes after the last send, drawn
+    /// per send, and `due_now` waits for that node's own time.
+    #[test]
+    fn repair_resends_are_spread_per_node() {
+        let resend = i64::try_from(RESEND.as_millis()).unwrap();
+
+        assert_eq!(resend_after_ms(0), resend);
+        assert!(resend_after_ms(u64::MAX) < resend + resend / 5 + 1);
+
+        let draws: HashSet<i64> = (0..100).map(|_| resend_after_ms(random_draw())).collect();
+
+        assert!(draws.iter().all(|d| (resend..=resend + resend / 5).contains(d)));
+        assert!(draws.len() > 1, "nodes sent together get different resend times");
+
+        let (a, b) = (ServerId::new(), ServerId::new());
+        let mut s = Sync::default();
+        let list = Arc::new(NodeNames::default());
+
+        for id in [a, b] {
+            s.desired.insert(id, (7, list.clone()));
+            s.sent.insert(id, (7, 0));
+        }
+
+        s.resend_after.insert(a, resend + 30_000);
+        s.resend_after.insert(b, resend + 90_000);
+
+        assert!(due_now(&mut s, a, resend).is_none(), "a waits past the base interval");
+        assert!(due_now(&mut s, a, resend + 30_000).is_some());
+        assert!(due_now(&mut s, b, resend + 30_000).is_none(), "b is not resent with a");
+        assert!(due_now(&mut s, b, resend + 90_000).is_some());
     }
 
     /// The shared lists are exactly what `entries_for` gives each node.

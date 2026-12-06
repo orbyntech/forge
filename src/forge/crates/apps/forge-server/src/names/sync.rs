@@ -91,6 +91,10 @@ pub(super) struct Sync {
     pub(super) suffix: String,
     /// What each node was last sent successfully, and when.
     pub(super) sent: HashMap<ServerId, (u64, i64)>,
+    /// When each node is due its repair resend, in ms after its last send:
+    /// [`RESEND`] plus a random part drawn at each send, so nodes sent
+    /// together are not resent together. Absent means [`RESEND`].
+    pub(super) resend_after: HashMap<ServerId, i64>,
     pub(super) inflight: HashSet<ServerId>,
     /// Failures in a row and when to try again.
     pub(super) failed: HashMap<ServerId, (u32, i64, String)>,
@@ -177,7 +181,8 @@ pub fn on_heartbeat(state: &AppState, server: ServerId, reconnected: bool) {
     };
 
     if let Some((list, suffix)) = due {
-        spawn_send(state, server, list, suffix);
+        // The node just polled: no other node is woken with it.
+        spawn_send(state, server, list, suffix, Duration::ZERO);
     }
 }
 
@@ -192,7 +197,9 @@ pub(super) fn due_now(s: &mut Sync, server: ServerId, now: i64) -> Option<Desire
 
     match s.sent.get(&server) {
         // In sync: only the periodic repair resend.
-        Some((sh, at)) if *sh == h && now - at < ms(RESEND) => return None,
+        Some((sh, at)) if *sh == h && now - at < s.resend_after.get(&server).copied().unwrap_or(ms(RESEND)) => {
+            return None;
+        }
         // Changed, but sent a moment ago: while a fleet enrolls every list
         // changes on every pass; a node gets at most one list per gap.
         Some((sh, at)) if *sh != h && now - at < ms(CHANGE_GAP) => return None,
@@ -204,9 +211,12 @@ pub(super) fn due_now(s: &mut Sync, server: ServerId, now: i64) -> Option<Desire
     Some((h, list))
 }
 
-pub(super) fn spawn_send(state: &AppState, server: ServerId, (h, list): Desired, suffix: String) {
+/// Sends `list` to `server` after `delay`. The node stays in flight while it
+/// waits, so a heartbeat in between does not send it a second time.
+pub(super) fn spawn_send(state: &AppState, server: ServerId, (h, list): Desired, suffix: String, delay: Duration) {
     let state = state.clone();
     tokio::spawn(async move {
+        tokio::time::sleep(delay).await;
         let r = send(&state, server, &list, suffix).await;
         let now = state.clock.now().0;
         let Ok(mut s) = sync().lock() else { return };
@@ -215,6 +225,7 @@ pub(super) fn spawn_send(state: &AppState, server: ServerId, (h, list): Desired,
         match r {
             Ok(()) => {
                 s.sent.insert(server, (h, now));
+                s.resend_after.insert(server, resend_after_ms(random_draw()));
                 s.failed.remove(&server);
             }
             Err(e) => {
@@ -345,10 +356,34 @@ pub async fn refresh(state: &AppState) {
         let known: HashSet<ServerId> = s.desired.keys().copied().collect();
         s.sent.retain(|k, _| known.contains(k));
         s.failed.retain(|k, _| known.contains(k));
+        s.resend_after.retain(|k, _| known.contains(k));
         online.iter().filter_map(|id| due_now(&mut s, *id, now).map(|d| (*id, d))).collect()
     };
 
     for (id, d) in due {
-        spawn_send(state, id, d, shared.suffix.clone());
+        // A pass finds many nodes due at once; spread them over the change
+        // gap so their held polls do not all end in the same moment.
+        spawn_send(state, id, d, shared.suffix.clone(), within(CHANGE_GAP, random_draw()));
     }
+}
+
+/// A random draw for [`within`].
+pub(super) fn random_draw() -> u64 {
+    u64::from_le_bytes(forge_secrets::crypto::random_bytes::<8>())
+}
+
+/// A delay below `max` (zero when `max` is zero) for the draw `r`, to the
+/// nanosecond.
+pub(super) fn within(max: Duration, r: u64) -> Duration {
+    let span = u64::try_from(max.as_nanos()).unwrap_or(u64::MAX);
+
+    if span == 0 { Duration::ZERO } else { Duration::from_nanos(r % span) }
+}
+
+/// The repair resend interval for the draw `r`: [`RESEND`] plus up to a
+/// fifth of it (10 to 12 minutes).
+pub(super) fn resend_after_ms(r: u64) -> i64 {
+    let d = RESEND + within(RESEND / 5, r);
+
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
