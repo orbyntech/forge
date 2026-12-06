@@ -1881,10 +1881,10 @@ many of them read:
 
 ## D-208 Feature logic moves out of `forge-server` into service crates
 
-**Status.** In force. The work is planned in `design/plans/refactor-plan.md` and has not started.
+**Status.** In force. The work is planned in `design/plans/refactor-plan.md`; stage 3 is under way.
 **Decision.** `forge-server` keeps the HTTP API, the agent hub, configuration, start-up and the composition root `state.rs`. Feature logic moves into crates under `crates/services/`, one per product area: new `forge-workloads`, `forge-stacks`, `forge-ingress`, `forge-nodes`, `forge-remote` and `forge-telemetry`, while `forge-identity`, `forge-health` and `forge-alerts` take in the server modules of their areas. A service crate depends on `forge-core` ports only. Three enablers come first: a port for commands to nodes, job handlers registered from their feature crate, and per-feature state in place of the single `Services` struct. `ARCHITECTURE.md` section 7 has the map.
 **Why.** The crate layering of D-001 holds, but most feature logic sits in one 3.5 MB crate together with the concrete store, so the rule that handlers do not touch the store depends on review: handlers call it in 51 files. In a service crate the compiler enforces it, and an edit rebuilds one feature instead of the whole server.
-**Notes.** Processes, trust boundaries, the wire protocol, the REST API and the schema do not change. Whether `forge-workloads` and `forge-stacks` are one crate or two is settled in step S1 of the plan.
+**Notes.** Processes, trust boundaries, the wire protocol, the REST API and the schema do not change. S1 (2026-12-06, `crate_map.py` on `019d02d`): the groups reference each other in 63 places. `forge-workloads` and `forge-stacks` stay two crates as the working choice, with 24 references between them (13 and 11) once Swarm cluster membership (`swarm.rs`: join, leave, drain, tokens) moves to `forge-nodes`. They reach each other through four ports: image pinning, the port-conflict check, registry access and Swarm cluster access. S11 confirms the boundary.
 
 ## D-209 Dependency checks run daily on `master`, and on pull requests only when dependency files change
 

@@ -489,6 +489,21 @@ enablers, then extract one product area at a time.
   crate.
 - **Done when:** the map in `ARCHITECTURE.md` has no "to be resolved" note,
   and D-208 is updated if the map changed.
+- **Re-run (2026-12-05, `019d02d`):** `crate_map.py` counts 63 references
+  between the groups (the map said fewer than 45) and 27 between
+  `forge-workloads` and `forge-stacks` (it said 15): 16 from workloads to
+  stacks, 11 back. They fall into five seams: node and fabric helpers that
+  live in `stacks.rs` (`bind_roots`, the mesh decision, `open_env`; 10),
+  image pinning in `tag_watch` (5), `SwarmService` and the Swarm jobs (8),
+  the port-conflict check in `service_ports` that plans every stack (4),
+  and `RegistryService` (2). `SwarmService` is Swarm cluster membership
+  (join, leave, drain, tokens), not Swarm-mode services as first described.
+- **Decision (2026-12-06):** two crates, as the working choice (D-208).
+  `swarm.rs` and the `swarm.member` job move to `forge-nodes`, which brings
+  the count to 24 (13 and 11); the other 63 between groups are unchanged.
+  `bind_roots` uses only the `FileRepository` port and moves with it.
+  Workloads and stacks reach each other through four ports: image pinning,
+  the port-conflict check, registry access and Swarm cluster access.
 
 #### S2. A port for commands to nodes (M)
 
@@ -534,6 +549,11 @@ test the procedure cheaply.
 | S11 | Stacks | new `forge-stacks` |
 | S12 | Workloads | new `forge-workloads` |
 
+- **S11 also:** once `forge-stacks` stands, check that the four ports
+  between it and `forge-workloads` (image pinning, the port-conflict check,
+  registry access, Swarm cluster access) are real ports, each with a use
+  beyond keeping the two crates apart. If they exist only for that, stop and
+  ask the maintainer about one crate.
 - **Done when, for each:** the area's handlers contain no `state.store` call,
   the new crate does not depend on `forge-store`, `axum` or `forge-server`,
   and the area's tests pass unchanged.
@@ -638,7 +658,7 @@ its own.
 | Web console work | After stage 3 (current choice), or alongside stage 2 | Stage 2 |
 | DuckDB outside releases | Cached compile (option 2), chosen; see D-211 | Decided |
 | Thin LTO for releases | Keep fat LTO, or switch | B6, after its numbers |
-| `forge-workloads` and `forge-stacks` | Two crates with shared types in `forge-core`, or one crate | S1 |
+| `forge-workloads` and `forge-stacks` | Decided: two crates through four ports, to be confirmed at S11 (D-208) | S1 |
 
 ## Status
 
@@ -660,7 +680,7 @@ its own.
 | C3 | Cheap fixes | M | Done |
 | C4 | Types instead of strings | L | Open |
 | C5 | Remaining items | L | Open |
-| S1 | Confirm the crate map | S | Open |
+| S1 | Confirm the crate map | S | Done: two crates, Swarm membership with `forge-nodes` (D-208) |
 | S2 | Node command port | M | In progress: port added; callers move next |
 | S3 | Job handler registration | M | Open |
 | S4 | Per-feature state | M | Open |
