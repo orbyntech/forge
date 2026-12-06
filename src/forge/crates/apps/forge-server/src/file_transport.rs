@@ -8,17 +8,16 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_core::files::{FileOp, FileTransport};
+use forge_core::node_commands::NodeCommands;
 use forge_core::{Clock, ServerId};
 use forge_proto::messages::FileAction;
 use forge_proto::{Command, CommandSigner, MAX_COMMAND_TTL};
 use serde_json::Value;
 
-use crate::agent_hub::CommandQueue;
-
 #[derive(Debug)]
 pub struct HubFileTransport {
     pub signer: Arc<CommandSigner>,
-    pub hub: Arc<CommandQueue>,
+    pub hub: Arc<dyn NodeCommands>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -53,7 +52,7 @@ impl FileTransport for HubFileTransport {
             wait.min(MAX_COMMAND_TTL),
         );
         self.hub
-            .enqueue(server, &body.operation_id, signed)
+            .enqueue(server, &body.operation_id, signed.into())
             .map_err(|e| format!("transport: cannot reach the node: {e}"))?;
         let result = self.hub.wait(&body.operation_id, wait).await.ok_or_else(|| {
             "transport: the node did not answer in time: it may be offline, or its agent may be too old for the file explorer"
@@ -92,7 +91,7 @@ impl FileTransport for HubFileTransport {
             );
             queued.push(
                 self.hub
-                    .enqueue(server, &body.operation_id, signed)
+                    .enqueue(server, &body.operation_id, signed.into())
                     .map(|()| (body.operation_id, wait))
                     .map_err(|e| format!("transport: cannot reach the node: {e}")),
             );
