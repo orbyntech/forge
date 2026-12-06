@@ -29,7 +29,6 @@ use forge_secrets::Envelope;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::agent_hub::CommandQueue;
 use crate::stacks::{Deps, node_part, ns_slug, open_env, parse_compose, plan, stack_dir};
 
 /// The job kind.
@@ -67,7 +66,7 @@ pub struct Payload {
 
 #[derive(Debug)]
 pub struct StackJob {
-    pub hub: Arc<CommandQueue>,
+    pub hub: Arc<dyn forge_core::node_commands::NodeCommands>,
     pub signer: Arc<CommandSigner>,
     pub servers: Arc<dyn ServerRepository>,
     pub clusters: Arc<dyn ClusterRepository>,
@@ -391,7 +390,9 @@ impl StackJob {
             self.clock.now(),
             COMMAND_TTL,
         );
-        self.hub.enqueue(p.server_id, &body.operation_id, signed).map_err(StepError::Retryable)?;
+        self.hub
+            .enqueue(p.server_id, &body.operation_id, signed.into())
+            .map_err(|e| StepError::Retryable(e.to_string()))?;
         ctx.set_state("operation_id", json!(body.operation_id));
 
         if let Some(b) = busy(&p) {
