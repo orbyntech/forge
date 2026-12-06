@@ -6,6 +6,7 @@ mod alerts;
 pub mod analytics_settings;
 mod app_health;
 pub(crate) mod approvals;
+pub(crate) mod areas;
 mod audit;
 pub(crate) mod cert_renewal;
 mod certificates;

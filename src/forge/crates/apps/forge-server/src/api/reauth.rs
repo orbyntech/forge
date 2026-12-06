@@ -14,21 +14,16 @@ use axum::http::StatusCode;
 use forge_core::model::SessionKind;
 use forge_core::{EntityKind, EntityRef};
 
+use crate::api::areas::SignIn;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// How recent a single sign-on sign-in must be to add a first factor.
 pub const FRESH_SSO: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// Checks that the caller may change their own factors. `action` names the
 /// audit action of denials (`auth.totp.enroll`, `auth.passkey.add`, ...).
-pub async fn for_factor_change(
-    state: &AppState,
-    caller: &Caller,
-    password: Option<&str>,
-    action: &str,
-) -> ApiResult<()> {
+pub async fn for_factor_change(state: &SignIn, caller: &Caller, password: Option<&str>, action: &str) -> ApiResult<()> {
     let user = &caller.session.user;
     let me = EntityRef::new(EntityKind::User, user.id);
     let deny = |reason: &'static str| caller.audit_denied(action, &me, None, reason);

@@ -20,9 +20,9 @@ use axum::http::{HeaderMap, StatusCode};
 use forge_identity::IdentityError;
 use serde::{Deserialize, Serialize};
 
+use crate::api::areas::{SignIn, SignInState};
 use crate::error::{ApiError, ApiResult};
 use crate::password_recovery::ResetLinkInfo;
-use crate::state::AppState;
 
 /// Requests per sign-in name per [`WINDOW`].
 const PER_LOGIN: usize = 3;
@@ -59,7 +59,7 @@ fn throttled() -> ApiError {
 /// Whether one more request for `login` from `ip` is allowed. A loopback
 /// peer is almost always an unconfigured reverse proxy that every client
 /// shares, so it gets no address-wide limit (as for sign-in).
-fn request_allowed(state: &AppState, login: &str, ip: IpAddr) -> bool {
+fn request_allowed(state: &SignIn, login: &str, ip: IpAddr) -> bool {
     let local = ip.is_loopback() || ip.to_canonical().is_loopback();
     let by_address = local
         || state.password_reset_requests.allow(
@@ -73,7 +73,7 @@ fn request_allowed(state: &AppState, login: &str, ip: IpAddr) -> bool {
 
 /// `POST /auth/password-reset`.
 pub async fn request(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<ResetRequest>,
@@ -108,7 +108,7 @@ fn confirm_key(ip: IpAddr) -> String {
     format!("password-reset:{}", crate::rate_limit::client_key(ip))
 }
 
-fn checked_token(state: &AppState, token: &str, ip: IpAddr) -> ApiResult<()> {
+fn checked_token(state: &SignIn, token: &str, ip: IpAddr) -> ApiResult<()> {
     if !state.login_throttle.allowed(&confirm_key(ip)) {
         return Err(throttled());
     }
@@ -124,7 +124,7 @@ fn checked_token(state: &AppState, token: &str, ip: IpAddr) -> ApiResult<()> {
 }
 
 /// Counts a refused link or code against the address.
-fn refused(state: &AppState, e: IdentityError, ip: IpAddr) -> ApiError {
+fn refused(state: &SignIn, e: IdentityError, ip: IpAddr) -> ApiError {
     if matches!(e, IdentityError::InvalidGrant(_) | IdentityError::InvalidMfa) {
         state.login_throttle.record_failure(&confirm_key(ip));
     }
@@ -134,7 +134,7 @@ fn refused(state: &AppState, e: IdentityError, ip: IpAddr) -> ApiError {
 
 /// `POST /auth/password-reset/check`.
 pub async fn check(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<ResetToken>,
@@ -160,7 +160,7 @@ pub struct ResetConfirm {
 /// `POST /auth/password-reset/confirm`: `204`, then sign in with the new
 /// password. Every session of the account is signed out.
 pub async fn confirm(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<ResetConfirm>,
@@ -173,7 +173,7 @@ pub async fn confirm(
         .await
         .map_err(|e| refused(&state, e, ip))?;
 
-    crate::bootstrap::forget_initial_password(&state, user.id).await;
+    crate::bootstrap::forget_initial_password(state.settings.as_ref(), &state.config.data_dir, user.id).await;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -268,7 +268,7 @@ fn console_caller(caller: &Caller) -> ApiResult<()> {
 /// Looks up a code for the console, counting (and auditing) wrong codes per person.
 async fn find(state: &AppState, caller: &Caller, code: &str) -> ApiResult<String> {
     let key = format!("device:{}", caller.session.user.id);
-    if !state.login_throttle.allowed_up_to(&key, MAX_WRONG_CODES) {
+    if !state.sign_in.login_throttle.allowed_up_to(&key, MAX_WRONG_CODES) {
         caller
             .audit_denied(
                 forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,
@@ -290,7 +290,7 @@ async fn find(state: &AppState, caller: &Caller, code: &str) -> ApiResult<String
     match found {
         Some(c) => Ok(c),
         None => {
-            state.login_throttle.record_failure(&key);
+            state.sign_in.login_throttle.record_failure(&key);
             caller
                 .audit_denied(
                     forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,

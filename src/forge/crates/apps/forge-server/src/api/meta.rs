@@ -44,7 +44,7 @@ pub async fn capabilities(State(state): State<AppState>) -> Json<Capabilities> {
     let c = |id, enabled| Capability { id, version: 1, enabled };
 
     // A store error hides the link rather than failing discovery.
-    let password_reset = match state.password_recovery.available().await {
+    let password_reset = match state.sign_in.password_recovery.available().await {
         Ok(a) => a,
         Err(e) => {
             tracing::warn!(error = %e, "could not tell whether password reset by email is available");
@@ -69,7 +69,7 @@ pub async fn capabilities(State(state): State<AppState>) -> Json<Capabilities> {
                 },
                 true,
             ),
-            c("auth.oidc", state.oidc.is_some()),
+            c("auth.oidc", state.sign_in.oidc.is_some()),
             c("auth.passkeys", true),
             c("auth.password_reset", password_reset),
             c("auth.oauth_pkce", true),

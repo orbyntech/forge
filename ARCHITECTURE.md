@@ -731,7 +731,11 @@ Three things make the extractions possible, and the plan builds them first:
    defines `JobHandler`; each feature crate exports its handlers and
    `state.rs` registers them.
 3. **Per-feature state.** `Services` is split so that a handler receives the
-   service of its own feature instead of every field.
+   state of its own area instead of every field. Each area's state is a
+   struct in `forge-server/src/api/areas/` that handlers take as
+   `State<…>` through Axum's `FromRef`; `Services` holds one field per area.
+   In progress (S4): the sign-in area (`SignInState`) is done. An area's
+   state keeps its store access until the area is extracted.
 
 The other three large crates follow the same rule once the server is done:
 `forge-catalog` moves to the domain layer and is split by area,
