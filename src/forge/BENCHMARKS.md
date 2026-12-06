@@ -3,9 +3,11 @@
 Measured with `src/forge/tools/fleet-sim` against release builds (LTO, codegen-units=1,
 panic=abort) on SQLite. Each run starts a real `forge-server` process, enrolls N
 agents (each with its own key, certificate and HTTP/2 mTLS long-poll
-connection), samples the control plane for 60 s idle, measures 200 sequential
+connection), samples the control plane for 60 s after every agent is online
+(the burst after enrolment), then for 60 s idle, measures 200 sequential
 `GET /api/v1/servers`, then hard-kills and restarts the server and times until
-every agent has reconnected.
+every agent has reconnected. CPU is the average and the busiest second of
+each window.
 
 **Environment:** each results section names its machine. All agents are
 simulated in one process on the same host as the server. The latest results
@@ -50,7 +52,49 @@ about 7–15 µs per row (15,000 apps: 204 ms). The unfiltered `/applications`
 list is the only endpoint that reads that many rows. The console no longer
 calls it on normal pages.
 
+## Results, Linux (2026-12-06)
+
+Same machine as the 2026-12-05 results below: Ubuntu 24.04 (x86_64), Intel
+Xeon E5-2620 v2 (16 threads), 62 GB, a developer machine with other work
+running. `develop` at `cabd659`, release build. Three runs of each size; each
+cell is the middle value, with the lowest and highest in brackets. The
+simulated agents start together, as after a server restart.
+
+| Agents | Enroll (s) | All online (s) | Burst CPU avg / peak (% of one core) | CP CPU avg / peak (% of one core) | CP RSS avg / max (MB) | API p50 / p99 (ms) | Reconnect storm (s) | DB (MB) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 50 | 0.5 (0.5–0.5) | 0.3 (0.3–0.3) | 3 (3–3) / 12 (10–15) | 2.8 (2.6–2.9) / 15 (15–20) | 52 (52–54) / 53 (53–54) | 24 (24–25) / 34 (32–38) | 5.7 (3.8–6.5) | 1.7 |
+| 500 | 10.6 (10.5–10.8) | 0.8 (0.8–0.8) | 22 (21–22) / 105 (65–105) | 23.0 (22.2–23.3) / 71 (70–84) | 116 (115–119) / 118 (116–121) | 212 (209–213) / 259 (252–261) | 11.1 (10.2–11.9) | 7.8 |
+| 1,000 | 32.2 (29.4–33.9) | 2.1 (1.6–2.5) | 49 (47–52) / 157 (155–175) | 40.7 (34.4–44.9) / 123 (121–146) | 205 (194–207) / 206 (198–208) | 458 (446–469) / 541 (533–549) | 15.0 (10.0–15.8) | 14.3 |
+
+Real `forge-agent` process, idle: **RSS 12.1 MB avg (12.0–12.1), CPU 0.49 % of
+one core (0.46–0.54)**.
+
+**What changed since 2026-12-05, and how to read these:**
+- **The 1,000-agent CPU no longer comes in waves.** Before, the server sat
+  near 1 % and spiked to about 340 % every 25 s: a push to every node (the
+  names sync, a restart) ended all held polls together, and a fixed 25 s
+  hold kept the fleet polling in step. The hold is now a random 20 to 25 s
+  (D-214, #186), and the names sync spreads its sends over its 10 s change
+  gap (#188). The idle peak at 1,000 agents fell to 123 %. The idle average
+  is 40.7 %; the previous run's 51.5 % sampled idle straight after
+  enrolment, so it included part of the burst.
+- **The names sync serialises each shared list once per pass** (#185).
+- **Load per CPU is written only when it moves by 0.05 or more**: that
+  change came after these runs, so they do not include it.
+- **A heartbeat costs about 10 to 14 ms of server CPU at 1,000 agents**,
+  mostly SQLite (the measurement writes and lookups each heartbeat makes).
+  The diagnosis and the options are in `design/plans/code-quality.md`,
+  "Heartbeat cost at scale".
+- **The real agent's idle CPU is higher than in the previous run** (0.49 %
+  against 0.14 %), still below the 1 % target. Not investigated; recorded as
+  an open item.
+- Figures from one machine with other work running vary from run to run:
+  compare the ranges, not single values.
+
 ## Results, Linux (2026-12-05)
+
+One run of each size, idle sampled straight after the agents came online
+(burst and idle together).
 
 Ubuntu 24.04 (x86_64), Intel Xeon E5-2620 v2 (16 threads), 62 GB, a
 developer machine with other work running. Commit `fcf5b3b`.

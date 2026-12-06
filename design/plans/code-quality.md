@@ -1777,6 +1777,10 @@ Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
   - cache revocation and node-row lookups in memory (M): two to three reads
     fewer per heartbeat; a revocation must invalidate the cache at once, so
     it needs a security review.
+- **The real agent's idle CPU rose (not investigated).** In the 2026-12-06
+  benchmark the real `forge-agent` process idled at 0.49 % of one core (three
+  runs, 0.46 to 0.54 %), against 0.12 to 0.14 % on 2026-12-05. Still below
+  the 1 % target. Recorded only, as performance work stopped.
 - **Simulated agents fight over the node's fixed log ports.** Every agent in
   the `fleet-sim` process tries to open the node log receivers (5514 and 12201,
   UDP and TCP) and the log listener (5341). Only the first can bind, so a
