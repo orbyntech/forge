@@ -108,7 +108,16 @@ struct Args {
     /// server sample and spool count.
     #[arg(long, default_value_t = 30)]
     settle_secs: u64,
+    /// Longest wait, in seconds, for the server to settle after the fleet
+    /// comes online, before the idle sample starts.
+    #[arg(long, default_value_t = 300)]
+    burst_max_secs: u64,
 }
+
+/// The server counts as settled once its CPU stays below this (% of one
+/// core) for [`QUIET_SECS`] seconds in a row.
+const QUIET_CPU_PCT: f64 = 10.0;
+const QUIET_SECS: usize = 5;
 
 #[derive(Debug, Default, Serialize)]
 struct Sample {
@@ -117,11 +126,23 @@ struct Sample {
     cpu_pct_avg: f64,
 }
 
+/// The server's work after the fleet comes online (names sync, facts),
+/// measured apart from the idle sample.
+#[derive(Debug, Default, Serialize)]
+struct Burst {
+    secs: f64,
+    cpu_pct_avg: f64,
+    /// False when the server was still busy after `--burst-max-secs`.
+    settled: bool,
+}
+
 #[derive(Debug, Serialize)]
 struct RunResult {
     agents: u32,
     enroll_secs: f64,
     all_online_secs: f64,
+    /// The work after enrolment: from all online until the server settles.
+    burst: Burst,
     server_idle: Sample,
     api_p50_ms: f64,
     api_p99_ms: f64,
@@ -310,6 +331,37 @@ async fn wait_online(api: &Api, n: usize, timeout: Duration) -> anyhow::Result<f
     Ok(start.elapsed().as_secs_f64())
 }
 
+/// Samples the server's CPU once per second until it has stayed below
+/// [`QUIET_CPU_PCT`] for [`QUIET_SECS`] seconds, or `max` passes. The quiet
+/// tail is not part of the burst.
+async fn settle(pid: Pid, max: Duration) -> Burst {
+    let mut sys = System::new();
+    let kind = ProcessRefreshKind::nothing().with_cpu();
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, kind);
+    let start = Instant::now();
+    let mut cpu = Vec::new();
+    let mut quiet = 0;
+
+    while quiet < QUIET_SECS {
+        if start.elapsed() > max {
+            return Burst { secs: start.elapsed().as_secs_f64(), cpu_pct_avg: avg(&cpu), settled: false };
+        }
+
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, kind);
+        let now = sys.process(pid).map_or(0.0, |p| f64::from(p.cpu_usage()));
+        cpu.push(now);
+        quiet = if now < QUIET_CPU_PCT { quiet + 1 } else { 0 };
+    }
+
+    let busy = &cpu[..cpu.len() - QUIET_SECS];
+
+    #[allow(clippy::cast_precision_loss, reason = "a count of seconds")]
+    let secs = busy.len() as f64;
+
+    Burst { secs, cpu_pct_avg: avg(busy), settled: true }
+}
+
 /// Samples RSS (MB) and CPU (% of one core) of `pids` once per second.
 async fn sample(pids: &[Pid], secs: u64) -> Vec<Sample> {
     let mut sys = System::new();
@@ -444,7 +496,8 @@ async fn run(args: &Args, n: u32, with_agent_process: bool) -> anyhow::Result<Ru
         }
     }
 
-    // Idle sampling.
+    // The burst after enrolment, then idle sampling of a settled server.
+    let burst = settle(server.pid().context("server pid")?, Duration::from_secs(args.burst_max_secs)).await;
     let mut pids = vec![server.pid().context("server pid")?];
 
     if let Some(c) = &agent_child {
@@ -513,6 +566,7 @@ async fn run(args: &Args, n: u32, with_agent_process: bool) -> anyhow::Result<Ru
         agents: n,
         enroll_secs,
         all_online_secs,
+        burst,
         server_idle,
         api_p50_ms: percentile(&lat, 0.50),
         api_p99_ms: percentile(&lat, 0.99),
@@ -524,15 +578,18 @@ async fn run(args: &Args, n: u32, with_agent_process: bool) -> anyhow::Result<Ru
 
 fn markdown(results: &[RunResult]) -> String {
     let mut s = String::from(
-        "| Agents | Enroll (s) | All online (s) | CP RSS avg / max (MB) | CP CPU avg (% core) | API p50 / p99 (ms) | Reconnect storm (s) | DB (MB) |\n|---:|---:|---:|---:|---:|---:|---:|---:|\n",
+        "| Agents | Enroll (s) | All online (s) | Burst (s) | Burst CPU (% core) | CP RSS avg / max (MB) | CP CPU avg (% core) | API p50 / p99 (ms) | Reconnect storm (s) | DB (MB) |\n|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
     );
 
     for r in results {
         s.push_str(&format!(
-            "| {} | {:.1} | {:.1} | {:.1} / {:.1} | {:.2} | {:.1} / {:.1} | {:.1} | {:.2} |\n",
+            "| {} | {:.1} | {:.1} | {:.0}{} | {:.0} | {:.1} / {:.1} | {:.2} | {:.1} / {:.1} | {:.1} | {:.2} |\n",
             r.agents,
             r.enroll_secs,
             r.all_online_secs,
+            r.burst.secs,
+            if r.burst.settled { "" } else { "+" },
+            r.burst.cpu_pct_avg,
             r.server_idle.rss_mb_avg,
             r.server_idle.rss_mb_max,
             r.server_idle.cpu_pct_avg,
