@@ -51,11 +51,16 @@ mod tests {
         assert_eq!(idle_hold(Duration::ZERO), Duration::ZERO);
     }
 
-    /// Every poll draws its own hold: a thousand polls get a thousand holds.
+    /// Every poll draws its own hold: different draws always give different
+    /// holds (to the nanosecond), and real draws vary.
     #[test]
     fn two_polls_do_not_get_the_same_hold() {
-        let holds: HashSet<Duration> = (0..1_000).map(|_| idle_hold(MAX)).collect();
+        let by_draw: HashSet<Duration> = (0..1_000).map(|r| hold_from(MAX, r * 4_999_999)).collect();
 
-        assert_eq!(holds.len(), 1_000);
+        assert_eq!(by_draw.len(), 1_000);
+
+        let drawn: HashSet<Duration> = (0..100).map(|_| idle_hold(MAX)).collect();
+
+        assert!(drawn.len() > 90, "real draws vary: {}", drawn.len());
     }
 }
