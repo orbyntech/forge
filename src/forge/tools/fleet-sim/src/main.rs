@@ -117,7 +117,8 @@ struct Args {
 /// The server counts as settled once its CPU stays below this (% of one
 /// core) for [`QUIET_SECS`] seconds in a row.
 const QUIET_CPU_PCT: f64 = 10.0;
-const QUIET_SECS: usize = 5;
+/// Longer than the names sync's 10 s change gap, so its waves count as one burst.
+const QUIET_SECS: usize = 15;
 
 #[derive(Debug, Default, Serialize)]
 struct Sample {
