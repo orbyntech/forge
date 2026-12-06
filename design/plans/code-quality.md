@@ -455,10 +455,24 @@ sampled otherwise.
 - The `Ws` extractor runs `list_workspaces` on every request (`auth.rs:401`).
 - Many handlers return ad hoc `serde_json::Value` (`clusters.rs:40-44`),
   which weakens the typed OpenAPI work (D-077). See R3.
+- **`GET /api/v1/servers` has no limit** (measured 2026-12-05, `develop` at
+  `019d02d`, 1,000 `fleet-sim` agents on the P1 machine). One call returns
+  every node, 1.1 MB, and takes about 430 ms with 1.4 cores busy, whether
+  `fleet-sim` or a separate client calls it. The cost is linear in the fleet
+  (p50 25 ms at 50 agents, 439 ms at 1,000). Of the handler's time, about half
+  is Cedar (`Caller::can_many`: `evaluate_many`, the merged entity set and
+  `resolve_many`), about 28 % `list_servers` (row decoding through sqlx's
+  `Any` driver), 13 % `all_facts`, and the rest live facts and serialising.
+  No query runs per row and no index is missing. The console's sidebar polls
+  this endpoint, so a real fleet pays it continually.
+- The per-row authorization check stays (maintainer, 2026-12-06): every node
+  in the answer is checked. Paging makes it cheap, because only one page of
+  rows is checked per call.
 
 ### Fix
 
-- One `Page` query type and one response envelope.
+- One `Page` query type and one response envelope. `/servers` takes it too,
+  with the console asking for one page.
 - Cache the workspace id in `Services`.
 - Add a test that walks `openapi::ROUTES` and asserts each mutating route
   writes an audit row.
@@ -1718,10 +1732,18 @@ Found by the branch's quality review. These are not bugs, just debt to pay down 
 
 Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
 
-- **Server CPU grows faster than the fleet.** Idle control-plane CPU is 2.4 %
-  of one core at 50 agents, 20.1 % at 500 and 51.5 % at 1,000 (release build,
-  `src/forge/BENCHMARKS.md`). Doubling from 500 to 1,000 agents costs 2.6 times
-  the CPU. Profile the heartbeat path before 5,000-agent runs.
+- **Server CPU grows faster than the fleet: diagnosed 2026-12-06.** The
+  "idle" figure (2.4 % at 50 agents, 20.1 % at 500, 51.5 % at 1,000) took its
+  60 s sample while the server was still busy after enrolment. Settled, the
+  server idles at 1 to 3.5 % with 1,000 agents. About 40 % of the burst is the
+  local-names sync: each node is sent the whole fleet's list, serialised and
+  signed for that node (O(N²) while a fleet enrolls). `fleet-sim` now
+  measures the burst apart from the idle sample. Signing once per list is
+  ruled out, because the signature binds the command to its node.
+- **`ObservationRecorder::record_from_agent` reads the store on every
+  heartbeat** that carries due measurements (`latest_for`, about 7 % of the
+  server's busy time with 1,000 agents). Open: keep the last value in memory
+  or batch the read. Not fixed yet (maintainer, 2026-12-06).
 - **Simulated agents fight over the node's fixed log ports.** Every agent in
   the `fleet-sim` process tries to open the node log receivers (5514 and 12201,
   UDP and TCP) and the log listener (5341). Only the first can bind, so a
