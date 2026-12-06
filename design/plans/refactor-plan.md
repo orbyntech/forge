@@ -514,6 +514,12 @@ enablers, then extract one product area at a time.
 - **Done when:** no module outside `agent_hub/`, `api/` and `state.rs` names
   `CommandQueue`.
 - **Covers:** part of A5.
+- **Done (2026-12-06):** #184 added the port, #187 and #189 moved
+  `node_rpc`, `file_transport` and the six job handlers, and the last PR
+  removed the String `enqueue`. `facts`, `names`, `container_runtime`,
+  `health_ingest` and `container_exec` still call the hub through
+  `state.hub` without naming `CommandQueue`; they take the port when S4
+  gives them their own state.
 
 #### S3. Job handlers register from their feature (M)
 
@@ -681,7 +687,7 @@ its own.
 | C4 | Types instead of strings | L | Open |
 | C5 | Remaining items | L | Open |
 | S1 | Confirm the crate map | S | Done: two crates, Swarm membership with `forge-nodes` (D-208) |
-| S2 | Node command port | M | In progress: port added; `node_rpc`, `file_transport` and the job handlers moved; removing the string shim next |
+| S2 | Node command port | M | Done |
 | S3 | Job handler registration | M | Open |
 | S4 | Per-feature state | M | Open |
 | S5 | Sign-in into `forge-identity` | L | Open |

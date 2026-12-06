@@ -63,19 +63,7 @@ impl CommandQueue {
     }
 
     /// Queues a signed command and registers interest in its result.
-    ///
-    /// The `String` error is the old way, kept until every caller takes the
-    /// [`NodeCommands`](forge_core::node_commands::NodeCommands) port
-    /// (refactor plan S2); [`Self::try_enqueue`] is the typed one.
-    pub fn enqueue(&self, server: ServerId, operation_id: &str, cmd: SignedCommand) -> Result<(), String> {
-        match self.try_enqueue(server, operation_id, cmd) {
-            Ok(()) => Ok(()),
-            Err(e) => Err(e.to_string()),
-        }
-    }
-
-    /// Queues a signed command and registers interest in its result.
-    pub fn try_enqueue(&self, server: ServerId, operation_id: &str, cmd: SignedCommand) -> Result<(), QueueError> {
+    pub fn enqueue(&self, server: ServerId, operation_id: &str, cmd: SignedCommand) -> Result<(), QueueError> {
         let (tx, rx) = oneshot::channel();
 
         {

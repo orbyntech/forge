@@ -138,7 +138,7 @@
     "json_macro": 762,
     "json_value": 158,
     "map_err_to_string": 55,
-    "result_string": 66,
+    "result_string": 65,
     "services_pub_fields": 72,
     "state_store_in_api": 500,
     "system_clock": 80,

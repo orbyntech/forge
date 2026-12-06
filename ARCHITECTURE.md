@@ -723,9 +723,10 @@ Each extraction starts by re-checking its group's boundary with
 
 Three things make the extractions possible, and the plan builds them first:
 
-1. **A port for sending commands to nodes.** Feature modules use the agent
-   hub's `CommandQueue` directly today. They get a port in `forge-core`, and
-   the hub implements it.
+1. **A port for sending commands to nodes.** Done (S2):
+   `forge_core::node_commands::NodeCommands`, implemented by the agent hub.
+   Feature modules that hold the hub take `Arc<dyn NodeCommands>`; modules
+   that still reach it through `AppState` move with S4.
 2. **Job handlers register from their feature crate.** `forge-jobs` already
    defines `JobHandler`; each feature crate exports its handlers and
    `state.rs` registers them.
