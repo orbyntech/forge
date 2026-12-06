@@ -5,15 +5,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_core::node_commands::NodeCommands;
 use forge_core::{Clock, ServerId};
 use forge_proto::{Command, CommandSigner};
 use serde_json::Value;
 
-use crate::agent_hub::CommandQueue;
-
 #[derive(Debug, Clone)]
 pub struct NodeRpc {
-    pub hub: Arc<CommandQueue>,
+    pub hub: Arc<dyn NodeCommands>,
     pub signer: Arc<CommandSigner>,
     pub clock: Arc<dyn Clock>,
 }
@@ -53,7 +52,9 @@ impl NodeRpc {
         wait: Duration,
     ) -> Result<Value, RpcError> {
         let (body, signed) = self.signer.issue(&server.to_string(), principal, command, self.clock.now(), wait);
-        self.hub.enqueue(server, &body.operation_id, signed).map_err(RpcError::Unreachable)?;
+        self.hub
+            .enqueue(server, &body.operation_id, signed.into())
+            .map_err(|e| RpcError::Unreachable(e.to_string()))?;
         let result = self.hub.wait(&body.operation_id, wait).await.ok_or(RpcError::Timeout)?;
         if !result.ok {
             return Err(RpcError::Failed(result.error));
