@@ -29,6 +29,8 @@ On Windows the usage line says `fleet-sim.exe`.
 | --- | --- | --- | --- | --- | --- |
 | `--agents <AGENTS>` | integer, repeatable | `50` and `1000` | No | Fleet sizes to run, one run each, in order. Giving the flag replaces both defaults | `--agents 50 --agents 1000` |
 | `--idle-secs <IDLE_SECS>` | integer, seconds | `60` | No | How long to sample the idle fleet, once per second. At least 2 samples are taken | `--idle-secs 120` |
+| `--burst-secs <BURST_SECS>` | integer, seconds | `60` | No | How long to sample the server right after every agent is online: the work that follows enrolment, such as the local-names sync. Reported apart from the idle sample | `--burst-secs 60` |
+| `--start-spread-secs <START_SPREAD_SECS>` | integer, seconds | `0` | No | Spreads the agents' first heartbeat evenly over this many seconds. `0` starts them together, as after a server restart | `--start-spread-secs 25` |
 | `--hold-secs <HOLD_SECS>` | integer, seconds | `25` | No | Long-poll hold the server uses (`heartbeat_hold_secs`). The production default is also `25` | `--hold-secs 25` |
 | `--server-bin <SERVER_BIN>` | path | `forge-server` next to `fleet-sim` | No | The `forge-server` binary to start | `--server-bin target/release/forge-server` |
 | `--agent-bin <AGENT_BIN>` | path | `forge-agent` next to `fleet-sim` | No | The `forge-agent` binary for the real agent process | `--agent-bin target/release/forge-agent` |
@@ -75,16 +77,20 @@ For each value of `--agents`, in a new temporary directory:
    the whole host, and N simulated agents in one process would scan the same
    host N times, one after another. The setting exists for this benchmark; a
    real agent keeps the list on.
-4. Waits up to 300 s until every agent is online.
+4. Starts every agent, together or spread over `--start-spread-secs`, and
+   waits up to 300 s until every agent is online.
 5. On the first fleet size only, unless `--no-agent-process`: enrolls and
    starts one real `forge-agent` process and waits up to 60 s for it. On
    Windows this step needs an elevated prompt (see [Exit codes](#exit-codes)).
-6. Samples the RSS and CPU of `forge-server` (and the real agent) once per
-   second for `--idle-secs`.
-7. Sends 200 sequential `GET /api/v1/servers` requests and records p50 and
+6. Samples the CPU and RSS of `forge-server` once per second for
+   `--burst-secs`: the burst after enrolment.
+7. Samples the RSS and CPU of `forge-server` (and the real agent) once per
+   second for `--idle-secs`. CPU is reported as the average and the busiest
+   second.
+8. Sends 200 sequential `GET /api/v1/servers` requests and records p50 and
    p99 latency.
-8. Records the size of `forge.db`.
-9. **Reconnect storm:** kills the server, waits 2 s, starts it again, and
+9. Records the size of `forge.db`.
+10. **Reconnect storm:** kills the server, waits 2 s, starts it again, and
    times until every agent has sent a heartbeat after the restart (up to
    300 s).
 
@@ -179,12 +185,15 @@ target/release/fleet-sim --target http://127.0.0.1:56130 --target-agent-url http
 | `all_online_secs` | float, s | All online (s) | Time from the start of the agents until all are online |
 | `server_idle.rss_mb_avg` | float, MB | CP RSS avg | Control-plane resident memory, average over the idle samples |
 | `server_idle.rss_mb_max` | float, MB | CP RSS max | Control-plane resident memory, highest sample |
-| `server_idle.cpu_pct_avg` | float, % of one core | CP CPU avg (% core) | Control-plane CPU, average over the idle samples |
+| `start_spread_secs` | integer, s | not shown | The `--start-spread-secs` the run used |
+| `burst.cpu_pct_avg`, `burst.cpu_pct_peak` | float, % of one core | Burst CPU avg / peak (% core) | Control-plane CPU in the `--burst-secs` after all agents came online: average and busiest second. `burst` also carries `rss_mb_avg` and `rss_mb_max` |
+| `server_idle.cpu_pct_avg` | float, % of one core | CP CPU avg / peak (% core) | Control-plane CPU, average over the idle samples |
+| `server_idle.cpu_pct_peak` | float, % of one core | CP CPU avg / peak (% core) | Control-plane CPU, busiest idle second |
 | `api_p50_ms` | float, ms | API p50 | Median latency of `GET /api/v1/servers` |
 | `api_p99_ms` | float, ms | API p99 | 99th percentile latency of `GET /api/v1/servers` |
 | `reconnect_storm_secs` | float, s | Reconnect storm (s) | Time from the restart until every agent has reconnected |
 | `db_size_mb` | float, MB | DB (MB) | Size of `forge.db` after the agents enrolled |
-| `agent_process` | object or `null` | separate line | `rss_mb_avg`, `rss_mb_max` and `cpu_pct_avg` of the real `forge-agent` process. `null` on later runs and with `--no-agent-process` |
+| `agent_process` | object or `null` | separate line | `rss_mb_avg`, `rss_mb_max`, `cpu_pct_avg` and `cpu_pct_peak` of the real `forge-agent` process. `null` on later runs and with `--no-agent-process` |
 
 MB means MiB (1,048,576 bytes).
 

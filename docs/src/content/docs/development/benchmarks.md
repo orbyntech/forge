@@ -12,26 +12,28 @@ and reconnect-storm recovery.
 ```sh
 cd src/forge
 cargo build --release -p forge-server -p forge-agent -p fleet-sim
-target/release/fleet-sim --agents 50 --agents 1000 --idle-secs 60 --out bench.json
+target/release/fleet-sim --agents 50 --agents 500 --agents 1000 --out bench.json
 ```
 
 Benchmarks are run by hand on a developer machine; CI does not run them.
 Do not run them on the shared CI runner.
 
-## Latest results (Windows 11 workstation, SQLite)
+## Latest results (Linux, SQLite)
 
-| Agents | CP RSS max (MB) | CP CPU (% core) | API p99 (ms) | Reconnect storm (s) |
-|---:|---:|---:|---:|---:|
-| 50 | 24.0 | 0.27 | 38.4 | 0.0 |
-| 1000 | 72.8 | 4.36 | 1720.5 | 8.9 |
+A 16-thread Xeon E5-2620 v2 with 62 GB, release build. Middle value of three
+runs; the simulated agents start together.
 
-Idle `forge-agent`: 17.2 MB RSS, 0.22 % CPU. Targets: agent ≤ 25 MB and < 1 %
-CPU; control plane ≤ 150 MB with 50 agents — all met. Every heartbeat now
-carries a resource sample for node telemetry, which accounts for most of the
-extra cost at 1,000 agents.
+| Agents | Burst CPU avg / peak (% core) | CP CPU avg / peak (% core) | CP RSS max (MB) | API p99 (ms) | Reconnect storm (s) |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 3 / 12 | 2.8 / 15 | 53 | 34 | 5.7 |
+| 500 | 22 / 105 | 23.0 / 71 | 118 | 259 | 11.1 |
+| 1000 | 49 / 157 | 40.7 / 123 | 206 | 541 | 15.0 |
 
-The full table, findings (API latency grows with fleet size; fix planned) and
-the list of runs still to do are in `src/forge/BENCHMARKS.md`.
+Idle `forge-agent`: 12.1 MB RSS, 0.49 % CPU. Targets: agent ≤ 25 MB and < 1 %
+CPU; control plane ≤ 150 MB with 50 agents. All are met.
+
+The ranges, the earlier Windows results and the findings are in
+`src/forge/BENCHMARKS.md`.
 
 ## Analytics: DuckDB against chDB
 
