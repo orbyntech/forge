@@ -1738,7 +1738,8 @@ Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
   restart) ends all held polls at once, and a fixed 25 s hold kept the fleet
   polling in step; spreading the agents' start did not help, turning the
   names sync off did. The hub now holds each poll for a random 20 to 25 s
-  (D-214). Each node is still sent the whole fleet's list while a fleet
+  (D-214), and a names pass spreads its sends over the 10 s change gap and
+  each node's repair resend over 10 to 12 minutes (#188). Each node is still sent the whole fleet's list while a fleet
   enrolls (O(N²)); the list is serialised once per pass, and signing once per
   list is ruled out, because the signature binds the command to its node.
 - **Agent-side spreading, open (needs an agent release).** Two further ways
@@ -1747,10 +1748,29 @@ Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
   carried commands (adds up to 2 s to the next command), and the agent
   spreads its first reconnect after a failure over the hold instead of 0 to
   1 s (helps only after a server restart).
-- **`ObservationRecorder::record_from_agent` reads the store on every
-  heartbeat** that carries due measurements (`latest_for`, about 7 % of the
-  server's busy time with 1,000 agents). Open: keep the last value in memory
-  or batch the read. Not fixed yet (maintainer, 2026-12-06).
+- **Heartbeat cost at scale (diagnosed 2026-12-06, not for now).** At
+  1,000 agents the server handles about 44 heartbeats a second (20 to 25 s
+  holds) at 40 to 45 % of one core: about 10 to 14 ms of CPU each. A 30 s
+  perf profile of a steady stretch, names sync off: SQLite 54 % (it runs on
+  sqlx's worker thread, so callers are not attributed), HTTP/2 16 %, TLS
+  5 %, the signed server-key announcement 3 %. Per heartbeat the handler
+  makes one or two revocation reads, one node-row read, one last-seen write,
+  one batched `latest_for` read of the node's seven measurements (5 % on the
+  async side) and usually one write transaction of up to 14 statements for
+  them (7 %). Counting over 678 heartbeats from 50 agents: `node.load.per_cpu`
+  passes its 1 % deadband on 90 % of beats, `node.cpu.percent` on 14 %, and
+  every key is rewritten for freshness about every second beat; uptime is
+  written only by that refresh. Writing fewer measurements is being proposed
+  separately. The other options, for later:
+  - keep each node's latest measurements in memory in the recorder (M): no
+    read before each write; assumes this server is the only writer of those
+    rows (this replaces the earlier `record_from_agent` item);
+  - batch the per-heartbeat writes (M to L): last-seen and measurement rows
+    for the whole fleet in one transaction a second instead of about 88; a
+    crash loses up to a second of them;
+  - cache revocation and node-row lookups in memory (M): two to three reads
+    fewer per heartbeat; a revocation must invalidate the cache at once, so
+    it needs a security review.
 - **Simulated agents fight over the node's fixed log ports.** Every agent in
   the `fleet-sim` process tries to open the node log receivers (5514 and 12201,
   UDP and TCP) and the log listener (5341). Only the first can bind, so a
