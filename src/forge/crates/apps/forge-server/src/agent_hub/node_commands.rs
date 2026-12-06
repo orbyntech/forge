@@ -13,7 +13,7 @@ use super::CommandQueue;
 #[async_trait]
 impl NodeCommands for CommandQueue {
     fn enqueue(&self, server: ServerId, operation_id: &str, command: SignedNodeCommand) -> Result<(), QueueError> {
-        self.try_enqueue(server, operation_id, command.into())
+        CommandQueue::enqueue(self, server, operation_id, command.into())
     }
 
     fn is_tracked(&self, operation_id: &str) -> bool {
@@ -73,6 +73,6 @@ mod tests {
         let err = NodeCommands::enqueue(&hub, server, "op-full", signed()).unwrap_err();
         assert_eq!(err, QueueError::Full);
         assert_eq!(err.to_string(), "too many pending commands for this server");
-        assert_eq!(hub.enqueue(server, "op-old", signed().into()).unwrap_err(), err.to_string());
+        assert_eq!(hub.enqueue(server, "op-old", signed().into()).unwrap_err(), err);
     }
 }
