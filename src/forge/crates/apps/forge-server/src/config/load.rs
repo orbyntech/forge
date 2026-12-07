@@ -143,7 +143,7 @@ impl ServerConfig {
 
         for p in &self.security.trusted_proxies {
             let net = p
-                .parse::<crate::throttle::TrustedNet>()
+                .parse::<crate::client_addr::TrustedNet>()
                 .map_err(|e| anyhow::anyhow!("[security] trusted_proxies: {e}"))?;
 
             // Trusting everyone would let any client set X-Forwarded-*.
@@ -161,7 +161,7 @@ impl ServerConfig {
             ("nodes_allow", &a.nodes_allow),
         ] {
             for n in list {
-                n.parse::<crate::throttle::TrustedNet>()
+                n.parse::<crate::client_addr::TrustedNet>()
                     .map_err(|e| anyhow::anyhow!("[security.access] {key}: {e}"))?;
             }
         }
@@ -264,7 +264,7 @@ impl ServerConfig {
 
     /// `[security] trusted_proxies`, parsed (checked by [`Self::validate`]).
     #[must_use]
-    pub fn trusted_proxies(&self) -> Vec<crate::throttle::TrustedNet> {
+    pub fn trusted_proxies(&self) -> Vec<crate::client_addr::TrustedNet> {
         self.security.trusted_proxies.iter().filter_map(|p| p.parse().ok()).collect()
     }
 

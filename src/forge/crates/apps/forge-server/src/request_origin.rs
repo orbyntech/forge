@@ -24,9 +24,9 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use forge_core::allowed_hosts::{HostError, MAX_HOST_LEN, normalize_host};
 
+use crate::client_addr::TrustedNet;
 use crate::error::ApiError;
 use crate::state::AppState;
-use crate::throttle::TrustedNet;
 
 /// `http` or `https`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -12,6 +12,7 @@ pub mod analytics;
 pub mod audit_actions;
 pub mod backoff;
 pub mod catalog;
+pub mod client_address;
 pub mod clock;
 pub mod deploy;
 mod entity_refs;

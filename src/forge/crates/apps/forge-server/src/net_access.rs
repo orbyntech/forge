@@ -17,9 +17,9 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
+use crate::client_addr::TrustedNet;
 use crate::rate_limit::Windows;
 use crate::state::AppState;
-use crate::throttle::TrustedNet;
 
 /// Paths never limited (load balancer probes).
 const EXEMPT: &[&str] = &["/api/health"];
@@ -81,7 +81,7 @@ pub async fn guard(
     req: Request,
     next: Next,
 ) -> Response {
-    let ip = crate::throttle::client_ip(req.headers(), peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(req.headers(), peer, &state.config.trusted_proxies());
     let path = req.uri().path();
     if !state.access_lists.permits(ip, path) {
         return refuse(StatusCode::FORBIDDEN, "access from this address is not allowed");
@@ -90,7 +90,7 @@ pub async fn guard(
     let limits = &state.config.security.rate_limit;
     if limits.enabled && !EXEMPT.contains(&path) {
         let limit = usize::try_from(limits.per_ip_per_minute).unwrap_or(usize::MAX);
-        if !state.limiter.all.allow(&crate::rate_limit::client_key(ip), limit, WINDOW) {
+        if !state.limiter.all.allow(&forge_core::client_address::client_key(ip), limit, WINDOW) {
             return refuse(StatusCode::TOO_MANY_REQUESTS, "too many requests from this address; slow down");
         }
     }

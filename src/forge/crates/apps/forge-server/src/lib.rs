@@ -31,6 +31,7 @@ pub mod auth;
 pub mod bootstrap;
 pub mod captcha;
 pub mod challenge;
+mod client_addr;
 pub mod config;
 pub mod console_access;
 pub mod container_exec;

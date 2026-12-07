@@ -38,7 +38,7 @@ pub(super) async fn enroll(
     // Before any lookup or audit row: an address gets a few tries a minute
     // (`[security.rate_limit] enroll_per_minute`, 20 by default).
     if !state.enroll_attempts.allow(
-        &crate::rate_limit::client_key(addr.ip()),
+        &forge_core::client_address::client_key(addr.ip()),
         usize::try_from(state.config.security.rate_limit.enroll_per_minute).unwrap_or(usize::MAX),
         std::time::Duration::from_secs(60),
     ) {
