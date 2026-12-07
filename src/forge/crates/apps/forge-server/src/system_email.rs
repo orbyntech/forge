@@ -14,11 +14,12 @@
 //! at once.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use forge_core::mail::{DirectMail, DirectMailer, EmailInput, SendOutcome, same_server};
+use forge_core::mail::{DirectMail, DirectMailer, EmailInput, SendOutcome, mail_plain, same_server};
 use forge_core::notifications::{EmailSettings, SmtpTls};
 use forge_core::ports::SettingsRepository;
-use forge_core::{DomainError, DomainResult, Timestamp};
+use forge_core::{DomainError, DomainResult, Timestamp, UserId};
 use forge_secrets::Envelope;
 use serde::{Deserialize, Serialize};
 
@@ -119,6 +120,18 @@ pub enum SendError {
     NotConfigured,
     #[error(transparent)]
     Store(#[from] DomainError),
+}
+
+/// Test messages per person per minute (they reach a real mailbox).
+const TESTS_PER_MINUTE: usize = 5;
+
+/// Why a test message was not sent.
+#[derive(Debug, thiserror::Error)]
+pub enum TestSendError {
+    #[error("too many test messages")]
+    Throttled,
+    #[error(transparent)]
+    Send(#[from] SendError),
 }
 
 /// Reads and changes the system email settings and sends with them.
@@ -235,5 +248,34 @@ impl SystemEmail {
         };
 
         Ok(self.notifier.send_direct(&s.smtp, password, mail).await)
+    }
+
+    /// Sends a test message from `sender` to `to`, naming the server at
+    /// `server`, at most [`TESTS_PER_MINUTE`] per person per minute. `allow`
+    /// is the shared limiter: it counts one hit for a key and says whether it
+    /// fits the limit in the window.
+    pub async fn send_test(
+        &self,
+        sender: UserId,
+        to: &str,
+        server: &str,
+        allow: impl FnOnce(&str, usize, Duration) -> bool,
+    ) -> Result<SendOutcome, TestSendError> {
+        let key = format!("system-email-test:{sender}");
+        if !allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
+            return Err(TestSendError::Throttled);
+        }
+
+        let mail = DirectMail {
+            to: to.to_owned(),
+            subject: "[TEST] System email from Orbyn Forge".into(),
+            body: format!(
+                "This is a test of the system email of the Orbyn Forge server {}.\n\n\
+                 Forge sends password reset links and account notices this way.\n",
+                mail_plain(server),
+            ),
+        };
+
+        Ok(self.send(&mail).await?)
     }
 }
