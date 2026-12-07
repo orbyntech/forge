@@ -88,7 +88,8 @@ FORBIDDEN = (
     "forge_pki", "forge_plugin_host", "forge_files", "forge_health", "forge_rules", "forge_identity",
     "forge_file_gateway",
 )
-EXTERNAL_RE = re.compile(r"\b(" + "|".join(FORBIDDEN) + r")::")
+# `name::path`, `use name;`, `use name as x;` and `extern crate name`.
+EXTERNAL_RE = re.compile(r"\b(" + "|".join(FORBIDDEN) + r")\b(?=::|\s*;|\s+as\b)")
 
 MODULE_OF = {m: g for g, mods in GROUPS.items() for m in mods}
 PATH_RE = re.compile(r"\b(crate|super)::(\{[^}]*\}|\w+)(?:::(\{[^}]*\}|\w+))?")
@@ -131,10 +132,32 @@ def production(text: str) -> list[str]:
                 i = end + 1
                 continue
 
-        out[i] = re.sub(r"//.*$", "", lines[i])
+        out[i] = strip_comment(lines[i])
         i += 1
 
     return out
+
+
+def strip_comment(line: str) -> str:
+    """The line without a trailing `//` comment; `//` inside a string literal stays."""
+    in_str = False
+    i = 0
+
+    while i < len(line):
+        c = line[i]
+
+        if in_str and c == "\\":
+            i += 2
+            continue
+
+        if c == '"':
+            in_str = not in_str
+        elif not in_str and line.startswith("//", i):
+            return line[:i]
+
+        i += 1
+
+    return line
 
 
 def targets(line: str, here: str) -> set[str]:
