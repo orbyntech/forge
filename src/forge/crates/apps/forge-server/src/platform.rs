@@ -1,8 +1,7 @@
-//! The handles every product area shares (refactor step S4): configuration,
-//! the store, the clock, the job engine, the agent hub and command signer,
-//! and the console address checks. `Services` holds one `Platform` and
-//! dereferences to it, and each area's state holds the same `Arc`, so shared
-//! helpers take `&Platform` instead of the whole server state.
+//! The handles every product area shares (refactor step S4). `Services`
+//! holds one `Platform` and dereferences to it, and each area's state holds
+//! the same `Arc`, so shared helpers take `&Platform` instead of the whole
+//! server state.
 
 use std::sync::Arc;
 
@@ -16,11 +15,23 @@ use forge_store::Store;
 use crate::agent_hub::CommandQueue;
 use crate::config::ServerConfig;
 
-/// Handles shared by every area.
+/// Infrastructure every area's state may reach: configuration, the store,
+/// the clock, the job engine, the agent hub and command signer that send
+/// commands to nodes, and the console address checks.
+///
+/// - **What it is for:** shared helpers (the node command runner, facts,
+///   the origin and signed-in checks) take `&Platform`, so an area's state
+///   can call them without the whole server state.
+/// - **The store leaves at S12.** Each area loses store access as it is
+///   extracted (S5 to S12); when S12 is done nothing reaches the store
+///   through here.
+/// - **Feature services do not belong here.** A service belongs to its
+///   area's state. These eight fields are the whole set: add none without
+///   the maintainer's agreement.
 #[derive(Debug)]
 pub struct Platform {
     pub config: ServerConfig,
-    /// Store access ends area by area as each is extracted (S5 to S12).
+    /// Leaves at S12, when the last area is extracted.
     pub store: Store,
     pub clock: Arc<dyn Clock>,
     pub jobs: Arc<JobEngine>,
