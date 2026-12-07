@@ -62,6 +62,8 @@ mod session;
 mod settings;
 mod silences;
 mod sites;
+
+pub use sites::NodeJobRunner;
 mod stack_apply;
 mod stacks;
 mod swarm;

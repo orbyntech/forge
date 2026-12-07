@@ -5,14 +5,16 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
+use forge_core::Clock;
 use forge_core::analytics::AnalyticsReader;
 
+use crate::agent_hub::CommandQueue;
 use crate::analytics_control::AnalyticsControl;
+use crate::api::NodeJobRunner;
 use crate::container_telemetry::ContainerTelemetry;
 use crate::log_signals::LogSignalService;
 use crate::logs::Logs;
 use crate::metrics::Telemetry;
-use crate::platform::Platform;
 use crate::state::AppState;
 use crate::telemetry_nodes::TelemetryNodes;
 
@@ -20,12 +22,15 @@ use crate::telemetry_nodes::TelemetryNodes;
 #[derive(Debug, Clone)]
 pub struct TelemetryState(Arc<TelemetryArea>);
 
-/// The telemetry area. Dereferences to the shared [`Platform`], whose
-/// store access ends when the area moves into `forge-telemetry` (S6), and
-/// whose agent hub wakes a node's agent (not yet behind a port).
+/// The telemetry area. It holds no store: its services take ports
+/// (`forge-telemetry`), and the agent hub only wakes a node's agent.
 #[derive(Debug)]
 pub struct TelemetryArea {
-    pub platform: Arc<Platform>,
+    pub clock: Arc<dyn Clock>,
+    /// Wakes a node's agent so it reports at the faster pace now.
+    pub hub: Arc<CommandQueue>,
+    /// Runs the connectivity probe on a node as a job.
+    pub node_jobs: NodeJobRunner,
     /// Latest node metrics, probes and volumes in memory.
     pub telemetry: Arc<Telemetry>,
     pub analytics: Arc<dyn AnalyticsReader>,
@@ -53,14 +58,6 @@ impl Deref for TelemetryState {
 
     fn deref(&self) -> &TelemetryArea {
         &self.0
-    }
-}
-
-impl Deref for TelemetryArea {
-    type Target = Platform;
-
-    fn deref(&self) -> &Platform {
-        &self.platform
     }
 }
 
