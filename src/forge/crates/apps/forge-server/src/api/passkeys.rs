@@ -314,7 +314,7 @@ pub async fn login_finish(
         json!({ "method": "passkey", "passkey": passkey }),
     )
     .await;
-    super::session::record_admin_address(&state, user.id, &origin).await;
+    crate::public_address::record_admin_address(&state, state.authz.as_ref(), &state.audit, user.id, &origin).await;
     let ttl = state.identity.config().web_session_ttl.as_secs();
     let body = Json(json!({ "user": user, "mfa": true, "csrf_token": tokens.csrf_token })).into_response();
 

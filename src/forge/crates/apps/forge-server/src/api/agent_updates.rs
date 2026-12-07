@@ -891,7 +891,7 @@ const MAX_UPDATE_ATTEMPTS: u32 = 1000;
 /// it, a console session that started before the address was ever recorded
 /// (kept across a server upgrade, for example) queues updates that fail at
 /// `send` with "Forge does not know an address nodes can download from yet".
-/// The same checks as at sign-in apply ([`super::session::record_admin_address`]:
+/// The same checks as at sign-in apply ([`crate::public_address::record_admin_address`]:
 /// `system.update` on the platform and a host this machine or its
 /// configuration vouches for). Only for people in the console or the CLI: not
 /// for API keys or approved connector requests. Nothing to do when the
@@ -906,7 +906,7 @@ async fn learn_download_address(state: &NodesState, caller: &Caller, origin: &Re
     }
 
     let forge_core::Principal::User(user) = caller.principal();
-    super::session::record_admin_address(&state.sign_in, user, origin).await;
+    crate::public_address::record_admin_address(state, state.authz.as_ref(), &state.audit, user, origin).await;
 }
 
 async fn submit(state: &NodesState, caller: &Caller, id: ServerId) -> ApiResult<Job> {

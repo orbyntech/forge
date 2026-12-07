@@ -59,8 +59,8 @@ pub struct NodesArea {
     /// Cross-area: the telemetry worker's node map, refreshed when a node
     /// is added or removed.
     pub analytics_maps: Arc<MapsPublisher>,
-    /// Cross-area: sign-in's login throttle (enrollment tokens) and the
-    /// admin address it records (agent updates). S5 decides how these move.
+    /// Cross-area: sign-in's login throttle, which guards the MFA code on
+    /// node revoke and remove. S5 moves that check into `forge-identity`.
     pub sign_in: crate::api::areas::SignInState,
     /// Cross-area: the workloads reconciler, told when a node goes away.
     pub reconciler: Arc<ServiceReconciler>,
