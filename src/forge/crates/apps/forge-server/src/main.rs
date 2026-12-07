@@ -311,9 +311,9 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Db(cmd) => db_command(&config, cmd).await?,
         Cmd::Analytics(AnalyticsCmd::Install { binary, sha256 }) => {
             let paths =
-                forge_server::analytics_install::paths(&config.data_dir, config.analytics.embedded_binary.clone());
+                forge_telemetry::analytics_install::paths(&config.data_dir, config.analytics.embedded_binary.clone());
             let target = paths.binary.clone();
-            tokio::task::spawn_blocking(move || forge_server::analytics_install::install(&paths, &binary, &sha256))
+            tokio::task::spawn_blocking(move || forge_telemetry::analytics_install::install(&paths, &binary, &sha256))
                 .await??;
             println!("installed the analytics engine at {}", target.display());
             println!("set [analytics] engine = \"embedded\" and restart forge-server: systemctl restart forge-server");

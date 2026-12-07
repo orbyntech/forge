@@ -42,7 +42,7 @@ pub struct WorkloadsArea {
     /// Cross-area: Swarm membership (nodes), to deploy through a manager.
     pub swarm: Arc<SwarmService>,
     /// Cross-area: the analytics maps (telemetry), refreshed after an edit.
-    pub analytics_maps: Arc<crate::analytics_worker::MapsPublisher>,
+    pub analytics_maps: Arc<forge_telemetry::analytics_worker::MapsPublisher>,
     /// Cross-area: nodes, to install the runtimes a service needs and to
     /// run Swarm service actions.
     pub nodes: NodesState,

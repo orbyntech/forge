@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::metrics::{ProbeRun, Sample};
+use forge_telemetry::metrics::{ProbeRun, Sample};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MetricsQuery {
@@ -36,7 +36,7 @@ pub struct MetricsResponse {
     pub live_interval_secs: u64,
     pub samples: Vec<Sample>,
     /// Mounted volumes from the latest sample.
-    pub volumes: Vec<crate::metrics::Volume>,
+    pub volumes: Vec<forge_telemetry::metrics::Volume>,
 }
 
 pub async fn metrics(
@@ -55,7 +55,7 @@ pub async fn metrics(
     Ok(Json(MetricsResponse {
         server_id: id,
         online: node.status == AgentStatus::Online,
-        live_interval_secs: crate::metrics::LIVE_HOLD.as_secs(),
+        live_interval_secs: forge_telemetry::metrics::LIVE_HOLD.as_secs(),
         samples: state.telemetry.since(id, q.since),
         volumes: state.telemetry.volumes(id),
     }))
@@ -107,7 +107,7 @@ pub async fn report(
 pub async fn analytics_status(
     State(state): State<TelemetryState>,
     caller: Caller,
-) -> ApiResult<Json<crate::analytics_control::AnalyticsStatus>> {
+) -> ApiResult<Json<forge_telemetry::analytics_control::AnalyticsStatus>> {
     caller.authorize(Action::View, EntityRef::platform()).await?;
     Ok(Json(state.analytics_control.status().await))
 }

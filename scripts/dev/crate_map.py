@@ -76,6 +76,7 @@ SERVER = "server"
 # The service crate (or crates) each area moves into: an area may name them.
 OWN: dict[str, set[str]] = {
     "identity": {"forge_identity"},
+    "telemetry": {"forge_telemetry"},
     "health": {"forge_health", "forge_alerts"},
 }
 

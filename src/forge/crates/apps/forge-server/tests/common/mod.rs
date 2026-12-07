@@ -55,7 +55,7 @@ pub fn test_config(dir: &std::path::Path) -> ServerConfig {
         names: forge_server::config::NameSettings { enabled: false, ..Default::default() },
         // No analytics worker unless a test asks for one (`analytics_worker.rs`).
         analytics: forge_server::config::AnalyticsSettings {
-            engine: forge_server::config::AnalyticsEngine::Off,
+            engine: forge_telemetry::analytics_engine::AnalyticsEngine::Off,
             // A free port: never the default 55132, which a worker of a
             // running Forge on this machine may hold.
             worker_agent_listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),

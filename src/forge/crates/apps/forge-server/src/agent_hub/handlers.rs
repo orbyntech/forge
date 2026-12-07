@@ -279,8 +279,8 @@ pub(super) async fn heartbeat(
     crate::names::on_heartbeat(&state, server.id, server.status != AgentStatus::Online);
 
     if let Some(m) = &hb.metrics {
-        state.telemetry.record(server.id, crate::metrics::Sample::from_wire(now, m));
-        state.telemetry.set_volumes(server.id, crate::metrics::volumes_from_wire(m));
+        state.telemetry.record(server.id, forge_telemetry::metrics::Sample::from_wire(now, m));
+        state.telemetry.set_volumes(server.id, forge_telemetry::metrics::volumes_from_wire(m));
         state.telemetry.set_traffic(server.id, now.0, m.traffic.clone());
 
         // CPU, memory and root disk as observations for alert rules (#11, D-085
@@ -331,7 +331,8 @@ pub(super) async fn heartbeat(
         let hold = super::hold::idle_hold(Duration::from_secs(u64::from(state.config.heartbeat_hold_secs)));
 
         // Someone is watching this node's live charts: answer sooner.
-        let hold = if state.telemetry.is_watched(server.id) { hold.min(crate::metrics::LIVE_HOLD) } else { hold };
+        let hold =
+            if state.telemetry.is_watched(server.id) { hold.min(forge_telemetry::metrics::LIVE_HOLD) } else { hold };
 
         // A command is streaming output: come back within a second.
         let hold = if hb.streaming { hold.min(Duration::from_secs(1)) } else { hold };

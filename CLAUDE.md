@@ -45,7 +45,7 @@ anywhere else, and don't add new top-level folders for code.
 | Path | Contents |
 | --- | --- |
 | `src/forge/crates/domain/forge-core` | Types, typed ids, access vocabulary, **ports** (traits). No I/O. |
-| `src/forge/crates/services/*` | `forge-authz` (Cedar), `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules`. Feature logic belongs here, one crate per product area |
+| `src/forge/crates/services/*` | `forge-authz` (Cedar), `forge-audit`, `forge-identity`, `forge-telemetry`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules`. Feature logic belongs here, one crate per product area |
 | `src/forge/crates/adapters/*` | `forge-store` (sqlx repositories and migrations; SQLite default, `postgres` feature), `forge-docker`, `forge-ssh`, `forge-analytics*` |
 | `src/forge/crates/protocol/*` | `forge-proto` (agent wire protocol), `forge-sdk` (WIT, manifest, signing, release feed), `forge-catalog` |
 | `src/forge/crates/apps/*` | `forge-server` (HTTP API, agent hub, start-up and the composition root `src/state.rs`), `forge-agent` (+ helper), `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` |

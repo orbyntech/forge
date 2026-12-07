@@ -16,14 +16,14 @@ use tokio::sync::broadcast;
 
 use crate::agent_keys::AgentKeys;
 use crate::agent_update_overview::AgentUpdateOverview;
-use crate::analytics_worker::MapsPublisher;
 use crate::events::ServerEvent;
 use crate::install::AgentDist;
-use crate::metrics::Telemetry;
 use crate::platform::Platform;
 use crate::reconcile::ServiceReconciler;
 use crate::state::AppState;
 use crate::swarm::SwarmService;
+use forge_telemetry::analytics_worker::MapsPublisher;
+use forge_telemetry::metrics::Telemetry;
 
 /// What the nodes handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]

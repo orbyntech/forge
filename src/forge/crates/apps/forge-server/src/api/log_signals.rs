@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::api::areas::TelemetryState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::log_signals::{AUDIT_SIGNAL_CREATE, AUDIT_SIGNAL_DELETE, AUDIT_SIGNAL_UPDATE, SignalError};
+use forge_telemetry::log_signals::{AUDIT_SIGNAL_CREATE, AUDIT_SIGNAL_DELETE, AUDIT_SIGNAL_UPDATE, SignalError};
 
 impl From<SignalError> for ApiError {
     fn from(e: SignalError) -> Self {

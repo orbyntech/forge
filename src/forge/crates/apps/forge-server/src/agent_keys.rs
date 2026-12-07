@@ -807,10 +807,10 @@ async fn read_acks(settings: &dyn SettingsRepository) -> Result<BTreeMap<String,
 #[derive(Debug)]
 pub struct WorkerListenerCerts(pub Arc<AgentKeys>);
 
-impl crate::analytics_worker::ListenerCerts for WorkerListenerCerts {
-    fn issue(&self, now: Timestamp) -> Result<crate::analytics_worker::ListenerCert, PkiError> {
+impl forge_telemetry::analytics_worker::ListenerCerts for WorkerListenerCerts {
+    fn issue(&self, now: Timestamp) -> Result<forge_telemetry::analytics_worker::ListenerCert, PkiError> {
         let c = self.0.listener_certificate(now).map_err(|e| PkiError::Generate(e.to_string()))?;
-        Ok(crate::analytics_worker::ListenerCert {
+        Ok(forge_telemetry::analytics_worker::ListenerCert {
             tls: forge_analytics_proto::config::AgentTls { cert_pem: c.cert_pem, key_pem: c.key_pem },
             not_before: c.not_before,
             not_after: c.not_after,

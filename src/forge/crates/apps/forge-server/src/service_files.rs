@@ -177,7 +177,7 @@ pub struct ServiceFiles {
     /// Approved file roots per node: which volumes need `stack.privileged`.
     pub files: Arc<dyn FileRepository>,
     /// Live node totals (memory, CPUs) for reservations.
-    pub telemetry: Arc<crate::metrics::Telemetry>,
+    pub telemetry: Arc<forge_telemetry::metrics::Telemetry>,
     /// Swarm clusters run their services through Swarm, not files.
     pub swarm: Arc<crate::swarm::SwarmService>,
     pub envelope: Envelope,

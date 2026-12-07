@@ -8,10 +8,10 @@ use axum::extract::FromRef;
 use forge_audit::AuditLog;
 use forge_secrets::Envelope;
 
-use crate::metrics::Telemetry;
 use crate::platform::Platform;
 use crate::state::AppState;
 use crate::swarm::SwarmService;
+use forge_telemetry::metrics::Telemetry;
 
 /// What the ingress handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]

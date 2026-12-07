@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-pub use forge_telemetry::analytics_engine::AnalyticsEngine;
+use forge_telemetry::analytics_engine::AnalyticsEngine;
 
 #[cfg(test)]
 use super::*;

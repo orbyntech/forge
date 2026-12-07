@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use forge_telemetry::analytics_engine::AnalyticsEngine;
+
 use super::*;
 
 impl ServerConfig {

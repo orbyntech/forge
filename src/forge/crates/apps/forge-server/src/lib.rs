@@ -13,11 +13,6 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
-pub use forge_telemetry::{
-    analytics_control, analytics_install, analytics_tuning, analytics_worker, container_telemetry, log_signals, logs,
-    metrics, telemetry_nodes,
-};
-
 pub mod agent_hub;
 pub mod agent_keys;
 pub mod agent_update_overview;
@@ -180,7 +175,7 @@ impl App {
 
         // The analytics worker (D-141) and the maps it is fed.
         tasks.push(tokio::spawn(state.analytics_worker.clone().run(rx.clone())));
-        tasks.push(tokio::spawn(analytics_worker::maps::run(
+        tasks.push(tokio::spawn(forge_telemetry::analytics_worker::maps::run(
             state.analytics_maps.clone(),
             state.analytics_client.clone(),
             rx.clone(),
