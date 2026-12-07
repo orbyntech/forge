@@ -13,16 +13,17 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
+pub use forge_telemetry::{
+    analytics_control, analytics_install, analytics_tuning, analytics_worker, container_telemetry, log_signals, logs,
+    metrics, telemetry_nodes,
+};
+
 pub mod agent_hub;
 pub mod agent_keys;
 pub mod agent_update_overview;
 pub mod agent_update_policy;
 pub mod alerting;
 pub mod allowed_hosts;
-pub mod analytics_control;
-pub mod analytics_install;
-pub mod analytics_tuning;
-pub mod analytics_worker;
 pub mod api;
 pub mod app_health_status;
 pub mod app_roots;
@@ -32,7 +33,6 @@ mod client_addr;
 pub mod config;
 pub mod container_exec;
 pub mod container_runtime;
-pub mod container_telemetry;
 pub mod deploy;
 pub mod docker_engine;
 pub mod docker_resources;
@@ -46,10 +46,7 @@ pub mod health_ingest;
 pub mod health_secrets;
 pub mod install;
 pub mod jobs;
-pub mod log_signals;
-pub mod logs;
 pub mod measures;
-pub mod metrics;
 pub mod names;
 pub mod net_access;
 pub mod node_rpc;
@@ -82,7 +79,6 @@ pub mod swarm_stacks;
 pub mod system_audit;
 pub mod tag_watch;
 mod tasks;
-pub mod telemetry_nodes;
 pub mod tunnels;
 pub mod ui_embed;
 pub mod update;

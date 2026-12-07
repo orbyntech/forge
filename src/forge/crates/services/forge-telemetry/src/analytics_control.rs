@@ -23,9 +23,9 @@ use forge_core::{Clock, DomainError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+use crate::analytics_engine::AnalyticsEngine;
 use crate::analytics_tuning::{self as tuning, Group, Invalid, Overrides, Patch, Setting, Tuning};
 use crate::analytics_worker::{WorkerClient, WorkerState, WorkerSupervisor};
-use crate::config::AnalyticsEngine;
 
 /// How long the settings page waits for the worker's report.
 const REPORT_WAIT: Duration = Duration::from_secs(5);
