@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use axum::extract::FromRef;
 use forge_audit::AuditLog;
+use forge_core::Clock;
 use forge_core::permissions::PermissionRepository;
-use forge_core::ports::{Authorizer, SettingsRepository};
+use forge_core::ports::{ApiKeyRepository, Authorizer, RoleBindingRepository, SettingsRepository, UserRepository};
 use forge_identity::IdentityService;
 use forge_identity::oidc::{OidcProvider, PendingLogins};
 use forge_identity::passkeys::PasskeyService;
@@ -15,8 +16,9 @@ use forge_identity::passkeys::PasskeyService;
 use crate::api::remote_sessions::RemoteSessions;
 use crate::captcha::Captchas;
 use crate::challenge::LoginChallenges;
+use crate::config::ServerConfig;
 use crate::password_recovery::PasswordRecovery;
-use crate::platform::Platform;
+use crate::public_address::AdminAddressSources;
 use crate::rate_limit::Windows;
 use crate::state::AppState;
 use crate::throttle::LoginThrottle;
@@ -26,12 +28,22 @@ use crate::throttle::LoginThrottle;
 pub struct SignInState(Arc<SignIn>);
 
 /// The sign-in area: its own throttles, challenges and factor services, and
-/// the shared handles its handlers read. Dereferences to the shared
-/// [`Platform`], whose store access ends when the area moves into
-/// `forge-identity` (S5).
+/// the shared handles its handlers read, each through a port. It holds no
+/// store (S5).
 #[derive(Debug)]
 pub struct SignIn {
-    pub platform: Arc<Platform>,
+    /// The server configuration (sign-in protection settings, proxies).
+    pub config: ServerConfig,
+    /// Time for challenge and session expiry.
+    pub clock: Arc<dyn Clock>,
+    /// People's accounts.
+    pub users: Arc<dyn UserRepository>,
+    /// API keys, ended with a person's removed passkeys.
+    pub api_keys: Arc<dyn ApiKeyRepository>,
+    /// Role bindings, shown on the signed-in person's own account.
+    pub bindings: Arc<dyn RoleBindingRepository>,
+    /// Where a platform administrator's sign-in address is recorded (D-167).
+    pub admin_address: AdminAddressSources,
     /// Service accounts, which never sign in interactively (D-086).
     pub accounts: Arc<dyn PermissionRepository>,
     /// Server settings (the installer's initial password).
@@ -59,7 +71,14 @@ pub struct SignIn {
 /// The handles the sign-in area shares with the rest of the server.
 #[derive(Debug)]
 pub struct SignInHandles {
-    pub platform: Arc<Platform>,
+    pub config: ServerConfig,
+    pub clock: Arc<dyn Clock>,
+    pub users: Arc<dyn UserRepository>,
+    pub api_keys: Arc<dyn ApiKeyRepository>,
+    pub bindings: Arc<dyn RoleBindingRepository>,
+    pub accounts: Arc<dyn PermissionRepository>,
+    pub settings: Arc<dyn SettingsRepository>,
+    pub admin_address: AdminAddressSources,
     pub audit: Arc<AuditLog>,
     pub authz: Arc<dyn Authorizer>,
     pub identity: IdentityService,
@@ -74,9 +93,14 @@ impl SignInState {
     /// challenges and pending sign-ins.
     pub fn new(h: SignInHandles) -> Self {
         Self(Arc::new(SignIn {
-            accounts: Arc::new(h.platform.store.clone()),
-            settings: Arc::new(h.platform.store.clone()),
-            platform: h.platform,
+            config: h.config,
+            clock: h.clock,
+            users: h.users,
+            api_keys: h.api_keys,
+            bindings: h.bindings,
+            admin_address: h.admin_address,
+            accounts: h.accounts,
+            settings: h.settings,
             audit: h.audit,
             authz: h.authz,
             identity: h.identity,
@@ -98,14 +122,6 @@ impl Deref for SignInState {
 
     fn deref(&self) -> &SignIn {
         &self.0
-    }
-}
-
-impl Deref for SignIn {
-    type Target = Platform;
-
-    fn deref(&self) -> &Platform {
-        &self.platform
     }
 }
 

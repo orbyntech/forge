@@ -314,7 +314,14 @@ pub async fn login_finish(
         json!({ "method": "passkey", "passkey": passkey }),
     )
     .await;
-    crate::public_address::record_admin_address(&state, state.authz.as_ref(), &state.audit, user.id, &origin).await;
+    crate::public_address::record_admin_address(
+        &state.admin_address,
+        state.authz.as_ref(),
+        &state.audit,
+        user.id,
+        &origin,
+    )
+    .await;
     let ttl = state.identity.config().web_session_ttl.as_secs();
     let body = Json(json!({ "user": user, "mfa": true, "csrf_token": tokens.csrf_token })).into_response();
 
@@ -421,7 +428,6 @@ pub async fn remove_all(
     Ws(ws): Ws,
     Path(id): Path<UserId>,
 ) -> ApiResult<Json<Value>> {
-    use forge_core::ports::UserRepository;
     let target = EntityRef::new(EntityKind::User, id);
     caller.authorize(Action::UserManage, EntityRef::platform()).await?;
 
@@ -437,13 +443,13 @@ pub async fn remove_all(
         return Err(ApiError::step_up_required("removing someone's passkeys needs an MFA session"));
     }
 
-    state.store.get_user(id).await.map_err(|_| ApiError::not_found("user not found"))?;
+    state.users.get_user(id).await.map_err(|_| ApiError::not_found("user not found"))?;
     let n = state.passkeys.remove_all(id).await.map_err(err)?;
 
     // Sessions created with a removed (perhaps stolen) passkey end too, and
     // the API keys such a session may have made.
     state.identity.revoke_all(id).await?;
-    let keys = forge_core::ports::ApiKeyRepository::delete_user_api_keys(&state.store, id).await?;
+    let keys = state.api_keys.delete_user_api_keys(id).await?;
     state.remote_sessions.end_user_api_keys(id);
     caller
         .audit(

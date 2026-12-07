@@ -755,7 +755,14 @@ impl Services {
             allowed_hosts,
         });
         let sign_in = crate::api::areas::SignInState::new(crate::api::areas::SignInHandles {
-            platform: platform.clone(),
+            config: platform.config.clone(),
+            clock: platform.clock.clone(),
+            users: Arc::new(platform.store.clone()),
+            api_keys: Arc::new(platform.store.clone()),
+            bindings: Arc::new(platform.store.clone()),
+            accounts: Arc::new(platform.store.clone()),
+            settings: Arc::new(platform.store.clone()),
+            admin_address: crate::public_address::AdminAddressSources::from_platform(&platform),
             audit: audit.clone(),
             authz: authz.clone(),
             identity: identity.clone(),
