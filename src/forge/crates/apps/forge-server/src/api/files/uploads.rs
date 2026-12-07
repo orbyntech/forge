@@ -9,9 +9,9 @@ use forge_core::files::Overwrite;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -34,7 +34,7 @@ pub struct BeginUpload {
 
 /// Starts a resumable upload.
 pub async fn begin_upload(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<BeginUpload>,
@@ -69,7 +69,7 @@ pub async fn begin_upload(
 
 /// Bytes an upload has received, for resuming.
 pub async fn upload_status(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((_, upload)): Path<(ServerId, String)>,
 ) -> ApiResult<Json<Value>> {
@@ -90,7 +90,7 @@ pub struct OffsetQuery {
 
 /// One chunk as the raw request body (at most `chunk_size` bytes).
 pub async fn upload_chunk(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((_, upload)): Path<(ServerId, String)>,
     Query(q): Query<OffsetQuery>,
@@ -107,7 +107,7 @@ pub struct CommitBody {
 
 /// Verifies an upload (size, SHA-256) and moves it into place.
 pub async fn commit_upload(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((_, upload)): Path<(ServerId, String)>,
     Json(b): Json<CommitBody>,
@@ -117,7 +117,7 @@ pub async fn commit_upload(
 
 /// Cancels an upload and removes its partial file.
 pub async fn abort_upload(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((_, upload)): Path<(ServerId, String)>,
 ) -> ApiResult<StatusCode> {

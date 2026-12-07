@@ -8,15 +8,15 @@ use forge_core::files::FileGrant;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
 /// Where clients connect: configured host and port, or the API's host and
 /// the listener's port.
-pub(crate) fn sftp_endpoint(state: &AppState) -> (String, u16) {
+pub(crate) fn sftp_endpoint(state: &FilesState) -> (String, u16) {
     use std::net::SocketAddr;
     let cfg = &state.config.sftp;
     let host = cfg.public_host.clone().unwrap_or_else(|| {
@@ -38,7 +38,7 @@ pub(crate) fn sftp_endpoint(state: &AppState) -> (String, u16) {
 
 /// Connection details clients need (no secrets).
 pub async fn sftp_info(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -86,7 +86,7 @@ pub struct GrantFilter {
 /// Temporary SFTP access grants across the fleet: on every server where
 /// you hold `file.read`, all grants with `file.admin`, else your own.
 pub async fn list_all_grants(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Query(f): Query<GrantFilter>,
 ) -> ApiResult<Json<Value>> {
@@ -130,7 +130,7 @@ pub async fn list_all_grants(
 
 /// One temporary SFTP access grant (no secrets).
 pub async fn get_grant(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((id, grant)): Path<(ServerId, String)>,
 ) -> ApiResult<Json<Value>> {
@@ -141,7 +141,7 @@ pub async fn get_grant(
 /// Changes a grant (folders, permissions, restrictions, name, expiry)
 /// without changing its password. Needs a recent MFA check.
 pub async fn update_grant(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((id, grant)): Path<(ServerId, String)>,
     Json(req): Json<forge_files::GrantChanges>,
@@ -152,7 +152,7 @@ pub async fn update_grant(
 
 /// Replaces a grant's password; the new one is in this answer only.
 pub async fn reset_grant_password(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((id, grant)): Path<(ServerId, String)>,
 ) -> ApiResult<Json<Value>> {
@@ -183,7 +183,7 @@ pub async fn reset_grant_password(
 
 /// Temporary SFTP access grants on a server (all with `file.admin`, else your own).
 pub async fn list_grants(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -196,7 +196,7 @@ pub async fn list_grants(
 
 /// Issues temporary SFTP access; the token is in this answer only.
 pub async fn create_grant(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<forge_files::NewGrant>,
@@ -231,7 +231,7 @@ pub async fn create_grant(
 
 /// Revokes a temporary SFTP access grant; open sessions close.
 pub async fn revoke_grant(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((id, grant)): Path<(ServerId, String)>,
 ) -> ApiResult<Json<Value>> {

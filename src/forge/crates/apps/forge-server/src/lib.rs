@@ -198,15 +198,20 @@ impl App {
         // Forge-managed SFTP gateway (temporary file access).
         let mut sftp_addr = None;
 
-        if let (true, Some(key)) = (state.config.sftp.enabled, state.sftp_host_key.clone()) {
+        if let (true, Some(key)) = (state.config.sftp.enabled, state.files_area.sftp_host_key.clone()) {
             let std_listener = std::net::TcpListener::bind(state.config.sftp.listen)?;
             std_listener.set_nonblocking(true)?;
             let listener = TcpListener::from_std(std_listener)?;
             let addr = listener.local_addr()?;
             sftp_addr = Some(addr);
-            let _ = state.sftp_bound.set(addr);
+            let _ = state.files_area.sftp_bound.set(addr);
             tracing::info!(addr = %addr, fingerprint = %key.fingerprint(), "SFTP gateway listening");
-            tasks.push(tokio::spawn(forge_file_gateway::serve(listener, key, state.files.clone(), rx.clone())));
+            tasks.push(tokio::spawn(forge_file_gateway::serve(
+                listener,
+                key,
+                state.files_area.files.clone(),
+                rx.clone(),
+            )));
         }
 
         tasks.push(tokio::spawn(tasks::agent_key_upkeep(state.clone(), rx.clone())));

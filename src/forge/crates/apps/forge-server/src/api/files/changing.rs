@@ -8,9 +8,9 @@ use forge_core::files::{FileOp, RootSpec};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -26,7 +26,7 @@ pub struct MkdirBody {
 
 /// Creates a directory (with `parents`, every missing folder on the way).
 pub async fn mkdir(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<MkdirBody>,
@@ -46,7 +46,7 @@ pub struct FromTo {
 
 /// Renames or moves a file or directory within a root.
 pub async fn move_entry(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<FromTo>,
@@ -62,7 +62,7 @@ pub async fn move_entry(
 
 /// Copies a file or directory tree within a root.
 pub async fn copy(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<FromTo>,
@@ -86,7 +86,7 @@ pub struct DeleteBody {
 
 /// Moves an entry to the trash, or deletes it permanently.
 pub async fn delete_entry(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<DeleteBody>,
@@ -107,7 +107,7 @@ pub struct SaveBody {
 
 /// Saves editor content atomically; `409` if the file changed since `version`.
 pub async fn save(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<SaveBody>,
