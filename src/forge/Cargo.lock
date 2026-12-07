@@ -2643,6 +2643,7 @@ dependencies = [
  "forge-secrets",
  "forge-ssh",
  "forge-store",
+ "forge-telemetry",
  "futures",
  "hex",
  "http",
@@ -2705,6 +2706,28 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "forge-telemetry"
+version = "0.0.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "forge-analytics-proto",
+ "forge-core",
+ "forge-pki",
+ "forge-proto",
+ "forge-secrets",
+ "forge-store",
+ "hex",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
