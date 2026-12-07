@@ -9,11 +9,10 @@ use serde_json::{Value, json};
 
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Runs one agent command as a job and waits up to `wait` for its result.
 pub async fn run_on_node(
-    state: &AppState,
+    state: &crate::platform::Platform,
     caller: &Caller,
     server: ServerId,
     command: Value,
@@ -25,7 +24,7 @@ pub async fn run_on_node(
 /// [`run_on_node`] for a stored principal (background reconcilers). The job
 /// runner re-authorizes the principal before every step, as for any job.
 pub async fn run_as(
-    state: &AppState,
+    state: &crate::platform::Platform,
     principal: forge_core::Principal,
     context: forge_core::AuthzContext,
     server: ServerId,
@@ -50,7 +49,7 @@ pub(crate) struct EndpointFlow<'a> {
 
 /// Runs `command`, optionally marked as sent by the endpoint flow.
 pub(crate) async fn submit_and_wait(
-    state: &AppState,
+    state: &crate::platform::Platform,
     principal: forge_core::Principal,
     context: forge_core::AuthzContext,
     server: ServerId,

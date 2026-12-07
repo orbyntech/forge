@@ -307,7 +307,7 @@ impl FromRequestParts<AppState> for RequestOrigin {
 /// host-only cookies and bearer authentication stop it there. Narrowing
 /// `allowed_hosts` restores rebinding protection.
 #[must_use]
-pub fn origin_header_ok(state: &AppState, request: &RequestOrigin, headers: &HeaderMap) -> bool {
+pub fn origin_header_ok(state: &crate::platform::Platform, request: &RequestOrigin, headers: &HeaderMap) -> bool {
     let Some(v) = headers.get(header::ORIGIN) else { return true };
     let Ok(o) = v.to_str() else { return false };
     let o = o.trim().trim_end_matches('/');

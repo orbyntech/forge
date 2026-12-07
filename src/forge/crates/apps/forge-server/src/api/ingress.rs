@@ -42,7 +42,7 @@ async fn members(state: &AppState, cluster: ClusterId) -> ApiResult<Vec<Server>>
 /// How to reach a node: its configured SSH endpoint, else the address its
 /// agent connects from (live, then the last saved facts), else its hostname
 /// (which only works where the control plane can resolve it).
-pub async fn node_address(state: &AppState, s: &Server) -> String {
+pub async fn node_address(state: &crate::platform::Platform, s: &Server) -> String {
     use forge_core::tags::FactsRepository;
 
     if let Ok(Some(e)) = state.store.get_ssh_endpoint(s.id).await

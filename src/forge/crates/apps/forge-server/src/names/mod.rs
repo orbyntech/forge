@@ -156,7 +156,7 @@ pub fn node_labels(servers: &[&Server], stored: &StoredLabels) -> HashMap<Server
 }
 
 /// A workspace's stored labels.
-pub async fn stored_labels(state: &AppState, ws: WorkspaceId) -> Result<StoredLabels, String> {
+pub async fn stored_labels(state: &crate::platform::Platform, ws: WorkspaceId) -> Result<StoredLabels, String> {
     Ok(state
         .store
         .list_node_labels(Some(ws))

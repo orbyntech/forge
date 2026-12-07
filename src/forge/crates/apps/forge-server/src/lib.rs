@@ -62,6 +62,7 @@ pub mod notifying;
 pub mod password_recovery;
 pub mod perms;
 pub mod pins;
+pub mod platform;
 pub mod privileged_approval;
 pub mod public_address;
 pub mod rate_limit;
