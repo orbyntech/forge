@@ -539,8 +539,8 @@ enablers, then extract one product area at a time.
 #### S4. Per-feature state (M)
 
 - **Work:** split `Services` into one state struct per product area, and let
-  each router take the state of its area (Axum `FromRef`). The concrete
-  `store` field stops being public.
+  each router take the state of its area (Axum `FromRef`). Store access
+  stays until S12 (see "Not in this step").
 - **Done when:** a handler can only reach the state of its own area.
 - **Not in this step:** taking away store access. Each area's state struct
   keeps it until that area is extracted (S5 to S12); S12 ends it.

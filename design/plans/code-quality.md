@@ -1728,6 +1728,17 @@ Found by the branch's quality review. These are not bugs, just debt to pay down 
 
 - **CODE-02, no compare-and-set on `put_service`:** `ServiceRepository::put_service` overwrites the whole row. Two writers (a webhook tag change and a console edit, or the webhook's compensating restore after a failed deploy) can lose each other's change. Add a version or `updated_at` precondition (`UPDATE … WHERE id = $1 AND updated_at = $2`) and return a conflict when it does not match.
 
+## Developer machines, left for later
+
+- **The docs build fails locally on CPUs without AVX2 (2026-12-06).**
+  `npm run build` in `docs/` stops at the search-index step: the prebuilt
+  `@pagefind/linux-x64` binary exits with `Illegal instruction` on an Intel
+  Xeon E5-2620 v2 (Ivy Bridge, no AVX2). CI's runners have AVX2, so the
+  published site and its search are built normally; only a local full build
+  on such a machine fails. Options when it matters: build the docs in CI
+  only on such machines, or skip the index locally (Pagefind's own
+  toolchain built from source would also work).
+
 ## fleet-sim findings, left for later (2026-12-05)
 
 Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
@@ -1781,6 +1792,15 @@ Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
   benchmark the real `forge-agent` process idled at 0.49 % of one core (three
   runs, 0.46 to 0.54 %), against 0.12 to 0.14 % on 2026-12-05. Still below
   the 1 % target. Recorded only, as performance work stopped.
+- **S4 cleared on the idle CPU peak; memory rose (2026-12-07, recorded
+  only).** The 1,000-agent idle peak after S4 was 175 % (144 to 182 %,
+  three runs), against 123 % in `BENCHMARKS.md`. An A/B on the same machine
+  and settings put the commit before S4 (`8ee9839`) at 151 % (141 to
+  192 %), so S4 did not change it: the busiest second is noisy, and the
+  published 123 % no longer reproduces on this machine. Resident memory did
+  move: 215 MB (210 to 220) after S4 against 201 MB (192 to 201) before,
+  every run above every earlier one. Not investigated, as performance work
+  stopped.
 - **Simulated agents fight over the node's fixed log ports.** Every agent in
   the `fleet-sim` process tries to open the node log receivers (5514 and 12201,
   UDP and TCP) and the log listener (5341). Only the first can bind, so a
