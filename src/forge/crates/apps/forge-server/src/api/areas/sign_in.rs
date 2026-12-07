@@ -6,21 +6,17 @@ use std::sync::Arc;
 
 use axum::extract::FromRef;
 use forge_audit::AuditLog;
-use forge_core::Clock;
-use forge_core::allowed_hosts::AllowedHosts;
 use forge_core::permissions::PermissionRepository;
 use forge_core::ports::{Authorizer, SettingsRepository};
-use forge_core::public_address::PublicAddress;
 use forge_identity::IdentityService;
 use forge_identity::oidc::{OidcProvider, PendingLogins};
 use forge_identity::passkeys::PasskeyService;
-use forge_store::Store;
 
 use crate::api::remote_sessions::RemoteSessions;
 use crate::captcha::Captchas;
 use crate::challenge::LoginChallenges;
-use crate::config::ServerConfig;
 use crate::password_recovery::PasswordRecovery;
+use crate::platform::Platform;
 use crate::rate_limit::Windows;
 use crate::state::AppState;
 use crate::throttle::LoginThrottle;
@@ -30,17 +26,16 @@ use crate::throttle::LoginThrottle;
 pub struct SignInState(Arc<SignIn>);
 
 /// The sign-in area: its own throttles, challenges and factor services, and
-/// the shared handles its handlers read.
+/// the shared handles its handlers read. Dereferences to the shared
+/// [`Platform`], whose store access ends when the area moves into
+/// `forge-identity` (S5).
 #[derive(Debug)]
 pub struct SignIn {
-    pub config: ServerConfig,
-    /// Store access ends when the area moves into `forge-identity` (S5).
-    pub store: Store,
+    pub platform: Arc<Platform>,
     /// Service accounts, which never sign in interactively (D-086).
     pub accounts: Arc<dyn PermissionRepository>,
     /// Server settings (the installer's initial password).
     pub settings: Arc<dyn SettingsRepository>,
-    pub clock: Arc<dyn Clock>,
     pub audit: Arc<AuditLog>,
     pub authz: Arc<dyn Authorizer>,
     pub identity: IdentityService,
@@ -57,10 +52,6 @@ pub struct SignIn {
     pub password_recovery: PasswordRecovery,
     /// Forgot-password requests per sign-in name and per client address.
     pub password_reset_requests: Windows<String>,
-    /// The console address used in links people follow (D-120).
-    pub public_address: PublicAddress,
-    /// Hosts the console answers on (D-167).
-    pub allowed_hosts: AllowedHosts,
     /// Browser terminal sessions, closed when a user's factors change.
     pub remote_sessions: RemoteSessions,
 }
@@ -68,17 +59,13 @@ pub struct SignIn {
 /// The handles the sign-in area shares with the rest of the server.
 #[derive(Debug)]
 pub struct SignInHandles {
-    pub config: ServerConfig,
-    pub store: Store,
-    pub clock: Arc<dyn Clock>,
+    pub platform: Arc<Platform>,
     pub audit: Arc<AuditLog>,
     pub authz: Arc<dyn Authorizer>,
     pub identity: IdentityService,
     pub passkeys: PasskeyService,
     pub oidc: Option<Arc<dyn OidcProvider>>,
     pub password_recovery: PasswordRecovery,
-    pub public_address: PublicAddress,
-    pub allowed_hosts: AllowedHosts,
     pub remote_sessions: RemoteSessions,
 }
 
@@ -87,11 +74,9 @@ impl SignInState {
     /// challenges and pending sign-ins.
     pub fn new(h: SignInHandles) -> Self {
         Self(Arc::new(SignIn {
-            config: h.config,
-            accounts: Arc::new(h.store.clone()),
-            settings: Arc::new(h.store.clone()),
-            store: h.store,
-            clock: h.clock,
+            accounts: Arc::new(h.platform.store.clone()),
+            settings: Arc::new(h.platform.store.clone()),
+            platform: h.platform,
             audit: h.audit,
             authz: h.authz,
             identity: h.identity,
@@ -103,8 +88,6 @@ impl SignInState {
             captchas: Captchas::default(),
             password_recovery: h.password_recovery,
             password_reset_requests: Windows::default(),
-            public_address: h.public_address,
-            allowed_hosts: h.allowed_hosts,
             remote_sessions: h.remote_sessions,
         }))
     }
@@ -115,6 +98,14 @@ impl Deref for SignInState {
 
     fn deref(&self) -> &SignIn {
         &self.0
+    }
+}
+
+impl Deref for SignIn {
+    type Target = Platform;
+
+    fn deref(&self) -> &Platform {
+        &self.platform
     }
 }
 

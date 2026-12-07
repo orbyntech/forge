@@ -5,32 +5,26 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
-use forge_core::Clock;
 use forge_core::analytics::AnalyticsReader;
-use forge_store::Store;
 
-use crate::agent_hub::CommandQueue;
 use crate::analytics_control::AnalyticsControl;
-use crate::config::ServerConfig;
 use crate::container_telemetry::ContainerTelemetry;
 use crate::log_signals::LogSignalService;
 use crate::logs::Logs;
 use crate::metrics::Telemetry;
+use crate::platform::Platform;
 use crate::state::AppState;
 
 /// What the telemetry handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct TelemetryState(Arc<TelemetryArea>);
 
-/// The telemetry area.
+/// The telemetry area. Dereferences to the shared [`Platform`], whose
+/// store access ends when the area moves into `forge-telemetry` (S6), and
+/// whose agent hub wakes a node's agent (not yet behind a port).
 #[derive(Debug)]
 pub struct TelemetryArea {
-    pub config: ServerConfig,
-    /// Store access ends when the area moves into `forge-telemetry` (S6).
-    pub store: Store,
-    pub clock: Arc<dyn Clock>,
-    /// Wakes a node's agent so it reports at once. Not yet behind a port.
-    pub hub: Arc<CommandQueue>,
+    pub platform: Arc<Platform>,
     /// Latest node metrics, probes and volumes in memory.
     pub telemetry: Arc<Telemetry>,
     pub analytics: Arc<dyn AnalyticsReader>,
@@ -56,6 +50,14 @@ impl Deref for TelemetryState {
 
     fn deref(&self) -> &TelemetryArea {
         &self.0
+    }
+}
+
+impl Deref for TelemetryArea {
+    type Target = Platform;
+
+    fn deref(&self) -> &Platform {
+        &self.platform
     }
 }
 

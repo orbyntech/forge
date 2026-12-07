@@ -765,38 +765,6 @@ impl Services {
             dist.clone(),
         ));
         let remote_sessions = crate::api::remote_sessions::RemoteSessions::default();
-        let sign_in = crate::api::areas::SignInState::new(crate::api::areas::SignInHandles {
-            config: config.clone(),
-            store: store.clone(),
-            clock: clock.clone(),
-            audit: audit.clone(),
-            authz: authz.clone(),
-            identity: identity.clone(),
-            passkeys,
-            oidc,
-            password_recovery,
-            public_address: public_address.clone(),
-            allowed_hosts: allowed_hosts.clone(),
-            remote_sessions: remote_sessions.clone(),
-        });
-        let access = crate::api::areas::AccessState::new(crate::api::areas::AccessHandles {
-            store: store.clone(),
-            policy: policy.clone(),
-            clock: clock.clone(),
-            authz: authz.clone(),
-        });
-        let telemetry_area = crate::api::areas::TelemetryState::new(crate::api::areas::TelemetryArea {
-            config: config.clone(),
-            store: store.clone(),
-            clock: clock.clone(),
-            hub: hub.clone(),
-            telemetry: telemetry.clone(),
-            analytics: analytics_client.clone(),
-            logs,
-            log_signals,
-            container_telemetry: container_telemetry.clone(),
-            analytics_control,
-        });
         let platform = Arc::new(crate::platform::Platform {
             config,
             store,
@@ -806,6 +774,30 @@ impl Services {
             signer,
             public_address,
             allowed_hosts,
+        });
+        let sign_in = crate::api::areas::SignInState::new(crate::api::areas::SignInHandles {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            authz: authz.clone(),
+            identity: identity.clone(),
+            passkeys,
+            oidc,
+            password_recovery,
+            remote_sessions: remote_sessions.clone(),
+        });
+        let access = crate::api::areas::AccessState::new(crate::api::areas::AccessHandles {
+            platform: platform.clone(),
+            policy: policy.clone(),
+            authz: authz.clone(),
+        });
+        let telemetry_area = crate::api::areas::TelemetryState::new(crate::api::areas::TelemetryArea {
+            platform: platform.clone(),
+            telemetry: telemetry.clone(),
+            analytics: analytics_client.clone(),
+            logs,
+            log_signals,
+            container_telemetry: container_telemetry.clone(),
+            analytics_control,
         });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
