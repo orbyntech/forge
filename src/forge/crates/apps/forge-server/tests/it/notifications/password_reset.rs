@@ -271,3 +271,33 @@ async fn the_system_email_password_is_write_only() {
     assert_eq!((s, v["status"].as_str()), (StatusCode::OK, Some("not_set")));
     h.app.stop().await;
 }
+
+#[tokio::test]
+async fn test_messages_are_limited_per_person() {
+    let h = start_lab().await;
+    let (admin, smtp) = with_system_email(&h).await;
+    let test = "/api/v1/server/system-email/test";
+
+    // Five a minute are sent...
+    for _ in 0..5 {
+        let (s, t) = admin.post(test, json!({})).await;
+        assert_eq!((s, t["sent"].as_bool()), (StatusCode::OK, Some(true)), "{t}");
+    }
+
+    // ...the sixth is refused before anything is sent.
+    let (s, e) = admin.post(test, json!({})).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{e}");
+    assert_eq!(smtp.mails().len(), 5, "the refused test reached no server");
+
+    // The limit is per person: another administrator still sends one.
+    let mut ops = user_with_role(&h, &admin, "ops@example.com", "platform_admin", "platform:root").await;
+    step_up(&mut ops).await;
+    let (s, t) = ops.post(test, json!({})).await;
+    assert_eq!((s, t["sent"].as_bool()), (StatusCode::OK, Some(true)), "{t}");
+
+    // And it is apart from reset links: the limited person still gets one.
+    let (s, _) = forgot(&h, ADMIN_EMAIL).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let mails = mails_to(&smtp, ADMIN_EMAIL, 6).await;
+    assert!(mails.iter().any(|m| body_text(m).contains("/reset-password#token=")), "no reset link sent");
+}
