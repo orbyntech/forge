@@ -15,6 +15,30 @@ pub const MAX_PER_ADDRESS: u32 = 50;
 /// Failures for one account from all addresses (distributed guessing). Far
 /// above [`MAX_FAILURES`], so one attacker cannot lock the owner out.
 pub const MAX_PER_ACCOUNT: u32 = 100;
+/// Wrong device codes a signed-in person may enter in 15 minutes.
+const MAX_WRONG_DEVICE_CODES: u32 = 10;
+
+/// What a person's device-code lookup found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeviceCodeLookup<T> {
+    /// The code names a pending request.
+    Found(T),
+    /// No pending request has that code; the failure was counted.
+    Unknown,
+    /// Too many wrong codes; the lookup did not run.
+    Throttled,
+}
+
+/// What a step-up authenticator code check found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StepUpCode {
+    /// The code is right; the person's wrong-code count was cleared.
+    Verified,
+    /// The code is wrong or missing; the failure was counted.
+    Wrong,
+    /// Too many wrong codes; the code was not checked.
+    Throttled,
+}
 
 /// One throttle key of a sign-in attempt with its limit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +139,46 @@ impl LoginThrottle {
         let (_, cutoff, _) = counts.select_nth_unstable(nth);
         let cutoff = *cutoff;
         map.retain(|_, v| *v > cutoff);
+    }
+
+    /// Looks up a device code for `user`, counting wrong codes per person.
+    pub fn device_code_lookup<T>(
+        &self,
+        user: forge_core::UserId,
+        lookup: impl FnOnce() -> Option<T>,
+    ) -> DeviceCodeLookup<T> {
+        let key = format!("device:{user}");
+        if !self.allowed_up_to(&key, MAX_WRONG_DEVICE_CODES) {
+            return DeviceCodeLookup::Throttled;
+        }
+
+        match lookup() {
+            Some(found) => DeviceCodeLookup::Found(found),
+            None => {
+                self.record_failure(&key);
+                DeviceCodeLookup::Unknown
+            }
+        }
+    }
+
+    /// Checks a step-up code for `user` under the person's step-up throttle,
+    /// shared by every session and every action that asks for a code.
+    /// `verify` runs only when the throttle allows it.
+    pub async fn step_up_code(&self, user: forge_core::UserId, verify: impl Future<Output = bool>) -> StepUpCode {
+        let key = format!("step-up:{user}");
+        if !self.allowed(&key) {
+            return StepUpCode::Throttled;
+        }
+
+        if !verify.await {
+            self.record_failure(&key);
+
+            return StepUpCode::Wrong;
+        }
+
+        self.reset(&key);
+
+        StepUpCode::Verified
     }
 
     pub fn reset(&self, key: &str) {

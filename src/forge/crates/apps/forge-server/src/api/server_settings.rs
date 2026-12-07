@@ -16,14 +16,11 @@
 //! need `system.update` on the platform and an MFA-verified session (or MFA
 //! turned off for the server).
 
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use forge_alerts::notify::SendOutcome;
-use forge_alerts::notify::direct::{DirectMail, accepted};
-use forge_alerts::notify::email::mail_plain;
+use forge_alerts::notify::direct::accepted;
 use forge_core::{Action, EntityRef};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -33,7 +30,7 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
-    AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView,
+    AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView, TestSendError,
 };
 
 /// Audit action of a public address change.
@@ -345,9 +342,6 @@ pub struct SystemEmailTestResult {
     pub error: Option<&'static str>,
 }
 
-/// Test messages per person per minute (they reach a real mailbox).
-const TESTS_PER_MINUTE: usize = 5;
-
 impl SystemEmailTestResult {
     fn new(to: String, outcome: SendOutcome) -> Self {
         Self {
@@ -379,24 +373,13 @@ pub async fn test_system_email(
         return Err(ApiError::bad_request("to: your account has no email address; name one"));
     }
 
-    let key = format!("system-email-test:{}", caller.session.user.id);
-    if !state.sign_in.password_reset_requests.allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
-        return Err(ApiError::throttled("too many test messages; wait a minute"));
-    }
+    let allow = |key: &str, limit, window| state.sign_in.password_reset_requests.allow(&key.to_owned(), limit, window);
+    let server = state.public_address.get();
 
-    let mail = DirectMail {
-        to: to.clone(),
-        subject: "[TEST] System email from Orbyn Forge".into(),
-        body: format!(
-            "This is a test of the system email of the Orbyn Forge server {}.\n\n\
-             Forge sends password reset links and account notices this way.\n",
-            mail_plain(&state.public_address.get()),
-        ),
-    };
-
-    let outcome = match state.system_email.send(&mail).await {
+    let outcome = match state.system_email.send_test(caller.session.user.id, &to, &server, allow).await {
         Ok(o) => o,
-        Err(SendError::NotConfigured) => {
+        Err(TestSendError::Throttled) => return Err(ApiError::throttled("too many test messages; wait a minute")),
+        Err(TestSendError::Send(SendError::NotConfigured)) => {
             caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "no system email server is set").await;
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
@@ -404,7 +387,7 @@ pub async fn test_system_email(
                 "set up the system email SMTP server first",
             ));
         }
-        Err(SendError::Store(e)) => return Err(e.into()),
+        Err(TestSendError::Send(SendError::Store(e))) => return Err(e.into()),
     };
 
     let result = SystemEmailTestResult::new(to, outcome);

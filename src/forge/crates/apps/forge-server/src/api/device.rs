@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use crate::api::areas::ConnectorsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use crate::throttle::DeviceCodeLookup;
 
 pub const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// How long a person has to approve.
@@ -36,8 +37,6 @@ const MAX_PENDING: usize = 1000;
 const MAX_PENDING_PER_ADDRESS: usize = 5;
 /// Unambiguous letters (no vowels, so no words; no I/O/L/U lookalikes).
 const ALPHABET: &[u8] = b"BCDFGHJKMNPQRSTVWXZ";
-/// Wrong codes a signed-in person may enter in 15 minutes.
-const MAX_WRONG_CODES: u32 = 10;
 
 #[derive(Debug, Clone)]
 enum Decision {
@@ -267,30 +266,28 @@ fn console_caller(caller: &Caller) -> ApiResult<()> {
 
 /// Looks up a code for the console, counting (and auditing) wrong codes per person.
 async fn find(state: &ConnectorsState, caller: &Caller, code: &str) -> ApiResult<String> {
-    let key = format!("device:{}", caller.session.user.id);
-    if !state.sign_in.login_throttle.allowed_up_to(&key, MAX_WRONG_CODES) {
-        caller
-            .audit_denied(
-                forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,
-                &EntityRef::platform(),
-                None,
-                "too many wrong codes",
-            )
-            .await;
-        return Err(ApiError::throttled("too many wrong codes; wait a while"));
-    }
-
-    let found =
+    let lookup = state.sign_in.login_throttle.device_code_lookup(caller.session.user.id, || {
         normalise(code).filter(|c| {
             state.device_requests.0.lock().is_ok_and(|m| {
                 m.get(c).is_some_and(|e| e.at.elapsed() < TTL && matches!(e.decision, Decision::Pending))
             })
-        });
+        })
+    });
 
-    match found {
-        Some(c) => Ok(c),
-        None => {
-            state.sign_in.login_throttle.record_failure(&key);
+    match lookup {
+        DeviceCodeLookup::Found(c) => Ok(c),
+        DeviceCodeLookup::Throttled => {
+            caller
+                .audit_denied(
+                    forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,
+                    &EntityRef::platform(),
+                    None,
+                    "too many wrong codes",
+                )
+                .await;
+            Err(ApiError::throttled("too many wrong codes; wait a while"))
+        }
+        DeviceCodeLookup::Unknown => {
             caller
                 .audit_denied(
                     forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,
