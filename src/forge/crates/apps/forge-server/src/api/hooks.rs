@@ -78,7 +78,7 @@ pub async fn fire(
     Query(q): Query<TagQuery>,
     body: Bytes,
 ) -> Response {
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     if !state.webhooks.allow_ip(ip) {
         return answer(StatusCode::TOO_MANY_REQUESTS, "too many requests");
     }
@@ -271,7 +271,7 @@ pub async fn job(
     headers: HeaderMap,
     Path((token, job)): Path<(String, JobId)>,
 ) -> Response {
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     if !state.webhooks.allow_ip(ip) {
         return answer(StatusCode::TOO_MANY_REQUESTS, "too many requests");
     }

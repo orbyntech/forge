@@ -119,7 +119,7 @@ pub async fn authorize(
         return oauth_error("invalid_client", "device sign-in is for Forge's own apps");
     }
 
-    let from = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let from = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     let device_code = forge_secrets::crypto::random_token::<32>();
 
     let Ok(mut m) = state.device_requests.0.lock() else {

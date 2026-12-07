@@ -63,7 +63,7 @@ fn request_allowed(state: &SignIn, login: &str, ip: IpAddr) -> bool {
     let local = ip.is_loopback() || ip.to_canonical().is_loopback();
     let by_address = local
         || state.password_reset_requests.allow(
-            &format!("ip:{}", crate::rate_limit::client_key(ip)),
+            &format!("ip:{}", forge_core::client_address::client_key(ip)),
             PER_ADDRESS,
             WINDOW,
         );
@@ -84,7 +84,7 @@ pub async fn request(
         return Err(ApiError::bad_request("login: a username or email"));
     }
 
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     super::session::check_challenge(&state, (req.challenge_id.as_deref(), req.nonce.as_deref()), &login, ip)?;
 
     if !request_allowed(&state, &login, ip) {
@@ -105,7 +105,7 @@ pub struct ResetToken {
 
 /// Wrong links and codes count against the client address.
 fn confirm_key(ip: IpAddr) -> String {
-    format!("password-reset:{}", crate::rate_limit::client_key(ip))
+    format!("password-reset:{}", forge_core::client_address::client_key(ip))
 }
 
 fn checked_token(state: &SignIn, token: &str, ip: IpAddr) -> ApiResult<()> {
@@ -139,7 +139,7 @@ pub async fn check(
     headers: HeaderMap,
     Json(req): Json<ResetToken>,
 ) -> ApiResult<Json<ResetLinkInfo>> {
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     checked_token(&state, &req.token, ip)?;
     let info = state.password_recovery.inspect(&req.token).await.map_err(|e| refused(&state, e, ip))?;
 
@@ -165,7 +165,7 @@ pub async fn confirm(
     headers: HeaderMap,
     Json(req): Json<ResetConfirm>,
 ) -> ApiResult<StatusCode> {
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     checked_token(&state, &req.token, ip)?;
     let user = state
         .password_recovery

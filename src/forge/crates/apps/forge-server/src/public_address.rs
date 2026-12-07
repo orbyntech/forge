@@ -10,7 +10,7 @@ use forge_core::ports::SettingsRepository;
 use forge_core::public_address::{LAST_ADMIN_KEY, PublicAddress, SETTING_KEY};
 use forge_core::{DomainError, DomainResult, Timestamp};
 
-use crate::throttle::TrustedNet;
+use crate::client_addr::TrustedNet;
 
 /// Why a public address was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -328,7 +328,7 @@ pub fn cookies_secure(
     peer: std::net::SocketAddr,
     trusted: &[TrustedNet],
 ) -> bool {
-    cookie_secure || crate::throttle::forwarded_https(headers, peer, trusted)
+    cookie_secure || crate::client_addr::forwarded_https(headers, peer, trusted)
 }
 
 #[cfg(test)]

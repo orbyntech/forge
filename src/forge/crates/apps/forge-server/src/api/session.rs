@@ -57,7 +57,7 @@ pub async fn challenge(
         return Ok(Json(json!({ "required": false })));
     }
 
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     let c = state
         .login_challenges
         .issue(q.login.as_deref(), Some(ip))
@@ -83,7 +83,7 @@ pub async fn captcha(
     headers: HeaderMap,
     Query(q): Query<ChallengeQuery>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     let threshold = state.config.security.captcha_after_failures;
     if !state.captchas.required(q.login.as_deref(), ip, threshold) {
         return Ok(Json(json!({ "required": false })));
@@ -189,7 +189,7 @@ pub async fn login(
 
     // Limits per account-and-address, per address and per account (see
     // `throttle::login_keys`): spraying and lockouts of the real owner.
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     let limits = crate::throttle::login_keys(&key, ip);
     if !limits.iter().all(|l| state.login_throttle.allowed_up_to(&l.key, l.max)) {
         return Err(ApiError::throttled("too many failed attempts; try later"));
