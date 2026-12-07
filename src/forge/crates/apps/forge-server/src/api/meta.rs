@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::State;
 use serde::Serialize;
 
-use crate::state::AppState;
+use crate::api::areas::AdminState;
 
 #[derive(Debug, Serialize)]
 pub struct VersionInfo {
@@ -40,7 +40,7 @@ pub struct Capabilities {
     pub capabilities: Vec<Capability>,
 }
 
-pub async fn capabilities(State(state): State<AppState>) -> Json<Capabilities> {
+pub async fn capabilities(State(state): State<AdminState>) -> Json<Capabilities> {
     let c = |id, enabled| Capability { id, version: 1, enabled };
 
     // A store error hides the link rather than failing discovery.
@@ -97,7 +97,7 @@ pub async fn capabilities(State(state): State<AppState>) -> Json<Capabilities> {
     })
 }
 
-pub async fn health(State(state): State<AppState>) -> Result<&'static str, crate::error::ApiError> {
+pub async fn health(State(state): State<AdminState>) -> Result<&'static str, crate::error::ApiError> {
     state.store.ping().await?;
     Ok("ok")
 }

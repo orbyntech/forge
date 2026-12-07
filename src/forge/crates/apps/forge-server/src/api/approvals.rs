@@ -18,9 +18,9 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 use super::mcp::{McpRouter, explain};
+use crate::api::areas::AdminState;
 use crate::auth::{ApprovalExec, CSRF_HEADER, Caller};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// What the console and the agent see. The stored request is the tool's
 /// arguments: data from an AI agent, shown as data.
@@ -45,7 +45,11 @@ pub struct ListQuery {
 }
 
 /// `GET /api/v1/approvals`: your approvals, newest first.
-pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
+pub async fn list(
+    State(state): State<AdminState>,
+    caller: Caller,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Value>> {
     if caller.session.connection.is_some() {
         return Err(ApiError::forbidden("connectors read only their own requests (forge_approval_status)"));
     }
@@ -70,7 +74,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query
     Ok(Json(json!({ "approvals": items })))
 }
 
-async fn load(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Approval> {
+async fn load(state: &AdminState, caller: &Caller, id: &str) -> ApiResult<Approval> {
     let a = state.store.get_approval(id).await?.ok_or_else(|| ApiError::not_found("approval not found"))?;
     let own = a.user_id == caller.session.user.id
         && caller.session.connection.as_ref().is_none_or(|c| a.connection_id.as_deref() == Some(c.id.as_str()));
@@ -88,7 +92,7 @@ async fn load(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Approval
 
 /// `GET /api/v1/approvals/{id}`: one approval; also what
 /// `forge_approval_status` reads for the agent that asked.
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn get(State(state): State<AdminState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let a = load(&state, &caller, &id).await?;
     Ok(Json(view(&a, state.clock.now().0)))
 }
@@ -138,7 +142,7 @@ async fn refused(caller: &Caller, a: &Approval, e: ApiError) -> ApiError {
 /// still enabled, and the connection's mode, under the server's current
 /// `[mcp] max_mode`, still allows the tool. Each may have changed since the
 /// request was queued.
-async fn still_permitted(state: &AppState, a: &Approval) -> ApiResult<()> {
+async fn still_permitted(state: &AdminState, a: &Approval) -> ApiResult<()> {
     if !state.config.mcp.enabled {
         return Err(ApiError::conflict("AI connectors are turned off on this Forge"));
     }
@@ -163,7 +167,7 @@ async fn still_permitted(state: &AppState, a: &Approval) -> ApiResult<()> {
 }
 
 /// `POST /api/v1/approvals/{id}/deny`: the owner, in the console or the CLI.
-pub async fn deny(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn deny(State(state): State<AdminState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let a = load(&state, &caller, &id).await?;
     if let Err(e) = owner_not_connector(&caller, &a) {
         return Err(refused(&caller, &a, e).await);
@@ -188,7 +192,7 @@ pub async fn deny(State(state): State<AppState>, caller: Caller, Path(id): Path<
 
 /// `POST /api/v1/approvals/{id}/approve`: runs the request once as you.
 pub async fn approve(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Extension(router): Extension<McpRouter>,
     headers: HeaderMap,

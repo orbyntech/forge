@@ -49,7 +49,6 @@ pub struct Services {
     pub docker: Arc<crate::docker_engine::DockerEngines>,
     /// Keeps services in their desired state (D-177).
     pub reconciler: Arc<crate::reconcile::ServiceReconciler>,
-    pub plugins: Arc<PluginHost>,
     pub ca: Arc<CertificateAuthority>,
     /// The control-plane key agents pin and its rotation (D-167).
     pub agent_keys: Arc<crate::agent_keys::AgentKeys>,
@@ -77,8 +76,6 @@ pub struct Services {
     pub remote: crate::api::areas::RemoteState,
     /// The telemetry area's state (S4): logs, metrics, analytics settings.
     pub telemetry_area: crate::api::areas::TelemetryState,
-    /// Per-user pins in the console sidebar.
-    pub pins: Arc<crate::pins::PinService>,
     /// Logs and metrics of every Docker container on the nodes.
     pub container_telemetry: Arc<crate::container_telemetry::ContainerTelemetry>,
     /// Observations: validation, freshness and transitions (D-085).
@@ -112,8 +109,9 @@ pub struct Services {
     /// The health and alerting area's state (S4): alerts, notifications,
     /// silences, observations, service health checks.
     pub health_area: crate::api::areas::HealthState,
-    /// The SMTP server Forge sends account mail through (#57).
-    pub system_email: crate::system_email::SystemEmail,
+    /// The administration area's state (S4): settings, plugins, the vault,
+    /// jobs, audit and the other modules that stay in `forge-server`.
+    pub admin: crate::api::areas::AdminState,
 }
 
 impl std::ops::Deref for Services {
@@ -857,6 +855,20 @@ impl Services {
             signed_out: signed_out.clone(),
             remote_sessions: remote_sessions.clone(),
         });
+        let admin = crate::api::areas::AdminState::new(crate::api::areas::AdminArea {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            identity: identity.clone(),
+            envelope: envelope.clone(),
+            events: events.clone(),
+            plugins,
+            pins,
+            system_email,
+            sign_in: sign_in.clone(),
+            tenancy: tenancy.clone(),
+            remote_sessions: remote_sessions.clone(),
+            nodes: nodes.clone(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -881,7 +893,6 @@ impl Services {
             access,
             docker,
             reconciler,
-            plugins,
             ca,
             agent_keys,
             events,
@@ -897,7 +908,6 @@ impl Services {
             analytics_maps,
             telemetry_area,
             remote,
-            pins,
             container_telemetry,
             health,
             files_area,
@@ -913,7 +923,7 @@ impl Services {
             workloads,
             ingress,
             nodes,
-            system_email,
+            admin,
         });
 
         // The rollout job reaches endpoints and health through the API (#73).

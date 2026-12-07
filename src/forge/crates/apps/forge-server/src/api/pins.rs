@@ -14,10 +14,10 @@ use forge_core::{Action, EntityKind, EntityRef, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::pins::{AUDIT_PIN_ADD, AUDIT_PIN_REMOVE, AUDIT_PIN_REORDER, PinError};
-use crate::state::AppState;
 
 /// One pin as the console shows it.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -65,7 +65,7 @@ fn me(caller: &Caller) -> EntityRef {
 }
 
 /// The caller's pins, in order, without the ones they cannot view.
-pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<PinList>> {
+pub async fn list(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<PinList>> {
     let resolved = state.pins.list(caller.session.user.id).await?;
     let allowed = caller.can_many(Action::View, resolved.iter().map(|r| r.target.entity.clone()).collect()).await;
     let items = resolved
@@ -87,7 +87,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Js
 
 /// Pins an entity the caller can view, at the end. Idempotent.
 pub async fn add(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path((kind, id)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
@@ -110,7 +110,7 @@ pub async fn add(
 
 /// Unpins an entity. Idempotent.
 pub async fn remove(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path((kind, id)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
@@ -124,7 +124,7 @@ pub async fn remove(
 
 /// Reorders the caller's pins. Unknown entries are ignored.
 pub async fn reorder(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(body): Json<PinOrder>,
 ) -> ApiResult<StatusCode> {

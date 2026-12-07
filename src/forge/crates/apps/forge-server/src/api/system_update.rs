@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 use crate::update;
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
@@ -39,11 +39,11 @@ pub struct View {
     pub feed_url: String,
 }
 
-fn public_key(state: &AppState) -> String {
+fn public_key(state: &AdminState) -> String {
     state.config.update.public_key.clone().unwrap_or_else(|| update::RELEASE_PUBLIC_KEY.to_owned())
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<View>> {
+pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<View>> {
     let mut status = update::status();
     status.enabled = state.config.update.enabled;
     let can_update = caller.can(Action::SystemUpdate, EntityRef::platform()).await;
@@ -51,7 +51,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Jso
     Ok(Json(View { status, can_update, target: update::target(), feed_url: state.config.update.feed_url.clone() }))
 }
 
-pub async fn check(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<View>> {
+pub async fn check(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<View>> {
     caller.authorize(Action::SystemUpdate, EntityRef::platform()).await?;
     let status = update::check(&state.config.update.feed_url, state.clock.now().0)
         .await
@@ -65,7 +65,7 @@ pub async fn check(State(state): State<AppState>, caller: Caller) -> ApiResult<J
     }))
 }
 
-fn list_url(state: &AppState) -> String {
+fn list_url(state: &AdminState) -> String {
     update::releases_url(&state.config.update.feed_url, state.config.update.releases_url.as_deref())
 }
 
@@ -94,7 +94,7 @@ fn release_views(list: Vec<update::Release>) -> Vec<ReleaseView> {
 
 /// `GET /system/update/releases`: `view` on the platform. Releases newer
 /// than or equal to this version, newest first.
-pub async fn releases(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Value>> {
+pub async fn releases(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::platform()).await?;
     let list = update::list_releases(&list_url(&state))
         .await
@@ -129,7 +129,7 @@ fn upgrade_allowed(version: &str, current: &str) -> Result<(), String> {
 
 /// SQLite: a consistent copy with `VACUUM INTO`; other databases are left to
 /// their own backups.
-async fn backup(state: &AppState, from: &str) -> Result<Option<PathBuf>, String> {
+async fn backup(state: &AdminState, from: &str) -> Result<Option<PathBuf>, String> {
     let url = state.config.database_url();
     if !url.starts_with("sqlite:") {
         return Ok(None);
@@ -149,7 +149,7 @@ async fn refuse<T>(caller: &Caller, msg: String) -> ApiResult<T> {
 }
 
 pub async fn apply(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(req): Json<ApplyRequest>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
@@ -236,14 +236,14 @@ pub async fn apply(
 
 /// Starts the agent follow-up recorded with a completed update (call after
 /// [`update::mark_serving`]). Runs in the background.
-pub fn start_agent_follow_up(state: &AppState, applied: &update::Applied) {
+pub fn start_agent_follow_up(state: &AdminState, applied: &update::Applied) {
     if let Some(f) = applied.agents.clone() {
         tokio::spawn(super::agent_updates::update_follow_up(state.nodes.clone(), f));
     }
 }
 
 /// Checks the feed every six hours (first check a minute after start).
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn run(state: AdminState, mut shutdown: watch::Receiver<bool>) {
     if !state.config.update.enabled {
         return;
     }

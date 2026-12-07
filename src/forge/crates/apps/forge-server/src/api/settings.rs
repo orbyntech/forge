@@ -16,9 +16,9 @@ use forge_core::{Action, EntityKind, EntityRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::AdminState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Setting keys: `[a-z][a-z0-9_.-]{0,63}`.
 #[must_use]
@@ -71,7 +71,7 @@ fn reserved(key: &str) -> ApiResult<()> {
     Ok(())
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Value>> {
+pub async fn get(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let users = state.store.list_users().await?;
     let mfa = users.iter().filter(|u| u.totp_secret_sealed.is_some()).count();
@@ -126,7 +126,7 @@ pub struct SettingValue {
 }
 
 pub async fn put(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(key): Path<String>,
@@ -153,7 +153,7 @@ pub async fn put(
 }
 
 pub async fn delete(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(key): Path<String>,
@@ -168,7 +168,7 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn list_keys(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Vec<ApiKey>>> {
+pub async fn list_keys(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<Vec<ApiKey>>> {
     Ok(Json(state.store.list_api_keys(caller.session.user.id).await?))
 }
 
@@ -308,7 +308,7 @@ pub(crate) async fn mint_key(
 }
 
 pub async fn create_key(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(req): Json<NewKey>,
 ) -> ApiResult<(StatusCode, Json<CreatedKey>)> {
@@ -368,7 +368,7 @@ pub async fn create_key(
 }
 
 pub async fn delete_key(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
@@ -395,7 +395,7 @@ pub async fn delete_key(
 /// `GET /users/{id}/api-keys`: a user's API keys (no secrets). Platform
 /// `user.manage`.
 pub async fn list_user_keys(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(user): Path<forge_core::UserId>,
 ) -> ApiResult<Json<Vec<ApiKey>>> {
@@ -406,7 +406,7 @@ pub async fn list_user_keys(
 /// `DELETE /users/{id}/api-keys/{key}`: revokes one of a user's keys.
 /// Platform `user.manage`; no MFA, so removing access is never held up.
 pub async fn delete_user_key(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path((user, id)): Path<(forge_core::UserId, String)>,
 ) -> ApiResult<StatusCode> {
@@ -426,7 +426,7 @@ pub async fn delete_user_key(
 
 /// `DELETE /users/{id}/api-keys`: revokes all of a user's keys.
 pub async fn delete_user_keys(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(user): Path<forge_core::UserId>,
 ) -> ApiResult<Json<serde_json::Value>> {

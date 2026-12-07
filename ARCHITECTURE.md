@@ -738,22 +738,31 @@ Three things make the extractions possible, and the plan builds them first:
    engine, agent hub, command signer, console address checks) are one
    `Platform` (`forge-server/src/platform.rs`); `Services` dereferences to
    it, and shared helpers such as the node command runner take `&Platform`.
-   In progress (S4): the sign-in area (`SignInState`) and the access area
-   (`AccessState`: access profiles, groups, console capabilities), the
-   telemetry area (`TelemetryState`) and the remote-access area
-   (`RemoteState`: tunnels, terminals, container shells, Docker endpoints)
-   the health and alerting area (`HealthState`) and the nodes area
-   (`NodesState`: servers, facts, names, agents, packages, clusters, the
-   fabric, Swarm membership) and the ingress area (`IngressState`: sites,
-   routing, ingress DNS, certificates), the stacks area (`StacksState`)
-   and the workloads area (`WorkloadsState`: services, releases, service
-   files, registries, deploy webhooks, Docker resources) and the file
-   explorer (`FilesState`: files on nodes, uploads, SFTP grants) and the
-   connectors area (`ConnectorsState`: the OAuth server, connector consent,
-   device sign-in, MCP) and the tenancy area (`TenancyState`: users,
-   workspaces, role bindings, projects, service accounts, tags)
-   are done. An area's
-   state keeps its store access until the area is extracted.
+   Done (S4); every handler takes one of these:
+   - sign-in (`SignInState`) and access (`AccessState`: access profiles,
+     groups, console capabilities);
+   - telemetry (`TelemetryState`) and remote access (`RemoteState`:
+     tunnels, terminals, container shells, Docker endpoints);
+   - health and alerting (`HealthState`) and nodes (`NodesState`: servers,
+     facts, names, agents, packages, clusters, the fabric, Swarm
+     membership);
+   - ingress (`IngressState`: sites, routing, ingress DNS, certificates),
+     stacks (`StacksState`) and workloads (`WorkloadsState`: services,
+     releases, service files, registries, deploy webhooks, Docker
+     resources);
+   - the file explorer (`FilesState`), connectors (`ConnectorsState`: the
+     OAuth server, connector consent, device sign-in, MCP) and tenancy
+     (`TenancyState`: users, workspaces, role bindings, projects, service
+     accounts, tags);
+   - administration (`AdminState`: settings, server settings and update,
+     audit, jobs, events, plugins, pins, the vault, onboarding, approvals),
+     the modules that stay in `forge-server`.
+
+   Only the router, the request middleware (authentication, idempotency)
+   and the rollout-effects port wired in `state.rs` see the whole state. An
+   area that needs another holds that area's state as a field marked
+   "Cross-area". An area's state keeps its store access until the area is
+   extracted.
 
 The other three large crates follow the same rule once the server is done:
 `forge-catalog` moves to the domain layer and is split by area,
