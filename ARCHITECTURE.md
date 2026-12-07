@@ -745,7 +745,9 @@ Three things make the extractions possible, and the plan builds them first:
    the health and alerting area (`HealthState`) and the nodes area
    (`NodesState`: servers, facts, names, agents, packages, clusters, the
    fabric, Swarm membership) and the ingress area (`IngressState`: sites,
-   routing, ingress DNS, certificates) and the stacks area (`StacksState`)
+   routing, ingress DNS, certificates), the stacks area (`StacksState`)
+   and the workloads area (`WorkloadsState`: services, releases, service
+   files, registries, deploy webhooks, Docker resources)
    are done. An area's
    state keeps its store access until the area is extracted.
 

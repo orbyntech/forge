@@ -18,10 +18,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::services::{ns_ref, svc_ref};
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::ApiResult;
 use crate::service_files::{AUDIT_APPLY, AUDIT_PLAN, AUDIT_SCALE, Applied, Applier, FileRequest, ServicesPlan, counts};
-use crate::state::AppState;
 
 /// A services file and the environment it is for.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -55,7 +55,7 @@ pub struct ExportView {
 
 /// Plans a services file: what would be created, changed, moved and removed.
 pub async fn plan(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Json(input): Json<FileInput>,
 ) -> ApiResult<Json<ServicesPlan>> {
@@ -70,7 +70,7 @@ pub async fn plan(
 
 /// Applies a services file.
 pub async fn apply(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Json(input): Json<FileInput>,
 ) -> ApiResult<Json<Applied>> {
@@ -85,7 +85,7 @@ pub async fn apply(
 
 /// Changes the number of nodes a service runs on and deploys it on the new ones.
 pub async fn scale(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(input): Json<ScaleInput>,
@@ -100,7 +100,7 @@ pub async fn scale(
 
 /// One service as a services file.
 pub async fn export_service(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<ExportView>> {
@@ -112,7 +112,7 @@ pub async fn export_service(
 
 /// Every container and native service of an environment as a services file.
 pub async fn export_environment(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<EnvironmentId>,
 ) -> ApiResult<Json<ExportView>> {
@@ -140,7 +140,7 @@ async fn authorize_plan(caller: &Caller, plan: &ServicesPlan) -> ApiResult<()> {
     Ok(())
 }
 
-async fn run(state: &AppState, caller: &Caller, plan: ServicesPlan, audit: &str) -> ApiResult<Json<Applied>> {
+async fn run(state: &WorkloadsState, caller: &Caller, plan: ServicesPlan, audit: &str) -> ApiResult<Json<Applied>> {
     let env = plan.environment_id;
     let ws = plan.workspace_id;
     let who = Applier { principal: caller.principal(), context: caller.ctx() };

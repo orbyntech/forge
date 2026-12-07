@@ -11,9 +11,9 @@ use forge_core::{Action, EntityRef, WebhookId, WorkspaceId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::{Caller, Ws};
 use crate::error::ApiResult;
-use crate::state::AppState;
 use crate::webhooks::{Minted, WebhookInput};
 
 pub const AUDIT_CREATE: &str = "webhook.create";
@@ -49,7 +49,7 @@ impl From<WebhookBody> for WebhookInput {
 }
 
 /// The creator must be able to deploy the target: a delivery runs as them.
-async fn authorize_target(state: &AppState, caller: &Caller, target: WebhookTarget) -> ApiResult<WorkspaceId> {
+async fn authorize_target(state: &WorkloadsState, caller: &Caller, target: WebhookTarget) -> ApiResult<WorkspaceId> {
     match target {
         WebhookTarget::Service { id } => {
             let app = super::services::load_own(state, id).await?;
@@ -64,13 +64,13 @@ async fn authorize_target(state: &AppState, caller: &Caller, target: WebhookTarg
     }
 }
 
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Webhook>>> {
+pub async fn list(State(state): State<WorkloadsState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Webhook>>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     Ok(Json(state.webhooks.repo.list_webhooks(ws).await?))
 }
 
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(body): Json<WebhookBody>,
@@ -95,7 +95,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(minted)))
 }
 
-async fn owned(state: &AppState, caller: &Caller, id: WebhookId) -> ApiResult<Webhook> {
+async fn owned(state: &WorkloadsState, caller: &Caller, id: WebhookId) -> ApiResult<Webhook> {
     let w = state.webhooks.get(id).await?;
     caller.authorize(Action::WebhookManage, EntityRef::workspace(w.workspace_id)).await?;
     authorize_target(state, caller, w.target).await?;
@@ -104,7 +104,7 @@ async fn owned(state: &AppState, caller: &Caller, id: WebhookId) -> ApiResult<We
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<WebhookId>,
     Json(body): Json<WebhookBody>,
@@ -124,7 +124,7 @@ pub async fn update(
 }
 
 pub async fn rotate(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<WebhookId>,
 ) -> ApiResult<Json<Minted>> {
@@ -135,7 +135,11 @@ pub async fn rotate(
     Ok(Json(minted))
 }
 
-pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<WebhookId>) -> ApiResult<StatusCode> {
+pub async fn delete(
+    State(state): State<WorkloadsState>,
+    caller: Caller,
+    Path(id): Path<WebhookId>,
+) -> ApiResult<StatusCode> {
     let w = owned(&state, &caller, id).await?;
     state.webhooks.delete(id).await?;
     caller
@@ -151,7 +155,7 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
 }
 
 pub async fn deliveries(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<WebhookId>,
 ) -> ApiResult<Json<Vec<Delivery>>> {

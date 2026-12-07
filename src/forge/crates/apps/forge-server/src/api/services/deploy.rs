@@ -8,10 +8,10 @@ use forge_core::ports::{InstallationRepository, ServiceRepository};
 use forge_core::{Action, ServerId, ServiceId};
 use serde_json::json;
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::app::build_spec;
-use crate::state::AppState;
 
 use super::*;
 
@@ -26,7 +26,7 @@ pub(crate) enum Approvals {
 }
 
 /// Submits one action on `app`'s instance on `server` as the caller.
-pub(crate) async fn submit(state: &AppState, caller: &Caller, req: Submit<'_>) -> ApiResult<Job> {
+pub(crate) async fn submit(state: &WorkloadsState, caller: &Caller, req: Submit<'_>) -> ApiResult<Job> {
     let job = crate::service_jobs::app_action_job(crate::service_jobs::AppActionRequest {
         app: req.app,
         server: req.server,
@@ -61,7 +61,7 @@ impl<'a> Submit<'a> {
 }
 
 pub async fn deploy(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
@@ -71,7 +71,7 @@ pub async fn deploy(
 /// Deploys service `id` on its nodes as `caller`; `approvals` says whether
 /// an earlier approval of its privileged settings may stand in.
 pub(crate) async fn deploy_service(
-    state: &AppState,
+    state: &WorkloadsState,
     caller: &Caller,
     id: ServiceId,
     approvals: Approvals,
@@ -203,7 +203,7 @@ pub(crate) async fn deploy_service(
 /// missing (`package.manage`, MFA-guarded): Docker Engine for a container,
 /// the App Store runtimes it depends on. A deploy waits for them.
 pub(crate) async fn install_runtimes(
-    state: &AppState,
+    state: &WorkloadsState,
     caller: &Caller,
     app: &Service,
     nodes: &[ServerId],

@@ -23,10 +23,10 @@ use forge_core::{EntityKind, EntityRef, ServerId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::agent_command::{parse_command, required_action};
-use crate::state::AppState;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ContainerRequest {
@@ -64,7 +64,7 @@ pub fn valid_container_id(s: &str) -> bool {
 const QUICK_WAIT: Duration = Duration::from_secs(25);
 
 pub async fn run(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(server_id): Path<ServerId>,
     Json(req): Json<ContainerRequest>,

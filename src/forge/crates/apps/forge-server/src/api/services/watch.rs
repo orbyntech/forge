@@ -7,9 +7,9 @@ use forge_core::{Action, ServiceId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -26,7 +26,7 @@ pub struct WatchInput {
 
 /// `GET /services/{id}/watch`: the service's watched tag, or `null`.
 pub async fn get_watch(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<Option<crate::tag_watch::Watch>>> {
@@ -40,7 +40,7 @@ pub async fn get_watch(
 /// server checks the registry every `interval_minutes` and redeploys when
 /// the digest changes, as the caller (`deploy` on the service).
 pub async fn set_watch(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(input): Json<WatchInput>,
@@ -86,7 +86,7 @@ pub async fn set_watch(
 
 /// `DELETE /services/{id}/watch`: stop following the tag.
 pub async fn delete_watch(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<StatusCode> {

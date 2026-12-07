@@ -8,9 +8,9 @@ use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, ServiceId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// A service as an authorization resource. Its parents are its environment
 /// and the workspace, so grants there cover it too (#13).
@@ -57,7 +57,7 @@ pub struct ListQuery {
 }
 
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<AppView>>> {
@@ -131,7 +131,11 @@ pub(crate) async fn load_own(state: &crate::platform::Platform, id: ServiceId) -
     Ok(app)
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<ServiceId>) -> ApiResult<Json<AppView>> {
+pub async fn get(
+    State(state): State<WorkloadsState>,
+    caller: Caller,
+    Path(id): Path<ServiceId>,
+) -> ApiResult<Json<AppView>> {
     let app = load(&state, id).await?;
     caller.authorize(Action::View, svc_ref(app.id)).await?;
     let instances = state.store.list_instances(id).await?;

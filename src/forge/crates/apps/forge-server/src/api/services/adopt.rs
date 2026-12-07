@@ -8,9 +8,9 @@ use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -51,7 +51,7 @@ pub struct Adopted {
 /// recreating the container. Needs `deploy` on the environment and
 /// `server.manage` on the node.
 pub async fn adopt(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Json(body): Json<AdoptBody>,
 ) -> ApiResult<(StatusCode, Json<Adopted>)> {

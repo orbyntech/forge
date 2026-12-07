@@ -10,9 +10,9 @@ use forge_core::{Action, ServerId, ServiceId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -27,7 +27,7 @@ pub struct ActionInput {
 }
 
 pub async fn action(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path((id, server)): Path<(ServiceId, ServerId)>,
     Json(req): Json<ActionInput>,

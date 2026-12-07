@@ -8,10 +8,10 @@ use forge_core::tunnels::{TunnelGrantRepository, TunnelTargetKind};
 use forge_core::*;
 use serde::Deserialize;
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::service_ports::ServicePort;
-use crate::state::AppState;
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct CatalogueQuery {
@@ -30,7 +30,7 @@ pub struct CatalogueQuery {
 /// `GET /api/v1/service-ports?service=&kind=&environment=`: the workspace's
 /// catalogue, limited to nodes the caller may view.
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
     Query(q): Query<CatalogueQuery>,
@@ -77,7 +77,7 @@ pub async fn list(
 
 /// `GET /api/v1/servers/{id}/service-ports`: one node's listening services.
 pub async fn for_server(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<serde_json::Value>> {

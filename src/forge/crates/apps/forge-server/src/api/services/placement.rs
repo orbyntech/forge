@@ -10,10 +10,10 @@ use forge_core::{Action, EntityKind, EntityRef, ServerId, ServiceId};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::app::build_spec;
-use crate::state::AppState;
 
 use super::*;
 
@@ -29,7 +29,7 @@ pub(crate) fn active() -> String {
 }
 
 pub async fn place(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(placements): Json<Vec<Placement>>,
@@ -119,7 +119,7 @@ pub async fn place(
 /// `stack.privileged` (administrators, MFA), the same rule as compose stacks;
 /// the job re-authorizes it at every step and refuses mounts added later.
 pub(crate) async fn privileged_mounts(
-    state: &AppState,
+    state: &WorkloadsState,
     caller: &Caller,
     app: &Service,
     server: ServerId,
@@ -133,7 +133,7 @@ pub(crate) async fn privileged_mounts(
 /// The privileged settings of `app` on `server` (see [`privileged_mounts`]),
 /// without authorizing them.
 pub(crate) async fn mounts_needing_approval(
-    state: &AppState,
+    state: &WorkloadsState,
     app: &Service,
     server: ServerId,
 ) -> ApiResult<Vec<String>> {
