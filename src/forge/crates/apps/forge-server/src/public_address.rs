@@ -203,9 +203,13 @@ pub async fn record_last_admin(
 /// What recording an administrator's console address reads and writes.
 #[derive(Debug, Clone)]
 pub struct AdminAddressSources {
+    /// Where the last administrator address is stored.
     pub settings: Arc<dyn SettingsRepository>,
+    /// The shared console address, updated when an address is recorded.
     pub public_address: PublicAddress,
+    /// Hosts the console answers on (D-167).
     pub allowed_hosts: AllowedHosts,
+    /// Time of the recorded change.
     pub clock: Arc<dyn Clock>,
     /// The configured names: `agent_hostnames`, `public_url` and
     /// `node_public_url`.

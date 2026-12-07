@@ -32,7 +32,9 @@ pub struct SignInState(Arc<SignIn>);
 /// store (S5).
 #[derive(Debug)]
 pub struct SignIn {
+    /// The server configuration (sign-in protection settings, proxies).
     pub config: ServerConfig,
+    /// Time for challenge and session expiry.
     pub clock: Arc<dyn Clock>,
     /// People's accounts.
     pub users: Arc<dyn UserRepository>,
