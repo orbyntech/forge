@@ -8,6 +8,7 @@ mod ingress;
 mod nodes;
 mod remote;
 mod sign_in;
+mod stacks;
 mod telemetry;
 
 pub use access::{Access, AccessHandles, AccessState};
@@ -16,4 +17,5 @@ pub use ingress::{IngressArea, IngressState};
 pub use nodes::{NodesArea, NodesState};
 pub use remote::{Remote, RemoteState};
 pub use sign_in::{SignIn, SignInHandles, SignInState};
+pub use stacks::{StacksArea, StacksState};
 pub use telemetry::{TelemetryArea, TelemetryState};

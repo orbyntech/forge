@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::stacks::ns_ref;
+use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::swarm_stack::{KIND, Payload, StackAction};
@@ -61,7 +62,7 @@ pub struct ClusterStack {
 
 /// Stacks of the cluster's environments; only environments the caller can view.
 pub async fn stacks(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Vec<ClusterStack>>> {
@@ -87,7 +88,7 @@ pub async fn stacks(
 }
 
 pub async fn networks(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Vec<SwarmNetwork>>> {
@@ -98,7 +99,7 @@ pub async fn networks(
 }
 
 pub async fn ensure_shared(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<StatusCode> {
@@ -122,7 +123,7 @@ pub struct KindQuery {
 }
 
 pub async fn objects(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Query(q): Query<KindQuery>,
@@ -155,7 +156,7 @@ pub struct ObjectPut {
 }
 
 pub async fn put_object(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<ObjectInput>,
@@ -167,7 +168,7 @@ pub async fn put_object(
         (Some(v), None) => v.into_bytes(),
         (None, Some(item)) => {
             super::vault::authorize_item_attach(&state, &caller, c.workspace_id, item, AUDIT_OBJECT_PUT).await?;
-            super::vault::open_item(&state, c.workspace_id, item).await?
+            super::vault::open_item(&state, &state.envelope, c.workspace_id, item).await?
         }
         _ => return Err(ApiError::bad_request("give either `value` or `vault_item_id`")),
     };
@@ -190,7 +191,7 @@ pub async fn put_object(
 }
 
 pub async fn remove_object(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path((id, kind, name)): Path<(ClusterId, ObjectKind, String)>,
 ) -> ApiResult<StatusCode> {
@@ -223,7 +224,7 @@ pub struct Pruned {
 }
 
 pub async fn prune_objects(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<PruneInput>,
@@ -261,7 +262,7 @@ pub struct AddressQuery {
 
 /// Addresses the node could advertise to the swarm, the mesh address first.
 pub async fn addresses(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Query(q): Query<AddressQuery>,
@@ -280,7 +281,7 @@ pub struct StatsQuery {
 /// CPU and memory of the Swarm tasks on these nodes, sampled live (reused
 /// for ten seconds per node).
 pub async fn task_stats(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Query(q): Query<StatsQuery>,
@@ -310,7 +311,7 @@ pub struct ConvertInput {
 }
 
 pub async fn convert_check(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Query(q): Query<ConvertInput>,
@@ -321,7 +322,7 @@ pub async fn convert_check(
 }
 
 pub async fn convert(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<ConvertInput>,
@@ -365,7 +366,7 @@ pub struct StackSwarmView {
     pub privileged: bool,
 }
 
-async fn swarm_stack(state: &AppState, id: StackId) -> ApiResult<(Stack, ClusterId)> {
+async fn swarm_stack(state: &StacksArea, id: StackId) -> ApiResult<(Stack, ClusterId)> {
     let stack = super::stacks::load(state, id).await?;
     let cluster = state.swarm_stacks.cluster_of(&stack).await?;
 
@@ -373,7 +374,7 @@ async fn swarm_stack(state: &AppState, id: StackId) -> ApiResult<(Stack, Cluster
 }
 
 pub async fn stack_get(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
 ) -> ApiResult<Json<StackSwarmView>> {
@@ -415,7 +416,7 @@ pub struct SwarmDeployInput {
 
 /// Starts a `swarm.stack` job (also used by `POST /stacks/{id}/deploy` and
 /// `/down` for stacks in a Swarm cluster).
-pub(super) async fn start(state: &AppState, caller: &Caller, stack: &Stack, action: StackAction) -> ApiResult<Job> {
+pub(super) async fn start(state: &StacksArea, caller: &Caller, stack: &Stack, action: StackAction) -> ApiResult<Job> {
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
     let cluster = state.swarm_stacks.cluster_of(stack).await?;
 
@@ -461,7 +462,7 @@ pub(super) async fn start(state: &AppState, caller: &Caller, stack: &Stack, acti
 }
 
 pub async fn stack_deploy(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
     Json(req): Json<SwarmDeployInput>,
@@ -474,7 +475,7 @@ pub async fn stack_deploy(
 }
 
 pub async fn stack_remove(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
@@ -493,7 +494,7 @@ pub struct StackServiceInput {
 }
 
 pub async fn stack_service(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path((id, service)): Path<(StackId, String)>,
     Json(req): Json<StackServiceInput>,
@@ -534,7 +535,7 @@ pub struct Logs {
 }
 
 pub async fn stack_service_logs(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path((id, service)): Path<(StackId, String)>,
     Query(q): Query<LogsQuery>,

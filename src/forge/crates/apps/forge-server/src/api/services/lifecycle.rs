@@ -101,7 +101,8 @@ pub async fn convert_to_stack(
         note: Some(format!("converted from service {}", app.name)),
     };
     let (stack, p) =
-        super::stacks::create_stack(&state, &caller, create, forge_core::stacks::StackKind::Compose, env).await?;
+        super::stacks::create_stack(&state.stacks, &caller, create, forge_core::stacks::StackKind::Compose, env)
+            .await?;
     caller.audit(AUDIT_CONVERT, &target, Some(app.workspace_id), detail).await;
 
     Ok((StatusCode::CREATED, Json(json!({ "stack": stack, "preview": crate::stacks::preview(&p) }))))

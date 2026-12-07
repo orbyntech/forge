@@ -8,10 +8,10 @@ use forge_core::ports::TenancyRepository;
 use forge_core::stacks::{Stack, StackRepository};
 use forge_core::{EntityKind, EntityRef, EnvironmentId, ServerId, StackId};
 
+use crate::api::areas::StacksArea;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::stacks::{Deps, Plan, ns_slug, plan};
-use crate::state::AppState;
 
 /// A 500 whose message is `e`, shown to the client.
 pub(crate) fn internal_with_detail(e: impl std::fmt::Display) -> ApiError {
@@ -26,7 +26,7 @@ pub(crate) fn sha256(s: &str) -> String {
     hex::encode(ring::digest::digest(&ring::digest::SHA256, s.as_bytes()))
 }
 
-pub(crate) fn deps(state: &AppState) -> Deps<'_> {
+pub(crate) fn deps(state: &StacksArea) -> Deps<'_> {
     Deps {
         servers: &state.store,
         clusters: &state.store,
@@ -37,11 +37,11 @@ pub(crate) fn deps(state: &AppState) -> Deps<'_> {
     }
 }
 
-pub(crate) async fn load(state: &AppState, id: StackId) -> ApiResult<Stack> {
+pub(crate) async fn load(state: &StacksArea, id: StackId) -> ApiResult<Stack> {
     state.store.get_stack(id).await?.ok_or_else(|| ApiError::not_found("stack not found"))
 }
 
-pub(crate) async fn ns_name(state: &AppState, id: EnvironmentId) -> ApiResult<String> {
+pub(crate) async fn ns_name(state: &StacksArea, id: EnvironmentId) -> ApiResult<String> {
     let ns = state.store.get_environment(id).await?;
     let slug = ns_slug(&ns.name);
     if !valid_stack_name(&slug) {
@@ -58,7 +58,7 @@ pub(crate) fn env_input(text: Option<&str>) -> ApiResult<Option<BTreeMap<String,
 
 #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 pub(crate) async fn plan_for(
-    state: &AppState,
+    state: &StacksArea,
     ws: forge_core::WorkspaceId,
     server: ServerId,
     ns: &str,
@@ -73,7 +73,7 @@ pub(crate) async fn plan_for(
 /// The plan of a stack in a Swarm cluster's environment: no per-node split,
 /// the swarm policy (D-171). `None` for other environments.
 pub(crate) async fn swarm_plan(
-    state: &AppState,
+    state: &StacksArea,
     caller: &Caller,
     environment: EnvironmentId,
     name: &str,

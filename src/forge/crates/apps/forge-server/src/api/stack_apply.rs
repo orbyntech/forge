@@ -27,12 +27,12 @@ use serde_json::{Value, json};
 use super::stacks::{
     CreateInput, UpdateInput, check_dir, create_stack, deps, env_input, ns_ref, plan_for, sha256, update_stack,
 };
+use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::stack_rollout::{KIND as ROLLOUT_KIND, RolloutPayload};
 use crate::stack_apply::StackApplyPorts;
 use crate::stacks::{Plan, open_env, preview};
-use crate::state::AppState;
 
 /// Audit action of a plan.
 const AUDIT_PLAN: &str = "stack.plan";
@@ -128,7 +128,7 @@ pub struct PlanView {
 }
 
 /// The service over this server's repositories.
-fn ports(state: &AppState) -> StackApplyPorts<'_> {
+fn ports(state: &StacksArea) -> StackApplyPorts<'_> {
     StackApplyPorts { tenancy: &state.store, stacks: &state.store, jobs: &state.store, deps: deps(state) }
 }
 
@@ -178,7 +178,7 @@ fn rollout_order(plan: &Plan, default: ServerId, doc: &StackDoc) -> Vec<ServerId
 /// Reads the document, resolves where it runs and plans it. Authorizes
 /// `stack.manage` on the environment and `server.manage` on every node.
 async fn prepare(
-    state: &AppState,
+    state: &StacksArea,
     caller: &Caller,
     ws: forge_core::WorkspaceId,
     input: PlanInput,
@@ -273,7 +273,7 @@ fn view(p: &Prepared, revision_next: i64, order: RolloutOrder, health_timeout_s:
 
 /// `POST /api/v1/stacks/plan`: what `apply` would do. Saves nothing.
 pub async fn plan(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(input): Json<PlanInput>,
@@ -309,7 +309,7 @@ pub struct Applied {
 /// `POST /api/v1/stacks/apply`: create or update the stack from the
 /// document and start its rollout.
 pub async fn apply(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(input): Json<ApplyInput>,

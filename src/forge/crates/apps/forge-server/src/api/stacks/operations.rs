@@ -13,14 +13,14 @@ use forge_core::{Action, EntityKind, EntityRef, ServerId, StackId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::stacks::{Plan, open_env};
-use crate::state::AppState;
 
 use super::*;
 
-pub(crate) async fn submit(state: &AppState, caller: &Caller, stack: &Stack, payload: Value) -> ApiResult<Job> {
+pub(crate) async fn submit(state: &StacksArea, caller: &Caller, stack: &Stack, payload: Value) -> ApiResult<Job> {
     Ok(state
         .jobs
         .submit(NewJob {
@@ -40,7 +40,7 @@ pub(crate) async fn submit(state: &AppState, caller: &Caller, stack: &Stack, pay
 /// nodes when `services` is empty); nodes that no longer have services get
 /// a `down` job.
 pub(crate) async fn deploy_jobs(
-    state: &AppState,
+    state: &StacksArea,
     caller: &Caller,
     stack: &Stack,
     p: &Plan,
@@ -106,7 +106,7 @@ pub struct DeployInput {
 }
 
 pub async fn deploy(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
     Json(input): Json<DeployInput>,
@@ -174,7 +174,7 @@ pub struct ServiceInput {
 }
 
 pub async fn services(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
     Json(input): Json<ServiceInput>,
@@ -205,7 +205,7 @@ pub async fn services(
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
-pub(crate) async fn node_of(state: &AppState, id: StackId, server: ServerId) -> ApiResult<StackNode> {
+pub(crate) async fn node_of(state: &StacksArea, id: StackId, server: ServerId) -> ApiResult<StackNode> {
     state
         .store
         .list_nodes(id)
@@ -217,7 +217,7 @@ pub(crate) async fn node_of(state: &AppState, id: StackId, server: ServerId) -> 
 
 /// Refreshes `docker compose ps` on every node of the stack.
 pub async fn refresh(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
@@ -246,7 +246,7 @@ pub struct LogsQuery {
 pub(crate) const QUICK_WAIT: Duration = Duration::from_secs(25);
 
 pub async fn logs(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
     Query(q): Query<LogsQuery>,
@@ -296,7 +296,7 @@ pub struct DownInput {
 }
 
 pub async fn down(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
     Json(input): Json<DownInput>,
