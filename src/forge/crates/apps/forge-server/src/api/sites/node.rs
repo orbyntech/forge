@@ -109,7 +109,7 @@ impl NodeJobRunner {
         let job = self
             .jobs
             .submit(NewJob {
-                kind: "agent.command".into(),
+                kind: crate::jobs::agent_command::KIND.into(),
                 workspace_id: Some(node.workspace_id),
                 resource: EntityRef::server(server),
                 principal,

@@ -207,7 +207,7 @@ pub async fn list(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) -
     let jobs = state.store.list_jobs(&JobFilter { workspace_id: Some(ws), status: None, limit: 500 }).await?;
     let mut out = Vec::new();
     let bootstrap: Vec<_> =
-        jobs.into_iter().filter(|j| j.kind == "node.bootstrap" && j.created_at.0 >= since).collect();
+        jobs.into_iter().filter(|j| j.kind == crate::jobs::node_bootstrap::KIND && j.created_at.0 >= since).collect();
     let refs = bootstrap.iter().map(|j| EntityRef::new(EntityKind::Job, j.id)).collect();
     let visible = caller.can_many(Action::View, refs).await;
 

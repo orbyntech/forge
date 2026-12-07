@@ -837,7 +837,7 @@ impl DeployJob {
             for server in &p.remove {
                 let job = engine
                     .submit(NewJob {
-                        kind: "app.action".into(),
+                        kind: crate::service_jobs::APP_ACTION_KIND.into(),
                         workspace_id: Some(app.workspace_id),
                         resource: EntityRef::new(EntityKind::Service, app.id),
                         principal: ctx.job.principal.clone(),

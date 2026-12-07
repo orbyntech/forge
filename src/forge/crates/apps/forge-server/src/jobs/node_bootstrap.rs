@@ -24,6 +24,9 @@ use serde_json::{Value, json};
 
 use crate::install::{AgentDist, InstallParams, render_script};
 
+/// Job kind of an SSH node bootstrap.
+pub const KIND: &str = "node.bootstrap";
+
 /// Sealed content of an `ssh.bootstrap` secret.
 #[derive(Serialize, Deserialize)]
 pub struct BootstrapCredential {
@@ -621,7 +624,7 @@ impl NodeBootstrapJob {
 #[async_trait]
 impl JobHandler for NodeBootstrapJob {
     fn kind(&self) -> &'static str {
-        "node.bootstrap"
+        KIND
     }
 
     fn steps(&self) -> &'static [&'static str] {

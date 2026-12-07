@@ -21,7 +21,7 @@ pub mod swarm_stack;
 
 pub use agent_command::AgentCommandJob;
 pub use app::AppJob;
-pub use diagnostics::DiagnosticsJob;
+pub use diagnostics::{DiagnosticsJob, KIND as DIAGNOSTICS_KIND};
 pub use node_bootstrap::NodeBootstrapJob;
 pub use package::PackageJob;
 pub use stack::StackJob;

@@ -387,7 +387,7 @@ pub async fn command(
     let job = state
         .jobs
         .submit(NewJob {
-            kind: "agent.command".into(),
+            kind: crate::jobs::agent_command::KIND.into(),
             workspace_id: Some(server.workspace_id),
             resource: EntityRef::server(id),
             principal: caller.principal(),

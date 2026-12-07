@@ -109,7 +109,7 @@ pub async fn run(
     let job = state
         .jobs
         .submit(NewJob {
-            kind: "agent.command".into(),
+            kind: crate::jobs::agent_command::KIND.into(),
             workspace_id: Some(server.workspace_id),
             resource: resource.clone(),
             principal: caller.principal(),

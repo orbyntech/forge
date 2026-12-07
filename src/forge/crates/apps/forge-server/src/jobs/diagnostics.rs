@@ -11,13 +11,16 @@ use forge_core::Action;
 use forge_jobs::{JobHandler, StepContext, StepError};
 use serde_json::{Value, json};
 
+/// Job kind of the diagnostic sleep job.
+pub const KIND: &str = "diagnostics.sleep";
+
 #[derive(Debug, Default)]
 pub struct DiagnosticsJob;
 
 #[async_trait]
 impl JobHandler for DiagnosticsJob {
     fn kind(&self) -> &'static str {
-        "diagnostics.sleep"
+        KIND
     }
 
     fn steps(&self) -> &'static [&'static str] {

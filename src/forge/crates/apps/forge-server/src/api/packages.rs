@@ -115,7 +115,7 @@ pub(crate) async fn submit_as(
     Ok(state
         .jobs
         .submit(NewJob {
-            kind: "package.action".into(),
+            kind: crate::jobs::package::KIND.into(),
             workspace_id: Some(i.workspace_id),
             resource: EntityRef::server(i.server_id),
             principal,

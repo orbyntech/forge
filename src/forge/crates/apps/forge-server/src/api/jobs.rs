@@ -100,7 +100,7 @@ pub struct SubmitJob {
 }
 
 /// Generic submission for job kinds that accept direct submission.
-const DIRECT_KINDS: [&str; 1] = ["diagnostics.sleep"];
+const DIRECT_KINDS: [&str; 1] = [crate::jobs::DIAGNOSTICS_KIND];
 
 pub async fn submit(
     State(state): State<AdminState>,
