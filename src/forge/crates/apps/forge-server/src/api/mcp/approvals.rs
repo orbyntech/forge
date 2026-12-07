@@ -4,7 +4,7 @@ use forge_core::EntityRef;
 use forge_core::model::{AgentConnection, AuditEvent, AuditOutcome};
 use serde_json::{Value, json};
 
-use crate::state::AppState;
+use crate::api::areas::ConnectorsState;
 
 use super::*;
 
@@ -19,7 +19,7 @@ pub(crate) const APPROVAL_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 /// (D-073). Nothing runs until they approve it in the console.
 /// Queues an approval; `console` is the console address the link names.
 pub(crate) async fn queue(
-    state: &AppState,
+    state: &ConnectorsState,
     c: &AgentConnection,
     t: &Tool,
     args: &Value,
@@ -94,7 +94,7 @@ pub(crate) async fn queue(
 
 /// Records a tool call the server refused before it reached a handler
 /// (mode, destructive, MFA, rate limit). Handlers audit their own denials.
-pub(crate) async fn denied(state: &AppState, c: &AgentConnection, tool: &str, reason: &str) {
+pub(crate) async fn denied(state: &ConnectorsState, c: &AgentConnection, tool: &str, reason: &str) {
     let actor = forge_core::Principal::User(c.user_id).to_string();
     let ev = AuditEvent::new(
         &actor,

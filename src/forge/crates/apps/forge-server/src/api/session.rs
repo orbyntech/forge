@@ -12,10 +12,10 @@ use forge_identity::LoginOutcome;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::ConnectorsState;
 use crate::api::areas::{SignIn, SignInState};
 use crate::auth::{Caller, SESSION_COOKIE, clear_cookies, cookie, session_cookies};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct LoginRequest {
@@ -609,7 +609,7 @@ pub struct AuthorizeQuery {
 /// `GET /oauth/authorize`. Uses the browser's web session; first-party
 /// clients get implicit consent. Without a session, sends the user to log in.
 pub async fn oauth_authorize(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     headers: HeaderMap,
     Query(q): Query<AuthorizeQuery>,
 ) -> ApiResult<Response> {
@@ -696,7 +696,7 @@ pub struct TokenRequest {
 }
 
 /// `POST /oauth/token` (form-encoded, RFC 6749).
-pub async fn oauth_token(State(state): State<AppState>, Form(req): Form<TokenRequest>) -> ApiResult<Response> {
+pub async fn oauth_token(State(state): State<ConnectorsState>, Form(req): Form<TokenRequest>) -> ApiResult<Response> {
     let missing = |f: &str| ApiError::bad_request(format!("missing `{f}`"));
 
     let tokens = match req.grant_type.as_str() {

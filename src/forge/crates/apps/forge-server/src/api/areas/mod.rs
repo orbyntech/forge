@@ -3,6 +3,7 @@
 //! only what its area holds. `Services` keeps one field per area.
 
 mod access;
+mod connectors;
 mod files;
 mod health;
 mod ingress;
@@ -14,6 +15,7 @@ mod telemetry;
 mod workloads;
 
 pub use access::{Access, AccessHandles, AccessState};
+pub use connectors::{ConnectorsArea, ConnectorsState};
 pub use files::{FilesArea, FilesState};
 pub use health::{HealthArea, HealthState};
 pub use ingress::{IngressArea, IngressState};

@@ -21,9 +21,9 @@ use forge_core::{EntityRef, UserId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::ConnectorsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 pub const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// How long a person has to approve.
@@ -107,7 +107,7 @@ fn user_agent(headers: &HeaderMap) -> String {
 
 /// `POST /oauth/device_authorization` (RFC 8628 §3.1), first-party clients only.
 pub async fn authorize(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     origin: crate::request_origin::RequestOrigin,
     headers: HeaderMap,
@@ -173,7 +173,7 @@ pub async fn authorize(
 
 /// `POST /oauth/token`: the device grant here; every other grant goes to
 /// [`super::session::oauth_token`] unchanged.
-pub async fn token(State(state): State<AppState>, body: Bytes) -> Response {
+pub async fn token(State(state): State<ConnectorsState>, body: Bytes) -> Response {
     let f = form(&body);
     if f.get("grant_type").map(String::as_str) != Some(DEVICE_GRANT) {
         let req = Request::builder()
@@ -266,7 +266,7 @@ fn console_caller(caller: &Caller) -> ApiResult<()> {
 }
 
 /// Looks up a code for the console, counting (and auditing) wrong codes per person.
-async fn find(state: &AppState, caller: &Caller, code: &str) -> ApiResult<String> {
+async fn find(state: &ConnectorsState, caller: &Caller, code: &str) -> ApiResult<String> {
     let key = format!("device:{}", caller.session.user.id);
     if !state.sign_in.login_throttle.allowed_up_to(&key, MAX_WRONG_CODES) {
         caller
@@ -305,7 +305,11 @@ async fn find(state: &AppState, caller: &Caller, code: &str) -> ApiResult<String
 }
 
 /// `GET /api/v1/oauth/device/{code}`: what the console shows before approving.
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(code): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn get(
+    State(state): State<ConnectorsState>,
+    caller: Caller,
+    Path(code): Path<String>,
+) -> ApiResult<Json<Value>> {
     console_caller(&caller)?;
     let code = find(&state, &caller, &code).await?;
     let (client_id, age, from, agent) = state
@@ -341,7 +345,7 @@ pub struct Decide {
 
 /// `POST /api/v1/oauth/device/{code}`: approve or deny.
 pub async fn decide(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     caller: Caller,
     Path(code): Path<String>,
     Json(d): Json<Decide>,
