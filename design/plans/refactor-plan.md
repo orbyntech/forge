@@ -683,6 +683,7 @@ its own.
 | DuckDB outside releases | Cached compile (option 2), chosen; see D-211 | Decided |
 | Thin LTO for releases | Keep fat LTO, or switch | B6, after its numbers |
 | `forge-workloads` and `forge-stacks` | Decided: two crates through four ports, to be confirmed at S11 (D-208) | S1 |
+| Audit throttled refusals | Decided: one audit record when a limiter trips for a caller, none again until its window resets; constant action names, no code or secret in the record; tests for both. Covers the node revoke step-up, `/auth/step-up` and the system-email test send. Its own `fix/` pull request | After the three S5 step 3 moves are merged |
 
 ## Status
 

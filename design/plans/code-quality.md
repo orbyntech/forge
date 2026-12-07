@@ -528,6 +528,13 @@ CI runs the store tests on both SQLite and PostgreSQL.
   `src/forge/crates/adapters/forge-ssh/src/ca.rs:88` read the system time
   directly (the `forge-s3` case is gone). Elsewhere the server uses
   `clock.now()` 298 times. See also R6 (`now_ms`).
+  The sign-in limiters read `Instant` too, so their windows cannot be
+  tested: `LoginThrottle` (`throttle.rs`: sign-in, device codes, step-up),
+  `rate_limit::Windows` (`rate_limit.rs`: password-reset requests and
+  system-email test sends) and the failure counters in `challenge.rs` and
+  `captcha.rs`. They take the `Clock` port in C5, not during S5's moves.
+  Per-session limits, such as one step-up throttle per user across
+  sessions, can then be unit tested with `ManualClock`.
 - **Large pure module.** `forge-core/src/files.rs` is 1,532 lines of path
   policy. It is pure, so acceptable; it could become a module tree.
 
