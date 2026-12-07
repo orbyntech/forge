@@ -11,10 +11,10 @@ use forge_core::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::TenancyState;
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 pub(crate) fn group_ref(id: ProjectId) -> EntityRef {
     EntityRef::new(EntityKind::Project, id)
@@ -76,7 +76,7 @@ fn summary(ns: &Environment) -> EnvironmentSummary {
 }
 
 /// The group with the environments the caller may view and its service count.
-async fn view(state: &AppState, caller: &Caller, g: Project) -> ApiResult<ProjectView> {
+async fn view(state: &TenancyState, caller: &Caller, g: Project) -> ApiResult<ProjectView> {
     let mut environments = Vec::new();
     let mut service_count = 0;
 
@@ -101,7 +101,7 @@ async fn view(state: &AppState, caller: &Caller, g: Project) -> ApiResult<Projec
 }
 
 /// `GET /projects`: the projects the caller may view, with their environments.
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<ProjectView>>> {
+pub async fn list(State(state): State<TenancyState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<ProjectView>>> {
     // Filtered per group, like `GET /environments`: a developer bound to one
     // project sees that group without `view` on the workspace.
     let mut out = Vec::new();
@@ -125,7 +125,7 @@ pub struct CreateProject {
 
 /// `POST /projects`: a new project in the workspace.
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<CreateProject>,
@@ -148,7 +148,7 @@ pub async fn create(
 
 /// `GET /projects/{id}`: one project with its environments.
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<ProjectId>,
 ) -> ApiResult<Json<ProjectView>> {
@@ -168,7 +168,7 @@ pub struct UpdateProject {
 
 /// `PUT /projects/{id}`: rename or describe a project.
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<ProjectId>,
     Json(req): Json<UpdateProject>,
@@ -199,7 +199,11 @@ pub async fn update(
 }
 
 /// `DELETE /projects/{id}`: remove a project that has no environments.
-pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<ProjectId>) -> ApiResult<StatusCode> {
+pub async fn delete(
+    State(state): State<TenancyState>,
+    caller: Caller,
+    Path(id): Path<ProjectId>,
+) -> ApiResult<StatusCode> {
     caller.authorize(Action::WorkspaceManage, group_ref(id)).await?;
     let g = state.store.get_project(id).await?;
     let envs = state.store.list_environments_in_group(g.workspace_id, id).await?;

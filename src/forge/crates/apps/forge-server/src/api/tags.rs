@@ -15,6 +15,7 @@ use forge_core::{Action, ClusterId, EntityKind, EntityRef, EnvironmentId, Server
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::TenancyState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -32,7 +33,7 @@ fn kind(s: &str) -> ApiResult<TagKind> {
 
 /// The entity a tag set belongs to, for authorization (services are
 /// authorized on their environment).
-async fn target(state: &AppState, kind: TagKind, id: &str) -> ApiResult<EntityRef> {
+async fn target(state: &TenancyState, kind: TagKind, id: &str) -> ApiResult<EntityRef> {
     let bad = || ApiError::bad_request(format!("invalid {} id", kind.as_str()));
     Ok(match kind {
         TagKind::Server => {
@@ -73,7 +74,7 @@ pub struct KindQuery {
 
 /// Tags in use for a kind, with counts (for autocomplete and filters).
 pub async fn in_use(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Query(q): Query<KindQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -95,7 +96,7 @@ pub async fn in_use(
     Ok(Json(Value::Array(rows)))
 }
 
-async fn visible(state: &AppState, caller: &Caller, k: TagKind) -> ApiResult<HashMap<String, Vec<String>>> {
+async fn visible(state: &TenancyState, caller: &Caller, k: TagKind) -> ApiResult<HashMap<String, Vec<String>>> {
     let all = state.store.tags_of_kind(k).await?;
     let mut out = HashMap::new();
 
@@ -111,13 +112,17 @@ async fn visible(state: &AppState, caller: &Caller, k: TagKind) -> ApiResult<Has
 }
 
 /// `{ "<id>": ["tag", …] }` for every item of a kind the caller can see.
-pub async fn of_kind(State(state): State<AppState>, caller: Caller, Path(k): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn of_kind(
+    State(state): State<TenancyState>,
+    caller: Caller,
+    Path(k): Path<String>,
+) -> ApiResult<Json<Value>> {
     let k = kind(&k)?;
     Ok(Json(json!(visible(&state, &caller, k).await?)))
 }
 
 pub async fn of_item(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path((k, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
@@ -134,7 +139,7 @@ pub struct SetTags {
 
 /// Replaces an item's tags.
 pub async fn set(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path((k, id)): Path<(String, String)>,
     Json(req): Json<SetTags>,

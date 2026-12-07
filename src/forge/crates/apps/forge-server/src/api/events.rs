@@ -40,7 +40,7 @@ pub async fn subscribe(
 async fn stream(state: AppState, caller: Caller, mut socket: WebSocket) {
     let mut jobs = state.jobs.subscribe();
     let mut servers = state.events.subscribe();
-    let mut signed_out = state.signed_out.subscribe();
+    let mut signed_out = state.tenancy.signed_out.subscribe();
     let me = caller.session.user.id;
     let deadline = tokio::time::Instant::now() + MAX_LIFETIME;
     let mut recheck = tokio::time::interval(RECHECK);

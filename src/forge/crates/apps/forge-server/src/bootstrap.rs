@@ -49,7 +49,7 @@ pub async fn init_admin(
         scope: EntityRef::platform(),
         created_at: state.clock.now(),
     };
-    state.grant(&binding).await?;
+    state.tenancy.grant(&binding).await?;
     let org = Workspace {
         id: WorkspaceId::new(),
         name: "Default".into(),

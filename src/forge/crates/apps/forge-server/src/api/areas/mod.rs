@@ -12,6 +12,7 @@ mod remote;
 mod sign_in;
 mod stacks;
 mod telemetry;
+mod tenancy;
 mod workloads;
 
 pub use access::{Access, AccessHandles, AccessState};
@@ -24,4 +25,5 @@ pub use remote::{Remote, RemoteState};
 pub use sign_in::{SignIn, SignInHandles, SignInState};
 pub use stacks::{StacksArea, StacksState};
 pub use telemetry::{TelemetryArea, TelemetryState};
+pub use tenancy::{TenancyArea, TenancyState};
 pub use workloads::{WorkloadsArea, WorkloadsState};

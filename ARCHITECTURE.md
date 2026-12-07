@@ -750,7 +750,8 @@ Three things make the extractions possible, and the plan builds them first:
    files, registries, deploy webhooks, Docker resources) and the file
    explorer (`FilesState`: files on nodes, uploads, SFTP grants) and the
    connectors area (`ConnectorsState`: the OAuth server, connector consent,
-   device sign-in, MCP)
+   device sign-in, MCP) and the tenancy area (`TenancyState`: users,
+   workspaces, role bindings, projects, service accounts, tags)
    are done. An area's
    state keeps its store access until the area is extracted.
 

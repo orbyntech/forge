@@ -24,9 +24,9 @@ use forge_core::{Action, EntityKind, EntityRef, UserId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::TenancyState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Most tokens one service account holds at a time.
 const MAX_TOKENS: usize = 10;
@@ -45,7 +45,7 @@ fn valid_service_account_name(n: &str) -> bool {
         && !n.ends_with('-')
 }
 
-async fn load(state: &AppState, id: UserId) -> ApiResult<(ServiceAccount, User)> {
+async fn load(state: &TenancyState, id: UserId) -> ApiResult<(ServiceAccount, User)> {
     let sa =
         state.store.get_service_account(id).await?.ok_or_else(|| ApiError::not_found("service account not found"))?;
     let user = state.store.get_user(id).await?;
@@ -53,7 +53,7 @@ async fn load(state: &AppState, id: UserId) -> ApiResult<(ServiceAccount, User)>
     Ok((sa, user))
 }
 
-async fn view(state: &AppState, sa: &ServiceAccount, user: &User) -> ApiResult<Value> {
+async fn view(state: &TenancyState, sa: &ServiceAccount, user: &User) -> ApiResult<Value> {
     // A deleted owner shows as none; any other failure is an error.
     let owner = match state.store.get_user(sa.owner_id).await {
         Ok(u) => Some(u),
@@ -80,7 +80,7 @@ async fn view(state: &AppState, sa: &ServiceAccount, user: &User) -> ApiResult<V
 }
 
 /// `GET /service-accounts`.
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
+pub async fn list(State(state): State<TenancyState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let mut out = Vec::new();
 
@@ -107,7 +107,7 @@ pub struct NewServiceAccount {
 
 /// `POST /service-accounts`.
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<NewServiceAccount>,
@@ -196,7 +196,7 @@ pub struct Change {
 /// every token (enabling does not bring them back: issue new ones), ends its
 /// sessions, and closes its terminals and event streams at once.
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,
@@ -236,7 +236,7 @@ pub async fn update(
 
 /// `GET /service-accounts/{id}/tokens`: names, prefixes, expiry and last use.
 pub async fn tokens(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,
@@ -252,7 +252,7 @@ pub async fn tokens(
 /// same kind as `POST /api-keys` issues: the same body, `restrictions`
 /// included, and it never acts with more than the account holds.
 pub async fn issue_token(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,
@@ -307,7 +307,7 @@ pub async fn issue_token(
 
 /// `DELETE /service-accounts/{id}/tokens/{token}`: no MFA needed.
 pub async fn revoke_token(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Path((id, token)): Path<(UserId, String)>,

@@ -7,9 +7,8 @@ use std::time::Duration;
 use anyhow::Context;
 use forge_audit::{AuditLog, AuditSigner};
 use forge_authz::{CedarAuthorizer, PolicyEngine};
-use forge_core::model::RoleBinding;
 use forge_core::ports::{Authorizer, RoleBindingRepository};
-use forge_core::{Backoff, Clock, DomainResult, RoleBindingId, SystemClock};
+use forge_core::{Backoff, Clock, SystemClock};
 use forge_identity::oidc::{OidcConfig, OidcProvider, OpenIdConnectProvider};
 use forge_identity::{IdentityConfig, IdentityService};
 use forge_jobs::{EngineConfig, JobEngine, JobRegistry};
@@ -46,9 +45,6 @@ pub struct Services {
     pub remote_sessions: crate::api::remote_sessions::RemoteSessions,
     /// The access area's state (S4): profiles, assignments, groups.
     pub access: crate::api::areas::AccessState,
-    /// Users whose every open stream (events) must end now, e.g. a disabled
-    /// service account.
-    pub signed_out: broadcast::Sender<forge_core::UserId>,
     /// Nodes' Docker Engine API over mutual TLS (D-125).
     pub docker: Arc<crate::docker_engine::DockerEngines>,
     /// Keeps services in their desired state (D-177).
@@ -104,6 +100,8 @@ pub struct Services {
     pub store_upgrade: Arc<crate::store_upgrade::StoreUpgrade>,
     /// The ingress area's state (S4): sites, routing, certificates.
     pub ingress: crate::api::areas::IngressState,
+    /// The tenancy area's state (S4): users, workspaces, bindings, projects.
+    pub tenancy: crate::api::areas::TenancyState,
     /// The stacks area's state (S4): Compose and Swarm stacks.
     pub stacks: crate::api::areas::StacksState,
     /// The workloads area's state (S4): services, releases, registries,
@@ -852,6 +850,13 @@ impl Services {
             mcp_limits: crate::api::mcp::McpLimits::default(),
             sign_in: sign_in.clone(),
         });
+        let tenancy = crate::api::areas::TenancyState::new(crate::api::areas::TenancyArea {
+            platform: platform.clone(),
+            identity: identity.clone(),
+            policy: policy.clone(),
+            signed_out: signed_out.clone(),
+            remote_sessions: remote_sessions.clone(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -874,7 +879,6 @@ impl Services {
             connectors,
             remote_sessions,
             access,
-            signed_out,
             docker,
             reconciler,
             plugins,
@@ -905,6 +909,7 @@ impl Services {
             enroll_attempts: crate::rate_limit::Windows::default(),
             health_area,
             stacks,
+            tenancy,
             workloads,
             ingress,
             nodes,
@@ -935,18 +940,6 @@ impl Services {
         Ok(Arc::new(provider))
     }
 
-    /// Persists a role binding and links its Cedar template.
-    pub async fn grant(&self, binding: &RoleBinding) -> DomainResult<()> {
-        self.store.create_binding(binding).await?;
-        self.policy.link_binding(binding).map_err(forge_core::DomainError::internal)
-    }
-
-    /// Deletes a role binding and unlinks it.
-    pub async fn revoke(&self, id: RoleBindingId) -> DomainResult<()> {
-        self.store.delete_binding(id).await?;
-        self.policy.unlink_binding(&id.to_string()).map_err(forge_core::DomainError::internal)
-    }
-
     /// Audits something Forge did on its own (no user caller), e.g. an update.
     pub async fn audit_system(&self, action: &str, details: serde_json::Value) {
         self.audit_system_outcome(action, forge_core::model::AuditOutcome::Success, details).await;
@@ -964,14 +957,6 @@ impl Services {
 
     pub fn publish(&self, event: ServerEvent) {
         let _ = self.events.send(event);
-    }
-}
-
-impl Services {
-    /// Resolves a resource's ancestry; fails if any part does not exist.
-    pub async fn authz_resolve(&self, entity: &forge_core::EntityRef) -> DomainResult<forge_core::ResourceRef> {
-        use forge_core::ports::ResourceResolver;
-        self.store.resolve(entity).await
     }
 }
 
