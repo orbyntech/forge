@@ -24,6 +24,7 @@ use forge_proto::messages::TerminalAccount;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -80,7 +81,7 @@ fn discovered(facts: Option<&Value>, saved: &[String]) -> Vec<String> {
 
 /// `{saved, discovered, logins}`: `logins` is `saved`, kept for older
 /// clients.
-pub async fn list(State(state): State<AppState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
+pub async fn list(State(state): State<NodesState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::server(id)).await?;
     state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let saved = state.store.logins_of(id).await?;
@@ -96,7 +97,7 @@ pub struct SetLogins {
 }
 
 pub async fn set(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<SetLogins>,
@@ -150,7 +151,7 @@ pub struct CreateAccount {
 /// keeps) the account, sets its sudo rule as asked, and Forge saves it to the
 /// node's login list.
 pub async fn create_account(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<CreateAccount>,

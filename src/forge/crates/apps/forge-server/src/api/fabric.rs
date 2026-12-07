@@ -25,9 +25,9 @@ use serde_json::{Value, json};
 
 use super::fabric_reconcile::{AppliedBy, reconcile_cluster, reset};
 use super::ingress::node_address;
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Settings key of the address pool clusters are carved from.
 pub const POOL_SETTING: &str = "fabric.pool";
@@ -36,14 +36,14 @@ fn bad(e: impl std::fmt::Display) -> ApiError {
     ApiError::bad_request(e.to_string())
 }
 
-async fn pool(state: &AppState) -> ApiResult<Cidr> {
+async fn pool(state: &NodesArea) -> ApiResult<Cidr> {
     let v = state.store.all_settings().await?.into_iter().find(|(k, _)| k == POOL_SETTING).map(|(_, v)| v);
     v.as_deref().unwrap_or(DEFAULT_POOL).parse().map_err(bad)
 }
 
 /// Node and service ids that get addresses in this cluster.
 async fn owners(
-    state: &AppState,
+    state: &NodesArea,
     cluster: ClusterId,
 ) -> ApiResult<(Vec<forge_core::model::Server>, Vec<(String, String, String)>)> {
     let nodes: Vec<_> =
@@ -63,7 +63,7 @@ async fn owners(
 /// Subnets that a new cluster subnet must not overlap: other clusters'
 /// subnets, and the networks nodes already sit on (the /24 of each node
 /// address that is an IPv4 literal).
-async fn taken(state: &AppState, ws: WorkspaceId, except: Option<ClusterId>) -> ApiResult<Vec<(Cidr, String)>> {
+async fn taken(state: &NodesArea, ws: WorkspaceId, except: Option<ClusterId>) -> ApiResult<Vec<(Cidr, String)>> {
     let mut out = Vec::new();
 
     for f in state.store.list_fabrics(Some(ws)).await? {
@@ -90,7 +90,7 @@ async fn taken(state: &AppState, ws: WorkspaceId, except: Option<ClusterId>) -> 
 
 /// Recompute and store the leases of a cluster's fabric (no-op without one).
 /// Called after spec / pin changes and when cluster membership changes.
-pub async fn reallocate(state: &AppState, cluster: ClusterId) -> ApiResult<Option<FabricRecord>> {
+pub async fn reallocate(state: &NodesArea, cluster: ClusterId) -> ApiResult<Option<FabricRecord>> {
     let Some(mut rec) = state.store.get_fabric(cluster).await? else { return Ok(None) };
     let spec: FabricSpec = serde_json::from_value(rec.spec.clone()).map_err(bad)?;
     let pins: Vec<Lease> = serde_json::from_value(rec.pins.clone()).unwrap_or_default();
@@ -106,7 +106,7 @@ pub async fn reallocate(state: &AppState, cluster: ClusterId) -> ApiResult<Optio
     Ok(Some(rec))
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
+pub async fn get(State(state): State<NodesState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     let rec = state.store.get_fabric(id).await?;
     let (nodes, services) = owners(&state, id).await?;
@@ -163,7 +163,7 @@ fn default_prefix() -> u8 {
 }
 
 pub async fn suggest(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<SuggestInput>,
@@ -176,7 +176,7 @@ pub async fn suggest(
 
 /// `POST /api/v1/fabric/suggest`: the same, for a cluster not created yet.
 pub async fn suggest_new(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<SuggestInput>,
@@ -186,7 +186,7 @@ pub async fn suggest_new(
 }
 
 async fn suggestion(
-    state: &AppState,
+    state: &NodesArea,
     ws: WorkspaceId,
     except: Option<ClusterId>,
     name: &str,
@@ -224,7 +224,7 @@ pub struct FabricInput {
 }
 
 pub async fn put(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<FabricInput>,
@@ -299,7 +299,7 @@ pub async fn put(
 /// Members must allow `server.command` (MFA) for the caller: applying
 /// changes host networking on each of them.
 async fn authorize_members(
-    state: &AppState,
+    state: &NodesArea,
     caller: &Caller,
     cluster: ClusterId,
 ) -> ApiResult<Vec<forge_core::model::Server>> {
@@ -315,7 +315,11 @@ async fn authorize_members(
 
 /// `POST /clusters/{id}/fabric/apply`: bring every member to the plan. The
 /// reconciler then keeps them there, acting as this caller.
-pub async fn apply(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
+pub async fn apply(
+    State(state): State<NodesState>,
+    caller: Caller,
+    Path(id): Path<ClusterId>,
+) -> ApiResult<Json<Value>> {
     let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
     let c = state.store.get_cluster(id).await?;
@@ -353,7 +357,7 @@ pub async fn apply(State(state): State<AppState>, caller: Caller, Path(id): Path
 
 /// `POST /clusters/{id}/fabric/nodes/{node}/resync`: retry one node now.
 pub async fn resync(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, node)): Path<(ClusterId, ServerId)>,
 ) -> ApiResult<StatusCode> {
@@ -377,7 +381,7 @@ pub async fn resync(
 /// Removes the plan; when it was applied, also takes the mesh off every
 /// online member (best effort; offline nodes keep a dead interface until removed by hand).
 pub async fn delete(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Value>> {

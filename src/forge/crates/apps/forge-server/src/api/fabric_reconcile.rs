@@ -39,7 +39,7 @@ use tokio::sync::watch;
 
 use super::ingress::node_address;
 use super::sites::run_as;
-use crate::state::AppState;
+use crate::api::areas::NodesState;
 
 const TICK: Duration = Duration::from_secs(20);
 const WAIT: Duration = Duration::from_secs(240);
@@ -132,7 +132,7 @@ fn again() -> &'static Mutex<HashSet<ClusterId>> {
 /// in the background, so existing members pick up the new peer list at once
 /// instead of at their periodic recheck. Idempotent: it only resets
 /// schedules; the pass re-plans from stored state.
-pub async fn membership_changed(state: &AppState, clusters: &[ClusterId]) {
+pub async fn membership_changed(state: &NodesState, clusters: &[ClusterId]) {
     let mut seen = HashSet::new();
 
     for &c in clusters {
@@ -167,7 +167,7 @@ pub fn node_states(status: &Value) -> BTreeMap<String, NodeState> {
 }
 
 /// Update one node's state without clobbering other fields written meanwhile.
-async fn save_node(state: &AppState, cluster: ClusterId, node: &str, ns: &NodeState) {
+async fn save_node(state: &NodesState, cluster: ClusterId, node: &str, ns: &NodeState) {
     let Ok(Some(mut rec)) = state.store.get_fabric(cluster).await else { return };
     if !rec.status.is_object() {
         rec.status = json!({});
@@ -193,7 +193,7 @@ enum Answer {
 
 /// Run one fabric command on a node and return its output; a coded refusal
 /// is an error here.
-async fn exec(state: &AppState, by: &AppliedBy, node: &Server, op: FabricOp) -> Result<Value, String> {
+async fn exec(state: &NodesState, by: &AppliedBy, node: &Server, op: FabricOp) -> Result<Value, String> {
     match exec_coded(state, by, node, op).await? {
         Answer::Done(v) => Ok(v),
         Answer::Refused { message, .. } => Err(message),
@@ -201,7 +201,7 @@ async fn exec(state: &AppState, by: &AppliedBy, node: &Server, op: FabricOp) -> 
 }
 
 /// Run one fabric command on a node, keeping a coded refusal apart.
-async fn exec_coded(state: &AppState, by: &AppliedBy, node: &Server, op: FabricOp) -> Result<Answer, String> {
+async fn exec_coded(state: &NodesState, by: &AppliedBy, node: &Server, op: FabricOp) -> Result<Answer, String> {
     let out = exec_raw(state, by, node, op).await?;
 
     let Some(refusal) = out.get("refusal") else { return Ok(Answer::Done(out)) };
@@ -211,7 +211,7 @@ async fn exec_coded(state: &AppState, by: &AppliedBy, node: &Server, op: FabricO
     Ok(Answer::Refused { code, message })
 }
 
-async fn exec_raw(state: &AppState, by: &AppliedBy, node: &Server, op: FabricOp) -> Result<Value, String> {
+async fn exec_raw(state: &NodesState, by: &AppliedBy, node: &Server, op: FabricOp) -> Result<Value, String> {
     let cmd = json!({ "type": "fabric", "op": op });
     let r = run_as(state, by.principal.clone(), by.context, node.id, cmd, WAIT).await.map_err(|e| e.message)?;
     match r.get("status").and_then(Value::as_str) {
@@ -222,7 +222,7 @@ async fn exec_raw(state: &AppState, by: &AppliedBy, node: &Server, op: FabricOp)
 }
 
 /// One pass over every fabric.
-pub async fn reconcile_all(state: &AppState) {
+pub async fn reconcile_all(state: &NodesState) {
     let fabrics = match state.store.list_fabrics(None).await {
         Ok(f) => f,
         Err(e) => return tracing::warn!(error = %e, "listing fabrics failed"),
@@ -234,7 +234,7 @@ pub async fn reconcile_all(state: &AppState) {
 }
 
 /// One pass over one cluster (skipped if a pass is already running).
-pub async fn reconcile_cluster(state: &AppState, cluster: ClusterId) {
+pub async fn reconcile_cluster(state: &NodesState, cluster: ClusterId) {
     {
         let Ok(mut r) = running().lock() else { return };
         if !r.insert(cluster) {
@@ -266,7 +266,7 @@ pub async fn reconcile_cluster(state: &AppState, cluster: ClusterId) {
 
 /// One pass over a cluster's nodes. Returns whether it learned a new key, in
 /// which case nodes planned without that key are due again right away.
-async fn pass(state: &AppState, cluster: ClusterId) -> bool {
+async fn pass(state: &NodesState, cluster: ClusterId) -> bool {
     let Ok(Some(rec)) = state.store.get_fabric(cluster).await else { return false };
     let Ok(spec) = serde_json::from_value::<FabricSpec>(rec.spec.clone()) else { return false };
 
@@ -363,7 +363,7 @@ async fn pass(state: &AppState, cluster: ClusterId) -> bool {
 
 #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 async fn converge(
-    state: &AppState,
+    state: &NodesState,
     by: &AppliedBy,
     spec: &FabricSpec,
     iface: &str,
@@ -426,7 +426,7 @@ async fn converge(
 
 /// Every node's `docker_version` fact. Unreadable facts count as unknown:
 /// the 10-minute repair pass still retries the network.
-async fn docker_versions(state: &AppState) -> HashMap<forge_core::ServerId, String> {
+async fn docker_versions(state: &NodesState) -> HashMap<forge_core::ServerId, String> {
     let all = match state.store.all_facts().await {
         Ok(f) => f,
         Err(e) => {
@@ -442,7 +442,7 @@ async fn docker_versions(state: &AppState) -> HashMap<forge_core::ServerId, Stri
 /// missing Docker marks the network `unsupported` without failing the node,
 /// so it is not retried with back-off; any other error is a node failure.
 async fn ensure_network(
-    state: &AppState,
+    state: &NodesState,
     by: &AppliedBy,
     iface: &str,
     block: Option<forge_catalog::fabric::Cidr>,
@@ -489,7 +489,7 @@ fn label(name: &str) -> Option<String> {
 /// service with an active instance (`<app>.<environment>.<domain>`, one line
 /// per node running it).
 async fn cluster_hosts(
-    state: &AppState,
+    state: &NodesState,
     cluster: ClusterId,
     spec: &FabricSpec,
     leases: &[Lease],
@@ -585,7 +585,7 @@ async fn cluster_hosts(
 }
 
 /// Background loop: a pass over every fabric every 20 seconds.
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn run(state: NodesState, mut shutdown: watch::Receiver<bool>) {
     let mut tick = tokio::time::interval(TICK);
 
     loop {

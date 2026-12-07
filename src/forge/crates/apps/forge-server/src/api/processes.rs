@@ -26,6 +26,7 @@ use forge_proto::messages::{ProcessAction, ProcessList};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -49,7 +50,7 @@ pub struct ProcQuery {
 
 /// Top processes and system meters of a node.
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<ProcQuery>,
@@ -125,7 +126,7 @@ pub struct PriorityInput {
 
 /// Sends the action to the node, waits for its answer and audits it.
 async fn act(
-    state: &AppState,
+    state: &NodesArea,
     caller: &Caller,
     id: ServerId,
     event: &str,
@@ -174,7 +175,7 @@ async fn act(
 
 /// Ends a process, or with `tree` the process and its descendants.
 pub async fn signal(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, pid)): Path<(ServerId, u32)>,
     Json(req): Json<SignalInput>,
@@ -206,7 +207,7 @@ pub async fn signal(
 
 /// Changes a process's priority: `nice` on Linux, `class` on Windows.
 pub async fn priority(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, pid)): Path<(ServerId, u32)>,
     Json(req): Json<PriorityInput>,

@@ -11,12 +11,12 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
 use crate::events::ServerEvent;
 use crate::jobs::agent_command::parse_command;
-use crate::state::AppState;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ServerQuery {
@@ -28,7 +28,7 @@ pub struct ServerQuery {
 /// Nodes you can see, each with `facts` (OS, kernel, CPUs, RAM, disk) and
 /// `tags`. `?tag=dc:fra1` (repeatable, or comma-separated) keeps nodes carrying every tag.
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Query(q): Query<ServerQuery>,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
@@ -51,7 +51,7 @@ pub async fn list(
             continue;
         }
 
-        let f = crate::facts::with_live(&state, s.id, facts.get(&s.id));
+        let f = crate::facts::with_live(&state.telemetry, s.id, facts.get(&s.id));
         let mut v = serde_json::to_value(&s).unwrap_or_default();
         v["facts"] = f;
         v["tags"] = serde_json::json!(t);
@@ -63,7 +63,7 @@ pub async fn list(
 
 /// One node, with `facts` and `tags`.
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<serde_json::Value>> {
@@ -72,7 +72,7 @@ pub async fn get(
     let s = state.store.get_server(id).await?;
     let facts = state.store.all_facts().await?;
     let mut v = serde_json::to_value(&s).unwrap_or_default();
-    v["facts"] = crate::facts::with_live(&state, id, facts.get(&id));
+    v["facts"] = crate::facts::with_live(&state.telemetry, id, facts.get(&id));
     v["tags"] = serde_json::json!(state.store.tags_of(TagKind::Server, &id.to_string()).await?);
     v["dns"] = super::names::of_node(&state, &s).await;
 
@@ -97,7 +97,7 @@ pub struct CreateToken {
 }
 
 pub async fn create_enrollment_token(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     origin: crate::request_origin::RequestOrigin,
     Ws(org): Ws,
@@ -194,7 +194,7 @@ pub struct RevokeRequest {
 }
 
 pub async fn revoke(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     body: Option<Json<RevokeRequest>>,
@@ -235,7 +235,7 @@ pub async fn revoke(
 /// `ServerRepository::delete_server`), so the machine can enroll again
 /// under the same name as a fresh node. Confirmed like a revoke.
 pub async fn remove(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     body: Option<Json<RevokeRequest>>,
@@ -288,7 +288,7 @@ pub async fn remove(
 /// Checks a revoke or remove confirmation: the exact hostname, and an
 /// authenticator code when MFA is required. Failures are audited as `action`.
 async fn confirm(
-    state: &AppState,
+    state: &NodesArea,
     caller: &Caller,
     server: &forge_core::model::Server,
     action: &str,
@@ -334,7 +334,7 @@ pub struct CommandRequest {
 }
 
 pub async fn command(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<CommandRequest>,
@@ -385,7 +385,7 @@ pub struct RenameRequest {
 /// `PUT /api/v1/servers/{id}/name`: renames a node in the console. The
 /// machine's hostname is untouched.
 pub async fn rename(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<RenameRequest>,
@@ -421,21 +421,25 @@ pub const AUDIT_UNDRAIN: &str = "server.undrain";
 
 /// `POST /api/v1/servers/{id}/drain` (`node.drain`): placement skips the
 /// node and the service reconciler moves its movable services elsewhere.
-pub async fn drain(State(state): State<AppState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Server>> {
+pub async fn drain(
+    State(state): State<NodesState>,
+    caller: Caller,
+    Path(id): Path<ServerId>,
+) -> ApiResult<Json<Server>> {
     set_drained(&state, &caller, id, true).await
 }
 
 /// `POST /api/v1/servers/{id}/undrain` (`node.drain`): the node takes new
 /// placements again.
 pub async fn undrain(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Server>> {
     set_drained(&state, &caller, id, false).await
 }
 
-async fn set_drained(state: &AppState, caller: &Caller, id: ServerId, drained: bool) -> ApiResult<Json<Server>> {
+async fn set_drained(state: &NodesArea, caller: &Caller, id: ServerId, drained: bool) -> ApiResult<Json<Server>> {
     caller.authorize(Action::NodeDrain, EntityRef::server(id)).await?;
     let server = state.reconciler.set_drained(id, drained).await?;
     let action = if drained { AUDIT_DRAIN } else { AUDIT_UNDRAIN };

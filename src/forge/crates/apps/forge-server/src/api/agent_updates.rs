@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::agent_update_policy::{is_ahead, is_outdated};
+use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::agent_update::{SUBMIT_LOCK, active_jobs, active_update};
@@ -31,7 +32,7 @@ use crate::state::AppState;
 
 /// The agent version this control plane hands out (`MANIFEST.json` in the
 /// agent folder, else this server's version).
-fn target_version(state: &AppState) -> &str {
+fn target_version(state: &NodesState) -> &str {
     state.dist.version()
 }
 
@@ -46,7 +47,7 @@ pub fn routes() -> Router<AppState> {
 
 /// The nodes "every outdated node" covers: outdated, online, and able to
 /// update themselves (or not saying; see [`crate::agent_update_policy`]).
-async fn outdated_ids(state: &AppState) -> ApiResult<Vec<ServerId>> {
+async fn outdated_ids(state: &NodesState) -> ApiResult<Vec<ServerId>> {
     Ok(state.agent_updates.eligible_ids().await?)
 }
 
@@ -68,7 +69,7 @@ pub struct RolloutRequest {
 /// queued or running at a time: a waiting rollout holds a worker slot, so
 /// several could stall the job engine.
 async fn submit_rollout(
-    state: &AppState,
+    state: &NodesState,
     ids: Vec<ServerId>,
     batch: usize,
     principal: forge_core::Principal,
@@ -161,7 +162,7 @@ async fn submit_rollout(
 /// `POST /agents/rollouts`: updates nodes in batches, canary first; stops at
 /// the first failure.
 pub async fn rollout(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     origin: RequestOrigin,
     Json(req): Json<RolloutRequest>,
@@ -207,7 +208,7 @@ const FOLLOW_UP_POLL: std::time::Duration = std::time::Duration::from_secs(15);
 /// outdated online Linux agent to this version, as the person who applied
 /// the update (every node re-authorized as `server.command`). Audited as
 /// `system.update.agents` with the outcome.
-pub(crate) async fn update_follow_up(state: AppState, f: crate::update::AgentFollowUp) {
+pub(crate) async fn update_follow_up(state: NodesState, f: crate::update::AgentFollowUp) {
     use forge_core::model::AuditOutcome;
 
     if f.mode != "rollout" {
@@ -374,7 +375,7 @@ impl AutoUpdate {
     }
 }
 
-async fn load_auto(state: &AppState) -> ApiResult<AutoUpdate> {
+async fn load_auto(state: &NodesState) -> ApiResult<AutoUpdate> {
     use forge_core::ports::SettingsRepository;
     Ok(state
         .store
@@ -386,7 +387,7 @@ async fn load_auto(state: &AppState) -> ApiResult<AutoUpdate> {
         .unwrap_or_default())
 }
 
-async fn save_auto(state: &AppState, a: &AutoUpdate) -> ApiResult<()> {
+async fn save_auto(state: &NodesState, a: &AutoUpdate) -> ApiResult<()> {
     use forge_core::ports::SettingsRepository;
     let v = serde_json::to_string(a).map_err(forge_core::DomainError::internal)?;
     state.store.put_setting(AUTO_KEY, &v, state.clock.now()).await?;
@@ -411,7 +412,7 @@ fn auto_view(a: &AutoUpdate) -> Value {
 
 /// `GET /agents/auto-update`.
 pub async fn auto_get(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     crate::auth::Ws(ws): crate::auth::Ws,
 ) -> ApiResult<Json<Value>> {
@@ -437,7 +438,7 @@ pub struct AutoUpdateInput {
 /// covers every node), and an MFA-verified session. Rollouts then run as
 /// this person for at most [`AUTO_MFA_MAX_AGE_MS`]; saving again renews it.
 pub async fn auto_put(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Json(req): Json<AutoUpdateInput>,
 ) -> ApiResult<Json<Value>> {
@@ -486,7 +487,7 @@ pub async fn auto_put(
 /// submit is not counted and is tried again on the next tick in the window.
 /// Rollouts run as the person who saved the setting, and only while that
 /// person is enabled and their MFA is at most 90 days old.
-pub(crate) async fn auto_run(state: AppState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
+pub(crate) async fn auto_run(state: NodesState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
 
     loop {
@@ -519,7 +520,7 @@ fn auto_refusal(
     }
 }
 
-async fn auto_tick(state: &AppState) -> ApiResult<()> {
+async fn auto_tick(state: &NodesState) -> ApiResult<()> {
     use forge_core::model::AuditOutcome;
     use forge_core::ports::UserRepository;
     let a = load_auto(state).await?;
@@ -679,7 +680,7 @@ mod tests {
         (f(m - 60), f(m + 60))
     }
 
-    async fn last_audit(state: &AppState) -> forge_core::model::AuditEntry {
+    async fn last_audit(state: &NodesState) -> forge_core::model::AuditEntry {
         use forge_core::ports::AuditRepository;
         state.store.last_entry().await.unwrap().unwrap()
     }
@@ -750,12 +751,12 @@ mod tests {
         // A disabled person: refused, audited as them, nothing recorded as tried.
         let off = person(true);
         state.store.create_user(&off).await.unwrap();
-        save_auto(&state, &setting(applied(&off, now.0))).await.unwrap();
-        auto_tick(&state).await.unwrap();
-        let a = load_auto(&state).await.unwrap();
+        save_auto(&state.nodes, &setting(applied(&off, now.0))).await.unwrap();
+        auto_tick(&state.nodes).await.unwrap();
+        let a = load_auto(&state.nodes).await.unwrap();
         assert!(a.last_error.as_deref().unwrap().contains("disabled"), "{a:?}");
         assert_eq!(a.last_target, None);
-        let e = last_audit(&state).await;
+        let e = last_audit(&state.nodes).await;
         assert_eq!(
             (e.action.as_str(), e.outcome),
             ("agent.auto_update.refused", forge_core::model::AuditOutcome::Denied)
@@ -765,20 +766,20 @@ mod tests {
         // MFA captured more than 90 days ago: refused.
         let on = person(false);
         state.store.create_user(&on).await.unwrap();
-        save_auto(&state, &setting(applied(&on, now.0 - 91 * 86_400_000))).await.unwrap();
-        auto_tick(&state).await.unwrap();
-        let a = load_auto(&state).await.unwrap();
+        save_auto(&state.nodes, &setting(applied(&on, now.0 - 91 * 86_400_000))).await.unwrap();
+        auto_tick(&state.nodes).await.unwrap();
+        let a = load_auto(&state.nodes).await.unwrap();
         assert!(a.last_error.as_deref().unwrap().contains("90 days"), "{a:?}");
 
         // Recent MFA, but no right to command the node: each refused node and
         // the failed attempt are audited as Denied, naming the person; the
         // version is not marked as tried, so the next tick tries again.
-        save_auto(&state, &setting(applied(&on, now.0))).await.unwrap();
-        auto_tick(&state).await.unwrap();
-        let a = load_auto(&state).await.unwrap();
+        save_auto(&state.nodes, &setting(applied(&on, now.0))).await.unwrap();
+        auto_tick(&state.nodes).await.unwrap();
+        let a = load_auto(&state.nodes).await.unwrap();
         assert!(a.last_error.is_some(), "{a:?}");
         assert_eq!(a.last_target, None, "a refused submit is retried");
-        let e = last_audit(&state).await;
+        let e = last_audit(&state.nodes).await;
         assert_eq!(
             (e.action.as_str(), e.outcome),
             ("agent.auto_update.failed", forge_core::model::AuditOutcome::Denied)
@@ -827,7 +828,7 @@ pub struct VersionsView {
 }
 
 /// Agent versions of the nodes you can see, with what an update would do.
-pub async fn versions(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<VersionsView>> {
+pub async fn versions(State(state): State<NodesState>, caller: Caller) -> ApiResult<Json<VersionsView>> {
     let all = state.agent_updates.nodes().await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|n| EntityRef::server(n.server.id)).collect()).await;
     let target = state.agent_updates.target().to_owned();
@@ -863,7 +864,7 @@ pub async fn versions(State(state): State<AppState>, caller: Caller) -> ApiResul
 /// one does not block a retry: each ended attempt moves the key on
 /// (`…`, `…:r1`, `…:r2`…). Looked up key by key, so old attempts are found
 /// however many jobs ran since.
-async fn update_key(state: &AppState, id: ServerId) -> ApiResult<String> {
+async fn update_key(state: &NodesState, id: ServerId) -> ApiResult<String> {
     use forge_core::model::JobStatus;
     let base = format!("agent.update:{id}:{}", target_version(state));
 
@@ -895,7 +896,7 @@ const MAX_UPDATE_ATTEMPTS: u32 = 1000;
 /// configuration vouches for). Only for people in the console or the CLI: not
 /// for API keys or approved connector requests. Nothing to do when the
 /// address is pinned or `node_public_url` is set.
-async fn learn_download_address(state: &AppState, caller: &Caller, origin: &RequestOrigin) {
+async fn learn_download_address(state: &NodesState, caller: &Caller, origin: &RequestOrigin) {
     if state.config.node_public_url.is_some() || state.public_address.pinned().is_some() {
         return;
     }
@@ -908,7 +909,7 @@ async fn learn_download_address(state: &AppState, caller: &Caller, origin: &Requ
     super::session::record_admin_address(&state.sign_in, user, origin).await;
 }
 
-async fn submit(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<Job> {
+async fn submit(state: &NodesState, caller: &Caller, id: ServerId) -> ApiResult<Job> {
     caller.authorize(Action::ServerCommand, EntityRef::server(id)).await?;
     let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if node.status == AgentStatus::Revoked {
@@ -953,7 +954,7 @@ async fn submit(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<Jo
 
 /// Updates one node's agent.
 pub async fn update_one(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     origin: RequestOrigin,
     Path(id): Path<ServerId>,
@@ -971,7 +972,7 @@ pub struct UpdateMany {
 
 /// Updates the listed nodes, or every outdated online Linux node.
 pub async fn update_many(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     origin: RequestOrigin,
     Json(req): Json<UpdateMany>,

@@ -30,9 +30,9 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::packages::submit_as;
+use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 use forge_core::EntityRef;
 
 /// How often nodes are asked for their builds.
@@ -154,7 +154,7 @@ fn row(i: &Installation, releases: &BTreeMap<String, Vec<PackageRelease>>) -> Op
     })
 }
 
-async fn releases_by_product(state: &AppState) -> forge_core::DomainResult<BTreeMap<String, Vec<PackageRelease>>> {
+async fn releases_by_product(state: &NodesState) -> forge_core::DomainResult<BTreeMap<String, Vec<PackageRelease>>> {
     let mut by: BTreeMap<String, Vec<PackageRelease>> = BTreeMap::new();
 
     for r in state.store.list_releases().await? {
@@ -170,11 +170,11 @@ async fn releases_by_product(state: &AppState) -> forge_core::DomainResult<BTree
 }
 
 /// Vendor release lines per catalog product (public vendor data).
-pub async fn releases(State(state): State<AppState>, _caller: Caller) -> ApiResult<Json<Vec<PackageRelease>>> {
+pub async fn releases(State(state): State<NodesState>, _caller: Caller) -> ApiResult<Json<Vec<PackageRelease>>> {
     Ok(Json(state.store.list_releases().await?))
 }
 
-pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Vec<UpdateRow>>> {
+pub async fn list(State(state): State<NodesState>, caller: Caller) -> ApiResult<Json<Vec<UpdateRow>>> {
     let all = state.store.list_installations(None).await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
     let releases = releases_by_product(&state).await?;
@@ -187,7 +187,7 @@ fn checkable(i: &Installation) -> bool {
 }
 
 /// Asks every node the caller manages for fresh build facts.
-pub async fn check(State(state): State<AppState>, caller: Caller) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn check(State(state): State<NodesState>, caller: Caller) -> ApiResult<(StatusCode, Json<Value>)> {
     let all: Vec<Installation> = state.store.list_installations(None).await?.into_iter().filter(checkable).collect();
     let allowed =
         caller.can_many(Action::ServerManage, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
@@ -210,7 +210,7 @@ pub struct UpdateRequest {
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<InstallationId>,
     Json(req): Json<UpdateRequest>,
@@ -239,7 +239,7 @@ pub async fn update(
 /// Pins `build` (which must be the node's reported candidate) and queues
 /// the upgrade; a retry installs the same build.
 async fn start_update(
-    state: &AppState,
+    state: &NodesState,
     principal: forge_core::Principal,
     context: forge_core::AuthzContext,
     inst: &Installation,
@@ -293,7 +293,7 @@ pub struct PolicyRequest {
 }
 
 pub async fn set_policy(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<InstallationId>,
     Json(req): Json<PolicyRequest>,
@@ -379,7 +379,7 @@ pub fn parse_releases(product: &str, doc: &Value, now: Timestamp) -> Vec<Package
 
 /// Fetches vendor release lines for every catalog product (skipping fresh ones
 /// unless `force`). Failures keep the previous data.
-pub(crate) async fn refresh_releases(state: AppState, force: bool) {
+pub(crate) async fn refresh_releases(state: NodesState, force: bool) {
     let now = state.clock.now();
 
     let stored = match releases_by_product(&state).await {
@@ -446,7 +446,7 @@ pub(crate) async fn refresh_releases(state: AppState, force: bool) {
 
 /// One pass: refresh vendor data, apply due automatic patches, then ask every
 /// node for fresh facts (picked up by the next pass).
-async fn pass(state: &AppState) {
+async fn pass(state: &NodesState) {
     refresh_releases(state.clone(), false).await;
     let Ok(all) = state.store.list_installations(None).await else { return };
 
@@ -544,7 +544,7 @@ async fn pass(state: &AppState) {
     }
 }
 
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn run(state: NodesState, mut shutdown: watch::Receiver<bool>) {
     let mut wait = Duration::from_secs(90);
 
     loop {

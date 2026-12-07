@@ -10,9 +10,9 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct NamesQuery {
@@ -29,7 +29,7 @@ pub struct NamesQuery {
 
 /// The `app` value of a stack's name rows (`<environment label>/<stack>`)
 /// when `stack` is asked for. Authorizes `view` on its environment.
-async fn stack_filter(state: &AppState, caller: &Caller, stack: Option<StackId>) -> ApiResult<Option<String>> {
+async fn stack_filter(state: &NodesArea, caller: &Caller, stack: Option<StackId>) -> ApiResult<Option<String>> {
     let Some(id) = stack else { return Ok(None) };
     let (environment, app) = crate::names::stack_app(&state.store, &state.store, id)
         .await?
@@ -50,7 +50,7 @@ fn in_stack(r: &crate::names::NameRow, app: Option<&str>) -> bool {
 /// on nodes they can view), with addresses, published ports and each
 /// node's sync state.
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Query(q): Query<NamesQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -106,7 +106,7 @@ pub struct DnsNameRequest {
 /// `PUT /api/v1/servers/{id}/dns-name`: sets a node's DNS label (unique in
 /// its workspace). Every node's hosts file follows within one pass.
 pub async fn set_dns_name(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<DnsNameRequest>,
@@ -186,7 +186,7 @@ pub async fn set_dns_name(
 }
 
 /// DNS details for one node (`GET /servers/{id}`).
-pub async fn of_node(state: &AppState, server: &forge_core::model::Server) -> Value {
+pub async fn of_node(state: &NodesArea, server: &forge_core::model::Server) -> Value {
     let Ok(fleet) = crate::names::fleet(state, server.workspace_id).await else { return Value::Null };
     let l = fleet.labels.get(&server.id);
 
@@ -200,7 +200,7 @@ pub async fn of_node(state: &AppState, server: &forge_core::model::Server) -> Va
 
 /// The suffix answer: the one in use, where it comes from, and the config
 /// file's value (what clearing the setting goes back to).
-async fn suffix_view(state: &AppState) -> ApiResult<Value> {
+async fn suffix_view(state: &NodesArea) -> ApiResult<Value> {
     let (suffix, source) = crate::names::suffix_with_source(state).await?;
 
     Ok(json!({
@@ -215,7 +215,7 @@ async fn suffix_view(state: &AppState) -> ApiResult<Value> {
 /// where it comes from (`setting`, `config` or `default`). `view` on the
 /// workspace.
 pub async fn get_suffix(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     crate::auth::Ws(ws): crate::auth::Ws,
 ) -> ApiResult<Json<Value>> {
@@ -240,7 +240,7 @@ pub struct SuffixRequest {
 /// MFA-verified session. Every node's hosts block is replaced on the next
 /// pass; the old names stop resolving.
 pub async fn put_suffix(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Json(req): Json<SuffixRequest>,
 ) -> ApiResult<Json<Value>> {

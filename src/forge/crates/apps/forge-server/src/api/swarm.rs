@@ -16,11 +16,11 @@ use forge_core::{Action, ClusterId, ServerId, ServiceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::swarm::{InitSettings, KIND, MemberAction, Payload};
 use crate::jobs::swarm_service::ServiceAction;
-use crate::state::AppState;
 use crate::swarm::{NodeChange, SwarmView};
 use forge_core::EntityRef;
 
@@ -30,7 +30,7 @@ pub const AUDIT_NODE_UPDATE: &str = "swarm.node.update";
 pub const AUDIT_TOKENS_ROTATE: &str = "swarm.tokens.rotate";
 
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<SwarmView>> {
@@ -63,7 +63,7 @@ pub struct JoinStarted {
     pub installs: Vec<Job>,
 }
 
-async fn submit(state: &AppState, caller: &Caller, cluster: ClusterId, p: &Payload) -> ApiResult<Job> {
+async fn submit(state: &NodesArea, caller: &Caller, cluster: ClusterId, p: &Payload) -> ApiResult<Job> {
     let ws = state.swarm.swarm_cluster(cluster).await?.workspace_id;
     Ok(state
         .jobs
@@ -81,7 +81,7 @@ async fn submit(state: &AppState, caller: &Caller, cluster: ClusterId, p: &Paylo
 }
 
 pub async fn join(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<JoinInput>,
@@ -92,7 +92,7 @@ pub async fn join(
 /// Checks, authorizes and starts a join (also used when a node is assigned
 /// to a Swarm cluster with a swarm role).
 pub(super) async fn start_join(
-    state: &AppState,
+    state: &NodesArea,
     caller: &Caller,
     id: ClusterId,
     req: JoinInput,
@@ -155,7 +155,7 @@ pub struct LeaveQuery {
 }
 
 pub async fn leave(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, server)): Path<(ClusterId, ServerId)>,
     Query(q): Query<LeaveQuery>,
@@ -198,7 +198,7 @@ pub struct NodeInput {
 }
 
 pub async fn update_node(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, server)): Path<(ClusterId, ServerId)>,
     Json(req): Json<NodeInput>,
@@ -232,7 +232,7 @@ pub struct RotateInput {
 }
 
 pub async fn rotate_tokens(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<RotateInput>,
@@ -262,7 +262,7 @@ pub async fn rotate_tokens(
 pub const AUDIT_SERVICE: &str = "swarm.service";
 
 /// The Swarm cluster of a service, or `422` when it is not in one.
-async fn service_cluster(state: &AppState, app: &forge_core::model::Service) -> ApiResult<ClusterId> {
+async fn service_cluster(state: &NodesArea, app: &forge_core::model::Service) -> ApiResult<ClusterId> {
     state.swarm.swarm_of_environment(app.environment_id).await?.ok_or_else(|| {
         ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -285,7 +285,7 @@ pub struct ServiceSwarmView {
 }
 
 pub async fn service_get(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<ServiceSwarmView>> {
@@ -315,7 +315,7 @@ pub async fn service_get(
 
 /// Starts a `swarm.service` job for `app` (also used by Deploy).
 pub(super) async fn start_service_action(
-    state: &AppState,
+    state: &NodesArea,
     caller: &Caller,
     app: &forge_core::model::Service,
     action: ServiceAction,
@@ -392,7 +392,7 @@ pub struct ServiceActionInput {
 }
 
 pub async fn service_action(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(req): Json<ServiceActionInput>,
@@ -427,7 +427,7 @@ const fn tail() -> u32 {
 }
 
 pub async fn service_logs(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Query(q): Query<LogsQuery>,

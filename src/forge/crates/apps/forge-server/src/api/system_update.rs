@@ -238,7 +238,7 @@ pub async fn apply(
 /// [`update::mark_serving`]). Runs in the background.
 pub fn start_agent_follow_up(state: &AppState, applied: &update::Applied) {
     if let Some(f) = applied.agents.clone() {
-        tokio::spawn(super::agent_updates::update_follow_up(state.clone(), f));
+        tokio::spawn(super::agent_updates::update_follow_up(state.nodes.clone(), f));
     }
 }
 

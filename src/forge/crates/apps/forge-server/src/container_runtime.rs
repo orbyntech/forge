@@ -23,7 +23,6 @@ use forge_proto::Command;
 use forge_proto::messages::{CommandResult, ContainerAction};
 
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// How long the node may take to answer the probe.
 const PROBE_WAIT: Duration = Duration::from_secs(15);
@@ -105,7 +104,7 @@ pub fn package_version() -> ApiResult<&'static str> {
 /// Asks the node whether its Docker Engine answers. Read-only (`docker
 /// info`), signed for `principal`; a node whose agent is not polling this
 /// server right now is not asked.
-async fn probe(state: &AppState, server: &Server, principal: &str) -> Engine {
+async fn probe(state: &crate::platform::Platform, server: &Server, principal: &str) -> Engine {
     if !crate::agent_hub::linked(state, server.id) {
         return Engine::Unknown;
     }
@@ -123,7 +122,11 @@ async fn probe(state: &AppState, server: &Server, principal: &str) -> Engine {
 /// The nodes among `servers` that lack Docker Engine. Nodes on an OS the
 /// package does not support are skipped: the deploy job reports what the
 /// node says.
-pub async fn nodes_without_engine(state: &AppState, principal: &str, servers: &[ServerId]) -> ApiResult<Vec<ServerId>> {
+pub async fn nodes_without_engine(
+    state: &crate::platform::Platform,
+    principal: &str,
+    servers: &[ServerId],
+) -> ApiResult<Vec<ServerId>> {
     let Some(package) = forge_catalog::find(DOCKER_PACKAGE) else { return Ok(Vec::new()) };
     let mut missing = Vec::new();
 

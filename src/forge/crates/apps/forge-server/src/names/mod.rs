@@ -370,7 +370,7 @@ pub enum SuffixSource {
 
 /// The suffix set at runtime, when there is a valid one. A store failure is
 /// an error, never "not set": falling back would rename the fleet.
-pub async fn stored_suffix(state: &AppState) -> forge_core::DomainResult<Option<String>> {
+pub async fn stored_suffix(state: &crate::platform::Platform) -> forge_core::DomainResult<Option<String>> {
     let all = state.store.all_settings().await?;
 
     Ok(all
@@ -382,7 +382,7 @@ pub async fn stored_suffix(state: &AppState) -> forge_core::DomainResult<Option<
 
 /// The suffix in use and where it comes from: the runtime setting, else the
 /// config file, else `local`.
-pub async fn suffix_with_source(state: &AppState) -> forge_core::DomainResult<(String, SuffixSource)> {
+pub async fn suffix_with_source(state: &crate::platform::Platform) -> forge_core::DomainResult<(String, SuffixSource)> {
     if let Some(s) = stored_suffix(state).await? {
         return Ok((s, SuffixSource::Setting));
     }
@@ -394,7 +394,7 @@ pub async fn suffix_with_source(state: &AppState) -> forge_core::DomainResult<(S
 }
 
 /// The suffix in use.
-pub async fn suffix(state: &AppState) -> forge_core::DomainResult<String> {
+pub async fn suffix(state: &crate::platform::Platform) -> forge_core::DomainResult<String> {
     Ok(suffix_with_source(state).await?.0)
 }
 
@@ -410,7 +410,7 @@ struct Shared {
     stacks: Vec<StackNames>,
 }
 
-async fn load_shared(state: &AppState, servers: &[Server]) -> Result<Shared, String> {
+async fn load_shared(state: &crate::platform::Platform, servers: &[Server]) -> Result<Shared, String> {
     let e = |e: forge_core::DomainError| e.to_string();
     let suffix = suffix(state).await.map_err(e)?;
     let instances = state.store.list_all_instances(None).await.map_err(e)?;
@@ -448,7 +448,7 @@ async fn load_shared(state: &AppState, servers: &[Server]) -> Result<Shared, Str
 
 /// Every deployed stack with the container ports of its compose services
 /// and its nodes' container rows. One revision read per deployed stack.
-async fn load_stacks(state: &AppState) -> forge_core::DomainResult<Vec<StackNames>> {
+async fn load_stacks(state: &crate::platform::Platform) -> forge_core::DomainResult<Vec<StackNames>> {
     use forge_core::stacks::StackRepository;
 
     let mut out = Vec::new();
@@ -489,7 +489,7 @@ async fn load_stacks(state: &AppState) -> forge_core::DomainResult<Vec<StackName
 }
 
 /// Builds one workspace's fleet.
-pub async fn fleet(state: &AppState, ws: WorkspaceId) -> Result<Fleet, String> {
+pub async fn fleet(state: &crate::platform::Platform, ws: WorkspaceId) -> Result<Fleet, String> {
     let servers = state.store.list_servers(Some(ws)).await.map_err(|e| e.to_string())?;
     let shared = load_shared(state, &servers).await?;
 
@@ -498,7 +498,7 @@ pub async fn fleet(state: &AppState, ws: WorkspaceId) -> Result<Fleet, String> {
 
 /// One workspace's fleet from its servers and the rows of this pass.
 async fn build_fleet(
-    state: &AppState,
+    state: &crate::platform::Platform,
     ws: WorkspaceId,
     mut servers: Vec<Server>,
     shared: &Shared,
@@ -671,7 +671,7 @@ pub use sync::*;
 /// workspace (D-175), written atomically to
 /// `[dns] records_file` (world-readable, 0644, so forge-dns running as its
 /// own user can read it). A failure is logged; the next pass retries.
-async fn write_server_records(state: &AppState, sets: Vec<Records>) {
+async fn write_server_records(state: &crate::platform::Platform, sets: Vec<Records>) {
     let merged = merge_records(sets, state.clock.now().0);
     let path = state.config.dns.records_path();
 

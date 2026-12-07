@@ -15,13 +15,13 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
 use crate::install::{InstallParams, render_script};
 use crate::jobs::node_bootstrap::{BootstrapCredential, BootstrapPayload, secret_aad};
 use crate::request_origin::{NodeUrls, RequestOrigin};
-use crate::state::AppState;
 
 /// How long an unkept bootstrap credential may live in the vault.
 const CREDENTIAL_TTL: Duration = Duration::from_secs(3600);
@@ -44,7 +44,7 @@ fn valid_user(u: &str) -> ApiResult<String> {
 }
 
 /// Scope for onboarding: the target cluster if given, else the workspace.
-async fn onboarding_scope(state: &AppState, ws: WorkspaceId, cluster: Option<ClusterId>) -> ApiResult<EntityRef> {
+async fn onboarding_scope(state: &NodesArea, ws: WorkspaceId, cluster: Option<ClusterId>) -> ApiResult<EntityRef> {
     state.store.get_workspace(ws).await?;
 
     match cluster {
@@ -72,7 +72,7 @@ fn default_port() -> u16 {
 
 /// Step 1: fetch the host key so the user can confirm it. No credential is sent.
 pub async fn probe(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<ProbeRequest>,
@@ -127,7 +127,7 @@ fn terminal_account(name: Option<&str>) -> ApiResult<Option<String>> {
 
 /// Step 2: seal the credential in the vault and start `node.bootstrap`.
 pub async fn onboard(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Ws(ws): Ws,
     origin: RequestOrigin,
@@ -241,7 +241,7 @@ pub struct InstallQuery {
 /// Its URLs come from the address the node fetched it from (D-167), so
 /// each network's nodes use an address they can reach.
 pub async fn install_script(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     origin: RequestOrigin,
     Query(q): Query<InstallQuery>,
 ) -> ApiResult<Response> {
@@ -279,7 +279,7 @@ const DOWNLOAD_CHUNK: usize = 64 * 1024;
 
 /// `GET /agent/download/{os}/{arch}/{binary}` — agent binaries (public).
 pub async fn download(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     Path((os, arch, bin)): Path<(String, String, String)>,
 ) -> ApiResult<Response> {
     let (path, sum) = state.dist.binary(&os, &arch, &bin).ok_or_else(|| ApiError::not_found("no such agent build"))?;
@@ -321,7 +321,7 @@ pub async fn download(
 /// `GET /install.ps1` — the Windows node installer (public, like
 /// `install.sh`; D-079). It carries no token: run it with
 /// `$env:FORGE_ENROLL_TOKEN` set.
-pub async fn install_ps1(State(state): State<AppState>, origin: RequestOrigin) -> Response {
+pub async fn install_ps1(State(state): State<NodesState>, origin: RequestOrigin) -> Response {
     let urls = NodeUrls::from_state(&state, &origin);
     let body = crate::install::render_ps1(&state.dist, &urls.forge_url, &urls.agent_url);
 
@@ -330,7 +330,7 @@ pub async fn install_ps1(State(state): State<AppState>, origin: RequestOrigin) -
 
 /// `GET /workspaces/{ws}/onboarding` — what the UI needs for the manual path.
 pub async fn onboarding_info(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     origin: RequestOrigin,
     Ws(ws): Ws,
@@ -351,7 +351,7 @@ pub async fn onboarding_info(
 
 /// Vaulted credential metadata (never the secret itself).
 pub async fn list_secrets(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Ws(ws): Ws,
 ) -> ApiResult<Json<Vec<SecretRecord>>> {
@@ -360,7 +360,7 @@ pub async fn list_secrets(
 }
 
 pub async fn delete_secret(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<SecretId>,
 ) -> ApiResult<StatusCode> {

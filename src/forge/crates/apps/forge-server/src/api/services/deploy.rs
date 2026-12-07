@@ -87,7 +87,7 @@ pub(crate) async fn deploy_service(
     // In a Swarm cluster the swarm places the tasks: one job on a manager.
     if state.swarm.swarm_of_environment(app.environment_id).await?.is_some() {
         let job = super::swarm::start_service_action(
-            &state,
+            &state.nodes,
             &caller,
             &app,
             crate::jobs::swarm_service::ServiceAction::Deploy,
@@ -224,7 +224,7 @@ pub(crate) async fn install_runtimes(
                 server_ids: missing,
             };
 
-            for s in super::packages::start_install(state, caller, req).await? {
+            for s in super::packages::start_install(&state.nodes, caller, req).await? {
                 installs.push(s.job);
             }
         }
@@ -254,7 +254,7 @@ pub(crate) async fn install_runtimes(
                 server_ids: missing,
             };
 
-            for s in super::packages::start_install(state, caller, req).await? {
+            for s in super::packages::start_install(&state.nodes, caller, req).await? {
                 installs.push(s.job);
             }
         }

@@ -9,10 +9,10 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 fn valid_cluster_name(name: &str) -> ApiResult<String> {
     let n = name.trim();
@@ -23,7 +23,7 @@ fn valid_cluster_name(name: &str) -> ApiResult<String> {
     if ok { Ok(n.to_owned()) } else { Err(ApiError::bad_request("cluster name: 1-63 letters, digits, space, - _ .")) }
 }
 
-async fn check_env(state: &AppState, workspace: WorkspaceId, env: Option<EnvironmentId>) -> ApiResult<()> {
+async fn check_env(state: &NodesArea, workspace: WorkspaceId, env: Option<EnvironmentId>) -> ApiResult<()> {
     if let Some(e) = env
         && state.store.get_environment(e).await?.workspace_id != workspace
     {
@@ -34,7 +34,7 @@ async fn check_env(state: &AppState, workspace: WorkspaceId, env: Option<Environ
 }
 
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Ws(ws): Ws,
 ) -> ApiResult<Json<Vec<serde_json::Value>>> {
@@ -119,7 +119,7 @@ fn valid_icon(s: &str) -> ApiResult<Option<String>> {
 }
 
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<ClusterInput>,
@@ -150,13 +150,17 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(c)))
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Cluster>> {
+pub async fn get(
+    State(state): State<NodesState>,
+    caller: Caller,
+    Path(id): Path<ClusterId>,
+) -> ApiResult<Json<Cluster>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     Ok(Json(state.store.get_cluster(id).await?))
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<ClusterInput>,
@@ -193,7 +197,11 @@ pub async fn update(
     Ok(Json(c))
 }
 
-pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<StatusCode> {
+pub async fn delete(
+    State(state): State<NodesState>,
+    caller: Caller,
+    Path(id): Path<ClusterId>,
+) -> ApiResult<StatusCode> {
     caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
     let c = state.store.get_cluster(id).await?;
 
@@ -241,7 +249,7 @@ pub struct AssignNode {
 
 /// `PATCH /servers/{id}`: move a node into a cluster and/or environment.
 pub async fn assign(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<AssignNode>,
@@ -352,7 +360,7 @@ fn is_edge(profile: &Value, node: ServerId) -> bool {
 }
 
 /// Roles a node has in its cluster that must move before the node does.
-async fn handover_blockers(state: &AppState, node: ServerId, cluster: ClusterId) -> ApiResult<()> {
+async fn handover_blockers(state: &NodesArea, node: ServerId, cluster: ClusterId) -> ApiResult<()> {
     let mut roles = Vec::new();
 
     if let Some(m) = forge_core::swarm::SwarmRepository::get_member(&state.store, node).await?

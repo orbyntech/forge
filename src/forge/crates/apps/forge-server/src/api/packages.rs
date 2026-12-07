@@ -22,10 +22,10 @@ use forge_core::{Action, EntityRef, InstallationId, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::package::busy_status;
-use crate::state::AppState;
 
 #[derive(Debug, Serialize)]
 pub struct RoadmapItem {
@@ -64,7 +64,7 @@ pub struct ListQuery {
 }
 
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Installation>>> {
@@ -91,7 +91,7 @@ pub struct Started {
     pub job: Job,
 }
 
-async fn submit(state: &AppState, caller: &Caller, i: &Installation, action: &str) -> ApiResult<Job> {
+async fn submit(state: &NodesArea, caller: &Caller, i: &Installation, action: &str) -> ApiResult<Job> {
     submit_as(state, caller.principal(), caller.ctx(), i, action, None).await
 }
 
@@ -99,7 +99,7 @@ async fn submit(state: &AppState, caller: &Caller, i: &Installation, action: &st
 /// (re-authorized by the job engine on every step). `build` pins the exact
 /// OS package build for install/upgrade.
 pub(crate) async fn submit_as(
-    state: &AppState,
+    state: &NodesArea,
     principal: forge_core::Principal,
     context: forge_core::AuthzContext,
     i: &Installation,
@@ -135,7 +135,7 @@ pub(crate) async fn submit_as(
 }
 
 pub async fn install(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Json(req): Json<InstallRequest>,
 ) -> ApiResult<(StatusCode, Json<Vec<Started>>)> {
@@ -144,7 +144,7 @@ pub async fn install(
 
 /// Validates and starts an install on each node (`package.manage` on each,
 /// checked before anything starts). Also used for service runtimes.
-pub(crate) async fn start_install(state: &AppState, caller: &Caller, req: InstallRequest) -> ApiResult<Vec<Started>> {
+pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: InstallRequest) -> ApiResult<Vec<Started>> {
     let v =
         forge_catalog::validate(&req.package, &req.version, "install", &req.params).map_err(ApiError::bad_request)?;
 
@@ -247,7 +247,7 @@ pub struct ActionRequest {
 }
 
 pub async fn action(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<InstallationId>,
     Json(req): Json<ActionRequest>,

@@ -4,12 +4,14 @@
 
 mod access;
 mod health;
+mod nodes;
 mod remote;
 mod sign_in;
 mod telemetry;
 
 pub use access::{Access, AccessHandles, AccessState};
 pub use health::{HealthArea, HealthState};
+pub use nodes::{NodesArea, NodesState};
 pub use remote::{Remote, RemoteState};
 pub use sign_in::{SignIn, SignInHandles, SignInState};
 pub use telemetry::{TelemetryArea, TelemetryState};
