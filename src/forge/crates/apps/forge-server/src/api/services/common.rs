@@ -109,7 +109,7 @@ pub async fn list(
     ))
 }
 
-pub(crate) async fn load(state: &AppState, id: ServiceId) -> ApiResult<Service> {
+pub(crate) async fn load(state: &crate::platform::Platform, id: ServiceId) -> ApiResult<Service> {
     state.store.get_service(id).await?.ok_or_else(|| ApiError::not_found("service not found"))
 }
 
@@ -118,7 +118,7 @@ pub use forge_catalog::stacks::STACK_RUNTIME;
 
 /// Like [`load`], for changes: services that belong to a compose stack are
 /// managed through the stack, never directly.
-pub(crate) async fn load_own(state: &AppState, id: ServiceId) -> ApiResult<Service> {
+pub(crate) async fn load_own(state: &crate::platform::Platform, id: ServiceId) -> ApiResult<Service> {
     let app = load(state, id).await?;
     if app.runtime == STACK_RUNTIME {
         let stack = app.spec.get("stack").and_then(Value::as_str).unwrap_or_default();

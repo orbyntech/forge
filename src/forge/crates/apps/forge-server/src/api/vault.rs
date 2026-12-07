@@ -43,7 +43,12 @@ fn aad(id: VaultItemId) -> String {
 }
 
 /// The vault is for platform administrators only.
-async fn require_platform_admin(state: &AppState, caller: &Caller, ws: WorkspaceId, what: &str) -> ApiResult<()> {
+async fn require_platform_admin(
+    state: &crate::platform::Platform,
+    caller: &Caller,
+    ws: WorkspaceId,
+    what: &str,
+) -> ApiResult<()> {
     let Principal::User(me) = caller.principal();
     let ok = state.store.list_bindings_for_user(me).await?.iter().any(|b| b.role == Role::PlatformAdmin);
     if !ok {
@@ -181,7 +186,7 @@ fn view(i: &VaultItem, targets: &HashMap<(String, String), String>) -> Value {
     })
 }
 
-async fn load(state: &AppState, ws: WorkspaceId, id: VaultItemId) -> ApiResult<VaultItem> {
+async fn load(state: &crate::platform::Platform, ws: WorkspaceId, id: VaultItemId) -> ApiResult<VaultItem> {
     match state.store.get_vault_item(id).await? {
         Some(i) if i.workspace_id == ws => Ok(i),
         _ => Err(ApiError::not_found("credential not found")),
@@ -337,7 +342,7 @@ pub async fn delete(
 /// its MFA guardrail), and the item must exist. Denials are audited as
 /// `what`.
 pub(super) async fn authorize_item_use(
-    state: &AppState,
+    state: &crate::platform::Platform,
     caller: &Caller,
     ws: WorkspaceId,
     id: VaultItemId,

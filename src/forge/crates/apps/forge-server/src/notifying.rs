@@ -296,8 +296,8 @@ pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 
     loop {
         tokio::select! {
-            _ = tick.tick() => pass(&state.notifier).await,
-            _ = prune.tick() => match state.notifier.prune().await {
+            _ = tick.tick() => pass(&state.health_area.notifier).await,
+            _ = prune.tick() => match state.health_area.notifier.prune().await {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(deliveries = n, "old notification deliveries pruned"),
                 Err(e) => tracing::warn!(error = %e, "pruning notification deliveries failed"),

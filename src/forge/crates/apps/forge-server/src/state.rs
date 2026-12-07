@@ -125,11 +125,9 @@ pub struct Services {
     pub service_adopt: Arc<crate::service_adopt::AdoptService>,
     /// Adopts the containers of removed object stores (D-180).
     pub store_upgrade: Arc<crate::store_upgrade::StoreUpgrade>,
-    /// Vault-backed header values for health checks, handed to nodes (D-111).
-    pub health_secrets: crate::health_secrets::HealthSecrets,
-    /// Alarm notifications: channels, policies and delivery (D-110), and
-    /// silences (`notifier.silences`, D-112).
-    pub notifier: forge_alerts::notify::Notifier,
+    /// The health and alerting area's state (S4): alerts, notifications,
+    /// silences, observations, service health checks.
+    pub health_area: crate::api::areas::HealthState,
     /// The SMTP server Forge sends account mail through (#57).
     pub system_email: crate::system_email::SystemEmail,
     /// SFTP gateway host key (`None` when the gateway is disabled).
@@ -696,7 +694,7 @@ impl Services {
             files
         });
 
-        let health_secrets = crate::health_secrets::HealthSecrets::new(crate::health_secrets::Ports {
+        let health_secrets = Arc::new(crate::health_secrets::HealthSecrets::new(crate::health_secrets::Ports {
             apps: Arc::new(store.clone()),
             authority: Arc::new(store.clone()),
             vault: Arc::new(store.clone()),
@@ -706,7 +704,7 @@ impl Services {
             audit: audit.clone(),
             envelope: envelope.clone(),
             clock: clock.clone(),
-        });
+        }));
         let health = forge_health::ObservationRecorder::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -799,6 +797,11 @@ impl Services {
             container_telemetry: container_telemetry.clone(),
             analytics_control,
         });
+        let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
+            platform: platform.clone(),
+            notifier: notifier.clone(),
+            health_secrets: health_secrets.clone(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -862,8 +865,7 @@ impl Services {
             limiter: crate::net_access::Limiter::default(),
             downloads: Arc::new(tokio::sync::Semaphore::new(16)),
             enroll_attempts: crate::rate_limit::Windows::default(),
-            health_secrets,
-            notifier,
+            health_area,
             system_email,
             sftp_host_key,
             sftp_bound: std::sync::OnceLock::new(),

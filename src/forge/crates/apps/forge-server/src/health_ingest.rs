@@ -95,7 +95,7 @@ fn push_due(last: Option<(i64, i64)>, revision: i64, now: i64) -> bool {
 /// Sends `app`'s health policy to `server` (in the background). With
 /// `force`, at once (the policy was just saved); otherwise only when the
 /// same revision wasn't sent within [`PUSH_RETRY`].
-pub fn push(state: &AppState, app: &Service, server: ServerId, force: bool) {
+pub fn push(state: &std::sync::Arc<crate::platform::Platform>, app: &Service, server: ServerId, force: bool) {
     let (state, app) = (state.clone(), app.clone());
     tokio::spawn(async move {
         // The copy that serves there decides the unit and ports (#73).
@@ -112,7 +112,13 @@ pub fn push(state: &AppState, app: &Service, server: ServerId, force: bool) {
     });
 }
 
-fn push_spec(state: &AppState, app: &Service, server: ServerId, mut spec: ApplySpec, force: bool) {
+fn push_spec(
+    state: &std::sync::Arc<crate::platform::Platform>,
+    app: &Service,
+    server: ServerId,
+    mut spec: ApplySpec,
+    force: bool,
+) {
     let now = state.clock.now().0;
 
     {
@@ -153,7 +159,7 @@ fn push_spec(state: &AppState, app: &Service, server: ServerId, mut spec: ApplyS
 }
 
 /// Signs and queues the policy for `server`; the node's answer is logged.
-fn send(state: &AppState, server: ServerId, app: &str, spec: &ApplySpec) {
+fn send(state: &std::sync::Arc<crate::platform::Platform>, server: ServerId, app: &str, spec: &ApplySpec) {
     let Ok(spec_json) = serde_json::to_string(spec) else { return };
     let command = Command::AppAction(AppAction {
         action: forge_catalog::health::APPLY_ACTION.into(),
@@ -191,7 +197,7 @@ fn send(state: &AppState, server: ServerId, app: &str, spec: &ApplySpec) {
 /// error is an error: the caller sends nothing rather than a policy whose
 /// list is missing a source. A list cut at the limit is logged.
 pub async fn fleet_addresses(
-    state: &AppState,
+    state: &crate::platform::Platform,
     target: ServerId,
     workspace: forge_core::WorkspaceId,
 ) -> forge_core::DomainResult<Vec<std::net::IpAddr>> {
@@ -391,7 +397,7 @@ pub fn ingest(state: &AppState, server: ServerId, reports: Vec<HealthReport>) {
             let reporting = || reports.iter().filter(|r| r.environment == *ns && r.app == *name);
             let refresh = spec.policy.runs_code() || spec.policy.checks().any(|(_, c)| c.probe.remote_host().is_some());
             if reporting().any(|r| r.policy_revision != spec.revision) || (refresh && reporting().next().is_some()) {
-                push(&state, app, server, false);
+                push(&state.platform, app, server, false);
             }
         }
 

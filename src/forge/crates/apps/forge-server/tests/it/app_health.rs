@@ -738,7 +738,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
         check: check.into(),
         policy_revision,
     };
-    let secrets = &h.app.state.health_secrets;
+    let secrets = &h.app.state.health_area.health_secrets;
 
     for _ in 0..3 {
         let r = secrets.resolve(node, &ask("readiness", "api", revision)).await;
