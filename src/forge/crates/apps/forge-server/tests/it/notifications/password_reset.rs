@@ -58,9 +58,15 @@ async fn mails_to(smtp: &FakeSmtp, to: &str, n: usize) -> Vec<String> {
 /// An administrator with an MFA-verified session and the system email set
 /// to a fake SMTP server.
 async fn with_system_email(h: &Harness) -> (Client, FakeSmtp) {
+    with_system_email_replying(h, 250).await
+}
+
+/// As [`with_system_email`], with a server that answers every message with
+/// `reply`.
+async fn with_system_email_replying(h: &Harness, reply: u16) -> (Client, FakeSmtp) {
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     step_up(&mut admin).await;
-    let smtp = FakeSmtp::start(&[], 250).await;
+    let smtp = FakeSmtp::start(&[], reply).await;
     let body = json!({
         "smtp_host": "127.0.0.1",
         "smtp_port": smtp.port,
@@ -284,9 +290,9 @@ async fn test_messages_are_limited_per_person() {
         assert_eq!((s, t["sent"].as_bool()), (StatusCode::OK, Some(true)), "{t}");
     }
 
-    // ...the sixth is refused before anything is sent.
-    let (s, e) = admin.post(test, json!({})).await;
-    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{e}");
+    // ...the sixth is refused before anything is sent, whoever it is to.
+    let (s, e) = admin.post(test, json!({ "to": "other@example.com" })).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("throttled")), "{e}");
     assert_eq!(smtp.mails().len(), 5, "the refused test reached no server");
 
     // The limit is per person: another administrator still sends one.
@@ -300,4 +306,33 @@ async fn test_messages_are_limited_per_person() {
     assert_eq!(s, StatusCode::ACCEPTED);
     let mails = mails_to(&smtp, ADMIN_EMAIL, 6).await;
     assert!(mails.iter().any(|m| body_text(m).contains("/reset-password#token=")), "no reset link sent");
+
+    // Someone who may not use the system email is refused as such every
+    // time: the limit is counted after the access checks.
+    let viewer = user_with_role(&h, &admin, "viewer@example.com", "auditor", "platform:root").await;
+
+    for _ in 0..6 {
+        assert_eq!(viewer.post(test, json!({})).await.0, StatusCode::FORBIDDEN);
+    }
+
+    h.app.stop().await;
+}
+
+#[tokio::test]
+async fn refused_test_messages_count_towards_the_limit() {
+    let h = start_lab().await;
+    let (admin, smtp) = with_system_email_replying(&h, 550).await;
+    let test = "/api/v1/server/system-email/test";
+
+    // Five attempts the server refuses still count...
+    for _ in 0..5 {
+        let (s, t) = admin.post(test, json!({})).await;
+        assert_eq!((s, t["sent"].as_bool(), t["smtp_reply"].as_u64()), (StatusCode::OK, Some(false), Some(550)), "{t}");
+    }
+
+    // ...so the sixth does not reach the server.
+    assert_eq!(admin.post(test, json!({})).await.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(smtp.mails().len(), 5);
+
+    h.app.stop().await;
 }
