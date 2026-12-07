@@ -21,6 +21,7 @@ pub mod console_access;
 mod device;
 pub mod mfa_config;
 pub mod oidc;
+pub mod once_per_window;
 pub mod passkeys;
 pub mod password;
 pub mod password_recovery;

@@ -202,7 +202,8 @@ pub async fn revoke(
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;
-    confirm(&state, &caller, &server, "server.revoke", body.map(|b| b.0).unwrap_or_default()).await?;
+    confirm(&state, &caller, &server, forge_core::audit_actions::SERVER_REVOKE, body.map(|b| b.0).unwrap_or_default())
+        .await?;
 
     if let Some(serial) = &server.cert_serial {
         state.store.revoke_certificate(&forge_pki::canonical_serial(serial), id, state.clock.now()).await?;
@@ -247,7 +248,8 @@ pub async fn remove(
         return Err(ApiError::conflict("the control node cannot be removed"));
     }
 
-    confirm(&state, &caller, &server, "server.remove", body.map(|b| b.0).unwrap_or_default()).await?;
+    confirm(&state, &caller, &server, forge_core::audit_actions::SERVER_REMOVE, body.map(|b| b.0).unwrap_or_default())
+        .await?;
     let now = state.clock.now();
 
     // Revoked first: the serial stays on the revocation list after the
@@ -313,9 +315,18 @@ async fn confirm(
         let verify =
             async { !code.is_empty() && state.identity.verify_step_up(&caller.session.user, code).await.is_ok() };
 
-        match state.sign_in.login_throttle.step_up_code(caller.session.user.id, verify).await {
+        match state.sign_in.login_throttle.step_up_code(caller.session.user.id, state.clock.now(), verify).await {
             StepUpCode::Verified => {}
-            StepUpCode::Throttled => return Err(ApiError::throttled("too many attempts; try again in 15 minutes")),
+            StepUpCode::Throttled { report } => {
+                // Once per person and window: refusals cannot flood the log.
+                if report {
+                    caller
+                        .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "too many wrong codes")
+                        .await;
+                }
+
+                return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
+            }
             StepUpCode::Wrong => {
                 caller
                     .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "invalid MFA code")

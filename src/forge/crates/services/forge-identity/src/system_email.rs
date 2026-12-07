@@ -23,6 +23,8 @@ use forge_core::{DomainError, DomainResult, Timestamp, UserId};
 use forge_secrets::Envelope;
 use serde::{Deserialize, Serialize};
 
+use crate::once_per_window::OncePerWindow;
+
 /// The instance setting that holds the system email settings.
 pub const SETTING_KEY: &str = "email.system_smtp";
 /// Audit action of changing the system email settings.
@@ -124,12 +126,16 @@ pub enum SendError {
 
 /// Test messages per person per minute (they reach a real mailbox).
 const TESTS_PER_MINUTE: usize = 5;
+/// The window of [`TESTS_PER_MINUTE`].
+const TEST_WINDOW: Duration = Duration::from_secs(60);
 
 /// Why a test message was not sent.
 #[derive(Debug, thiserror::Error)]
 pub enum TestSendError {
+    /// `report` is true for the first refusal in the window, which is
+    /// audited.
     #[error("too many test messages")]
-    Throttled,
+    Throttled { report: bool },
     #[error(transparent)]
     Send(#[from] SendError),
 }
@@ -141,6 +147,8 @@ pub struct SystemEmail {
     envelope: Envelope,
     /// Checks SMTP settings and owns the SMTP transport and target rules.
     notifier: Arc<dyn DirectMailer>,
+    /// Test-send refusals already audited in this window.
+    reported: Arc<OncePerWindow>,
 }
 
 impl SystemEmail {
@@ -148,7 +156,7 @@ impl SystemEmail {
     /// password, and the alert notifier's SMTP checks and transport.
     #[must_use]
     pub fn new(settings: Arc<dyn SettingsRepository>, envelope: Envelope, notifier: Arc<dyn DirectMailer>) -> Self {
-        Self { settings, envelope, notifier }
+        Self { settings, envelope, notifier, reported: Arc::new(OncePerWindow::new(TEST_WINDOW)) }
     }
 
     /// The stored settings, if any. A value that cannot be read is treated as
@@ -259,12 +267,16 @@ impl SystemEmail {
         sender: UserId,
         to: &str,
         server: &str,
+        now: Timestamp,
         allow: impl FnOnce(&str, usize, Duration) -> bool,
     ) -> Result<SendOutcome, TestSendError> {
         let key = format!("system-email-test:{sender}");
-        if !allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
-            return Err(TestSendError::Throttled);
+        if !allow(&key, TESTS_PER_MINUTE, TEST_WINDOW) {
+            return Err(TestSendError::Throttled { report: self.reported.first(&key, now) });
         }
+
+        // Allowed again: the next time the limit trips is reported.
+        self.reported.forget(&key);
 
         let mail = DirectMail {
             to: to.to_owned(),
