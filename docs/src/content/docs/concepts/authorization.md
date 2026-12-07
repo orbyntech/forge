@@ -161,8 +161,10 @@ authenticator or SSO link, so it never signs in; it uses **tokens**
 gets an assignment. Its **owner** is accountable for it but lends it no
 access, and the list flags an owner who is disabled or gone.
 
-Tokens never hold MFA, so MFA-guarded actions stay refused, unless MFA is
-turned off for the server. Disabling the account revokes all its tokens and
+A normal token never holds MFA, so MFA-guarded actions stay refused unless
+the token is elevated or MFA is turned off for the server. Revoking or
+removing a node also needs an elevated token where MFA is required: a
+service account has no authenticator code to confirm it with. Disabling the account revokes all its tokens and
 ends its sessions, terminals and event streams at once. Enabling it again
 does not bring the tokens back: issue new ones. Managing service
 accounts and issuing their tokens is `access.manage` with MFA; revoking a

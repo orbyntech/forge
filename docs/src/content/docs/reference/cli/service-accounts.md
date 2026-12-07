@@ -214,7 +214,7 @@ Exit codes:
 
 ### forge service-accounts token-create
 
-Issues a token and prints its secret once; Forge keeps only a hash. At most 10 tokens per account and 20 issued per hour. Tokens never hold MFA, so MFA-guarded actions stay refused unless MFA is turned off for the server. Needs `access.manage` and an MFA-verified session.
+Issues a token and prints its secret once; Forge keeps only a hash. At most 10 tokens per account and 20 issued per hour. A normal token never holds MFA, so MFA-guarded actions, revoking or removing a node among them, stay refused unless the token is elevated or MFA is turned off for the server. Needs `access.manage` and an MFA-verified session.
 
 **Synopsis**
 

@@ -370,3 +370,92 @@ async fn with_mfa_not_required_no_code_is_asked() {
     let (s, e) = admin.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
 }
+
+/// A token of a service account that may manage the default workspace's
+/// nodes (`server.manage`), elevated or not, and the MFA-verified admin
+/// session that made it.
+async fn service_account_token(h: &Harness, elevated: bool) -> (Client, Client) {
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let (s, sa) = admin.post("/api/v1/service-accounts", json!({"name": "ci-nodes"})).await;
+    assert_eq!(s, StatusCode::CREATED, "{sa}");
+    let id = sa["id"].as_str().unwrap();
+    let (_, p) =
+        admin.post("/api/v1/access/profiles", json!({"name": "nodes", "actions": ["view", "server.manage"]})).await;
+    let scope = format!("workspace:{}", h.default_org);
+    let (s, a) =
+        admin.post("/api/v1/access/assignments", json!({"user_id": id, "profile_id": p["id"], "scope": scope})).await;
+    assert_eq!(s, StatusCode::CREATED, "{a}");
+    let (s, t) =
+        admin.post(&format!("/api/v1/service-accounts/{id}/tokens"), json!({"name": "t", "elevated": elevated})).await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    let mut c = Client::anonymous(&h.base);
+    c.bearer = t["secret"].as_str().map(str::to_owned);
+
+    (admin, c)
+}
+
+#[tokio::test]
+async fn a_service_account_needs_an_elevated_token_to_revoke_or_remove_a_node() {
+    let h = start().await;
+    let (admin, ci) = service_account_token(&h, false).await;
+    let n = online_nodes(&h, &["db-1"]).await;
+    let revoke = format!("/api/v1/servers/{}/revoke", n[0].id);
+
+    // A normal token may read the node, but neither revoke nor remove it.
+    let (s, _) = ci.get(&format!("/api/v1/servers/{}", n[0].id)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, e) = ci.post(&revoke, json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+    let (s, e) = ci
+        .call(Method::DELETE, &format!("/api/v1/servers/{}", n[0].id), Some(json!({"confirm_hostname": "db-1"})))
+        .await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+
+    let (_, node) = admin.get(&format!("/api/v1/servers/{}", n[0].id)).await;
+    assert_eq!(node["status"], "online", "{node}");
+
+    // Both refusals are audited, with the reason.
+    let (_, audit) = admin.get("/api/v1/audit?action=server.&limit=50").await;
+    let mut denied: Vec<&str> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["outcome"] == "denied" && e["details"]["reason"] == "an elevated token is required")
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    denied.sort_unstable();
+    assert_eq!(denied, ["server.remove", "server.revoke"], "{audit}");
+}
+
+#[tokio::test]
+async fn an_elevated_service_account_token_revokes_and_removes() {
+    let h = start().await;
+    let (_, ci) = service_account_token(&h, true).await;
+    let n = online_nodes(&h, &["db-1", "db-2"]).await;
+
+    let (s, e) = ci.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+    let (s, e) = ci
+        .call(Method::DELETE, &format!("/api/v1/servers/{}", n[1].id), Some(json!({"confirm_hostname": "db-2"})))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+}
+
+#[tokio::test]
+async fn people_without_an_authenticator_revoke_as_before() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let n = online_nodes(&h, &["db-1", "db-2"]).await;
+
+    // A console session of a person with no authenticator: no code asked.
+    let (s, e) = admin.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+
+    // That person's normal API key: also unchanged by the service-account rule.
+    let (_, key) = admin.post("/api/v1/api-keys", json!({"name": "plain"})).await;
+    let mut k = Client::anonymous(&h.base);
+    k.bearer = key["secret"].as_str().map(str::to_owned);
+    let (s, e) = k.post(&format!("/api/v1/servers/{}/revoke", n[1].id), json!({"confirm_hostname": "db-2"})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+}
