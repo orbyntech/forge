@@ -327,7 +327,7 @@ pub async fn create_key(
     // checked again, as the intersection, at every request.
     if let Some(r) = &req.restrictions {
         for g in parse_restrictions(&state, r).await? {
-            let missing = crate::access::missing(&caller, &g.actions, &g.scope).await;
+            let missing = super::access::missing(&caller, &g.actions, &g.scope).await;
             if !missing.is_empty() {
                 caller
                     .audit_denied(

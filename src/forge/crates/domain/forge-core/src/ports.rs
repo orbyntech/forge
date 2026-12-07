@@ -407,6 +407,12 @@ pub trait PluginRepository: Send + Sync + std::fmt::Debug {
 #[async_trait]
 pub trait AuditRecorder: Send + Sync + std::fmt::Debug {
     async fn record(&self, event: AuditEvent) -> DomainResult<AuditEntry>;
+
+    /// Records something Forge did on its own: a `system:forge` event on
+    /// the platform.
+    async fn record_system(&self, action: &str, outcome: AuditOutcome, details: Value) -> DomainResult<AuditEntry> {
+        self.record(AuditEvent::new("system:forge", action, EntityRef::platform(), outcome).with_details(details)).await
+    }
 }
 
 #[async_trait]
