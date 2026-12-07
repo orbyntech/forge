@@ -643,6 +643,24 @@ Used by S5 to S12. Each numbered item is one commit or one pull request.
    the guardrail baseline, and update `ARCHITECTURE.md` section 7 ("Today"
    and the map).
 
+Learned in S5:
+
+- **Step 1:** `crate_map.py` lists a `super::` path inside a module folder
+  as a reference to the server; skip those. A check the area runs inside
+  another area's handler (S5: the step-up code in node revoke) belongs to
+  the area and moves with it.
+- **Steps 1 and 5:** store access also hides behind `Deref` to `Platform`
+  and behind helpers that take `&Platform`. Step 5 removes the `Deref` and
+  gives such helpers the ports they use.
+- **Before step 4:** an area whose handlers lack tests for a check gets
+  them first, in their own pull request, so the move is proved by tests
+  that already passed.
+- **Step 4:** moving code between crates may raise the receiving crate's
+  debt figures by exactly what the source crate's fall; the pull request
+  shows the table. Workspace totals never rise (`debt_check.py`).
+- **Pull requests** go into `develop`, not `master`. CI's `cargo deny` job
+  runs only when Cargo files change.
+
 ## Order of work
 
 Steps inside one stage can run side by side. A stage starts when the stage
