@@ -11,9 +11,9 @@ use forge_core::{Action, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 use forge_core::EntityRef;
@@ -77,7 +77,7 @@ pub(crate) async fn refuse(
 /// The agent path's checks: `container.exec`, a Linux node that is online
 /// and whose agent reports `container_exec`, and the per-user and per-node
 /// limits, whose place is held from here on. Refusals are audited.
-pub(crate) async fn agent_shell_target(state: &AppState, caller: &Caller, id: ServerId) -> ApiResult<AgentTarget> {
+pub(crate) async fn agent_shell_target(state: &Remote, caller: &Caller, id: ServerId) -> ApiResult<AgentTarget> {
     use forge_core::tags::FactsRepository;
 
     use super::remote_sessions::Limits;
@@ -136,7 +136,7 @@ pub(crate) fn limit_message(r: super::remote_sessions::Refusal) -> String {
 /// `GET /servers/{id}/containers/{container_id}/shell?login=&cols=&rows=`:
 /// a shell inside a container (WebSocket; `container.exec`).
 pub async fn container_shell(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     origin: crate::request_origin::RequestOrigin,
     Path((id, container_id)): Path<(ServerId, String)>,
@@ -199,7 +199,7 @@ pub struct ShellCheck {
 /// `GET /servers/{id}/containers/{container_id}/shell/check?login=`: the
 /// container shell's checks as plain JSON (see [`check`]).
 pub async fn container_shell_check(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path((id, container_id)): Path<(ServerId, String)>,
     Query(q): Query<ContainerShellQuery>,
@@ -232,7 +232,7 @@ pub async fn container_shell_check(
 /// `GET /servers/{id}/exec?login=`: runs one command without a terminal
 /// (WebSocket; same checks as the terminal, `terminal.open`).
 pub async fn exec(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     origin: crate::request_origin::RequestOrigin,
     Path(id): Path<ServerId>,
@@ -258,7 +258,7 @@ pub async fn exec(
 /// the console calls this first to show the real reason (and to prompt for
 /// step-up MFA).
 pub async fn check(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<TerminalQuery>,

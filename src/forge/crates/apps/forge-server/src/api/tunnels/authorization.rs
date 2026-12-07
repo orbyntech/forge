@@ -3,8 +3,8 @@
 use forge_core::tunnels::{TunnelGrant, TunnelGrantRepository, TunnelTargetKind};
 use forge_core::*;
 
+use crate::api::areas::Remote;
 use crate::auth::Caller;
-use crate::state::AppState;
 use crate::tunnels::Tunnel;
 
 use super::*;
@@ -30,7 +30,7 @@ impl Allowance {
 /// be covered by an active grant to this user. Every check runs with the
 /// caller's own context (MFA state), so the guardrails apply.
 pub async fn allowance(
-    state: &AppState,
+    state: &Remote,
     caller: &Caller,
     kind: TunnelTargetKind,
     target_ref: &str,
@@ -71,7 +71,7 @@ pub async fn allowance(
 
 /// Whether a tunnel's owner may still use it (the 15 s re-check): the
 /// session lives and the role or grant that allowed it still holds.
-pub(crate) async fn still_allowed(state: &AppState, caller: &Caller, session: &str, t: &Tunnel) -> bool {
+pub(crate) async fn still_allowed(state: &Remote, caller: &Caller, session: &str, t: &Tunnel) -> bool {
     if !session_alive(state, caller, session).await {
         return false;
     }

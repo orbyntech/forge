@@ -46,6 +46,7 @@ use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::docker_endpoint::{DISABLE_KIND, ENABLE_KIND};
@@ -208,7 +209,7 @@ fn view(ep: Option<&DockerEndpoint>) -> EndpointView {
 }
 
 async fn status(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<EndpointView>> {
@@ -217,7 +218,7 @@ async fn status(
 }
 
 async fn check(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<EndpointView>> {
@@ -267,7 +268,7 @@ fn valid_host(h: &str) -> bool {
 }
 
 async fn enable(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<EnableRequest>,
@@ -316,7 +317,7 @@ async fn enable(
 
 /// Where the node is reached by default (`crate::facts::node_address`):
 /// the address its agent connects from, else the one in its facts.
-async fn default_host(state: &AppState, id: ServerId) -> ApiResult<String> {
+async fn default_host(state: &Remote, id: ServerId) -> ApiResult<String> {
     crate::facts::node_address(state, id).await?.ok_or_else(|| {
         ApiError::bad_request("no address known for this node: pass `host` (the address the control plane dials)")
     })
@@ -330,7 +331,7 @@ pub struct DisableQuery {
 }
 
 async fn disable(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<DisableQuery>,
@@ -388,7 +389,7 @@ fn query_keys(q: &str) -> Vec<String> {
 }
 
 async fn engine(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path((id, path)): Path<(ServerId, String)>,
     mut req: Request,
@@ -399,13 +400,7 @@ async fn engine(
     }
 }
 
-async fn forward(
-    state: &AppState,
-    caller: &Caller,
-    id: ServerId,
-    path: &str,
-    req: &mut Request,
-) -> ApiResult<Response> {
+async fn forward(state: &Remote, caller: &Caller, id: ServerId, path: &str, req: &mut Request) -> ApiResult<Response> {
     let method = req.method().as_str().to_owned();
     let matched = catalog::lookup(&method, path).map_err(|e| match e {
         catalog::MatchError::Unknown { .. } => {

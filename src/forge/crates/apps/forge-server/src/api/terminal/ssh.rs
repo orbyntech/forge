@@ -10,9 +10,9 @@ use forge_core::{Action, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -36,7 +36,7 @@ pub(crate) fn cert_principal(server_id: &str, login: &str, bound: bool) -> Strin
 
 /// Whether the node accepts only certificates bound to it (D-069), from its
 /// facts. Older agents do not report it.
-pub(crate) async fn node_bound(state: &AppState, server: ServerId) -> bool {
+pub(crate) async fn node_bound(state: &Remote, server: ServerId) -> bool {
     use forge_core::tags::FactsRepository;
     state
         .store
@@ -70,7 +70,7 @@ pub struct SshInfo {
 }
 
 pub async fn get_ssh(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<SshInfo>> {
@@ -90,7 +90,7 @@ pub struct PutSsh {
 }
 
 pub async fn put_ssh(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<PutSsh>,
@@ -164,7 +164,7 @@ pub(crate) fn agent_address(
 /// is online and reports its host keys, the fingerprint must be one of them.
 /// Returns the reason when it refuses.
 pub(crate) async fn endpoint_belongs_to(
-    state: &AppState,
+    state: &Remote,
     caller: &Caller,
     server: &forge_core::model::Server,
     host: &str,
@@ -226,6 +226,6 @@ pub(crate) fn fingerprint_of(line: &str) -> Option<String> {
     fingerprint(line)
 }
 
-pub async fn ca(State(state): State<AppState>, _caller: Caller) -> Json<serde_json::Value> {
+pub async fn ca(State(state): State<RemoteState>, _caller: Caller) -> Json<serde_json::Value> {
     Json(json!({ "public_key": state.ssh_ca.public_openssh() }))
 }

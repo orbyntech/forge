@@ -8,15 +8,15 @@ use forge_core::{Action, ServerId};
 use serde::Serialize;
 use serde_json::json;
 
+use crate::api::areas::RemoteState;
 use crate::auth::Caller;
-use crate::state::AppState;
 
 use super::*;
 use forge_core::EntityRef;
 
 /// A container shell through the agent link (D-114).
 pub(crate) struct AgentShell {
-    pub(crate) state: AppState,
+    pub(crate) state: RemoteState,
     pub(crate) caller: Caller,
     pub(crate) server_id: ServerId,
     /// The node's workspace and the place held under the limits.
@@ -109,26 +109,29 @@ impl AgentShell {
             server_id: self.server_id,
         };
 
-        let (bytes_in, bytes_out, reason, end) = match crate::container_exec::open(&self.state, &request).await {
-            Ok(shell) => {
-                let ready = json!({"type": "ready", "container": self.container, "session": reg.id, "path": "agent"});
-                if !send_status(&mut socket, ready).await {
-                    shell.writer.close().await;
-                    return;
-                }
+        let (bytes_in, bytes_out, reason, end) =
+            match crate::container_exec::open(&self.state, &self.state.exec_streams, &request).await {
+                Ok(shell) => {
+                    let ready =
+                        json!({"type": "ready", "container": self.container, "session": reg.id, "path": "agent"});
 
-                let end = shell.end.clone();
-                let (i, o, r) =
-                    relay(&mut socket, Box::new(shell.reader), Box::new(shell.writer), &recheck, &mut reg.revoked)
-                        .await;
-                let end = end.lock().ok().and_then(|e| e.clone());
-                (i, o, r, end)
-            }
-            Err(e) => {
-                let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
-                (0, 0, "connect_failed", Some(ShellEnd::Error(e.to_string())))
-            }
-        };
+                    if !send_status(&mut socket, ready).await {
+                        shell.writer.close().await;
+                        return;
+                    }
+
+                    let end = shell.end.clone();
+                    let (i, o, r) =
+                        relay(&mut socket, Box::new(shell.reader), Box::new(shell.writer), &recheck, &mut reg.revoked)
+                            .await;
+                    let end = end.lock().ok().and_then(|e| e.clone());
+                    (i, o, r, end)
+                }
+                Err(e) => {
+                    let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
+                    (0, 0, "connect_failed", Some(ShellEnd::Error(e.to_string())))
+                }
+            };
 
         let (exit_code, error) = match &end {
             Some(ShellEnd::Exit(c)) => (Some(*c), None),

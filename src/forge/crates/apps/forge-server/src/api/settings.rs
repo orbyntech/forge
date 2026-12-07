@@ -108,7 +108,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> A
             "mfa_required": state.config.mfa_required(),
             "allow_elevated_tokens": state.config.elevated_tokens_allowed(),
         },
-        "tunnels": crate::api::tunnels::settings_view(&state),
+        "tunnels": crate::api::tunnels::settings_view(&state.config.tunnels),
         "values": values,
     })))
 }

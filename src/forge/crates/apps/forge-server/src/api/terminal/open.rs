@@ -14,9 +14,9 @@ use forge_core::{Action, ServerId};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 use forge_core::EntityRef;
@@ -83,7 +83,7 @@ pub(crate) fn client_kind(caller: &Caller, headers: &HeaderMap) -> ApiResult<&'s
 }
 
 pub async fn open(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     origin: crate::request_origin::RequestOrigin,
     Path(id): Path<ServerId>,
@@ -109,7 +109,7 @@ pub async fn open(
 /// node (`terminal.open`, or `container.exec` for a container shell), root
 /// only on node-bound nodes, and the node's SSH endpoint.
 pub(crate) async fn prepare(
-    state: &AppState,
+    state: &Remote,
     caller: &Caller,
     id: ServerId,
     q: &TerminalQuery,
@@ -162,7 +162,7 @@ pub fn fingerprint(pubkey_line: &str) -> Option<String> {
 /// endpoint yet: ask the node's own agent (mutually authenticated) for its
 /// host key, and pin it with the node's address on port 22. Audited.
 pub(crate) async fn auto_endpoint(
-    state: &AppState,
+    state: &Remote,
     caller: &Caller,
     server: &forge_core::model::Server,
 ) -> ApiResult<SshEndpoint> {

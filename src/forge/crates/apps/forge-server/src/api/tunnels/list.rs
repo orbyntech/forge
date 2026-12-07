@@ -9,9 +9,9 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -29,7 +29,7 @@ pub struct ListQuery {
 pub(crate) type NameMap<K> = std::collections::HashMap<K, String>;
 
 /// Display names of users, for lists.
-pub(crate) async fn user_names(state: &AppState) -> forge_core::DomainResult<NameMap<UserId>> {
+pub(crate) async fn user_names(state: &Remote) -> forge_core::DomainResult<NameMap<UserId>> {
     Ok(state
         .store
         .list_users()
@@ -39,7 +39,7 @@ pub(crate) async fn user_names(state: &AppState) -> forge_core::DomainResult<Nam
         .collect())
 }
 
-pub(crate) async fn node_names(state: &AppState) -> forge_core::DomainResult<NameMap<ServerId>> {
+pub(crate) async fn node_names(state: &Remote) -> forge_core::DomainResult<NameMap<ServerId>> {
     let servers = state.store.list_servers(None).await?;
     let refs: Vec<&forge_core::model::Server> = servers.iter().collect();
     let ws = servers.first().map(|s| s.workspace_id);
@@ -52,7 +52,11 @@ pub(crate) async fn node_names(state: &AppState) -> forge_core::DomainResult<Nam
 }
 
 /// `GET /api/v1/tunnels`.
-pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
+pub async fn list(
+    State(state): State<RemoteState>,
+    caller: Caller,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Value>> {
     if q.all {
         caller.authorize(Action::UserManage, EntityRef::platform()).await?;
     }
@@ -91,11 +95,11 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query
         }
     }
 
-    Ok(Json(json!({ "tunnels": items, "settings": settings_view(&state) })))
+    Ok(Json(json!({ "tunnels": items, "settings": settings_view(&state.config.tunnels) })))
 }
 
 /// `DELETE /api/v1/tunnels/{id}`: closes a tunnel and its connections.
-pub async fn close(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub async fn close(State(state): State<RemoteState>, caller: Caller, Path(id): Path<String>) -> ApiResult<StatusCode> {
     let t = state.tunnels.get(&id).ok_or_else(|| ApiError::not_found("no open tunnel with this id"))?;
     if t.user_id != caller.session.user.id && !caller.can(Action::UserManage, EntityRef::platform()).await {
         return Err(ApiError::not_found("no open tunnel with this id"));

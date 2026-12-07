@@ -10,9 +10,9 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::Remote;
 use crate::error::{ApiError, ApiResult};
 use crate::service_ports::{LOOPBACK, ServicePort, role_for_target};
-use crate::state::AppState;
 
 /// What the client asks to reach.
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -70,7 +70,7 @@ pub(crate) fn ports_field<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Opti
 /// The node `spec` names for `ssh` and `raw`: `server_id`, else `ref` as an
 /// id, else `ref` as a node label.
 pub(crate) async fn node_of(
-    state: &AppState,
+    state: &Remote,
     ws: WorkspaceId,
     spec: &TargetSpec,
 ) -> ApiResult<forge_core::model::Server> {
@@ -110,7 +110,7 @@ pub(crate) fn ambiguous(choices: &[ServicePort]) -> Response {
 /// synthetic entry. `online_only` keeps nodes that are online (tunnels);
 /// grants cover offline nodes too.
 pub(crate) async fn resolve(
-    state: &AppState,
+    state: &Remote,
     ws: WorkspaceId,
     spec: &TargetSpec,
     online_only: bool,

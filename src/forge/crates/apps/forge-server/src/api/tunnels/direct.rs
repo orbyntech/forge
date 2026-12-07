@@ -13,11 +13,11 @@ use forge_core::*;
 use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
 use crate::service_ports::LOOPBACK;
-use crate::state::AppState;
 use crate::tunnels::Tunnel;
 
 use super::*;
@@ -31,7 +31,7 @@ pub(crate) const TUNNEL_USER: &str = "forge-tunnel";
 /// The SSH endpoint direct tunnels to `server` use: the node must report
 /// `ssh_tunnel` (its sshd limits tunnel logins to one destination) and have
 /// an endpoint with a pinned host key.
-pub(crate) async fn direct_endpoint(state: &AppState, server: ServerId) -> ApiResult<forge_core::model::SshEndpoint> {
+pub(crate) async fn direct_endpoint(state: &Remote, server: ServerId) -> ApiResult<forge_core::model::SshEndpoint> {
     use forge_core::ports::SshEndpointRepository;
     use forge_core::tags::FactsRepository;
     let ready = || async {
@@ -83,7 +83,7 @@ pub struct DirectCert {
 /// `POST /api/v1/tunnels/{id}/ssh-cert`: a certificate for one direct
 /// connection, after the same access re-check the control socket makes.
 pub async fn ssh_cert(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     origin: RequestOrigin,
     Path(id): Path<String>,
@@ -144,7 +144,7 @@ pub async fn ssh_cert(
     }))
 }
 
-pub(crate) fn owned(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Tunnel> {
+pub(crate) fn owned(state: &Remote, caller: &Caller, id: &str) -> ApiResult<Tunnel> {
     state
         .tunnels
         .get(id)
@@ -154,7 +154,7 @@ pub(crate) fn owned(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Tu
 
 /// `GET /api/v1/tunnels/{id}/control` (WebSocket): holds the tunnel open.
 pub async fn control(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     origin: RequestOrigin,
     Path(id): Path<String>,
@@ -249,7 +249,7 @@ pub async fn control(
 
 /// `GET /api/v1/tunnels/{id}/connect` (WebSocket): one TCP connection.
 pub async fn connect(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     origin: RequestOrigin,
     Path(id): Path<String>,

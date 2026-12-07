@@ -4,7 +4,7 @@ use forge_core::tunnels::{TunnelRecord, TunnelRepository, TunnelTargetKind};
 use forge_core::*;
 use serde_json::{Value, json};
 
-use crate::state::AppState;
+use crate::api::areas::Remote;
 use crate::tunnels::{Target, Tunnel};
 
 use super::*;
@@ -98,7 +98,7 @@ pub(crate) fn record(t: &Tunnel) -> TunnelRecord {
 }
 
 /// Ends a tunnel everywhere: the registry (every leg closes) and its row.
-pub async fn end_tunnel(state: &AppState, id: &str, reason: &'static str) -> Option<Tunnel> {
+pub async fn end_tunnel(state: &Remote, id: &str, reason: &'static str) -> Option<Tunnel> {
     let t = state.tunnels.close_with(id, reason)?;
     let (up, down) = t.bytes();
     if let Err(e) = state.store.close_tunnel(id, state.clock.now(), reason, up, down).await {

@@ -1,0 +1,72 @@
+//! The remote-access area's state: tunnels and their grants, browser
+//! terminals and container shells, the open remote sessions, and the Docker
+//! endpoint on each node.
+
+use std::ops::Deref;
+use std::sync::Arc;
+
+use axum::extract::FromRef;
+use forge_core::remote::RemoteConnector;
+use forge_secrets::Envelope;
+use forge_ssh::SshUserCa;
+
+use crate::api::remote_sessions::RemoteSessions;
+use crate::container_exec::ExecStreams;
+use crate::docker_engine::DockerEngines;
+use crate::platform::Platform;
+use crate::state::AppState;
+use crate::tunnels::Tunnels;
+
+/// What the remote-access handlers reach. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct RemoteState(Arc<Remote>);
+
+/// The remote-access area. Dereferences to the shared [`Platform`], whose
+/// store access ends when the area moves into `forge-remote` (S7).
+#[derive(Debug)]
+pub struct Remote {
+    pub platform: Arc<Platform>,
+    /// Opens stacks' sealed environments for the service-port catalogue
+    /// that tunnel targets are chosen from.
+    pub envelope: Envelope,
+    pub ssh: Arc<dyn RemoteConnector>,
+    /// Signs short-lived user certificates for browser terminal sessions.
+    pub ssh_ca: Arc<SshUserCa>,
+    /// Open tunnels and connections waiting for their node.
+    pub tunnels: Tunnels,
+    /// Open browser terminals and container shells.
+    pub remote_sessions: RemoteSessions,
+    /// Docker endpoints on the nodes.
+    pub docker: Arc<DockerEngines>,
+    /// Container shells waiting for their node to dial back (D-114).
+    pub exec_streams: ExecStreams,
+}
+
+impl RemoteState {
+    /// Wraps the area.
+    pub fn new(area: Remote) -> Self {
+        Self(Arc::new(area))
+    }
+}
+
+impl Deref for RemoteState {
+    type Target = Remote;
+
+    fn deref(&self) -> &Remote {
+        &self.0
+    }
+}
+
+impl Deref for Remote {
+    type Target = Platform;
+
+    fn deref(&self) -> &Platform {
+        &self.platform
+    }
+}
+
+impl FromRef<AppState> for RemoteState {
+    fn from_ref(state: &AppState) -> Self {
+        state.remote.clone()
+    }
+}
