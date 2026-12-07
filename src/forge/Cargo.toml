@@ -21,6 +21,7 @@ forge-analytics-duckdb = { path = "crates/adapters/forge-analytics-duckdb" }
 forge-jobs = { path = "crates/services/forge-jobs" }
 forge-audit = { path = "crates/services/forge-audit" }
 forge-rules = { path = "crates/services/forge-rules" }
+forge-telemetry = { path = "crates/services/forge-telemetry" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }
 forge-health = { path = "crates/services/forge-health" }
