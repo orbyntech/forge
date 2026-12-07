@@ -8,9 +8,9 @@ use forge_core::{Action, ServerId, ServiceId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -41,7 +41,7 @@ pub struct ConvertInput {
 /// its environment and, when it has sealed variables, `secret.read` (fresh
 /// MFA, not with an API key), since stack managers can edit the `.env`.
 pub async fn convert_to_stack(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(input): Json<ConvertInput>,
@@ -108,7 +108,11 @@ pub async fn convert_to_stack(
     Ok((StatusCode::CREATED, Json(json!({ "stack": stack, "preview": crate::stacks::preview(&p) }))))
 }
 
-pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<ServiceId>) -> ApiResult<StatusCode> {
+pub async fn delete(
+    State(state): State<WorkloadsState>,
+    caller: Caller,
+    Path(id): Path<ServiceId>,
+) -> ApiResult<StatusCode> {
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, ns_ref(app.environment_id)).await?;
 
@@ -139,7 +143,7 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     }
 
     state.store.delete_service(id).await?;
-    state.health_area.health_secrets.forget(id);
+    state.health.health_secrets.forget(id);
 
     // Best effort: a stale record names a job of a service that is gone, which
     // `covering` never matches (it checks the service id).

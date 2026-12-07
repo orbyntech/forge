@@ -360,7 +360,7 @@ pub fn clear_cookies(secure: bool) -> [String; 2] {
 
 mod webhook;
 
-pub(crate) use webhook::webhook_caller;
+pub use webhook::WebhookCallers;
 
 #[cfg(test)]
 mod tests {

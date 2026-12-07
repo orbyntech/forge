@@ -55,12 +55,8 @@ pub struct Services {
     pub signed_out: broadcast::Sender<forge_core::UserId>,
     /// Nodes' Docker Engine API over mutual TLS (D-125).
     pub docker: Arc<crate::docker_engine::DockerEngines>,
-    /// Releases and deployments of services (#73).
-    pub deploy: Arc<crate::deploy::DeployService>,
     /// Keeps services in their desired state (D-177).
     pub reconciler: Arc<crate::reconcile::ServiceReconciler>,
-    /// Plans and applies Compose-format services files (D-178).
-    pub service_files: Arc<crate::service_files::ServiceFiles>,
     pub plugins: Arc<PluginHost>,
     pub ca: Arc<CertificateAuthority>,
     /// The control-plane key agents pin and its rotation (D-167).
@@ -105,21 +101,18 @@ pub struct Services {
     pub enroll_attempts: crate::rate_limit::Windows<std::net::IpAddr>,
     /// API-wide rate limits per client address (D-161).
     pub limiter: crate::net_access::Limiter,
-    /// Deploy webhooks (D-159).
-    pub webhooks: Arc<crate::webhooks::WebhookService>,
     /// Container registries and their sealed credentials (D-158).
     pub registries: Arc<crate::registries::RegistryService>,
-    /// Docker images, volumes and networks on nodes (D-157).
-    pub docker_resources: Arc<crate::docker_resources::DockerResources>,
     /// RustFS containers on nodes, settings after install, IAM (D-170).
-    /// Adopting a running container as a service (D-180).
-    pub service_adopt: Arc<crate::service_adopt::AdoptService>,
     /// Adopts the containers of removed object stores (D-180).
     pub store_upgrade: Arc<crate::store_upgrade::StoreUpgrade>,
     /// The ingress area's state (S4): sites, routing, certificates.
     pub ingress: crate::api::areas::IngressState,
     /// The stacks area's state (S4): Compose and Swarm stacks.
     pub stacks: crate::api::areas::StacksState,
+    /// The workloads area's state (S4): services, releases, registries,
+    /// webhooks and Docker resources.
+    pub workloads: crate::api::areas::WorkloadsState,
     /// The nodes area's state (S4): servers, facts, names, agents, fabric.
     pub nodes: crate::api::areas::NodesState,
     /// The health and alerting area's state (S4): alerts, notifications,
@@ -836,6 +829,22 @@ impl Services {
             registries: registries.clone(),
             ingress: ingress.clone(),
         });
+        let workloads = crate::api::areas::WorkloadsState::new(crate::api::areas::WorkloadsArea {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            envelope: envelope.clone(),
+            deploy,
+            service_files,
+            service_adopt,
+            docker_resources,
+            webhooks,
+            registries: registries.clone(),
+            swarm: swarm.clone(),
+            analytics_maps: analytics_maps.clone(),
+            nodes: nodes.clone(),
+            stacks: stacks.clone(),
+            health: health_area.clone(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -862,9 +871,7 @@ impl Services {
             access,
             signed_out,
             docker,
-            deploy,
             reconciler,
-            service_files,
             plugins,
             ca,
             agent_keys,
@@ -886,16 +893,14 @@ impl Services {
             health,
             files,
             swarm,
-            docker_resources,
             store_upgrade,
-            service_adopt,
             registries,
-            webhooks,
             access_lists,
             limiter: crate::net_access::Limiter::default(),
             enroll_attempts: crate::rate_limit::Windows::default(),
             health_area,
             stacks,
+            workloads,
             ingress,
             nodes,
             system_email,

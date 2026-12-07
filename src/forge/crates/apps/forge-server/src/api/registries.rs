@@ -10,10 +10,10 @@ use forge_core::{Action, EntityRef, RegistryId};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::{Caller, Ws};
 use crate::error::ApiResult;
 use crate::registries::RegistryInput;
-use crate::state::AppState;
 
 pub const AUDIT_CREATE: &str = "registry.create";
 pub const AUDIT_UPDATE: &str = "registry.update";
@@ -51,13 +51,13 @@ impl From<RegistryBody> for RegistryInput {
     }
 }
 
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Registry>>> {
+pub async fn list(State(state): State<WorkloadsState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Registry>>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     Ok(Json(state.registries.repo.list_registries(ws).await?))
 }
 
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(body): Json<RegistryBody>,
@@ -72,7 +72,7 @@ pub async fn create(
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<RegistryId>,
     Json(body): Json<RegistryBody>,
@@ -94,7 +94,7 @@ pub async fn update(
 }
 
 pub async fn delete(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<RegistryId>,
 ) -> ApiResult<StatusCode> {

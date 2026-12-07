@@ -403,7 +403,7 @@ pub(super) async fn authorize_item_attach(
 /// files (D-179): each must exist in workspace `ws`, and using it needs the
 /// same rules as [`authorize_item_attach`]. Denials are audited as `what`.
 pub(super) async fn authorize_item_names(
-    state: &AppState,
+    state: &crate::platform::Platform,
     caller: &Caller,
     ws: WorkspaceId,
     names: &[String],

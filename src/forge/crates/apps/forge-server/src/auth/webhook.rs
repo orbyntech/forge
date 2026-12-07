@@ -11,7 +11,7 @@ use crate::state::AppState;
 /// A caller for a webhook delivery (D-159): the webhook's creator, never
 /// MFA-verified (MFA-guarded actions are refused), audited as the webhook.
 /// `None` when the creator is gone or disabled.
-pub(crate) async fn webhook_caller(
+async fn webhook_caller(
     state: &AppState,
     creator: &Principal,
     webhook: forge_core::WebhookId,
@@ -46,3 +46,26 @@ pub(crate) async fn webhook_caller(
     }))
 }
 
+/// Mints webhook callers for the deploy-hook handler, which takes the
+/// workloads area's state and so cannot reach the [`AppState`] a [`Caller`]
+/// holds (S4). It wraps that state privately and does nothing else.
+#[derive(Debug, Clone)]
+pub struct WebhookCallers(AppState);
+
+impl WebhookCallers {
+    /// The caller for a delivery to `webhook`, made by `creator`; see
+    /// [`webhook_caller`].
+    pub(crate) async fn get(
+        &self,
+        creator: &Principal,
+        webhook: forge_core::WebhookId,
+    ) -> Result<Option<Caller>, ApiError> {
+        webhook_caller(&self.0, creator, webhook).await
+    }
+}
+
+impl axum::extract::FromRef<AppState> for WebhookCallers {
+    fn from_ref(state: &AppState) -> Self {
+        Self(state.clone())
+    }
+}

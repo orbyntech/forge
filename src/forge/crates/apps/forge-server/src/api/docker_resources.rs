@@ -12,23 +12,27 @@ use forge_core::{Action, EntityRef, ServerId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::docker_resources::{action_for, is_slow};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::docker_op::{KIND, Payload};
-use crate::state::AppState;
 
-async fn read(state: &AppState, caller: &Caller, id: ServerId, op: DockerOp) -> ApiResult<Json<Value>> {
+async fn read(state: &WorkloadsState, caller: &Caller, id: ServerId, op: DockerOp) -> ApiResult<Json<Value>> {
     caller.authorize(action_for(&op), EntityRef::server(id)).await?;
     Ok(Json(state.docker_resources.run(id, &caller.principal().to_string(), &op).await?))
 }
 
-pub async fn images(State(state): State<AppState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
+pub async fn images(
+    State(state): State<WorkloadsState>,
+    caller: Caller,
+    Path(id): Path<ServerId>,
+) -> ApiResult<Json<Value>> {
     read(&state, &caller, id, DockerOp::Images {}).await
 }
 
 pub async fn volumes(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -36,7 +40,7 @@ pub async fn volumes(
 }
 
 pub async fn networks(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -44,7 +48,7 @@ pub async fn networks(
 }
 
 pub async fn disk_usage(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -62,7 +66,7 @@ const fn five_minutes() -> u32 {
 }
 
 pub async fn events(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<EventsQuery>,
@@ -82,7 +86,7 @@ pub struct DockerOpInput {
 /// `POST /servers/{id}/docker/ops`: one operation. Reads and quick changes
 /// answer `200` with the node's result; slow ones `202` with the job.
 pub async fn op(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(DockerOpInput { op }): Json<DockerOpInput>,

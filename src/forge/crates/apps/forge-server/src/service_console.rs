@@ -21,7 +21,7 @@ use forge_core::{Action, DomainResult, EntityKind, EntityRef, ServerId, ServiceI
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::state::AppState;
+use crate::platform::Platform;
 
 /// One URL a service's console opens on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -42,7 +42,7 @@ pub fn link_of(app: &Service) -> Option<ConsoleLink> {
 
 /// The console URLs of `app`, placed on `instances` (none without a link).
 pub async fn console_urls(
-    state: &AppState,
+    state: &Platform,
     app: &Service,
     instances: &[ServiceInstance],
 ) -> DomainResult<Vec<ConsoleUrl>> {
@@ -132,7 +132,7 @@ pub struct ShellTarget {
 /// names its containers. A hint for the console; the shell endpoints
 /// authorize every session.
 pub async fn shell_targets(
-    state: &AppState,
+    state: &Platform,
     caller: &crate::auth::Caller,
     app: &Service,
     instances: &[ServiceInstance],

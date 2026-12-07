@@ -9,9 +9,9 @@ use forge_core::{Action, DomainError, ServiceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -26,7 +26,7 @@ pub(crate) const CHANGED_SINCE_OPENED: &str =
 
 /// Applies `input` to `app` (new or existing), sealing secrets, and validates.
 pub(crate) fn apply(
-    state: &AppState,
+    state: &WorkloadsState,
     app: &mut Service,
     ns_slug: &str,
     input: crate::service_spec::AppInput,
@@ -38,7 +38,7 @@ pub(crate) fn apply(
 }
 
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Json(AppInput(input)): Json<AppInput>,
 ) -> ApiResult<(StatusCode, Json<Service>)> {
@@ -99,7 +99,7 @@ pub async fn create(
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(AppInput(input)): Json<AppInput>,
@@ -168,7 +168,7 @@ pub struct RevealedEnv {
 /// admins, fresh MFA); refused with an API key. Every reveal and refusal is
 /// audited; the value is never logged.
 pub async fn reveal_env(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path((id, key)): Path<(ServiceId, String)>,
 ) -> ApiResult<Json<RevealedEnv>> {
@@ -208,7 +208,7 @@ pub async fn reveal_env(
 /// service's privileged settings with MFA, when, and whether the definition
 /// still matches (so a webhook or watched tag may deploy it).
 pub async fn privileged_approvals(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<Vec<crate::privileged_approval::NodeApproval>>> {

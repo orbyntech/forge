@@ -14,7 +14,7 @@ use forge_core::{JobId, WebhookDeliveryId};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::state::AppState;
+use crate::api::areas::WorkloadsState;
 use crate::webhooks::{Rejection, SignatureHeaders};
 
 /// Largest delivery body read (CI payloads are small).
@@ -32,7 +32,7 @@ fn answer(status: StatusCode, message: &str) -> Response {
 }
 
 async fn record(
-    state: &AppState,
+    state: &WorkloadsState,
     w: &Webhook,
     outcome: DeliveryOutcome,
     reason: &str,
@@ -70,7 +70,8 @@ fn requested_tag(q: &TagQuery, body: &[u8]) -> Option<String> {
 }
 
 pub async fn fire(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
+    State(callers): State<crate::auth::WebhookCallers>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Path(token): Path<String>,
@@ -133,7 +134,7 @@ pub async fn fire(
         }
     };
 
-    let caller = match crate::auth::webhook_caller(&state, &w.created_by, w.id).await {
+    let caller = match callers.get(&w.created_by, w.id).await {
         Ok(Some(c)) => c,
         Ok(None) => {
             record(
@@ -194,7 +195,7 @@ impl EntityRefFor<'_> {
 
 /// Deploys the target as `caller` through the same paths as the console.
 async fn deploy(
-    state: &AppState,
+    state: &WorkloadsState,
     caller: &crate::auth::Caller,
     w: &Webhook,
     tag: Option<&str>,
@@ -265,7 +266,7 @@ async fn deploy(
 }
 
 pub async fn job(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Path((token, job)): Path<(String, JobId)>,
