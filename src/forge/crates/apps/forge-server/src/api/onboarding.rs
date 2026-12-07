@@ -29,6 +29,7 @@ use forge_core::{Action, EntityKind, EntityRef, JobId, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::AdminState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -108,7 +109,7 @@ pub fn routes() -> Router<AppState> {
 /// `POST /api/v1/enroll/progress`: one line from an installer, authenticated
 /// by its enrollment token (`Authorization: Bearer <token>`; used or not,
 /// until an hour after it expires).
-pub async fn progress(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> StatusCode {
+pub async fn progress(State(state): State<AdminState>, headers: HeaderMap, body: Bytes) -> StatusCode {
     let Some(token) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -155,7 +156,7 @@ pub struct ConsoleQuery {
 
 /// The console of an onboarding job or a manual install's token.
 pub async fn console(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Query(q): Query<ConsoleQuery>,
@@ -201,7 +202,7 @@ pub async fn console(
 }
 
 /// Nodes being onboarded: assisted jobs and manual installs that reported.
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
+pub async fn list(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
     let since = state.clock.now().0 - 24 * 3_600_000;
     let jobs = state.store.list_jobs(&JobFilter { workspace_id: Some(ws), status: None, limit: 500 }).await?;
     let mut out = Vec::new();

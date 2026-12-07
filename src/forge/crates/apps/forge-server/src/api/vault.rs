@@ -32,9 +32,9 @@ use forge_core::{Action, DomainError, EntityKind, EntityRef, Principal, VaultIte
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::AdminState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 const MAX_PASSWORD: usize = 4096;
 
@@ -91,7 +91,7 @@ pub struct ItemInput {
 
 /// Names of the nodes, services and clusters of a workspace, for validating
 /// and displaying links.
-async fn link_targets(state: &AppState, ws: WorkspaceId) -> ApiResult<HashMap<(String, String), String>> {
+async fn link_targets(state: &AdminState, ws: WorkspaceId) -> ApiResult<HashMap<(String, String), String>> {
     let mut m = HashMap::new();
 
     for s in state.store.list_servers(Some(ws)).await? {
@@ -206,7 +206,7 @@ pub(super) async fn open_item(
     Ok(envelope.open(&item.sealed, &aad(id)).map_err(DomainError::internal)?)
 }
 
-fn seal(state: &AppState, id: VaultItemId, password: &str) -> ApiResult<String> {
+fn seal(state: &AdminState, id: VaultItemId, password: &str) -> ApiResult<String> {
     if password.is_empty() || password.len() > MAX_PASSWORD {
         return Err(bad("password: 1 to 4096 bytes"));
     }
@@ -214,7 +214,7 @@ fn seal(state: &AppState, id: VaultItemId, password: &str) -> ApiResult<String> 
     Ok(state.envelope.seal(password.as_bytes(), &aad(id)).map_err(DomainError::internal)?)
 }
 
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
+pub async fn list(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
     require_platform_admin(&state, &caller, ws, "vault.list").await?;
     let targets = link_targets(&state, ws).await?;
 
@@ -222,7 +222,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
 }
 
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<ItemInput>,
@@ -265,7 +265,7 @@ pub async fn create(
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<VaultItemId>,
@@ -317,7 +317,7 @@ pub async fn update(
 }
 
 pub async fn delete(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<VaultItemId>,
@@ -427,7 +427,7 @@ pub(super) async fn authorize_item_names(
 }
 
 pub async fn reveal(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<VaultItemId>,

@@ -87,7 +87,7 @@ async fn main() -> anyhow::Result<()> {
                     .await;
 
                 // Agents follow the server when the update asked for it.
-                forge_server::api::system_update::start_agent_follow_up(&app.state, &a);
+                forge_server::api::system_update::start_agent_follow_up(&app.state.admin, &a);
             } else if let Some(a) = forge_server::update::detect_stale_restart(&data_dir) {
                 tracing::error!(from = %a.from, to = %a.to, "update installed, but the server restarted into the old version");
                 app.state

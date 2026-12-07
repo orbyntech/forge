@@ -11,11 +11,11 @@ use forge_core::{Action, EntityRef};
 use forge_plugin_host::{InvokeOutcome, PluginPackage};
 use serde::Deserialize;
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
-pub async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Vec<PluginRecord>>> {
+pub async fn list(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<Vec<PluginRecord>>> {
     caller.authorize(Action::View, EntityRef::platform()).await?;
     Ok(Json(state.plugins.list().await?))
 }
@@ -44,7 +44,7 @@ impl PackageUpload {
 }
 
 pub async fn install(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(req): Json<PackageUpload>,
 ) -> ApiResult<(StatusCode, Json<PluginRecord>)> {
@@ -55,7 +55,7 @@ pub async fn install(
 }
 
 pub async fn upgrade(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(req): Json<PackageUpload>,
 ) -> ApiResult<Json<PluginRecord>> {
@@ -64,7 +64,7 @@ pub async fn upgrade(
 }
 
 pub async fn enable(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Json<PluginRecord>> {
@@ -72,7 +72,7 @@ pub async fn enable(
 }
 
 pub async fn disable(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Json<PluginRecord>> {
@@ -80,7 +80,7 @@ pub async fn disable(
 }
 
 pub async fn pin(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Json<PluginRecord>> {
@@ -88,14 +88,18 @@ pub async fn pin(
 }
 
 pub async fn unpin(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Json<PluginRecord>> {
     Ok(Json(state.plugins.set_pinned(&caller.principal(), caller.ctx(), &id, false).await?))
 }
 
-pub async fn uninstall(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub async fn uninstall(
+    State(state): State<AdminState>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
     state.plugins.uninstall(&caller.principal(), caller.ctx(), &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -110,7 +114,7 @@ pub struct InvokeRequest {
 }
 
 pub async fn invoke(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<String>,
     Json(req): Json<InvokeRequest>,

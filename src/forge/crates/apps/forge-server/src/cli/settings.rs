@@ -137,7 +137,7 @@ pub(crate) async fn system_email(config: ServerConfig, action: SystemEmailAction
     use forge_server::system_email::{AUDIT_CLEAR, AUDIT_TEST, AUDIT_UPDATE, SystemEmailInput};
 
     let state = Services::build(config).await?;
-    let mail = &state.system_email;
+    let mail = &state.admin.system_email;
 
     match action {
         SystemEmailAction::Get => {

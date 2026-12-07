@@ -28,9 +28,9 @@ use forge_core::{Action, EntityRef};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 use crate::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
     AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView,
@@ -113,7 +113,7 @@ pub struct ServerSettings {
 
 /// Builds the public address view.
 #[must_use]
-pub fn address_view(state: &AppState) -> PublicAddressView {
+pub fn address_view(state: &AdminState) -> PublicAddressView {
     let a = &state.public_address;
     let setting = a.runtime();
     let configured = Some(a.configured().to_owned()).filter(|c| !c.is_empty());
@@ -140,11 +140,11 @@ pub fn address_view(state: &AppState) -> PublicAddressView {
 
 /// Builds the allowed-hosts view.
 #[must_use]
-pub fn hosts_view(state: &AppState) -> AllowedHostsView {
+pub fn hosts_view(state: &AdminState) -> AllowedHostsView {
     AllowedHostsView { hosts: state.allowed_hosts.list(), any: state.allowed_hosts.any() }
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<ServerSettings>> {
+pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<ServerSettings>> {
     // Platform-scope readers only (not workspace roles); reading needs no MFA.
     caller.authorize(Action::View, EntityRef::platform()).await?;
     let c = &state.config;
@@ -176,7 +176,7 @@ pub struct PublicAddressRequest {
 }
 
 /// Whether the caller holds the platform administrator role on the platform.
-async fn is_platform_admin(state: &AppState, caller: &Caller) -> ApiResult<bool> {
+async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<bool> {
     use forge_core::ports::RoleBindingRepository;
 
     let bindings = state.store.list_bindings_for_user(caller.session.user.id).await?;
@@ -187,7 +187,7 @@ async fn is_platform_admin(state: &AppState, caller: &Caller) -> ApiResult<bool>
 /// The system email is for platform administrators only: on top of
 /// `system.update` (which a custom access profile could also grant), the
 /// caller must hold the platform administrator role.
-async fn system_email_guard(state: &AppState, caller: &Caller, action: &str) -> ApiResult<EntityRef> {
+async fn system_email_guard(state: &AdminState, caller: &Caller, action: &str) -> ApiResult<EntityRef> {
     let platform = guard(caller, action).await?;
 
     if !is_platform_admin(state, caller).await? {
@@ -209,7 +209,7 @@ async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
 }
 
 pub async fn put_public_address(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(req): Json<PublicAddressRequest>,
 ) -> ApiResult<Json<PublicAddressView>> {
@@ -229,7 +229,7 @@ pub async fn put_public_address(
 }
 
 pub async fn delete_public_address(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
 ) -> ApiResult<Json<PublicAddressView>> {
     let platform = guard(&caller, AUDIT_PUBLIC_ADDRESS_CLEAR).await?;
@@ -249,7 +249,7 @@ pub struct AllowedHostsRequest {
 }
 
 pub async fn put_allowed_hosts(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(req): Json<AllowedHostsRequest>,
 ) -> ApiResult<Json<AllowedHostsView>> {
@@ -268,7 +268,10 @@ pub async fn put_allowed_hosts(
     Ok(Json(view))
 }
 
-pub async fn delete_allowed_hosts(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<AllowedHostsView>> {
+pub async fn delete_allowed_hosts(
+    State(state): State<AdminState>,
+    caller: Caller,
+) -> ApiResult<Json<AllowedHostsView>> {
     let platform = guard(&caller, AUDIT_ALLOWED_HOSTS_CLEAR).await?;
     let from = state.allowed_hosts.list();
     crate::allowed_hosts::save(&state.store, &state.allowed_hosts, None, state.clock.now()).await?;
@@ -286,7 +289,7 @@ pub async fn delete_allowed_hosts(State(state): State<AppState>, caller: Caller)
 pub struct SystemEmailRequest(pub SystemEmailInput);
 
 pub async fn put_system_email(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(SystemEmailRequest(req)): Json<SystemEmailRequest>,
 ) -> ApiResult<Json<SystemEmailView>> {
@@ -311,7 +314,7 @@ pub async fn put_system_email(
     Ok(Json(view))
 }
 
-pub async fn delete_system_email(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
+pub async fn delete_system_email(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
     let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_CLEAR).await?;
     let from = state.system_email.view().await?.smtp_host;
     state.system_email.clear().await?;
@@ -364,7 +367,7 @@ impl SystemEmailTestResult {
 }
 
 pub async fn test_system_email(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     body: Option<Json<SystemEmailTest>>,
 ) -> ApiResult<Json<SystemEmailTestResult>> {

@@ -707,7 +707,7 @@ its own.
 | S1 | Confirm the crate map | S | Done: two crates, Swarm membership with `forge-nodes` (D-208) |
 | S2 | Node command port | M | Done |
 | S3 | Job handler registration | M | Done: held after S2; each extraction exports its handler list |
-| S4 | Per-feature state | M | In progress: sign-in, access, telemetry, remote access, health, nodes, ingress, stacks, workloads, files, connectors, tenancy |
+| S4 | Per-feature state | M | Done: every handler takes its area's state (13 areas); `Platform.store` stays public until S12 |
 | S5 | Sign-in into `forge-identity` | L | Open |
 | S6 | `forge-telemetry` | L | Open |
 | S7 | `forge-remote` | L | Open |
