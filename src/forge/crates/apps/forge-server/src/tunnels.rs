@@ -378,7 +378,7 @@ pub(crate) async fn hub_stream(
 
     let token = headers.get(TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
 
-    let Some((tx, _tunnel)) = state.tunnels.accept(&conn, from, token) else {
+    let Some((tx, _tunnel)) = state.remote.tunnels.accept(&conn, from, token) else {
         return StatusCode::FORBIDDEN.into_response();
     };
 

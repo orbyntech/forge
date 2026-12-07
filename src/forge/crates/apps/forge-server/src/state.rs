@@ -53,14 +53,10 @@ pub struct Services {
     /// Users whose every open stream (events) must end now, e.g. a disabled
     /// service account.
     pub signed_out: broadcast::Sender<forge_core::UserId>,
-    /// Open port tunnels (D-091).
-    pub tunnels: crate::tunnels::Tunnels,
     /// Nodes' Docker Engine API over mutual TLS (D-125).
     pub docker: Arc<crate::docker_engine::DockerEngines>,
     /// Releases and deployments of services (#73).
     pub deploy: Arc<crate::deploy::DeployService>,
-    /// Container shells waiting for their node to dial back (D-114).
-    pub exec_streams: crate::container_exec::ExecStreams,
     /// Keeps services in their desired state (D-177).
     pub reconciler: Arc<crate::reconcile::ServiceReconciler>,
     /// Plans and applies Compose-format services files (D-178).
@@ -92,6 +88,8 @@ pub struct Services {
     pub analytics_worker: Arc<crate::analytics_worker::WorkerSupervisor>,
     /// Keeps the worker's node, service and key maps current.
     pub analytics_maps: Arc<crate::analytics_worker::MapsPublisher>,
+    /// The remote-access area's state (S4): tunnels, terminals, Docker.
+    pub remote: crate::api::areas::RemoteState,
     /// The telemetry area's state (S4): logs, metrics, analytics settings.
     pub telemetry_area: crate::api::areas::TelemetryState,
     /// Per-user pins in the console sidebar.
@@ -809,6 +807,18 @@ impl Services {
             public_address,
             allowed_hosts,
         });
+        let tunnels = crate::tunnels::Tunnels::default();
+        let exec_streams = crate::container_exec::ExecStreams::default();
+        let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
+            platform: platform.clone(),
+            envelope: envelope.clone(),
+            ssh: ssh.clone(),
+            ssh_ca: ssh_ca.clone(),
+            tunnels,
+            remote_sessions: remote_sessions.clone(),
+            docker: docker.clone(),
+            exec_streams,
+        });
         let state = Arc::new(Self {
             platform,
             policy,
@@ -822,10 +832,8 @@ impl Services {
             remote_sessions,
             access,
             signed_out,
-            tunnels: crate::tunnels::Tunnels::default(),
             docker,
             deploy,
-            exec_streams: crate::container_exec::ExecStreams::default(),
             reconciler,
             service_files,
             plugins,
@@ -845,6 +853,7 @@ impl Services {
             analytics_worker,
             analytics_maps,
             telemetry_area,
+            remote,
             pins,
             container_telemetry,
             health,

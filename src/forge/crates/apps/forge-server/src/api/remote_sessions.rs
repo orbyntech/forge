@@ -18,9 +18,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use crate::api::areas::RemoteState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 #[derive(Debug, Clone)]
 struct Entry {
@@ -249,7 +249,11 @@ pub struct ListQuery {
 }
 
 /// `GET /terminal-sessions`.
-pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
+pub async fn list(
+    State(state): State<RemoteState>,
+    caller: Caller,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Value>> {
     if q.all {
         caller.authorize(Action::UserManage, EntityRef::platform()).await?;
     }
@@ -263,7 +267,11 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query
 }
 
 /// `POST /terminal-sessions/{id}/revoke`.
-pub async fn revoke(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn revoke(
+    State(state): State<RemoteState>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
     let entry = state.remote_sessions.get(&id).ok_or_else(|| ApiError::not_found("no open session with this id"))?;
     if entry.user_id != caller.session.user.id && !caller.can(Action::UserManage, EntityRef::platform()).await {
         // Someone else's session: do not reveal that it exists.

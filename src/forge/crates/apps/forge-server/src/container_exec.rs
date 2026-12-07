@@ -122,7 +122,7 @@ pub(crate) async fn hub_stream(
 
     let token = headers.get(TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
 
-    let Some(tx) = state.exec_streams.accept(&session, from, token) else {
+    let Some(tx) = state.remote.exec_streams.accept(&session, from, token) else {
         return StatusCode::FORBIDDEN.into_response();
     };
 
@@ -288,9 +288,13 @@ pub struct OpenRequest {
 /// Signs a `ContainerExecOpen` for the node and waits (at most
 /// `container_shell_open_secs`) until its agent dialled back and the helper started the
 /// shell, or reported why not.
-pub async fn open(state: &AppState, r: &OpenRequest) -> Result<NodeShell, OpenError> {
+pub async fn open(
+    state: &crate::platform::Platform,
+    streams: &ExecStreams,
+    r: &OpenRequest,
+) -> Result<NodeShell, OpenError> {
     let now = state.clock.now();
-    let (session, token, node_rx) = state.exec_streams.expect(r.server_id, now);
+    let (session, token, node_rx) = streams.expect(r.server_id, now);
     let size = r.size.clamped();
     let cmd = forge_proto::Command::ContainerExecOpen(ContainerExecOpen {
         session_id: session.clone(),
@@ -304,7 +308,7 @@ pub async fn open(state: &AppState, r: &OpenRequest) -> Result<NodeShell, OpenEr
     });
     let (body, signed) = state.signer.issue(&r.server_id.to_string(), &r.principal, cmd, now, Duration::from_secs(60));
     if state.hub.enqueue(r.server_id, &body.operation_id, signed).is_err() {
-        state.exec_streams.forget(&session);
+        streams.forget(&session);
         return Err(OpenError::Offline);
     }
 
@@ -319,7 +323,7 @@ pub async fn open(state: &AppState, r: &OpenRequest) -> Result<NodeShell, OpenEr
         r = tokio::time::timeout_at(deadline, &mut node_rx) => r.ok().and_then(Result::ok),
         res = state.hub.wait(&body.operation_id, open_wait) => match res {
             Some(res) if !res.ok => {
-                state.exec_streams.forget(&session);
+                streams.forget(&session);
                 return Err(OpenError::Node(res.error));
             }
             _ => tokio::time::timeout_at(deadline, node_rx).await.ok().and_then(Result::ok),
@@ -327,7 +331,7 @@ pub async fn open(state: &AppState, r: &OpenRequest) -> Result<NodeShell, OpenEr
     };
 
     let Some(node) = node else {
-        state.exec_streams.forget(&session);
+        streams.forget(&session);
         return Err(OpenError::NoAnswer);
     };
 

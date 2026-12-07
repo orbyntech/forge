@@ -9,10 +9,10 @@ use forge_core::tunnels::{TunnelRepository, TunnelTargetKind};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::RemoteState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
-use crate::state::AppState;
 use crate::tunnels::{NewTunnel, Target};
 
 use super::*;
@@ -40,7 +40,7 @@ pub struct OpenRequest {
 
 /// `POST /api/v1/tunnels`.
 pub async fn open(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     origin: RequestOrigin,
     Ws(ws): Ws,

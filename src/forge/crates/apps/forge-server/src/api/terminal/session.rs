@@ -10,14 +10,14 @@ use forge_core::{Action, ServerId};
 use forge_identity::IdentityService;
 use serde_json::json;
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
-use crate::state::AppState;
 
 use super::*;
 use forge_core::EntityRef;
 
 pub(crate) struct Session {
-    pub(crate) state: AppState,
+    pub(crate) state: RemoteState,
     pub(crate) caller: Caller,
     pub(crate) server_id: ServerId,
     pub(crate) workspace: forge_core::WorkspaceId,
@@ -66,7 +66,7 @@ pub(crate) struct NewRemote<'a> {
     pub(crate) client: &'static str,
 }
 
-pub(crate) fn register(state: &AppState, caller: &Caller, n: &NewRemote<'_>) -> super::remote_sessions::Registration {
+pub(crate) fn register(state: &Remote, caller: &Caller, n: &NewRemote<'_>) -> super::remote_sessions::Registration {
     let u = &caller.session.user;
     state.remote_sessions.register(super::remote_sessions::NewSession {
         user_id: u.id,
@@ -82,7 +82,7 @@ pub(crate) fn register(state: &AppState, caller: &Caller, n: &NewRemote<'_>) -> 
 
 /// What an open session re-checks every [`RECHECK`].
 pub(crate) struct Recheck<'a> {
-    pub(crate) state: &'a AppState,
+    pub(crate) state: &'a Remote,
     pub(crate) caller: &'a Caller,
     pub(crate) action: Action,
     pub(crate) server_id: ServerId,

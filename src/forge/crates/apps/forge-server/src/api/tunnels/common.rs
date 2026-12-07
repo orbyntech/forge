@@ -7,10 +7,10 @@ use forge_core::ports::UserRepository;
 use forge_core::*;
 use serde_json::{Value, json};
 
+use crate::api::areas::Remote;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
-use crate::state::AppState;
 use crate::tunnels::{Limits, Refusal};
 
 /// How often a tunnel re-checks its owner's access.
@@ -25,7 +25,7 @@ pub(crate) const HISTORY_LIMIT: u32 = 200;
 /// (a never-expiring tunnel has no finite deadline).
 pub(crate) const MAX_SLEEP: Duration = Duration::from_secs(24 * 3600);
 
-pub(crate) fn limits(state: &AppState) -> Limits {
+pub(crate) fn limits(state: &Remote) -> Limits {
     let t = &state.config.tunnels;
     Limits {
         per_user: t.max_per_user as usize,
@@ -48,8 +48,7 @@ pub(crate) fn expiry_json(t: Timestamp) -> Value {
 
 /// `[tunnels]` as clients need it (`GET /settings`, the lists).
 #[must_use]
-pub fn settings_view(state: &AppState) -> Value {
-    let t = &state.config.tunnels;
+pub fn settings_view(t: &crate::config::TunnelSettings) -> Value {
     json!({
         "allow_never_expiry": t.allow_never_expiry,
         "default_lifetime_minutes": t.default_lifetime_hours * 60,
@@ -60,7 +59,7 @@ pub fn settings_view(state: &AppState) -> Value {
 
 /// The checks every tunnel request makes: a person (no AI connector), and
 /// the Origin guard for WebSockets.
-pub(crate) fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
+pub(crate) fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMap, state: &Remote) -> ApiResult<()> {
     if caller.session.session.connection_id.is_some() {
         return Err(ApiError::forbidden("AI connectors cannot open port tunnels"));
     }
@@ -75,7 +74,7 @@ pub(crate) fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMa
 /// A `{"type": "refresh", "token": "<access token>"}` frame: the session the
 /// token names, when it is a live sign-in of the same user with the same
 /// second-factor state. Returns its id.
-pub(crate) async fn refreshed(state: &AppState, caller: &Caller, text: &str) -> Option<String> {
+pub(crate) async fn refreshed(state: &Remote, caller: &Caller, text: &str) -> Option<String> {
     use forge_core::ports::SessionRepository;
     let v: Value = serde_json::from_str(text).ok()?;
     if v["type"] != "refresh" {
@@ -96,7 +95,7 @@ pub(crate) async fn refreshed(state: &AppState, caller: &Caller, text: &str) -> 
 }
 
 /// The owner's session or API key still exists.
-pub(crate) async fn session_alive(state: &AppState, caller: &Caller, session: &str) -> bool {
+pub(crate) async fn session_alive(state: &Remote, caller: &Caller, session: &str) -> bool {
     use forge_core::ports::{ApiKeyRepository, SessionRepository};
     let now = state.clock.now();
 

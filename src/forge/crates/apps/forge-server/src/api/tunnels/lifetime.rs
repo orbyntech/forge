@@ -2,16 +2,16 @@
 
 use forge_core::*;
 
+use crate::api::areas::Remote;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// The expiry asked for, within the configured maximum and the grant's
 /// own expiry (`cap`). `never` needs `[tunnels] allow_never_expiry` and
 /// `access.manage`; denials are audited as `audit_action`.
 #[allow(clippy::too_many_arguments, reason = "debt: a parameter struct replaces this list (refactor plan C5, R5)")]
 pub(crate) async fn expiry(
-    state: &AppState,
+    state: &Remote,
     caller: &Caller,
     ws: WorkspaceId,
     audit_action: &str,

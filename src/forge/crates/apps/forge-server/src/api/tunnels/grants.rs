@@ -9,9 +9,9 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -54,7 +54,7 @@ pub struct GrantsQuery {
 /// `GET /api/v1/tunnel-grants`: the caller's grants; everyone's with
 /// `access.manage`. Active ones unless `all=true`.
 pub async fn list_grants(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Ws(ws): Ws,
     Query(q): Query<GrantsQuery>,
@@ -82,12 +82,12 @@ pub async fn list_grants(
         "grants": items,
         "allow_never_expiry": state.config.tunnels.allow_never_expiry,
         "can_never_expire": state.config.tunnels.allow_never_expiry && admin,
-        "settings": settings_view(&state),
+        "settings": settings_view(&state.config.tunnels),
     })))
 }
 
 /// Target reference → the name people know it by, from the catalogue.
-pub(crate) async fn target_names(state: &AppState, ws: WorkspaceId) -> std::collections::HashMap<String, String> {
+pub(crate) async fn target_names(state: &Remote, ws: WorkspaceId) -> std::collections::HashMap<String, String> {
     crate::service_ports::catalogue(state, &state.envelope, ws)
         .await
         .unwrap_or_default()
@@ -116,7 +116,7 @@ pub struct NewGrantRequest {
 
 /// `POST /api/v1/tunnel-grants` (`access.manage`, MFA).
 pub async fn create_grant(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<NewGrantRequest>,
@@ -195,7 +195,7 @@ pub async fn create_grant(
 /// `DELETE /api/v1/tunnel-grants/{id}` (`access.manage`): revokes the grant
 /// and closes every open tunnel it allowed.
 pub async fn revoke_grant(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<TunnelGrantId>,

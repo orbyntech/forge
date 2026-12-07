@@ -739,8 +739,10 @@ Three things make the extractions possible, and the plan builds them first:
    `Platform` (`forge-server/src/platform.rs`); `Services` dereferences to
    it, and shared helpers such as the node command runner take `&Platform`.
    In progress (S4): the sign-in area (`SignInState`) and the access area
-   (`AccessState`: access profiles, groups, console capabilities) and the
-   telemetry area (`TelemetryState`) are done. An area's
+   (`AccessState`: access profiles, groups, console capabilities), the
+   telemetry area (`TelemetryState`) and the remote-access area
+   (`RemoteState`: tunnels, terminals, container shells, Docker endpoints)
+   are done. An area's
    state keeps its store access until the area is extracted.
 
 The other three large crates follow the same rule once the server is done:
