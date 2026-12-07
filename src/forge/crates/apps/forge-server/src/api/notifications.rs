@@ -34,9 +34,9 @@ use forge_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::{HealthArea, HealthState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Audit action names (one definition).
 pub const AUDIT_CHANNEL_CREATE: &str = "notification.channel.create";
@@ -195,7 +195,7 @@ fn channel_audit(c: &Channel) -> serde_json::Value {
 
 /// `GET /api/v1/notification-channels`: the workspace's channels.
 pub async fn list_channels(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<WsQuery>,
@@ -208,7 +208,7 @@ pub async fn list_channels(
 
 /// A channel the caller may use for `action`. An unknown id and a channel
 /// the caller may not use both answer `404`.
-async fn channel_for(state: &AppState, caller: &Caller, id: ChannelId, action: Action) -> ApiResult<Channel> {
+async fn channel_for(state: &HealthArea, caller: &Caller, id: ChannelId, action: Action) -> ApiResult<Channel> {
     const MISSING: &str = "notification channel not found";
     let c = state.notifier.channel(id).await.map_err(|e| or_not_found(e, MISSING))?;
     authorize_found(caller, action, c.workspace_id, MISSING).await?;
@@ -218,7 +218,7 @@ async fn channel_for(state: &AppState, caller: &Caller, id: ChannelId, action: A
 
 /// `GET /api/v1/notification-channels/{id}`.
 pub async fn get_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ChannelId>,
 ) -> ApiResult<Json<Channel>> {
@@ -227,7 +227,7 @@ pub async fn get_channel(
 
 /// `POST /api/v1/notification-channels`.
 pub async fn create_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Json(body): Json<ChannelBody>,
@@ -253,7 +253,7 @@ pub async fn create_channel(
 
 /// `PUT /api/v1/notification-channels/{id}`.
 pub async fn update_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ChannelId>,
     Json(body): Json<ChannelBody>,
@@ -291,7 +291,7 @@ pub async fn update_channel(
 /// `DELETE /api/v1/notification-channels/{id}`. Refused while a policy uses
 /// the channel. Its delivery history stays.
 pub async fn delete_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ChannelId>,
 ) -> ApiResult<StatusCode> {
@@ -322,7 +322,7 @@ pub struct DeliveryView {
 /// refused by the receiver, failed on the way, or not sent at all. `429`
 /// while the last test to the channel is a few seconds old.
 pub async fn test_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ChannelId>,
 ) -> ApiResult<Json<DeliveryView>> {
@@ -446,7 +446,7 @@ pub struct PolicyView {
     pub warnings: PolicyWarnings,
 }
 
-async fn views(state: &AppState, policies: Vec<NotificationPolicy>) -> ApiResult<Vec<PolicyView>> {
+async fn views(state: &HealthArea, policies: Vec<NotificationPolicy>) -> ApiResult<Vec<PolicyView>> {
     let warnings = state.notifier.policies_warnings(&policies).await?;
     Ok(policies
         .into_iter()
@@ -455,7 +455,7 @@ async fn views(state: &AppState, policies: Vec<NotificationPolicy>) -> ApiResult
         .collect())
 }
 
-async fn view(state: &AppState, policy: NotificationPolicy) -> ApiResult<PolicyView> {
+async fn view(state: &HealthArea, policy: NotificationPolicy) -> ApiResult<PolicyView> {
     let users_without_email = state.notifier.policy_warnings(&policy).await?;
     Ok(PolicyView { policy, warnings: PolicyWarnings { users_without_email } })
 }
@@ -480,7 +480,7 @@ fn policy_audit(p: &NotificationPolicy) -> serde_json::Value {
 
 /// `GET /api/v1/notification-policies`: the workspace's policies.
 pub async fn list_policies(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<WsQuery>,
@@ -492,7 +492,7 @@ pub async fn list_policies(
 }
 
 async fn policy_for(
-    state: &AppState,
+    state: &HealthArea,
     caller: &Caller,
     id: NotificationPolicyId,
     action: Action,
@@ -506,7 +506,7 @@ async fn policy_for(
 
 /// `GET /api/v1/notification-policies/{id}`.
 pub async fn get_policy(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<NotificationPolicyId>,
 ) -> ApiResult<Json<PolicyView>> {
@@ -516,7 +516,7 @@ pub async fn get_policy(
 
 /// `POST /api/v1/notification-policies`.
 pub async fn create_policy(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Json(body): Json<PolicyBody>,
@@ -536,7 +536,7 @@ pub async fn create_policy(
 
 /// `PUT /api/v1/notification-policies/{id}`.
 pub async fn update_policy(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<NotificationPolicyId>,
     Json(body): Json<PolicyBody>,
@@ -559,7 +559,7 @@ pub async fn update_policy(
 /// `DELETE /api/v1/notification-policies/{id}`. Deliveries already planned
 /// are still sent.
 pub async fn delete_policy(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<NotificationPolicyId>,
 ) -> ApiResult<StatusCode> {
@@ -629,7 +629,7 @@ async fn shown(caller: &Caller, ws: WorkspaceId, mut deliveries: Vec<Delivery>) 
 
 /// `GET /api/v1/notification-deliveries`: newest first.
 pub async fn list_deliveries(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<DeliveryQuery>,
@@ -665,7 +665,7 @@ pub async fn list_deliveries(
 /// the alarm's resource; an unknown id, a delivery of a workspace the
 /// caller may not read and one of a hidden resource all answer `404`.
 pub async fn get_delivery(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<DeliveryId>,
 ) -> ApiResult<Json<DeliveryView>> {

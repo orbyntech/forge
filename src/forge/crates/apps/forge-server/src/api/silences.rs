@@ -25,9 +25,9 @@ use forge_core::{Action, AlertRuleId, DomainError, EntityRef, SilenceId, Timesta
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::{HealthArea, HealthState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Audit action names (one definition).
 pub const AUDIT_SILENCE_CREATE: &str = "alert.silence.create";
@@ -45,7 +45,7 @@ pub struct SilenceView {
     pub state: SilenceState,
 }
 
-fn view(state: &AppState, silence: Silence) -> SilenceView {
+fn view(state: &HealthArea, silence: Silence) -> SilenceView {
     let now = state.clock.now();
     SilenceView { state: silence.state(now), silence }
 }
@@ -116,7 +116,7 @@ async fn readable(caller: &Caller, ws: WorkspaceId, silences: &[Silence]) -> Vec
 
 /// A silence the caller may read. Unknown and unreadable ids both answer
 /// `404`.
-async fn silence_for(state: &AppState, caller: &Caller, id: SilenceId) -> ApiResult<Silence> {
+async fn silence_for(state: &HealthArea, caller: &Caller, id: SilenceId) -> ApiResult<Silence> {
     let s = state.notifier.silences.get(id).await.map_err(|e| match e {
         DomainError::NotFound(_) => ApiError::not_found(MISSING),
         other => other.into(),
@@ -146,7 +146,7 @@ pub struct SilenceQuery {
 
 /// `GET /api/v1/silences`: latest start first.
 pub async fn list_silences(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<SilenceQuery>,
@@ -185,7 +185,7 @@ pub async fn list_silences(
 
 /// `GET /api/v1/silences/{id}`.
 pub async fn get_silence(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<SilenceId>,
 ) -> ApiResult<Json<SilenceView>> {
@@ -254,7 +254,7 @@ fn end_of(ends_at: Option<Timestamp>, secs: Option<u64>, base: Timestamp, length
 
 /// `POST /api/v1/silences`.
 pub async fn create_silence(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Json(body): Json<SilenceBody>,
@@ -292,7 +292,12 @@ pub async fn create_silence(
 /// check comes first so a silence that names a deleted node can still be
 /// ended. A silence the caller may not read answers `404`, and the refusal
 /// is recorded under `audit_action`.
-async fn silence_to_manage(state: &AppState, caller: &Caller, id: SilenceId, audit_action: &str) -> ApiResult<Silence> {
+async fn silence_to_manage(
+    state: &HealthArea,
+    caller: &Caller,
+    id: SilenceId,
+    audit_action: &str,
+) -> ApiResult<Silence> {
     let s = match silence_for(state, caller, id).await {
         Ok(s) => s,
         Err(e) => {
@@ -334,7 +339,7 @@ pub struct ExtendBody {
 /// `POST /api/v1/silences/{id}/extend`: moves the end of a silence that has
 /// not ended to a later time (at most 30 days after its start).
 pub async fn extend_silence(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<SilenceId>,
     Json(body): Json<ExtendBody>,
@@ -352,7 +357,7 @@ pub async fn extend_silence(
 /// `POST /api/v1/silences/{id}/end`: ends a silence now. Alarms it covered
 /// that still fire notify within seconds. The silence stays as history.
 pub async fn end_silence(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<SilenceId>,
 ) -> ApiResult<Json<SilenceView>> {

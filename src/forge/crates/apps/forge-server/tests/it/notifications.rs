@@ -367,7 +367,7 @@ async fn a_node_alarm_reaches_each_channel_once_signed_and_recovery_follows() {
     // Replaying the transition, through the planner and behind its back,
     // adds nothing and sends nothing.
     let state = &h.app.state;
-    assert_eq!(state.notifier.plan().await.unwrap().deliveries, 0);
+    assert_eq!(state.health_area.notifier.plan().await.unwrap().deliveries, 0);
     let again = forge_core::notifications::AlarmTransition {
         alarm_id: aid.parse().unwrap(),
         workspace_id: h.default_org.parse().unwrap(),
@@ -375,7 +375,7 @@ async fn a_node_alarm_reaches_each_channel_once_signed_and_recovery_follows() {
         at: state.clock.now(),
     };
     assert_eq!(state.store.plan_transition(&again, &[], state.clock.now()).await.unwrap(), 0);
-    assert_eq!(state.notifier.dispatch().await.unwrap().sent, 0);
+    assert_eq!(state.health_area.notifier.dispatch().await.unwrap().sent, 0);
     tokio::time::sleep(quiet_period(&h)).await;
     assert_eq!(deliveries(&admin, &format!("?alarm={aid}")).await.len(), 2);
     assert_eq!(rx.requests().len(), 2, "one message per channel for one firing");

@@ -138,7 +138,7 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     }
 
     state.store.delete_service(id).await?;
-    state.health_secrets.forget(id);
+    state.health_area.health_secrets.forget(id);
 
     // Best effort: a stale record names a job of a service that is gone, which
     // `covering` never matches (it checks the service id).

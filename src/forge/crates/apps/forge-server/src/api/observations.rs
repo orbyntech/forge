@@ -16,9 +16,9 @@ use forge_core::observation::{
 use forge_core::{Action, EntityKind, EntityRef, ServerId, Timestamp};
 use serde::{Deserialize, Serialize};
 
+use crate::api::areas::HealthState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 const DEFAULT_LIMIT: u32 = 200;
 const MAX_LIMIT: u32 = 1_000;
@@ -80,7 +80,7 @@ pub struct ListResponse {
 }
 
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<ListResponse>> {
@@ -123,7 +123,7 @@ pub struct HistoryResponse {
 }
 
 pub async fn history(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Query(q): Query<HistoryQuery>,
 ) -> ApiResult<Json<HistoryResponse>> {

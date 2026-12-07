@@ -28,10 +28,10 @@ use forge_core::{Action, EntityKind, EntityRef, ServiceId, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::{HealthArea, HealthState};
 use crate::app_health_status::InstanceHealth;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 fn app_ref(id: ServiceId) -> EntityRef {
     EntityRef::new(EntityKind::Service, id)
@@ -125,7 +125,7 @@ pub struct HealthView {
 
 /// Apps on the same node that declare the same listening port (D-085): the
 /// default TCP check is off there, and nothing may be wired to that port.
-async fn warnings(state: &AppState, app: &Service) -> ApiResult<Vec<HealthWarning>> {
+async fn warnings(state: &HealthArea, app: &Service) -> ApiResult<Vec<HealthWarning>> {
     let Some(port) = app.spec.get("listen_port").and_then(Value::as_u64) else { return Ok(Vec::new()) };
 
     if app.runtime != "systemd" {
@@ -165,7 +165,7 @@ async fn warnings(state: &AppState, app: &Service) -> ApiResult<Vec<HealthWarnin
     Ok(out)
 }
 
-async fn view(state: &AppState, caller: &Caller, app: &Service, policy: HealthPolicy) -> ApiResult<HealthView> {
+async fn view(state: &HealthArea, caller: &Caller, app: &Service, policy: HealthPolicy) -> ApiResult<HealthView> {
     let mut sums = summaries(&policy);
     sums.extend(default_summaries(app, &policy));
 
@@ -183,7 +183,7 @@ async fn view(state: &AppState, caller: &Caller, app: &Service, policy: HealthPo
 }
 
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<HealthView>> {
@@ -228,7 +228,7 @@ pub struct HealthSummaryList {
 /// service the caller may see health for (`health.view`), so a list or
 /// tree needs one request instead of one per service.
 pub async fn summary_list(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     axum::extract::Query(q): axum::extract::Query<SummaryQuery>,
 ) -> ApiResult<Json<HealthSummaryList>> {
@@ -270,7 +270,7 @@ pub struct ValidateResult {
 
 /// Host names and fabric addresses of every node: probes may not target them.
 /// A failed read is an error: an empty set would let a probe through.
-async fn fleet_targets(state: &AppState) -> ApiResult<HashSet<String>> {
+async fn fleet_targets(state: &HealthArea) -> ApiResult<HashSet<String>> {
     let mut out = HashSet::new();
 
     for s in state.store.list_servers(None).await? {
@@ -293,7 +293,7 @@ async fn fleet_targets(state: &AppState) -> ApiResult<HashSet<String>> {
 }
 
 /// Catalog validation plus the fleet rule.
-async fn check(state: &AppState, p: &HealthPolicy) -> ApiResult<Vec<FieldError>> {
+async fn check(state: &HealthArea, p: &HealthPolicy) -> ApiResult<Vec<FieldError>> {
     let mut errs = p.validate();
     let fleet = fleet_targets(state).await?;
 
@@ -320,7 +320,7 @@ async fn check(state: &AppState, p: &HealthPolicy) -> ApiResult<Vec<FieldError>>
 }
 
 pub async fn validate(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(input): Json<ValidateInput>,
@@ -402,7 +402,7 @@ fn audit_view(p: &HealthPolicy) -> Value {
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(input): Json<UpdateInput>,
@@ -487,7 +487,7 @@ pub async fn update(
 
     // The nodes run the new policy without a redeploy.
     for inst in state.store.list_instances(app.id).await? {
-        crate::health_ingest::push(&state, &app, inst.server_id, true);
+        crate::health_ingest::push(&state.platform, &app, inst.server_id, true);
     }
 
     let policy = input.policy;

@@ -18,9 +18,9 @@ use forge_core::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::{HealthArea, HealthState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 fn rule_ref(id: AlertRuleId) -> EntityRef {
     // Rules have no entity of their own; audit records name them by id.
@@ -48,7 +48,7 @@ pub struct WsQuery {
 
 /// `GET /api/v1/alert-rules`: the workspace's rules.
 pub async fn list_rules(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<WsQuery>,
@@ -61,7 +61,7 @@ pub async fn list_rules(
 
 /// `GET /api/v1/alert-rules/{id}`.
 pub async fn get_rule(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlertRuleId>,
 ) -> ApiResult<Json<Value>> {
@@ -110,7 +110,7 @@ fn bad_input(e: DomainError) -> ApiError {
 }
 
 /// Checks a rule's fields; the scope's nodes must be in the workspace.
-async fn check(state: &AppState, ws: WorkspaceId, r: &RuleInput) -> ApiResult<()> {
+async fn check(state: &HealthArea, ws: WorkspaceId, r: &RuleInput) -> ApiResult<()> {
     let name = r.name.trim();
     if name.is_empty() || name.chars().count() > MAX_RULE_NAME || name.chars().any(char::is_control) {
         return Err(ApiError::bad_request(format!(
@@ -137,7 +137,7 @@ async fn check(state: &AppState, ws: WorkspaceId, r: &RuleInput) -> ApiResult<()
 }
 
 /// The ids a scope names must exist in the workspace.
-async fn check_scope_ids(state: &AppState, ws: WorkspaceId, scope: &RuleScope) -> ApiResult<()> {
+async fn check_scope_ids(state: &HealthArea, ws: WorkspaceId, scope: &RuleScope) -> ApiResult<()> {
     if scope.len() > 500 {
         return Err(ApiError::bad_request("at most 500 ids in a scope"));
     }
@@ -182,7 +182,7 @@ pub struct SubjectList {
 
 /// `GET /api/v1/alert-subjects`: the subjects alert rules can watch.
 pub async fn list_subjects(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<SubjectsQuery>,
@@ -220,7 +220,7 @@ pub async fn list_templates(
 
 /// `POST /api/v1/alert-rules`.
 pub async fn create_rule(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Json(input): Json<RuleInput>,
@@ -269,7 +269,7 @@ pub async fn create_rule(
 /// scope or subject ends the rule's firing alarms on the next pass (their
 /// history is not mixed with the new condition's).
 pub async fn update_rule(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlertRuleId>,
     Json(input): Json<RuleInput>,
@@ -317,7 +317,7 @@ pub async fn update_rule(
 /// `DELETE /api/v1/alert-rules/{id}`. Its alarms stay as history; firing
 /// ones end on the next pass ("the rule was deleted").
 pub async fn delete_rule(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlertRuleId>,
 ) -> ApiResult<StatusCode> {
@@ -375,7 +375,7 @@ pub struct AlarmDetail {
 }
 
 /// Adds to each alarm the silence that covers it now.
-async fn with_silences(state: &AppState, alarms: Vec<Alarm>) -> ApiResult<Vec<AlarmView>> {
+async fn with_silences(state: &HealthArea, alarms: Vec<Alarm>) -> ApiResult<Vec<AlarmView>> {
     let marks = state.notifier.silences.marks(&alarms).await?;
     Ok(alarms.into_iter().zip(marks).map(|(alarm, silence)| AlarmView { alarm, silence }).collect())
 }
@@ -404,7 +404,7 @@ async fn visible(caller: &Caller, alarms: Vec<Alarm>) -> Vec<Alarm> {
 
 /// `GET /api/v1/alarms`: newest first.
 pub async fn list_alarms(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<AlarmQuery>,
@@ -446,7 +446,7 @@ pub async fn list_alarms(
 const MAX_OPERATOR_EVENTS: usize = 500;
 
 /// Refuses another operator event on a full timeline.
-async fn room_for_event(state: &AppState, id: AlarmId) -> ApiResult<()> {
+async fn room_for_event(state: &HealthArea, id: AlarmId) -> ApiResult<()> {
     let n = state.store.alarm_events(id).await?.iter().filter(|e| e.actor.is_some()).count();
     if n >= MAX_OPERATOR_EVENTS {
         return Err(ApiError::conflict(format!(
@@ -457,7 +457,7 @@ async fn room_for_event(state: &AppState, id: AlarmId) -> ApiResult<()> {
     Ok(())
 }
 
-async fn alarm_for(state: &AppState, caller: &Caller, id: AlarmId, action: Action) -> ApiResult<Alarm> {
+async fn alarm_for(state: &HealthArea, caller: &Caller, id: AlarmId, action: Action) -> ApiResult<Alarm> {
     let a = state.store.get_alarm(id).await.map_err(|_| ApiError::not_found("alarm not found"))?;
     let ok = caller.can_many(Action::View, vec![view_target(&a)]).await;
     if !ok.first().copied().unwrap_or(false) {
@@ -471,7 +471,7 @@ async fn alarm_for(state: &AppState, caller: &Caller, id: AlarmId, action: Actio
 
 /// `GET /api/v1/alarms/{id}`: the alarm and its timeline.
 pub async fn get_alarm(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlarmId>,
 ) -> ApiResult<Json<AlarmDetail>> {
@@ -502,7 +502,7 @@ fn clean_note(n: &str) -> ApiResult<String> {
 /// `POST /api/v1/alarms/{id}/acknowledge`: marks that someone is on it. It
 /// does not resolve the alarm.
 pub async fn acknowledge(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlarmId>,
     body: Option<Json<NoteInput>>,
@@ -534,7 +534,7 @@ pub async fn acknowledge(
 
 /// `POST /api/v1/alarms/{id}/unacknowledge`.
 pub async fn unacknowledge(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlarmId>,
 ) -> ApiResult<Json<Alarm>> {
@@ -563,7 +563,7 @@ pub async fn unacknowledge(
 
 /// `POST /api/v1/alarms/{id}/notes`.
 pub async fn add_note(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlarmId>,
     Json(input): Json<NoteInput>,

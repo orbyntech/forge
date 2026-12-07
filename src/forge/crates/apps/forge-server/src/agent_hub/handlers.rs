@@ -437,7 +437,7 @@ pub(super) async fn health_secrets(
         return reject(StatusCode::BAD_REQUEST, "malformed request");
     };
 
-    let mut resp = proto(&state.health_secrets.resolve(server.id, &req).await);
+    let mut resp = proto(&state.health_area.health_secrets.resolve(server.id, &req).await);
     resp.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
 
     resp
