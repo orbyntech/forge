@@ -219,3 +219,154 @@ async fn revoking_needs_the_hostname_and_renaming_keeps_it() {
         "{actions:?}"
     );
 }
+
+/// Unix seconds now (the server's clock is the system clock).
+fn unix_now() -> i64 {
+    i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap()
+}
+
+fn totp_code(secret: &[u8], at: i64) -> String {
+    format!("{:06}", forge_identity::totp::code_at(secret, at))
+}
+
+/// Enrols an authenticator for `c`'s user with this step's code, without
+/// stepping up. The next step's code is still unused. Returns the secret.
+async fn enrol(c: &Client) -> Vec<u8> {
+    clear_of_step_boundary().await;
+    let (_, t) = c.post("/api/v1/auth/totp", json!({})).await;
+    let secret = forge_identity::totp::base32_decode(t["secret"].as_str().unwrap()).unwrap();
+    let body = json!({"password": PASSWORD, "secret": t["secret"], "code": totp_code(&secret, unix_now())});
+    let (s, b) = c.post("/api/v1/auth/totp/confirm", body).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+
+    secret
+}
+
+/// Online nodes with these hostnames, created in the store.
+async fn online_nodes(h: &Harness, names: &[&str]) -> Vec<forge_core::model::Server> {
+    use forge_core::model::{AgentStatus, NodeRole};
+    let mut out = Vec::new();
+
+    for name in names {
+        let n = test_node(h, name, NodeRole::Worker, AgentStatus::Online);
+        forge_core::ports::ServerRepository::create_server(&h.app.state.store, &n).await.unwrap();
+        out.push(n);
+    }
+
+    out
+}
+
+/// The `(action, reason)` of every denied `server.*` audit entry whose
+/// reason is a wrong authenticator code.
+async fn wrong_code_denials(c: &Client) -> Vec<String> {
+    let (_, audit) = c.get("/api/v1/audit?action=server.&limit=200").await;
+
+    audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["outcome"] == "denied" && e["details"]["reason"] == "invalid MFA code")
+        .map(|e| e["action"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn revoking_or_removing_a_node_needs_a_fresh_authenticator_code() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let secret = enrol(&admin).await;
+    let next = totp_code(&secret, unix_now() + 30);
+    let n = online_nodes(&h, &["db-1", "db-2"]).await;
+    let (revoke_a, revoke_b) =
+        (format!("/api/v1/servers/{}/revoke", n[0].id), format!("/api/v1/servers/{}/revoke", n[1].id));
+    let wrong = |host: &str| json!({"confirm_hostname": host, "totp_code": "000000"});
+
+    // No code and a wrong code are refused, on revoke and on remove.
+    assert_eq!(admin.post(&revoke_a, json!({"confirm_hostname": "db-1"})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(admin.post(&revoke_a, wrong("db-1")).await.0, StatusCode::FORBIDDEN);
+    let (s, _) = admin.call(Method::DELETE, &format!("/api/v1/servers/{}", n[1].id), Some(wrong("db-2"))).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // The right code revokes, and resets the count of wrong codes.
+    let (s, e) = admin.post(&revoke_a, json!({"confirm_hostname": "db-1", "totp_code": next})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+    let (_, a) = admin.get(&format!("/api/v1/servers/{}", n[0].id)).await;
+    assert_eq!(a["status"], "revoked", "{a}");
+
+    // A code is used once: the same code again is a wrong code.
+    let (s, _) = admin.post(&revoke_b, json!({"confirm_hostname": "db-2", "totp_code": next})).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "a used code cannot be replayed");
+
+    // After the reset, ten wrong codes in all (the replay and nine more) are
+    // each refused as wrong, not throttled.
+    for _ in 0..9 {
+        assert_eq!(admin.post(&revoke_b, wrong("db-2")).await.0, StatusCode::FORBIDDEN);
+    }
+
+    let (_, b) = admin.get(&format!("/api/v1/servers/{}", n[1].id)).await;
+    assert_eq!(b["status"], "online", "{b}");
+
+    let mut denied = wrong_code_denials(&admin).await;
+    denied.sort();
+    let mut expected = vec!["server.revoke".to_owned(); 12];
+    expected.insert(0, "server.remove".to_owned());
+    assert_eq!(denied, expected);
+}
+
+#[tokio::test]
+async fn after_ten_wrong_codes_even_the_right_code_is_refused_in_every_session() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let secret = enrol(&admin).await;
+    let n = online_nodes(&h, &["db-1"]).await;
+    let (revoke, remove) = (format!("/api/v1/servers/{}/revoke", n[0].id), format!("/api/v1/servers/{}", n[0].id));
+
+    for _ in 0..10 {
+        let (s, _) = admin.post(&revoke, json!({"confirm_hostname": "db-1", "totp_code": "000000"})).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+
+    // The throttle comes before the code is checked: an unused right code is
+    // refused too, on revoke, on remove and on step-up (the same count).
+    let right = json!({"confirm_hostname": "db-1", "totp_code": totp_code(&secret, unix_now() + 30)});
+    assert_eq!(admin.post(&revoke, right.clone()).await.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(admin.call(Method::DELETE, &remove, Some(right.clone())).await.0, StatusCode::TOO_MANY_REQUESTS);
+    let (s, _) = admin.post("/api/v1/auth/step-up", json!({"code": totp_code(&secret, unix_now() + 30)})).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+
+    // The count is per person, not per session: signing in again (which this
+    // count does not block) does not clear it.
+    let mut again = Client::anonymous(&h.base);
+    let mut body = login_body(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    body["totp"] = json!(totp_code(&secret, unix_now() + 30));
+    let (s, b) = again.post("/api/v1/auth/login", body).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    again.csrf = b["csrf_token"].as_str().map(str::to_owned);
+    assert_eq!(again.post(&revoke, right).await.0, StatusCode::TOO_MANY_REQUESTS);
+
+    let (_, node) = admin.get(&remove).await;
+    assert_eq!(node["status"], "online", "nothing was revoked: {node}");
+}
+
+#[tokio::test]
+async fn an_mfa_verified_session_still_needs_the_code_to_revoke() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let mut ops = user_with_role(&h, &admin, "ops@example.com", "platform_admin", "platform:root").await;
+    step_up(&mut ops).await;
+    let n = online_nodes(&h, &["db-1"]).await;
+
+    let (s, e) = ops.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+}
+
+#[tokio::test]
+async fn with_mfa_not_required_no_code_is_asked() {
+    let h = start_with(|c| c.security.require_mfa = false).await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    enrol(&admin).await;
+    let n = online_nodes(&h, &["db-1"]).await;
+
+    let (s, e) = admin.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+}
