@@ -28,7 +28,7 @@ use serde_json::json;
 use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::system_email::{
+use forge_identity::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
     AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView, TestSendError,
 };

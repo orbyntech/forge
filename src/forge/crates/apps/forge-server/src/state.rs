@@ -227,7 +227,7 @@ impl Services {
 
         // Access profiles (D-086): built-ins equal to their roles, then every
         // active profile's latest revision and every unexpired assignment.
-        crate::access::load(&store, policy.as_ref(), clock.now()).await?;
+        forge_identity::access::load(&store, policy.as_ref(), clock.now()).await?;
         let authz: Arc<dyn Authorizer> = Arc::new(CedarAuthorizer::new(policy.clone(), Arc::new(store.clone())));
 
         let audit = Arc::new(AuditLog::new(
@@ -724,13 +724,13 @@ impl Services {
                 resolver: Arc::new(store.clone()),
             },
         };
-        let system_email = crate::system_email::SystemEmail::new(
+        let system_email = forge_identity::system_email::SystemEmail::new(
             Arc::new(store.clone()),
             envelope.clone(),
             Arc::new(notifier.clone()),
         );
         let signed_out = broadcast::channel(64).0;
-        let password_recovery = crate::password_recovery::PasswordRecovery::new(
+        let password_recovery = forge_identity::password_recovery::PasswordRecovery::new(
             identity.clone(),
             system_email.clone(),
             audit.clone(),

@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use crate::api::areas::ConnectorsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::throttle::DeviceCodeLookup;
+use forge_identity::throttle::DeviceCodeLookup;
 
 pub const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// How long a person has to approve.

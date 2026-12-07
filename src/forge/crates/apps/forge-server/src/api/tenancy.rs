@@ -41,7 +41,9 @@ pub async fn current_workspace(
     // `Action::View` on the workspace, or any role inside it: a person with
     // a role on one cluster or environment must be able to load the console.
     // The record holds only the workspace's id and name.
-    let member = crate::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await?;
+    let member =
+        forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await?;
+
     if !member {
         caller.authorize(Action::View, workspace_ref(ws)).await?;
     }

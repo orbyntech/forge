@@ -66,7 +66,7 @@ async fn main() -> anyhow::Result<()> {
             let app = App::start(config).await?;
             tracing::info!(api = %app.api_addr, agents = %app.agent_addr, version = forge_server::VERSION, "Orbyn Forge control plane started");
 
-            if let Some((old, new)) = forge_server::mfa_config::changed_since_last_start(&data_dir, mfa_required) {
+            if let Some((old, new)) = forge_identity::mfa_config::changed_since_last_start(&data_dir, mfa_required) {
                 let name = |v: bool| if v { "required" } else { "off" };
                 tracing::info!(old = old.map(name), new = name(new), "MFA setting");
                 app.state
@@ -245,7 +245,7 @@ async fn main() -> anyhow::Result<()> {
                 anyhow::anyhow!("pass --config /etc/forge/forge.toml (or set FORGE_CONFIG): the setting lives there")
             })?;
             let text = std::fs::read_to_string(path)?;
-            let in_file = forge_server::mfa_config::read(&text)?;
+            let in_file = forge_identity::mfa_config::read(&text)?;
             let word = |v: bool| if v { "required" } else { "not required" };
 
             match action {
@@ -261,8 +261,8 @@ async fn main() -> anyhow::Result<()> {
                     if in_file == required {
                         println!("MFA is already {} in {}.", word(required), path.display());
                     } else {
-                        let new = forge_server::mfa_config::set(&text, required)?;
-                        forge_server::mfa_config::write_atomic(path, &new)?;
+                        let new = forge_identity::mfa_config::set(&text, required)?;
+                        forge_identity::mfa_config::write_atomic(path, &new)?;
                         println!("MFA is now {} in {}.", word(required), path.display());
                     }
 
@@ -279,7 +279,7 @@ async fn main() -> anyhow::Result<()> {
                 anyhow::anyhow!("pass --config /etc/forge/forge.toml (or set FORGE_CONFIG): the setting lives there")
             })?;
             let text = std::fs::read_to_string(path)?;
-            let in_file = forge_server::mfa_config::read_elevated(&text)?;
+            let in_file = forge_identity::mfa_config::read_elevated(&text)?;
             let word = |v: bool| if v { "allowed" } else { "not allowed" };
 
             match action {
@@ -295,8 +295,8 @@ async fn main() -> anyhow::Result<()> {
                     if in_file == allowed {
                         println!("Elevated tokens are already {} in {}.", word(allowed), path.display());
                     } else {
-                        let new = forge_server::mfa_config::set_elevated(&text, allowed)?;
-                        forge_server::mfa_config::write_atomic(path, &new)?;
+                        let new = forge_identity::mfa_config::set_elevated(&text, allowed)?;
+                        forge_identity::mfa_config::write_atomic(path, &new)?;
                         println!("Elevated tokens are now {} in {}.", word(allowed), path.display());
                     }
 

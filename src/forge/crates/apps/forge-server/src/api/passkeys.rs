@@ -304,7 +304,7 @@ pub async fn login_finish(
     };
 
     state.login_throttle.reset(&key);
-    crate::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
+    forge_identity::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
     let tokens = state.identity.create_web_session(user.id, true).await?;
     audit_anon(
         &state,

@@ -176,7 +176,9 @@ pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws)
     // (and only those endpoints in "used by"). Without any role here the
     // request is refused (and recorded).
     let whole = caller.can(Action::View, EntityRef::workspace(ws)).await;
-    if !whole && !crate::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
+    if !whole
+        && !forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await?
+    {
         caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 

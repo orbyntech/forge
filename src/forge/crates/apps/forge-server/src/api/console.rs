@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use crate::api::areas::AccessState;
 use crate::auth::{Caller, Ws};
-use crate::console_access::{ConsoleAccess, ConsoleCapabilities};
 use crate::error::ApiResult;
+use forge_identity::console_access::{ConsoleAccess, ConsoleCapabilities};
 
 /// One boolean per gated navigation entry.
 #[derive(Debug, Serialize, schemars::JsonSchema)]

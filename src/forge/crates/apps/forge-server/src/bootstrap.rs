@@ -251,7 +251,7 @@ pub async fn local_reset_password(
     };
     let ev = AuditEvent::new(
         "system:forge",
-        crate::password_recovery::AUDIT_RESET,
+        forge_identity::password_recovery::AUDIT_RESET,
         EntityRef::new(EntityKind::User, user.id),
         AuditOutcome::Success,
     )

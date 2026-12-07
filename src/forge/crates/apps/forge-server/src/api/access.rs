@@ -65,7 +65,7 @@ fn names(actions: &[Action]) -> Vec<&'static str> {
 }
 
 async fn view(state: &Access, p: &PermissionProfile) -> ApiResult<Value> {
-    let actions = crate::access::current_actions(state.deps(), p).await?;
+    let actions = forge_identity::access::current_actions(state.deps(), p).await?;
     let mut v = serde_json::to_value(p).map_err(DomainError::internal)?;
     v["actions"] = json!(names(&actions));
 
@@ -237,7 +237,7 @@ pub async fn duplicate(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let src = load(&state, id).await?;
-    let actions = crate::access::current_actions(state.deps(), &src).await?;
+    let actions = forge_identity::access::current_actions(state.deps(), &src).await?;
     let p = create_profile(&state, &caller, &req.name, &src.description, actions, Some((src.id, src.revision))).await?;
 
     Ok((StatusCode::CREATED, Json(view(&state, &p).await?)))
@@ -305,7 +305,7 @@ pub async fn publish(
         return Err(ApiError::conflict(format!("the profile is at revision {} now", p.revision)));
     }
 
-    let before = crate::access::current_actions(state.deps(), &p).await?;
+    let before = forge_identity::access::current_actions(state.deps(), &p).await?;
     let after = parse_actions(&req.actions)?;
     let added: Vec<Action> = after.iter().copied().filter(|a| !before.contains(a)).collect();
     let removed: Vec<Action> = before.iter().copied().filter(|a| !after.contains(a)).collect();
@@ -325,7 +325,7 @@ pub async fn publish(
 
     let memberships = state.store.list_memberships().await?;
     let users: std::collections::BTreeSet<UserId> =
-        assignments.iter().flat_map(|a| crate::access::reached_users(a, &memberships)).collect();
+        assignments.iter().flat_map(|a| forge_identity::access::reached_users(a, &memberships)).collect();
     let impact = json!({
         "profile": id,
         "from_revision": p.revision,
@@ -356,7 +356,7 @@ pub async fn publish(
         ));
     }
 
-    let rev = crate::access::publish(state.deps(), &p, after, &caller.principal()).await?;
+    let rev = forge_identity::access::publish(state.deps(), &p, after, &caller.principal()).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_PROFILE_PUBLISH,
@@ -392,7 +392,7 @@ pub async fn archive(
         return Err(ApiError::conflict("built-in profiles cannot be archived"));
     }
 
-    let n = crate::access::archive(state.deps(), &p).await?;
+    let n = forge_identity::access::archive(state.deps(), &p).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_PROFILE_ARCHIVE,
@@ -492,7 +492,7 @@ pub async fn assign(
         return Err(ApiError::conflict("the profile is archived"));
     }
 
-    let actions = crate::access::current_actions(state.deps(), &p).await?;
+    let actions = forge_identity::access::current_actions(state.deps(), &p).await?;
     let missing = missing(&caller, &actions, &scope).await;
     if !missing.is_empty() {
         caller
@@ -528,7 +528,7 @@ pub async fn assign(
         created_by: caller.principal().to_string(),
         created_at: now,
     };
-    crate::access::assign(state.deps(), &a).await?;
+    forge_identity::access::assign(state.deps(), &a).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_ASSIGN,
@@ -556,7 +556,7 @@ pub async fn unassign(
         .ok_or_else(|| ApiError::not_found("assignment not found"))?;
     caller.authorize(Action::UserManage, a.scope.clone()).await?;
     let _serial = state.access_lock.lock().await;
-    crate::access::unassign(state.deps(), id).await?;
+    forge_identity::access::unassign(state.deps(), id).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_UNASSIGN,
@@ -679,7 +679,7 @@ pub async fn delete_group(
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let g = load_group(&state, id).await?;
     let _serial = state.access_lock.lock().await;
-    let n = crate::access::delete_group(state.deps(), id).await?;
+    let n = forge_identity::access::delete_group(state.deps(), id).await?;
     caller
         .audit(
             forge_core::audit_actions::ACCESS_GROUP_DELETE,
@@ -714,7 +714,7 @@ pub async fn add_member(
             continue;
         }
 
-        let actions = crate::access::current_actions(state.deps(), &p).await?;
+        let actions = forge_identity::access::current_actions(state.deps(), &p).await?;
         let missing = missing(&caller, &actions, &a.scope).await;
         if !missing.is_empty() {
             caller
@@ -733,7 +733,7 @@ pub async fn add_member(
         }
     }
 
-    let added = crate::access::add_member(state.deps(), id, user.id).await?;
+    let added = forge_identity::access::add_member(state.deps(), id, user.id).await?;
     if added {
         caller
             .audit(
@@ -760,7 +760,7 @@ pub async fn remove_member(
     let g = load_group(&state, id).await?;
     let _serial = state.access_lock.lock().await;
 
-    if crate::access::remove_member(state.deps(), id, user_id).await? {
+    if forge_identity::access::remove_member(state.deps(), id, user_id).await? {
         caller
             .audit(
                 forge_core::audit_actions::ACCESS_GROUP_MEMBER_REMOVE,
