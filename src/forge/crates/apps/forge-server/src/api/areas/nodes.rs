@@ -1,0 +1,118 @@
+//! The nodes area's state: servers and enrollment, node facts and local
+//! names, agent keys and updates, logins, processes and packages on a node,
+//! clusters, the cluster fabric and Swarm membership.
+
+use std::ops::Deref;
+use std::sync::Arc;
+
+use axum::extract::FromRef;
+use forge_audit::AuditLog;
+use forge_core::remote::RemoteConnector;
+use forge_identity::IdentityService;
+use forge_pki::CertificateAuthority;
+use forge_secrets::Envelope;
+use forge_ssh::SshUserCa;
+use tokio::sync::broadcast;
+
+use crate::agent_keys::AgentKeys;
+use crate::agent_update_overview::AgentUpdateOverview;
+use crate::analytics_worker::MapsPublisher;
+use crate::events::ServerEvent;
+use crate::install::AgentDist;
+use crate::metrics::Telemetry;
+use crate::platform::Platform;
+use crate::reconcile::ServiceReconciler;
+use crate::state::AppState;
+use crate::swarm::SwarmService;
+
+/// What the nodes handlers reach. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct NodesState(Arc<NodesArea>);
+
+/// The nodes area. Dereferences to the shared [`Platform`], whose store
+/// access ends when the area moves into `forge-nodes` (S9).
+#[derive(Debug)]
+pub struct NodesArea {
+    pub platform: Arc<Platform>,
+    pub audit: Arc<AuditLog>,
+    pub authz: Arc<dyn forge_core::ports::Authorizer>,
+    pub identity: IdentityService,
+    /// Opens sealed values (SSH endpoint passwords, enrollment secrets).
+    pub envelope: Envelope,
+    /// Issues node certificates at enrollment.
+    pub ca: Arc<CertificateAuthority>,
+    /// The control-plane key agents pin and its rotation (D-167).
+    pub agent_keys: Arc<AgentKeys>,
+    /// Agent packages for install and update.
+    pub dist: Arc<AgentDist>,
+    /// Limits concurrent agent package downloads.
+    pub downloads: Arc<tokio::sync::Semaphore>,
+    pub agent_updates: Arc<AgentUpdateOverview>,
+    pub ssh: Arc<dyn RemoteConnector>,
+    pub ssh_ca: Arc<SshUserCa>,
+    /// Latest node metrics in memory, for live facts.
+    pub telemetry: Arc<Telemetry>,
+    /// Swarm cluster membership (D-208: with the nodes).
+    pub swarm: Arc<SwarmService>,
+    /// Live events for the console.
+    pub events: broadcast::Sender<ServerEvent>,
+    /// Cross-area: the telemetry worker's node map, refreshed when a node
+    /// is added or removed.
+    pub analytics_maps: Arc<MapsPublisher>,
+    /// Cross-area: sign-in's login throttle (enrollment tokens) and the
+    /// admin address it records (agent updates). S5 decides how these move.
+    pub sign_in: crate::api::areas::SignInState,
+    /// Cross-area: the workloads reconciler, told when a node goes away.
+    pub reconciler: Arc<ServiceReconciler>,
+}
+
+impl NodesArea {
+    /// Audits something Forge did on its own (no user caller).
+    pub async fn audit_system(&self, action: &str, details: serde_json::Value) {
+        self.audit_system_outcome(action, forge_core::model::AuditOutcome::Success, details).await;
+    }
+
+    /// [`NodesArea::audit_system`] with an explicit outcome (failures).
+    pub async fn audit_system_outcome(
+        &self,
+        action: &str,
+        outcome: forge_core::model::AuditOutcome,
+        details: serde_json::Value,
+    ) {
+        crate::system_audit::record(&self.audit, action, outcome, details).await;
+    }
+
+    /// Sends a live event to the console.
+    pub fn publish(&self, event: ServerEvent) {
+        let _ = self.events.send(event);
+    }
+}
+
+impl NodesState {
+    /// Wraps the area.
+    pub fn new(area: NodesArea) -> Self {
+        Self(Arc::new(area))
+    }
+}
+
+impl Deref for NodesState {
+    type Target = NodesArea;
+
+    fn deref(&self) -> &NodesArea {
+        &self.0
+    }
+}
+
+impl Deref for NodesArea {
+    type Target = Platform;
+
+    fn deref(&self) -> &Platform {
+        &self.platform
+    }
+}
+
+impl FromRef<AppState> for NodesState {
+    fn from_ref(state: &AppState) -> Self {
+        state.nodes.clone()
+    }
+}

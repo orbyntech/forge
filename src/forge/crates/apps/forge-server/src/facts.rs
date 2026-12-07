@@ -226,7 +226,11 @@ pub(crate) async fn collect(state: &crate::platform::Platform, server: ServerId)
 /// Facts for the API: stored facts plus live totals (RAM, disk, CPUs) from
 /// the latest telemetry sample when there is one.
 #[must_use]
-pub fn with_live(state: &AppState, server: ServerId, stored: Option<&(Value, forge_core::Timestamp)>) -> Value {
+pub fn with_live(
+    telemetry: &crate::metrics::Telemetry,
+    server: ServerId,
+    stored: Option<&(Value, forge_core::Timestamp)>,
+) -> Value {
     let mut f = stored.map(|(v, _)| v.clone()).unwrap_or_else(|| Value::Object(serde_json::Map::new()));
 
     if let Some((_, at)) = stored {
@@ -237,7 +241,7 @@ pub fn with_live(state: &AppState, server: ServerId, stored: Option<&(Value, for
         f["address"] = Value::from(ip);
     }
 
-    if let Some(sample) = state.telemetry.latest(server)
+    if let Some(sample) = telemetry.latest(server)
         && let Ok(Value::Object(m)) = serde_json::to_value(sample)
     {
         for (from, to) in [("cpus", "cpus"), ("mem_total", "mem_total_bytes"), ("disk_total", "disk_total_bytes")] {

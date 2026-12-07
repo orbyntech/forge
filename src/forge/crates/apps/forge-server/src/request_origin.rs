@@ -262,7 +262,7 @@ impl NodeUrls {
 
     /// [`Self::for_request`] with the server's pinned address.
     #[must_use]
-    pub fn from_state(state: &AppState, origin: &RequestOrigin) -> Self {
+    pub fn from_state(state: &crate::platform::Platform, origin: &RequestOrigin) -> Self {
         Self::for_request(&state.config, state.public_address.pinned().as_deref(), origin)
     }
 }

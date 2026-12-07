@@ -70,9 +70,6 @@ pub struct Services {
     pub ssh: Arc<dyn forge_core::remote::RemoteConnector>,
     /// Signs short-lived user certificates for browser terminal sessions.
     pub ssh_ca: Arc<forge_ssh::SshUserCa>,
-    pub dist: Arc<AgentDist>,
-    /// What an agent update would do on each node.
-    pub agent_updates: Arc<crate::agent_update_overview::AgentUpdateOverview>,
     /// Live node metrics and connectivity results (in memory).
     pub telemetry: Arc<crate::metrics::Telemetry>,
     /// Reads from the analytics database, through the analytics worker
@@ -106,11 +103,9 @@ pub struct Services {
     pub swarm_stacks: Arc<crate::swarm_stacks::SwarmStacks>,
     /// `[security.access]`, parsed once (D-161).
     pub access_lists: crate::net_access::Lists,
-    /// API-wide rate limits per client address (D-161).
-    /// Agent downloads streaming at once (public, large).
-    pub downloads: Arc<tokio::sync::Semaphore>,
     /// Agent enrollment attempts per client address.
     pub enroll_attempts: crate::rate_limit::Windows<std::net::IpAddr>,
+    /// API-wide rate limits per client address (D-161).
     pub limiter: crate::net_access::Limiter,
     /// Deploy webhooks (D-159).
     pub webhooks: Arc<crate::webhooks::WebhookService>,
@@ -125,6 +120,8 @@ pub struct Services {
     pub service_adopt: Arc<crate::service_adopt::AdoptService>,
     /// Adopts the containers of removed object stores (D-180).
     pub store_upgrade: Arc<crate::store_upgrade::StoreUpgrade>,
+    /// The nodes area's state (S4): servers, facts, names, agents, fabric.
+    pub nodes: crate::api::areas::NodesState,
     /// The health and alerting area's state (S4): alerts, notifications,
     /// silences, observations, service health checks.
     pub health_area: crate::api::areas::HealthState,
@@ -802,6 +799,27 @@ impl Services {
             notifier: notifier.clone(),
             health_secrets: health_secrets.clone(),
         });
+        let downloads = Arc::new(tokio::sync::Semaphore::new(16));
+        let nodes = crate::api::areas::NodesState::new(crate::api::areas::NodesArea {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            authz: authz.clone(),
+            identity: identity.clone(),
+            envelope: envelope.clone(),
+            ca: ca.clone(),
+            agent_keys: agent_keys.clone(),
+            dist: dist.clone(),
+            downloads,
+            agent_updates,
+            ssh: ssh.clone(),
+            ssh_ca: ssh_ca.clone(),
+            telemetry: telemetry.clone(),
+            swarm: swarm.clone(),
+            events: events.clone(),
+            analytics_maps: analytics_maps.clone(),
+            reconciler: reconciler.clone(),
+            sign_in: sign_in.clone(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -838,8 +856,6 @@ impl Services {
             envelope,
             ssh,
             ssh_ca,
-            agent_updates,
-            dist,
             telemetry,
             analytics: analytics_client.clone(),
             telemetry_sink: analytics_client.clone(),
@@ -863,9 +879,9 @@ impl Services {
             webhooks,
             access_lists,
             limiter: crate::net_access::Limiter::default(),
-            downloads: Arc::new(tokio::sync::Semaphore::new(16)),
             enroll_attempts: crate::rate_limit::Windows::default(),
             health_area,
+            nodes,
             system_email,
             sftp_host_key,
             sftp_bound: std::sync::OnceLock::new(),
@@ -919,12 +935,7 @@ impl Services {
         outcome: forge_core::model::AuditOutcome,
         details: serde_json::Value,
     ) {
-        let ev = forge_core::model::AuditEvent::new("system:forge", action, forge_core::EntityRef::platform(), outcome)
-            .with_details(details);
-
-        if let Err(e) = self.audit.append(ev).await {
-            tracing::error!(error = %e, "audit write failed");
-        }
+        crate::system_audit::record(&self.audit, action, outcome, details).await;
     }
 
     pub fn publish(&self, event: ServerEvent) {

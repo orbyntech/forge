@@ -124,14 +124,14 @@ pub(super) async fn enroll(
 
     // Give the new member a fabric address in its cluster.
     if let Some(c) = cluster_id
-        && let Err(e) = crate::api::fabric::reallocate(&state, c).await
+        && let Err(e) = crate::api::fabric::reallocate(&state.nodes, c).await
     {
         tracing::warn!(error = ?e, cluster = %c, "could not plan the fabric address of a new node");
     }
 
     // Existing members add the new node as soon as it reports its key (#24).
     if let Some(c) = cluster_id {
-        crate::api::fabric_reconcile::membership_changed(&state, &[c]).await;
+        crate::api::fabric_reconcile::membership_changed(&state.nodes, &[c]).await;
     }
 
     audit(
