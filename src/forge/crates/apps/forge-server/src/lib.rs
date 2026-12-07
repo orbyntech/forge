@@ -180,7 +180,13 @@ impl App {
         tasks.push(tokio::spawn(names::run(state.clone(), rx.clone())));
         tasks.push(tokio::spawn(alerting::run(state.clone(), rx.clone())));
         tasks.push(tokio::spawn(notifying::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(access::run(state.clone(), rx.clone())));
+        let sweeper = access::Sweeper {
+            store: std::sync::Arc::new(state.store.clone()),
+            policy: state.policy.clone(),
+            clock: state.clock.clone(),
+            audit: state.audit.clone(),
+        };
+        tasks.push(tokio::spawn(access::run(sweeper, rx.clone())));
         tasks.push(tokio::spawn(tag_watch::run(state.clone(), rx.clone())));
 
         // The analytics worker (D-141) and the maps it is fed.

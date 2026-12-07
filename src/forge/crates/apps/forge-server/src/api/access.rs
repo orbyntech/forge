@@ -40,6 +40,16 @@ use crate::api::areas::{Access, AccessState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 
+/// Which of `actions` the caller does not hold over `scope` (the scope and
+/// everything beneath it) right now, with their session's MFA state. The
+/// escalation guard: a person can only hand out, or widen into, what they
+/// hold. "Over" lets a server-only action such as `container.manage` be
+/// granted at an environment or cluster by someone who holds it there (#13).
+pub(crate) async fn missing(caller: &Caller, actions: &[Action], scope: &EntityRef) -> Vec<Action> {
+    let held = caller.holds_over(actions, scope).await;
+    actions.iter().zip(held).filter(|(_, ok)| !ok).map(|(a, _)| *a).collect()
+}
+
 fn profile_ref(id: PermissionProfileId) -> EntityRef {
     // Profiles have no Cedar entity; audit names them under the platform.
     EntityRef::new(EntityKind::Platform, format!("profile:{id}"))
@@ -307,7 +317,7 @@ pub async fn publish(
     let mut blocked = Vec::new();
 
     for a in &assignments {
-        let missing = crate::access::missing(&caller, &added, &a.scope).await;
+        let missing = missing(&caller, &added, &a.scope).await;
         if !missing.is_empty() {
             blocked.push(json!({ "assignment": a.id, "scope": a.scope.to_string(), "missing": names(&missing) }));
         }
@@ -483,7 +493,7 @@ pub async fn assign(
     }
 
     let actions = crate::access::current_actions(state.deps(), &p).await?;
-    let missing = crate::access::missing(&caller, &actions, &scope).await;
+    let missing = missing(&caller, &actions, &scope).await;
     if !missing.is_empty() {
         caller
             .audit_denied(
@@ -705,7 +715,7 @@ pub async fn add_member(
         }
 
         let actions = crate::access::current_actions(state.deps(), &p).await?;
-        let missing = crate::access::missing(&caller, &actions, &a.scope).await;
+        let missing = missing(&caller, &actions, &a.scope).await;
         if !missing.is_empty() {
             caller
                 .audit_denied(

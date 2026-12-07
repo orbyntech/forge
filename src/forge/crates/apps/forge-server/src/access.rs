@@ -13,24 +13,22 @@ use std::time::Duration;
 use forge_core::permissions::{
     Assignee, PermissionProfile, PermissionRepository, ProfileAssignment, ProfileRevision, builtin_name,
 };
-use forge_core::{
-    Action, DomainError, DomainResult, EntityRef, GroupId, PermissionProfileId, Principal, Role, Timestamp, UserId,
-};
-use tokio::sync::watch;
+use forge_core::{Action, DomainError, DomainResult, GroupId, PermissionProfileId, Principal, Role, Timestamp, UserId};
+use std::sync::Arc;
 
-use crate::state::AppState;
+use forge_core::Clock;
+use forge_core::model::AuditOutcome;
+use forge_core::ports::AuditRecorder;
+use tokio::sync::watch;
 
 /// Refuses an interactive sign-in for a service account (D-086). They have
 /// no password, passkey, authenticator or SSO link, so this is belt and
 /// braces against a future credential path.
-pub async fn refuse_service_account(
-    accounts: &dyn PermissionRepository,
-    user: forge_core::UserId,
-) -> Result<(), crate::error::ApiError> {
+pub async fn refuse_service_account(accounts: &dyn PermissionRepository, user: forge_core::UserId) -> DomainResult<()> {
     match accounts.get_service_account(user).await {
         Ok(None) => Ok(()),
-        Ok(Some(_)) => Err(crate::error::ApiError::forbidden("service accounts don't sign in; they use tokens")),
-        Err(e) => Err(e.into()),
+        Ok(Some(_)) => Err(DomainError::Denied("service accounts don't sign in; they use tokens".into())),
+        Err(e) => Err(e),
     }
 }
 
@@ -41,7 +39,7 @@ pub const SWEEP: Duration = Duration::from_secs(30);
 /// every active profile to the engine and links every unexpired
 /// assignment. Run once at start.
 pub async fn load(
-    store: &forge_store::Store,
+    store: &dyn PermissionRepository,
     policy: &forge_authz::PolicyEngine,
     now: Timestamp,
 ) -> anyhow::Result<()> {
@@ -101,7 +99,7 @@ pub async fn load(
 /// server's.
 #[derive(Debug, Clone, Copy)]
 pub struct Deps<'a> {
-    pub store: &'a forge_store::Store,
+    pub store: &'a dyn PermissionRepository,
     pub policy: &'a forge_authz::PolicyEngine,
     pub clock: &'a dyn forge_core::Clock,
 }
@@ -109,16 +107,6 @@ pub struct Deps<'a> {
 /// The actions of `profile`'s latest revision.
 pub async fn current_actions(state: Deps<'_>, profile: &PermissionProfile) -> DomainResult<Vec<Action>> {
     Ok(state.store.get_revision(profile.id, profile.revision).await?.map(|r| r.actions).unwrap_or_default())
-}
-
-/// Which of `actions` the caller does not hold over `scope` (the scope and
-/// everything beneath it) right now, with their session's MFA state. The
-/// escalation guard: a person can only hand out, or widen into, what they
-/// hold. "Over" lets a server-only action such as `container.manage` be
-/// granted at an environment or cluster by someone who holds it there (#13).
-pub async fn missing(caller: &crate::auth::Caller, actions: &[Action], scope: &EntityRef) -> Vec<Action> {
-    let held = caller.holds_over(actions, scope).await;
-    actions.iter().zip(held).filter(|(_, ok)| !ok).map(|(a, _)| *a).collect()
 }
 
 /// Stores and links a new assignment. The caller holds `access_lock`
@@ -238,9 +226,19 @@ pub async fn archive(state: Deps<'_>, profile: &PermissionProfile) -> DomainResu
     Ok(n)
 }
 
+/// What the expiry sweep holds: the access functions' dependencies, owned,
+/// and the audit log.
+#[derive(Debug, Clone)]
+pub struct Sweeper {
+    pub store: Arc<dyn PermissionRepository>,
+    pub policy: Arc<forge_authz::PolicyEngine>,
+    pub clock: Arc<dyn Clock>,
+    pub audit: Arc<dyn AuditRecorder>,
+}
+
 /// Removes assignments whose expiry passed; audited as the system.
-pub async fn sweep(state: &AppState) {
-    let deps = Deps { store: &state.store, policy: &state.policy, clock: state.clock.as_ref() };
+pub async fn sweep(state: &Sweeper) {
+    let deps = Deps { store: state.store.as_ref(), policy: &state.policy, clock: state.clock.as_ref() };
     let now = state.clock.now();
 
     let all = match state.store.list_assignments().await {
@@ -262,18 +260,22 @@ pub async fn sweep(state: &AppState) {
             }
         };
 
-        if removed {
-            state
-                .audit_system(
+        if removed
+            && let Err(e) = state
+                .audit
+                .record_system(
                     forge_core::audit_actions::ACCESS_ASSIGNMENT_EXPIRE,
+                    AuditOutcome::Success,
                     serde_json::json!({ "assignment": a.id, "user": a.user_id, "group": a.group_id, "profile": a.profile_id, "scope": a.scope.to_string() }),
                 )
-                .await;
+                .await
+        {
+            tracing::error!(error = %e, "audit write failed");
         }
     }
 }
 
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn run(state: Sweeper, mut shutdown: watch::Receiver<bool>) {
     loop {
         tokio::select! {
             () = tokio::time::sleep(SWEEP) => sweep(&state).await,
