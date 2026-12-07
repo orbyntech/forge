@@ -23,12 +23,12 @@ use forge_core::{Action, ClusterId, EntityRef, ServerId};
 use serde_json::{Value, json};
 
 use super::sites::run_on_node;
+use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Cluster members plus the control node (which takes part in every cluster).
-async fn members(state: &AppState, cluster: ClusterId) -> ApiResult<Vec<Server>> {
+async fn members(state: &IngressArea, cluster: ClusterId) -> ApiResult<Vec<Server>> {
     Ok(state
         .store
         .list_servers(None)
@@ -64,7 +64,7 @@ pub async fn node_address(state: &crate::platform::Platform, s: &Server) -> Stri
     s.hostname.clone()
 }
 
-pub async fn load_profile(state: &AppState, cluster: ClusterId) -> ApiResult<Option<(ClusterProfile, Value)>> {
+pub async fn load_profile(state: &IngressArea, cluster: ClusterId) -> ApiResult<Option<(ClusterProfile, Value)>> {
     let Some(rec) = state.store.get_cluster_profile(cluster).await? else { return Ok(None) };
     let p = serde_json::from_value(rec.profile)
         .map_err(|e| ApiError::bad_request(format!("stored cluster profile is invalid: {e}")))?;
@@ -93,7 +93,11 @@ fn edge_ids(p: &ClusterProfile) -> ApiResult<Vec<ServerId>> {
         .unwrap_or_else(|| Ok(Vec::new()))
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
+pub async fn get(
+    State(state): State<IngressState>,
+    caller: Caller,
+    Path(id): Path<ClusterId>,
+) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     let cluster = state.store.get_cluster(id).await?;
     let mut out_members = Vec::new();
@@ -126,7 +130,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<C
 }
 
 pub async fn put(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(profile): Json<ClusterProfile>,
@@ -168,7 +172,7 @@ pub async fn put(
 }
 
 async fn edges_op(
-    state: &AppState,
+    state: &IngressArea,
     caller: &Caller,
     profile: &ClusterProfile,
     auth: &str,
@@ -228,7 +232,7 @@ async fn edges_op(
 }
 
 pub(crate) async fn save_status(
-    state: &AppState,
+    state: &IngressArea,
     id: ClusterId,
     profile: &ClusterProfile,
     status: Value,
@@ -245,7 +249,11 @@ pub(crate) async fn save_status(
     Ok(())
 }
 
-pub async fn apply(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
+pub async fn apply(
+    State(state): State<IngressState>,
+    caller: Caller,
+    Path(id): Path<ClusterId>,
+) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     let cluster = state.store.get_cluster(id).await?;
     let (profile, mut status) =
@@ -294,7 +302,7 @@ fn release_removed(mut profile: ClusterProfile, results: &Value) -> ClusterProfi
 }
 
 pub async fn remove(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Value>> {
@@ -324,7 +332,11 @@ pub async fn remove(
 }
 
 /// Live state. Read-only commands; nodes the caller cannot manage are skipped.
-pub async fn live(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
+pub async fn live(
+    State(state): State<IngressState>,
+    caller: Caller,
+    Path(id): Path<ClusterId>,
+) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
 
     let Some((profile, _)) = load_profile(&state, id).await? else {

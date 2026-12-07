@@ -7,9 +7,9 @@ use forge_core::{Action, EntityKind, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::api::areas::IngressArea;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// DNS settings of an endpoint.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -93,7 +93,7 @@ pub(crate) struct StoredConfig<'a> {
 
 /// Reads the placement (or the older `edges` / `cluster_id` fields), fills
 /// the edges from the cluster profile and resolves typed targets.
-pub(crate) async fn resolve(state: &AppState, ws: forge_core::WorkspaceId, input: &mut SiteInput) -> ApiResult<()> {
+pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, input: &mut SiteInput) -> ApiResult<()> {
     match input.placement.clone() {
         Some(Placement::Cluster { cluster_id }) => input.cluster_id = Some(cluster_id),
         Some(Placement::Nodes { server_ids }) => {
@@ -188,7 +188,7 @@ pub(crate) fn check(input: &SiteInput) -> ApiResult<()> {
 
 /// An uploaded certificate must exist in this workspace and cover every domain.
 pub(crate) async fn check_certificate(
-    state: &AppState,
+    state: &IngressArea,
     ws: forge_core::WorkspaceId,
     input: &SiteInput,
 ) -> ApiResult<()> {
@@ -242,7 +242,7 @@ pub(crate) fn config_of(input: &SiteInput) -> ApiResult<Value> {
 /// A static directory is served by nginx (root) from every edge: it must be
 /// inside an approved file root there, and the caller needs `file.read`.
 pub(crate) async fn authorize_static(
-    state: &AppState,
+    state: &IngressArea,
     caller: &Caller,
     spec: &SiteSpec,
     edges: &[ServerId],

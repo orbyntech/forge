@@ -98,7 +98,7 @@ pub async fn expose(
         serde_json::from_value(site).map_err(|e| ApiError::bad_request(format!("invalid site: {e}")))?;
     let audit = json!({ "stack": stack.name, "service": input.service, "port": input.port, "domains": input.domains });
     let (status, Json(created)) =
-        super::sites::create(State(state.clone()), caller.clone(), ws, Json(site_input)).await?;
+        super::sites::create(State(state.ingress.clone()), caller.clone(), ws, Json(site_input)).await?;
     caller
         .audit(forge_core::audit_actions::STACK_EXPOSE, &ns_ref(stack.environment_id), Some(stack.workspace_id), audit)
         .await;

@@ -27,9 +27,9 @@ use tokio::sync::watch;
 
 use super::fabric_reconcile::AppliedBy;
 use super::sites::{edges_now, per_edge, run_as, spec_of_site};
+use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Renew when this many days or fewer are left.
 pub const RENEW_AT_DAYS: i64 = 5;
@@ -49,7 +49,13 @@ pub fn due(cert: &Value) -> bool {
 
 /// Checks (and if due, or `force`, renews) one endpoint on every edge.
 /// Returns whether any renewal failed.
-async fn check_site(state: &AppState, site: &mut Site, principal: Principal, ctx: AuthzContext, force: bool) -> bool {
+async fn check_site(
+    state: &IngressArea,
+    site: &mut Site,
+    principal: Principal,
+    ctx: AuthzContext,
+    force: bool,
+) -> bool {
     let Ok(spec) = spec_of_site(site) else { return false };
     if spec.tls != Tls::Acme {
         return false;
@@ -160,7 +166,7 @@ async fn check_site(state: &AppState, site: &mut Site, principal: Principal, ctx
 
 /// One pass over every Let's Encrypt endpoint. Returns whether something is
 /// still due (a failed renewal), so the loop comes back sooner.
-async fn pass(state: &AppState) -> bool {
+async fn pass(state: &IngressArea) -> bool {
     let Ok(sites) = state.store.list_sites().await else { return true };
     let mut retry = false;
 
@@ -181,7 +187,7 @@ async fn pass(state: &AppState) -> bool {
     retry
 }
 
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn run(state: IngressState, mut shutdown: watch::Receiver<bool>) {
     let mut wait = Duration::from_secs(60);
 
     loop {
@@ -195,7 +201,7 @@ pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 
 /// Renew now on every edge, regardless of the days left.
 pub async fn renew_now(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,

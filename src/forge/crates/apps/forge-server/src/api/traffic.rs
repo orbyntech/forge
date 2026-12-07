@@ -20,9 +20,9 @@ use forge_core::ports::ServerRepository;
 use forge_core::{Action, ClusterId, EntityKind, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 
+use crate::api::areas::IngressState;
 use crate::auth::Caller;
 use crate::error::ApiResult;
-use crate::state::AppState;
 
 /// Reports older than this are ignored (the agent sends one every 10–30 s).
 const FRESH_MS: i64 = 120_000;
@@ -69,7 +69,7 @@ fn ip_of(addr: &str) -> Option<IpAddr> {
     addr.parse::<std::net::SocketAddr>().map(|s| s.ip()).ok().or_else(|| addr.parse().ok())
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Query(q): Query<Q>) -> ApiResult<Json<Traffic>> {
+pub async fn get(State(state): State<IngressState>, caller: Caller, Query(q): Query<Q>) -> ApiResult<Json<Traffic>> {
     let servers = state.store.list_servers(None).await?;
     let in_scope: Vec<_> = servers.iter().filter(|s| q.cluster_id.is_none() || s.cluster_id == q.cluster_id).collect();
     let allowed = caller

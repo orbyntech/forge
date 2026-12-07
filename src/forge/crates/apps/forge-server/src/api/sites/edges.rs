@@ -9,14 +9,14 @@ use forge_core::model::Site;
 use forge_core::ports::{ServerRepository, SiteRepository};
 use serde_json::{Value, json};
 
+use crate::api::areas::IngressArea;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
 pub(crate) async fn on_edges(
-    state: &AppState,
+    state: &IngressArea,
     caller: &Caller,
     site: &mut Site,
     action: &str,
@@ -59,7 +59,7 @@ pub(crate) async fn on_edges(
 /// Re-resolves typed targets so the upstreams follow where services run now
 /// (placements move after a deploy or a failover), for the default rule and
 /// every path rule.
-pub(crate) async fn refresh_upstreams(state: &AppState, site: &mut Site) -> ApiResult<()> {
+pub(crate) async fn refresh_upstreams(state: &IngressArea, site: &mut Site) -> ApiResult<()> {
     // Rows written by Forge always hold valid target lists; a missing list is empty.
     let targets: Vec<Target> = serde_json::from_value(site.config["targets"].clone()).unwrap_or_default();
     let standby: Vec<Target> = serde_json::from_value(site.config["standby_targets"].clone()).unwrap_or_default();
@@ -101,7 +101,7 @@ pub(crate) async fn refresh_upstreams(state: &AppState, site: &mut Site) -> ApiR
 /// each edge tests the configuration before it reloads. An endpoint never
 /// applied is left alone. Returns the names of the endpoints applied.
 pub(crate) async fn reapply_for_app(
-    state: &AppState,
+    state: &IngressArea,
     app: forge_core::ServiceId,
 ) -> forge_core::DomainResult<Vec<String>> {
     use forge_core::DomainError;
@@ -177,7 +177,7 @@ pub(crate) async fn reapply_for_app(
 /// The spec each edge gets. With Let's Encrypt on several edges, each issues
 /// its own certificate and asks the others for challenges it does not hold.
 pub(crate) async fn per_edge(
-    state: &AppState,
+    state: &IngressArea,
     spec: &SiteSpec,
     edges: &[ServerId],
 ) -> ApiResult<Vec<(ServerId, SiteSpec)>> {
@@ -204,7 +204,7 @@ pub(crate) async fn per_edge(
 /// (its cluster's, when `e` is one of that profile's edges); empty
 /// (= `combined`) otherwise. Sites write their logs in their own `server`
 /// blocks, which replaces the profile's `http {}`-level `access_log`.
-pub(crate) async fn profile_access_log(state: &AppState, e: ServerId) -> String {
+pub(crate) async fn profile_access_log(state: &IngressArea, e: ServerId) -> String {
     let Ok(server) = state.store.get_server(e).await else { return String::new() };
     let Some(c) = server.cluster_id else { return String::new() };
     let Ok(Some((profile, _))) = super::ingress::load_profile(state, c).await else { return String::new() };
@@ -222,6 +222,6 @@ pub(crate) fn spec_of_site(site: &Site) -> ApiResult<SiteSpec> {
     spec_of(site)
 }
 
-pub(crate) async fn edges_now(state: &AppState, site: &Site) -> ApiResult<Vec<ServerId>> {
+pub(crate) async fn edges_now(state: &IngressArea, site: &Site) -> ApiResult<Vec<ServerId>> {
     current_edges(state, site).await
 }

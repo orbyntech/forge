@@ -9,9 +9,9 @@ use forge_core::{Action, EntityRef, ServerId};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -31,7 +31,7 @@ pub(crate) async fn visible_sites(caller: &Caller, sites: &[Site]) -> Vec<bool> 
 /// on its cluster or one of its edges, else `view` on the workspace (a
 /// recorded refusal).
 pub(crate) async fn load_visible(
-    state: &AppState,
+    state: &IngressArea,
     caller: &Caller,
     ws: forge_core::WorkspaceId,
     id: &str,
@@ -47,7 +47,7 @@ pub(crate) async fn load_visible(
 /// `GET /sites`: any role in the workspace may list; each endpoint is shown
 /// when the caller may view its cluster or one of its edge nodes. Without
 /// any role here the request is refused (and recorded).
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Site>>> {
+pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Site>>> {
     let sites = state.store.list_workspace_sites(ws).await?;
 
     // `view` on the workspace shows every endpoint, those on no cluster or
@@ -66,7 +66,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
 }
 
 /// A site of workspace `ws`; sites of other workspaces are not found.
-pub(crate) async fn load(state: &AppState, ws: forge_core::WorkspaceId, id: &str) -> ApiResult<Site> {
+pub(crate) async fn load(state: &IngressArea, ws: forge_core::WorkspaceId, id: &str) -> ApiResult<Site> {
     state
         .store
         .get_site(id)
@@ -77,7 +77,7 @@ pub(crate) async fn load(state: &AppState, ws: forge_core::WorkspaceId, id: &str
 
 /// Returns one endpoint.
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,
@@ -88,7 +88,7 @@ pub async fn get(
 /// Typed targets must belong to the caller's workspace (a node or a service
 /// of another workspace is not found).
 pub(crate) async fn check_targets_ws(
-    state: &AppState,
+    state: &IngressArea,
     ws: forge_core::WorkspaceId,
     input: &SiteInput,
 ) -> ApiResult<()> {
@@ -181,7 +181,7 @@ pub(crate) const PREVIEW_HASH: &str =
 /// line) instead of failing the preview. Read-only: nothing is stored and
 /// no node is contacted.
 pub async fn preview(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(mut input): Json<SiteInput>,
