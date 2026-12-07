@@ -376,9 +376,18 @@ pub async fn test_system_email(
     let allow = |key: &str, limit, window| state.sign_in.password_reset_requests.allow(&key.to_owned(), limit, window);
     let server = state.public_address.get();
 
-    let outcome = match state.system_email.send_test(caller.session.user.id, &to, &server, allow).await {
+    let now = state.clock.now();
+
+    let outcome = match state.system_email.send_test(caller.session.user.id, &to, &server, now, allow).await {
         Ok(o) => o,
-        Err(TestSendError::Throttled) => return Err(ApiError::throttled("too many test messages; wait a minute")),
+        Err(TestSendError::Throttled { report }) => {
+            // Once per person and window: refusals cannot flood the log.
+            if report {
+                caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "too many test messages").await;
+            }
+
+            return Err(ApiError::throttled("too many test messages; wait a minute"));
+        }
         Err(TestSendError::Send(SendError::NotConfigured)) => {
             caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "no system email server is set").await;
             return Err(ApiError::new(

@@ -7,6 +7,8 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::once_per_window::OncePerWindow;
+
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 const MAX_FAILURES: u32 = 10;
 const MAX_KEYS: usize = 100_000;
@@ -36,8 +38,9 @@ pub enum StepUpCode {
     Verified,
     /// The code is wrong or missing; the failure was counted.
     Wrong,
-    /// Too many wrong codes; the code was not checked.
-    Throttled,
+    /// Too many wrong codes; the code was not checked. `report` is true
+    /// for the first refusal in the throttle's window, which is audited.
+    Throttled { report: bool },
 }
 
 /// One throttle key of a sign-in attempt with its limit.
@@ -80,6 +83,8 @@ pub fn login_keys(login: &str, ip: IpAddr) -> Vec<LoginLimit> {
 pub struct LoginThrottle {
     failures: Mutex<HashMap<String, (u32, Instant)>>,
     max_keys: usize,
+    /// Step-up refusals already audited in this window.
+    reported: OncePerWindow,
 }
 
 impl Default for LoginThrottle {
@@ -92,7 +97,7 @@ impl LoginThrottle {
     /// A throttle whose table holds at most `max_keys` entries.
     #[must_use]
     pub fn with_max_keys(max_keys: usize) -> Self {
-        Self { failures: Mutex::default(), max_keys: max_keys.max(1) }
+        Self { failures: Mutex::default(), max_keys: max_keys.max(1), reported: OncePerWindow::new(WINDOW) }
     }
 
     /// Whether another attempt for `key` is allowed now.
@@ -163,11 +168,17 @@ impl LoginThrottle {
 
     /// Checks a step-up code for `user` under the person's step-up throttle,
     /// shared by every session and every action that asks for a code.
-    /// `verify` runs only when the throttle allows it.
-    pub async fn step_up_code(&self, user: forge_core::UserId, verify: impl Future<Output = bool>) -> StepUpCode {
+    /// `verify` runs only when the throttle allows it. A refusal at `now` is
+    /// marked for audit once per person and window.
+    pub async fn step_up_code(
+        &self,
+        user: forge_core::UserId,
+        now: forge_core::Timestamp,
+        verify: impl Future<Output = bool>,
+    ) -> StepUpCode {
         let key = format!("step-up:{user}");
         if !self.allowed(&key) {
-            return StepUpCode::Throttled;
+            return StepUpCode::Throttled { report: self.reported.first(&key, now) };
         }
 
         if !verify.await {

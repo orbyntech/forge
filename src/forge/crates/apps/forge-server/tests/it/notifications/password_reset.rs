@@ -336,3 +336,30 @@ async fn refused_test_messages_count_towards_the_limit() {
 
     h.app.stop().await;
 }
+
+#[tokio::test]
+async fn a_tripped_test_limit_is_audited_once() {
+    let h = start_lab().await;
+    let (admin, _smtp) = with_system_email(&h).await;
+    let test = "/api/v1/server/system-email/test";
+
+    for _ in 0..5 {
+        assert_eq!(admin.post(test, json!({})).await.0, StatusCode::OK);
+    }
+
+    for _ in 0..3 {
+        assert_eq!(admin.post(test, json!({})).await.0, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    let (_, audit) = admin.get("/api/v1/audit?action=server.system_email.test&limit=100").await;
+    let throttled: Vec<_> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["outcome"] == "denied" && e["details"]["reason"] == "too many test messages")
+        .collect();
+    assert_eq!(throttled.len(), 1, "{audit}");
+    assert_eq!(throttled[0]["details"].as_object().unwrap().len(), 1, "only the reason: {}", throttled[0]);
+
+    h.app.stop().await;
+}

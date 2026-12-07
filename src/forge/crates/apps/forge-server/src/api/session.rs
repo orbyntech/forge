@@ -442,9 +442,23 @@ pub async fn step_up(
 
     let verify = async { state.identity.verify_step_up(user, req.code.trim()).await.is_ok() };
 
-    match state.login_throttle.step_up_code(user.id, verify).await {
+    match state.login_throttle.step_up_code(user.id, state.clock.now(), verify).await {
         StepUpCode::Verified => {}
-        StepUpCode::Throttled => return Err(ApiError::throttled("too many attempts; try again in 15 minutes")),
+        StepUpCode::Throttled { report } => {
+            // Once per person and window: refusals cannot flood the log.
+            if report {
+                caller
+                    .audit_denied(
+                        forge_core::audit_actions::AUTH_STEP_UP,
+                        &EntityRef::new(EntityKind::User, user.id),
+                        None,
+                        "too many wrong codes",
+                    )
+                    .await;
+            }
+
+            return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
+        }
         StepUpCode::Wrong => {
             caller
                 .audit_denied(

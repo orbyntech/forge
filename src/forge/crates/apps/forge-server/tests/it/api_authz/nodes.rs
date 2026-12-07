@@ -484,3 +484,69 @@ async fn with_mfa_not_required_a_normal_service_account_token_revokes() {
     let (s, e) = ci.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
 }
+
+/// Denied audit entries for `action` (a prefix) whose reason is `reason`.
+async fn denials(c: &Client, action: &str, reason: &str) -> Vec<serde_json::Value> {
+    let (_, audit) = c.get(&format!("/api/v1/audit?action={action}&limit=200")).await;
+
+    audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["outcome"] == "denied" && e["details"]["reason"] == reason)
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn a_tripped_step_up_throttle_is_audited_once_for_the_person() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    enrol(&admin).await;
+    let n = online_nodes(&h, &["db-1"]).await;
+    let revoke = format!("/api/v1/servers/{}/revoke", n[0].id);
+    let wrong = json!({"confirm_hostname": "db-1", "totp_code": "000000"});
+
+    for _ in 0..10 {
+        assert_eq!(admin.post(&revoke, wrong.clone()).await.0, StatusCode::FORBIDDEN);
+    }
+
+    // Throttled now, on revoke, remove and /auth/step-up alike...
+    for _ in 0..3 {
+        assert_eq!(admin.post(&revoke, wrong.clone()).await.0, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    let (s, _) = admin.call(Method::DELETE, &format!("/api/v1/servers/{}", n[0].id), Some(wrong.clone())).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    let (s, _) = admin.post("/api/v1/auth/step-up", json!({"code": "000000"})).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+
+    // ...and the first refusal alone is audited, with no code in it.
+    let on_nodes = denials(&admin, "server.", "too many wrong codes").await;
+    let on_step_up = denials(&admin, "auth.step_up", "too many wrong codes").await;
+    assert_eq!((on_nodes.len(), on_step_up.len()), (1, 0), "{on_nodes:?} {on_step_up:?}");
+    assert_eq!(on_nodes[0]["action"], "server.revoke");
+    assert_eq!(on_nodes[0]["details"].as_object().unwrap().len(), 1, "only the reason: {}", on_nodes[0]);
+}
+
+#[tokio::test]
+async fn a_tripped_step_up_is_audited_once() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    enrol(&admin).await;
+
+    for _ in 0..10 {
+        assert_eq!(admin.post("/api/v1/auth/step-up", json!({"code": "000000"})).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    for _ in 0..3 {
+        assert_eq!(
+            admin.post("/api/v1/auth/step-up", json!({"code": "000000"})).await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+
+    let throttled = denials(&admin, "auth.step_up", "too many wrong codes").await;
+    assert_eq!(throttled.len(), 1, "{throttled:?}");
+    assert_eq!(throttled[0]["details"].as_object().unwrap().len(), 1, "only the reason: {}", throttled[0]);
+}

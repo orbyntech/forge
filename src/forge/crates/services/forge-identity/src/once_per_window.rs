@@ -1,0 +1,65 @@
+//! Reports a tripped limiter once per caller and window, so refusals are
+//! audited without letting a caller flood the audit log.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use forge_core::Timestamp;
+
+/// Keys remembered at most; when full of keys still inside their window, a
+/// new key is not reported (the earlier reports stand).
+const MAX_KEYS: usize = 20_000;
+
+/// When each key was last reported, by the `Clock` port's time.
+#[derive(Debug)]
+pub struct OncePerWindow {
+    reported: Mutex<HashMap<String, Timestamp>>,
+    window_ms: i64,
+}
+
+impl OncePerWindow {
+    /// Reports each key at most once per `window`.
+    #[must_use]
+    pub fn new(window: Duration) -> Self {
+        Self { reported: Mutex::default(), window_ms: i64::try_from(window.as_millis()).unwrap_or(i64::MAX) }
+    }
+
+    /// Whether a refusal for `key` at `now` should be reported: the first in
+    /// its window. A poisoned lock reports, so a refusal is never lost.
+    pub fn first(&self, key: &str, now: Timestamp) -> bool {
+        let Ok(mut map) = self.reported.lock() else { return true };
+        let fresh = |at: &Timestamp| now.0.saturating_sub(at.0) < self.window_ms;
+
+        if map.get(key).is_some_and(fresh) {
+            return false;
+        }
+
+        if map.len() >= MAX_KEYS && !map.contains_key(key) {
+            map.retain(|_, at| fresh(at));
+
+            if map.len() >= MAX_KEYS {
+                return false;
+            }
+        }
+
+        map.insert(key.to_owned(), now);
+
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_is_reported_once_per_window() {
+        let once = OncePerWindow::new(Duration::from_secs(60));
+        assert!(once.first("a", Timestamp(0)));
+        assert!(!once.first("a", Timestamp(59_999)));
+        assert!(once.first("b", Timestamp(1)), "keys are separate");
+        assert!(once.first("a", Timestamp(60_000)), "a new window reports again");
+        assert!(!once.first("a", Timestamp(60_001)));
+    }
+}
