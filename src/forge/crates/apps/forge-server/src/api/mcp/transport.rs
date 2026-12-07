@@ -10,14 +10,14 @@ use forge_core::model::SessionKind;
 use serde_json::{Value, json};
 
 use super::connectors::{resource_url, www_authenticate};
+use crate::api::areas::ConnectorsState;
 use crate::auth::bearer;
-use crate::state::AppState;
 
 use super::*;
 
 // ------------------------------------------------------------ transport
 
-pub(crate) fn unauthorized(state: &AppState, error: Option<&str>) -> Response {
+pub(crate) fn unauthorized(state: &ConnectorsState, error: Option<&str>) -> Response {
     let header = match www_authenticate(state, error) {
         Ok(h) => h,
         Err(e) => return e.into_response(),
@@ -45,7 +45,11 @@ pub(crate) fn rpc_result(id: Value, result: Value) -> Value {
 /// protection: with allowed hosts `*` a rebound name is its own origin, so
 /// only the bearer token stops it; narrow `allowed_hosts` to block
 /// rebinding). Server-to-server connectors send none.
-pub(crate) fn origin_ok(state: &AppState, origin: &crate::request_origin::RequestOrigin, headers: &HeaderMap) -> bool {
+pub(crate) fn origin_ok(
+    state: &ConnectorsState,
+    origin: &crate::request_origin::RequestOrigin,
+    headers: &HeaderMap,
+) -> bool {
     crate::request_origin::origin_header_ok(state, origin, headers)
 }
 
@@ -59,7 +63,7 @@ pub async fn not_allowed() -> Response {
 
 /// `POST /mcp`: one JSON-RPC message.
 pub async fn post(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     Extension(router): Extension<McpRouter>,
     origin: crate::request_origin::RequestOrigin,
     headers: HeaderMap,

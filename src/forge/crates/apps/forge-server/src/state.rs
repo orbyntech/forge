@@ -40,12 +40,8 @@ pub struct Services {
     pub identity: IdentityService,
     /// The sign-in area's state (S4): throttles, challenges, factors, OIDC.
     pub sign_in: crate::api::areas::SignInState,
-    /// Connector sign-ins waiting for consent (issue #6).
-    pub consents: crate::api::connectors::ConsentRequests,
-    /// Device sign-ins waiting for approval (RFC 8628).
-    pub device_requests: crate::api::device::DeviceRequests,
-    /// Per-connection limits on MCP tool calls.
-    pub mcp_limits: crate::api::mcp::McpLimits,
+    /// The connectors area's state (S4): OAuth, consent, device sign-in, MCP.
+    pub connectors: crate::api::areas::ConnectorsState,
     /// Open terminal and exec sessions (`forge sessions`, issue #5).
     pub remote_sessions: crate::api::remote_sessions::RemoteSessions,
     /// The access area's state (S4): profiles, assignments, groups.
@@ -847,6 +843,15 @@ impl Services {
             sftp_host_key,
             sftp_bound: std::sync::OnceLock::new(),
         });
+        let connectors = crate::api::areas::ConnectorsState::new(crate::api::areas::ConnectorsArea {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            identity: identity.clone(),
+            consents: crate::api::connectors::ConsentRequests::default(),
+            device_requests: crate::api::device::DeviceRequests::default(),
+            mcp_limits: crate::api::mcp::McpLimits::default(),
+            sign_in: sign_in.clone(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -866,9 +871,7 @@ impl Services {
             audit,
             identity,
             sign_in,
-            consents: crate::api::connectors::ConsentRequests::default(),
-            device_requests: crate::api::device::DeviceRequests::default(),
-            mcp_limits: crate::api::mcp::McpLimits::default(),
+            connectors,
             remote_sessions,
             access,
             signed_out,

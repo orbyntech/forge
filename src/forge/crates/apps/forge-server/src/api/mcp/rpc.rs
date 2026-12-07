@@ -4,7 +4,7 @@ use forge_core::model::{AgentConnection, AgentMode};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
-use crate::state::AppState;
+use crate::api::areas::ConnectorsState;
 
 use super::*;
 
@@ -42,7 +42,7 @@ pub(crate) fn tool_error(message: impl Into<String>) -> Value {
 }
 
 pub(crate) async fn call(
-    state: &AppState,
+    state: &ConnectorsState,
     router: &McpRouter,
     token: &str,
     c: &AgentConnection,
