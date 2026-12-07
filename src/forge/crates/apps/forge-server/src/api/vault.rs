@@ -196,9 +196,14 @@ async fn load(state: &crate::platform::Platform, ws: WorkspaceId, id: VaultItemI
 /// The password of item `id`, for another feature that already checked
 /// [`authorize_item_use`] or [`authorize_item_attach`] (e.g. a Swarm secret
 /// made from it, D-171).
-pub(super) async fn open_item(state: &AppState, ws: WorkspaceId, id: VaultItemId) -> ApiResult<Vec<u8>> {
+pub(super) async fn open_item(
+    state: &crate::platform::Platform,
+    envelope: &forge_secrets::Envelope,
+    ws: WorkspaceId,
+    id: VaultItemId,
+) -> ApiResult<Vec<u8>> {
     let item = load(state, ws, id).await?;
-    Ok(state.envelope.open(&item.sealed, &aad(id)).map_err(DomainError::internal)?)
+    Ok(envelope.open(&item.sealed, &aad(id)).map_err(DomainError::internal)?)
 }
 
 fn seal(state: &AppState, id: VaultItemId, password: &str) -> ApiResult<String> {
@@ -373,7 +378,7 @@ const PLAIN_KEY_ATTACH: &str =
 /// platform administrator with `secret.read` (D-181). A plain API key is
 /// refused. Denials are audited as `what`.
 pub(super) async fn authorize_item_attach(
-    state: &AppState,
+    state: &crate::platform::Platform,
     caller: &Caller,
     ws: WorkspaceId,
     id: VaultItemId,

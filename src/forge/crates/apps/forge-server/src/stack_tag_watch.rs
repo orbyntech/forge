@@ -82,13 +82,18 @@ pub async fn remove(settings: &dyn SettingsRepository, id: StackId) -> DomainRes
 
 /// The images of the stack's latest revision with its `.env` applied, one
 /// each, sorted.
-pub async fn images(state: &AppState, stack: &Stack) -> DomainResult<Vec<String>> {
+/// `envelope` opens the stack's sealed environment.
+pub async fn images(
+    state: &crate::platform::Platform,
+    envelope: &forge_secrets::Envelope,
+    stack: &Stack,
+) -> DomainResult<Vec<String>> {
     let rev = state
         .store
         .get_revision(stack.id, stack.revision)
         .await?
         .ok_or_else(|| DomainError::NotFound("revision missing".into()))?;
-    let env = open_env(&state.envelope, stack.id, stack.env_sealed.as_deref()).map_err(DomainError::internal)?;
+    let env = open_env(envelope, stack.id, stack.env_sealed.as_deref()).map_err(DomainError::internal)?;
     let tree = parse_compose(&rev.content).map_err(DomainError::Invalid)?;
     let tree = forge_catalog::stacks::interpolate(&tree, &env).map_err(DomainError::Invalid)?;
 
@@ -238,7 +243,7 @@ async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch,
     let started_from = w.clone();
     w.checked_at = Some(now);
 
-    let images = match images(state, &stack).await.and_then(within_limit) {
+    let images = match images(state, &state.envelope, &stack).await.and_then(within_limit) {
         Ok(i) => i,
         Err(DomainError::Invalid(e) | DomainError::NotFound(e)) => {
             w.last_error = Some(e);

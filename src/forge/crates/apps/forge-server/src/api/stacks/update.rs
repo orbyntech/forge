@@ -12,10 +12,10 @@ use forge_core::{Action, EntityKind, EntityRef, ServerId, StackId, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::stacks::{Plan, open_env, preview, seal_env};
-use crate::state::AppState;
 
 use super::*;
 
@@ -63,7 +63,7 @@ pub fn uses_tag_variable(compose: &str) -> bool {
 /// revision, audited as `stack.update`. Refused when the compose file does
 /// not use it, since the tag would change nothing. Returns the value it had.
 pub(crate) async fn set_tag(
-    state: &AppState,
+    state: &StacksArea,
     caller: &Caller,
     id: StackId,
     tag: Option<&str>,
@@ -109,7 +109,7 @@ pub(crate) fn stale_version() -> ApiError {
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
     Json(input): Json<UpdateInput>,
@@ -123,7 +123,7 @@ pub async fn update(
 /// folder; `default_server` moves the stack's default node (`forge stacks
 /// apply`). Audited as `stack.update`.
 pub(crate) async fn update_stack(
-    state: &AppState,
+    state: &StacksArea,
     caller: &Caller,
     id: StackId,
     input: UpdateInput,
@@ -245,7 +245,11 @@ pub(crate) async fn update_stack(
     Ok((stack, p))
 }
 
-pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<StackId>) -> ApiResult<StatusCode> {
+pub async fn delete(
+    State(state): State<StacksState>,
+    caller: Caller,
+    Path(id): Path<StackId>,
+) -> ApiResult<StatusCode> {
     let stack = load(&state, id).await?;
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
 

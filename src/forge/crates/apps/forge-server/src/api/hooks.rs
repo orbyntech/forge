@@ -240,7 +240,7 @@ async fn deploy(
             // A tag becomes the stack's `FORGE_TAG` (a new revision), which
             // the compose file uses where it wants it (issue #95).
             let previous = match tag {
-                Some(t) => Some(super::stacks::set_tag(state, caller, id, Some(t)).await?),
+                Some(t) => Some(super::stacks::set_tag(&state.stacks, caller, id, Some(t)).await?),
                 None => None,
             };
 
@@ -248,11 +248,11 @@ async fn deploy(
 
             // Compensating, not atomic: when the deploy is refused, the
             // previous `FORGE_TAG` is put back so the stack runs as before.
-            match super::stacks::deploy(State(state.clone()), caller.clone(), Path(id), Json(input)).await {
+            match super::stacks::deploy(State(state.stacks.clone()), caller.clone(), Path(id), Json(input)).await {
                 Ok((_, Json(jobs))) => Ok(jobs.into_iter().map(|j| j.id).collect()),
                 Err(e) => {
                     if let Some(prev) = previous
-                        && let Err(r) = super::stacks::set_tag(state, caller, id, prev.as_deref()).await
+                        && let Err(r) = super::stacks::set_tag(&state.stacks, caller, id, prev.as_deref()).await
                     {
                         tracing::error!(stack = %id, error = %r.message, "restoring FORGE_TAG after a failed webhook deploy failed");
                     }

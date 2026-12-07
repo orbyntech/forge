@@ -57,7 +57,7 @@ async fn authorize_target(state: &AppState, caller: &Caller, target: WebhookTarg
             Ok(app.workspace_id)
         }
         WebhookTarget::Stack { id } => {
-            let stack = super::stacks::load(state, id).await?;
+            let stack = super::stacks::load(&state.stacks, id).await?;
             caller.authorize(Action::StackManage, super::stacks::ns_ref(stack.environment_id)).await?;
             Ok(stack.workspace_id)
         }

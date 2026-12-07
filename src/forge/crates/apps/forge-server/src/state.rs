@@ -99,8 +99,6 @@ pub struct Services {
     pub files: Arc<forge_files::FileService>,
     /// Docker Swarm in Swarm clusters (D-154).
     pub swarm: Arc<crate::swarm::SwarmService>,
-    /// Stacks, secrets, configs and networks of Swarm clusters (D-171).
-    pub swarm_stacks: Arc<crate::swarm_stacks::SwarmStacks>,
     /// `[security.access]`, parsed once (D-161).
     pub access_lists: crate::net_access::Lists,
     /// Agent enrollment attempts per client address.
@@ -120,6 +118,8 @@ pub struct Services {
     pub store_upgrade: Arc<crate::store_upgrade::StoreUpgrade>,
     /// The ingress area's state (S4): sites, routing, certificates.
     pub ingress: crate::api::areas::IngressState,
+    /// The stacks area's state (S4): Compose and Swarm stacks.
+    pub stacks: crate::api::areas::StacksState,
     /// The nodes area's state (S4): servers, facts, names, agents, fabric.
     pub nodes: crate::api::areas::NodesState,
     /// The health and alerting area's state (S4): alerts, notifications,
@@ -828,6 +828,14 @@ impl Services {
             telemetry: telemetry.clone(),
             swarm: swarm.clone(),
         });
+        let stacks = crate::api::areas::StacksState::new(crate::api::areas::StacksArea {
+            platform: platform.clone(),
+            envelope: envelope.clone(),
+            swarm_stacks,
+            swarm: swarm.clone(),
+            registries: registries.clone(),
+            ingress: ingress.clone(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -878,7 +886,6 @@ impl Services {
             health,
             files,
             swarm,
-            swarm_stacks,
             docker_resources,
             store_upgrade,
             service_adopt,
@@ -888,6 +895,7 @@ impl Services {
             limiter: crate::net_access::Limiter::default(),
             enroll_attempts: crate::rate_limit::Windows::default(),
             health_area,
+            stacks,
             ingress,
             nodes,
             system_email,

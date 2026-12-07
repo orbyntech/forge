@@ -12,10 +12,10 @@ use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, ServerId, StackId
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::stacks::{ContainerForm, Plan, preview, seal_env};
-use crate::state::AppState;
 
 use super::*;
 
@@ -38,7 +38,7 @@ pub struct PreviewInput {
 }
 
 pub async fn preview_stack(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Json(input): Json<PreviewInput>,
 ) -> ApiResult<Json<Value>> {
@@ -88,7 +88,7 @@ pub struct CreateInput {
 }
 
 pub(crate) async fn create_stack(
-    state: &AppState,
+    state: &StacksArea,
     caller: &Caller,
     input: CreateInput,
     kind: StackKind,
@@ -174,7 +174,7 @@ pub(crate) async fn create_stack(
 }
 
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Json(input): Json<CreateInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
@@ -211,7 +211,7 @@ pub struct FromTemplateInput {
 /// `POST /stacks/from-template`: a compose stack from a template, through
 /// the same checks as any stack (policy, sealed `.env`, audit).
 pub async fn from_template(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Json(input): Json<FromTemplateInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
@@ -254,7 +254,7 @@ pub(crate) const fn yes() -> bool {
 
 /// **Create container**: a one-service stack named after the container.
 pub async fn create_container(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Json(input): Json<ContainerInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {

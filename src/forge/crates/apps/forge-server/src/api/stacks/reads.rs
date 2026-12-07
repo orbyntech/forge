@@ -7,10 +7,10 @@ use forge_core::{Action, EnvironmentId, ServerId, StackId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::StacksState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::stacks::{open_env, plan, preview};
-use crate::state::AppState;
 
 use super::*;
 
@@ -24,7 +24,7 @@ pub struct ListQuery {
 
 /// Stacks with their node parts. Only environments the caller can view.
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Value>>> {
@@ -51,7 +51,7 @@ pub async fn list(
     Ok(Json(out))
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<StackId>) -> ApiResult<Json<Value>> {
+pub async fn get(State(state): State<StacksState>, caller: Caller, Path(id): Path<StackId>) -> ApiResult<Json<Value>> {
     let stack = load(&state, id).await?;
     caller.authorize(Action::View, ns_ref(stack.environment_id)).await?;
     let rev =
@@ -85,7 +85,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<S
 }
 
 pub async fn revisions(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
 ) -> ApiResult<Json<Vec<StackRevision>>> {
@@ -96,7 +96,7 @@ pub async fn revisions(
 }
 
 pub async fn revision(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path((id, n)): Path<(StackId, i64)>,
 ) -> ApiResult<Json<StackRevision>> {

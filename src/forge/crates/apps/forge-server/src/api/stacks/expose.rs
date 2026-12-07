@@ -11,9 +11,9 @@ use forge_core::{Action, ServerId, StackId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::StacksState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -45,7 +45,7 @@ pub struct ExposeInput {
 /// address. Without a cluster network ports bind to loopback, so the edge
 /// must be the service's own node.
 pub async fn expose(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     ws: Ws,
     Path(id): Path<StackId>,
@@ -108,7 +108,7 @@ pub async fn expose(
 
 /// `GET /stacks/{id}/watch`: the stack's tag watch, or `null`.
 pub async fn get_watch(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
 ) -> ApiResult<Json<Option<crate::tag_watch::Watch>>> {
@@ -122,7 +122,7 @@ pub async fn get_watch(
 /// The server checks their registries every `interval_minutes` and deploys
 /// the stack again with `pull` when one moves, as the caller.
 pub async fn set_watch(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
     Json(input): Json<super::services::WatchInput>,
@@ -134,7 +134,7 @@ pub async fn set_watch(
         return Err(ApiError::bad_request("a stack in a Swarm cluster cannot watch its tags"));
     }
 
-    let images = crate::stack_tag_watch::images(&state, &stack).await?;
+    let images = crate::stack_tag_watch::images(&state, &state.envelope, &stack).await?;
     let mut known = BTreeMap::new();
 
     for image in &images {
@@ -178,7 +178,7 @@ pub async fn set_watch(
 
 /// `DELETE /stacks/{id}/watch`: stop following the tags.
 pub async fn delete_watch(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
 ) -> ApiResult<StatusCode> {
