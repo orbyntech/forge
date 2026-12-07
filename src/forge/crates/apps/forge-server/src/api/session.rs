@@ -6,7 +6,6 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::{Form, Json};
 use forge_core::model::{AuditEvent, AuditOutcome, SessionKind};
-use forge_core::ports::RoleBindingRepository;
 use forge_core::{EntityKind, EntityRef};
 use forge_identity::LoginOutcome;
 use serde::Deserialize;
@@ -227,7 +226,14 @@ pub async fn login(
     state.captchas.succeeded(&key);
     let tokens = state.identity.create_web_session(user.id, mfa).await?;
     audit_login(&state, &format!("user:{}", user.id), AuditOutcome::Success, "password").await;
-    crate::public_address::record_admin_address(&state, state.authz.as_ref(), &state.audit, user.id, &origin).await;
+    crate::public_address::record_admin_address(
+        &state.admin_address,
+        state.authz.as_ref(),
+        &state.audit,
+        user.id,
+        &origin,
+    )
+    .await;
     let ttl = state.identity.config().web_session_ttl.as_secs();
     let body = Json(json!({ "user": user, "mfa": mfa, "csrf_token": tokens.csrf_token })).into_response();
 
@@ -261,7 +267,7 @@ pub async fn logout(
 }
 
 pub async fn me(State(state): State<SignInState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
-    let bindings = state.store.list_bindings_for_user(caller.session.user.id).await?;
+    let bindings = state.bindings.list_bindings_for_user(caller.session.user.id).await?;
     Ok(Json(json!({
         "user": caller.session.user,
         "mfa": caller.session.session.mfa,

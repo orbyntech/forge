@@ -906,7 +906,8 @@ async fn learn_download_address(state: &NodesState, caller: &Caller, origin: &Re
     }
 
     let forge_core::Principal::User(user) = caller.principal();
-    crate::public_address::record_admin_address(state, state.authz.as_ref(), &state.audit, user, origin).await;
+    let sources = crate::public_address::AdminAddressSources::from_platform(state);
+    crate::public_address::record_admin_address(&sources, state.authz.as_ref(), &state.audit, user, origin).await;
 }
 
 async fn submit(state: &NodesState, caller: &Caller, id: ServerId) -> ApiResult<Job> {
