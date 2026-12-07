@@ -17,7 +17,21 @@ use serde_json::json;
 use crate::api::areas::TelemetryState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::log_signals::{AUDIT_SIGNAL_CREATE, AUDIT_SIGNAL_DELETE, AUDIT_SIGNAL_UPDATE};
+use crate::log_signals::{AUDIT_SIGNAL_CREATE, AUDIT_SIGNAL_DELETE, AUDIT_SIGNAL_UPDATE, SignalError};
+
+impl From<SignalError> for ApiError {
+    fn from(e: SignalError) -> Self {
+        match e {
+            SignalError::Invalid(m) => ApiError::bad_request(m),
+            SignalError::NotFound => ApiError::not_found(e.to_string()),
+            SignalError::NameTaken(_) => {
+                ApiError::new(StatusCode::CONFLICT, crate::error_codes::SIGNAL_NAME_TAKEN, e.to_string())
+            }
+            SignalError::Limit => ApiError::new(StatusCode::CONFLICT, crate::error_codes::SIGNAL_LIMIT, e.to_string()),
+            SignalError::Store(d) => d.into(),
+        }
+    }
+}
 
 /// A signal's filter, as the Logs page URL has it. Fields combine with AND.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
