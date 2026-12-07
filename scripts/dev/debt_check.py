@@ -12,6 +12,12 @@ counted on its own, and the counts are compared with
 scripts/dev/debt_baseline.json. A count may go down, never up. When a change
 lowers a count, run --update and commit the new baseline with it.
 
+The workspace total of each measure is checked too, and it may never rise.
+When a pull request moves code between crates, the receiving crate's
+figures in the baseline may rise by exactly what the source crate's fall,
+with the table in the pull request; the total check catches any transfer
+that does not balance.
+
 Only production code is counted. Skipped: files under a crate's tests/,
 benches/ or examples/ folder, files named tests.rs or *_tests.rs, and an
 inline `#[cfg(test)] mod … {` block from its start to the end of the file
@@ -224,6 +230,10 @@ def measure():
     return result
 
 
+# Label of the workspace totals in the check's output.
+WORKSPACE = "workspace total"
+
+
 def totals(data):
     out = dict.fromkeys(MEASURES, 0)
 
@@ -258,6 +268,17 @@ def check(current, baseline):
                 rises.append((crate, name, old, new))
             elif new < old:
                 falls.append((crate, name, old, new))
+
+    # A total may never rise, whatever moved between crates
+    now_total = totals(current)
+    before_total = totals(baseline)
+
+    for name in MEASURES:
+        old = before_total.get(name, 0)
+        new = now_total.get(name, 0)
+
+        if new > old:
+            rises.append((WORKSPACE, name, old, new))
 
     return rises, falls
 
