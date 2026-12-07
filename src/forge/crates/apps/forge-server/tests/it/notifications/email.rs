@@ -331,6 +331,7 @@ async fn a_policy_emails_named_users_and_role_holders() {
     let state = &h.app.state;
     let nomail = state.identity.create_account(Some("nomail"), None, "No Mail", PASSWORD).await.unwrap();
     state
+        .tenancy
         .grant(&forge_core::model::RoleBinding {
             id: forge_core::RoleBindingId::new(),
             user_id: nomail.id,

@@ -201,7 +201,7 @@ pub async fn user_with_role(h: &Harness, _admin: &Client, email: &str, role: &st
         scope: scope.parse().unwrap(),
         created_at: state.clock.now(),
     };
-    state.grant(&binding).await.unwrap();
+    state.tenancy.grant(&binding).await.unwrap();
 
     Client::login(&h.base, email, PASSWORD).await
 }

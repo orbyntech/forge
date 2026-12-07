@@ -43,3 +43,14 @@ pub struct Platform {
     /// Hosts the console answers on (`server.allowed_hosts`, D-167).
     pub allowed_hosts: AllowedHosts,
 }
+
+impl Platform {
+    /// Resolves a resource's ancestry; fails if any part does not exist.
+    pub async fn authz_resolve(
+        &self,
+        entity: &forge_core::EntityRef,
+    ) -> forge_core::DomainResult<forge_core::ResourceRef> {
+        use forge_core::ports::ResourceResolver;
+        self.store.resolve(entity).await
+    }
+}

@@ -805,7 +805,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
 
     // The saver loses the role: refused at the next request, and audited.
     for b in h.app.state.store.list_bindings_for_user(saver_id["user:".len()..].parse().unwrap()).await.unwrap() {
-        h.app.state.revoke(b.id).await.unwrap();
+        h.app.state.tenancy.revoke(b.id).await.unwrap();
     }
 
     for _ in 0..2 {

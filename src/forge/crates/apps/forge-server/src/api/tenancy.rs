@@ -12,10 +12,10 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::TenancyState;
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 fn workspace_ref(id: WorkspaceId) -> EntityRef {
     EntityRef::new(EntityKind::Workspace, id)
@@ -34,7 +34,7 @@ fn valid_tenancy_name(name: &str) -> ApiResult<String> {
 
 /// The deployment's single workspace (D-016).
 pub async fn current_workspace(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
 ) -> ApiResult<Json<Workspace>> {
@@ -53,7 +53,11 @@ pub async fn current_workspace(
 
 // ------------------------------------------------------------ tenants
 
-pub async fn list_tenants(State(state): State<AppState>, caller: Caller, Ws(org): Ws) -> ApiResult<Json<Vec<Tenant>>> {
+pub async fn list_tenants(
+    State(state): State<TenancyState>,
+    caller: Caller,
+    Ws(org): Ws,
+) -> ApiResult<Json<Vec<Tenant>>> {
     caller.authorize(Action::View, workspace_ref(org)).await?;
     Ok(Json(state.store.list_tenants(org).await?))
 }
@@ -64,7 +68,7 @@ pub struct CreateNamed {
 }
 
 pub async fn create_tenant(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(org): Ws,
     Json(req): Json<CreateNamed>,
@@ -104,7 +108,7 @@ pub struct EnvironmentQuery {
 
 /// `GET /environments[?cluster_id=][&project_id=]`: the environments the caller may view.
 pub async fn list_environments(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Query(q): Query<EnvironmentQuery>,
@@ -142,7 +146,7 @@ pub struct CreateEnvironment {
 /// A project an environment may join: same workspace, and the caller may
 /// manage it.
 async fn checked_project(
-    state: &AppState,
+    state: &TenancyState,
     caller: &Caller,
     ws: WorkspaceId,
     id: Option<ProjectId>,
@@ -160,7 +164,7 @@ async fn checked_project(
 
 /// A cluster an environment may join: same workspace, and the caller may manage it.
 async fn checked_cluster(
-    state: &AppState,
+    state: &TenancyState,
     caller: &Caller,
     ws: WorkspaceId,
     id: Option<ClusterId>,
@@ -184,7 +188,7 @@ fn name_taken(e: DomainError) -> ApiError {
 
 /// `POST /environments`: a new environment in a cluster.
 pub async fn create_environment(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<CreateEnvironment>,
@@ -220,7 +224,7 @@ pub struct RenameEnvironment {
 
 /// `PUT /environments/{id}`: rename an environment (unique in its cluster).
 pub async fn rename_environment(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<EnvironmentId>,
     Json(req): Json<RenameEnvironment>,
@@ -248,7 +252,7 @@ pub async fn rename_environment(
 /// `DELETE /environments/{id}`: remove an empty environment (409 while
 /// services or stacks are still in it).
 pub async fn delete_environment(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<EnvironmentId>,
 ) -> ApiResult<StatusCode> {
@@ -288,7 +292,7 @@ pub struct SetProject {
 /// `PUT /environments/{id}/project`: attach an environment (for example one
 /// created before projects existed) to a project.
 pub async fn set_environment_project(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<EnvironmentId>,
     Json(req): Json<SetProject>,
@@ -321,7 +325,7 @@ pub struct MoveEnvironment {
 /// `PUT /environments/{id}/cluster`: move an environment (and its services)
 /// into another cluster.
 pub async fn set_environment_cluster(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<EnvironmentId>,
     Json(req): Json<MoveEnvironment>,
@@ -347,7 +351,7 @@ pub async fn set_environment_cluster(
 // ------------------------------------------------------------ users
 
 pub async fn list_users(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
 ) -> ApiResult<Json<Vec<forge_core::model::User>>> {
     caller.authorize(Action::UserManage, EntityRef::platform()).await?;
@@ -366,7 +370,7 @@ pub struct CreateUser {
 }
 
 pub async fn create_user(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Json(req): Json<CreateUser>,
 ) -> ApiResult<(StatusCode, Json<forge_core::model::User>)> {
@@ -414,7 +418,7 @@ const SCOPE_KINDS: [EntityKind; 6] = [
     EntityKind::Cluster,
 ];
 
-pub async fn list_bindings(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Vec<RoleBinding>>> {
+pub async fn list_bindings(State(state): State<TenancyState>, caller: Caller) -> ApiResult<Json<Vec<RoleBinding>>> {
     let mut visible = Vec::new();
 
     for b in state.store.list_bindings().await? {
@@ -427,7 +431,7 @@ pub async fn list_bindings(State(state): State<AppState>, caller: Caller) -> Api
 }
 
 pub async fn create_binding(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Json(req): Json<CreateBinding>,
 ) -> ApiResult<(StatusCode, Json<RoleBinding>)> {
@@ -488,7 +492,7 @@ pub async fn create_binding(
 }
 
 pub async fn delete_binding(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<RoleBindingId>,
 ) -> ApiResult<StatusCode> {

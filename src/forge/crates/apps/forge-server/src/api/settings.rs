@@ -215,7 +215,7 @@ pub struct NewTokenGrant {
 /// that exist, at most [`forge_core::permissions::MAX_TOKEN_GRANTS`], and
 /// at least one (an empty ceiling would be a token that can do nothing).
 async fn parse_restrictions(
-    state: &AppState,
+    state: &crate::platform::Platform,
     req: &[NewTokenGrant],
 ) -> ApiResult<Vec<forge_core::permissions::TokenGrant>> {
     use forge_core::permissions::{MAX_TOKEN_GRANTS, TokenGrant, parse_actions, parse_scope};
@@ -241,7 +241,7 @@ async fn parse_restrictions(
 /// session is MFA-verified (or MFA is off for the server). Denials are
 /// audited as `action`.
 pub(crate) async fn check_elevated(
-    state: &AppState,
+    state: &crate::platform::Platform,
     caller: &Caller,
     action: &str,
     resource: &EntityRef,
@@ -269,7 +269,11 @@ pub struct CreatedKey {
 /// Creates a key for `user` from `req` (name, expiry): random secret, only
 /// its SHA-256 stored, 90 days unless `never_expires`. Shared by personal
 /// keys and service account tokens (D-086).
-pub(crate) async fn mint_key(state: &AppState, user: forge_core::UserId, req: &NewKey) -> ApiResult<(ApiKey, String)> {
+pub(crate) async fn mint_key(
+    state: &crate::platform::Platform,
+    user: forge_core::UserId,
+    req: &NewKey,
+) -> ApiResult<(ApiKey, String)> {
     let restrictions = match &req.restrictions {
         Some(r) => Some(parse_restrictions(state, r).await?),
         None => None,
