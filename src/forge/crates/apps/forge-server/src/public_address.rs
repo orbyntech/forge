@@ -196,6 +196,79 @@ pub async fn record_last_admin(
     Ok(Some(AddressChange { from, to: v }))
 }
 
+/// Remembers the address a platform administrator signed in on, for links
+/// built without a request when no address is pinned (D-167). Never fails
+/// the sign-in: a store error is logged.
+pub(crate) async fn record_admin_address(
+    state: &crate::platform::Platform,
+    authz: &dyn forge_core::ports::Authorizer,
+    audit: &forge_audit::AuditLog,
+    user: forge_core::UserId,
+    origin: &crate::request_origin::RequestOrigin,
+) {
+    let req = forge_core::AccessRequest::new(
+        forge_core::Principal::User(user),
+        forge_core::Action::SystemUpdate,
+        forge_core::EntityRef::platform(),
+        forge_core::AuthzContext { mfa: true },
+    );
+
+    if !authz.is_allowed(&req).await {
+        return;
+    }
+
+    // Only a name this machine or its configuration vouches for: the Host
+    // header is the client's, and this address feeds emails and webhooks.
+    let local = match tokio::task::spawn_blocking(crate::public_address::LocalNames::read).await {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read this machine's addresses");
+            return;
+        }
+    };
+
+    let runtime = state.public_address.runtime();
+    let configured: Vec<&str> = state
+        .config
+        .agent_hostnames
+        .iter()
+        .map(String::as_str)
+        .chain(state.config.public_url.as_deref())
+        .chain(state.config.node_public_url.as_deref())
+        .chain(runtime.as_deref())
+        .collect();
+
+    if !crate::public_address::host_trusted(origin.host(), &local, &configured, &state.allowed_hosts) {
+        tracing::debug!(host = origin.host(), "not recording an administrator address on an unconfigured name");
+        return;
+    }
+
+    match crate::public_address::record_last_admin(
+        &state.store,
+        &state.public_address,
+        &origin.origin(),
+        state.clock.now(),
+    )
+    .await
+    {
+        Ok(Some(change)) => {
+            let ev = forge_core::model::AuditEvent::new(
+                format!("user:{user}"),
+                crate::public_address::AUDIT_LAST_ADMIN_UPDATE,
+                forge_core::EntityRef::platform(),
+                forge_core::model::AuditOutcome::Success,
+            )
+            .with_details(serde_json::json!({ "from": change.from, "to": change.to }));
+
+            if let Err(e) = audit.append(ev).await {
+                tracing::error!(error = %e, "audit write failed");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "could not record the administrator's console address"),
+    }
+}
+
 /// Stores (or with `None` clears) the runtime setting and applies it.
 /// Store first, then memory: a failed write leaves both unchanged.
 pub async fn save(
