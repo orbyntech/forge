@@ -58,9 +58,15 @@ async fn mails_to(smtp: &FakeSmtp, to: &str, n: usize) -> Vec<String> {
 /// An administrator with an MFA-verified session and the system email set
 /// to a fake SMTP server.
 async fn with_system_email(h: &Harness) -> (Client, FakeSmtp) {
+    with_system_email_replying(h, 250).await
+}
+
+/// As [`with_system_email`], with a server that answers every message with
+/// `reply`.
+async fn with_system_email_replying(h: &Harness, reply: u16) -> (Client, FakeSmtp) {
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     step_up(&mut admin).await;
-    let smtp = FakeSmtp::start(&[], 250).await;
+    let smtp = FakeSmtp::start(&[], reply).await;
     let body = json!({
         "smtp_host": "127.0.0.1",
         "smtp_port": smtp.port,
@@ -269,5 +275,64 @@ async fn the_system_email_password_is_write_only() {
     assert_eq!(s, StatusCode::FORBIDDEN);
     let (s, v) = admin.call(reqwest::Method::DELETE, "/api/v1/server/system-email", None).await;
     assert_eq!((s, v["status"].as_str()), (StatusCode::OK, Some("not_set")));
+    h.app.stop().await;
+}
+
+#[tokio::test]
+async fn test_messages_are_limited_per_person() {
+    let h = start_lab().await;
+    let (admin, smtp) = with_system_email(&h).await;
+    let test = "/api/v1/server/system-email/test";
+
+    // Five a minute are sent...
+    for _ in 0..5 {
+        let (s, t) = admin.post(test, json!({})).await;
+        assert_eq!((s, t["sent"].as_bool()), (StatusCode::OK, Some(true)), "{t}");
+    }
+
+    // ...the sixth is refused before anything is sent, whoever it is to.
+    let (s, e) = admin.post(test, json!({ "to": "other@example.com" })).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("throttled")), "{e}");
+    assert_eq!(smtp.mails().len(), 5, "the refused test reached no server");
+
+    // The limit is per person: another administrator still sends one.
+    let mut ops = user_with_role(&h, &admin, "ops@example.com", "platform_admin", "platform:root").await;
+    step_up(&mut ops).await;
+    let (s, t) = ops.post(test, json!({})).await;
+    assert_eq!((s, t["sent"].as_bool()), (StatusCode::OK, Some(true)), "{t}");
+
+    // And it is apart from reset links: the limited person still gets one.
+    let (s, _) = forgot(&h, ADMIN_EMAIL).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let mails = mails_to(&smtp, ADMIN_EMAIL, 6).await;
+    assert!(mails.iter().any(|m| body_text(m).contains("/reset-password#token=")), "no reset link sent");
+
+    // Someone who may not use the system email is refused as such every
+    // time: the limit is counted after the access checks.
+    let viewer = user_with_role(&h, &admin, "viewer@example.com", "auditor", "platform:root").await;
+
+    for _ in 0..6 {
+        assert_eq!(viewer.post(test, json!({})).await.0, StatusCode::FORBIDDEN);
+    }
+
+    h.app.stop().await;
+}
+
+#[tokio::test]
+async fn refused_test_messages_count_towards_the_limit() {
+    let h = start_lab().await;
+    let (admin, smtp) = with_system_email_replying(&h, 550).await;
+    let test = "/api/v1/server/system-email/test";
+
+    // Five attempts the server refuses still count...
+    for _ in 0..5 {
+        let (s, t) = admin.post(test, json!({})).await;
+        assert_eq!((s, t["sent"].as_bool(), t["smtp_reply"].as_u64()), (StatusCode::OK, Some(false), Some(550)), "{t}");
+    }
+
+    // ...so the sixth does not reach the server.
+    assert_eq!(admin.post(test, json!({})).await.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(smtp.mails().len(), 5);
+
     h.app.stop().await;
 }
