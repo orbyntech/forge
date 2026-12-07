@@ -1928,3 +1928,10 @@ many of them read:
 **Decision.** The hub draws each idle hold at random between four fifths of `heartbeat_hold_secs` and all of it, 20 to 25 s by default (`agent_hub/hold.rs`). The longest hold is unchanged, so the agent's 90 s request timeout, `offline_after_secs` (90 s), the hub's "linked" window and observation freshness, which all derive from the maximum, are unaffected. No wire or agent change.
 **Why.** A push to every node (the names sync, a server restart) ends all held polls together; with a fixed hold the fleet then polled in step, and at 1,000 agents the server took every heartbeat in the same second, peaking at 340 % CPU every 25 s.
 **Notes.** Agent-side spreading (a short random wait after a command, a wider first reconnect) needs an agent release; see `design/plans/code-quality.md`.
+
+## D-215 Node revoke and remove take an inline authenticator code from any credential; service accounts need an elevated token
+
+**Status.** In force (2026-12-07, maintainer).
+**Decision.** `POST /servers/{id}/revoke` and `DELETE /servers/{id}` take the hostname and, from a caller with an authenticator, a fresh `totp_code` in the body, whatever the credential: console session, bearer token or API key. The code shares the person's step-up throttle. `POST /auth/step-up` refuses API keys: it upgrades a session, and a key cannot hold a session's MFA; keys get it only by being elevated (D-097). A service account has no authenticator, so where MFA is required its token must be elevated (#231).
+**Why.** The inline code confirms the one destructive action without a session upgrade, so automation run by a person can still revoke.
+**Notes.** A person with no authenticator is not asked for a code; raised with the maintainer.
