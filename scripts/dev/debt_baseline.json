@@ -90,14 +90,14 @@
     "unwrap_or_default": 1
   },
   "forge-identity": {
-    "allow_attributes": 1,
-    "files_over_limit": 1,
-    "json_macro": 4,
+    "allow_attributes": 7,
+    "files_over_limit": 2,
+    "json_macro": 10,
     "map_err_to_string": 3,
     "result_string": 3,
-    "system_clock": 1,
+    "system_clock": 12,
     "too_many_arguments": 1,
-    "unwrap_or_default": 3
+    "unwrap_or_default": 7
   },
   "forge-jobs": {
     "allow_attributes": 1,
@@ -133,17 +133,17 @@
     "allow_attributes": 1
   },
   "forge-server": {
-    "allow_attributes": 23,
-    "files_over_limit": 37,
-    "json_macro": 762,
+    "allow_attributes": 17,
+    "files_over_limit": 36,
+    "json_macro": 756,
     "json_value": 158,
     "map_err_to_string": 55,
     "result_string": 65,
     "services_pub_fields": 42,
     "state_store_in_api": 500,
-    "system_clock": 80,
+    "system_clock": 69,
     "too_many_arguments": 6,
-    "unwrap_or_default": 226
+    "unwrap_or_default": 222
   },
   "forge-ssh": {
     "allow_attributes": 1,

@@ -21,12 +21,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::{IdentityError, IdentityService};
 use forge_core::mail::{DirectMail, SendOutcome, accepted, mail_plain};
 use forge_core::model::{AuditEvent, AuditOutcome, User};
 use forge_core::ports::AuditRecorder;
 use forge_core::public_address::PublicAddress;
 use forge_core::{DomainResult, EntityKind, EntityRef, UserId};
-use forge_identity::{IdentityError, IdentityService};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 

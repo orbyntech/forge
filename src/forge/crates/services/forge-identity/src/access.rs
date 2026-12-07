@@ -280,7 +280,8 @@ pub async fn sweep(state: &Sweeper) {
     }
 }
 
-pub(crate) async fn run(state: Sweeper, mut shutdown: watch::Receiver<bool>) {
+/// Sweeps expired access assignments until `shutdown` changes.
+pub async fn run(state: Sweeper, mut shutdown: watch::Receiver<bool>) {
     loop {
         tokio::select! {
             () = tokio::time::sleep(SWEEP) => sweep(&state).await,
