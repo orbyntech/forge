@@ -17,6 +17,7 @@ use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
 use crate::events::ServerEvent;
 use crate::jobs::agent_command::parse_command;
+use crate::throttle::StepUpCode;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ServerQuery {
@@ -307,19 +308,20 @@ async fn confirm(
         let code = req.totp_code.as_deref().map(str::trim).unwrap_or_default();
 
         // Same throttle as step-up: an inline code is no side door for guessing.
-        let key = format!("step-up:{}", caller.session.user.id);
-        if !state.sign_in.login_throttle.allowed(&key) {
-            return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
+        let verify =
+            async { !code.is_empty() && state.identity.verify_step_up(&caller.session.user, code).await.is_ok() };
+
+        match state.sign_in.login_throttle.step_up_code(caller.session.user.id, verify).await {
+            StepUpCode::Verified => {}
+            StepUpCode::Throttled => return Err(ApiError::throttled("too many attempts; try again in 15 minutes")),
+            StepUpCode::Wrong => {
+                caller
+                    .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "invalid MFA code")
+                    .await;
+
+                return Err(ApiError::forbidden("a valid authenticator code is required to revoke or remove a node"));
+            }
         }
-
-        if code.is_empty() || state.identity.verify_step_up(&caller.session.user, code).await.is_err() {
-            state.sign_in.login_throttle.record_failure(&key);
-            caller.audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "invalid MFA code").await;
-
-            return Err(ApiError::forbidden("a valid authenticator code is required to revoke or remove a node"));
-        }
-
-        state.sign_in.login_throttle.reset(&key);
     }
 
     Ok(())

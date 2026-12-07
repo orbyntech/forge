@@ -16,6 +16,7 @@ use crate::api::areas::ConnectorsState;
 use crate::api::areas::{SignIn, SignInState};
 use crate::auth::{Caller, SESSION_COOKIE, clear_cookies, cookie, session_cookies};
 use crate::error::{ApiError, ApiResult};
+use crate::throttle::StepUpCode;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct LoginRequest {
@@ -431,26 +432,28 @@ pub async fn step_up(
         ));
     }
 
-    let key = format!("step-up:{}", user.id);
-    if !state.login_throttle.allowed(&key) {
-        return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
+    let verify = async { state.identity.verify_step_up(user, req.code.trim()).await.is_ok() };
+
+    match state.login_throttle.step_up_code(user.id, verify).await {
+        StepUpCode::Verified => {}
+        StepUpCode::Throttled => return Err(ApiError::throttled("too many attempts; try again in 15 minutes")),
+        StepUpCode::Wrong => {
+            caller
+                .audit_denied(
+                    forge_core::audit_actions::AUTH_STEP_UP,
+                    &EntityRef::new(EntityKind::User, user.id),
+                    None,
+                    "invalid code",
+                )
+                .await;
+
+            return Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                crate::error_codes::INVALID_MFA,
+                "that code is not valid",
+            ));
+        }
     }
-
-    if state.identity.verify_step_up(user, req.code.trim()).await.is_err() {
-        state.login_throttle.record_failure(&key);
-        caller
-            .audit_denied(
-                forge_core::audit_actions::AUTH_STEP_UP,
-                &EntityRef::new(EntityKind::User, user.id),
-                None,
-                "invalid code",
-            )
-            .await;
-
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, crate::error_codes::INVALID_MFA, "that code is not valid"));
-    }
-
-    state.login_throttle.reset(&key);
 
     // Apps and the CLI: a new token pair with MFA replaces the bearer session.
     if caller.session.session.kind == SessionKind::Bearer {

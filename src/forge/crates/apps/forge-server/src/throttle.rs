@@ -29,6 +29,17 @@ pub enum DeviceCodeLookup<T> {
     Throttled,
 }
 
+/// What a step-up authenticator code check found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StepUpCode {
+    /// The code is right; the person's wrong-code count was cleared.
+    Verified,
+    /// The code is wrong or missing; the failure was counted.
+    Wrong,
+    /// Too many wrong codes; the code was not checked.
+    Throttled,
+}
+
 /// One throttle key of a sign-in attempt with its limit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginLimit {
@@ -148,6 +159,26 @@ impl LoginThrottle {
                 DeviceCodeLookup::Unknown
             }
         }
+    }
+
+    /// Checks a step-up code for `user` under the person's step-up throttle,
+    /// shared by every session and every action that asks for a code.
+    /// `verify` runs only when the throttle allows it.
+    pub async fn step_up_code(&self, user: forge_core::UserId, verify: impl Future<Output = bool>) -> StepUpCode {
+        let key = format!("step-up:{user}");
+        if !self.allowed(&key) {
+            return StepUpCode::Throttled;
+        }
+
+        if !verify.await {
+            self.record_failure(&key);
+
+            return StepUpCode::Wrong;
+        }
+
+        self.reset(&key);
+
+        StepUpCode::Verified
     }
 
     pub fn reset(&self, key: &str) {
