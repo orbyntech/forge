@@ -9,6 +9,7 @@ use forge_core::files::{FileOp, FilePath, NODE_ROOT};
 use forge_files::{Actor, Audit, FileError};
 use serde_json::Value;
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -95,7 +96,7 @@ pub(crate) fn root_id(root: Option<String>) -> String {
 
 /// Runs one operation (root placeholder replaced by the service).
 pub(crate) async fn run(
-    state: &AppState,
+    state: &FilesState,
     caller: &Caller,
     id: ServerId,
     root: &str,

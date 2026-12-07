@@ -91,8 +91,8 @@ pub struct Services {
     pub container_telemetry: Arc<crate::container_telemetry::ContainerTelemetry>,
     /// Observations: validation, freshness and transitions (D-085).
     pub health: forge_health::ObservationRecorder,
-    /// File explorer: roots, authorization, uploads and audit (API and SFTP).
-    pub files: Arc<forge_files::FileService>,
+    /// The file explorer's state (S4): files on nodes and SFTP grants.
+    pub files_area: crate::api::areas::FilesState,
     /// Docker Swarm in Swarm clusters (D-154).
     pub swarm: Arc<crate::swarm::SwarmService>,
     /// `[security.access]`, parsed once (D-161).
@@ -120,10 +120,6 @@ pub struct Services {
     pub health_area: crate::api::areas::HealthState,
     /// The SMTP server Forge sends account mail through (#57).
     pub system_email: crate::system_email::SystemEmail,
-    /// SFTP gateway host key (`None` when the gateway is disabled).
-    pub sftp_host_key: Option<Arc<forge_file_gateway::HostKey>>,
-    /// Address the SFTP gateway actually listens on (set at start).
-    pub sftp_bound: std::sync::OnceLock<std::net::SocketAddr>,
 }
 
 impl std::ops::Deref for Services {
@@ -845,6 +841,12 @@ impl Services {
             stacks: stacks.clone(),
             health: health_area.clone(),
         });
+        let files_area = crate::api::areas::FilesState::new(crate::api::areas::FilesArea {
+            platform: platform.clone(),
+            files,
+            sftp_host_key,
+            sftp_bound: std::sync::OnceLock::new(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -891,7 +893,7 @@ impl Services {
             pins,
             container_telemetry,
             health,
-            files,
+            files_area,
             swarm,
             store_upgrade,
             registries,
@@ -904,8 +906,6 @@ impl Services {
             ingress,
             nodes,
             system_email,
-            sftp_host_key,
-            sftp_bound: std::sync::OnceLock::new(),
         });
 
         // The rollout job reaches endpoints and health through the API (#73).

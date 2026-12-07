@@ -7,9 +7,9 @@ use forge_core::files::{FileOp, MAX_READ_BYTES, RootSpec};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -20,7 +20,7 @@ pub struct RootQuery {
 
 /// Trash entries of a root.
 pub async fn trash(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<RootQuery>,
@@ -39,7 +39,7 @@ pub struct TrashBody {
 
 /// Restores a trash entry to where it was.
 pub async fn trash_restore(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<TrashBody>,
@@ -52,7 +52,7 @@ pub async fn trash_restore(
 
 /// Deletes one trash entry, or all of a root's entries, for good.
 pub async fn trash_purge(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<TrashBody>,
@@ -62,7 +62,7 @@ pub async fn trash_purge(
 
 /// Saved revisions of a file.
 pub async fn revisions(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<PathQuery>,
@@ -83,7 +83,7 @@ pub struct RevisionQuery {
 
 /// Content of a saved revision.
 pub async fn revision(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<RevisionQuery>,

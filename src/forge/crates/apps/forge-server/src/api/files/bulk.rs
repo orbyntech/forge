@@ -11,9 +11,9 @@ use forge_files::{Audit, FileError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -42,7 +42,7 @@ pub struct ChmodBody {
 
 /// Sets permission bits (Linux; `file.admin`, MFA). `dry_run` previews.
 pub async fn chmod(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<ChmodBody>,
@@ -73,7 +73,7 @@ pub struct ChownBody {
 
 /// Sets owner and/or group by name or numeric id (Linux; `file.admin`, MFA).
 pub async fn chown(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<ChownBody>,
@@ -91,7 +91,7 @@ pub async fn chown(
 
 /// The access control list of a path (Windows `icacls`, read-only).
 pub async fn acl(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<PathQuery>,
@@ -120,7 +120,7 @@ pub(crate) fn paths(list: &[String]) -> ApiResult<Vec<FilePath>> {
 
 /// Packs files and folders into a new `.zip` or `.tar.gz` (no overwrite).
 pub async fn compress(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<CompressBody>,
@@ -149,7 +149,7 @@ pub struct ExtractBody {
 /// Unpacks an archive into a new folder (or, with `replace`, swaps it in for
 /// an existing one), refusing unsafe entries.
 pub async fn extract(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<ExtractBody>,
@@ -186,7 +186,7 @@ pub struct BulkBody {
 
 /// Copies, moves or deletes many items; one result per item.
 pub async fn bulk(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<BulkBody>,
@@ -260,7 +260,7 @@ pub struct ArchiveBody {
 
 /// Packs a selection into a temporary archive for download (read access).
 pub async fn make_archive(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<ArchiveBody>,
@@ -273,7 +273,7 @@ pub async fn make_archive(
 
 /// Streams a temporary archive as an attachment, then deletes it.
 pub async fn download_archive(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((id, archive)): Path<(ServerId, String)>,
     Query(q): Query<RootQuery>,

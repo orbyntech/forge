@@ -12,9 +12,9 @@ use forge_files::Audit;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
@@ -31,7 +31,7 @@ pub struct ListQuery {
 
 /// One page of a directory.
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<ListQuery>,
@@ -54,7 +54,7 @@ pub struct PathQuery {
 
 /// Metadata of one path (links are not followed).
 pub async fn stat(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<PathQuery>,
@@ -65,7 +65,7 @@ pub async fn stat(
 
 /// SHA-256 of a file.
 pub async fn hash(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<PathQuery>,
@@ -86,7 +86,7 @@ pub struct ReadQuery {
 
 /// One range of a file for the viewer (base64 content, version token).
 pub async fn read(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<ReadQuery>,
@@ -141,7 +141,7 @@ pub(crate) fn decode(v: &Value) -> Result<Vec<u8>, String> {
 /// if the file changes mid-download the stream fails instead of mixing
 /// versions. One `file.download` audit event covers the transfer.
 pub async fn download(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<PathQuery>,

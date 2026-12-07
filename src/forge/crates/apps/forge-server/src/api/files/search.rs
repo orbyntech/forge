@@ -7,9 +7,9 @@ use forge_core::files::{FileOp, RootSpec, SearchSpec};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::ApiResult;
-use crate::state::AppState;
 
 use super::*;
 
@@ -24,7 +24,7 @@ pub struct SearchBody {
 
 /// Bounded filename and content search on the node.
 pub async fn search(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(b): Json<SearchBody>,

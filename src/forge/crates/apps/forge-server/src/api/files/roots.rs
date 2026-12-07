@@ -8,14 +8,18 @@ use forge_core::files::{RootKind, RootSpec};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::FilesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
 /// The file roots the caller may open on a server, with permissions.
-pub async fn roots(State(state): State<AppState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
+pub async fn roots(
+    State(state): State<FilesState>,
+    caller: Caller,
+    Path(id): Path<ServerId>,
+) -> ApiResult<Json<Value>> {
     let (os, roots) = state.files.roots(&actor(&caller), id).await.map_err(api_error)?;
     Ok(Json(json!({ "server_id": id, "os": os, "mfa": caller.ctx().mfa, "roots": roots })))
 }
@@ -42,7 +46,7 @@ pub(crate) fn yes() -> bool {
 
 /// Approves a service or container directory as a root (`file.admin`).
 pub async fn add_root(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<NewRoot>,
@@ -69,7 +73,7 @@ pub async fn add_root(
 
 /// Removes an approved root; files are not touched.
 pub async fn delete_root(
-    State(state): State<AppState>,
+    State(state): State<FilesState>,
     caller: Caller,
     Path((id, root)): Path<(ServerId, String)>,
 ) -> ApiResult<StatusCode> {

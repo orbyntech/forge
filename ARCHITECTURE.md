@@ -747,7 +747,8 @@ Three things make the extractions possible, and the plan builds them first:
    fabric, Swarm membership) and the ingress area (`IngressState`: sites,
    routing, ingress DNS, certificates), the stacks area (`StacksState`)
    and the workloads area (`WorkloadsState`: services, releases, service
-   files, registries, deploy webhooks, Docker resources)
+   files, registries, deploy webhooks, Docker resources) and the file
+   explorer (`FilesState`: files on nodes, uploads, SFTP grants)
    are done. An area's
    state keeps its store access until the area is extracted.
 
