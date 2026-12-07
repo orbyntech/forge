@@ -227,7 +227,7 @@ pub(crate) async fn collect(state: &crate::platform::Platform, server: ServerId)
 /// the latest telemetry sample when there is one.
 #[must_use]
 pub fn with_live(
-    telemetry: &crate::metrics::Telemetry,
+    telemetry: &forge_telemetry::metrics::Telemetry,
     server: ServerId,
     stored: Option<&(Value, forge_core::Timestamp)>,
 ) -> Value {

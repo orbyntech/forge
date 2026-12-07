@@ -58,7 +58,7 @@ pub struct Services {
     /// Signs short-lived user certificates for browser terminal sessions.
     pub ssh_ca: Arc<forge_ssh::SshUserCa>,
     /// Live node metrics and connectivity results (in memory).
-    pub telemetry: Arc<crate::metrics::Telemetry>,
+    pub telemetry: Arc<forge_telemetry::metrics::Telemetry>,
     /// Reads from the analytics database, through the analytics worker
     /// (D-127, D-141).
     pub analytics: Arc<dyn forge_core::analytics::AnalyticsReader>,
@@ -67,17 +67,17 @@ pub struct Services {
     /// `[analytics] engine` is not `off`: a worker runs.
     pub analytics_enabled: bool,
     /// The analytics worker's control-socket client.
-    pub analytics_client: Arc<crate::analytics_worker::WorkerClient>,
+    pub analytics_client: Arc<forge_telemetry::analytics_worker::WorkerClient>,
     /// Runs and restarts the analytics worker.
-    pub analytics_worker: Arc<crate::analytics_worker::WorkerSupervisor>,
+    pub analytics_worker: Arc<forge_telemetry::analytics_worker::WorkerSupervisor>,
     /// Keeps the worker's node, service and key maps current.
-    pub analytics_maps: Arc<crate::analytics_worker::MapsPublisher>,
+    pub analytics_maps: Arc<forge_telemetry::analytics_worker::MapsPublisher>,
     /// The remote-access area's state (S4): tunnels, terminals, Docker.
     pub remote: crate::api::areas::RemoteState,
     /// The telemetry area's state (S4): logs, metrics, analytics settings.
     pub telemetry_area: crate::api::areas::TelemetryState,
     /// Logs and metrics of every Docker container on the nodes.
-    pub container_telemetry: Arc<crate::container_telemetry::ContainerTelemetry>,
+    pub container_telemetry: Arc<forge_telemetry::container_telemetry::ContainerTelemetry>,
     /// Observations: validation, freshness and transitions (D-085).
     pub health: forge_health::ObservationRecorder,
     /// The file explorer's state (S4): files on nodes and SFTP grants.
@@ -166,14 +166,17 @@ impl Services {
         }
 
         let tuning_defaults = config.analytics.tuning();
-        let tuning_overrides = crate::analytics_tuning::load(&store).await?;
+        let tuning_overrides = forge_telemetry::analytics_tuning::load(&store).await?;
         let (tuning_tx, tuning_rx) = tokio::sync::watch::channel(tuning_defaults.with(&tuning_overrides));
         let worker_config = analytics_worker_config(&config, *tuning_rx.borrow()).context("analytics settings")?;
         let analytics_enabled = worker_config.is_some();
-        let analytics_client =
-            Arc::new(crate::analytics_worker::WorkerClient::new(analytics_enabled, tuning_rx.clone(), clock.clone()));
+        let analytics_client = Arc::new(forge_telemetry::analytics_worker::WorkerClient::new(
+            analytics_enabled,
+            tuning_rx.clone(),
+            clock.clone(),
+        ));
         let envelope = Envelope::new(Arc::new(LocalKeyProvider::load_or_create(&data.join("keys/master.key"))?));
-        let logs = Arc::new(crate::logs::Logs::new(crate::logs::LogsDeps {
+        let logs = Arc::new(forge_telemetry::logs::Logs::new(forge_telemetry::logs::LogsDeps {
             keys: Arc::new(store.clone()),
             apps: Arc::new(store.clone()),
             servers: Arc::new(store.clone()),
@@ -181,10 +184,11 @@ impl Services {
             clock: clock.clone(),
             envelope: envelope.clone(),
         }));
-        let log_signals = Arc::new(crate::log_signals::LogSignalService::new(crate::log_signals::SignalDeps {
-            signals: Arc::new(store.clone()),
-            clock: clock.clone(),
-        }));
+        let log_signals =
+            Arc::new(forge_telemetry::log_signals::LogSignalService::new(forge_telemetry::log_signals::SignalDeps {
+                signals: Arc::new(store.clone()),
+                clock: clock.clone(),
+            }));
         let pins = Arc::new(crate::pins::PinService::new(crate::pins::PinDeps {
             pins: Arc::new(store.clone()),
             projects: Arc::new(store.clone()),
@@ -194,17 +198,20 @@ impl Services {
             clusters: Arc::new(store.clone()),
             clock: clock.clone(),
         }));
-        let container_telemetry =
-            Arc::new(crate::container_telemetry::ContainerTelemetry::new(crate::container_telemetry::TelemetryDeps {
+        let container_telemetry = Arc::new(forge_telemetry::container_telemetry::ContainerTelemetry::new(
+            forge_telemetry::container_telemetry::TelemetryDeps {
                 settings: Arc::new(store.clone()),
                 clock: clock.clone(),
                 analytics_enabled,
-            }));
-        let analytics_maps = Arc::new(crate::analytics_worker::MapsPublisher::new(crate::analytics_worker::MapsDeps {
-            servers: Arc::new(store.clone()),
-            services: Arc::new(store.clone()),
-            keys: Arc::new(store.clone()),
-        }));
+            },
+        ));
+        let analytics_maps = Arc::new(forge_telemetry::analytics_worker::MapsPublisher::new(
+            forge_telemetry::analytics_worker::MapsDeps {
+                servers: Arc::new(store.clone()),
+                services: Arc::new(store.clone()),
+                keys: Arc::new(store.clone()),
+            },
+        ));
 
         // Tunnel sockets live in memory: rows still open are from before this
         // start and are closed as such (D-100).
@@ -272,18 +279,23 @@ impl Services {
             attach_agent_listener(w, &config, &ca, &agent_keys);
         }
 
-        let analytics_worker =
-            Arc::new(crate::analytics_worker::WorkerSupervisor::new(crate::analytics_worker::SupervisorDeps {
+        let analytics_worker = Arc::new(forge_telemetry::analytics_worker::WorkerSupervisor::new(
+            forge_telemetry::analytics_worker::SupervisorDeps {
                 config: worker_config,
                 client: analytics_client.clone(),
                 maps: analytics_maps.clone(),
                 audit: audit.clone(),
                 clock: clock.clone(),
                 tuning: tuning_rx,
-            }));
-        let analytics_control =
-            Arc::new(crate::analytics_control::AnalyticsControl::new(crate::analytics_control::ControlDeps {
-                engine: if analytics_enabled { config.analytics.engine } else { crate::config::AnalyticsEngine::Off },
+            },
+        ));
+        let analytics_control = Arc::new(forge_telemetry::analytics_control::AnalyticsControl::new(
+            forge_telemetry::analytics_control::ControlDeps {
+                engine: if analytics_enabled {
+                    config.analytics.engine
+                } else {
+                    forge_telemetry::analytics_engine::AnalyticsEngine::Off
+                },
                 defaults: tuning_defaults,
                 overrides: tuning_overrides,
                 tx: tuning_tx,
@@ -291,7 +303,8 @@ impl Services {
                 clock: clock.clone(),
                 worker: analytics_client.clone(),
                 supervisor: analytics_worker.clone(),
-            }));
+            },
+        ));
 
         let identity_config = IdentityConfig {
             oidc_auto_provision: config.oidc.as_ref().is_some_and(|o| o.auto_provision),
@@ -607,7 +620,7 @@ impl Services {
             jobs: jobs.clone(),
         }));
         let _ = stack_rollout_engine.set(jobs.clone());
-        let telemetry = Arc::new(crate::metrics::Telemetry::default());
+        let telemetry = Arc::new(forge_telemetry::metrics::Telemetry::default());
         let service_files = Arc::new(crate::service_files::ServiceFiles {
             services: Arc::new(store.clone()),
             servers: Arc::new(store.clone()),
@@ -786,7 +799,7 @@ impl Services {
             log_signals,
             container_telemetry: container_telemetry.clone(),
             analytics_control,
-            nodes: Arc::new(crate::telemetry_nodes::TelemetryNodes::new(
+            nodes: Arc::new(forge_telemetry::telemetry_nodes::TelemetryNodes::new(
                 Arc::new(platform.store.clone()),
                 Arc::new(platform.store.clone()),
                 platform.config.node_agent_url(),
@@ -992,7 +1005,7 @@ impl Services {
 /// issued at each worker start and renewed while it runs (D-145) or when
 /// the key switches, handed over over stdin and the control socket.
 fn attach_agent_listener(
-    w: &mut crate::analytics_worker::SupervisorConfig,
+    w: &mut forge_telemetry::analytics_worker::SupervisorConfig,
     config: &ServerConfig,
     ca: &Arc<CertificateAuthority>,
     keys: &Arc<crate::agent_keys::AgentKeys>,
@@ -1015,11 +1028,11 @@ const DUCKDB_HEADROOM_MB: u64 = 256;
 /// section stops start-up.
 fn analytics_worker_config(
     config: &ServerConfig,
-    tuning: crate::analytics_tuning::Tuning,
-) -> anyhow::Result<Option<crate::analytics_worker::SupervisorConfig>> {
+    tuning: forge_telemetry::analytics_tuning::Tuning,
+) -> anyhow::Result<Option<forge_telemetry::analytics_worker::SupervisorConfig>> {
     use forge_analytics_proto::config::{Endpoint, StoreSelection, WorkerConfig};
 
-    use crate::config::AnalyticsEngine;
+    use forge_telemetry::analytics_engine::AnalyticsEngine;
 
     if config.analytics.removed_memory_limit_mb.is_some() {
         tracing::warn!(
@@ -1046,7 +1059,7 @@ fn analytics_worker_config(
             }
 
             StoreSelection::Embedded {
-                paths: Box::new(crate::analytics_install::paths(
+                paths: Box::new(forge_telemetry::analytics_install::paths(
                     &config.data_dir,
                     config.analytics.embedded_binary.clone(),
                 )),
@@ -1072,7 +1085,7 @@ fn analytics_worker_config(
     let endpoint = if cfg!(unix) { Endpoint::Unix { path: dir.join("control.sock") } } else { Endpoint::Loopback };
     let limit = config.analytics.worker_memory_limit_mb;
 
-    Ok(Some(crate::analytics_worker::SupervisorConfig {
+    Ok(Some(forge_telemetry::analytics_worker::SupervisorConfig {
         binary: config.analytics_worker_path(),
         dir,
         config: WorkerConfig { store, endpoint, tuning, agent_listener: None },

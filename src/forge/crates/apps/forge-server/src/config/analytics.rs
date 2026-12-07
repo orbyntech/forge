@@ -3,8 +3,9 @@
 
 use forge_analytics_proto::tuning::Tuning;
 use forge_core::analytics::Retention;
+use forge_telemetry::analytics_engine::AnalyticsEngine;
 
-use super::{AnalyticsEngine, AnalyticsSettings};
+use super::AnalyticsSettings;
 
 impl AnalyticsSettings {
     /// Retention from the configuration.

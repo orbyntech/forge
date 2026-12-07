@@ -9,14 +9,14 @@ use forge_core::Clock;
 use forge_core::analytics::AnalyticsReader;
 
 use crate::agent_hub::CommandQueue;
-use crate::analytics_control::AnalyticsControl;
 use crate::api::NodeJobRunner;
-use crate::container_telemetry::ContainerTelemetry;
-use crate::log_signals::LogSignalService;
-use crate::logs::Logs;
-use crate::metrics::Telemetry;
 use crate::state::AppState;
-use crate::telemetry_nodes::TelemetryNodes;
+use forge_telemetry::analytics_control::AnalyticsControl;
+use forge_telemetry::container_telemetry::ContainerTelemetry;
+use forge_telemetry::log_signals::LogSignalService;
+use forge_telemetry::logs::Logs;
+use forge_telemetry::metrics::Telemetry;
+use forge_telemetry::telemetry_nodes::TelemetryNodes;
 
 /// What the telemetry handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]

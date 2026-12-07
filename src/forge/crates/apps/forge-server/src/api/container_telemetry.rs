@@ -17,9 +17,9 @@ use serde_json::json;
 
 use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
-use crate::container_telemetry::{AUDIT_SETTINGS_UPDATE, ContainerTelemetrySettings, TelemetryError};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
+use forge_telemetry::container_telemetry::{AUDIT_SETTINGS_UPDATE, ContainerTelemetrySettings, TelemetryError};
 
 pub fn routes() -> Router<AppState> {
     Router::new()

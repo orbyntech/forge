@@ -160,7 +160,10 @@ async fn node_metrics_and_connectivity() {
         mem_used_bytes: 40,
         ..Default::default()
     };
-    h.app.state.telemetry.record(worker.id, forge_server::metrics::Sample::from_wire(forge_core::Timestamp(1_000), &m));
+    h.app
+        .state
+        .telemetry
+        .record(worker.id, forge_telemetry::metrics::Sample::from_wire(forge_core::Timestamp(1_000), &m));
 
     let (s, r) = admin.get(&format!("/api/v1/servers/{}/metrics?since=0", worker.id)).await;
     assert_eq!(s, StatusCode::OK, "{r}");

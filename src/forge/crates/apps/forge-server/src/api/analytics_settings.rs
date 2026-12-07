@@ -18,11 +18,13 @@ use axum::response::{IntoResponse, Response};
 use forge_core::{Action, EntityRef};
 use serde::{Deserialize, Serialize};
 
-use crate::analytics_control::{ApplyReport, Change, Confirmations, NeedsConfirmation, SettingsView, UpdateError};
-use crate::analytics_tuning::Patch;
 use crate::api::areas::TelemetryState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use forge_telemetry::analytics_control::{
+    ApplyReport, Change, Confirmations, NeedsConfirmation, SettingsView, UpdateError,
+};
+use forge_telemetry::analytics_tuning::Patch;
 
 /// Audit action of a settings change.
 pub const AUDIT_SETTINGS_UPDATE: &str = "analytics.settings.update";

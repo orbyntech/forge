@@ -29,8 +29,8 @@ use serde_json::json;
 use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::logs::{AUDIT_KEY_CREATE, AUDIT_KEY_REVEAL, AUDIT_KEY_REVOKE, CreatedKey, LogsError};
 use crate::state::AppState;
+use forge_telemetry::logs::{AUDIT_KEY_CREATE, AUDIT_KEY_REVEAL, AUDIT_KEY_REVOKE, CreatedKey, LogsError};
 
 /// Default and largest page.
 const DEFAULT_LIMIT: u32 = 100;

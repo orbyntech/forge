@@ -62,8 +62,6 @@ mod session;
 mod settings;
 mod silences;
 mod sites;
-
-pub use sites::NodeJobRunner;
 mod stack_apply;
 mod stacks;
 mod swarm;
@@ -86,6 +84,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::state::AppState;
+
+pub use sites::NodeJobRunner;
 
 /// Plugin packages are the largest bodies.
 const MAX_BODY: usize = 16 * 1024 * 1024;

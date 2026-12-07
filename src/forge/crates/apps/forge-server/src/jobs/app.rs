@@ -212,7 +212,7 @@ pub struct AppJob {
     /// Credentials for private images, resolved per step (never stored).
     pub registries: Arc<crate::registries::RegistryService>,
     /// Managed log keys of services that inject theirs (D-187).
-    pub logs: Arc<crate::logs::Logs>,
+    pub logs: Arc<forge_telemetry::logs::Logs>,
 }
 
 /// Whether `action` on a node pulls the image of `spec`: only a container
@@ -475,7 +475,7 @@ impl AppJob {
         if let Some(key) = made {
             let ev = AuditEvent::new(
                 actor,
-                crate::logs::AUDIT_KEY_CREATE,
+                forge_telemetry::logs::AUDIT_KEY_CREATE,
                 EntityRef::new(EntityKind::Service, app.id),
                 AuditOutcome::Success,
             )
