@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 
-use forge_authz::PolicyEngine;
+use forge_core::permissions::AccessPolicy;
 use forge_core::ports::{Authorizer, RoleBindingRepository};
 use forge_core::{
     AccessRequest, Action, AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, Principal, Role, UserId,
@@ -72,7 +72,7 @@ pub struct ConsoleCapabilities {
 #[derive(Debug)]
 pub struct ConsoleAccess<'a> {
     pub bindings: &'a dyn RoleBindingRepository,
-    pub policy: &'a PolicyEngine,
+    pub policy: &'a dyn AccessPolicy,
     pub authz: &'a dyn Authorizer,
 }
 
@@ -131,7 +131,7 @@ impl ConsoleAccess<'_> {
         let mut anywhere: HashSet<Action> = HashSet::new();
 
         for role in &roles {
-            anywhere.extend(self.policy.role_actions(*role).map_err(DomainError::internal)?);
+            anywhere.extend(self.policy.role_actions(*role)?);
         }
 
         // MFA-verified context on purpose: see the module documentation.

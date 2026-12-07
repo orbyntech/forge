@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use forge_core::model::AuditOutcome;
 use forge_core::permissions::{
-    Assignee, PermissionProfile, PermissionRepository, ProfileAssignment, ProfileRevision, builtin_name,
+    AccessPolicy, Assignee, PermissionProfile, PermissionRepository, ProfileAssignment, ProfileRevision, builtin_name,
 };
 use forge_core::ports::AuditRecorder;
 use forge_core::{
@@ -38,13 +38,9 @@ pub const SWEEP: Duration = Duration::from_secs(30);
 /// Creates or updates the built-in profiles, adds the latest revision of
 /// every active profile to the engine and links every unexpired
 /// assignment. Run once at start.
-pub async fn load(
-    store: &dyn PermissionRepository,
-    policy: &forge_authz::PolicyEngine,
-    now: Timestamp,
-) -> anyhow::Result<()> {
+pub async fn load(store: &dyn PermissionRepository, policy: &dyn AccessPolicy, now: Timestamp) -> anyhow::Result<()> {
     for role in Role::ALL {
-        let actions = policy.role_actions(role)?;
+        let actions = policy.role_actions(role).map_err(engine_error)?;
         let id = PermissionProfileId::new();
         let p = PermissionProfile {
             id,
@@ -75,7 +71,7 @@ pub async fn load(
         }
 
         let Some(rev) = store.get_revision(p.id, p.revision).await? else { continue };
-        policy.add_profile_revision(p.id, rev.revision, &rev.actions)?;
+        policy.add_profile_revision(p.id, rev.revision, &rev.actions).map_err(engine_error)?;
         revisions.insert(p.id, rev.revision);
     }
 
@@ -85,7 +81,7 @@ pub async fn load(
         }
 
         if let Some(rev) = revisions.get(&a.profile_id) {
-            policy.link_assignment(&a, *rev)?;
+            policy.link_assignment(&a, *rev).map_err(engine_error)?;
         }
     }
 
@@ -94,13 +90,22 @@ pub async fn load(
     Ok(())
 }
 
+/// An engine error at start, with the engine's own text (the port wraps it
+/// as `DomainError::Internal`).
+fn engine_error(e: DomainError) -> anyhow::Error {
+    match e {
+        DomainError::Internal(m) => anyhow::Error::msg(m),
+        other => other.into(),
+    }
+}
+
 /// What the access functions read: the store, the policy engine and the
 /// clock. The handlers pass their area's state (S4); the sweep passes the
 /// server's.
 #[derive(Debug, Clone, Copy)]
 pub struct Deps<'a> {
     pub store: &'a dyn PermissionRepository,
-    pub policy: &'a forge_authz::PolicyEngine,
+    pub policy: &'a dyn AccessPolicy,
     pub clock: &'a dyn forge_core::Clock,
 }
 
@@ -123,17 +128,17 @@ pub async fn assign(state: Deps<'_>, a: &ProfileAssignment) -> DomainResult<()> 
     }
 
     let actions = current_actions(state, &p).await?;
-    state.policy.add_profile_revision(p.id, p.revision, &actions).map_err(DomainError::internal)?;
+    state.policy.add_profile_revision(p.id, p.revision, &actions)?;
 
     // Fails closed if the profile was archived or published meanwhile.
     state.store.create_assignment(a, p.revision).await?;
 
-    state.policy.link_assignment(a, p.revision).map_err(DomainError::internal)
+    state.policy.link_assignment(a, p.revision)
 }
 
 /// Unlinks and deletes an assignment. Idempotent.
 pub async fn unassign(state: Deps<'_>, id: forge_core::ProfileAssignmentId) -> DomainResult<bool> {
-    state.policy.unlink_assignment(id).map_err(DomainError::internal)?;
+    state.policy.unlink_assignment(id)?;
     state.store.delete_assignment(id).await
 }
 
@@ -164,13 +169,13 @@ pub async fn delete_group(state: Deps<'_>, group: GroupId) -> DomainResult<usize
     state.policy.drop_group(group);
 
     for a in state.store.list_assignments().await?.into_iter().filter(|a| a.group_id == Some(group)) {
-        state.policy.unlink_assignment(a.id).map_err(DomainError::internal)?;
+        state.policy.unlink_assignment(a.id)?;
     }
 
     let removed = state.store.delete_group(group).await?;
 
     for id in &removed {
-        state.policy.unlink_assignment(*id).map_err(DomainError::internal)?;
+        state.policy.unlink_assignment(*id)?;
     }
 
     Ok(removed.len())
@@ -202,12 +207,12 @@ pub async fn publish(
         created_by: by.to_string(),
         created_at: now,
     };
-    state.policy.add_profile_revision(profile.id, rev.revision, &rev.actions).map_err(DomainError::internal)?;
+    state.policy.add_profile_revision(profile.id, rev.revision, &rev.actions)?;
     state.store.publish_revision(&rev, now).await?;
 
     for a in state.store.list_assignments().await?.into_iter().filter(|a| a.profile_id == profile.id && !a.expired(now))
     {
-        state.policy.link_assignment(&a, rev.revision).map_err(DomainError::internal)?;
+        state.policy.link_assignment(&a, rev.revision)?;
     }
 
     Ok(rev)
@@ -219,7 +224,7 @@ pub async fn archive(state: Deps<'_>, profile: &PermissionProfile) -> DomainResu
     let mut n = 0;
 
     for a in state.store.list_assignments().await?.into_iter().filter(|a| a.profile_id == profile.id) {
-        state.policy.unlink_assignment(a.id).map_err(DomainError::internal)?;
+        state.policy.unlink_assignment(a.id)?;
         n += 1;
     }
 
@@ -231,14 +236,14 @@ pub async fn archive(state: Deps<'_>, profile: &PermissionProfile) -> DomainResu
 #[derive(Debug, Clone)]
 pub struct Sweeper {
     pub store: Arc<dyn PermissionRepository>,
-    pub policy: Arc<forge_authz::PolicyEngine>,
+    pub policy: Arc<dyn AccessPolicy>,
     pub clock: Arc<dyn Clock>,
     pub audit: Arc<dyn AuditRecorder>,
 }
 
 /// Removes assignments whose expiry passed; audited as the system.
 pub async fn sweep(state: &Sweeper) {
-    let deps = Deps { store: state.store.as_ref(), policy: &state.policy, clock: state.clock.as_ref() };
+    let deps = Deps { store: state.store.as_ref(), policy: state.policy.as_ref(), clock: state.clock.as_ref() };
     let now = state.clock.now();
 
     let all = match state.store.list_assignments().await {

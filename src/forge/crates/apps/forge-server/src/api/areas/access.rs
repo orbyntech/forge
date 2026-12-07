@@ -56,7 +56,7 @@ impl AccessState {
 impl Access {
     /// What the `crate::access` functions read.
     pub fn deps(&self) -> crate::access::Deps<'_> {
-        crate::access::Deps { store: &self.store, policy: &self.policy, clock: self.clock.as_ref() }
+        crate::access::Deps { store: &self.store, policy: self.policy.as_ref(), clock: self.clock.as_ref() }
     }
 }
 
