@@ -8,17 +8,17 @@
 //! expired.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
+use forge_core::model::AuditOutcome;
 use forge_core::permissions::{
     Assignee, PermissionProfile, PermissionRepository, ProfileAssignment, ProfileRevision, builtin_name,
 };
-use forge_core::{Action, DomainError, DomainResult, GroupId, PermissionProfileId, Principal, Role, Timestamp, UserId};
-use std::sync::Arc;
-
-use forge_core::Clock;
-use forge_core::model::AuditOutcome;
 use forge_core::ports::AuditRecorder;
+use forge_core::{
+    Action, Clock, DomainError, DomainResult, GroupId, PermissionProfileId, Principal, Role, Timestamp, UserId,
+};
 use tokio::sync::watch;
 
 /// Refuses an interactive sign-in for a service account (D-086). They have
