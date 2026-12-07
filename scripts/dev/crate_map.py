@@ -6,7 +6,9 @@ into the service crates they move to (refactor plan, step S1). This script
 counts, for each pair of groups, how often a module of one names a module of
 the other, so the map can be re-checked as the code changes, and lists every
 reference that leaves one area, which is step 1 of the plan's extraction
-procedure.
+procedure. With `--area`, it also lists the crates the area names that a
+service crate may not depend on (the HTTP stack, the store and the other
+adapters, and other service crates), which `crate::` paths do not show.
 
 A reference is one `crate::<module>` path (or `super::<module>` from a
 top-level file, or `crate::jobs::<job>` / `super::<job>` inside `jobs/`) on a
@@ -70,6 +72,23 @@ GROUPS: dict[str, list[str]] = {
     ],
 }
 SERVER = "server"
+
+# The service crate (or crates) each area moves into: an area may name them.
+OWN: dict[str, set[str]] = {
+    "identity": {"forge_identity"},
+    "health": {"forge_health", "forge_alerts"},
+}
+
+# Crates a service crate depends on only through `forge-core` ports. The
+# protocol crates and `forge_secrets` are allowed (existing service crates
+# use them).
+FORBIDDEN = (
+    "axum", "hyper", "tower", "tower_http", "sqlx", "forge_store", "forge_docker", "forge_ssh",
+    "forge_analytics", "forge_analytics_proto", "forge_authz", "forge_alerts", "forge_audit", "forge_jobs",
+    "forge_pki", "forge_plugin_host", "forge_files", "forge_health", "forge_rules", "forge_identity",
+    "forge_file_gateway",
+)
+EXTERNAL_RE = re.compile(r"\b(" + "|".join(FORBIDDEN) + r")::")
 
 MODULE_OF = {m: g for g, mods in GROUPS.items() for m in mods}
 PATH_RE = re.compile(r"\b(crate|super)::(\{[^}]*\}|\w+)(?:::(\{[^}]*\}|\w+))?")
@@ -164,6 +183,26 @@ def references() -> list[tuple[str, str, Path, int, str]]:
     return out
 
 
+def external(area: str) -> list[tuple[str, str, Path, int, str]]:
+    """(module, crate, file, line number, line) for each forbidden crate an area's module names."""
+    out = []
+
+    for path in sorted(SRC.rglob("*.rs")):
+        if path.name == "tests.rs" or path.name.endswith("_tests.rs") or "tests" in path.relative_to(SRC).parts[:-1]:
+            continue
+
+        here = module_of_file(path)
+
+        if group_of(here) != area:
+            continue
+
+        for n, line in enumerate(production(path.read_text(encoding="utf-8")), 1):
+            for krate in sorted(set(EXTERNAL_RE.findall(line)) - OWN.get(area, set())):
+                out.append((here, krate, path, n, line.strip()))
+
+    return out
+
+
 def matrix(refs) -> None:
     names = [*GROUPS, SERVER]
     counts = collections.Counter((group_of(f), group_of(t)) for f, t, *_ in refs)
@@ -196,6 +235,9 @@ def main() -> int:
 
     if args.area:
         listing(refs, lambda f, t: f == args.area and t != args.area)
+
+        for f, krate, path, n, line in external(args.area):
+            print(f"{args.area}:{f} -> crate {krate}  {path.relative_to(RUST)}:{n}  {line[:110]}")
     elif args.pair:
         a, b = args.pair
         listing(refs, lambda f, t: {f, t} == {a, b})
