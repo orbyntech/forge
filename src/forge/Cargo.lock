@@ -2479,19 +2479,23 @@ dependencies = [
 name = "forge-identity"
 version = "0.0.3"
 dependencies = [
+ "anyhow",
  "argon2",
  "async-trait",
+ "flate2",
  "forge-core",
  "forge-secrets",
  "forge-store",
  "openidconnect",
  "reqwest",
  "ring",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml",
  "tracing",
  "url",
 ]

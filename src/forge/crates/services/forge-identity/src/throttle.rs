@@ -1,6 +1,6 @@
 //! Login throttling: bounds online password guessing per account, per
 //! client address and per account-and-address. The client address itself
-//! comes from [`crate::client_addr`].
+//! comes from `forge-server`'s `client_addr`.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
