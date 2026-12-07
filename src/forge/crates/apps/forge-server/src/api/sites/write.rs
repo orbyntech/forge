@@ -9,15 +9,15 @@ use forge_core::ports::SiteRepository;
 use forge_core::{Action, ServerId, WorkspaceId};
 use serde_json::{Value, json};
 
+use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 
 /// Creates an endpoint.
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(mut input): Json<SiteInput>,
@@ -58,7 +58,7 @@ pub async fn create(
 
 /// Updates an endpoint.
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,
@@ -104,7 +104,7 @@ pub(crate) fn audit_detail(input: &SiteInput) -> Value {
 
 /// Deletes an endpoint.
 pub async fn delete(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,
@@ -136,7 +136,7 @@ use forge_core::model::domain_key;
 
 /// Writes `site` and claims its domains in one transaction (D-203): the
 /// database refuses a domain another save claimed after the check above.
-pub(crate) async fn save_claiming(state: &AppState, site: &Site) -> ApiResult<()> {
+pub(crate) async fn save_claiming(state: &IngressArea, site: &Site) -> ApiResult<()> {
     let Err(taken) = state.store.save_site_claiming(site).await? else { return Ok(()) };
     let owner = state.store.get_site(&taken.site_id).await?.map_or(taken.site_id.clone(), |s| s.name);
 
@@ -198,7 +198,7 @@ pub(crate) fn edges_of(site: &Site) -> Vec<ServerId> {
 }
 
 /// Current edges: the cluster profile's when the site belongs to a cluster.
-pub(crate) async fn current_edges(state: &AppState, site: &Site) -> ApiResult<Vec<ServerId>> {
+pub(crate) async fn current_edges(state: &IngressArea, site: &Site) -> ApiResult<Vec<ServerId>> {
     let Some(c) = site.config["cluster_id"].as_str().and_then(|c| c.parse().ok()) else { return Ok(edges_of(site)) };
     let Some((profile, _)) = super::ingress::load_profile(state, c).await? else { return Ok(edges_of(site)) };
 
@@ -208,7 +208,7 @@ pub(crate) async fn current_edges(state: &AppState, site: &Site) -> ApiResult<Ve
 /// Authorizes taking `site` on or off its edges. Nothing is changed before
 /// every check passed; a site without edges is refused.
 pub(crate) async fn authorize_edges(
-    state: &AppState,
+    state: &IngressArea,
     caller: &Caller,
     site: &Site,
     action: &str,

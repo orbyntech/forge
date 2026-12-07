@@ -27,7 +27,7 @@ use tokio::sync::watch;
 
 use super::fabric_reconcile::AppliedBy;
 use super::sites::run_as;
-use crate::state::AppState;
+use crate::api::areas::{IngressArea, IngressState};
 
 const TICK: Duration = Duration::from_secs(15);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -55,7 +55,7 @@ pub fn zone_for<'a>(domain: &str, zones: &'a [String]) -> Option<&'a String> {
 /// Writes the records for every endpoint of the cluster. Never fails the
 /// caller: the result (per record) is returned and stored in the status.
 pub async fn publish(
-    state: &AppState,
+    state: &IngressArea,
     cluster: ClusterId,
     profile: &ClusterProfile,
     status: &Value,
@@ -128,7 +128,7 @@ pub async fn publish(
 }
 
 /// One check of an edge: agent online and port 80 open on its public address.
-async fn probe(state: &AppState, server_id: &str, public_ip: Option<&str>) -> (bool, Option<String>) {
+async fn probe(state: &IngressArea, server_id: &str, public_ip: Option<&str>) -> (bool, Option<String>) {
     let Ok(id) = server_id.parse::<ServerId>() else { return (false, Some("invalid id".into())) };
     match state.store.get_server(id).await {
         Ok(s) if s.status == AgentStatus::Online => {}
@@ -161,7 +161,7 @@ async fn probe(state: &AppState, server_id: &str, public_ip: Option<&str>) -> (b
 }
 
 /// One pass over a cluster: probe, update health, republish on change.
-async fn check_cluster(state: &AppState, cluster: ClusterId) -> Result<(), String> {
+async fn check_cluster(state: &IngressArea, cluster: ClusterId) -> Result<(), String> {
     let Some((profile, mut status)) = super::ingress::load_profile(state, cluster).await.map_err(|e| e.message)? else {
         return Ok(());
     };
@@ -235,7 +235,7 @@ async fn check_cluster(state: &AppState, cluster: ClusterId) -> Result<(), Strin
 }
 
 /// Background loop.
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn run(state: IngressState, mut shutdown: watch::Receiver<bool>) {
     let mut tick = tokio::time::interval(TICK);
 
     loop {

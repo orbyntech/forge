@@ -113,13 +113,13 @@ pub struct Services {
     pub registries: Arc<crate::registries::RegistryService>,
     /// Docker images, volumes and networks on nodes (D-157).
     pub docker_resources: Arc<crate::docker_resources::DockerResources>,
-    /// Ingress endpoint checks: static roots and basic-auth users (D-169).
-    pub endpoints: Arc<crate::endpoints::EndpointService>,
     /// RustFS containers on nodes, settings after install, IAM (D-170).
     /// Adopting a running container as a service (D-180).
     pub service_adopt: Arc<crate::service_adopt::AdoptService>,
     /// Adopts the containers of removed object stores (D-180).
     pub store_upgrade: Arc<crate::store_upgrade::StoreUpgrade>,
+    /// The ingress area's state (S4): sites, routing, certificates.
+    pub ingress: crate::api::areas::IngressState,
     /// The nodes area's state (S4): servers, facts, names, agents, fabric.
     pub nodes: crate::api::areas::NodesState,
     /// The health and alerting area's state (S4): alerts, notifications,
@@ -820,6 +820,14 @@ impl Services {
             reconciler: reconciler.clone(),
             sign_in: sign_in.clone(),
         });
+        let ingress = crate::api::areas::IngressState::new(crate::api::areas::IngressArea {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            envelope: envelope.clone(),
+            endpoints,
+            telemetry: telemetry.clone(),
+            swarm: swarm.clone(),
+        });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
@@ -872,7 +880,6 @@ impl Services {
             swarm,
             swarm_stacks,
             docker_resources,
-            endpoints,
             store_upgrade,
             service_adopt,
             registries,
@@ -881,6 +888,7 @@ impl Services {
             limiter: crate::net_access::Limiter::default(),
             enroll_attempts: crate::rate_limit::Windows::default(),
             health_area,
+            ingress,
             nodes,
             system_email,
             sftp_host_key,

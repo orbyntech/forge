@@ -20,10 +20,10 @@ use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::agent_command::certificate_aad;
-use crate::state::AppState;
 
 #[derive(Deserialize, schemars::JsonSchema)]
 pub struct Upload {
@@ -151,7 +151,7 @@ fn view(c: &TlsCertificate, used_by: &[String], now: Timestamp) -> Value {
 /// Per uploaded certificate, the endpoints that serve it: every endpoint
 /// with `whole`, else only those the caller may view.
 async fn usage(
-    state: &AppState,
+    state: &IngressArea,
     caller: &Caller,
     whole: bool,
 ) -> ApiResult<std::collections::HashMap<String, Vec<String>>> {
@@ -170,7 +170,7 @@ async fn usage(
     Ok(out)
 }
 
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
+pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
     // `view` on the workspace shows every certificate. Any other member of
     // the workspace sees the certificates the endpoints they may view serve
     // (and only those endpoints in "used by"). Without any role here the
@@ -196,7 +196,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
 }
 
 /// Loads a certificate of this workspace (for endpoint validation).
-pub async fn load(state: &AppState, ws: WorkspaceId, id: &str) -> ApiResult<TlsCertificate> {
+pub async fn load(state: &IngressArea, ws: WorkspaceId, id: &str) -> ApiResult<TlsCertificate> {
     let id: CertificateId = id.parse().map_err(|_| ApiError::bad_request("invalid certificate id"))?;
     match state.store.get_certificate(id).await? {
         Some(c) if c.workspace_id == ws => Ok(c),
@@ -205,7 +205,7 @@ pub async fn load(state: &AppState, ws: WorkspaceId, id: &str) -> ApiResult<TlsC
 }
 
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(req): Json<Upload>,
@@ -250,7 +250,7 @@ pub async fn create(
 }
 
 pub async fn delete(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,

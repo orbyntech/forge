@@ -11,16 +11,16 @@ use forge_core::{Action, ServerId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 use super::*;
 use forge_core::EntityRef;
 
 /// Applies an endpoint's configuration to its edges.
 pub async fn apply(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,
@@ -62,7 +62,7 @@ pub async fn apply(
 
 /// Removes an endpoint's configuration from its edges.
 pub async fn remove(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,
@@ -85,7 +85,7 @@ pub async fn remove(
 /// `POST /sites/{id}/cache/clear`: empties the endpoint's proxy cache on
 /// every edge (`proxy.manage` on each).
 pub async fn clear_cache(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,
@@ -145,7 +145,7 @@ pub struct LogQuery {
 /// file's size. Needs `server.manage` on that edge; only this endpoint's log
 /// files can be read.
 pub async fn logs(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<String>,
@@ -187,7 +187,7 @@ pub async fn logs(
 }
 
 /// The DNS server of the site's cluster profile, if the profile publishes DNS.
-pub(crate) async fn profile_dns_zone_server(state: &AppState, site: &Site) -> Option<String> {
+pub(crate) async fn profile_dns_zone_server(state: &IngressArea, site: &Site) -> Option<String> {
     let cluster = site.config["cluster_id"].as_str()?.parse().ok()?;
     let (profile, _) = super::ingress::load_profile(state, cluster).await.ok()??;
 
@@ -196,7 +196,7 @@ pub(crate) async fn profile_dns_zone_server(state: &AppState, site: &Site) -> Op
 
 /// Points every domain of the site at the edge addresses.
 pub(crate) async fn publish_dns(
-    state: &AppState,
+    state: &IngressArea,
     caller: &Caller,
     spec: &SiteSpec,
     d: &DnsConfig,
@@ -226,7 +226,7 @@ pub(crate) async fn publish_dns(
 
 /// Runs a DNS operation for an endpoint.
 pub async fn dns(
-    State(state): State<AppState>,
+    State(state): State<IngressState>,
     caller: Caller,
     Path(server): Path<ServerId>,
     Json(op): Json<Value>,

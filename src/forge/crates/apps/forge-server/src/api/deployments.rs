@@ -485,7 +485,7 @@ impl ApiEffects {
 #[async_trait]
 impl RolloutEffects for ApiEffects {
     async fn reapply_endpoints(&self, app: ServiceId) -> DomainResult<Vec<String>> {
-        super::sites::reapply_for_app(&self.state()?, app).await
+        super::sites::reapply_for_app(&self.state()?.ingress, app).await
     }
 
     async fn push_health(&self, app: ServiceId, server: ServerId) {
@@ -499,8 +499,9 @@ impl RolloutEffects for ApiEffects {
 
     async fn traffic(&self, app: ServiceId, copies: &[cat::Target], since: Timestamp) -> DomainResult<TrafficSample> {
         let state = self.state()?;
-        let resolver =
-            super::routing::Resolver::new(&state).await.map_err(|e| forge_core::DomainError::Internal(e.message))?;
+        let resolver = super::routing::Resolver::new(&state.ingress)
+            .await
+            .map_err(|e| forge_core::DomainError::Internal(e.message))?;
         let slots = state.store.list_slots(app).await?;
         let mut wanted = std::collections::HashSet::new();
 

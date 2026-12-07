@@ -24,9 +24,9 @@ use forge_core::ports::{
 use forge_core::{Action, ClusterId, EntityKind, EntityRef, ServiceId};
 use serde_json::{Value, json};
 
+use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// One resolved hop to a backend.
 #[derive(Debug, Clone)]
@@ -91,7 +91,7 @@ impl Resolver {
     /// Node addresses: the fabric address of nodes whose mesh is up in their
     /// cluster's network, and every node's own address. Which one a target
     /// gets depends on the edges ([`Self::for_edges`]).
-    pub async fn new(state: &AppState) -> ApiResult<Self> {
+    pub async fn new(state: &IngressArea) -> ApiResult<Self> {
         let mut mesh: HashMap<String, (ClusterId, String)> = HashMap::new();
         let mut domains = HashMap::new();
 
@@ -141,7 +141,7 @@ impl Resolver {
 
     /// Expands one target. `standby` marks every resulting upstream standby
     /// (a target listed under standby targets).
-    pub async fn expand(&self, state: &AppState, t: &Target, standby: bool) -> ApiResult<Vec<Upstream>> {
+    pub async fn expand(&self, state: &IngressArea, t: &Target, standby: bool) -> ApiResult<Vec<Upstream>> {
         match t {
             Target::App { service_id, port } => {
                 if *port == 0 {
@@ -216,7 +216,7 @@ impl Resolver {
     /// answers there whichever node runs the tasks.
     async fn swarm_upstreams(
         &self,
-        state: &AppState,
+        state: &IngressArea,
         cluster: ClusterId,
         port: u16,
         standby: bool,
@@ -246,7 +246,7 @@ impl Resolver {
     /// `(active, standby)` upstream lists for Nginx.
     pub async fn upstreams(
         &self,
-        state: &AppState,
+        state: &IngressArea,
         targets: &[Target],
         standby: &[Target],
     ) -> ApiResult<(Vec<String>, Vec<String>)> {
@@ -255,7 +255,7 @@ impl Resolver {
     }
 
     /// Upstream lists for Nginx, with the weights of active copies.
-    pub async fn resolve(&self, state: &AppState, targets: &[Target], standby: &[Target]) -> ApiResult<Resolved> {
+    pub async fn resolve(&self, state: &IngressArea, targets: &[Target], standby: &[Target]) -> ApiResult<Resolved> {
         let mut act = Vec::new();
         let mut sby = Vec::new();
         let mut weights = std::collections::BTreeMap::new();
@@ -319,7 +319,7 @@ impl Resolver {
 
 /// `<app>.<environment>.<cluster domain>` when the cluster has a network.
 /// `None` when the service is gone.
-async fn internal_name(state: &AppState, r: &Resolver, app: ServiceId) -> ApiResult<Option<(String, String)>> {
+async fn internal_name(state: &IngressArea, r: &Resolver, app: ServiceId) -> ApiResult<Option<(String, String)>> {
     let Some(a) = state.store.get_service(app).await? else { return Ok(None) };
     let ns = state.store.get_environment(a.environment_id).await?;
     let name = match ns.cluster_id.and_then(|c| r.domains.get(&c)) {
@@ -330,7 +330,11 @@ async fn internal_name(state: &AppState, r: &Resolver, app: ServiceId) -> ApiRes
     Ok(Some((a.name, name)))
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
+pub async fn get(
+    State(state): State<IngressState>,
+    caller: Caller,
+    Path(id): Path<ClusterId>,
+) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::new(EntityKind::Cluster, id)).await?;
     let cluster = state.store.get_cluster(id).await?;
     let r = Resolver::new(&state).await?;
