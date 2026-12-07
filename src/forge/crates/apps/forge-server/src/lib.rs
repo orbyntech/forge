@@ -82,6 +82,7 @@ pub mod swarm_stacks;
 pub mod system_audit;
 pub mod tag_watch;
 mod tasks;
+pub mod telemetry_nodes;
 pub mod tunnels;
 pub mod ui_embed;
 pub mod update;

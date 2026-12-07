@@ -11,7 +11,6 @@ use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use forge_core::analytics::{ContainerHistory, MAX_HISTORY_CONTAINERS};
-use forge_core::ports::ServerRepository;
 use forge_core::{Action, EntityRef, ServerId};
 use serde::Deserialize;
 use serde_json::json;
@@ -88,7 +87,7 @@ pub async fn get_settings(
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<ContainerTelemetrySettings>> {
     caller.authorize(Action::View, EntityRef::server(id)).await?;
-    state.store.get_server(id).await?;
+    state.nodes.node(id).await?;
 
     Ok(Json(state.container_telemetry.settings(id).await.map_err(telemetry_error)?))
 }
@@ -119,7 +118,7 @@ pub async fn put_settings(
 ) -> ApiResult<Json<ContainerTelemetrySettings>> {
     let body = ContainerTelemetrySettings { enabled: body.enabled, exclude: body.exclude };
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
-    let server = state.store.get_server(id).await?;
+    let server = state.nodes.node(id).await?;
     let (old, new) = state.container_telemetry.set_settings(id, body).await.map_err(telemetry_error)?;
     caller
         .audit(

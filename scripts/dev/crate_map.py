@@ -61,7 +61,7 @@ GROUPS: dict[str, list[str]] = {
     "remote": ["tunnels", "container_exec", "docker_engine", "file_transport"],
     "telemetry": [
         "analytics_control", "analytics_install", "analytics_tuning", "analytics_worker", "logs", "log_signals",
-        "container_telemetry", "metrics",
+        "container_telemetry", "metrics", "telemetry_nodes",
     ],
     "identity": [
         "throttle", "challenge", "captcha", "password_recovery", "mfa_config", "access", "console_access",
