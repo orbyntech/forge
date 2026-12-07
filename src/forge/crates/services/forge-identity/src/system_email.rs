@@ -275,6 +275,9 @@ impl SystemEmail {
             return Err(TestSendError::Throttled { report: self.reported.first(&key, now) });
         }
 
+        // Allowed again: the next time the limit trips is reported.
+        self.reported.forget(&key);
+
         let mail = DirectMail {
             to: to.to_owned(),
             subject: "[TEST] System email from Orbyn Forge".into(),

@@ -181,6 +181,9 @@ impl LoginThrottle {
             return StepUpCode::Throttled { report: self.reported.first(&key, now) };
         }
 
+        // Allowed again: the next lockout is a new one and is reported.
+        self.reported.forget(&key);
+
         if !verify.await {
             self.record_failure(&key);
 
