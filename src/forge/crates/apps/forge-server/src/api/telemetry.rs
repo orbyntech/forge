@@ -22,7 +22,6 @@ use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::metrics::{ProbeRun, Sample};
-use crate::state::AppState;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MetricsQuery {
@@ -214,22 +213,19 @@ pub struct ProbeRequest {
     pub count: Option<u32>,
 }
 
-/// Keeps `AppState`: it runs its check through the shared node command
-/// runner (`sites::run_on_node`), which is not yet behind a port.
 pub async fn probe(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     body: Option<Json<ProbeRequest>>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
-    let area = &state.telemetry_area;
-    let node = area.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::bad_request("the node's agent must be online to run checks"));
     }
 
-    let peers = peers(area, &caller, &node).await?;
+    let peers = peers(&state, &caller, &node).await?;
     if peers.is_empty() {
         return Err(ApiError::bad_request("this node has no peers: add it to a cluster first"));
     }

@@ -140,7 +140,7 @@
     "map_err_to_string": 55,
     "result_string": 65,
     "services_pub_fields": 55,
-    "state_store_in_api": 499,
+    "state_store_in_api": 500,
     "system_clock": 80,
     "too_many_arguments": 6,
     "unwrap_or_default": 226
