@@ -40,6 +40,7 @@ Library crates:
 | `forge-analytics-duckdb` | DuckDB adapter of `AnalyticsStore` and `SpoolFileWriter`: one DuckDB file per UTC day and family, one writer thread, hourly rollups, retention and compaction (D-143). Linked only into the worker |
 | `forge-secrets` | Envelope encryption (AES-256-GCM via `ring`), pluggable key providers |
 | `forge-identity` | Passwords (Argon2id), TOTP, sessions, CSRF, OAuth 2.1 + PKCE, OIDC SSO, passkeys; sign-in protection (throttles, proof-of-work challenges, image CAPTCHA), password recovery and the system email, the MFA setting, access assignments and console access |
+| `forge-telemetry` | Node and container metrics in memory, service logs and their ingest keys, saved log filters (signals), the analytics worker's supervisor and client, and the analytics settings changed at runtime (D-128, D-136, D-141) |
 | `forge-plugin-host` | Manifest, signatures, lifecycle, permissions, quarantine, runner supervision |
 | `forge-sdk` | WIT interfaces and Rust SDK for plugin authors |
 | `forge-catalog` | App Store catalog (manifests, typed parameters, recipes) and service specs shared by the control plane and the root helper |
@@ -55,7 +56,7 @@ A crate may depend only on layers above it in this table.
 | --- | --- | --- | --- |
 | Domain | `domain/` | `forge-core`: types, typed ids, ports (traits). No I/O | Nothing in the workspace |
 | Protocol | `protocol/` | `forge-proto`, `forge-analytics-proto`, `forge-sdk`, `forge-catalog` | Domain |
-| Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules` | Domain, protocol, other services |
+| Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules`, `forge-telemetry` | Domain, protocol, other services |
 | Adapters | `adapters/` | `forge-store`, `forge-ssh`, `forge-docker`, `forge-analytics`, `forge-analytics-duckdb` | Domain, protocol, `forge-secrets` and `forge-pki` |
 | Apps | `apps/` | `forge-server`, `forge-agent`, `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` | Everything |
 
@@ -675,8 +676,9 @@ three application crates.
 | `forge-cli` | 0.9 MB in 44 files | Command files of about 2,000 lines |
 | `forge-catalog` | 0.8 MB in 32 files | Filed under `protocol/`, but holds domain logic for sites, stacks, compose, Swarm, ingress and rollout planning |
 
-Extracted so far: sign-in into `forge-identity` (S5). Its state struct,
-`SignIn`, holds ports wired in `state.rs` and no store.
+Extracted so far: sign-in into `forge-identity` (S5) and telemetry into
+`forge-telemetry` (S6). Their state structs, `SignIn` and `TelemetryArea`,
+hold ports and handles wired in `state.rs` and no store.
 
 Because feature logic and the concrete store share the `forge-server` crate,
 the compiler cannot stop a handler or a feature module from using the store
@@ -705,9 +707,9 @@ or the server's state.
 | `forge-workloads` (new) | Services, releases, the reconciler, registries, watched tags, deploy webhooks | `deploy`, `reconcile`, `service_*`, `privileged_approval`, `tag_watch`, `registries`, `container_runtime`, `docker_resources`, `webhooks`, `app_roots`, `store_upgrade`; jobs `app`, `deploy`, `docker_op` |
 | `forge-stacks` (new) | Compose stacks, Swarm stacks and Swarm-mode services | `stacks`, `stack_*`, `swarm_stacks`; jobs `stack*`, `swarm_rollout`, `swarm_service`, `swarm_stack` |
 | `forge-ingress` (new) | Sites, endpoints, routing, certificates, ingress DNS | `endpoints`, and the logic now in `api/sites.rs`, `api/routing.rs`, `api/ingress*.rs`, `api/cert*.rs` |
-| `forge-nodes` (new) | Enrollment, node facts, agent keys and updates, local names, the cluster fabric, Swarm cluster membership, packages | `agent_keys`, `agent_update_*`, `facts`, `names`, `node_rpc`, `metrics`, `swarm`, and the logic in `api/fabric*.rs`; jobs `node_*`, `agent_*`, `package`, `docker_endpoint`, `swarm` (`swarm.member`) |
+| `forge-nodes` (new) | Enrollment, node facts, agent keys and updates, local names, the cluster fabric, Swarm cluster membership, packages | `agent_keys`, `agent_update_*`, `facts`, `names`, `node_rpc`, `swarm`, and the logic in `api/fabric*.rs`; jobs `node_*`, `agent_*`, `package`, `docker_endpoint`, `swarm` (`swarm.member`) |
 | `forge-remote` (new) | Terminals, port tunnels, container shells, the Docker Engine API | `tunnels`, `container_exec`, `docker_engine`, `file_transport`, and the logic in `api/terminal.rs` and `api/tunnels.rs` |
-| `forge-telemetry` (new) | Analytics control, the worker supervisor and client, service logs, log signals | `analytics_*`, `analytics_worker/`, `logs`, `log_signals`, `container_telemetry` |
+| `forge-telemetry` (done, S6) | Analytics control, the worker supervisor and client, service logs, log signals, node and container metrics | `analytics_*`, `analytics_worker/`, `logs`, `log_signals`, `container_telemetry`, `metrics`, `telemetry_nodes` moved in; the telemetry handlers reach storage only through ports |
 | `forge-identity` (done, S5) | Sign-in | `throttle`, `challenge`, `captcha`, `password_recovery`, `mfa_config`, `access`, `console_access`, `system_email` moved in; the sign-in handlers reach storage only through ports |
 | `forge-health`, `forge-alerts` (exist) | Health and alerting | gain `health_ingest`, `health_secrets`, `app_health_status`, `measures`, `alerting`, `notifying`, `notify_mail` |
 

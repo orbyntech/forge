@@ -728,7 +728,7 @@ its own.
 | S3 | Job handler registration | M | Done: held after S2; each extraction exports its handler list |
 | S4 | Per-feature state | M | Done: every handler takes its area's state (13 areas); `Platform.store` stays public until S12 |
 | S5 | Sign-in into `forge-identity` | L | Done: eight modules moved; the sign-in state holds ports, no store (#212 to #224 and the step 5 and 6 pull requests) |
-| S6 | `forge-telemetry` | L | Open |
+| S6 | Telemetry into `forge-telemetry` | L | Done: nine modules and `AnalyticsEngine` moved; the telemetry state holds ports and handles, no store (#234 to #237 and the step 6 pull request) |
 | S7 | `forge-remote` | L | Open |
 | S8 | Health and alerting | L | Open |
 | S9 | `forge-nodes` | L | Open |
