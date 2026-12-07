@@ -225,9 +225,11 @@ member.
 :::caution
 A token acts as the service account until it expires or you revoke it.
 Keep each account's profile as narrow as the job allows, issue one token per
-pipeline, and revoke tokens you no longer use. Tokens never hold MFA, so
-MFA-guarded actions (terminals, package installs, vault reveals) stay out of
-reach of automation unless MFA is turned off for the server.
+pipeline, and revoke tokens you no longer use. A normal token never holds
+MFA, so MFA-guarded actions (terminals, package installs, vault reveals, and
+revoking or removing a node) stay out of reach of automation unless the
+token is elevated (with `[security] allow_elevated_tokens` on) or MFA is
+turned off for the server.
 :::
 
 ## Change a profile
