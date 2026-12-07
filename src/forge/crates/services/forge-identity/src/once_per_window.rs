@@ -29,6 +29,7 @@ impl OncePerWindow {
     /// its window. A poisoned lock reports, so a refusal is never lost.
     pub fn first(&self, key: &str, now: Timestamp) -> bool {
         let Ok(mut map) = self.reported.lock() else { return true };
+
         // A report from the future (the clock stepped back) is stale.
         let fresh = |at: &Timestamp| (0..self.window_ms).contains(&now.0.saturating_sub(at.0));
 
