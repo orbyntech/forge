@@ -15,6 +15,19 @@ pub const MAX_PER_ADDRESS: u32 = 50;
 /// Failures for one account from all addresses (distributed guessing). Far
 /// above [`MAX_FAILURES`], so one attacker cannot lock the owner out.
 pub const MAX_PER_ACCOUNT: u32 = 100;
+/// Wrong device codes a signed-in person may enter in 15 minutes.
+const MAX_WRONG_DEVICE_CODES: u32 = 10;
+
+/// What a person's device-code lookup found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeviceCodeLookup<T> {
+    /// The code names a pending request.
+    Found(T),
+    /// No pending request has that code; the failure was counted.
+    Unknown,
+    /// Too many wrong codes; the lookup did not run.
+    Throttled,
+}
 
 /// One throttle key of a sign-in attempt with its limit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +128,26 @@ impl LoginThrottle {
         let (_, cutoff, _) = counts.select_nth_unstable(nth);
         let cutoff = *cutoff;
         map.retain(|_, v| *v > cutoff);
+    }
+
+    /// Looks up a device code for `user`, counting wrong codes per person.
+    pub fn device_code_lookup<T>(
+        &self,
+        user: forge_core::UserId,
+        lookup: impl FnOnce() -> Option<T>,
+    ) -> DeviceCodeLookup<T> {
+        let key = format!("device:{user}");
+        if !self.allowed_up_to(&key, MAX_WRONG_DEVICE_CODES) {
+            return DeviceCodeLookup::Throttled;
+        }
+
+        match lookup() {
+            Some(found) => DeviceCodeLookup::Found(found),
+            None => {
+                self.record_failure(&key);
+                DeviceCodeLookup::Unknown
+            }
+        }
     }
 
     pub fn reset(&self, key: &str) {
