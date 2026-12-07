@@ -310,7 +310,8 @@ async fn main() -> anyhow::Result<()> {
         Cmd::AgentKey(cmd) => agent_key(config, cmd).await?,
         Cmd::Db(cmd) => db_command(&config, cmd).await?,
         Cmd::Analytics(AnalyticsCmd::Install { binary, sha256 }) => {
-            let paths = forge_server::analytics_install::paths(&config.data_dir, config.analytics.embedded_binary.clone());
+            let paths =
+                forge_server::analytics_install::paths(&config.data_dir, config.analytics.embedded_binary.clone());
             let target = paths.binary.clone();
             tokio::task::spawn_blocking(move || forge_server::analytics_install::install(&paths, &binary, &sha256))
                 .await??;

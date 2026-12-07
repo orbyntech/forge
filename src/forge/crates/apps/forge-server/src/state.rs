@@ -1039,7 +1039,10 @@ fn analytics_worker_config(
             }
 
             StoreSelection::Embedded {
-                paths: Box::new(crate::analytics_install::paths(&config.data_dir, config.analytics.embedded_binary.clone())),
+                paths: Box::new(crate::analytics_install::paths(
+                    &config.data_dir,
+                    config.analytics.embedded_binary.clone(),
+                )),
                 port: config.analytics.embedded_port,
                 database: config.analytics_name(),
             }
