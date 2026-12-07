@@ -165,7 +165,7 @@ impl Services {
             );
         }
 
-        let tuning_defaults = crate::analytics_tuning::from_config(&config);
+        let tuning_defaults = config.analytics.tuning();
         let tuning_overrides = crate::analytics_tuning::load(&store).await?;
         let (tuning_tx, tuning_rx) = tokio::sync::watch::channel(tuning_defaults.with(&tuning_overrides));
         let worker_config = analytics_worker_config(&config, *tuning_rx.borrow()).context("analytics settings")?;
@@ -1039,7 +1039,10 @@ fn analytics_worker_config(
             }
 
             StoreSelection::Embedded {
-                paths: Box::new(crate::analytics_install::paths(config)),
+                paths: Box::new(crate::analytics_install::paths(
+                    &config.data_dir,
+                    config.analytics.embedded_binary.clone(),
+                )),
                 port: config.analytics.embedded_port,
                 database: config.analytics_name(),
             }

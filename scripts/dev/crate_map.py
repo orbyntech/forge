@@ -53,7 +53,7 @@ GROUPS: dict[str, list[str]] = {
     ],
     "ingress": ["endpoints"],
     "nodes": [
-        "agent_keys", "agent_update_overview", "agent_update_policy", "facts", "names", "node_rpc", "metrics",
+        "agent_keys", "agent_update_overview", "agent_update_policy", "facts", "names", "node_rpc",
         "swarm", "jobs::swarm",
         "jobs::node_bootstrap", "jobs::node_op", "jobs::agent_command", "jobs::agent_rollout",
         "jobs::agent_update", "jobs::package", "jobs::docker_endpoint", "jobs::diagnostics",
@@ -61,7 +61,7 @@ GROUPS: dict[str, list[str]] = {
     "remote": ["tunnels", "container_exec", "docker_engine", "file_transport"],
     "telemetry": [
         "analytics_control", "analytics_install", "analytics_tuning", "analytics_worker", "logs", "log_signals",
-        "container_telemetry",
+        "container_telemetry", "metrics",
     ],
     "identity": [
         "throttle", "challenge", "captcha", "password_recovery", "mfa_config", "access", "console_access",

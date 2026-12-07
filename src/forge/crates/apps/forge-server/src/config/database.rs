@@ -31,9 +31,7 @@ pub struct DatabaseSettings {
 }
 
 /// Which engine stores analytics (node history, logs).
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize, clap::ValueEnum, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AnalyticsEngine {
     /// No analytics: live views only.
@@ -42,7 +40,6 @@ pub enum AnalyticsEngine {
     /// supervised process; the engine is a separate download). `chdb` is
     /// accepted as an alias.
     #[serde(alias = "chdb")]
-    #[value(alias = "chdb")]
     Embedded,
     /// A ClickHouse server, local or remote.
     Clickhouse,

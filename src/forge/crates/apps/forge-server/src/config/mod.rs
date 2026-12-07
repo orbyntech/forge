@@ -1,5 +1,6 @@
 //! Control-plane configuration (`forge.toml`, overridable by environment).
 
+mod analytics;
 mod database;
 mod load;
 mod mode;

@@ -2,17 +2,16 @@
 //! place. The analytics worker runs it (D-141); forge-server only knows
 //! where it lives.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use forge_analytics_proto::config::EmbeddedPaths;
 
-use crate::config::ServerConfig;
-
-/// The embedded engine's files under `<data_dir>/analytics`.
+/// The embedded engine's files under `<data_dir>/analytics`; `binary` is
+/// `[analytics] embedded_binary`.
 #[must_use]
-pub fn paths(config: &ServerConfig) -> EmbeddedPaths {
-    EmbeddedPaths::under(&config.data_dir.join("analytics"), config.analytics.embedded_binary.clone())
+pub fn paths(data_dir: &Path, binary: Option<PathBuf>) -> EmbeddedPaths {
+    EmbeddedPaths::under(&data_dir.join("analytics"), binary)
 }
 
 /// Copies the engine binary into place after checking its SHA-256. Blocking.
@@ -44,8 +43,7 @@ mod tests {
     #[test]
     fn install_checks_the_hash() {
         let dir = tempfile::tempdir().unwrap();
-        let c = ServerConfig { data_dir: dir.path().to_path_buf(), ..ServerConfig::default() };
-        let p = paths(&c);
+        let p = paths(dir.path(), None);
         let src = dir.path().join("ch");
         std::fs::write(&src, b"engine").unwrap();
         assert!(install(&p, &src, "00").is_err());

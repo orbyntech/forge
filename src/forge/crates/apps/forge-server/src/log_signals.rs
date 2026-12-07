@@ -11,8 +11,6 @@ use forge_core::log_signals::{
 };
 use forge_core::{Clock, DomainError, LogSignalId, UserId};
 
-use crate::error::ApiError;
-
 /// Audit action: a signal was saved.
 pub const AUDIT_SIGNAL_CREATE: &str = "user.log_signal.create";
 /// Audit action: a signal was renamed or its filter changed.
@@ -44,22 +42,6 @@ impl From<DomainError> for SignalError {
         match e {
             DomainError::Invalid(m) => SignalError::Invalid(m),
             other => SignalError::Store(other),
-        }
-    }
-}
-
-impl From<SignalError> for ApiError {
-    fn from(e: SignalError) -> Self {
-        use axum::http::StatusCode;
-
-        match e {
-            SignalError::Invalid(m) => ApiError::bad_request(m),
-            SignalError::NotFound => ApiError::not_found(e.to_string()),
-            SignalError::NameTaken(_) => {
-                ApiError::new(StatusCode::CONFLICT, crate::error_codes::SIGNAL_NAME_TAKEN, e.to_string())
-            }
-            SignalError::Limit => ApiError::new(StatusCode::CONFLICT, crate::error_codes::SIGNAL_LIMIT, e.to_string()),
-            SignalError::Store(d) => d.into(),
         }
     }
 }

@@ -14,6 +14,15 @@ use serde_json::{Map, Value};
 
 use crate::{LogKeyId, ServerId, ServiceId, Timestamp, UserId};
 
+/// The stored spec key of a service's "collect logs" setting.
+pub const COLLECT_LOGS: &str = "collect_logs";
+
+/// Whether nodes collect `app`'s console output, journal and log files.
+#[must_use]
+pub fn collects_logs(app: &crate::model::Service) -> bool {
+    app.spec.get(COLLECT_LOGS).and_then(Value::as_bool) == Some(true)
+}
+
 /// Severity, Serilog's names. Ordered from least to most severe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum LogLevel {
