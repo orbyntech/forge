@@ -219,3 +219,78 @@ async fn revoking_needs_the_hostname_and_renaming_keeps_it() {
         "{actions:?}"
     );
 }
+
+#[tokio::test]
+async fn revoking_or_removing_a_node_needs_an_authenticator_code_and_is_throttled() {
+    use forge_core::model::{AgentStatus, NodeRole};
+    use forge_identity::totp;
+
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let now = || {
+        i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap()
+    };
+    let code = |secret: &[u8], at: i64| format!("{:06}", totp::code_at(secret, at));
+
+    // An authenticator, confirmed with this step's code; the next step's
+    // code is the one valid code left for the revoke below.
+    clear_of_step_boundary().await;
+    let (_, t) = admin.post("/api/v1/auth/totp", json!({})).await;
+    let secret = totp::base32_decode(t["secret"].as_str().unwrap()).unwrap();
+    let (s, b) = admin
+        .post(
+            "/api/v1/auth/totp/confirm",
+            json!({"password": PASSWORD, "secret": t["secret"], "code": code(&secret, now())}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+    let next = code(&secret, now() + 30);
+
+    let (a, b) = (
+        test_node(&h, "db-1", NodeRole::Worker, AgentStatus::Online),
+        test_node(&h, "db-2", NodeRole::Worker, AgentStatus::Online),
+    );
+    forge_core::ports::ServerRepository::create_server(&h.app.state.store, &a).await.unwrap();
+    forge_core::ports::ServerRepository::create_server(&h.app.state.store, &b).await.unwrap();
+    let revoke_a = format!("/api/v1/servers/{}/revoke", a.id);
+
+    // No code and a wrong code are refused; the right one revokes and resets
+    // the count.
+    assert_eq!(admin.post(&revoke_a, json!({"confirm_hostname": "db-1"})).await.0, StatusCode::FORBIDDEN);
+    let (s, _) = admin.post(&revoke_a, json!({"confirm_hostname": "db-1", "totp_code": "000000"})).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, e) = admin.post(&revoke_a, json!({"confirm_hostname": "db-1", "totp_code": next})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+
+    // Ten wrong codes for the other node, each refused as wrong...
+    let revoke_b = format!("/api/v1/servers/{}/revoke", b.id);
+
+    for _ in 0..10 {
+        let (s, _) = admin.post(&revoke_b, json!({"confirm_hostname": "db-2", "totp_code": "000000"})).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+
+    // ...then every attempt is throttled: revoke, remove, and step-up, which
+    // shares the count.
+    let (s, _) = admin.post(&revoke_b, json!({"confirm_hostname": "db-2", "totp_code": "000000"})).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    let body = json!({"confirm_hostname": "db-2", "totp_code": "000000"});
+    let (s, _) = admin.call(Method::DELETE, &format!("/api/v1/servers/{}", b.id), Some(body)).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(admin.post("/api/v1/auth/step-up", json!({"code": "000000"})).await.0, StatusCode::TOO_MANY_REQUESTS);
+
+    let (_, node) = admin.get(&format!("/api/v1/servers/{}", b.id)).await;
+    assert_eq!(node["status"], "online", "nothing was revoked: {node}");
+
+    // Wrong codes are audited as denied; a throttled attempt is not.
+    let (_, audit) = admin.get("/api/v1/audit?action=server.&limit=100").await;
+    let denied: Vec<(&str, &str)> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["outcome"] == "denied")
+        .map(|e| (e["action"].as_str().unwrap(), e["details"]["reason"].as_str().unwrap_or_default()))
+        .collect();
+    assert_eq!(denied.len(), 12, "{denied:?}");
+    assert!(denied.iter().all(|d| *d == ("server.revoke", "invalid MFA code")), "{denied:?}");
+}
