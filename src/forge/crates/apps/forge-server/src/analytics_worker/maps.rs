@@ -194,7 +194,7 @@ impl MapsPublisher {
         let by_id: HashMap<ServerId, &Server> = servers.iter().map(|s| (s.id, s)).collect();
         let apps: HashMap<_, Option<String>> = services.iter().map(|s| (s.id, app_key(s))).collect();
         let marked: HashMap<ServiceId, &Service> =
-            services.iter().filter(|s| crate::service_spec::collects_logs(s)).map(|s| (s.id, s)).collect();
+            services.iter().filter(|s| forge_core::logs::collects_logs(s)).map(|s| (s.id, s)).collect();
         let mut log_targets = Vec::new();
         let active = || servers.iter().filter(|s| s.status != AgentStatus::Revoked);
         let mut maps = AnalyticsMaps {
