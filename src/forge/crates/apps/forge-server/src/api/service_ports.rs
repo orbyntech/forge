@@ -43,18 +43,20 @@ pub async fn list(
     let now = state.clock.now();
     let user = caller.session.user.id;
 
-    let grants: Vec<forge_core::tunnels::TunnelGrant> =
-        if caller.can(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await {
-            Vec::new()
-        } else {
-            let mine = state.store.list_tunnel_grants(Some(user)).await?;
-            let mine: Vec<_> = mine.into_iter().filter(|g| g.is_active(now)).collect();
-            if mine.is_empty() && !crate::console_access::is_member(&state.store, &state.store, user, ws).await? {
-                caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
-            }
+    let grants: Vec<forge_core::tunnels::TunnelGrant> = if caller
+        .can(Action::View, EntityRef::new(EntityKind::Workspace, ws))
+        .await
+    {
+        Vec::new()
+    } else {
+        let mine = state.store.list_tunnel_grants(Some(user)).await?;
+        let mine: Vec<_> = mine.into_iter().filter(|g| g.is_active(now)).collect();
+        if mine.is_empty() && !forge_identity::console_access::is_member(&state.store, &state.store, user, ws).await? {
+            caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
+        }
 
-            mine
-        };
+        mine
+    };
 
     let granted = |e: &ServicePort| grants.iter().any(|g| g.covers(user, e.kind, &e.id, e.server_id, e.port, now));
     let all = crate::service_ports::catalogue(&state, &state.envelope, ws).await.map_err(ApiError::internal)?;

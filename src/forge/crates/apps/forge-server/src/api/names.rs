@@ -220,7 +220,7 @@ pub async fn get_suffix(
     crate::auth::Ws(ws): crate::auth::Ws,
 ) -> ApiResult<Json<Value>> {
     // Any role in the workspace: every local name a member sees ends in it.
-    if !crate::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
+    if !forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
         caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
     }
 

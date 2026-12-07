@@ -134,7 +134,7 @@ pub(crate) async fn agent_key(config: ServerConfig, cmd: AgentKeyCmd) -> anyhow:
 pub(crate) async fn system_email(config: ServerConfig, action: SystemEmailAction) -> anyhow::Result<()> {
     use forge_alerts::notify::SendOutcome;
     use forge_alerts::notify::direct::{DirectMail, accepted};
-    use forge_server::system_email::{AUDIT_CLEAR, AUDIT_TEST, AUDIT_UPDATE, SystemEmailInput};
+    use forge_identity::system_email::{AUDIT_CLEAR, AUDIT_TEST, AUDIT_UPDATE, SystemEmailInput};
 
     let state = Services::build(config).await?;
     let mail = &state.admin.system_email;

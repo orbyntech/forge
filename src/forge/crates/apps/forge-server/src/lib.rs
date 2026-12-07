@@ -13,7 +13,6 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
-pub use forge_identity::access;
 pub mod agent_hub;
 pub mod agent_keys;
 pub mod agent_update_overview;
@@ -29,11 +28,8 @@ pub mod app_health_status;
 pub mod app_roots;
 pub mod auth;
 pub mod bootstrap;
-pub use forge_identity::captcha;
-pub use forge_identity::challenge;
 mod client_addr;
 pub mod config;
-pub use forge_identity::console_access;
 pub mod container_exec;
 pub mod container_runtime;
 pub mod container_telemetry;
@@ -54,13 +50,11 @@ pub mod log_signals;
 pub mod logs;
 pub mod measures;
 pub mod metrics;
-pub use forge_identity::mfa_config;
 pub mod names;
 pub mod net_access;
 pub mod node_rpc;
 pub mod notify_mail;
 pub mod notifying;
-pub use forge_identity::password_recovery;
 pub mod perms;
 pub mod pins;
 pub mod platform;
@@ -86,10 +80,8 @@ pub mod store_upgrade;
 pub mod swarm;
 pub mod swarm_stacks;
 pub mod system_audit;
-pub use forge_identity::system_email;
 pub mod tag_watch;
 mod tasks;
-use forge_identity::throttle;
 pub mod tunnels;
 pub mod ui_embed;
 pub mod update;
@@ -180,13 +172,13 @@ impl App {
         tasks.push(tokio::spawn(names::run(state.clone(), rx.clone())));
         tasks.push(tokio::spawn(alerting::run(state.clone(), rx.clone())));
         tasks.push(tokio::spawn(notifying::run(state.clone(), rx.clone())));
-        let sweeper = access::Sweeper {
+        let sweeper = forge_identity::access::Sweeper {
             store: std::sync::Arc::new(state.store.clone()),
             policy: state.policy.clone(),
             clock: state.clock.clone(),
             audit: state.audit.clone(),
         };
-        tasks.push(tokio::spawn(access::run(sweeper, rx.clone())));
+        tasks.push(tokio::spawn(forge_identity::access::run(sweeper, rx.clone())));
         tasks.push(tokio::spawn(tag_watch::run(state.clone(), rx.clone())));
 
         // The analytics worker (D-141) and the maps it is fed.

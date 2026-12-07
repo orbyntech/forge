@@ -41,7 +41,7 @@ pub async fn list(
     // Any role in the workspace may list; each cluster is then filtered by
     // `Action::View` on it, so a person with a role on one cluster sees that
     // cluster. Without any role here the request is refused (and recorded).
-    if !crate::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
+    if !forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
         caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
     }
 

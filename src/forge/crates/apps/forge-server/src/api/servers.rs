@@ -17,7 +17,7 @@ use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
 use crate::events::ServerEvent;
 use crate::jobs::agent_command::parse_command;
-use crate::throttle::StepUpCode;
+use forge_identity::throttle::StepUpCode;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ServerQuery {

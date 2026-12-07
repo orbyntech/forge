@@ -56,7 +56,7 @@ pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws)
         return Ok(Json(sites.into_iter().map(redacted).collect()));
     }
 
-    if !crate::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
+    if !forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
         caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 

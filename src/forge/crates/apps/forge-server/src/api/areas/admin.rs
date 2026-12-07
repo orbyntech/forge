@@ -41,7 +41,7 @@ pub struct AdminArea {
     /// Per-user pins in the console sidebar.
     pub pins: Arc<crate::pins::PinService>,
     /// The SMTP server Forge sends account mail through (#57).
-    pub system_email: crate::system_email::SystemEmail,
+    pub system_email: forge_identity::system_email::SystemEmail,
     /// Cross-area: sign-in, for the password-reset rate limit and whether
     /// recovery and SSO are offered (S5 findings).
     pub sign_in: SignInState,

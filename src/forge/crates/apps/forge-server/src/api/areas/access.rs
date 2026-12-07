@@ -54,9 +54,9 @@ impl AccessState {
 }
 
 impl Access {
-    /// What the `crate::access` functions read.
-    pub fn deps(&self) -> crate::access::Deps<'_> {
-        crate::access::Deps { store: &self.store, policy: self.policy.as_ref(), clock: self.clock.as_ref() }
+    /// What the `forge_identity::access` functions read.
+    pub fn deps(&self) -> forge_identity::access::Deps<'_> {
+        forge_identity::access::Deps { store: &self.store, policy: self.policy.as_ref(), clock: self.clock.as_ref() }
     }
 }
 

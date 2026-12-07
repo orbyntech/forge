@@ -1,5 +1,5 @@
 //! Forgot password (#57), for people who are not signed in. The work is in
-//! [`crate::password_recovery`]; these handlers check limits and answer.
+//! [`forge_identity::password_recovery`]; these handlers check limits and answer.
 //!
 //! * `POST /api/v1/auth/password-reset` — asks for a reset link. Always
 //!   `202` with the same body, whether or not the account exists.
@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::areas::{SignIn, SignInState};
 use crate::error::{ApiError, ApiResult};
-use crate::password_recovery::ResetLinkInfo;
+use forge_identity::password_recovery::ResetLinkInfo;
 
 /// Requests per sign-in name per [`WINDOW`].
 const PER_LOGIN: usize = 3;

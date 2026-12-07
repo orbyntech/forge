@@ -15,7 +15,7 @@ use crate::api::areas::ConnectorsState;
 use crate::api::areas::{SignIn, SignInState};
 use crate::auth::{Caller, SESSION_COOKIE, clear_cookies, cookie, session_cookies};
 use crate::error::{ApiError, ApiResult};
-use crate::throttle::StepUpCode;
+use forge_identity::throttle::StepUpCode;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct LoginRequest {
@@ -98,7 +98,7 @@ pub async fn captcha(
         "required": true,
         "id": c.id,
         "image": image,
-        "length": crate::captcha::LEN,
+        "length": forge_identity::captcha::LEN,
         "expires_at": expires_at,
     })))
 }
@@ -120,7 +120,7 @@ fn check_captcha(state: &SignIn, req: &LoginRequest, key: &str, ip: std::net::Ip
     };
 
     state.captchas.verify(id, answer, ip).map_err(|r| match r {
-        crate::captcha::Refusal::Wrong => {
+        forge_identity::captcha::Refusal::Wrong => {
             refused("captcha_failed", "the characters did not match; try the new picture")
         }
         _ => refused("captcha_failed", "the picture expired or was used; try the new one"),
@@ -149,9 +149,11 @@ pub(super) fn check_challenge(
 
     state.login_challenges.verify(id, nonce, key, Some(ip)).map_err(|r| {
         let m = match r {
-            crate::challenge::Refusal::Invalid => "the login challenge expired or was used; get a new one",
-            crate::challenge::Refusal::TooEasy => "this sign-in needs a harder challenge; get a new one with ?login=",
-            crate::challenge::Refusal::Wrong => "the login challenge was not solved",
+            forge_identity::challenge::Refusal::Invalid => "the login challenge expired or was used; get a new one",
+            forge_identity::challenge::Refusal::TooEasy => {
+                "this sign-in needs a harder challenge; get a new one with ?login="
+            }
+            forge_identity::challenge::Refusal::Wrong => "the login challenge was not solved",
         };
 
         ApiError::new(StatusCode::BAD_REQUEST, crate::error_codes::CHALLENGE_FAILED, m)
@@ -190,7 +192,7 @@ pub async fn login(
     // Limits per account-and-address, per address and per account (see
     // `throttle::login_keys`): spraying and lockouts of the real owner.
     let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
-    let limits = crate::throttle::login_keys(&key, ip);
+    let limits = forge_identity::throttle::login_keys(&key, ip);
     if !limits.iter().all(|l| state.login_throttle.allowed_up_to(&l.key, l.max)) {
         return Err(ApiError::throttled("too many failed attempts; try later"));
     }
@@ -215,7 +217,7 @@ pub async fn login(
         }
     };
 
-    crate::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
+    forge_identity::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
 
     // The address-wide count stays: one success does not clear spraying.
     for l in limits.iter().filter(|l| l.clear_on_success) {
@@ -745,7 +747,7 @@ pub async fn oidc_callback(
         }
     };
 
-    crate::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
+    forge_identity::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
 
     // Do not assume the IdP performed MFA: without verified `amr` evidence the
     // session is not MFA-verified, so sensitive actions still need step-up.

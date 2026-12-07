@@ -14,14 +14,14 @@ use forge_identity::oidc::{OidcProvider, PendingLogins};
 use forge_identity::passkeys::PasskeyService;
 
 use crate::api::remote_sessions::RemoteSessions;
-use crate::captcha::Captchas;
-use crate::challenge::LoginChallenges;
 use crate::config::ServerConfig;
-use crate::password_recovery::PasswordRecovery;
 use crate::public_address::AdminAddressSources;
 use crate::rate_limit::Windows;
 use crate::state::AppState;
-use crate::throttle::LoginThrottle;
+use forge_identity::captcha::Captchas;
+use forge_identity::challenge::LoginChallenges;
+use forge_identity::password_recovery::PasswordRecovery;
+use forge_identity::throttle::LoginThrottle;
 
 /// What the sign-in handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]
