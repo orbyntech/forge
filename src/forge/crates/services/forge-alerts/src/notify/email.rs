@@ -13,23 +13,13 @@
 use forge_core::alerts::AlarmState;
 use forge_core::notifications::DeliveryEvent;
 
-use super::payload::{Payload, invisible};
+pub use forge_core::mail::mail_plain;
+
+use super::payload::Payload;
 
 pub mod html;
 
 pub use html::{MARK_CID, Why, html};
-
-/// Longest interpolated value, in characters.
-const MAX_FIELD: usize = 200;
-
-/// One line, bounded, nothing invisible, no `scheme://` a mail client would
-/// turn into a link. Unlike the Slack text, nothing is escaped: the body is
-/// plain text.
-#[must_use]
-pub fn mail_plain(value: &str) -> String {
-    let out: String = value.chars().filter(|c| !invisible(*c)).take(MAX_FIELD).collect();
-    out.replace("://", ":\u{200b}//")
-}
 
 /// The marker of an event in the subject: `FIRING`, `REMINDER`, `RESOLVED`,
 /// `ENDED` or `TEST`.

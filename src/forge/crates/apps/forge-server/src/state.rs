@@ -724,8 +724,11 @@ impl Services {
                 resolver: Arc::new(store.clone()),
             },
         };
-        let system_email =
-            crate::system_email::SystemEmail::new(Arc::new(store.clone()), envelope.clone(), notifier.clone());
+        let system_email = crate::system_email::SystemEmail::new(
+            Arc::new(store.clone()),
+            envelope.clone(),
+            Arc::new(notifier.clone()),
+        );
         let signed_out = broadcast::channel(64).0;
         let password_recovery = crate::password_recovery::PasswordRecovery::new(
             identity.clone(),
