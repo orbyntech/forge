@@ -33,7 +33,7 @@ pub use queue::CommandQueue;
 /// stored node status cannot say that: it outlives a restart and is set by
 /// hand in tests.
 #[must_use]
-pub fn linked(state: &AppState, server: forge_core::ServerId) -> bool {
+pub fn linked(state: &crate::platform::Platform, server: forge_core::ServerId) -> bool {
     let hold = std::time::Duration::from_secs(u64::from(state.config.heartbeat_hold_secs));
     state.hub.polled_within(server, hold * 2 + std::time::Duration::from_secs(10))
 }

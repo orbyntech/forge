@@ -88,7 +88,12 @@ pub async fn list_grants(
 
 /// Target reference → the name people know it by, from the catalogue.
 pub(crate) async fn target_names(state: &AppState, ws: WorkspaceId) -> std::collections::HashMap<String, String> {
-    crate::service_ports::catalogue(state, ws).await.unwrap_or_default().into_iter().map(|e| (e.id, e.name)).collect()
+    crate::service_ports::catalogue(state, &state.envelope, ws)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|e| (e.id, e.name))
+        .collect()
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

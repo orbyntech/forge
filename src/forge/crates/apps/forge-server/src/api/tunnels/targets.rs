@@ -155,7 +155,7 @@ pub(crate) async fn resolve(
         return Err(ApiError::bad_request("`ref` names the service or node"));
     }
 
-    let all = crate::service_ports::catalogue(state, ws).await.map_err(ApiError::internal)?;
+    let all = crate::service_ports::catalogue(state, &state.envelope, ws).await.map_err(ApiError::internal)?;
     let mut hits: Vec<ServicePort> = all
         .into_iter()
         .filter(|e| e.kind == spec.kind && e.matches(&q))

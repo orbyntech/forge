@@ -23,8 +23,6 @@ use forge_core::tunnels::TunnelTargetKind;
 use forge_core::{EnvironmentId, ServerId, WorkspaceId};
 use serde::Serialize;
 
-use crate::state::AppState;
-
 /// Loopback, as the agent dials it when no address is given.
 pub const LOOPBACK: &str = "127.0.0.1";
 
@@ -112,7 +110,12 @@ pub fn dial_address(host_ip: &str) -> String {
 }
 
 /// Builds the catalogue of one workspace.
-pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServicePort>, String> {
+/// `envelope` opens each stack's sealed environment.
+pub async fn catalogue(
+    state: &crate::platform::Platform,
+    envelope: &forge_secrets::Envelope,
+    ws: WorkspaceId,
+) -> Result<Vec<ServicePort>, String> {
     let e = |e: forge_core::DomainError| e.to_string();
     let mut servers = state.store.list_servers(Some(ws)).await.map_err(e)?;
     servers.retain(|s| s.status != AgentStatus::Revoked);
@@ -184,7 +187,7 @@ pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServiceP
         let Some(ns) = environments.get(&stack.environment_id) else { continue };
         let rev_no = if stack.deployed_revision > 0 { stack.deployed_revision } else { stack.revision };
         let Ok(Some(rev)) = state.store.get_revision(stack.id, rev_no).await else { continue };
-        let Ok(env) = crate::stacks::open_env(&state.envelope, stack.id, stack.env_sealed.as_deref()) else { continue };
+        let Ok(env) = crate::stacks::open_env(envelope, stack.id, stack.env_sealed.as_deref()) else { continue };
         let ns_slug = crate::stacks::ns_slug(&ns.name);
 
         let plan = match crate::stacks::plan(

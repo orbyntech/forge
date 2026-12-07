@@ -734,6 +734,10 @@ Three things make the extractions possible, and the plan builds them first:
    state of its own area instead of every field. Each area's state is a
    struct in `forge-server/src/api/areas/` that handlers take as
    `State<…>` through Axum's `FromRef`; `Services` holds one field per area.
+   The handles every area shares (configuration, store, clock, job
+   engine, agent hub, command signer, console address checks) are one
+   `Platform` (`forge-server/src/platform.rs`); `Services` dereferences to
+   it, and shared helpers such as the node command runner take `&Platform`.
    In progress (S4): the sign-in area (`SignInState`) and the access area
    (`AccessState`: access profiles, groups, console capabilities) and the
    telemetry area (`TelemetryState`) are done. An area's

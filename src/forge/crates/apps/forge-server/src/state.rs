@@ -32,8 +32,8 @@ pub type AppState = Arc<Services>;
 /// All services, constructed once at start-up.
 #[derive(Debug)]
 pub struct Services {
-    pub config: ServerConfig,
-    pub store: Store,
+    /// Handles every area shares; `Services` dereferences to it.
+    pub platform: Arc<crate::platform::Platform>,
     pub policy: Arc<PolicyEngine>,
     pub authz: Arc<dyn Authorizer>,
     pub audit: Arc<AuditLog>,
@@ -61,7 +61,6 @@ pub struct Services {
     pub deploy: Arc<crate::deploy::DeployService>,
     /// Container shells waiting for their node to dial back (D-114).
     pub exec_streams: crate::container_exec::ExecStreams,
-    pub jobs: Arc<JobEngine>,
     /// Keeps services in their desired state (D-177).
     pub reconciler: Arc<crate::reconcile::ServiceReconciler>,
     /// Plans and applies Compose-format services files (D-178).
@@ -70,9 +69,6 @@ pub struct Services {
     pub ca: Arc<CertificateAuthority>,
     /// The control-plane key agents pin and its rotation (D-167).
     pub agent_keys: Arc<crate::agent_keys::AgentKeys>,
-    pub signer: Arc<CommandSigner>,
-    pub hub: Arc<CommandQueue>,
-    pub clock: Arc<dyn Clock>,
     pub events: broadcast::Sender<ServerEvent>,
     pub envelope: Envelope,
     pub ssh: Arc<dyn forge_core::remote::RemoteConnector>,
@@ -142,11 +138,16 @@ pub struct Services {
     pub sftp_host_key: Option<Arc<forge_file_gateway::HostKey>>,
     /// Address the SFTP gateway actually listens on (set at start).
     pub sftp_bound: std::sync::OnceLock<std::net::SocketAddr>,
-    /// The console address used in links people follow: the runtime setting
-    /// `server.public_address`, else `public_url` (D-120).
-    pub public_address: forge_core::public_address::PublicAddress,
-    /// Hosts the console answers on (`server.allowed_hosts`, D-167).
-    pub allowed_hosts: forge_core::allowed_hosts::AllowedHosts,
+}
+
+impl std::ops::Deref for Services {
+    type Target = crate::platform::Platform;
+
+    /// The shared handles, so `state.store` and helpers that take
+    /// `&Platform` work on the whole server state too.
+    fn deref(&self) -> &crate::platform::Platform {
+        &self.platform
+    }
 }
 
 impl Services {
@@ -798,9 +799,18 @@ impl Services {
             container_telemetry: container_telemetry.clone(),
             analytics_control,
         });
-        let state = Arc::new(Self {
+        let platform = Arc::new(crate::platform::Platform {
             config,
             store,
+            clock,
+            jobs,
+            hub,
+            signer,
+            public_address,
+            allowed_hosts,
+        });
+        let state = Arc::new(Self {
+            platform,
             policy,
             authz,
             audit,
@@ -816,15 +826,11 @@ impl Services {
             docker,
             deploy,
             exec_streams: crate::container_exec::ExecStreams::default(),
-            jobs,
             reconciler,
             service_files,
             plugins,
             ca,
             agent_keys,
-            signer,
-            hub,
-            clock,
             events,
             envelope,
             ssh,
@@ -860,8 +866,6 @@ impl Services {
             system_email,
             sftp_host_key,
             sftp_bound: std::sync::OnceLock::new(),
-            public_address,
-            allowed_hosts,
         });
 
         // The rollout job reaches endpoints and health through the API (#73).

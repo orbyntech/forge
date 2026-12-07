@@ -509,7 +509,7 @@ pub fn token_mfa(mfa_required: bool, elevated: bool, allow_elevated: bool) -> bo
 /// Whether the sign-in behind `caller` still exists and has not expired:
 /// the session row (or the API key) is there, and the user is not
 /// disabled. Long-lived connections (events, terminals) re-check it.
-pub async fn still_signed_in(state: &AppState, caller: &Caller) -> bool {
+pub async fn still_signed_in(state: &crate::platform::Platform, caller: &Caller) -> bool {
     use forge_core::ports::{ApiKeyRepository, SessionRepository, UserRepository};
     let now = state.clock.now();
     let s = &caller.session.session;

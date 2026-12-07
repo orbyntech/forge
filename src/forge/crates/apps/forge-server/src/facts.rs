@@ -71,7 +71,10 @@ fn note_interface(server: ServerId, facts: &Value) {
 /// from (live), else the address in its saved facts. `None` for a node that
 /// never connected. A host name is not used: nothing guarantees that the
 /// control plane or the other nodes can resolve it.
-pub async fn node_address(state: &AppState, server: ServerId) -> forge_core::DomainResult<Option<String>> {
+pub async fn node_address(
+    state: &crate::platform::Platform,
+    server: ServerId,
+) -> forge_core::DomainResult<Option<String>> {
     if let Some(ip) = live_address(server) {
         return Ok(Some(ip));
     }
@@ -195,7 +198,7 @@ fn keep(v: &Value) -> Value {
 
 /// Collects and stores the node's facts now (also used when a stored fact
 /// may predate a change on the node, such as direct-tunnel support).
-pub(crate) async fn collect(state: &AppState, server: ServerId) -> Result<(), String> {
+pub(crate) async fn collect(state: &crate::platform::Platform, server: ServerId) -> Result<(), String> {
     let (body, signed) = state.signer.issue(
         &server.to_string(),
         SYSTEM_PRINCIPAL,
