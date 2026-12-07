@@ -9,6 +9,7 @@
 //!   hub and the plugin host, so every enforcement point applies identical
 //!   rules.
 
+mod access_policy;
 mod authorizer;
 mod engine;
 

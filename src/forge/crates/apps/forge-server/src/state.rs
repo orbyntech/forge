@@ -227,7 +227,7 @@ impl Services {
 
         // Access profiles (D-086): built-ins equal to their roles, then every
         // active profile's latest revision and every unexpired assignment.
-        crate::access::load(&store, &policy, clock.now()).await?;
+        crate::access::load(&store, policy.as_ref(), clock.now()).await?;
         let authz: Arc<dyn Authorizer> = Arc::new(CedarAuthorizer::new(policy.clone(), Arc::new(store.clone())));
 
         let audit = Arc::new(AuditLog::new(
