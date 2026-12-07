@@ -153,3 +153,27 @@ async fn bearer_tokens_step_up_with_a_code_and_never_without() {
     let (s, body) = cli.post("/api/v1/nodes/probe", json!({ "host": "127.0.0.1", "port": 1 })).await;
     assert_ne!(body["title"], "step_up_required", "{s} {body}");
 }
+
+#[tokio::test]
+async fn wrong_device_codes_are_throttled() {
+    let h = start().await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, user_code) = start_device(&h).await;
+
+    // Ten wrong codes are each "not found".
+    for _ in 0..10 {
+        assert_eq!(web.get("/api/v1/oauth/device/BBBB-BBBB").await.0, StatusCode::NOT_FOUND);
+    }
+
+    // Then even the right code is refused, and the refusal is audited.
+    let (s, e) = web.get(&format!("/api/v1/oauth/device/{user_code}")).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{e}");
+    let (_, audit) = web.get("/api/v1/audit?limit=50").await;
+    let denied = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "oauth.device.lookup" && e["outcome"] == "denied")
+        .count();
+    assert_eq!(denied, 11, "ten wrong codes and the throttled lookup");
+}
