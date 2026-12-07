@@ -155,25 +155,45 @@ async fn bearer_tokens_step_up_with_a_code_and_never_without() {
 }
 
 #[tokio::test]
-async fn wrong_device_codes_are_throttled() {
+async fn wrong_device_codes_are_throttled_per_person() {
     let h = start().await;
     let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
-    let (_, user_code) = start_device(&h).await;
+    let (device_code, user_code) = start_device(&h).await;
+    let right = format!("/api/v1/oauth/device/{user_code}");
+    let wrong = "/api/v1/oauth/device/BBBB-BBBB";
 
-    // Ten wrong codes are each "not found".
-    for _ in 0..10 {
-        assert_eq!(web.get("/api/v1/oauth/device/BBBB-BBBB").await.0, StatusCode::NOT_FOUND);
+    // Nine wrong codes, then the person's own right code: a correct lookup
+    // does not reset the count (anyone can start a sign-in and hold one).
+    for _ in 0..9 {
+        assert_eq!(web.get(wrong).await.0, StatusCode::NOT_FOUND);
     }
 
-    // Then even the right code is refused, and the refusal is audited.
-    let (s, e) = web.get(&format!("/api/v1/oauth/device/{user_code}")).await;
+    assert_eq!(web.get(&right).await.0, StatusCode::OK);
+    assert_eq!(web.get(wrong).await.0, StatusCode::NOT_FOUND, "the tenth wrong code is still looked up");
+
+    // Then even the right code is refused, to look at and to decide.
+    let (s, e) = web.get(&right).await;
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{e}");
-    let (_, audit) = web.get("/api/v1/audit?limit=50").await;
-    let denied = audit
+    let (s, e) = web.post(&right, json!({ "approve": true })).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{e}");
+    let (_, e) = poll(&h, &device_code).await;
+    assert_eq!(e["error"], "authorization_pending", "the refused approval decided nothing");
+
+    // The count is per person: someone else still looks the code up, and
+    // the throttled person can still sign in.
+    let other = user_with_role(&h, &web, "other@example.com", "auditor", "platform:root").await;
+    assert_eq!(other.get(&right).await.0, StatusCode::OK);
+    Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+
+    // Every refusal is audited, the throttled ones with their own reason.
+    let (_, audit) = web.get("/api/v1/audit?action=oauth.device.lookup&limit=100").await;
+    let denied: Vec<&str> = audit
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| e["action"] == "oauth.device.lookup" && e["outcome"] == "denied")
-        .count();
-    assert_eq!(denied, 11, "ten wrong codes and the throttled lookup");
+        .filter(|e| e["outcome"] == "denied")
+        .map(|e| e["details"]["reason"].as_str().unwrap_or_default())
+        .collect();
+    let throttled = denied.iter().filter(|r| **r == "too many wrong codes").count();
+    assert_eq!((denied.len(), throttled), (12, 2), "ten wrong codes and two throttled lookups: {denied:?}");
 }
