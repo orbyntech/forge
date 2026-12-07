@@ -15,8 +15,7 @@
 
 use std::sync::Arc;
 
-use forge_alerts::notify::direct::DirectMail;
-use forge_alerts::notify::{EmailInput, Notifier, SendOutcome, same_server};
+use forge_core::mail::{DirectMail, DirectMailer, EmailInput, SendOutcome, same_server};
 use forge_core::notifications::{EmailSettings, SmtpTls};
 use forge_core::ports::SettingsRepository;
 use forge_core::{DomainError, DomainResult, Timestamp};
@@ -128,14 +127,14 @@ pub struct SystemEmail {
     settings: Arc<dyn SettingsRepository>,
     envelope: Envelope,
     /// Checks SMTP settings and owns the SMTP transport and target rules.
-    notifier: Notifier,
+    notifier: Arc<dyn DirectMailer>,
 }
 
 impl SystemEmail {
     /// The service over the settings store, the envelope key that seals the
     /// password, and the alert notifier's SMTP checks and transport.
     #[must_use]
-    pub fn new(settings: Arc<dyn SettingsRepository>, envelope: Envelope, notifier: Notifier) -> Self {
+    pub fn new(settings: Arc<dyn SettingsRepository>, envelope: Envelope, notifier: Arc<dyn DirectMailer>) -> Self {
         Self { settings, envelope, notifier }
     }
 

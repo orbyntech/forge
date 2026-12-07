@@ -8,6 +8,7 @@
 //! back to the console.
 
 use forge_core::alerts::{Alarm, AlarmState, Severity};
+pub(crate) use forge_core::mail::invisible;
 use forge_core::notifications::{Delivery, DeliveryEvent};
 use forge_core::{AlarmId, AlertRuleId, DeliveryId, ServerId, SilenceId, Timestamp, WorkspaceId};
 use ring::hmac;
@@ -184,25 +185,6 @@ pub fn build(cx: Context<'_>) -> Payload {
             _ => None,
         },
     }
-}
-
-/// Characters that change how text is laid out or read without showing:
-/// control characters, line and paragraph separators, bidirectional
-/// overrides and isolates, zero-width and other format characters. With
-/// them a name could reorder or hide part of a message.
-pub(crate) fn invisible(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00ad}'
-                | '\u{061c}'
-                | '\u{180e}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}'
-                | '\u{feff}'
-                | '\u{fff9}'..='\u{fffb}'
-        )
 }
 
 /// Makes a value safe inside a Slack-style message: one line, bounded, no

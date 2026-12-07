@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use forge_core::alerts::Alarm;
+pub use forge_core::mail::same_server;
 use forge_core::notifications::EmailSettings;
 use forge_core::notifications::{Delivery, FailureClass, MAX_NAME, NotificationPolicy};
 use forge_core::silences::Silence;
@@ -77,18 +78,6 @@ pub(crate) fn silenced_detail(s: &Silence) -> String {
 pub(crate) enum Message {
     Http(Outbound),
     Mail(OutboundMail),
-}
-
-/// Whether a stored password may be kept for `new` settings with user `u`:
-/// only for the same server, port, TLS mode and user, so a changed host
-/// never receives the stored password.
-#[must_use]
-pub fn same_server(old: &EmailSettings, new: &EmailSettings, u: &str) -> bool {
-    old.password_set
-        && old.smtp_host == new.smtp_host
-        && old.smtp_port == new.smtp_port
-        && old.tls == new.tls
-        && old.username.as_deref() == Some(u)
 }
 
 /// An email channel's SMTP server, ready to send to.

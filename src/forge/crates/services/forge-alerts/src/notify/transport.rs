@@ -1,7 +1,7 @@
 //! What a send hands to a receiver and the ports that carry it.
 
 use async_trait::async_trait;
-use forge_core::notifications::FailureClass;
+pub use forge_core::mail::SendOutcome;
 use forge_core::notifications::SmtpTls;
 use forge_core::{ChannelId, DeliveryId, DomainResult, EntityRef, Timestamp, VaultItemId, WorkspaceId};
 
@@ -22,18 +22,6 @@ impl std::fmt::Debug for Outbound {
             .field("bytes", &self.body.len())
             .finish_non_exhaustive()
     }
-}
-
-/// What a send attempt came to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SendOutcome {
-    /// The receiver answered with this status.
-    Status(u16),
-    /// The SMTP server's last reply: 2xx accepted the message; 4xx is a
-    /// transient refusal, 5xx a permanent one.
-    Smtp(u16),
-    /// No usable answer.
-    Failed(FailureClass),
 }
 
 /// Sends requests. The implementation enforces the target rules on the

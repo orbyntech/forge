@@ -21,9 +21,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_alerts::notify::SendOutcome;
-use forge_alerts::notify::direct::{DirectMail, accepted};
-use forge_alerts::notify::email::mail_plain;
+use forge_core::mail::{DirectMail, SendOutcome, accepted, mail_plain};
 use forge_core::model::{AuditEvent, AuditOutcome, User};
 use forge_core::ports::AuditRecorder;
 use forge_core::public_address::PublicAddress;

@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use forge_core::alerts::{RuleScope, Severity};
+pub use forge_core::mail::EmailInput;
+use forge_core::notifications::EmailSettings;
 use forge_core::notifications::{ChannelKind, PolicyEvent};
-use forge_core::notifications::{EmailSettings, SmtpTls};
 use forge_core::{AlertRuleId, Backoff, ChannelId, DomainError, Role, UserId, VaultItemId};
 
 use self::target::TargetRules;
@@ -71,33 +72,6 @@ pub struct ChannelInput {
     pub secret_item: Option<VaultItemId>,
     /// The SMTP settings; required for, and only for, an email channel.
     pub email: Option<EmailInput>,
-}
-
-/// An email channel's settings as a person writes them.
-#[derive(Clone, PartialEq, Eq)]
-pub struct EmailInput {
-    pub smtp_host: String,
-    /// Default: the usual port of `tls`.
-    pub smtp_port: Option<u16>,
-    pub tls: SmtpTls,
-    /// `None`: no authentication (and no password is kept).
-    pub username: Option<String>,
-    /// A new password. `None` keeps the stored one while the user name stays.
-    pub password: Option<String>,
-    pub from: String,
-    pub to: Vec<String>,
-    pub subject_prefix: Option<String>,
-}
-
-impl std::fmt::Debug for EmailInput {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EmailInput")
-            .field("smtp_host", &self.smtp_host)
-            .field("smtp_port", &self.smtp_port)
-            .field("tls", &self.tls)
-            .field("password", &self.password.as_ref().map(|_| "<hidden>"))
-            .finish_non_exhaustive()
-    }
 }
 
 /// What an email channel stores: the settings people see, and the sealed
