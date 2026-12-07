@@ -34,8 +34,16 @@ pub use queue::CommandQueue;
 /// hand in tests.
 #[must_use]
 pub fn linked(state: &crate::platform::Platform, server: forge_core::ServerId) -> bool {
-    let hold = std::time::Duration::from_secs(u64::from(state.config.heartbeat_hold_secs));
-    state.hub.polled_within(server, hold * 2 + std::time::Duration::from_secs(10))
+    state.hub.polled_within(server, link_window(state.config.heartbeat_hold_secs))
+}
+
+/// How recently an agent must have asked for commands to count as linked
+/// (see [`linked`]): two long-poll holds of `heartbeat_hold_secs` and a margin.
+#[must_use]
+pub fn link_window(heartbeat_hold_secs: u32) -> std::time::Duration {
+    let hold = std::time::Duration::from_secs(u64::from(heartbeat_hold_secs));
+
+    hold * 2 + std::time::Duration::from_secs(10)
 }
 
 use crate::state::AppState;

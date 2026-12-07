@@ -777,7 +777,9 @@ impl Services {
             authz: authz.clone(),
         });
         let telemetry_area = crate::api::areas::TelemetryState::new(crate::api::areas::TelemetryArea {
-            platform: platform.clone(),
+            clock: platform.clock.clone(),
+            hub: platform.hub.clone(),
+            node_jobs: crate::api::NodeJobRunner::from_platform(&platform),
             telemetry: telemetry.clone(),
             analytics: analytics_client.clone(),
             logs,
