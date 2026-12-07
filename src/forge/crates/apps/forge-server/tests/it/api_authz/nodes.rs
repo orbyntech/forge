@@ -376,7 +376,12 @@ async fn with_mfa_not_required_no_code_is_asked() {
 /// session that made it.
 async fn service_account_token(h: &Harness, elevated: bool) -> (Client, Client) {
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
-    step_up(&mut admin).await;
+
+    // Without MFA required there is nothing to step up to.
+    if h.app.state.config.mfa_required() {
+        step_up(&mut admin).await;
+    }
+
     let (s, sa) = admin.post("/api/v1/service-accounts", json!({"name": "ci-nodes"})).await;
     assert_eq!(s, StatusCode::CREATED, "{sa}");
     let id = sa["id"].as_str().unwrap();
@@ -457,5 +462,25 @@ async fn people_without_an_authenticator_revoke_as_before() {
     let mut k = Client::anonymous(&h.base);
     k.bearer = key["secret"].as_str().map(str::to_owned);
     let (s, e) = k.post(&format!("/api/v1/servers/{}/revoke", n[1].id), json!({"confirm_hostname": "db-2"})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+}
+
+#[tokio::test]
+async fn with_elevated_tokens_off_a_service_account_cannot_revoke() {
+    let h = start_configured(|c| c.security.allow_elevated_tokens = false).await;
+    let (_, ci) = service_account_token(&h, false).await;
+    let n = online_nodes(&h, &["db-1"]).await;
+
+    let (s, e) = ci.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+}
+
+#[tokio::test]
+async fn with_mfa_not_required_a_normal_service_account_token_revokes() {
+    let h = start_with(|c| c.security.require_mfa = false).await;
+    let (_, ci) = service_account_token(&h, false).await;
+    let n = online_nodes(&h, &["db-1"]).await;
+
+    let (s, e) = ci.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
 }
