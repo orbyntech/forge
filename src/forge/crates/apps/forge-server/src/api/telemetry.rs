@@ -13,7 +13,6 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use forge_core::model::{AgentStatus, NodeRole, Server};
-use forge_core::ports::{ServerRepository, SshEndpointRepository};
 use forge_core::{Action, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -47,7 +46,7 @@ pub async fn metrics(
     Query(q): Query<MetricsQuery>,
 ) -> ApiResult<Json<MetricsResponse>> {
     caller.authorize(Action::View, EntityRef::server(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let node = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     state.telemetry.watch(id);
 
     // Wake a parked long-poll so the faster pace starts immediately.
@@ -119,7 +118,7 @@ pub async fn analytics_status(
 pub async fn latest(State(state): State<TelemetryState>, caller: Caller) -> ApiResult<Json<Value>> {
     let mut out = serde_json::Map::new();
 
-    for s in state.store.list_servers(None).await? {
+    for s in state.nodes.nodes().await? {
         if let Some(sample) = state.telemetry.latest(s.id)
             && caller.can(Action::View, EntityRef::server(s.id)).await
         {
@@ -141,35 +140,17 @@ pub struct Peer {
     pub target: String,
 }
 
-/// Peers of `node`: the other members of its cluster plus the control node
-/// (which takes part in every cluster); for the control node, every other
-/// node. Limited to what the caller may see.
+/// Peers of `node` (see `TelemetryNodes::candidates`), limited to what the
+/// caller may see.
 async fn peers(state: &TelemetryArea, caller: &Caller, node: &Server) -> ApiResult<Vec<Peer>> {
     let mut out = Vec::new();
 
-    for s in state.store.list_servers(None).await? {
-        let member = node.role == NodeRole::Control
-            || s.role == NodeRole::Control
-            || (node.cluster_id.is_some() && s.cluster_id == node.cluster_id);
-
-        if s.id == node.id || !member || s.status == AgentStatus::Revoked {
-            continue;
-        }
-
+    for s in state.nodes.candidates(node).await? {
         if !caller.can(Action::View, EntityRef::server(s.id)).await {
             continue;
         }
 
-        let target = match state.store.get_ssh_endpoint(s.id).await? {
-            Some(e) if e.host.contains(':') => format!("[{}]:{}", e.host, e.port),
-            Some(e) => format!("{}:{}", e.host, e.port),
-            // Workers already reach the control plane at its agent endpoint.
-            None if s.role == NodeRole::Control => {
-                agent_endpoint(state.config.node_agent_url()).unwrap_or_else(|| s.hostname.clone())
-            }
-            None => s.hostname.clone(),
-        };
-
+        let target = state.nodes.target(&s).await?;
         out.push(Peer { server_id: s.id, hostname: s.hostname, role: s.role, status: s.status, target });
     }
 
@@ -178,28 +159,13 @@ async fn peers(state: &TelemetryArea, caller: &Caller, node: &Server) -> ApiResu
     Ok(out)
 }
 
-/// `https://forge-cp:3843/…` → `forge-cp:3843`.
-fn agent_endpoint(url: &str) -> Option<String> {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split('/').next()?;
-    if authority.is_empty() || authority.contains('@') {
-        return None;
-    }
-
-    Some(if authority.contains(':') && !authority.ends_with(']') {
-        authority.to_owned()
-    } else {
-        format!("{authority}:443")
-    })
-}
-
 pub async fn connectivity(
     State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::server(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let node = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     let peers = peers(&state, &caller, &node).await?;
 
     Ok(Json(json!({ "peers": peers, "runs": state.telemetry.probes(id) })))
@@ -220,7 +186,7 @@ pub async fn probe(
     body: Option<Json<ProbeRequest>>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let node = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::bad_request("the node's agent must be online to run checks"));
     }

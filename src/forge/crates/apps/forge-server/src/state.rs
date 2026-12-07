@@ -784,6 +784,11 @@ impl Services {
             log_signals,
             container_telemetry: container_telemetry.clone(),
             analytics_control,
+            nodes: Arc::new(crate::telemetry_nodes::TelemetryNodes::new(
+                Arc::new(platform.store.clone()),
+                Arc::new(platform.store.clone()),
+                platform.config.node_agent_url(),
+            )),
         });
         let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
             platform: platform.clone(),

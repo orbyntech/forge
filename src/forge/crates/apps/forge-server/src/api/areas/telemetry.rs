@@ -14,6 +14,7 @@ use crate::logs::Logs;
 use crate::metrics::Telemetry;
 use crate::platform::Platform;
 use crate::state::AppState;
+use crate::telemetry_nodes::TelemetryNodes;
 
 /// What the telemetry handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]
@@ -36,6 +37,8 @@ pub struct TelemetryArea {
     pub container_telemetry: Arc<ContainerTelemetry>,
     /// Analytics settings changed at runtime (D-136).
     pub analytics_control: Arc<AnalyticsControl>,
+    /// The nodes the handlers read, and the peers of a connectivity check.
+    pub nodes: Arc<TelemetryNodes>,
 }
 
 impl TelemetryState {
