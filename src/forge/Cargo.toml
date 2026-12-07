@@ -90,7 +90,7 @@ russh = { version = "0.65", default-features = false, features = ["ring", "flate
 openidconnect = { version = "4", default-features = false, features = ["reqwest"] }
 
 # wasm
-wasmtime = { version = "49", default-features = false, features = ["runtime", "cranelift", "component-model", "wat", "std", "anyhow"] }
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "wat", "std", "anyhow"] }
 
 # platform
 zbus = { version = "5", default-features = false, features = ["tokio"] }
