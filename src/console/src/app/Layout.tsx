@@ -2,7 +2,8 @@ import { Outlet, useRouterState } from "@tanstack/react-router";
 import { ScrollText, ShieldCheck, SquareTerminal } from "lucide-react";
 import { type CSSProperties, Suspense, lazy, useCallback, useState } from "react";
 
-import { useLiveEvents, useVersion, useWorkspace } from "../api/hooks";
+import { useVersion, useWorkspace } from "../api/hooks";
+import { useLiveEvents } from "../api/liveEvents";
 import type { LiveEvent } from "../api/types";
 import { BottomDrawer, eventLine, type StreamLine } from "../components/BottomDrawer";
 import { CommandPalette } from "../components/CommandPalette";
