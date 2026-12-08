@@ -298,3 +298,35 @@ async fn certificate_upload_and_delete_answer_as_before() {
     let (s, _) = admin.call(reqwest::Method::DELETE, "/api/v1/certificates/not-an-id", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+/// The 400s for unusable targets: an unknown service (whatever the port),
+/// a bad service or cluster id, and a swarm without a joined node.
+#[tokio::test]
+async fn unresolvable_targets_answer_bad_request() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let edge = add_node(&h, "edge-1").await;
+    let service = forge_core::ServiceId::new();
+    let (_, c) = admin.post("/api/v1/clusters", json!({ "name": "lab" })).await;
+    let cases = [
+        (
+            json!({ "kind": "app", "service_id": service.to_string(), "port": 0 }),
+            format!("service {service} not found"),
+        ),
+        (json!({ "kind": "app", "service_id": "nope", "port": 80 }), "invalid service id".to_owned()),
+        (
+            json!({ "kind": "app", "service_id": service.to_string(), "port": 80 }),
+            format!("service {service} not found"),
+        ),
+        (json!({ "kind": "swarm", "cluster_id": "nope", "port": 80 }), "invalid cluster id".to_owned()),
+        (json!({ "kind": "swarm", "cluster_id": c["id"], "port": 80 }), "the swarm has no joined node yet".to_owned()),
+    ];
+
+    for (i, (target, message)) in cases.into_iter().enumerate() {
+        let mut body = on_node(&format!("t{i}"), &edge, json!({ "targets": [target] }));
+        body.as_object_mut().unwrap().remove("upstreams");
+        let (s, e) = admin.post("/api/v1/sites", body).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+        assert_eq!(e["detail"], json!(message), "{e}");
+    }
+}
