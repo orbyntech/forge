@@ -45,7 +45,7 @@
   },
   "forge-catalog": {
     "allow_attributes": 12,
-    "files_over_limit": 9,
+    "files_over_limit": 7,
     "json_macro": 98,
     "map_err_to_string": 1,
     "result_string": 80,
