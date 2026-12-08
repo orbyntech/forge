@@ -582,4 +582,17 @@ mod tests {
         let outside = json!({"Spec": {"Labels": {}}});
         assert!(check_owner(&outside, id, "").is_err());
     }
+
+    /// The refusals a swarm operation reports, as the control plane sees them.
+    #[test]
+    fn swarm_messages_are_pinned() {
+        let e = without_token("Docker: join failed for SWMTKN-1-abc-def", "SWMTKN-1-abc-def");
+        assert_eq!(e, "Docker: join failed for <join-token>");
+
+        let outside = json!({"Spec": {"Labels": {}}});
+        assert_eq!(
+            check_owner(&outside, "01900000-0000-7000-8000-000000000001", "").unwrap_err().to_string(),
+            "a Swarm service with this name exists but Forge did not make it for this service"
+        );
+    }
 }

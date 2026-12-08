@@ -976,7 +976,7 @@ pub async fn exec_in_app(
 
 #[cfg(test)]
 mod tests {
-    use super::{demux, env_values, inspect_view};
+    use super::{api_answer, demux, docker_error, env_values, inspect_view};
 
     /// A health check's exec: the argv untouched, the container's own user,
     /// no TTY, no stdin, nothing privileged.
@@ -1120,5 +1120,21 @@ mod tests {
         raw.extend_from_slice(b"err\n");
         assert_eq!(demux(&raw), "hello\nerr\n");
         assert_eq!(demux(b"plain tty output"), "plain tty output");
+    }
+
+    /// Docker's refusals reach the control plane as this text.
+    #[test]
+    fn docker_error_messages_are_pinned() {
+        let e = docker_error(404, br#"{"message":"No such container: web"}"#);
+        assert_eq!(e.to_string(), "Docker: No such container: web (HTTP 404)");
+        assert_eq!(docker_error(500, b" plain text \n").to_string(), "Docker: plain text (HTTP 500)");
+
+        let mid = b"{\"status\":\"Pulling\"}\n{\"error\":\"pull access denied\"}\n";
+        assert_eq!(api_answer(200, mid).unwrap_err().to_string(), "Docker: pull access denied");
+        assert_eq!(
+            api_answer(409, br#"{"message":"name in use"}"#).unwrap_err().to_string(),
+            "Docker: name in use (HTTP 409)"
+        );
+        assert_eq!(api_answer(404, b"").unwrap(), None);
     }
 }
