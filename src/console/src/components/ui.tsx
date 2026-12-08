@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { useToast } from "../app/toast";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
 import { SearchSelect } from "./SearchSelect";
+import { errorText } from "../lib/errors";
 
 // ------------------------------------------------------------------ formatting
 
@@ -427,7 +428,7 @@ export function NoAccess() {
 }
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;
-  return <p className="m-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{error instanceof Error ? error.message : String(error)}</p>;
+  return <p className="m-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{errorText(error)}</p>;
 }
 
 /** Class of an underlined tab trigger (Radix `Tabs.Trigger` or a button with `data-state`). */

@@ -11,6 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, get, post } from "./client";
+import { errorText } from "../lib/errors";
 
 const enc = encodeURIComponent;
 
@@ -138,7 +139,7 @@ export const useConnectedApps = (all: boolean, enabled = true) =>
           connections: (Array.isArray(list) ? list : []).map(toConnection).filter((c): c is Connection => c !== null),
         };
       } catch (e) {
-        return { status: availability(e), error: e instanceof Error ? e.message : String(e), connections: [] };
+        return { status: availability(e), error: errorText(e), connections: [] };
       }
     },
   });
@@ -165,7 +166,7 @@ export const useOAuthClients = () =>
           clients: (Array.isArray(list) ? list : []).map(toClient).filter((c): c is ConnectorClient => c !== null),
         };
       } catch (e) {
-        return { status: availability(e), error: e instanceof Error ? e.message : String(e), clients: [] };
+        return { status: availability(e), error: errorText(e), clients: [] };
       }
     },
   });
@@ -230,7 +231,7 @@ export const useConsentRequest = (id: string) =>
         };
       } catch (e) {
         const status = e instanceof ApiError && e.status === 404 ? "missing" : e instanceof ApiError && e.status === 403 ? "forbidden" : "error";
-        return { status, error: e instanceof Error ? e.message : String(e), request: null };
+        return { status, error: errorText(e), request: null };
       }
     },
   });

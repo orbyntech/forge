@@ -58,6 +58,7 @@ import type {
   TunnelGrant,
   TunnelTarget,
 } from "./types";
+import { errorText } from "../lib/errors";
 
 const enc = encodeURIComponent;
 
@@ -1268,7 +1269,7 @@ export function normForgeUpdate(raw: unknown, err?: unknown): ForgeUpdateStatus 
     target: asStr(r.target),
     feed_url: asOptStr(r.feed_url),
     error_status: err instanceof ApiError ? err.status : err ? 0 : null,
-    error: err ? (err instanceof Error ? err.message : String(err)) : null,
+    error: err ? errorText(err) : null,
   };
 }
 
@@ -1310,7 +1311,7 @@ export const useForgeReleases = (enabled = true) =>
           current: "",
           releases: [],
           supported: !(e instanceof ApiError && (e.status === 404 || e.status === 405)),
-          error: e instanceof ApiError && (e.status === 404 || e.status === 405) ? null : e instanceof Error ? e.message : String(e),
+          error: e instanceof ApiError && (e.status === 404 || e.status === 405) ? null : errorText(e),
         }),
       ),
   });
@@ -1346,7 +1347,6 @@ export const useApplyForgeUpdate = () => {
 // into `supported: false` / `error` and empty lists; the pages never crash.
 
 const missing = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 405);
-const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function normTarget(v: unknown, fallback: Raw): TunnelTarget {
   const r = asRec(v);
@@ -1396,7 +1396,7 @@ const tunnelList = (raw: unknown): TunnelList => {
   return { tunnels: list.map(normTunnel).filter((t): t is Tunnel => !!t), supported: hasList(raw, "tunnels", "history"), error: null };
 };
 
-const emptyTunnels = (e: unknown): TunnelList => ({ tunnels: [], supported: !missing(e), error: missing(e) ? null : errMsg(e) });
+const emptyTunnels = (e: unknown): TunnelList => ({ tunnels: [], supported: !missing(e), error: missing(e) ? null : errorText(e) });
 
 /** Open tunnels: the caller's own, or everyone's with `all`. Never throws. */
 export const useTunnels = (all = false) =>
@@ -1471,7 +1471,7 @@ export const useTunnelGrants = (enabled = true) =>
             error: null,
           };
         },
-        (e: unknown) => ({ grants: [], allow_never_expiry: false, can_never_expire: false, supported: !missing(e), error: missing(e) ? null : errMsg(e) }),
+        (e: unknown) => ({ grants: [], allow_never_expiry: false, can_never_expire: false, supported: !missing(e), error: missing(e) ? null : errorText(e) }),
       ),
     refetchInterval: 30_000,
     staleTime: 10_000,
@@ -1526,7 +1526,7 @@ export const useServicePorts = (service: string | undefined, kind: "app" | "stac
           const list = Array.isArray(raw) ? raw : Array.isArray(r.entries) ? r.entries : Array.isArray(r.ports) ? r.ports : [];
           return { entries: list.map(normServicePort).filter((p): p is ServicePort => !!p), supported: hasList(raw, "entries", "ports"), error: null };
         },
-        (e: unknown) => ({ entries: [], supported: !missing(e), error: missing(e) ? null : errMsg(e) }),
+        (e: unknown) => ({ entries: [], supported: !missing(e), error: missing(e) ? null : errorText(e) }),
       ),
     staleTime: 15_000,
     refetchInterval: 30_000,
