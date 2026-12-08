@@ -74,6 +74,7 @@ mod terminal;
 mod traffic;
 mod tunnels;
 mod vault;
+mod views;
 mod webhooks;
 
 use axum::Router;

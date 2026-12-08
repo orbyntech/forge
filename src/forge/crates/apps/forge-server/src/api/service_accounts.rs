@@ -24,6 +24,7 @@ use forge_core::{Action, EntityKind, EntityRef, UserId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::views::CreatedToken;
 use crate::api::areas::TenancyState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
@@ -257,7 +258,7 @@ pub async fn issue_token(
     Ws(ws): Ws,
     Path(id): Path<UserId>,
     Json(req): Json<super::settings::NewKey>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
+) -> ApiResult<(StatusCode, Json<CreatedToken>)> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
     if caller.via_api_key() {
@@ -299,10 +300,8 @@ pub async fn issue_token(
             }),
         )
         .await;
-    let mut v = serde_json::to_value(&key).unwrap_or_default();
-    v["secret"] = json!(secret);
 
-    Ok((StatusCode::CREATED, Json(v)))
+    Ok((StatusCode::CREATED, Json(CreatedToken { key, secret })))
 }
 
 /// `DELETE /service-accounts/{id}/tokens/{token}`: no MFA needed.
