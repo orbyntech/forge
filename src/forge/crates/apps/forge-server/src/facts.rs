@@ -101,7 +101,7 @@ fn due(last: Option<i64>, now: i64, agent_changed: bool) -> bool {
 }
 
 /// Keeps the useful facts and drops large or sensitive ones (host keys).
-fn keep(v: &Value) -> Value {
+pub fn keep(v: &Value) -> Value {
     let mut out = serde_json::Map::new();
 
     for k in [
@@ -313,16 +313,6 @@ mod tests {
         // bug as `adopted_containers`, gap 1, refused unit adoption).
         let k = keep(&serde_json::json!({ "adopted_units": true, "log_files": true }));
         assert_eq!((k["adopted_units"].as_bool(), k["log_files"].as_bool()), (Some(true), Some(true)));
-    }
-
-    /// Found on the lab: `forge services adopt` read the stored facts and
-    /// called every current agent too old, because this fact was dropped.
-    #[test]
-    fn the_adopted_containers_fact_is_kept() {
-        let v = serde_json::json!({ forge_core::tags::ADOPTED_FACT: true });
-        let k = keep(&v);
-
-        assert!(crate::jobs::app::agent_takes_adopted(Some(&k)).is_ok());
     }
 
     /// Found on the lab: the control plane's own node was listed (and given

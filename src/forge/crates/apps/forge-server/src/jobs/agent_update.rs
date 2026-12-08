@@ -468,7 +468,7 @@ mod tests {
         crate::agent_dist::DistManifest { version: "2.0.0".into(), files: std::collections::BTreeMap::new() }
             .write(dir.path())
             .unwrap_or_else(|e| panic!("{e}"));
-        let dist = AgentDist::scan(dir.path());
+        let dist = AgentDist::scan(dir.path(), env!("CARGO_PKG_VERSION"));
         assert_eq!(job_target(&json!({}), &dist).ok(), Some("2.0.0"));
         assert_eq!(job_target(&json!({ "target": "2.0.0" }), &dist).ok(), Some("2.0.0"));
         assert!(matches!(job_target(&json!({ "target": "1.9.0" }), &dist), Err(StepError::Fatal(_))));

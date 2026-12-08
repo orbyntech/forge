@@ -977,6 +977,16 @@ impl JobHandler for AppJob {
 mod tests {
     use super::*;
 
+    /// Found on the lab: `forge services adopt` read the stored facts and
+    /// called every current agent too old, because this fact was dropped.
+    #[test]
+    fn the_adopted_containers_fact_is_kept() {
+        let v = serde_json::json!({ forge_core::tags::ADOPTED_FACT: true });
+        let k = crate::facts::keep(&v);
+
+        assert!(agent_takes_adopted(Some(&k)).is_ok());
+    }
+
     #[test]
     fn missing_facts_are_retried_and_old_agents_refused() {
         assert!(matches!(agent_takes_options(None), Err(StepError::Retryable(_))), "no facts yet");

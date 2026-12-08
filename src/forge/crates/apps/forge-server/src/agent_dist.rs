@@ -15,6 +15,8 @@ pub struct AgentDist {
     sums: HashMap<String, String>,
     /// The version in `MANIFEST.json`, when the folder has one.
     version: Option<String>,
+    /// This server's own version: the agents' version without a manifest.
+    own_version: String,
 }
 
 /// `MANIFEST.json` in the agent folder: the version of the agent binaries
@@ -100,7 +102,7 @@ impl AgentDist {
     }
 
     /// Scans `dir` for `forge-agent-linux-x86_64` style files and hashes them.
-    pub fn scan(dir: &Path) -> Self {
+    pub fn scan(dir: &Path, own_version: &str) -> Self {
         let mut sums = HashMap::new();
 
         for arch in LINUX_ARCHES {
@@ -136,7 +138,7 @@ impl AgentDist {
             }
             Ok(None) => {
                 if !sums.is_empty() {
-                    tracing::warn!(dir = %dir.display(), version = crate::VERSION, "no MANIFEST.json beside the agent binaries; offering them as this server's version");
+                    tracing::warn!(dir = %dir.display(), version = own_version, "no MANIFEST.json beside the agent binaries; offering them as this server's version");
                 }
 
                 None
@@ -152,7 +154,7 @@ impl AgentDist {
             tracing::warn!(dir = %dir.display(), "no agent binaries found; node onboarding is unavailable until they are added");
         }
 
-        Self { dir: dir.to_path_buf(), sums, version }
+        Self { dir: dir.to_path_buf(), sums, version, own_version: own_version.to_owned() }
     }
 
     /// The version of the agents this control plane hands out: the one in
@@ -160,7 +162,7 @@ impl AgentDist {
     /// one (packages older than the manifest).
     #[must_use]
     pub fn version(&self) -> &str {
-        self.version.as_deref().unwrap_or(crate::VERSION)
+        self.version.as_deref().unwrap_or(&self.own_version)
     }
 
     /// Whether [`version`](Self::version) comes from `MANIFEST.json`.
@@ -243,7 +245,7 @@ mod manifest_tests {
         };
         m.write(dir.path()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(DistManifest::read(dir.path()).ok().flatten().as_ref(), Some(&m));
-        let dist = AgentDist::scan(dir.path());
+        let dist = AgentDist::scan(dir.path(), env!("CARGO_PKG_VERSION"));
         assert_eq!(dist.version(), "1.2.3");
         assert!(dist.has_manifest());
         assert!(dist.binary("linux", "x86_64", "forge-agent").is_some());
@@ -260,7 +262,7 @@ mod manifest_tests {
         }
         .write(dir.path())
         .unwrap_or_else(|e| panic!("{e}"));
-        let dist = AgentDist::scan(dir.path());
+        let dist = AgentDist::scan(dir.path(), env!("CARGO_PKG_VERSION"));
         assert!(dist.binary("linux", "x86_64", "forge-agent").is_some());
         assert!(dist.binary("linux", "x86_64", "forge-agent-helper").is_none());
     }
@@ -268,8 +270,8 @@ mod manifest_tests {
     #[test]
     fn without_a_manifest_the_agents_are_this_servers_version() {
         let dir = dist_with(&[("forge-agent-linux-x86_64", b"agent")]);
-        let dist = AgentDist::scan(dir.path());
-        assert_eq!(dist.version(), crate::VERSION);
+        let dist = AgentDist::scan(dir.path(), env!("CARGO_PKG_VERSION"));
+        assert_eq!(dist.version(), env!("CARGO_PKG_VERSION"));
         assert!(!dist.has_manifest());
         assert!(dist.binary("linux", "x86_64", "forge-agent").is_some());
     }
@@ -279,7 +281,7 @@ mod manifest_tests {
         for bad in [&b"{not json"[..], br#"{"version": "1.0; rm -rf /", "files": {}}"#] {
             let dir = dist_with(&[("forge-agent-linux-x86_64", b"agent"), (MANIFEST, bad)]);
             assert!(DistManifest::read(dir.path()).is_err());
-            let dist = AgentDist::scan(dir.path());
+            let dist = AgentDist::scan(dir.path(), env!("CARGO_PKG_VERSION"));
             assert!(!dist.available(), "nothing is offered from an unreadable manifest");
         }
     }

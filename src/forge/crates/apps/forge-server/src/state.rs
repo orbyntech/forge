@@ -342,7 +342,7 @@ impl Services {
         let ssh_ca = Arc::new(forge_ssh::SshUserCa::load_or_create(&data.join("keys/ssh_user_ca"))?);
         let hub = Arc::new(CommandQueue::new());
 
-        let dist = Arc::new(AgentDist::scan(&config.agent_dist_dir()));
+        let dist = Arc::new(AgentDist::scan(&config.agent_dist_dir(), crate::VERSION));
         let mut registry = JobRegistry::new();
         registry.register(Arc::new(AgentCommandJob {
             hub: hub.clone(),

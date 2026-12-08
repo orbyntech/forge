@@ -571,7 +571,7 @@ mod windows_tests {
     fn the_windows_agent_is_served_and_baked_into_install_ps1() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
         std::fs::write(dir.path().join("forge-agent-windows-x86_64.exe"), b"MZ fake agent").unwrap_or_default();
-        let dist = AgentDist::scan(dir.path());
+        let dist = AgentDist::scan(dir.path(), env!("CARGO_PKG_VERSION"));
         assert!(dist.windows_available());
         let (path, sum) = dist.binary("windows", "x86_64", "forge-agent").unwrap_or_else(|| panic!("no windows build"));
         assert!(path.ends_with("forge-agent-windows-x86_64.exe"));
@@ -625,7 +625,7 @@ mod windows_tests {
     #[cfg(windows)]
     fn with_install_functions(script: &str) -> Option<std::process::Output> {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let ps1 = render_ps1(&AgentDist::scan(dir.path()), "https://f", "https://f:7443");
+        let ps1 = render_ps1(&AgentDist::scan(dir.path(), env!("CARGO_PKG_VERSION")), "https://f", "https://f:7443");
 
         // Everything before the main `try {` block: settings and functions.
         let head = &ps1[..ps1.find("\ntry {\n").unwrap_or_else(|| panic!("no main block"))];
@@ -677,8 +677,11 @@ mod windows_tests {
         // runners, or pwsh on Linux); skipped elsewhere.
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
         let file = dir.path().join("install.ps1");
-        std::fs::write(&file, render_ps1(&AgentDist::scan(dir.path()), "https://f", "https://f:7443"))
-            .unwrap_or_default();
+        std::fs::write(
+            &file,
+            render_ps1(&AgentDist::scan(dir.path(), env!("CARGO_PKG_VERSION")), "https://f", "https://f:7443"),
+        )
+        .unwrap_or_default();
         let check = format!(
             "$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('{}', [ref]$null, [ref]$e); if ($e) {{ $e | ForEach-Object {{ $_.ToString() }}; exit 1 }}",
             file.display()
