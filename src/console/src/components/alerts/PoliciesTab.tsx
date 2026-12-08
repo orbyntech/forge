@@ -7,7 +7,7 @@ import { useServices, useServers, useUsers } from "../../api/hooks";
 import { type Channel, type ChannelKind, EMAIL_ROLES, NOTIFY_LIMITS, type Policy, type PolicyBody, type PolicyEvent, useChannels, useDeletePolicy, usePolicies, useSavePolicy } from "../../api/notifications";
 import { type Role, type User, nodeName } from "../../api/types";
 import { useToast } from "../../app/toast";
-import { Badge, Button, Confirm, Empty, ErrorNote, Field, Input, Modal, Panel, RowMenu, Select, Skeleton, Switch, Table, Td, short } from "../ui";
+import { Badge, Button, Confirm, Empty, ErrorNote, Field, Input, Modal, Panel, RowMenu, Select, Skeleton, Switch, Table, Td, short, rowOpen } from "../ui";
 import { FormError, Group, POLICY_ROLE_HINT, PickList, SEVERITIES, SEV_TONE, actionError, useNotificationRights } from "./parts";
 
 type Unit = "minutes" | "hours" | "days";
@@ -180,7 +180,7 @@ export function PoliciesTab({ onOpenChannels }: { onOpenChannels: () => void }) 
             const busy = toggle.isPending && toggle.variables?.id === p.id;
             const matches = `${rulesText(p)} · ${scopeText(p.scope)}`;
             return (
-              <tr key={p.id} className={can ? "cursor-pointer hover:bg-panel-2" : undefined} onClick={can ? () => setEdit(p) : undefined}>
+              <tr key={p.id} {...(can ? rowOpen(() => setEdit(p), "cursor-pointer hover:bg-panel-2") : {})}>
                 <Td className="max-w-[240px] min-w-[140px]">
                   <div className={`truncate text-[13px] font-medium ${p.enabled ? "" : "text-muted"}`} title={p.name}>
                     {p.name}

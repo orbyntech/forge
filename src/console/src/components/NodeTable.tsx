@@ -10,7 +10,7 @@ import { nodeFacts, nodeTags, type Cluster, type OnboardingNode, type Server } f
 import { CancelJobButton } from "./CancelJob";
 import { onboardingName, onboardingStatus } from "./OnboardingDrawer";
 import { NodeTrafficCell, useTraffic } from "./Traffic";
-import { Badge, Status, Table, Td, ago, bytes, time } from "./ui";
+import { Badge, Status, Table, Td, ago, bytes, time, rowOpen } from "./ui";
 
 type SortKey = "hostname" | "status" | "last_seen_at" | "role";
 
@@ -236,7 +236,7 @@ function OnboardingRow({ o, clusters, showCluster, onOpen }: { o: OnboardingNode
   const failed = o.status === "failed";
   const cluster = o.cluster_id ? clusters.find((c) => c.id === o.cluster_id) : undefined;
   return (
-    <tr className={`cursor-pointer hover:bg-panel-2/60 ${failed ? "bg-bad-soft/40" : ""}`} onClick={onOpen}>
+    <tr {...rowOpen(onOpen, `cursor-pointer hover:bg-panel-2/60 ${failed ? "bg-bad-soft/40" : ""}`)}>
       <Td className="max-w-[240px]">
         <button
           type="button"

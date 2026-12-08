@@ -21,7 +21,7 @@ import {
 import { useServers } from "../../api/hooks";
 import type { Service } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
-import { Badge, Button, Confirm, CopyButton, Drawer, Empty, ErrorNote, Modal, Skeleton, Status, Table, Td, ago, time } from "../ui";
+import { Badge, Button, Confirm, CopyButton, Drawer, Empty, ErrorNote, Modal, Skeleton, Status, Table, Td, ago, time, rowOpen } from "../ui";
 import { CodeField, CodeView } from "../CodeField";
 
 const Num = ({ children }: { children: React.ReactNode }) => <span className="font-mono text-[11px] tabular-nums">{children}</span>;
@@ -152,7 +152,7 @@ export function ReleasesTab({ app, swarm = false }: { app: Service; swarm?: bool
         ) : (
           <Table head={["Release", "Kind", "Strategy", "State", "By", "Started"]}>
             {deployments.data.map((d) => (
-              <tr key={d.id} className="cursor-pointer hover:bg-panel-2" onClick={() => setOpenDep(d.id)}>
+              <tr key={d.id} {...rowOpen(() => setOpenDep(d.id), "cursor-pointer hover:bg-panel-2")}>
                 <Td>
                   <button type="button" className="font-mono text-[11px] text-accent tabular-nums hover:underline" onClick={() => setOpenDep(d.id)}>
                     #{d.release_number}

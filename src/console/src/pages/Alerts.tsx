@@ -24,7 +24,7 @@ import { PoliciesTab } from "../components/alerts/PoliciesTab";
 import { RuleDialog } from "../components/alerts/RuleDialog";
 import { SilenceDialog, type SilencePrefill, SilencedMarker, SilencesTab, prefillFromAlarm } from "../components/alerts/SilencesTab";
 import { DeliveryBadge, POLICY_ROLE_HINT, SEV_TONE, eventLabel, lastResult, useNotificationRights } from "../components/alerts/parts";
-import { Badge, Button, Confirm, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, type Tone, ago, short, time } from "../components/ui";
+import { Badge, Button, Confirm, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, type Tone, ago, short, time, rowOpen } from "../components/ui";
 
 const STATE_TONE: Record<AlarmState, Tone> = { firing: "bad", resolved: "ok", ended: "muted" };
 const value = (a: Alarm) => (a.fired_value ? String(a.fired_value.value) : "—");
@@ -115,7 +115,7 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
       ) : (
         <Table head={["State", "Severity", "Alarm", "Resource", "Value", "Fired", ""]}>
           {(q.data ?? []).map((a) => (
-            <tr key={a.id} className="cursor-pointer hover:bg-panel-2" onClick={() => onOpen(a.id)}>
+            <tr key={a.id} {...rowOpen(() => onOpen(a.id), "cursor-pointer hover:bg-panel-2")}>
               <Td>
                 <Badge tone={STATE_TONE[a.state]}>{a.state}</Badge>
                 {a.acknowledged_at && a.state === "firing" && <Badge tone="muted">acknowledged</Badge>}
