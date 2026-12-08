@@ -2,10 +2,11 @@
 // Server: `src/forge/crates/apps/forge-server/src/api/sites.rs`, `ingress.rs`, and
 // `forge_catalog::{ingress, sites}`. Every type the console reads from those
 // endpoints is declared here once.
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, get, post } from "./client";
 import { useAction } from "./hooks";
+import type { MutationCallbacks } from "./mutation";
 import type { ServiceInstance } from "./types";
 import { keys } from "./keys";
 
@@ -653,6 +654,50 @@ export const useClusterLive = (
     enabled: !!clusterId && enabled,
     refetchInterval,
   });
+
+/** How a cluster's endpoints route: domain, edges, targets and upstreams. */
+export const useClusterRouting = (clusterId: string) =>
+  useQuery({
+    queryKey: ingressKeys.routing(clusterId),
+    queryFn: () => get<{ endpoints: RouteEndpoint[] }>(`/api/v1/clusters/${clusterId}/routing`),
+    refetchInterval: 30_000,
+  });
+
+/** What `POST /clusters/{id}/profile/apply` reports per edge and for DNS. */
+export interface ProfileApplied {
+  edges: Record<string, { status: string; error: string | null }>;
+  dns: { error?: string; records: { status: string; name: string; error: string | null }[] } | null;
+}
+
+/** Saves a cluster's ingress profile; the profile refreshes after the caller's `onSuccess`. */
+export function useSaveClusterProfile(clusterId: string, cb?: MutationCallbacks<ClusterProfile, unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: ClusterProfile) => api("PUT", `/api/v1/clusters/${clusterId}/profile`, p),
+    onSuccess: (r, p) => {
+      cb?.onSuccess?.(r, p);
+      void qc.invalidateQueries({ queryKey: ingressKeys.profile(clusterId) });
+    },
+    onError: (e, p) => cb?.onError?.(e, p),
+  });
+}
+
+/** Saves the profile, then pushes it to the edge nodes and DNS; profile and live state refresh after the caller's `onSuccess`. */
+export function useApplyClusterProfile(clusterId: string, cb?: MutationCallbacks<ClusterProfile, ProfileApplied>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (p: ClusterProfile) => {
+      await api("PUT", `/api/v1/clusters/${clusterId}/profile`, p);
+      return post<ProfileApplied>(`/api/v1/clusters/${clusterId}/profile/apply`);
+    },
+    onSuccess: (r, p) => {
+      cb?.onSuccess?.(r, p);
+      void qc.invalidateQueries({ queryKey: ingressKeys.profile(clusterId) });
+      void qc.invalidateQueries({ queryKey: ingressKeys.live(clusterId) });
+    },
+    onError: (e, p) => cb?.onError?.(e, p),
+  });
+}
 
 /** The rendered config for an unsaved body. Validation errors arrive as `error`. */
 export const useSitePreview = (body: SiteBody | undefined) =>

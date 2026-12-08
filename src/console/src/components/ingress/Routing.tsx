@@ -1,18 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowUpRight, Box, Boxes, CornerDownRight, ExternalLink, Folder, Globe, Layers, Lock, Network, Server } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 
-import { get } from "../../api/client";
 import { type ContainerSummary, isLoopbackHost as isLoopback, nodeAddresses, useClusters, useNodeContainers, useServices, useServers } from "../../api/hooks";
-import { type Hop, type RedirectRule, type RedirectTo, type RouteEndpoint, type RouteRule, type RouteTarget, type RuleKind, type Site, type StaticRoot, type Target, RULE_KINDS, ruleKindLabel, useSites } from "../../api/ingress";
+import { type Hop, type RedirectRule, type RedirectTo, type RouteEndpoint, type RouteRule, type RouteTarget, type RuleKind, type Site, type StaticRoot, type Target, RULE_KINDS, ruleKindLabel, useClusterRouting, useSites } from "../../api/ingress";
 import { nodeName, type Service, type ServiceInstance, type Server as Node } from "../../api/types";
 import type { IngressSearch } from "../../app/router";
 import { type LiveState, liveState } from "../InstanceState";
 import { Badge, CopyIcon, Empty, ErrorNote, SearchInput, Select, Skeleton } from "../ui";
 import { bytesRate as rate } from "../Traffic";
 import type { LiveResponse, SiteTraffic } from "./types";
-import { keys } from "../../api/keys";
 
 type Role = "replica" | "standby";
 /**
@@ -731,11 +728,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
   const search = useSearch({ from: "/ingress" });
   const navigate = useNavigate();
   const patch = (p: Partial<IngressSearch>) => void navigate({ from: "/ingress", to: "/ingress", search: (s) => ({ ...s, ...p }), replace: true });
-  const q = useQuery({
-    queryKey: keys.clusterRouting(clusterId),
-    queryFn: () => get<{ endpoints: RouteEndpoint[] }>(`/api/v1/clusters/${clusterId}/routing`),
-    refetchInterval: 30_000,
-  });
+  const q = useClusterRouting(clusterId);
   const servers = useServers().data;
   const nodes = new Map((Array.isArray(servers) ? servers : []).map((s) => [s.id, s] as const));
   // Placement roles for the replica/standby chips (one list query, shared with the cluster's Services page).

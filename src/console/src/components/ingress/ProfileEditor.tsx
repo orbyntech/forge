@@ -1,9 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronRight, Cpu, Loader2, Rocket, Shield } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
-import { api, post } from "../../api/client";
 import { useInstallations, useInstallPackage, useServers } from "../../api/hooks";
+import { useApplyClusterProfile, useSaveClusterProfile } from "../../api/ingress";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Input, Select, UnsavedBar } from "../ui";
@@ -69,7 +68,6 @@ const csv = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean
 const blankIngress = (mode: IngressMode = "standalone"): IngressSpec => ({ mode, edges: [], failover: "dns", vrrp: null, nginx: defaultNginx() });
 
 export function ProfileEditor({ clusterId, data }: { clusterId: string; data: ProfileResponse; name?: string }) {
-  const qc = useQueryClient();
   const toast = useToast();
   const installs = useInstallations().data ?? [];
   const install = useInstallPackage();
@@ -118,22 +116,14 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
     setIngress({ edges: [...edges, { server_id: m.id, role: edges.some((e) => e.role === "primary") ? "backup" : "primary" }] });
   };
 
-  const save = useMutation({
-    mutationFn: () => api("PUT", `/api/v1/clusters/${clusterId}/profile`, p),
+  const save = useSaveClusterProfile(clusterId, {
     onSuccess: () => {
       toast("Profile saved. Apply pushes it to the edge nodes.");
       setAdoptNext(true);
-      void qc.invalidateQueries({ queryKey: ["cluster-profile", clusterId] });
     },
     onError: (e) => toast(errorText(e), "error"),
   });
-  const apply = useMutation({
-    mutationFn: async () => {
-      await api("PUT", `/api/v1/clusters/${clusterId}/profile`, p);
-      return post<{ edges: Record<string, { status: string; error: string | null }>; dns: { error?: string; records: { status: string; name: string; error: string | null }[] } | null }>(
-        `/api/v1/clusters/${clusterId}/profile/apply`,
-      );
-    },
+  const apply = useApplyClusterProfile(clusterId, {
     onSuccess: (r) => {
       const failed = Object.entries(r.edges).filter(([, v]) => v.status !== "applied");
       const n = Object.keys(r.edges).length;
@@ -142,8 +132,6 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
         toast(`Edges applied; DNS: ${r.dns.error ?? r.dns.records.find((x) => x.status !== "succeeded")?.error ?? "not finished"}`, "error");
       else toast(`Applied to ${n} edge node${n === 1 ? "" : "s"}${r.dns ? ` · ${r.dns.records.length} DNS record${r.dns.records.length === 1 ? "" : "s"} published` : ""}`);
       setAdoptNext(true);
-      void qc.invalidateQueries({ queryKey: ["cluster-profile", clusterId] });
-      void qc.invalidateQueries({ queryKey: ["cluster-live", clusterId] });
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -383,7 +371,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
           <span className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted">
             <Shield className="size-3.5 shrink-0" /> Applying needs an MFA session; changes are audited.
           </span>
-          <Button variant="primary" disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate()}>
+          <Button variant="primary" disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate(p)}>
           {apply.isPending ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />} {apply.isPending ? "Applying…" : "Apply"}
         </Button>
         </div>
@@ -393,8 +381,8 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
         summary={<span className="text-muted">Applying needs an MFA session.</span>}
         onDiscard={() => setP(saved)}
         saving={save.isPending}
-        onSave={() => save.mutate()}
-        extra={<Button  disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate()}>
+        onSave={() => save.mutate(p)}
+        extra={<Button  disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate(p)}>
           {apply.isPending ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />} {apply.isPending ? "Applying…" : "Save & apply"}
         </Button>}
       />
