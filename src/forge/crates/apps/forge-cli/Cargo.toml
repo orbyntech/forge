@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 forge-sdk.workspace = true
 forge-api-types.workspace = true
+forge-core.workspace = true
 forge-catalog = { workspace = true, features = ["yaml"] }
 forge-secrets.workspace = true
 clap.workspace = true

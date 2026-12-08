@@ -1,6 +1,7 @@
 //! Tests for the silence commands.
 
 use clap::Parser;
+use forge_core::Timestamp;
 
 use super::bodies::{extend_body, silence_body};
 use super::views::{row_of, severity_text};
@@ -129,7 +130,7 @@ fn extend_takes_by_or_until() {
         serde_json::json!({"extend_secs": 1800})
     );
     let Ok(SilencesCmd::Extend { flags, .. }) = f(&["--until", "2026-11-20T02:00:00Z"]) else { panic!() };
-    assert_eq!(extend_body(&flags).unwrap_or_else(|e| panic!("{e}")).ends_at, Some(1_795_140_000_000));
+    assert_eq!(extend_body(&flags).unwrap_or_else(|e| panic!("{e}")).ends_at, Some(Timestamp(1_795_140_000_000)));
 }
 
 #[test]

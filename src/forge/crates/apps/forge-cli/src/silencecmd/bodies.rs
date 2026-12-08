@@ -1,5 +1,7 @@
 //! The request bodies of a new silence and of an extension.
 
+use forge_api_types::silence::ExtendBody;
+use forge_core::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::commands::{CreateFlags, ExtendFlags};
@@ -51,15 +53,6 @@ pub struct SilenceBody {
     pub reason: String,
 }
 
-/// The body of `POST /silences/{id}/extend`.
-#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
-pub struct ExtendBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ends_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extend_secs: Option<u64>,
-}
-
 /// The body of a new silence. `nodes` are the ids `--node` resolved to.
 pub fn silence_body(f: &CreateFlags, nodes: Vec<String>) -> Result<SilenceBody> {
     let s = &f.scope;
@@ -104,7 +97,7 @@ pub fn silence_body(f: &CreateFlags, nodes: Vec<String>) -> Result<SilenceBody> 
 /// The body of an extension.
 pub fn extend_body(f: &ExtendFlags) -> Result<ExtendBody> {
     Ok(ExtendBody {
-        ends_at: f.until.as_deref().map(|t| parse_time("until", t)).transpose()?,
+        ends_at: f.until.as_deref().map(|t| parse_time("until", t)).transpose()?.map(Timestamp),
         extend_secs: f.by.as_deref().map(|d| parse_duration("by", d)).transpose()?,
     })
 }

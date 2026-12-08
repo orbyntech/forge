@@ -2312,6 +2312,7 @@ dependencies = [
 name = "forge-api-types"
 version = "0.0.3"
 dependencies = [
+ "forge-core",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -2371,6 +2372,7 @@ dependencies = [
  "crossterm",
  "forge-api-types",
  "forge-catalog",
+ "forge-core",
  "forge-sdk",
  "forge-secrets",
  "futures",

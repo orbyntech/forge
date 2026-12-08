@@ -323,26 +323,13 @@ async fn silence_to_manage(
     Ok(s)
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ExtendBody {
-    /// The new end, in epoch milliseconds; later than the current end. Give
-    /// this or `extend_secs`.
-    #[serde(default)]
-    #[schemars(with = "Option<i64>")]
-    pub ends_at: Option<Timestamp>,
-    /// Seconds to add to the current end. Give this or `ends_at`.
-    #[serde(default)]
-    pub extend_secs: Option<u64>,
-}
-
 /// `POST /api/v1/silences/{id}/extend`: moves the end of a silence that has
 /// not ended to a later time (at most 30 days after its start).
 pub async fn extend_silence(
     State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<SilenceId>,
-    Json(body): Json<ExtendBody>,
+    Json(body): Json<forge_api_types::silence::ExtendBody>,
 ) -> ApiResult<Json<SilenceView>> {
     // `Action::AlertManage` on everything the scope names.
     let old = silence_to_manage(&state, &caller, id, AUDIT_SILENCE_EXTEND).await?;
