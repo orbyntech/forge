@@ -4,6 +4,7 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use forge_api_types::file::OverwriteBody;
 use forge_core::ServerId;
 use forge_core::files::Overwrite;
 use serde::Deserialize;
@@ -15,29 +16,12 @@ use crate::error::{ApiError, ApiResult};
 
 use super::*;
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
-pub enum OverwriteBody {
-    Mode(String),
-    Version { version: String },
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct BeginUpload {
-    pub root: Option<String>,
-    pub path: String,
-    pub size: u64,
-    /// `"never"` (default), `"always"` or `{ "version": "…" }`.
-    #[serde(default)]
-    pub overwrite: Option<OverwriteBody>,
-}
-
 /// Starts a resumable upload.
 pub async fn begin_upload(
     State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Json(b): Json<BeginUpload>,
+    Json(b): Json<forge_api_types::file::BeginUpload>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let overwrite = match b.overwrite {
         None => Overwrite::Never,
@@ -100,17 +84,12 @@ pub async fn upload_chunk(
     Ok(Json(json!({ "received": received })))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct CommitBody {
-    pub sha256: String,
-}
-
 /// Verifies an upload (size, SHA-256) and moves it into place.
 pub async fn commit_upload(
     State(state): State<FilesState>,
     caller: Caller,
     Path((_, upload)): Path<(ServerId, String)>,
-    Json(b): Json<CommitBody>,
+    Json(b): Json<forge_api_types::file::CommitBody>,
 ) -> ApiResult<Json<Value>> {
     state.files.commit_upload(&actor(&caller), &upload, &b.sha256).await.map(Json).map_err(api_error)
 }

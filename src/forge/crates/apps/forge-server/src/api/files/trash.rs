@@ -28,21 +28,12 @@ pub async fn trash(
     run(&state, &caller, id, &root_id(q.root), FileOp::TrashList { root: RootSpec::Node }).await
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct TrashBody {
-    pub root: Option<String>,
-    #[serde(default)]
-    pub id: Option<String>,
-    #[serde(default)]
-    pub overwrite: bool,
-}
-
 /// Restores a trash entry to where it was.
 pub async fn trash_restore(
     State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Json(b): Json<TrashBody>,
+    Json(b): Json<forge_api_types::file::TrashBody>,
 ) -> ApiResult<Json<Value>> {
     let entry = b.id.ok_or_else(|| ApiError::bad_request("`id` is required"))?;
     let op = FileOp::TrashRestore { root: RootSpec::Node, id: entry, overwrite: b.overwrite };
@@ -55,7 +46,7 @@ pub async fn trash_purge(
     State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Json(b): Json<TrashBody>,
+    Json(b): Json<forge_api_types::file::TrashBody>,
 ) -> ApiResult<Json<Value>> {
     run(&state, &caller, id, &root_id(b.root), FileOp::TrashPurge { root: RootSpec::Node, id: b.id }).await
 }

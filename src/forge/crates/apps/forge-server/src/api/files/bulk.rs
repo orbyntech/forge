@@ -5,6 +5,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use forge_api_types::file::BulkAction;
 use forge_core::ServerId;
 use forge_core::files::{ArchiveFormat, BULK_MAX_ITEMS, FileOp, FilePath, MAX_READ_BYTES, RootSpec};
 use forge_files::{Audit, FileError};
@@ -57,26 +58,12 @@ pub async fn chmod(
     run(&state, &caller, id, &root_id(b.root), op).await
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ChownBody {
-    pub root: Option<String>,
-    pub path: String,
-    #[serde(default)]
-    pub owner: Option<String>,
-    #[serde(default)]
-    pub group: Option<String>,
-    #[serde(default)]
-    pub recursive: bool,
-    #[serde(default)]
-    pub dry_run: bool,
-}
-
 /// Sets owner and/or group by name or numeric id (Linux; `file.admin`, MFA).
 pub async fn chown(
     State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Json(b): Json<ChownBody>,
+    Json(b): Json<forge_api_types::file::ChownBody>,
 ) -> ApiResult<Json<Value>> {
     let op = FileOp::SetOwner {
         root: RootSpec::Node,
@@ -135,24 +122,13 @@ pub async fn compress(
     run(&state, &caller, id, &root_id(b.root), op).await
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ExtractBody {
-    pub root: Option<String>,
-    pub archive: String,
-    pub dest: String,
-    /// Replace an existing folder `dest`: unpack next to it, then swap it in
-    /// (needs `file.delete` too). Without it an existing `dest` is a `409`.
-    #[serde(default)]
-    pub replace: bool,
-}
-
 /// Unpacks an archive into a new folder (or, with `replace`, swaps it in for
 /// an existing one), refusing unsafe entries.
 pub async fn extract(
     State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Json(b): Json<ExtractBody>,
+    Json(b): Json<forge_api_types::file::ExtractBody>,
 ) -> ApiResult<Json<Value>> {
     let op = FileOp::Extract {
         root: RootSpec::Node,
@@ -163,33 +139,12 @@ pub async fn extract(
     run(&state, &caller, id, &root_id(b.root), op).await
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum BulkAction {
-    Copy,
-    Move,
-    Trash,
-    Delete,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct BulkBody {
-    pub root: Option<String>,
-    pub action: BulkAction,
-    pub paths: Vec<String>,
-    /// Destination folder for copy and move.
-    #[serde(default)]
-    pub to: Option<String>,
-    #[serde(default)]
-    pub overwrite: bool,
-}
-
 /// Copies, moves or deletes many items; one result per item.
 pub async fn bulk(
     State(state): State<FilesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Json(b): Json<BulkBody>,
+    Json(b): Json<forge_api_types::file::BulkBody>,
 ) -> ApiResult<Json<Value>> {
     let items = paths(&b.paths)?;
     let root = root_id(b.root);

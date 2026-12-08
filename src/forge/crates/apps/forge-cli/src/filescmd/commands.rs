@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::Subcommand;
+use forge_api_types::file;
 
 use super::*;
 
@@ -285,6 +286,18 @@ pub enum BulkAction {
 }
 
 impl BulkAction {
+    /// The action as the API names it.
+    pub(super) const fn api(self) -> file::BulkAction {
+        match self {
+            Self::Copy => file::BulkAction::Copy,
+            Self::Move => file::BulkAction::Move,
+            Self::Trash => file::BulkAction::Trash,
+            Self::Delete => file::BulkAction::Delete,
+        }
+    }
+
+    /// The action's wire name.
+    #[cfg(test)]
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Copy => "copy",
