@@ -76,3 +76,11 @@ export function bytesRate(bps: number): string {
   if (mb < 1024) return `${mb.toFixed(mb < 10 ? 1 : 0)} MB/s`;
   return `${(mb / 1024).toFixed(1)} GB/s`;
 }
+
+/** Uptime from seconds: `3d 4h`, `4h 12m`, `12m`. */
+export function uptime(s: number) {
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+}

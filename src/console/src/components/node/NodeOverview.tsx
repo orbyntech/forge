@@ -5,7 +5,7 @@ import { useNodeMetrics, type MetricSample, type Volume } from "../../api/hooks"
 import type { Server } from "../../api/types";
 import { ContainerCharts } from "../containers/ContainerCharts";
 import { TimeSeries, fmtPct } from "../charts/TimeSeries";
-import { bytes, bytesRate } from "../../lib/format";
+import { bytes, bytesRate, uptime } from "../../lib/format";
 import { ErrorNote, FadeSwitch, Panel, Segmented, Select, Table, Td } from "../ui";
 import { Connectivity } from "./Connectivity";
 import { NodeHistory } from "./NodeHistory";
@@ -24,13 +24,6 @@ const REFRESH = [
 ];
 
 const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
-
-function uptime(s: number) {
-  const d = Math.floor(s / 86400);
-  const h = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
-}
 
 function Tile({ icon, label, value, sub, ratio }: { icon: React.ReactNode; label: string; value: string; sub?: string; ratio?: number }) {
   const tone = ratio === undefined ? "bg-accent" : ratio > 90 ? "bg-bad" : ratio > 75 ? "bg-warn" : "bg-accent";
