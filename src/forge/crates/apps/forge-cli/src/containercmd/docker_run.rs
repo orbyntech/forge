@@ -1,0 +1,172 @@
+//! Runs the `forge docker resources` subcommands against a node.
+
+use forge_catalog::docker_ops::{DockerOp, NetworkDriver, VolumeRemote};
+
+use crate::Global;
+use crate::admincmd::{enc, node_id};
+use crate::api::Api;
+use crate::cmds::confirm;
+use crate::error::{CliError, Result};
+use crate::out::Col;
+use crate::{connect, target};
+
+use super::common::{WaitFlags, job_or_wait, pairs, show};
+use super::docker_commands::{DockerResCmd, Driver, ImageCmd, NetworkCmd, VolumeCmd};
+
+const IMAGE_COLS: &[Col] = &[("ID", "/id"), ("TAGS", "/tags"), ("SIZE", "/size"), ("CREATED", "/created")];
+const VOLUME_COLS: &[Col] =
+    &[("NAME", "/name"), ("DRIVER", "/driver"), ("SCOPE", "/scope"), ("MANAGED", "/managed"), ("CREATED", "/created")];
+const NETWORK_COLS: &[Col] = &[
+    ("ID", "/id"),
+    ("NAME", "/name"),
+    ("DRIVER", "/driver"),
+    ("SCOPE", "/scope"),
+    ("SUBNETS", "/subnets"),
+    ("CONTAINERS", "/containers"),
+    ("PROTECTED", "/protected"),
+];
+
+/// Runs one op on `node` and prints the answer (or the job).
+async fn op(g: &Global, api: &mut Api, node: &str, op: DockerOp, wait: Option<WaitFlags>) -> Result<()> {
+    op.validate().map_err(CliError::usage)?;
+    let id = node_id(api, node).await?;
+    let body = serde_json::to_value(&op).map_err(|e| CliError::usage(e.to_string()))?;
+    let v = api.post(&format!("/api/v1/servers/{}/docker/ops", enc(&id)), &body).await?;
+
+    job_or_wait(g, api, v, wait.unwrap_or(WaitFlags { wait: false, timeout: 0 })).await
+}
+
+async fn list(g: &Global, api: &mut Api, node: &str, what: &str, cols: Option<&[Col]>) -> Result<()> {
+    let id = node_id(api, node).await?;
+    let v = api.get(&format!("/api/v1/servers/{}/docker/{what}", enc(&id))).await?;
+
+    show(g, &v, cols)
+}
+
+pub async fn docker_resources(g: &Global, cmd: DockerResCmd) -> Result<()> {
+    let t = target(g)?;
+    let mut api = connect(g, &t).await?;
+    let api = &mut api;
+
+    match cmd {
+        DockerResCmd::Images { node } => list(g, api, &node, "images", Some(IMAGE_COLS)).await,
+        DockerResCmd::Volumes { node } => list(g, api, &node, "volumes", Some(VOLUME_COLS)).await,
+        DockerResCmd::Networks { node } => list(g, api, &node, "networks", Some(NETWORK_COLS)).await,
+        DockerResCmd::DiskUsage { node } => list(g, api, &node, "disk-usage", None).await,
+        DockerResCmd::Events { node, since_secs } => {
+            list(g, api, &node, &format!("events?since_secs={since_secs}"), None).await
+        }
+        DockerResCmd::Image(c) => image(g, api, c).await,
+        DockerResCmd::Volume(c) => volume(g, api, c).await,
+        DockerResCmd::Network(c) => network(g, api, c).await,
+    }
+}
+
+async fn image(g: &Global, api: &mut Api, cmd: ImageCmd) -> Result<()> {
+    match cmd {
+        ImageCmd::Inspect { node, image } => op(g, api, &node, DockerOp::ImageInspect { id: image }, None).await,
+        ImageCmd::History { node, image } => op(g, api, &node, DockerOp::ImageHistory { id: image }, None).await,
+        ImageCmd::Pull { node, image, wait } => {
+            op(g, api, &node, DockerOp::ImagePull { image, registry_auth: None }, Some(wait)).await
+        }
+        ImageCmd::Push { node, image, wait } => {
+            op(g, api, &node, DockerOp::ImagePush { image, registry_auth: None }, Some(wait)).await
+        }
+        ImageCmd::Tag { node, image, repo, tag } => {
+            op(g, api, &node, DockerOp::ImageTag { id: image, repo, tag }, None).await
+        }
+        ImageCmd::Remove { node, image, force, yes } => {
+            confirm(g, yes, &format!("Remove image {image} from {node}?"))?;
+            op(g, api, &node, DockerOp::ImageRemove { id: image, force }, None).await
+        }
+        ImageCmd::Prune { node, all, yes } => {
+            let what = if all { "every unused image" } else { "dangling images" };
+            confirm(g, yes, &format!("Remove {what} on {node}?"))?;
+            op(g, api, &node, DockerOp::ImagePrune { all }, None).await
+        }
+    }
+}
+
+async fn volume(g: &Global, api: &mut Api, cmd: VolumeCmd) -> Result<()> {
+    match cmd {
+        VolumeCmd::Inspect { node, name } => op(g, api, &node, DockerOp::VolumeInspect { name }, None).await,
+        VolumeCmd::Create {
+            node,
+            name,
+            labels,
+            nfs_server,
+            nfs_path,
+            nfs_version,
+            cifs_server,
+            cifs_share,
+            cifs_user,
+            cifs_password_file,
+            read_only,
+        } => {
+            let labels = pairs(&labels, "--label")?;
+
+            let remote = match (nfs_server, cifs_server) {
+                (Some(server), _) => Some(VolumeRemote::Nfs {
+                    server,
+                    path: nfs_path.unwrap_or_default(),
+                    version: nfs_version,
+                    read_only,
+                }),
+                (None, Some(server)) => Some(VolumeRemote::Cifs {
+                    server,
+                    share: cifs_share.unwrap_or_default(),
+                    username: cifs_user,
+                    password: cifs_password_file
+                        .as_deref()
+                        .map(crate::rescmd::read_text)
+                        .transpose()?
+                        .map(|p| p.trim_end_matches(['\r', '\n']).to_owned()),
+                    read_only,
+                }),
+                (None, None) => None,
+            };
+
+            op(g, api, &node, DockerOp::VolumeCreate { name, labels, remote }, None).await
+        }
+        VolumeCmd::Remove { node, name, force, yes } => {
+            confirm(g, yes, &format!("Remove volume {name} and its data on {node}?"))?;
+            op(g, api, &node, DockerOp::VolumeRemove { name, force }, None).await
+        }
+        VolumeCmd::Prune { node, yes } => {
+            confirm(g, yes, &format!("Remove every unused volume and its data on {node}?"))?;
+            op(g, api, &node, DockerOp::VolumePrune {}, None).await
+        }
+    }
+}
+
+async fn network(g: &Global, api: &mut Api, cmd: NetworkCmd) -> Result<()> {
+    match cmd {
+        NetworkCmd::Inspect { node, network } => {
+            op(g, api, &node, DockerOp::NetworkInspect { id: network }, None).await
+        }
+        NetworkCmd::Create { node, name, driver, subnet, gateway, internal, attachable, labels } => {
+            let driver = match driver {
+                Driver::Bridge => NetworkDriver::Bridge,
+                Driver::Overlay => NetworkDriver::Overlay,
+            };
+
+            let labels = pairs(&labels, "--label")?;
+            let o = DockerOp::NetworkCreate { name, driver, subnet, gateway, internal, attachable, labels };
+            op(g, api, &node, o, None).await
+        }
+        NetworkCmd::Remove { node, network, yes } => {
+            confirm(g, yes, &format!("Remove network {network} on {node}?"))?;
+            op(g, api, &node, DockerOp::NetworkRemove { id: network }, None).await
+        }
+        NetworkCmd::Connect { node, network, container } => {
+            op(g, api, &node, DockerOp::NetworkConnect { network, container }, None).await
+        }
+        NetworkCmd::Disconnect { node, network, container, force } => {
+            op(g, api, &node, DockerOp::NetworkDisconnect { network, container, force }, None).await
+        }
+        NetworkCmd::Prune { node, yes } => {
+            confirm(g, yes, &format!("Remove every unused network on {node}?"))?;
+            op(g, api, &node, DockerOp::NetworkPrune {}, None).await
+        }
+    }
+}
