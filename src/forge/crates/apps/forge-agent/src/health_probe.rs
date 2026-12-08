@@ -243,7 +243,7 @@ fn request(h: &HttpProbe, secrets: &[crate::health_secrets::ResolvedHeader]) -> 
     use std::fmt::Write as _;
     let clean = |s: &str| !s.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0);
     if !h.path.starts_with('/') || !clean(&h.path) || h.path.contains(' ') {
-        return Err(AgentError::failed("the path is not valid"));
+        return Err(AgentError::invalid("the path is not valid"));
     }
 
     let method = match h.method {
@@ -264,14 +264,14 @@ fn request(h: &HttpProbe, secrets: &[crate::health_secrets::ResolvedHeader]) -> 
             (Some(v), _) => v.as_str(),
             (None, Some(_)) => match resolved.next() {
                 Some(r) if r.name == hd.name => r.value(),
-                _ => return Err(AgentError::failed(format!("header `{}` has no value from the vault", hd.name))),
+                _ => return Err(AgentError::invalid(format!("header `{}` has no value from the vault", hd.name))),
             },
-            (None, None) => return Err(AgentError::failed(format!("header `{}` has no value", hd.name))),
+            (None, None) => return Err(AgentError::invalid(format!("header `{}` has no value", hd.name))),
         };
 
         let token = !hd.name.is_empty() && hd.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         if !token || !clean(value) {
-            return Err(AgentError::failed(format!("header `{}` is not valid", hd.name)));
+            return Err(AgentError::invalid(format!("header `{}` is not valid", hd.name)));
         }
 
         let _ = write!(out, "{}: {value}\r\n", hd.name);

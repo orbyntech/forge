@@ -143,7 +143,7 @@ async fn one(target: String, count: u32) -> Value {
 /// Probes every target concurrently.
 pub async fn run(targets: &[String], count: u32) -> AgentResult<Value> {
     if targets.is_empty() || targets.len() > MAX_TARGETS {
-        return Err(AgentError::failed(format!("between 1 and {MAX_TARGETS} targets")));
+        return Err(AgentError::invalid(format!("between 1 and {MAX_TARGETS} targets")));
     }
 
     let count = count.clamp(1, 10);
