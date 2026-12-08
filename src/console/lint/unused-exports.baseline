@@ -138,6 +138,7 @@ src/api/logs.ts useUpdateLogSignal
 src/api/notifications.ts DeliveryRecipients
 src/api/notifications.ts EmailBody
 src/api/notifications.ts EmailSettings
+src/api/passkeys.ts PasskeyList
 src/api/pins.ts PinList
 src/api/pins.ts pinKeys
 src/api/registries.ts registryKeys
@@ -367,7 +368,6 @@ src/lib/explorerTree.ts rollupHealth
 src/lib/pow.ts ChallengeAnswer
 src/lib/pow.worker.ts PowRequest
 src/lib/webauthn.ts AssertionBody
-src/lib/webauthn.ts PasskeyList
 src/lib/webauthn.ts PasskeySupport
 src/lib/webauthn.ts RegistrationBody
 src/lib/webauthn.ts fromB64url

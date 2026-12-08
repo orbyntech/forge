@@ -14,7 +14,8 @@ import type { User } from "../api/types";
 import { usePrefs } from "../app/prefs";
 import { errorText, useToast } from "../app/toast";
 import { Badge, Button, Confirm, Empty, ErrorNote, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, Skeleton, UnsavedBar, ago, time, useRowMenu } from "../components/ui";
-import { PASSKEYS_KEY, createPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport, usePasskeys, type PasskeyInfo } from "../lib/webauthn";
+import { PASSKEYS_KEY, usePasskeys, type PasskeyInfo } from "../api/passkeys";
+import { createPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
 
 function PasskeysPanel({ className = "" }: { className?: string }) {
   const me = useMe();

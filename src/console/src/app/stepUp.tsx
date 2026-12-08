@@ -5,8 +5,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 
 import { ApiError, api, setStepUpHandler } from "../api/client";
 import { useMe } from "../api/hooks";
+import { usePasskeys } from "../api/passkeys";
 import { Button, Input, Modal } from "../components/ui";
-import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport, usePasskeys } from "../lib/webauthn";
+import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
 
 interface Ctx {
   /** Ensures the session is MFA-verified, asking for a code if needed. */
