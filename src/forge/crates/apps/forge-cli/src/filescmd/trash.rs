@@ -58,10 +58,7 @@ pub(super) async fn trash(g: &Global, mut api: Api, cmd: TrashCmd) -> Result<()>
         TrashCmd::Restore { node, id: entry, root, overwrite } => {
             let id = node_id(&mut api, &node).await?;
             let v = api
-                .post(
-                    &format!("{}/trash/restore", base(&id)),
-                    &json!({ "root": root, "id": entry, "overwrite": overwrite }),
-                )
+                .post(&format!("{}/trash/restore", base(&id)), &restore_body(root.as_deref(), &entry, overwrite)?)
                 .await?;
             out::result(g.output, &v, None);
         }

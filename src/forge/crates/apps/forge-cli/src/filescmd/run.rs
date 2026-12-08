@@ -121,28 +121,17 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             let size =
                 std::fs::metadata(&local).map_err(|e| CliError::usage(format!("{}: {e}", local.display())))?.len();
 
-            let ow = match (overwrite, if_version) {
-                (_, Some(v)) => json!({ "version": v }),
-                (true, None) => json!("always"),
-                (false, None) => json!("never"),
-            };
-
-            let up = api
-                .post(
-                    &format!("{}/uploads", base(&id)),
-                    &json!({ "root": root, "path": remote, "size": size, "overwrite": ow }),
-                )
-                .await
-                .map_err(|e| {
-                    if e.exit == Exit::Conflict && !overwrite {
-                        CliError {
-                            message: format!("{} ({remote} exists: pass --overwrite to replace it)", e.message),
-                            ..e
-                        }
-                    } else {
-                        name_missing_folder(e, &remote, &node, false)
+            let body = upload_body(root.as_deref(), &remote, size, overwrite, if_version.as_deref())?;
+            let up = api.post(&format!("{}/uploads", base(&id)), &body).await.map_err(|e| {
+                if e.exit == Exit::Conflict && !overwrite {
+                    CliError {
+                        message: format!("{} ({remote} exists: pass --overwrite to replace it)", e.message),
+                        ..e
                     }
-                })?;
+                } else {
+                    name_missing_folder(e, &remote, &node, false)
+                }
+            })?;
             let up_id = up["id"].as_str().ok_or_else(|| CliError::new(Exit::General, "upload not started"))?.to_owned();
             let chunk = usize::try_from(up["chunk_size"].as_u64().unwrap_or(256 * 1024)).unwrap_or(256 * 1024);
             let mut file = std::fs::File::open(&local)?;
@@ -184,13 +173,13 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             }
 
             let sha = hex::encode(ctx.finish());
-            let v = api.post(&format!("{}/uploads/{up_id}/commit", base(&id)), &json!({ "sha256": sha })).await?;
+            let v = api.post(&format!("{}/uploads/{up_id}/commit", base(&id)), &commit_body(sha)?).await?;
             out::result(g.output, &v, None);
         }
         FilesCmd::Mkdir { node, path, root, parents } => {
             let id = node_id(&mut api, &node).await?;
             let v = api
-                .post(&format!("{}/mkdir", base(&id)), &json!({ "root": root, "path": path, "parents": parents }))
+                .post(&format!("{}/mkdir", base(&id)), &mkdir_body(root.as_deref(), &path, parents)?)
                 .await
                 .map_err(|e| name_missing_folder(e, &path, &node, !parents))?;
             out::result(g.output, &v, None);
@@ -198,20 +187,14 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
         FilesCmd::Mv { node, from, to, root, overwrite } => {
             let id = node_id(&mut api, &node).await?;
             let v = api
-                .post(
-                    &format!("{}/move", base(&id)),
-                    &json!({ "root": root, "from": from, "to": to, "overwrite": overwrite }),
-                )
+                .post(&format!("{}/move", base(&id)), &from_to_body(root.as_deref(), &from, &to, overwrite)?)
                 .await?;
             out::result(g.output, &v, None);
         }
         FilesCmd::Cp { node, from, to, root, overwrite } => {
             let id = node_id(&mut api, &node).await?;
             let v = api
-                .post(
-                    &format!("{}/copy", base(&id)),
-                    &json!({ "root": root, "from": from, "to": to, "overwrite": overwrite }),
-                )
+                .post(&format!("{}/copy", base(&id)), &from_to_body(root.as_deref(), &from, &to, overwrite)?)
                 .await?;
             out::result(g.output, &v, None);
         }
@@ -219,9 +202,8 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             let id = node_id(&mut api, &node).await?;
             let what = if permanent { "Permanently delete" } else { "Move to trash" };
             confirm(g, yes, &format!("{what} {path} on {node}?"))?;
-            let v = api
-                .post(&format!("{}/delete", base(&id)), &json!({ "root": root, "path": path, "permanent": permanent }))
-                .await?;
+            let v =
+                api.post(&format!("{}/delete", base(&id)), &delete_body(root.as_deref(), &path, permanent)?).await?;
             out::result(g.output, &v, None);
         }
         FilesCmd::Save { node, path, root, from, if_version } => {
@@ -239,7 +221,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             let v = api
                 .post(
                     &format!("{}/save", base(&id)),
-                    &json!({ "root": root, "path": path, "content_b64": STANDARD.encode(&content), "version": if_version }),
+                    &save_body(root.as_deref(), &path, STANDARD.encode(&content), if_version.as_deref())?,
                 )
                 .await?;
             out::result(g.output, &v, None);
@@ -281,10 +263,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             let id = node_id(&mut api, &node).await?;
             let to = sibling(&path, &new_name)?;
             let v = api
-                .post(
-                    &format!("{}/move", base(&id)),
-                    &json!({ "root": root, "from": path, "to": to, "overwrite": overwrite }),
-                )
+                .post(&format!("{}/move", base(&id)), &from_to_body(root.as_deref(), &path, &to, overwrite)?)
                 .await?;
             out::result(g.output, &v, None);
         }
@@ -300,17 +279,10 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             out::result(g.output, &v, None);
         }
         FilesCmd::Chown { node, spec, path, root, recursive, dry_run } => {
-            let (owner, group) = parse_owner(&spec)?;
+            let owner = parse_owner(&spec)?;
             let id = node_id(&mut api, &node).await?;
-            let v = api
-                .post(
-                    &format!("{}/chown", base(&id)),
-                    &json!({
-                        "root": root, "path": path, "owner": owner, "group": group,
-                        "recursive": recursive, "dry_run": dry_run,
-                    }),
-                )
-                .await?;
+            let body = chown_body(root.as_deref(), &path, owner, Recursion { recursive, dry_run })?;
+            let v = api.post(&format!("{}/chown", base(&id)), &body).await?;
             out::result(g.output, &v, None);
         }
         FilesCmd::Acl { node, path, root } => {
@@ -331,10 +303,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
         FilesCmd::Extract { node, archive, dest, root, replace } => {
             let id = node_id(&mut api, &node).await?;
             let v = api
-                .post(
-                    &format!("{}/extract", base(&id)),
-                    &json!({ "root": root, "archive": archive, "dest": dest, "replace": replace }),
-                )
+                .post(&format!("{}/extract", base(&id)), &extract_body(root.as_deref(), &archive, &dest, replace)?)
                 .await
                 .map_err(|e| {
                     if e.exit == Exit::Conflict && !replace {
@@ -360,7 +329,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
             let v = api
                 .post(
                     &format!("{}/bulk", base(&id)),
-                    &json!({ "root": root, "action": action.as_str(), "paths": paths, "to": to, "overwrite": overwrite }),
+                    &bulk_body(root.as_deref(), action, &paths, to.as_deref(), overwrite)?,
                 )
                 .await?;
 

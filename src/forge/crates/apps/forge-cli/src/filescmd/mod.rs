@@ -4,6 +4,7 @@
 //! paths and audit apply identically. Paths are relative to a root
 //! (`--root`, default: the whole-node root, admins only).
 
+mod bodies;
 mod commands;
 mod local;
 mod paths;
@@ -16,6 +17,7 @@ mod views;
 #[cfg(test)]
 mod tests;
 
+use bodies::*;
 pub use commands::*;
 use local::*;
 use paths::*;
