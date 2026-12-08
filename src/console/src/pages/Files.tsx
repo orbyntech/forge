@@ -114,13 +114,20 @@ export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: st
   const qc = useQueryClient();
   const toast = useToast();
   const queue = useUploadQueue(serverId, () => void qc.invalidateQueries({ queryKey: ["files", serverId] }));
-  const dir = useDirectory(serverId, root?.id ?? "node", path, hidden, !!root);
 
-  useEffect(() => setDraft(path), [path]);
-  useEffect(() => {
+  // Another root starts at its top; a new path replaces the address bar text.
+  const [shownRoot, setShownRoot] = useState(root?.id);
+  if (shownRoot !== root?.id) {
+    setShownRoot(root?.id);
     setPath("/");
     setOpen(null);
-  }, [root?.id]);
+  }
+  const [shownPath, setShownPath] = useState(path);
+  if (shownPath !== path) {
+    setShownPath(path);
+    setDraft(path);
+  }
+  const dir = useDirectory(serverId, root?.id ?? "node", path, hidden, !!root);
 
   const pages = useMemo(() => dir.data?.pages ?? [], [dir.data]);
   const entries = useMemo(() => pages.flatMap((p) => p.entries), [pages]);
