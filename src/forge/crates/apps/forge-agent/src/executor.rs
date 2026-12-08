@@ -75,19 +75,19 @@ pub fn refusal_code(r: &HelperResponse) -> Option<RefusalCode> {
 pub trait CommandExecutor: Send + Sync + std::fmt::Debug {
     /// Runs a verified command. `signed` is the command as Forge signed it:
     /// privileged work is sent to the helper in that form (D-068).
-    async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, String>;
+    async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, CommandError>;
 
     /// Like [`execute`](Self::execute), keeping a refusal code. The agent
     /// uses it for commands whose refusals the control plane tells apart
     /// (agent updates).
     async fn execute_coded(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, CommandError> {
-        self.execute(cmd, signed).await.map_err(CommandError::from)
+        self.execute(cmd, signed).await
     }
 
     /// Asks the root helper for a container shell with the command as Forge
     /// signed it (D-114). Tests replace it with an in-memory helper.
-    async fn open_exec(&self, signed: &SignedCommand) -> Result<crate::container_exec::ExecPipe, String> {
-        crate::container_exec::open_helper(signed).await.map_err(String::from)
+    async fn open_exec(&self, signed: &SignedCommand) -> crate::error::AgentResult<crate::container_exec::ExecPipe> {
+        crate::container_exec::open_helper(signed).await
     }
 }
 
@@ -136,11 +136,18 @@ impl CommandExecutor for LocalExecutor {
             // Fabric refusals (an old or missing Docker for the container
             // network) are told apart too, so the server does not retry them.
             Command::AgentUpdate(_) | Command::FabricAction(_) => helper_coded(cmd, signed).await,
-            _ => self.execute(cmd, signed).await.map_err(CommandError::from),
+            _ => self.execute(cmd, signed).await,
         }
     }
 
-    async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, String> {
+    async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, CommandError> {
+        self.run(cmd, signed).await.map_err(CommandError::from)
+    }
+}
+
+impl LocalExecutor {
+    /// Runs a command that needs no refusal code.
+    async fn run(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, String> {
         match cmd {
             Command::Ping(_) => Ok(json!({ "pong": true, "uptime_secs": self.started.elapsed().as_secs() })),
             Command::CollectFacts(_) => {

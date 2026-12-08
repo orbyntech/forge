@@ -3,7 +3,7 @@
     "allow_attributes": 20,
     "files_over_limit": 14,
     "json_macro": 269,
-    "result_string": 6,
+    "result_string": 4,
     "system_clock": 45,
     "too_many_arguments": 2,
     "unwrap_or_default": 157
