@@ -50,3 +50,18 @@ names) is done in its own PR.
 - **What is parked.** Code-quality R1 step 2 adds error codes to `forge_proto::RefusalCode` so the server can tell agent refusals apart without reading their text.
 - **Why.** New codes change the agent wire format: an older server or agent would not know them.
 - **Decided.** Stays parked until the refactor is finished (maintainer, 2026-12-08). Issue #294 (fabric refusal codes never reach the control plane) belongs with it and stays open.
+
+## Track 3: U6 retry default
+
+**What:** U6 asks to decide the query `retry` default once in
+`src/console/src/main.tsx` (no retry on a 4xx, up to 3 on a network error or a
+5xx) instead of the 61 per-query `retry: false`.
+
+**Why parked:** it changes behaviour. Queries that retry three times today on a
+4xx would stop retrying, and queries with `retry: false` would start retrying
+on a 5xx, so pages show errors at different moments and send different
+requests.
+
+**Needed from the maintainer:** a yes or no on that default. With a yes, the
+change is one `retry` function in `main.tsx` plus deleting the `retry: false`
+lines that then match it.
