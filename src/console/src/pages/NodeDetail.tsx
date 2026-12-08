@@ -1,4 +1,5 @@
 import * as Tabs from "@radix-ui/react-tabs";
+import { Boundary } from "../components/Boundary";
 import { IpTags, leaseOf, useClusterFabric } from "../components/IpTag";
 import { Credentials } from "../components/vault/Credentials";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -227,79 +228,97 @@ export function NodeDetail() {
         </Tabs.List>
 
         <Tabs.Content value="overview" className="space-y-4">
-          <SystemPanel node={n} canEdit={canManageNode} />
-          <NodeOverview node={n} />
+          <Boundary label="the overview tab">
+            <SystemPanel node={n} canEdit={canManageNode} />
+            <NodeOverview node={n} />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="processes">
-          <Panel title="Processes" description="Live, like htop. Click a column to sort; refreshes only while this tab is visible.">
-            <div className="p-3">
-              <ProcessPanel serverId={n.id} online={n.status === "online"} canManage={canManageNode} />
-            </div>
-          </Panel>
+          <Boundary label="the processes tab">
+            <Panel title="Processes" description="Live, like htop. Click a column to sort; refreshes only while this tab is visible.">
+              <div className="p-3">
+                <ProcessPanel serverId={n.id} online={n.status === "online"} canManage={canManageNode} />
+              </div>
+            </Panel>
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="services">
-          <NodeServices node={n} />
+          <Boundary label="the services tab">
+            <NodeServices node={n} />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="packages">
-          <NodePackages node={n} />
+          <Boundary label="the packages tab">
+            <NodePackages node={n} />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="containers">
-          <DockerWorkspace
-            node={n}
-            tab={dockerTab ?? "containers"}
-            onTab={(t) => void navigate({ to: "/nodes/$nodeId", params: { nodeId }, search: { tab: "containers", docker: t === "containers" ? undefined : t }, replace: true })}
-          />
+          <Boundary label="the containers tab">
+            <DockerWorkspace
+              node={n}
+              tab={dockerTab ?? "containers"}
+              onTab={(t) => void navigate({ to: "/nodes/$nodeId", params: { nodeId }, search: { tab: "containers", docker: t === "containers" ? undefined : t }, replace: true })}
+            />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="files">
-          <FileExplorer serverId={n.id} disabled={n.status === "revoked"} initialRoot={rootParam} />
+          <Boundary label="the files tab">
+            <FileExplorer serverId={n.id} disabled={n.status === "revoked"} initialRoot={rootParam} />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="terminal" className="grid gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-7">
-            <SshAccess node={n} />
-          </div>
-          <div className="xl:col-span-5">
-            <Panel
-              title="Sessions on this node"
-              description="Sessions open in the terminal panel at the bottom and stay connected while you navigate."
-              actions={
-                <Button variant="primary" disabled={n.status === "revoked"} title={n.status === "revoked" ? "The node's agent is revoked" : undefined} onClick={() => terminals.open(n)}>
-                  <SquareTerminal className="size-4" /> New session
-                </Button>
-              }
-            >
-              <ul className="divide-y divide-line">
-                {sessions.map((s) => (
-                  <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-[13px]">
-                    <button
-                      className="flex-1 text-left font-mono text-xs hover:text-accent"
-                      onClick={() => {
-                        terminals.activate(s.key);
-                        terminals.setDock({ open: true });
-                      }}
-                    >
-                      {sessionLabel(s)}
-                    </button>
-                    {s.detached ? <Badge tone="accent">separate window</Badge> : <Badge>panel</Badge>}
-                    <Button variant="ghost" onClick={() => terminals.close(s.key)}>
-                      Close
-                    </Button>
-                  </li>
-                ))}
-                {sessions.length === 0 && <li className="px-4 py-6 text-muted">No open sessions on {n.hostname}.</li>}
-              </ul>
-            </Panel>
-          </div>
+          <Boundary label="the terminal tab">
+            <div className="xl:col-span-7">
+              <SshAccess node={n} />
+            </div>
+            <div className="xl:col-span-5">
+              <Panel
+                title="Sessions on this node"
+                description="Sessions open in the terminal panel at the bottom and stay connected while you navigate."
+                actions={
+                  <Button variant="primary" disabled={n.status === "revoked"} title={n.status === "revoked" ? "The node's agent is revoked" : undefined} onClick={() => terminals.open(n)}>
+                    <SquareTerminal className="size-4" /> New session
+                  </Button>
+                }
+              >
+                <ul className="divide-y divide-line">
+                  {sessions.map((s) => (
+                    <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-[13px]">
+                      <button
+                        className="flex-1 text-left font-mono text-xs hover:text-accent"
+                        onClick={() => {
+                          terminals.activate(s.key);
+                          terminals.setDock({ open: true });
+                        }}
+                      >
+                        {sessionLabel(s)}
+                      </button>
+                      {s.detached ? <Badge tone="accent">separate window</Badge> : <Badge>panel</Badge>}
+                      <Button variant="ghost" onClick={() => terminals.close(s.key)}>
+                        Close
+                      </Button>
+                    </li>
+                  ))}
+                  {sessions.length === 0 && <li className="px-4 py-6 text-muted">No open sessions on {n.hostname}.</li>}
+                </ul>
+              </Panel>
+            </div>
+          </Boundary>
         </Tabs.Content>
         {platformAdmin && (
           <Tabs.Content value="credentials">
-            <Credentials linkFilter={{ kind: "node", id: n.id }} />
+            <Boundary label="the credentials tab">
+              <Credentials linkFilter={{ kind: "node", id: n.id }} />
+            </Boundary>
           </Tabs.Content>
         )}
         <Tabs.Content value="details">
-          <div className="space-y-4">
-            <ContainerTelemetryPanel server={n.id} canEdit={canManageNode} />
-            <NodeDetails nodeId={n.id} />
-          </div>
+          <Boundary label="the details tab">
+            <div className="space-y-4">
+              <ContainerTelemetryPanel server={n.id} canEdit={canManageNode} />
+              <NodeDetails nodeId={n.id} />
+            </div>
+          </Boundary>
         </Tabs.Content>
       </Tabs.Root>
 

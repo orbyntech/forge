@@ -6,6 +6,7 @@ import { useVersion, useWorkspace } from "../api/hooks";
 import { useLiveEvents } from "../api/liveEvents";
 import type { LiveEvent } from "../api/types";
 import { BottomDrawer, eventLine, type StreamLine } from "../components/BottomDrawer";
+import { Boundary } from "../components/Boundary";
 import { CommandPalette } from "../components/CommandPalette";
 import { Header } from "../components/Header";
 import { JobsDrawer } from "../components/JobsDrawer";
@@ -81,7 +82,9 @@ function Shell() {
         <BottomDrawer open={consoleOpen} onClose={() => setConsoleOpen(false)} lines={lines} onClear={() => setLines([])} />
         {showDock && (
           <Suspense fallback={<div className="h-9 border-t border-line bg-panel" />}>
-            <TerminalDock onHide={() => setDockWanted(false)} />
+            <Boundary label="the terminal dock">
+              <TerminalDock onHide={() => setDockWanted(false)} />
+            </Boundary>
           </Suspense>
         )}
         <footer className="flex h-8 shrink-0 items-center gap-4 border-t border-line bg-panel px-4 text-[11px] text-faint md:px-6">
@@ -112,8 +115,12 @@ function Shell() {
           </span>
         </footer>
       </div>
-      <CommandPalette open={palette} onOpenChange={setPalette} onJobs={openJobs} />
-      <JobsDrawer open={jobs} onOpenChange={setJobs} />
+      <Boundary label="the command palette">
+        <CommandPalette open={palette} onOpenChange={setPalette} onJobs={openJobs} />
+      </Boundary>
+      <Boundary label="the jobs drawer">
+        <JobsDrawer open={jobs} onOpenChange={setJobs} />
+      </Boundary>
     </div>
   );
 }

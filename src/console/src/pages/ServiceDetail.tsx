@@ -25,6 +25,7 @@ import type { ServiceInput, Service, Environment, Server } from "../api/types";
 import type { AppTab } from "../app/router";
 import { errorText, useToast } from "../app/toast";
 import { useTerminals } from "../app/terminals";
+import { Boundary } from "../components/Boundary";
 import { ServiceOpen } from "../components/service/ServiceOpen";
 import { EditBasics } from "../components/service-editor/BasicsSection";
 import { ServiceEditor } from "../components/service-editor/ServiceEditor";
@@ -296,10 +297,13 @@ function ServicePage({ appId }: { appId: string }) {
       {tab !== "health" && <HealthWarnings warnings={health.data?.warnings} hostOf={hostOf} />}
       {healthSeen && (
         <div hidden={tab !== "health"} className={tab === "health" ? "view-enter" : undefined}>
-          <HealthTab app={a} onDirtyChange={setHealthDirty} />
+          <Boundary label="the health tab">
+            <HealthTab app={a} onDirtyChange={setHealthDirty} />
+          </Boundary>
         </div>
       )}
       <div key={tab} className="view-enter" hidden={tab === "health"}>
+      <Boundary label={`the ${tab} tab`}>
       {tab === "health" ? null : tab === "yaml" ? (
         <ServiceYamlTab id={a.id} environmentId={a.environment_id} />
       ) : tab === "releases" ? (
@@ -403,6 +407,7 @@ function ServicePage({ appId }: { appId: string }) {
           }}
         />
       )}
+      </Boundary>
       </div>
       <Modal open={!!logs} onOpenChange={(o) => !o && setLogs(undefined)} title={`Logs · ${a.name} on ${logs?.host}`} wide>
         <pre className="log-console h-[60vh] overflow-auto rounded-lg bg-term p-3 font-mono text-[11.5px] leading-relaxed text-term-fg">{logs?.text || "No output yet."}</pre>
