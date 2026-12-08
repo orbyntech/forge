@@ -23,7 +23,7 @@ import { PoliciesTab } from "../components/alerts/PoliciesTab";
 import { RuleDialog } from "../components/alerts/RuleDialog";
 import { SilenceDialog, type SilencePrefill, SilencedMarker, SilencesTab, prefillFromAlarm } from "../components/alerts/SilencesTab";
 import { DeliveryBadge, POLICY_ROLE_HINT, SEV_TONE, eventLabel, lastResult, useNotificationRights } from "../components/alerts/parts";
-import { Badge, Button, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, ago, short, time } from "../components/ui";
+import { Badge, Button, Confirm, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, ago, short, time } from "../components/ui";
 
 const STATE_TONE: Record<string, string> = { firing: "bad", resolved: "ok", ended: "muted" };
 const value = (a: Alarm) => (a.fired_value ? String(a.fired_value.value) : "—");
@@ -289,6 +289,7 @@ function RulesTab() {
   const del = useDeleteRule();
   const toast = useToast();
   const [edit, setEdit] = useState<AlertRule | "new" | null>(null);
+  const [deleting, setDeleting] = useState<AlertRule | null>(null);
   return (
     <Panel
       title="Rules"
@@ -324,13 +325,7 @@ function RulesTab() {
                 <IconButton label="Edit" onClick={() => setEdit(r)}>
                   <Pencil className="size-4" />
                 </IconButton>
-                <IconButton
-                  label="Delete"
-                  onClick={() => {
-                    if (confirm(`Delete the rule "${r.name}"? Its alarms stay as history.`))
-                      del.mutateAsync(r.id).then(() => toast("Rule deleted"), (e) => toast(errorText(e), "error"));
-                  }}
-                >
+                <IconButton label="Delete" onClick={() => setDeleting(r)}>
                   <Trash2 className="size-4" />
                 </IconButton>
               </Td>
@@ -339,6 +334,24 @@ function RulesTab() {
         </Table>
       )}
       {edit && <RuleDialog rule={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
+      <Confirm
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title="Delete rule"
+        body={`Delete the rule "${deleting?.name ?? ""}"? Its alarms stay as history.`}
+        confirmLabel="Delete"
+        busy={del.isPending}
+        onConfirm={() => {
+          if (!deleting) return;
+          del.mutateAsync(deleting.id).then(
+            () => {
+              toast("Rule deleted");
+              setDeleting(null);
+            },
+            (e) => toast(errorText(e), "error"),
+          );
+        }}
+      />
     </Panel>
   );
 }

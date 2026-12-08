@@ -91,6 +91,8 @@ export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: st
   const rootList = useMemo(() => uniqueRoots(roots.data?.roots), [roots.data]);
   const root: FileRoot | undefined = rootList.find((r) => r.id === rootId) ?? rootList[0];
   const [removingRoot, setRemovingRoot] = useState<FileRoot | null>(null);
+  // Items awaiting confirmation of a permanent delete.
+  const [purging, setPurging] = useState<number | null>(null);
   const [path, setPath] = useState("/");
   const [draft, setDraft] = useState("/");
   const [hidden, setHidden] = useState(false);
@@ -271,7 +273,7 @@ export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: st
       label: "Delete permanently",
       icon: Trash2,
       danger: true,
-      onSelect: () => window.confirm(`Delete ${sel.length} item(s) for good?`) && void bulkDelete(true),
+      onSelect: () => setPurging(sel.length),
       hidden: !canDelete,
     },
   ];
@@ -623,6 +625,17 @@ export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: st
             },
             (e) => toast(errorText(e), "error"),
           );
+        }}
+      />
+      <Confirm
+        open={purging !== null}
+        onOpenChange={(o) => !o && setPurging(null)}
+        title="Delete permanently"
+        body={`Delete ${purging ?? 0} item(s) for good? They don't go to the trash and can't be restored.`}
+        confirmLabel="Delete permanently"
+        onConfirm={() => {
+          setPurging(null);
+          void bulkDelete(true);
         }}
       />
       {panel === "access" && <AccessPanel serverId={serverId} roots={roots.data?.roots ?? []} current={root} onClose={() => setPanel(null)} />}
