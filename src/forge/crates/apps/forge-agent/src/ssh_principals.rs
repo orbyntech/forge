@@ -303,7 +303,7 @@ fn nologin() -> &'static str {
 #[cfg(unix)]
 async fn ensure_tunnel_user() -> AgentResult<()> {
     let exists = std::fs::read_to_string("/etc/passwd")
-        .map_err(|e| AgentError::failed(format!("/etc/passwd: {e}")))?
+        .map_err(|e| AgentError::io("/etc/passwd", e))?
         .lines()
         .any(|l| l.split(':').next() == Some(TUNNEL_USER));
 

@@ -123,7 +123,7 @@ pub fn discover(passwd: &str, shadow: Option<&str>, root_allowed: bool, today: i
 /// is kept as it is), `Ok(false)` when it will be created.
 pub fn check_account(name: &str, passwd: &str, group: &str) -> AgentResult<bool> {
     if !valid_account_name(name) {
-        return Err(AgentError::denied(format!(
+        return Err(AgentError::invalid(format!(
             "`{name}` is not allowed: use 1–32 of a-z, 0-9, `_` and `-`, starting with a letter or `_`, and not a system name"
         )));
     }

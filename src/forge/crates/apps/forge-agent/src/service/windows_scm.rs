@@ -82,16 +82,18 @@ fn map_state(s: u32) -> ServiceState {
 impl ServiceManager for Scm {
     async fn status(&self, name: &str) -> AgentResult<ServiceState> {
         let name = name.to_owned();
-        tokio::task::spawn_blocking(move || match open(&name, SERVICE_QUERY_STATUS)? {
-            None => Ok(ServiceState::NotFound),
-            Some((_scm, svc)) => query(&svc).map(map_state),
+        tokio::task::spawn_blocking(move || -> AgentResult<ServiceState> {
+            match open(&name, SERVICE_QUERY_STATUS)? {
+                None => Ok(ServiceState::NotFound),
+                Some((_scm, svc)) => query(&svc).map(map_state),
+            }
         })
         .await?
     }
 
     async fn restart(&self, name: &str) -> AgentResult<()> {
         let name = name.to_owned();
-        tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || -> AgentResult<()> {
             let (_scm, svc) = open(&name, SERVICE_QUERY_STATUS | SERVICE_STOP | SERVICE_START)?
                 .ok_or_else(|| AgentError::not_found("service not found"))?;
 

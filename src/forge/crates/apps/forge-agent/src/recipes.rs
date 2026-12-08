@@ -146,6 +146,7 @@ fn launch(v: &forge_catalog::Validated) -> AgentResult<Launch> {
     use std::io::Write;
 
     use crate::error::AgentError;
+
     let env = forge_catalog::winget_env(v)
         .ok_or_else(|| AgentError::unsupported(format!("{} is not available on Windows", v.package.name)))?;
 
