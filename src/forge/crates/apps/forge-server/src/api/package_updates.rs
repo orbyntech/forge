@@ -73,7 +73,7 @@ pub struct UpdateRow {
     pub checked_at: Option<Timestamp>,
     /// Size of the update the node offers (`None`: up to date).
     pub kind: Option<UpdateKind>,
-    pub update_policy: String,
+    pub update_policy: forge_core::model::UpdatePolicy,
     pub release_notes: &'static str,
     pub upstream: Option<Upstream>,
 }
@@ -319,7 +319,7 @@ pub async fn set_policy(
         state.store.delete_setting(&auto_patch_key(inst.id)).await?;
     }
 
-    inst.update_policy = req.update_policy;
+    inst.update_policy = forge_core::model::UpdatePolicy::from_name(&req.update_policy);
     inst.updated_at = state.clock.now();
     state.store.put_installation(&inst).await?;
     caller
@@ -464,7 +464,7 @@ async fn pass(state: &NodesState) {
         let Some(last) = i.last_job_id else { continue };
         let Ok(job) = state.store.get_job(last).await else { continue };
         let (principal, context) = (job.principal.clone(), job.context);
-        let auto = i.update_policy == "auto_patch"
+        let auto = i.update_policy == forge_core::model::UpdatePolicy::AutoPatch
             && i.versions
                 .as_ref()
                 .and_then(|v| classify(&v.installed, &v.candidate))

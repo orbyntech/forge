@@ -470,7 +470,7 @@ async fn tunnel_rows_survive_a_restart_as_closed_and_packages_are_listed() {
         last_job_id: None,
         last_error: None,
         versions: None,
-        update_policy: "notify".into(),
+        update_policy: forge_core::model::UpdatePolicy::Notify,
         created_at: now,
         updated_at: now,
     };

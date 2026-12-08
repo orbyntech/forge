@@ -129,7 +129,7 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
                 last_job_id: None,
                 last_error: None,
                 versions: None,
-                update_policy: "notify".into(),
+                update_policy: forge_core::model::UpdatePolicy::Notify,
                 created_at: now,
                 updated_at: now,
             })

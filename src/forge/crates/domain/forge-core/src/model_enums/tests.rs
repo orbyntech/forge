@@ -222,3 +222,45 @@ fn stack_service_action_names_are_kept() {
     assert_eq!(old, StackServiceAction::Other("paused".into()));
     assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
 }
+
+/// SlotState values keep their stored and serialised names, and a name this
+/// version does not know survives a read and a write unchanged.
+#[test]
+fn slot_state_names_are_kept() {
+    let known = [
+        (SlotState::Starting, "starting"),
+        (SlotState::Started, "started"),
+        (SlotState::Ready, "ready"),
+        (SlotState::Failed, "failed"),
+        (SlotState::Stopped, "stopped"),
+    ];
+
+    for (status, name) in known {
+        assert_eq!(status.as_str(), name);
+        assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<SlotState>(serde_json::json!(name)).unwrap(), status);
+        assert_eq!(SlotState::from_name(name), status);
+    }
+
+    let old = SlotState::from_name("paused");
+    assert_eq!(old, SlotState::Other("paused".into()));
+    assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
+}
+
+/// UpdatePolicy values keep their stored and serialised names, and a name this
+/// version does not know survives a read and a write unchanged.
+#[test]
+fn update_policy_names_are_kept() {
+    let known = [(UpdatePolicy::Notify, "notify"), (UpdatePolicy::AutoPatch, "auto_patch")];
+
+    for (status, name) in known {
+        assert_eq!(status.as_str(), name);
+        assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<UpdatePolicy>(serde_json::json!(name)).unwrap(), status);
+        assert_eq!(UpdatePolicy::from_name(name), status);
+    }
+
+    let old = UpdatePolicy::from_name("paused");
+    assert_eq!(old, UpdatePolicy::Other("paused".into()));
+    assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
+}

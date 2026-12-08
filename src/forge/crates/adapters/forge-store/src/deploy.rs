@@ -91,7 +91,7 @@ fn slot_row(r: &AnyRow) -> DomainResult<SlotRecord> {
         slot: text(r, "slot")?,
         release_number: int(r, "release_number")?,
         weight: u32_col(r, "weight")?,
-        state: text(r, "state")?,
+        state: forge_core::model::SlotState::from_name(&text(r, "state")?),
         ports: json(r, "ports")?,
         updated_at: ts(r, "updated_at")?,
     })
@@ -386,7 +386,7 @@ impl DeploymentRepository for Store {
         .bind(&s.slot)
         .bind(s.release_number)
         .bind(i64::from(s.weight))
-        .bind(&s.state)
+        .bind(s.state.as_str())
         .bind(s.ports.to_string())
         .bind(s.updated_at.0)
         .execute(self.pool())
@@ -413,7 +413,7 @@ impl DeploymentRepository for Store {
             .bind(&s.slot)
             .bind(s.release_number)
             .bind(i64::from(s.weight))
-            .bind(&s.state)
+            .bind(s.state.as_str())
             .bind(s.ports.to_string())
             .bind(s.updated_at.0)
             .execute(&mut *tx)

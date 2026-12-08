@@ -160,7 +160,7 @@ async fn slot_ports_are_stable_and_unique_across_services() {
         slot: "a".into(),
         release_number: 1,
         weight: 100,
-        state: "ready".into(),
+        state: forge_core::model::SlotState::Ready,
         ports: json!({ "8080": 20_000 }),
         updated_at: Timestamp(1),
     };

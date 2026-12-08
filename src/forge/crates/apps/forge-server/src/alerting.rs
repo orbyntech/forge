@@ -301,7 +301,7 @@ mod tests {
             last_job_id: None,
             last_error: None,
             versions: None,
-            update_policy: "notify".into(),
+            update_policy: forge_core::model::UpdatePolicy::Notify,
             created_at: Timestamp(1),
             updated_at: Timestamp(1),
         };

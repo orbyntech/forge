@@ -46,8 +46,6 @@ use crate::deploy::release_app;
 use crate::jobs::swarm_service::{Progress, ServiceAction, progress};
 
 const OP_WAIT: Duration = Duration::from_secs(60);
-/// The state of a slot that serves.
-const SLOT_READY: &str = "ready";
 const POLL: Duration = Duration::from_secs(3);
 
 /// Job-state and operation keys (one definition each).
@@ -380,7 +378,7 @@ impl DeployJob {
                 slot: slot.to_owned(),
                 release_number: d.release_number,
                 weight,
-                state: SLOT_READY.into(),
+                state: forge_core::model::SlotState::Ready,
                 ports: ports_of(slot),
                 updated_at: now,
             });
@@ -392,7 +390,7 @@ impl DeployJob {
                     slot: other.to_owned(),
                     release_number: other_release,
                     weight: 100 - weight.min(100),
-                    state: SLOT_READY.into(),
+                    state: forge_core::model::SlotState::Ready,
                     ports: ports_of(other),
                     updated_at: now,
                 });
