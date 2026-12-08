@@ -17,7 +17,9 @@ name: CI
 # on it). At most two light jobs run at once (one per runner, and each run
 # has two lanes), each with `-j 2`, niced, under the host build lock
 # (scripts/ci/build.sh) that keeps them out of a release build's way. A new
-# commit cancels the older run of the same branch or pull request.
+# commit to a pull request cancels that pull request's older run. A push to
+# master or develop is never cancelled: each push gets its own concurrency
+# group, so every merge gets a complete run.
 
 on:
   push:
@@ -35,8 +37,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
-  cancel-in-progress: true
+  # Pull requests: one group per pull request, the newest run wins. Pushes:
+  # one group per run (a shared group would still drop a waiting run when a
+  # newer one queues). Manual runs: one group per branch, as before.
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   # All jobs run on GitHub-hosted runners (free for public repositories).
