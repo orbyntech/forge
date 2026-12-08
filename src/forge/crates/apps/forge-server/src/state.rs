@@ -803,7 +803,19 @@ impl Services {
             )),
         });
         let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
-            platform: platform.clone(),
+            clock: platform.clock.clone(),
+            services: Arc::new(platform.store.clone()),
+            checks: Arc::new(crate::health_checks::HealthChecks {
+                services: Arc::new(platform.store.clone()),
+                observations: Arc::new(platform.store.clone()),
+                servers: Arc::new(platform.store.clone()),
+                fabrics: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
+            vault_use: crate::api::vault::VaultUse {
+                bindings: Arc::new(platform.store.clone()),
+                vault: Arc::new(platform.store.clone()),
+            },
             notifier: notifier.clone(),
             rules: Arc::new(forge_alerts::rules::AlertRules {
                 alerts: Arc::new(platform.store.clone()),

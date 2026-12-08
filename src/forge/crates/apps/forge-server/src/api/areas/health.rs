@@ -9,23 +9,31 @@ use axum::extract::FromRef;
 use forge_alerts::alarms::Alarms;
 use forge_alerts::notify::Notifier;
 use forge_alerts::rules::AlertRules;
+use forge_core::Clock;
 use forge_core::observation::ObservationQuery;
+use forge_core::ports::ServiceRepository;
 
+use crate::api::vault::VaultUse;
+use crate::health_checks::HealthChecks;
 use crate::health_ingest::HealthIngest;
 use crate::health_secrets::HealthSecrets;
-use crate::platform::Platform;
 use crate::state::AppState;
 
 /// What the health and alerting handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct HealthState(Arc<HealthArea>);
 
-/// The health and alerting area. Dereferences to the shared [`Platform`],
-/// whose store access ends when the area moves into `forge-health` and
-/// `forge-alerts` (S8).
+/// The health and alerting area. It holds no store: its services take
+/// ports (`forge-health`, `forge-alerts`).
 #[derive(Debug)]
 pub struct HealthArea {
-    pub platform: Arc<Platform>,
+    pub clock: Arc<dyn Clock>,
+    /// The services whose health checks are read and changed.
+    pub services: Arc<dyn ServiceRepository>,
+    /// Health check results, warnings and the probe target rule.
+    pub checks: Arc<HealthChecks>,
+    /// The vault item checks for health headers and channel secrets.
+    pub vault_use: VaultUse,
     /// Alarm notifications: channels, policies and delivery (D-110), and
     /// silences (`notifier.silences`, D-112).
     pub notifier: Notifier,
@@ -53,14 +61,6 @@ impl Deref for HealthState {
 
     fn deref(&self) -> &HealthArea {
         &self.0
-    }
-}
-
-impl Deref for HealthArea {
-    type Target = Platform;
-
-    fn deref(&self) -> &Platform {
-        &self.platform
     }
 }
 

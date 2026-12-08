@@ -242,7 +242,7 @@ pub async fn create_channel(
     // Signing sends something derived from the vault item to the target:
     // the same right as using the item anywhere else.
     if let Some(item) = body.secret_item {
-        super::vault::authorize_item_use(&state, &caller, ws, item, AUDIT_CHANNEL_CREATE).await?;
+        state.vault_use.authorize_item_use(&caller, ws, item, AUDIT_CHANNEL_CREATE).await?;
     }
 
     let channel = state.notifier.create_channel(ws, body.into_input(), caller.principal()).await?;
@@ -271,7 +271,7 @@ pub async fn update_channel(
     if let Some(item) = input.secret_item
         && (old.secret_item != Some(item) || input.url.is_some())
     {
-        super::vault::authorize_item_use(&state, &caller, ws, item, AUDIT_CHANNEL_UPDATE).await?;
+        state.vault_use.authorize_item_use(&caller, ws, item, AUDIT_CHANNEL_UPDATE).await?;
     }
 
     let url_changed = input.url.is_some();

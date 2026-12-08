@@ -37,6 +37,7 @@ pub mod error_codes;
 pub mod events;
 pub mod facts;
 pub mod file_transport;
+pub mod health_checks;
 pub mod health_ingest;
 pub mod health_secrets;
 pub mod install;

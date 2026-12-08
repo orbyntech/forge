@@ -116,7 +116,16 @@ pub(crate) async fn load(state: &crate::platform::Platform, id: ServiceId) -> Ap
 /// Like [`load`], for changes: services that belong to a compose stack are
 /// managed through the stack, never directly.
 pub(crate) async fn load_own(state: &crate::platform::Platform, id: ServiceId) -> ApiResult<Service> {
-    let app = load(state, id).await?;
+    own(load(state, id).await?)
+}
+
+/// [`load_own`] on the services port, for areas that hold no store.
+pub(crate) async fn load_own_from(services: &dyn ServiceRepository, id: ServiceId) -> ApiResult<Service> {
+    own(services.get_service(id).await?.ok_or_else(|| ApiError::not_found("service not found"))?)
+}
+
+/// Refuses a service that belongs to a compose stack.
+fn own(app: Service) -> ApiResult<Service> {
     if app.runtime == forge_core::model::ServiceRuntime::ComposeService {
         let stack = app.spec.get("stack").and_then(Value::as_str).unwrap_or_default();
         return Err(ApiError::conflict(format!(

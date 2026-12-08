@@ -49,8 +49,18 @@ async fn require_platform_admin(
     ws: WorkspaceId,
     what: &str,
 ) -> ApiResult<()> {
+    require_admin_role(&state.store, caller, ws, what).await
+}
+
+/// [`require_platform_admin`] on the role bindings port.
+async fn require_admin_role(
+    bindings: &dyn RoleBindingRepository,
+    caller: &Caller,
+    ws: WorkspaceId,
+    what: &str,
+) -> ApiResult<()> {
     let Principal::User(me) = caller.principal();
-    let ok = state.store.list_bindings_for_user(me).await?.iter().any(|b| b.role == Role::PlatformAdmin);
+    let ok = bindings.list_bindings_for_user(me).await?.iter().any(|b| b.role == Role::PlatformAdmin);
     if !ok {
         caller
             .audit_denied(
@@ -187,14 +197,19 @@ fn view(i: &VaultItem, targets: &HashMap<(String, String), String>) -> Value {
 }
 
 async fn load(state: &crate::platform::Platform, ws: WorkspaceId, id: VaultItemId) -> ApiResult<VaultItem> {
-    match state.store.get_vault_item(id).await? {
+    load_item(&state.store, ws, id).await
+}
+
+/// [`load`] on the vault port.
+async fn load_item(vault: &dyn VaultRepository, ws: WorkspaceId, id: VaultItemId) -> ApiResult<VaultItem> {
+    match vault.get_vault_item(id).await? {
         Some(i) if i.workspace_id == ws => Ok(i),
         _ => Err(ApiError::not_found("credential not found")),
     }
 }
 
 /// The password of item `id`, for another feature that already checked
-/// [`authorize_item_use`] or [`authorize_item_attach`] (e.g. a Swarm secret
+/// [`VaultUse::authorize_item_use`] or [`authorize_item_attach`] (e.g. a Swarm secret
 /// made from it, D-171).
 pub(super) async fn open_item(
     state: &crate::platform::Platform,
@@ -340,31 +355,42 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Returns the password once. Platform admin + `secret.read` (MFA) + a session.
-/// Checks that `caller` may use vault item `id` of workspace `ws` from
-/// another feature (e.g. a health-check header, D-085): the same rules as
-/// revealing it (platform administrators, no API keys, `secret.read` with
-/// its MFA guardrail), and the item must exist. Denials are audited as
-/// `what`.
-pub(super) async fn authorize_item_use(
-    state: &crate::platform::Platform,
-    caller: &Caller,
-    ws: WorkspaceId,
-    id: VaultItemId,
-    what: &str,
-) -> ApiResult<()> {
-    require_platform_admin(state, caller, ws, what).await?;
-    let target = EntityRef::new(EntityKind::Workspace, ws);
+/// The ports the vault item checks of other areas read, so those areas
+/// hold no store.
+#[derive(Debug, Clone)]
+pub struct VaultUse {
+    /// Whose role makes them a platform administrator.
+    pub bindings: std::sync::Arc<dyn RoleBindingRepository>,
+    /// The items, to check that one exists in the workspace.
+    pub vault: std::sync::Arc<dyn VaultRepository>,
+}
 
-    if caller.via_api_key() {
-        caller.audit_denied(what, &target, Some(ws), "vault items cannot be used with an API key").await;
-        return Err(ApiError::forbidden("vault items cannot be used with an API key"));
+impl VaultUse {
+    /// Checks that `caller` may use vault item `id` of workspace `ws` from
+    /// another feature (e.g. a health-check header, D-085): the same rules as
+    /// revealing it (platform administrators, no API keys, `secret.read` with
+    /// its MFA guardrail), and the item must exist. Denials are audited as
+    /// `what`.
+    pub async fn authorize_item_use(
+        &self,
+        caller: &Caller,
+        ws: WorkspaceId,
+        id: VaultItemId,
+        what: &str,
+    ) -> ApiResult<()> {
+        require_admin_role(self.bindings.as_ref(), caller, ws, what).await?;
+        let target = EntityRef::new(EntityKind::Workspace, ws);
+
+        if caller.via_api_key() {
+            caller.audit_denied(what, &target, Some(ws), "vault items cannot be used with an API key").await;
+            return Err(ApiError::forbidden("vault items cannot be used with an API key"));
+        }
+
+        caller.authorize(Action::SecretRead, target).await?;
+        load_item(self.vault.as_ref(), ws, id).await?;
+
+        Ok(())
     }
-
-    caller.authorize(Action::SecretRead, target).await?;
-    load(state, ws, id).await?;
-
-    Ok(())
 }
 
 /// The refusal a plain API key gets when it tries to attach a vault item.
@@ -373,7 +399,7 @@ const PLAIN_KEY_ATTACH: &str =
 
 /// Checks that `caller` may attach vault item `id` of workspace `ws` to a
 /// workload, where the value goes to a node and never back to the caller
-/// (service files, D-179; Swarm secrets, D-171). Like [`authorize_item_use`],
+/// (service files, D-179; Swarm secrets, D-171). Like [`VaultUse::authorize_item_use`],
 /// but an elevated API key (D-097) is accepted when the user behind it is a
 /// platform administrator with `secret.read` (D-181). A plain API key is
 /// refused. Denials are audited as `what`.
@@ -426,6 +452,7 @@ pub(super) async fn authorize_item_names(
     Ok(())
 }
 
+/// Returns the password once. Platform admin + `secret.read` (MFA) + a session.
 pub async fn reveal(
     State(state): State<AdminState>,
     caller: Caller,

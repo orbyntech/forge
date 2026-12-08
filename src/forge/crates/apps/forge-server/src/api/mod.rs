@@ -73,7 +73,7 @@ mod tenancy;
 mod terminal;
 mod traffic;
 mod tunnels;
-mod vault;
+pub(crate) mod vault;
 mod views;
 mod webhooks;
 
