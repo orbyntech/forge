@@ -174,3 +174,51 @@ fn stack_node_status_names_are_kept() {
     assert_eq!(old, StackNodeStatus::Other("paused".into()));
     assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
 }
+
+/// StackJobOp values keep their stored and serialised names, and a name this
+/// version does not know survives a read and a write unchanged.
+#[test]
+fn stack_job_op_names_are_kept() {
+    let known = [
+        (StackJobOp::Deploy, "deploy"),
+        (StackJobOp::Service, "service"),
+        (StackJobOp::Down, "down"),
+        (StackJobOp::Ps, "ps"),
+        (StackJobOp::Logs, "logs"),
+    ];
+
+    for (status, name) in known {
+        assert_eq!(status.as_str(), name);
+        assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<StackJobOp>(serde_json::json!(name)).unwrap(), status);
+        assert_eq!(StackJobOp::from_name(name), status);
+    }
+
+    let old = StackJobOp::from_name("paused");
+    assert_eq!(old, StackJobOp::Other("paused".into()));
+    assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
+}
+
+/// StackServiceAction values keep their stored and serialised names, and a name this
+/// version does not know survives a read and a write unchanged.
+#[test]
+fn stack_service_action_names_are_kept() {
+    let known = [
+        (StackServiceAction::None, ""),
+        (StackServiceAction::Start, "start"),
+        (StackServiceAction::Stop, "stop"),
+        (StackServiceAction::Restart, "restart"),
+        (StackServiceAction::Pull, "pull"),
+    ];
+
+    for (status, name) in known {
+        assert_eq!(status.as_str(), name);
+        assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<StackServiceAction>(serde_json::json!(name)).unwrap(), status);
+        assert_eq!(StackServiceAction::from_name(name), status);
+    }
+
+    let old = StackServiceAction::from_name("paused");
+    assert_eq!(old, StackServiceAction::Other("paused".into()));
+    assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
+}
