@@ -729,7 +729,7 @@ its own.
 | S4 | Per-feature state | M | Done: every handler takes its area's state (13 areas); `Platform.store` stays public until S12 |
 | S5 | Sign-in into `forge-identity` | L | Done: eight modules moved; the sign-in state holds ports, no store (#212 to #224 and the step 5 and 6 pull requests) |
 | S6 | Telemetry into `forge-telemetry` | L | Done: nine modules and `AnalyticsEngine` moved; the telemetry state holds ports and handles, no store (#234 to #237 and the step 6 pull request) |
-| S7 | `forge-remote` | L | Open |
+| S7 | `forge-remote` | L | Done: nine modules moved; the remote-access state holds ports and handles, no store and no `Platform` (S7 steps 3c to 6 on `develop`) |
 | S8 | Health and alerting | L | Done: seven modules moved (`health_ingest`, `health_secrets`, `app_health_status`, `measures` to `forge-health`; `alerting`, `notifying`, `notify_mail` to `forge-alerts`), plus the new `health_checks`, `rules` and `alarms` services; the health state holds ports and handles, no store |
 | S9 | `forge-nodes` | L | Open |
 | S10 | `forge-ingress` | L | Open |

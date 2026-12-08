@@ -69,7 +69,7 @@ All code lives under `src/`, grouped by architectural role:
 | Directory | Crates | Role |
 | --- | --- | --- |
 | `src/forge/crates/domain` | `forge-core` | Types, typed ids, access vocabulary, **ports** (traits). No I/O. |
-| `src/forge/crates/services` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-telemetry`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host` | Business rules. Depend only on ports. |
+| `src/forge/crates/services` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-telemetry`, `forge-remote`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host` | Business rules. Depend only on ports. |
 | `src/forge/crates/adapters` | `forge-store` | Implementations of ports (SQL). |
 | `src/forge/crates/protocol` | `forge-proto`, `forge-sdk` | Wire contracts shared with agents and plugin authors. |
 | `src/forge/crates/apps` | `forge-server`, `forge-analytics-worker`, `forge-agent`, `forge-plugin-runner` | Binaries and composition roots. |
