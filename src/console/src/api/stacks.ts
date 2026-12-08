@@ -139,7 +139,7 @@ export interface StackDetail {
   preview_error?: string;
 }
 
-export interface Revision {
+export interface StackRevision {
   stack_id: string;
   revision: number;
   sha256: string;
@@ -385,7 +385,7 @@ export function normPreview(v: unknown): Preview | null {
   };
 }
 
-function normRevision(v: unknown): Revision | null {
+function normRevision(v: unknown): StackRevision | null {
   if (!isObj(v) || typeof v.revision !== "number") return null;
   return {
     stack_id: s(v.stack_id),
@@ -514,7 +514,7 @@ export const useRevisions = (id?: string, enabled = true) =>
     queryFn: async () =>
       arr(await get<unknown>(`/api/v1/stacks/${enc(id ?? "")}/revisions`))
         .map(normRevision)
-        .filter((x): x is Revision => !!x),
+        .filter((x): x is StackRevision => !!x),
   });
 
 export const useRevision = (id?: string, rev?: number) =>

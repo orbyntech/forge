@@ -43,7 +43,7 @@ interface Proc {
 }
 
 /** What the node can do to a process (absent on older agents). */
-interface Capabilities {
+interface ProcessCapabilities {
   signals: string[];
   tree: boolean;
   nice: boolean;
@@ -67,7 +67,7 @@ interface Snapshot {
   };
   matched: number;
   processes: Proc[];
-  actions?: Capabilities;
+  actions?: ProcessCapabilities;
 }
 
 const SIGNAL_LABEL: Record<string, string> = { term: "Send SIGTERM", kill: "Send SIGKILL", hup: "Send SIGHUP", int: "Send SIGINT" };

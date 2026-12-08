@@ -380,15 +380,15 @@ export function parseYaml(text: string): { draft?: Draft; errors: string[] } {
 
 // ------------------------------------------------------------------ review diff
 
-export interface DiffLine {
+export interface PolicyChange {
   /** `defaults`: the default checks were turned on or off (`name` is "on" or "off"). */
   purpose: HealthPurpose | "defaults";
   name: string;
   change: "added" | "removed" | "changed";
 }
 
-export function diff(before: HealthPolicy, after: HealthPolicy): DiffLine[] {
-  const out: DiffLine[] = [];
+export function diff(before: HealthPolicy, after: HealthPolicy): PolicyChange[] {
+  const out: PolicyChange[] = [];
   if ((before.default_checks !== false) !== (after.default_checks !== false)) out.push({ purpose: "defaults", name: after.default_checks === false ? "off" : "on", change: "changed" });
   for (const purpose of PURPOSES) {
     const a = new Map<string, string>((before[purpose] ?? []).map((c) => [c.name, JSON.stringify(wireCheck(c))]));
