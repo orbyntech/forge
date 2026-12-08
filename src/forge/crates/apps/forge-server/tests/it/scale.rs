@@ -171,7 +171,7 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
                 } else {
                     forge_core::model::InstanceRole::Standby
                 },
-                status: "deployed".into(),
+                status: forge_core::model::InstanceStatus::Deployed,
                 state: Some("running".into()),
                 last_job_id: None,
                 last_error: None,

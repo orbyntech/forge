@@ -641,8 +641,8 @@ pub struct InstanceObservation {
 /// A conditional instance status change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusSwap {
-    pub from: String,
-    pub to: String,
+    pub from: crate::model::InstanceStatus,
+    pub to: crate::model::InstanceStatus,
     /// Replaces `last_error` when set; `Some("")` clears it.
     pub error: Option<String>,
     pub at: Timestamp,

@@ -164,7 +164,7 @@ async fn deploying_a_container_installs_docker_on_a_node_that_has_none() {
     let (s, r) = admin.post(&format!("/api/v1/services/{app}/deploy"), json!({})).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{r}");
     assert!(h.app.state.store.list_installations(Some(server)).await.unwrap().is_empty());
-    assert_eq!(instance(&h, &app).await.status, "pending", "no deploy job either");
+    assert_eq!(instance(&h, &app).await.status, forge_core::model::InstanceStatus::Pending, "no deploy job either");
 
     step_up(&mut admin).await;
     let (s, jobs) = admin.post(&format!("/api/v1/services/{app}/deploy"), json!({})).await;

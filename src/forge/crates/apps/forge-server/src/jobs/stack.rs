@@ -575,7 +575,7 @@ impl StackJob {
                     service_id: app.id,
                     server_id: p.server_id,
                     role: forge_core::model::InstanceRole::Active,
-                    status: "deployed".into(),
+                    status: forge_core::model::InstanceStatus::Deployed,
                     state: reported.as_ref().and_then(|r| r["state"].as_str()).map(str::to_owned),
                     last_job_id: Some(ctx.job.id),
                     last_error: None,

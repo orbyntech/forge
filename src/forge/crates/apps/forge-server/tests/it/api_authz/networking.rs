@@ -105,7 +105,7 @@ async fn cluster_profiles_validate_scope_and_feed_ingress_endpoints() {
                 service_id: app.id,
                 server_id: node.id,
                 role: role.parse().unwrap(),
-                status: "deployed".into(),
+                status: forge_core::model::InstanceStatus::Deployed,
                 state: Some("active".into()),
                 last_job_id: None,
                 last_error: None,

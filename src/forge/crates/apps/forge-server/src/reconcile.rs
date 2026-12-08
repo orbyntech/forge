@@ -73,14 +73,6 @@ pub const AUDIT_RECOVERED: &str = "service.reconcile.recovered";
 /// Audit: an action was needed but there is no one to act as.
 pub const AUDIT_REFUSED: &str = "service.reconcile.refused";
 
-/// Instance status: deployed and as recorded.
-pub const STATUS_DEPLOYED: &str = "deployed";
-/// Instance status: its container runs another release than the last deploy.
-pub const STATUS_DRIFTED: &str = "drifted";
-/// Instance status: its node is lost (offline past the grace period or drained).
-pub const STATUS_STRANDED: &str = "stranded";
-/// Instance status: the last deploy failed, or the reconciler gave up.
-pub const STATUS_FAILED: &str = "failed";
 /// Instance state when the node reports no container for it.
 pub const STATE_MISSING: &str = "missing";
 
@@ -230,7 +222,7 @@ pub fn decide(s: &Situation<'_>) -> Decision {
 
     // A moved instance is removed once its node answers; an unmoved one
     // recovers when its node is back and not drained.
-    if i.status == STATUS_STRANDED {
+    if i.status == forge_core::model::InstanceStatus::Stranded {
         return match (up, s.node.drained, s.policy) {
             (true, _, NodeFailurePolicy::Move) if s.other_active => Decision::RemoveStranded,
             (true, false, _) => Decision::Recover,
@@ -240,7 +232,7 @@ pub fn decide(s: &Situation<'_>) -> Decision {
 
     // Only deployed instances are kept running; anything busy, pending or
     // failed waits for a person or the job that runs.
-    if !matches!(i.status.as_str(), STATUS_DEPLOYED | STATUS_DRIFTED) {
+    if !matches!(i.status, forge_core::model::InstanceStatus::Deployed | forge_core::model::InstanceStatus::Drifted) {
         return Decision::Nothing;
     }
 
@@ -463,14 +455,18 @@ impl ServiceReconciler {
             let report = InstanceObservation { state: Some(seen.state), exit_code: seen.exit_code, at: now };
             self.services.observe_instance(app.id, server, &report).await?;
 
-            let swap = match (seen.drifted, i.status.as_str()) {
-                (Some(true), STATUS_DEPLOYED) => Some((STATUS_DEPLOYED, STATUS_DRIFTED)),
-                (Some(false), STATUS_DRIFTED) => Some((STATUS_DRIFTED, STATUS_DEPLOYED)),
+            let swap = match (seen.drifted, &i.status) {
+                (Some(true), forge_core::model::InstanceStatus::Deployed) => {
+                    Some((forge_core::model::InstanceStatus::Deployed, forge_core::model::InstanceStatus::Drifted))
+                }
+                (Some(false), forge_core::model::InstanceStatus::Drifted) => {
+                    Some((forge_core::model::InstanceStatus::Drifted, forge_core::model::InstanceStatus::Deployed))
+                }
                 _ => None,
             };
 
             if let Some((from, to)) = swap {
-                let change = StatusSwap { from: from.into(), to: to.into(), error: None, at: now };
+                let change = StatusSwap { from, to, error: None, at: now };
                 self.services.swap_instance_status(app.id, server, &change).await?;
             }
         }
@@ -559,7 +555,7 @@ impl ServiceReconciler {
         let Some(node) = fleet.servers.get(&i.server_id) else { return Ok(()) };
         let other_active = siblings.iter().any(|o| {
             o.server_id != i.server_id
-                && o.status != STATUS_STRANDED
+                && o.status != forge_core::model::InstanceStatus::Stranded
                 && fleet.servers.get(&o.server_id).is_some_and(|s| s.status == AgentStatus::Online && !s.drained)
         });
         let situation = Situation {
@@ -645,8 +641,12 @@ impl ServiceReconciler {
             "stopped {MAX_ATTEMPTS} times in {} minutes; Forge no longer restarts it: check its logs, then start or deploy it",
             ATTEMPT_WINDOW_MS / 60_000
         );
-        let change =
-            StatusSwap { from: i.status.clone(), to: STATUS_FAILED.into(), error: Some(error), at: self.clock.now() };
+        let change = StatusSwap {
+            from: i.status.clone(),
+            to: forge_core::model::InstanceStatus::Failed,
+            error: Some(error),
+            at: self.clock.now(),
+        };
 
         if self.services.swap_instance_status(app.id, i.server_id, &change).await? {
             self.attempts.lock().map_err(|_| poisoned())?.remove(&(app.id, i.server_id));
@@ -683,7 +683,7 @@ impl ServiceReconciler {
             service_id: app.id,
             server_id: target,
             role: i.role,
-            status: "pending".into(),
+            status: forge_core::model::InstanceStatus::Pending,
             state: None,
             last_job_id: None,
             last_error: None,
@@ -740,8 +740,12 @@ impl ServiceReconciler {
             None => lost.to_owned(),
         };
 
-        let change =
-            StatusSwap { from: i.status.clone(), to: STATUS_STRANDED.into(), error: Some(error), at: self.clock.now() };
+        let change = StatusSwap {
+            from: i.status.clone(),
+            to: forge_core::model::InstanceStatus::Stranded,
+            error: Some(error),
+            at: self.clock.now(),
+        };
 
         self.services.swap_instance_status(app.id, i.server_id, &change).await
     }
@@ -794,8 +798,8 @@ impl ServiceReconciler {
 
     async fn recover(&self, app: &Service, i: &ServiceInstance) -> DomainResult<()> {
         let change = StatusSwap {
-            from: STATUS_STRANDED.into(),
-            to: STATUS_DEPLOYED.into(),
+            from: forge_core::model::InstanceStatus::Stranded,
+            to: forge_core::model::InstanceStatus::Deployed,
             error: Some(String::new()),
             at: self.clock.now(),
         };
@@ -925,7 +929,7 @@ mod tests {
             service_id: ServiceId::new(),
             server_id: ServerId::new(),
             role: forge_core::model::InstanceRole::Active,
-            status: status.into(),
+            status: forge_core::model::InstanceStatus::from_name(status),
             state: state.map(str::to_owned),
             last_job_id: None,
             last_error: None,
@@ -1003,7 +1007,7 @@ mod tests {
 
     #[test]
     fn a_stranded_instance_is_removed_or_recovers_when_its_node_returns() {
-        let i = instance(STATUS_STRANDED, Some("running"));
+        let i = instance("stranded", Some("running"));
         let back = server(ServerId::new(), AgentStatus::Online, 1_000_000);
         let gone = server(ServerId::new(), AgentStatus::Offline, 0);
 

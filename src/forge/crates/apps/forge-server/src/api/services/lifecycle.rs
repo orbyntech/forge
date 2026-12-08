@@ -131,7 +131,7 @@ pub async fn delete(
     }
 
     let instances = state.store.list_instances(id).await?;
-    if instances.iter().any(|i| i.status != "pending") {
+    if instances.iter().any(|i| i.status != forge_core::model::InstanceStatus::Pending) {
         return Err(ApiError::conflict("remove the service from its nodes first"));
     }
 
