@@ -147,3 +147,30 @@ fn runtime_names_are_kept() {
     assert_eq!(old.known(), None);
     assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("service"));
 }
+
+/// StackNodeStatus values keep their stored and serialised names, and a name this
+/// version does not know survives a read and a write unchanged.
+#[test]
+fn stack_node_status_names_are_kept() {
+    let known = [
+        (StackNodeStatus::Pending, "pending"),
+        (StackNodeStatus::Deploying, "deploying"),
+        (StackNodeStatus::Deployed, "deployed"),
+        (StackNodeStatus::Failed, "failed"),
+        (StackNodeStatus::Removing, "removing"),
+        (StackNodeStatus::Stopping, "stopping"),
+        (StackNodeStatus::Starting, "starting"),
+        (StackNodeStatus::Pulling, "pulling"),
+    ];
+
+    for (status, name) in known {
+        assert_eq!(status.as_str(), name);
+        assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<StackNodeStatus>(serde_json::json!(name)).unwrap(), status);
+        assert_eq!(StackNodeStatus::from_name(name), status);
+    }
+
+    let old = StackNodeStatus::from_name("paused");
+    assert_eq!(old, StackNodeStatus::Other("paused".into()));
+    assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
+}

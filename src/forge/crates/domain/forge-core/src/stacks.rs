@@ -91,8 +91,9 @@ pub struct StackNode {
     /// Services started last time (the ticked ones and their dependencies).
     pub selected: Vec<String>,
     pub revision: i64,
-    /// `pending`, `deploying`, `deployed`, `failed`, `removing`.
-    pub status: String,
+    /// `pending`, `deploying`, `deployed`, `failed`, `removing`, `stopping`,
+    /// `starting` or `pulling`.
+    pub status: crate::model::StackNodeStatus,
     /// Last `docker compose ps` (normalized), as JSON.
     pub state: serde_json::Value,
     pub last_job_id: Option<crate::ids::JobId>,

@@ -96,7 +96,7 @@ impl StackRolloutJob {
         Ok(nodes.iter().any(|n| {
             n.server_id == server
                 && n.revision == p.revision
-                && n.status == "deployed"
+                && n.status == forge_core::model::StackNodeStatus::Deployed
                 && n.state.as_array().is_some_and(|a| !a.is_empty())
         }))
     }

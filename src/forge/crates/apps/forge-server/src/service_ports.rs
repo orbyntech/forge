@@ -213,7 +213,7 @@ pub async fn catalogue(
             }
         };
 
-        let parts: HashMap<ServerId, String> = state
+        let parts: HashMap<ServerId, forge_core::model::StackNodeStatus> = state
             .store
             .list_nodes(stack.id)
             .await
@@ -223,7 +223,7 @@ pub async fn catalogue(
             .collect();
 
         for node in plan.nodes.iter().filter(|n| by_id.contains_key(&n.server_id)) {
-            if parts.get(&node.server_id).is_none_or(|s| s == "removing") {
+            if parts.get(&node.server_id).is_none_or(|s| *s == forge_core::model::StackNodeStatus::Removing) {
                 continue;
             }
 

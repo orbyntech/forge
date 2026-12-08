@@ -52,7 +52,7 @@ fn node_row(r: &AnyRow) -> DomainResult<StackNode> {
         services: list_col(r, "services")?,
         selected: list_col(r, "selected")?,
         revision: int(r, "revision")?,
-        status: text(r, "status")?,
+        status: forge_core::model::StackNodeStatus::from_name(&text(r, "status")?),
         state: json(r, "state")?,
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
@@ -263,7 +263,7 @@ impl StackRepository for Store {
         .bind(list_db(&n.services))
         .bind(list_db(&n.selected))
         .bind(n.revision)
-        .bind(&n.status)
+        .bind(n.status.as_str())
         .bind(n.state.to_string())
         .bind(n.last_job_id.map(|j| j.to_string()))
         .bind(n.last_error.clone())
