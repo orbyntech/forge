@@ -295,7 +295,7 @@ mod tests {
             package: "postgresql".into(),
             version: "17".into(),
             params: Default::default(),
-            status: "installed".into(),
+            status: forge_core::model::InstallationStatus::Installed,
             state: Some("stopped".into()),
             env: Default::default(),
             last_job_id: None,

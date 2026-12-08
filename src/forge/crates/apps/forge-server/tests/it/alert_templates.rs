@@ -132,7 +132,7 @@ async fn the_database_stopped_template_fires_on_a_stopped_installation() {
         package: "postgresql".into(),
         version: "17".into(),
         params: BTreeMap::new(),
-        status: "installed".into(),
+        status: forge_core::model::InstallationStatus::Installed,
         state: Some(state.into()),
         env: BTreeMap::new(),
         last_job_id: None,

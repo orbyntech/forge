@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::access::{AuthzContext, EntityRef, Principal, Role};
 use crate::clock::Timestamp;
 use crate::ids::*;
-pub use crate::model_enums::{InstanceRole, InstanceStatus};
+pub use crate::model_enums::{InstallationStatus, InstanceRole, InstanceStatus};
 
 // ---------------------------------------------------------------- tenancy
 
@@ -915,8 +915,8 @@ pub struct Installation {
     pub version: String,
     /// Validated, non-secret parameters it was installed with.
     pub params: std::collections::BTreeMap<String, String>,
-    /// `pending`, `installing`, `installed`, `failed`, `removing`, …
-    pub status: String,
+    /// Where it stands: `pending`, `installing`, `installed`, `failed`, `removing`, …
+    pub status: InstallationStatus,
     /// Last state reported by the recipe: `running`, `stopped`, `not-installed`.
     pub state: Option<String>,
     /// The package's env file on the node, secrets redacted.

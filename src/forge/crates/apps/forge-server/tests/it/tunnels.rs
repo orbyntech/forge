@@ -464,7 +464,7 @@ async fn tunnel_rows_survive_a_restart_as_closed_and_packages_are_listed() {
         package: "postgresql".into(),
         version: "16".into(),
         params: [("port".to_owned(), "5433".to_owned())].into_iter().collect(),
-        status: "installed".into(),
+        status: forge_core::model::InstallationStatus::Installed,
         state: Some("running".into()),
         env: Default::default(),
         last_job_id: None,

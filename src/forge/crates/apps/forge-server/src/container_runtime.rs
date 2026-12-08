@@ -157,7 +157,7 @@ mod tests {
             package: DOCKER_PACKAGE.into(),
             version: "stable".into(),
             params: std::collections::BTreeMap::new(),
-            status: status.into(),
+            status: forge_core::model::InstallationStatus::from_name(status),
             state: None,
             env: std::collections::BTreeMap::new(),
             last_job_id: None,

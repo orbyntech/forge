@@ -421,8 +421,8 @@ impl AppJob {
                 let name = forge_catalog::find(&d.package).map_or(d.package.as_str(), |p| p.name);
 
                 match have.iter().find(|x| x.package == d.package && x.version == d.version) {
-                    Some(x) if x.status == "installed" => {}
-                    Some(x) if x.status == "failed" => {
+                    Some(x) if x.status == forge_core::model::InstallationStatus::Installed => {}
+                    Some(x) if x.status == forge_core::model::InstallationStatus::Failed => {
                         return Err(StepError::Fatal(format!("{name} {} failed to install on this node", d.version)));
                     }
                     Some(_) => waiting.push(format!("{name} {}", d.version)),
@@ -1052,7 +1052,7 @@ mod tests {
             package: forge_catalog::apps::DOCKER_PACKAGE.into(),
             version: "stable".into(),
             params: std::collections::BTreeMap::new(),
-            status: status.into(),
+            status: forge_core::model::InstallationStatus::from_name(status),
             state: None,
             env: std::collections::BTreeMap::new(),
             last_job_id: None,

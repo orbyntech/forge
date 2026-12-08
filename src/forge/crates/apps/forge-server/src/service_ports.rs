@@ -259,7 +259,7 @@ pub async fn catalogue(
     // App Store packages: installed ones, with the port parameters they were
     // installed with, else the package's default ports.
     for inst in state.store.list_installations(None).await.map_err(e)? {
-        if inst.status != "installed" || !by_id.contains_key(&inst.server_id) {
+        if inst.status != forge_core::model::InstallationStatus::Installed || !by_id.contains_key(&inst.server_id) {
             continue;
         }
 
