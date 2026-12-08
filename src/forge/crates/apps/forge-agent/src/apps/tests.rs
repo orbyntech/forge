@@ -339,3 +339,26 @@ fn app_states_carry_labels_state_and_exit_code() {
     assert_eq!(rows[2]["release"], "4");
     assert_eq!(rows[2]["exit_code"], 137);
 }
+
+/// The texts the control plane shows for a refused pull and for a folder or
+/// file the helper cannot make.
+#[test]
+fn pull_and_file_messages_are_pinned() {
+    assert_eq!(
+        refused_pull("ghcr.io/acme/app", "1", true, "Docker: denied (HTTP 500)").to_string(),
+        "the registry ghcr.io refused the credentials Forge has for it while pulling ghcr.io/acme/app:1; check the registry for ghcr.io in Forge (Settings > Registries): its user name, and a token that may read this image (Docker: denied (HTTP 500))"
+    );
+    assert_eq!(
+        refused_pull("ghcr.io/acme/app", "1", false, "Docker: denied (HTTP 500)").to_string(),
+        "the registry ghcr.io refused to pull ghcr.io/acme/app:1 without credentials (or the image does not exist); for a private image add a registry for ghcr.io in Forge (Settings > Registries, or forge registries add) and deploy again (Docker: denied (HTTP 500))"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("f");
+    std::fs::write(&file, "x").unwrap();
+    let below = format!("{}/sub", file.display());
+    let not_dir = std::io::Error::from_raw_os_error(rustix::io::Errno::NOTDIR.raw_os_error());
+
+    assert_eq!(mkdir(&below, 0o700).unwrap_err().to_string(), format!("{below}: {not_dir}"));
+    assert_eq!(write(&format!("{below}/x"), "y", 0o600).unwrap_err().to_string(), format!("{below}: {not_dir}"));
+}
