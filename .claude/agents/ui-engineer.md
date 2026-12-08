@@ -67,7 +67,7 @@ put shared pieces into `ui.tsx` or `components/`.
 
 - Make every hook return a complete, normalized object, even when the server
   is older and doesn't have the endpoint, or the request fails. Model it on
-  `useTraffic` in `Traffic.tsx`: `.catch` the request, default every field,
+  `useTraffic` in `src/api/traffic.ts`: `.catch` the request, default every field,
   and treat optional fields as optional in the types too.
 - Guard indexing and `.map` on possibly missing data. A page that breaks
   because one field is missing is a bug. `RouteError` is a last resort, not
