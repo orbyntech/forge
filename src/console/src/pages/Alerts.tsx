@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import {
   type Alarm,
+  type AlarmState,
   type AlertRule,
   useAcknowledge,
   useAddNote,
@@ -23,9 +24,9 @@ import { PoliciesTab } from "../components/alerts/PoliciesTab";
 import { RuleDialog } from "../components/alerts/RuleDialog";
 import { SilenceDialog, type SilencePrefill, SilencedMarker, SilencesTab, prefillFromAlarm } from "../components/alerts/SilencesTab";
 import { DeliveryBadge, POLICY_ROLE_HINT, SEV_TONE, eventLabel, lastResult, useNotificationRights } from "../components/alerts/parts";
-import { Badge, Button, Confirm, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, ago, short, time } from "../components/ui";
+import { Badge, Button, Confirm, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, type Tone, ago, short, time } from "../components/ui";
 
-const STATE_TONE: Record<string, string> = { firing: "bad", resolved: "ok", ended: "muted" };
+const STATE_TONE: Record<AlarmState, Tone> = { firing: "bad", resolved: "ok", ended: "muted" };
 const value = (a: Alarm) => (a.fired_value ? String(a.fired_value.value) : "—");
 
 const TABS: { id: AlertTab; label: string }[] = [
@@ -116,12 +117,12 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
           {(q.data ?? []).map((a) => (
             <tr key={a.id} className="cursor-pointer hover:bg-panel-2" onClick={() => onOpen(a.id)}>
               <Td>
-                <Badge tone={STATE_TONE[a.state] as never}>{a.state}</Badge>
-                {a.acknowledged_at && a.state === "firing" && <Badge tone={"muted" as never}>acknowledged</Badge>}
+                <Badge tone={STATE_TONE[a.state]}>{a.state}</Badge>
+                {a.acknowledged_at && a.state === "firing" && <Badge tone="muted">acknowledged</Badge>}
                 {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
               </Td>
               <Td>
-                <Badge tone={SEV_TONE[a.severity] as never}>{a.severity}</Badge>
+                <Badge tone={SEV_TONE[a.severity]}>{a.severity}</Badge>
               </Td>
               <Td className="font-medium">
                 {/* The row opens on click; this button makes it reachable by keyboard. */}
@@ -207,9 +208,9 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
       ) : (
         <div className="space-y-4 p-4">
           <div className="flex flex-wrap gap-2">
-            <Badge tone={STATE_TONE[a.state] as never}>{a.state}</Badge>
-            <Badge tone={SEV_TONE[a.severity] as never}>{a.severity}</Badge>
-            {a.acknowledged_at && <Badge tone={"muted" as never}>acknowledged {ago(a.acknowledged_at)}</Badge>}
+            <Badge tone={STATE_TONE[a.state]}>{a.state}</Badge>
+            <Badge tone={SEV_TONE[a.severity]}>{a.severity}</Badge>
+            {a.acknowledged_at && <Badge tone="muted">acknowledged {ago(a.acknowledged_at)}</Badge>}
             {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
           </div>
           {a.silence?.reason && (
@@ -314,7 +315,7 @@ function RulesTab() {
             <tr key={r.id}>
               <Td className="font-medium">{r.name}</Td>
               <Td>
-                <Badge tone={SEV_TONE[r.severity] as never}>{r.severity}</Badge>
+                <Badge tone={SEV_TONE[r.severity]}>{r.severity}</Badge>
               </Td>
               <Td>
                 <Mono>{r.subject}</Mono>

@@ -11,9 +11,9 @@ import type {
 } from "../../api/notifications";
 import type { Role } from "../../api/types";
 import { errorText } from "../../app/toast";
-import { Badge, Skeleton, Switch, short } from "../ui";
+import { Badge, Skeleton, Switch, type Tone, short } from "../ui";
 
-export const SEV_TONE: Record<Severity, string> = {
+export const SEV_TONE: Record<Severity, Tone> = {
   critical: "bad",
   major: "warn",
   warning: "warn",
@@ -22,7 +22,7 @@ export const SEV_TONE: Record<Severity, string> = {
 export const SEVERITIES: Severity[] = ["critical", "major", "warning", "info"];
 
 /** Sent, failed, cancelled and not-yet-final deliveries each get their own tone. */
-const DELIVERY_TONE: Record<DeliveryStatus, string> = {
+const DELIVERY_TONE: Record<DeliveryStatus, Tone> = {
   sent: "ok",
   failed: "bad",
   cancelled: "muted",

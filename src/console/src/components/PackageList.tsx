@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 import { useCatalog, usePackageAction, useServers } from "../api/hooks";
 import type { Installation } from "../api/types";
 import { errorText, useToast } from "../app/toast";
-import { categoryIcon } from "../pages/AppStore";
+import { categoryIcon } from "./packageCategories";
 import { JobDetail } from "./JobsDrawer";
 import { RuleDialog } from "./alerts/RuleDialog";
 import { Confirm, CopyButton, RowMenu, type RowAction, Mono, Status, Table, Td, ago, useRowMenu } from "./ui";

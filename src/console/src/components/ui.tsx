@@ -188,7 +188,7 @@ export function CopyValue({ text, label, className = "" }: { text: string; label
 
 // ------------------------------------------------------------------ status
 
-const tone: Record<string, string> = {
+const tone: Record<string, Tone> = {
   online: "ok",
   succeeded: "ok",
   paused: "warn",
@@ -233,7 +233,10 @@ const tone: Record<string, string> = {
   stranded: "bad",
 };
 
-const toneClass: Record<string, string> = {
+/** Colour of a `Badge` or `Tag`. */
+export type Tone = "ok" | "accent" | "muted" | "warn" | "bad";
+
+const toneClass: Record<Tone, string> = {
   ok: "bg-ok-soft text-ok",
   accent: "bg-accent-soft text-accent",
   muted: "bg-panel-2 text-muted",
@@ -251,12 +254,12 @@ export function Status({ value }: { value: string }) {
   );
 }
 
-export function Badge({ children, tone: t = "muted" }: { children: ReactNode; tone?: keyof typeof toneClass }) {
+export function Badge({ children, tone: t = "muted" }: { children: ReactNode; tone?: Tone }) {
   return <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium ${toneClass[t]}`}>{children}</span>;
 }
 
 /** Small "label value" tag (e.g. `deploy · deployed`); the value carries the tone. */
-export function Tag({ label, children, tone: t = "muted", title }: { label: string; children: ReactNode; tone?: keyof typeof toneClass; title?: string }) {
+export function Tag({ label, children, tone: t = "muted", title }: { label: string; children: ReactNode; tone?: Tone; title?: string }) {
   return (
     <span title={title} className="inline-flex max-w-full min-w-0 items-stretch overflow-hidden rounded border border-line text-[11px] leading-4 whitespace-nowrap">
       <span className="bg-panel-2 px-1 text-faint">{label}</span>
