@@ -90,6 +90,26 @@ obtained through OAuth inherit the MFA state of the browser session that
 authorised them. See the [Cedar schema](/docs/reference/cedar-schema/) for which
 roles hold each action.
 
+:::caution
+Turning MFA on (`require_mfa = true`) does not change keys that already
+exist. A key or token created as elevated while MFA was off keeps running
+MFA-guarded actions without a second factor. When you turn MFA on, review
+the elevated keys and tokens.
+:::
+
+To list them, a platform admin runs, for each user and each service account:
+
+```sh
+# A user's elevated API keys
+forge -o json api-keys list --user <user-id> --all | jq '.result[] | select(.elevated)'
+# A service account's elevated tokens
+forge -o json service-accounts tokens <account> | jq '.result[] | select(.elevated)'
+```
+
+`forge users list` and `forge service-accounts list` give the ids and names.
+Revoke the keys that no longer need to be elevated. To make every elevated
+key act as a normal key at once, set `[security] allow_elevated_tokens = false`.
+
 ## Verify
 
 - **Profile → Password & security** shows **Authenticator app enrolled.** under
