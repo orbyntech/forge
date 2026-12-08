@@ -152,10 +152,10 @@
     "map_err_to_string": 54,
     "result_string": 60,
     "services_pub_fields": 42,
-    "state_store_in_api": 423,
+    "state_store_in_api": 417,
     "system_clock": 66,
     "too_many_arguments": 6,
-    "unwrap_or_default": 196
+    "unwrap_or_default": 195
   },
   "forge-ssh": {
     "allow_attributes": 1,
