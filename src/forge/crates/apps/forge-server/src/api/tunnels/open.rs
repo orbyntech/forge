@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use forge_core::ports::ServerRepository;
-use forge_core::tunnels::{TunnelRepository, TunnelTargetKind};
+use forge_core::tunnels::TunnelTargetKind;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -13,6 +13,7 @@ use crate::api::areas::RemoteState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
+use crate::tunnel_service::OpenError as TunnelOpenError;
 use crate::tunnels::{NewTunnel, Target};
 
 use super::*;
@@ -108,8 +109,9 @@ pub async fn open(
         grant_id: allowed.grant.as_ref().map(|g| g.id),
     };
     let now = state.clock.now();
-    let t = state
-        .tunnels
+
+    let t = match state
+        .tunnel_service
         .open(
             NewTunnel {
                 workspace_id: server.workspace_id,
@@ -126,12 +128,12 @@ pub async fn open(
             },
             limits(&state),
         )
-        .map_err(|r| refusal(&r))?;
-
-    if let Err(e) = state.store.put_tunnel(&record(&t)).await {
-        state.tunnels.close_with(&t.id, "closed");
-        return Err(e.into());
-    }
+        .await
+    {
+        Ok(t) => t,
+        Err(TunnelOpenError::Refused(r)) => return Err(refusal(&r)),
+        Err(TunnelOpenError::Store(e)) => return Err(e.into()),
+    };
 
     caller
         .audit(

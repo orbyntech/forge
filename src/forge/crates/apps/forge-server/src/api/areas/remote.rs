@@ -16,6 +16,7 @@ use crate::docker_engine::DockerEngines;
 use crate::platform::Platform;
 use crate::remote_nodes::RemoteNodes;
 use crate::state::AppState;
+use crate::tunnel_service::TunnelService;
 use crate::tunnels::Tunnels;
 
 /// What the remote-access handlers reach. Cheap to clone.
@@ -37,6 +38,8 @@ pub struct Remote {
     pub ssh_ca: Arc<SshUserCa>,
     /// Open tunnels and connections waiting for their node.
     pub tunnels: Tunnels,
+    /// Tunnel rows, grants and the owner checks of running tunnels.
+    pub tunnel_service: Arc<TunnelService>,
     /// Open browser terminals and container shells.
     pub remote_sessions: RemoteSessions,
     /// Docker endpoints on the nodes.
