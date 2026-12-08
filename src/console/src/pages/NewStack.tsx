@@ -44,6 +44,7 @@ import {
   Select,
 } from "../components/ui";
 import { CodeField } from "../components/CodeField";
+import { readPref, writePref } from "../app/prefs";
 
 const SAMPLE = `services:
   web:
@@ -54,13 +55,7 @@ const SAMPLE = `services:
 `;
 
 const PREVIEW_KEY = "forge.newStack.preview";
-const readPreviewPref = () => {
-  try {
-    return localStorage.getItem(PREVIEW_KEY) !== "0";
-  } catch {
-    return true;
-  }
-};
+const readPreviewPref = () => readPref(PREVIEW_KEY) !== "0";
 
 const Crumb = ({ current }: { current: string }) => (
   <PageCrumb back={<Link to="/stacks">Stacks</Link>} current={current} />
@@ -100,11 +95,7 @@ export function NewStack() {
   const togglePreview = () => {
     const next = !showPreview;
     setShowPreview(next);
-    try {
-      localStorage.setItem(PREVIEW_KEY, next ? "1" : "0");
-    } catch {
-      /* storage unavailable: the choice lasts for this visit only */
-    }
+    writePref(PREVIEW_KEY, next ? "1" : "0");
   };
 
   // Default the environment to the node's own, else the first offered.

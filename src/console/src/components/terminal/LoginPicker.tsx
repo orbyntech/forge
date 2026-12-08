@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, get } from "../../api/client";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Modal } from "../ui";
+import { readJsonPref, writeJsonPref } from "../../app/prefs";
 
 export interface PickNode {
   id: string;
@@ -23,21 +24,12 @@ const RECENT_KEY = (id: string) => `forge-term-recent:${id}`;
 const VALID = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,31}$/;
 
 export function recentLogins(nodeId: string): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY(nodeId)) ?? "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 8) : [];
-  } catch {
-    return [];
-  }
+  const v = readJsonPref<unknown>(RECENT_KEY(nodeId), []);
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 8) : [];
 }
 
 export function rememberLogin(nodeId: string, login: string) {
-  try {
-    const next = [login, ...recentLogins(nodeId).filter((l) => l !== login)].slice(0, 8);
-    localStorage.setItem(RECENT_KEY(nodeId), JSON.stringify(next));
-  } catch {
-    /* storage unavailable: nothing to remember */
-  }
+  writeJsonPref(RECENT_KEY(nodeId), [login, ...recentLogins(nodeId).filter((l) => l !== login)].slice(0, 8));
 }
 
 export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; onPick: (login: string) => void; onClose: () => void }) {

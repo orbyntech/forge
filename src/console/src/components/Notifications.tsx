@@ -8,6 +8,7 @@ import type { Job } from "../api/types";
 import { JobDetail } from "./JobsDrawer";
 import { jobTarget, jobTitle, useJobNames, type JobTarget } from "./jobMeta";
 import { Drawer, ago, time } from "./ui";
+import { readJsonPref, writeJsonPref } from "../app/prefs";
 
 const READ_KEY = "forge.notifications.read";
 const MAX_READ = 300;
@@ -33,20 +34,12 @@ const prettyKind = (k: string | undefined) => {
 };
 
 function loadRead(): Set<string> {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(READ_KEY) ?? "[]");
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
+  const v = readJsonPref<unknown>(READ_KEY, []);
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 }
 
 function saveRead(s: Set<string>) {
-  try {
-    localStorage.setItem(READ_KEY, JSON.stringify([...s].slice(-MAX_READ)));
-  } catch {
-    /* storage unavailable: read state stays in memory */
-  }
+  writeJsonPref(READ_KEY, [...s].slice(-MAX_READ));
 }
 
 /** Renders `code` spans in an error message as inline code. */

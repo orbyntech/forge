@@ -7,24 +7,17 @@ import { useMyCapabilities } from "../api/access";
 import { PinnedFlyout, PinnedNav } from "./Pins";
 import type { NavBadge, NavBadges, NavTone } from "../api/navBadges";
 import { ancestorsOf, isGroup, type NavEntry, type NavGroup, type NavItem, type NavTag, visibleSections } from "../app/nav";
+import { readJsonPref, writeJsonPref } from "../app/prefs";
 
 const OPEN_KEY = "forge.nav.open";
 
 function loadOpen(): Set<string> {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
+  const v = readJsonPref<unknown>(OPEN_KEY, []);
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 }
 
 function saveOpen(s: Set<string>) {
-  try {
-    localStorage.setItem(OPEN_KEY, JSON.stringify([...s]));
-  } catch {
-    /* not remembered */
-  }
+  writeJsonPref(OPEN_KEY, [...s]);
 }
 
 const pillClass: Record<NavTone, string> = {
