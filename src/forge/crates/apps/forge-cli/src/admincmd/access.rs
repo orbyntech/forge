@@ -2,7 +2,7 @@
 
 use clap::Subcommand;
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::api::Api;
 use crate::cmds::confirm;
@@ -66,9 +66,7 @@ pub async fn users(g: &Global, cmd: UsersCmd) -> Result<()> {
         }
         UsersCmd::Create { username, email, display_name, password_stdin: _ } => {
             let password = secret_from_stdin("password")?;
-            let body =
-                json!({ "username": username, "email": email, "display_name": display_name, "password": password });
-            let v = api.post("/api/v1/users", &body).await?;
+            let v = api.post("/api/v1/users", &user_body(username, email, display_name, password)?).await?;
             show(g, &v, None)
         }
         UsersCmd::ResetPasskeys { user, yes } => {
@@ -78,6 +76,16 @@ pub async fn users(g: &Global, cmd: UsersCmd) -> Result<()> {
             show(g, &v, None)
         }
     }
+}
+
+/// The body of `POST /api/v1/users`.
+pub(super) fn user_body(
+    username: String,
+    email: Option<String>,
+    display_name: String,
+    password: String,
+) -> Result<Value> {
+    Ok(json!({ "username": username, "email": email, "display_name": display_name, "password": password }))
 }
 
 #[derive(Subcommand, Debug)]

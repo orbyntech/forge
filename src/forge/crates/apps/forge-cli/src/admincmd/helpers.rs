@@ -189,9 +189,46 @@ pub(crate) async fn restrictions(api: &mut Api, allow: &[String]) -> Result<Opti
             _ => scope.to_owned(),
         };
 
-        let actions: Vec<&str> = actions.split(',').map(str::trim).filter(|x| !x.is_empty()).collect();
-        grants.push(json!({ "scope": scope, "actions": actions }));
+        grants.push(grant(scope, actions));
     }
 
     Ok(Some(json!(grants)))
+}
+
+/// One entry of a token's `restrictions`: `actions` is the comma-separated
+/// list after the `=` of an `--allow` flag.
+pub(crate) fn grant(scope: String, actions: &str) -> Value {
+    let actions: Vec<&str> = actions.split(',').map(str::trim).filter(|x| !x.is_empty()).collect();
+
+    json!({ "scope": scope, "actions": actions })
+}
+
+/// The yes/no flags of a new token.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TokenFlags {
+    /// A token that never expires.
+    pub never_expires: bool,
+    /// May run MFA-guarded actions without a prompt.
+    pub elevated: bool,
+}
+
+/// The body of `POST /api/v1/api-keys` and `/service-accounts/{id}/tokens`.
+/// `elevated` and `restrictions` are sent only when set.
+pub(crate) fn token_body(
+    name: String,
+    expires_days: Option<u32>,
+    flags: TokenFlags,
+    restrictions: Option<Value>,
+) -> Result<Value> {
+    let mut body = json!({ "name": name, "expires_days": expires_days, "never_expires": flags.never_expires });
+
+    if flags.elevated {
+        body["elevated"] = json!(true);
+    }
+
+    if let Some(r) = restrictions {
+        body["restrictions"] = r;
+    }
+
+    Ok(body)
 }

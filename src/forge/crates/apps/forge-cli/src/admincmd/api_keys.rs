@@ -88,16 +88,9 @@ pub async fn api_keys(g: &Global, cmd: ApiKeysCmd) -> Result<()> {
             Ok(())
         }
         ApiKeysCmd::Create { name, expires_days, never_expires, elevated, allow } => {
-            let mut body = json!({ "name": name, "expires_days": expires_days, "never_expires": never_expires });
-
-            if elevated {
-                body["elevated"] = json!(true);
-            }
-
-            if let Some(r) = restrictions(&mut api, &allow).await? {
-                body["restrictions"] = r;
-            }
-
+            let flags = TokenFlags { never_expires, elevated };
+            let restrictions = restrictions(&mut api, &allow).await?;
+            let body = token_body(name, expires_days, flags, restrictions)?;
             let v = api.post("/api/v1/api-keys", &body).await?;
             crate::history::capture::sensitive();
 

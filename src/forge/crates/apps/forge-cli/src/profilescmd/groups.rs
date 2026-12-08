@@ -2,7 +2,7 @@
 
 use clap::Subcommand;
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{group_id, scope, show};
 use crate::Global;
@@ -55,7 +55,7 @@ pub async fn groups(g: &Global, api: &mut Api, cmd: GroupsCmd) -> Result<()> {
             )
         }
         GroupsCmd::Create { name, description } => {
-            let v = api.post("/api/v1/access/groups", &json!({ "name": name, "description": description })).await?;
+            let v = api.post("/api/v1/access/groups", &group_body(name, description)?).await?;
             show(g, &v, None)
         }
         GroupsCmd::Delete { group, yes } => {
@@ -79,6 +79,11 @@ pub async fn groups(g: &Global, api: &mut Api, cmd: GroupsCmd) -> Result<()> {
             show(g, &v, None)
         }
     }
+}
+
+/// The body of `POST /api/v1/access/groups`.
+pub(super) fn group_body(name: String, description: String) -> Result<Value> {
+    Ok(json!({ "name": name, "description": description }))
 }
 
 pub async fn effective(g: &Global, api: &mut Api, user: &str, s: String, allowed: bool) -> Result<()> {

@@ -2,11 +2,11 @@
 
 use clap::Subcommand;
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::show;
 use crate::Global;
-use crate::admincmd::enc;
+use crate::admincmd::{TokenFlags, enc, token_body};
 use crate::api::Api;
 use crate::cmds::confirm;
 use crate::error::Result;
@@ -78,6 +78,16 @@ pub enum ServiceAccountsCmd {
     },
 }
 
+/// The body of `POST /api/v1/service-accounts`.
+pub(super) fn account_body(name: String, description: String, owner: Option<String>) -> Result<Value> {
+    Ok(json!({ "name": name, "description": description, "owner": owner }))
+}
+
+/// The body of `PATCH /api/v1/service-accounts/{id}`.
+pub(super) fn change_body(disabled: bool) -> Result<Value> {
+    Ok(json!({ "disabled": disabled }))
+}
+
 async fn account_id(api: &mut Api, a: &str) -> Result<String> {
     let list = api.get("/api/v1/service-accounts").await?;
     let want =
@@ -111,31 +121,21 @@ pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()>
             )
         }
         ServiceAccountsCmd::Create { name, description, owner } => {
-            let v = api
-                .post("/api/v1/service-accounts", &json!({ "name": name, "description": description, "owner": owner }))
-                .await?;
+            let v = api.post("/api/v1/service-accounts", &account_body(name, description, owner)?).await?;
             show(g, &v, None)
         }
         ServiceAccountsCmd::Disable { account, yes } => {
             let id = account_id(api, &account).await?;
             confirm(g, yes, &format!("Disable {account}? Its tokens stop working at once."))?;
             let v = api
-                .call(
-                    Method::PATCH,
-                    &format!("/api/v1/service-accounts/{}", enc(&id)),
-                    Some(&json!({ "disabled": true })),
-                )
+                .call(Method::PATCH, &format!("/api/v1/service-accounts/{}", enc(&id)), Some(&change_body(true)?))
                 .await?;
             show(g, &v, None)
         }
         ServiceAccountsCmd::Enable { account } => {
             let id = account_id(api, &account).await?;
             let v = api
-                .call(
-                    Method::PATCH,
-                    &format!("/api/v1/service-accounts/{}", enc(&id)),
-                    Some(&json!({ "disabled": false })),
-                )
+                .call(Method::PATCH, &format!("/api/v1/service-accounts/{}", enc(&id)), Some(&change_body(false)?))
                 .await?;
             show(g, &v, None)
         }
@@ -157,16 +157,9 @@ pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()>
         }
         ServiceAccountsCmd::TokenCreate { account, name, expires_days, never_expires, elevated, allow } => {
             let id = account_id(api, &account).await?;
-            let mut body = json!({ "name": name, "expires_days": expires_days, "never_expires": never_expires });
-
-            if elevated {
-                body["elevated"] = json!(true);
-            }
-
-            if let Some(r) = crate::admincmd::restrictions(api, &allow).await? {
-                body["restrictions"] = r;
-            }
-
+            let flags = TokenFlags { never_expires, elevated };
+            let restrictions = crate::admincmd::restrictions(api, &allow).await?;
+            let body = token_body(name, expires_days, flags, restrictions)?;
             let v = api.post(&format!("/api/v1/service-accounts/{}/tokens", enc(&id)), &body).await?;
             crate::history::capture::sensitive();
 

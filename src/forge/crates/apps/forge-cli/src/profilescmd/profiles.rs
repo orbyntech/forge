@@ -2,7 +2,7 @@
 
 use clap::Subcommand;
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{group_id, profile_id, scope, show};
 use crate::Global;
@@ -118,18 +118,13 @@ pub async fn profiles(g: &Global, api: &mut Api, cmd: ProfilesCmd) -> Result<()>
             show(g, &v, None)
         }
         ProfilesCmd::Create { name, actions, description } => {
-            let v = api
-                .post(
-                    "/api/v1/access/profiles",
-                    &json!({ "name": name, "description": description, "actions": actions }),
-                )
-                .await?;
+            let v = api.post("/api/v1/access/profiles", &profile_body(name, description, actions)?).await?;
             show(g, &v, None)
         }
         ProfilesCmd::Publish { profile, actions, dry_run, yes } => {
             let id = profile_id(api, &profile).await?;
             let current = api.get(&format!("/api/v1/access/profiles/{}", enc(&id))).await?;
-            let body = json!({ "actions": actions, "expected_revision": current["revision"] });
+            let body = publish_body(actions, &current)?;
             let url = format!("/api/v1/access/profiles/{}", enc(&id));
 
             if dry_run {
@@ -144,7 +139,7 @@ pub async fn profiles(g: &Global, api: &mut Api, cmd: ProfilesCmd) -> Result<()>
         ProfilesCmd::Duplicate { profile, name } => {
             let id = profile_id(api, &profile).await?;
             let v =
-                api.post(&format!("/api/v1/access/profiles/{}/duplicate", enc(&id)), &json!({ "name": name })).await?;
+                api.post(&format!("/api/v1/access/profiles/{}/duplicate", enc(&id)), &duplicate_body(name)?).await?;
             show(g, &v, None)
         }
         ProfilesCmd::Archive { profile, yes } => {
@@ -154,6 +149,22 @@ pub async fn profiles(g: &Global, api: &mut Api, cmd: ProfilesCmd) -> Result<()>
             show(g, &v, None)
         }
     }
+}
+
+/// The body of `POST /api/v1/access/profiles`.
+pub(super) fn profile_body(name: String, description: String, actions: Vec<String>) -> Result<Value> {
+    Ok(json!({ "name": name, "description": description, "actions": actions }))
+}
+
+/// The body of `PUT /api/v1/access/profiles/{id}`: the new actions, based on
+/// the revision in `current` (the profile as the server returned it).
+pub(super) fn publish_body(actions: Vec<String>, current: &Value) -> Result<Value> {
+    Ok(json!({ "actions": actions, "expected_revision": current["revision"] }))
+}
+
+/// The body of `POST /api/v1/access/profiles/{id}/duplicate`.
+pub(super) fn duplicate_body(name: String) -> Result<Value> {
+    Ok(json!({ "name": name }))
 }
 
 pub async fn assignments(g: &Global, api: &mut Api, cmd: AssignmentsCmd) -> Result<()> {

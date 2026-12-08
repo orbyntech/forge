@@ -2,7 +2,7 @@
 
 use clap::Subcommand;
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::api::Api;
 use crate::cmds::confirm;
@@ -133,9 +133,8 @@ pub async fn settings(g: &Global, cmd: SettingsCmd) -> Result<()> {
         }
         SettingsCmd::Set { key, value, yes } => {
             confirm(g, yes, &format!("Set {key} = {value} on {}?", t.server))?;
-            let v = api
-                .call(Method::PUT, &format!("/api/v1/settings/{}", enc(&key)), Some(&json!({ "value": value })))
-                .await?;
+            let v =
+                api.call(Method::PUT, &format!("/api/v1/settings/{}", enc(&key)), Some(&setting_body(value)?)).await?;
             show(g, &v, None)
         }
         SettingsCmd::Unset { key, yes } => {
@@ -153,7 +152,7 @@ pub async fn settings(g: &Global, cmd: SettingsCmd) -> Result<()> {
         }
         SettingsCmd::PublicAddress(PublicAddressCmd::Set { url, yes }) => {
             confirm(g, yes, &format!("Set the public address of {} to {url}?", t.server))?;
-            let v = api.call(Method::PUT, "/api/v1/server/public-address", Some(&json!({ "value": url }))).await?;
+            let v = api.call(Method::PUT, "/api/v1/server/public-address", Some(&public_address_body(url)?)).await?;
             show(g, &v, Some(ADDRESS_COLUMNS))
         }
         SettingsCmd::PublicAddress(PublicAddressCmd::Clear { yes }) => {
@@ -192,10 +191,30 @@ pub(crate) async fn system_email(g: &Global, t: &Target, api: &mut Api, cmd: Sys
             show(g, &v, Some(SYSTEM_EMAIL_COLUMNS))
         }
         SystemEmailCmd::Test { to } => {
-            let v = api.post("/api/v1/server/system-email/test", &json!({ "to": to })).await?;
+            let v = api.post("/api/v1/server/system-email/test", &email_test_body(to)?).await?;
             show(g, &v, Some(&[("SENT", "/sent"), ("TO", "/to"), ("SMTP", "/smtp_reply"), ("ERROR", "/error")]))
         }
     }
+}
+
+/// The body of `PUT /api/v1/settings/{key}`.
+pub(super) fn setting_body(value: String) -> Result<Value> {
+    Ok(json!({ "value": value }))
+}
+
+/// The body of `PUT /api/v1/server/public-address`.
+pub(super) fn public_address_body(url: String) -> Result<Value> {
+    Ok(json!({ "value": url }))
+}
+
+/// The body of `POST /api/v1/server/system-email/test`.
+pub(super) fn email_test_body(to: Option<String>) -> Result<Value> {
+    Ok(json!({ "to": to }))
+}
+
+/// The body of `POST /api/v1/tenants`.
+pub(super) fn tenant_body(name: String) -> Result<Value> {
+    Ok(json!({ "name": name }))
 }
 
 #[derive(Subcommand, Debug)]
@@ -216,7 +235,7 @@ pub async fn tenants(g: &Global, cmd: TenantsCmd) -> Result<()> {
             show(g, &v, Some(&[("ID", "/id"), ("NAME", "/name"), ("CREATED", "/created_at")]))
         }
         TenantsCmd::Create { name } => {
-            let v = api.post("/api/v1/tenants", &json!({ "name": name })).await?;
+            let v = api.post("/api/v1/tenants", &tenant_body(name)?).await?;
             show(g, &v, None)
         }
     }

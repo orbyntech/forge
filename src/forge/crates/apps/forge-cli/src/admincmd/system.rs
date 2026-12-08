@@ -1,7 +1,7 @@
 //! `forge system`: updates.
 
 use clap::Subcommand;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::cmds::confirm;
 use crate::error::{CliError, Exit, Result};
@@ -70,8 +70,12 @@ pub async fn system(g: &Global, cmd: SystemCmd) -> Result<()> {
 
             let then = if agents == "rollout" { ", then its agents follow" } else { "" };
             confirm(g, yes, &format!("Update the Forge server at {} to {version}{then}? It restarts.", t.server))?;
-            let body = json!({ "version": version, "agents": agents, "batch": batch });
-            show(g, &api.post("/api/v1/system/update/apply", &body).await?, None)
+            show(g, &api.post("/api/v1/system/update/apply", &apply_body(version, agents, batch)?).await?, None)
         }
     }
+}
+
+/// The body of `POST /api/v1/system/update/apply`.
+pub(super) fn apply_body(version: String, agents: String, batch: usize) -> Result<Value> {
+    Ok(json!({ "version": version, "agents": agents, "batch": batch }))
 }
