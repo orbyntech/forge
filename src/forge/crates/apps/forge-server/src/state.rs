@@ -926,16 +926,25 @@ impl Services {
         });
         let tunnels = crate::tunnels::Tunnels::default();
         let exec_streams = crate::container_exec::ExecStreams::default();
+        let remote_nodes = Arc::new(crate::remote_nodes::RemoteNodes::new(crate::remote_nodes::RemoteNodePorts {
+            servers: Arc::new(platform.store.clone()),
+            ssh_endpoints: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
+            reach: Arc::new(crate::api::PlatformReach(platform.clone())),
+            clock: platform.clock.clone(),
+        }));
+        let links = Arc::new(crate::tunnel_links::TunnelLinks::new(crate::tunnel_links::LinkPorts {
+            registry: tunnels.clone(),
+            nodes: remote_nodes.clone(),
+            ssh_ca: ssh_ca.clone(),
+            signer: platform.signer.clone(),
+            commands: platform.hub.clone(),
+            clock: platform.clock.clone(),
+        }));
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
             platform: platform.clone(),
             ssh: ssh.clone(),
-            nodes: Arc::new(crate::remote_nodes::RemoteNodes::new(crate::remote_nodes::RemoteNodePorts {
-                servers: Arc::new(platform.store.clone()),
-                ssh_endpoints: Arc::new(platform.store.clone()),
-                facts: Arc::new(platform.store.clone()),
-                reach: Arc::new(crate::api::PlatformReach(platform.clone())),
-                clock: platform.clock.clone(),
-            })),
+            nodes: remote_nodes.clone(),
             ssh_ca: ssh_ca.clone(),
             tunnel_service: Arc::new(crate::tunnel_service::TunnelService::new(
                 tunnels.clone(),
@@ -956,6 +965,7 @@ impl Services {
                 }),
                 names: Arc::new(crate::remote_ports::StoredNodeNames(platform.clone())),
             })),
+            links,
             tunnels,
             remote_sessions: remote_sessions.clone(),
             docker: docker.clone(),

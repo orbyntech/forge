@@ -171,6 +171,8 @@ pub trait NodeReach: Send + Sync + std::fmt::Debug {
         context: AuthzContext,
         server: ServerId,
     ) -> DomainResult<Vec<String>>;
+    /// Asks the node for fresh facts and stores them.
+    async fn refresh_facts(&self, server: ServerId) -> DomainResult<()>;
 }
 
 #[cfg(test)]

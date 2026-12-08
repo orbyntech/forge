@@ -15,6 +15,7 @@ use crate::docker_engine::DockerEngines;
 use crate::platform::Platform;
 use crate::remote_nodes::RemoteNodes;
 use crate::state::AppState;
+use crate::tunnel_links::TunnelLinks;
 use crate::tunnel_service::TunnelService;
 use crate::tunnel_targets::TunnelTargets;
 use crate::tunnels::Tunnels;
@@ -39,6 +40,8 @@ pub struct Remote {
     pub tunnel_service: Arc<TunnelService>,
     /// What tunnels and grants connect to.
     pub targets: Arc<TunnelTargets>,
+    /// Opens tunnel connections: relayed through the node or direct SSH.
+    pub links: Arc<TunnelLinks>,
     /// Open browser terminals and container shells.
     pub remote_sessions: RemoteSessions,
     /// Docker endpoints on the nodes.

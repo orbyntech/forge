@@ -52,4 +52,8 @@ impl NodeReach for PlatformReach {
 
         Ok(keys)
     }
+
+    async fn refresh_facts(&self, server: ServerId) -> DomainResult<()> {
+        crate::facts::collect(&self.0, server).await.map_err(DomainError::internal)
+    }
 }

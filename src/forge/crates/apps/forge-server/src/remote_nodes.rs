@@ -92,6 +92,21 @@ impl RemoteNodes {
             .is_some_and(|(v, _)| v.get("ssh_principals").and_then(serde_json::Value::as_bool) == Some(true))
     }
 
+    /// Whether the node reports `ssh_tunnel`: its sshd limits tunnel logins
+    /// to one destination (direct tunnels, #35 phase 2).
+    pub async fn ssh_tunnel(&self, server: ServerId) -> DomainResult<bool> {
+        let facts = self.facts.all_facts().await?;
+
+        Ok(facts
+            .get(&server)
+            .is_some_and(|(v, _)| v.get("ssh_tunnel").and_then(serde_json::Value::as_bool) == Some(true)))
+    }
+
+    /// Asks the node for fresh facts and stores them.
+    pub async fn refresh_facts(&self, server: ServerId) -> DomainResult<()> {
+        self.reach.refresh_facts(server).await
+    }
+
     /// Whether the node's agent reports that it can open container shells.
     pub async fn container_exec(&self, server: ServerId) -> DomainResult<ContainerExec> {
         let facts = self.facts.all_facts().await?;

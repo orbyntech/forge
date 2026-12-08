@@ -14,8 +14,6 @@ use crate::tunnels::{Limits, Refusal};
 
 /// How often a tunnel re-checks its owner's access.
 pub(crate) const RECHECK: Duration = Duration::from_secs(15);
-/// How long a connection waits for its node to dial back.
-pub(crate) const DIAL_WAIT: Duration = Duration::from_secs(20);
 /// Largest WebSocket frame accepted from the CLI.
 pub(crate) const MAX_FRAME: usize = 256 * 1024;
 /// Rows the history list returns at most.

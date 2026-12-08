@@ -17,50 +17,29 @@ use crate::api::areas::{Remote, RemoteState};
 use crate::auth::{Caller, SignIn};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
-use crate::service_ports::LOOPBACK;
+use crate::tunnel_links::{DialError, DirectCertificate, DirectError};
 use crate::tunnels::Tunnel;
 
 use super::*;
 
-/// Certificates for direct tunnels only need to outlive the SSH handshake.
-pub(crate) const DIRECT_CERT_TTL: Duration = Duration::from_secs(60);
-/// The node account direct tunnels log in as (the agent's
-/// `ssh_principals::TUNNEL_USER`).
-pub(crate) const TUNNEL_USER: &str = "forge-tunnel";
-
-/// The SSH endpoint direct tunnels to `server` use: the node must report
-/// `ssh_tunnel` (its sshd limits tunnel logins to one destination) and have
-/// an endpoint with a pinned host key.
+/// The SSH endpoint direct tunnels to `server` use.
 pub(crate) async fn direct_endpoint(state: &Remote, server: ServerId) -> ApiResult<forge_core::model::SshEndpoint> {
-    use forge_core::ports::SshEndpointRepository;
-    use forge_core::tags::FactsRepository;
-    let ready = || async {
-        let facts = state.store.all_facts().await?;
-        DomainResult::Ok(
-            facts.get(&server).is_some_and(|(v, _)| v.get("ssh_tunnel").and_then(Value::as_bool) == Some(true)),
-        )
-    };
+    Ok(state.links.direct_endpoint(server).await?)
+}
 
-    // Stored facts can predate the node's setup (they are refreshed daily
-    // and on agent updates, which race the helper): ask the node once more.
-    let mut is_ready = ready().await?;
-    if !is_ready && state.tunnels.may_refresh_facts(server, state.clock.now()) {
-        if let Err(e) = crate::facts::collect(state, server).await {
-            tracing::debug!(error = %e, "facts refresh for a direct tunnel failed");
+impl From<DirectError> for ApiError {
+    fn from(e: DirectError) -> Self {
+        match e {
+            DirectError::NotReady => ApiError::conflict(
+                "this node is not set up for direct tunnels (it needs the browser terminal and a current agent); open the tunnel without --direct",
+            ),
+            DirectError::NoEndpoint => ApiError::conflict(
+                "this node has no SSH endpoint with a pinned host key; set one on the node's Terminal page",
+            ),
+            DirectError::NoAddress => ApiError::conflict("this target has no address to forward to"),
+            DirectError::Domain(e) => e.into(),
         }
-
-        is_ready = ready().await?;
     }
-
-    if !is_ready {
-        return Err(ApiError::conflict(
-            "this node is not set up for direct tunnels (it needs the browser terminal and a current agent); open the tunnel without --direct",
-        ));
-    }
-
-    state.store.get_ssh_endpoint(server).await?.ok_or_else(|| {
-        ApiError::conflict("this node has no SSH endpoint with a pinned host key; set one on the node's Terminal page")
-    })
 }
 
 /// What the CLI needs for one direct connection. The private key is for
@@ -113,13 +92,7 @@ pub async fn ssh_cert(
         return Err(ApiError::forbidden("this tunnel is no longer allowed"));
     }
 
-    let endpoint = direct_endpoint(&state, t.server_id).await?;
-    let ip: std::net::IpAddr =
-        t.target.dial_ip.parse().map_err(|_| ApiError::conflict("this target has no address to forward to"))?;
-    let principal = format!("forge.{}.{TUNNEL_USER}", t.server_id);
-    let key_id = format!("forge-tunnel/{}/{ip}/{}", t.id, t.port);
-    let cert = state.ssh_ca.issue_tunnel(&principal, &key_id, DIRECT_CERT_TTL)?;
-    t.last_activity.store(state.clock.now().0, Ordering::Relaxed);
+    let DirectCertificate { endpoint, cert } = state.links.certificate(&t).await?;
     caller
         .audit(
             forge_core::audit_actions::NETWORK_TUNNEL_DIRECT,
@@ -136,7 +109,7 @@ pub async fn ssh_cert(
         host: endpoint.host,
         port: endpoint.port,
         host_key_fingerprint: endpoint.host_key_fingerprint,
-        user: TUNNEL_USER.to_owned(),
+        user: crate::tunnel_links::TUNNEL_USER.to_owned(),
         dial_ip: t.target.dial_ip.clone(),
         dial_port: t.port,
         key_openssh: cert.key_openssh,
@@ -264,50 +237,29 @@ pub async fn connect(
     Ok(ws.max_message_size(MAX_FRAME).on_upgrade(move |socket| async move {
         let _slot = slot;
         let (mut tx, mut rx) = socket.split();
-        let now = state.clock.now();
-        let (conn, token, node_rx) = state.tunnels.expect_dial(&id, t.server_id, now);
-        let cmd = forge_proto::Command::TunnelOpen(forge_proto::messages::TunnelOpen {
-            connection_id: conn,
-            port: u32::from(t.port),
-            // The signed copy of what this tunnel may reach: its one port.
-            allowed_ports: vec![u32::from(t.port)],
-            stream_token: token,
-            idle_secs: state.config.tunnels.idle_timeout_secs,
-            expires_at_ms: t.expires_at.0,
-            dial_ip: if t.target.dial_ip == LOOPBACK { String::new() } else { t.target.dial_ip.clone() },
-        });
-        let (body, signed) = state.signer.issue(
-            &t.server_id.to_string(),
-            &caller.principal().to_string(),
-            cmd,
-            now,
-            Duration::from_secs(60),
-        );
+        let principal = caller.principal().to_string();
+        let idle_secs = state.config.tunnels.idle_timeout_secs;
 
-        if let Err(e) = state.hub.enqueue(t.server_id, &body.operation_id, signed) {
-            let _ = tx.send(Message::Close(None)).await;
-            tracing::debug!(error = %e, "tunnel command not queued");
+        let node = match state.links.dial(&t, &principal, idle_secs).await {
+            Ok(node) => node,
+            Err(DialError::NotQueued(e)) => {
+                let _ = tx.send(Message::Close(None)).await;
+                tracing::debug!(error = %e, "tunnel command not queued");
 
-            return;
-        }
+                return;
+            }
+            Err(DialError::Node(message)) => {
+                let text = json!({ "type": "error", "message": message }).to_string();
+                let _ = tx.send(Message::Text(text.into())).await;
+                let _ = tx.send(Message::Close(None)).await;
 
-        // The node dials back, or reports why it could not.
-        let mut node_rx = node_rx;
-        let node = tokio::select! {
-            r = tokio::time::timeout(DIAL_WAIT, &mut node_rx) => r.ok().and_then(Result::ok),
-            res = state.hub.wait(&body.operation_id, DIAL_WAIT) => match res {
-                Some(r) if !r.ok => {
-                    let text = json!({ "type": "error", "message": r.error }).to_string();
-                    let _ = tx.send(Message::Text(text.into())).await;
-                    None
-                }
-                _ => tokio::time::timeout(DIAL_WAIT, node_rx).await.ok().and_then(Result::ok),
-            },
-        };
+                return;
+            }
+            Err(DialError::NoAnswer) => {
+                let _ = tx.send(Message::Close(None)).await;
 
-        let Some(node) = node else {
-            let _ = tx.send(Message::Close(None)).await;
-            return;
+                return;
+            }
         };
 
         // Each direction ends on its own (half-close): `{"type": "eof"}` from
