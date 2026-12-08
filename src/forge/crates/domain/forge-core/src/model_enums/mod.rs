@@ -1,0 +1,19 @@
+//! Typed names stored and sent as strings: each keeps its stored and
+//! serialised name, pinned by a test.
+
+mod approval;
+mod installation;
+mod instance;
+mod job_step;
+mod runtime;
+mod stack_node;
+
+pub use approval::*;
+pub use installation::*;
+pub use instance::*;
+pub use job_step::*;
+pub use runtime::*;
+pub use stack_node::*;
+
+#[cfg(test)]
+mod tests;

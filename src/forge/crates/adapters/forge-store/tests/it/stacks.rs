@@ -110,7 +110,7 @@ async fn stacks_revisions_and_nodes_round_trip() {
         services: vec!["web".into(), "db".into()],
         selected: vec!["web".into()],
         revision: 3,
-        status: "deployed".into(),
+        status: forge_core::model::StackNodeStatus::Deployed,
         state: json!([{ "service": "web", "state": "running" }]),
         last_job_id: Some(JobId::new()),
         last_error: None,
@@ -119,7 +119,7 @@ async fn stacks_revisions_and_nodes_round_trip() {
     };
     store.put_node(&node).await.unwrap();
     let mut n2 = node.clone();
-    n2.status = "failed".into();
+    n2.status = forge_core::model::StackNodeStatus::Failed;
     n2.last_error = Some("boom".into());
     n2.images = Some(vec!["ghcr.io/acme/web:1.2".into()]);
     store.put_node(&n2).await.unwrap();
@@ -215,7 +215,7 @@ fn part(stack: StackId, server: ServerId) -> StackNode {
         services: vec!["web".into()],
         selected: vec![],
         revision: 1,
-        status: "deployed".into(),
+        status: forge_core::model::StackNodeStatus::Deployed,
         state: json!([]),
         last_job_id: None,
         last_error: None,

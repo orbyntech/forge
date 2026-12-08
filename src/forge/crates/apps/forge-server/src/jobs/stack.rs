@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use forge_catalog::stacks::{StackOp, interpolate, project_name, with_dependencies};
 use forge_catalog::swarm::RegistryAuth;
 use forge_core::files::FileRepository;
-use forge_core::model::{AgentStatus, Service, ServiceInstance};
+use forge_core::model::{AgentStatus, Service, ServiceInstance, StackNodeStatus};
 use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, TenancyRepository};
 use forge_core::registries::image_host;
 use forge_core::stacks::{Stack, StackNode, StackRepository};
@@ -126,13 +126,13 @@ fn fatal(e: impl std::fmt::Display) -> StepError {
 }
 
 /// Node status while an operation runs.
-fn busy(p: &Payload) -> Option<&'static str> {
+fn busy(p: &Payload) -> Option<StackNodeStatus> {
     match (p.op.as_str(), p.action.as_str()) {
-        ("deploy", _) => Some("deploying"),
-        ("down", _) => Some("removing"),
-        ("service", "stop") => Some("stopping"),
-        ("service", "start" | "restart") => Some("starting"),
-        ("service", "pull") => Some("pulling"),
+        ("deploy", _) => Some(StackNodeStatus::Deploying),
+        ("down", _) => Some(StackNodeStatus::Removing),
+        ("service", "stop") => Some(StackNodeStatus::Stopping),
+        ("service", "start" | "restart") => Some(StackNodeStatus::Starting),
+        ("service", "pull") => Some(StackNodeStatus::Pulling),
         _ => None,
     }
 }
@@ -210,7 +210,7 @@ impl StackJob {
         &self,
         p: &Payload,
         ctx: &StepContext,
-        status: Option<&str>,
+        status: Option<StackNodeStatus>,
         error: Option<String>,
     ) -> Result<(), StepError> {
         let now = self.clock.now();
@@ -220,7 +220,7 @@ impl StackJob {
             services: Vec::new(),
             selected: Vec::new(),
             revision: 0,
-            status: "pending".into(),
+            status: StackNodeStatus::Pending,
             state: json!([]),
             last_job_id: None,
             last_error: None,
@@ -229,7 +229,7 @@ impl StackJob {
         });
 
         if let Some(s) = status {
-            s.clone_into(&mut n.status);
+            n.status = s;
         }
 
         n.last_error = error;
@@ -244,7 +244,7 @@ impl StackJob {
     /// planned service names. Logs, start/stop, refresh and down then work on
     /// what is there; the deployed revision and the services stay as they were.
     async fn deploy_failed(&self, p: &Payload, ctx: &StepContext, error: &str) -> Result<(), StepError> {
-        self.set_status(p, ctx, Some("failed"), Some(error.to_owned())).await?;
+        self.set_status(p, ctx, Some(StackNodeStatus::Failed), Some(error.to_owned())).await?;
         let planned: Vec<String> =
             ctx.state_value("services").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
         let Some(mut n) = self.node(p).await? else { return Ok(()) };
@@ -368,7 +368,7 @@ impl StackJob {
                         StepError::Fatal(m) | StepError::Retryable(m) => m.clone(),
                     };
 
-                    self.set_status(&p, ctx, Some("failed"), Some(msg)).await?;
+                    self.set_status(&p, ctx, Some(StackNodeStatus::Failed), Some(msg)).await?;
                 }
 
                 return Err(e);
@@ -424,7 +424,7 @@ impl StackJob {
             if p.op == "deploy" {
                 self.deploy_failed(&p, ctx, &result.error).await?;
             } else if busy(&p).is_some() {
-                self.set_status(&p, ctx, Some("deployed"), Some(result.error.clone())).await?;
+                self.set_status(&p, ctx, Some(StackNodeStatus::Deployed), Some(result.error.clone())).await?;
             }
 
             return Err(StepError::Fatal(result.error));
@@ -459,7 +459,7 @@ impl StackJob {
                     services: services.clone(),
                     selected: p.services.clone(),
                     revision: p.revision,
-                    status: "deployed".into(),
+                    status: StackNodeStatus::Deployed,
                     state: state.clone(),
                     last_job_id: Some(ctx.job.id),
                     last_error: None,
@@ -491,7 +491,7 @@ impl StackJob {
                 }
 
                 if busy(&p).is_some() {
-                    "deployed".clone_into(&mut n.status);
+                    n.status = StackNodeStatus::Deployed;
                 }
 
                 n.last_error = None;
@@ -697,8 +697,8 @@ mod tests {
             privileged: false,
             pins: Default::default(),
         };
-        assert_eq!(busy(&p("deploy", "")), Some("deploying"));
-        assert_eq!(busy(&p("service", "stop")), Some("stopping"));
+        assert_eq!(busy(&p("deploy", "")), Some(StackNodeStatus::Deploying));
+        assert_eq!(busy(&p("service", "stop")), Some(StackNodeStatus::Stopping));
         assert_eq!(busy(&p("ps", "")), None);
         let st = json!([{ "service": "web", "state": "running" }]);
         assert_eq!(service_state(&st, "web").unwrap()["state"], "running");
