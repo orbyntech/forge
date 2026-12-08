@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 
 import { useServers } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
-import { Button, Confirm, Empty, Field, Input, Modal, Skeleton, ago } from "../ui";
+import { Button, Confirm, Empty, Field, Input, Modal, Skeleton, ago, Meter } from "../ui";
 import { CodeField } from "../CodeField";
 import { AddAlertButton } from "../alerts/AddAlert";
 import { type Certificate, type Site, useCertificates, useDeleteCertificate, useRenewSite, useSites, useUploadCertificate } from "../../api/ingress";
@@ -42,9 +42,7 @@ export function PemField({ label, hint, value, onChange, placeholder }: { label:
 function Validity({ from, to, tone }: { from: number; to: number; tone: Tone }) {
   const left = Math.max(0, Math.min(1, (to - Date.now()) / Math.max(1, to - from)));
   return (
-    <div className="h-1 w-full overflow-hidden rounded-full bg-panel-2" title={`${Math.round(left * 100)}% of its validity left`}>
-      <div className={`h-full rounded-full ${toneBar[tone]}`} style={{ width: `${left * 100}%` }} />
-    </div>
+    <Meter value={left * 100} bar={toneBar[tone]} className="h-1 w-full" title={`${Math.round(left * 100)}% of its validity left`} />
   );
 }
 

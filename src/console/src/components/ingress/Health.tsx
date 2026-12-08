@@ -2,7 +2,7 @@ import { Activity, Globe } from "lucide-react";
 
 import { IpTag } from "../IpTag";
 import { bytesRate, useTraffic } from "../Traffic";
-import { Badge, Empty, Status, ago } from "../ui";
+import { Badge, Empty, Status, ago, Meter } from "../ui";
 import type { LiveResponse, ProfileResponse } from "./types";
 
 /**
@@ -65,9 +65,7 @@ export function Health({ data, live, clusterId }: { data: ProfileResponse; live?
                     <span className="text-accent">→ {bytesRate(f.to_bps)}</span> · ← {bytesRate(f.from_bps)}
                   </span>
                 </div>
-                <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-panel-2">
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${((f.to_bps + f.from_bps) / peak) * 100}%` }} />
-                </div>
+                <Meter value={((f.to_bps + f.from_bps) / peak) * 100} className="mt-0.5 h-1" />
               </div>
             ))}
           </div>

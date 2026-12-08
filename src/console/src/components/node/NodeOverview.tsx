@@ -6,7 +6,7 @@ import type { Server } from "../../api/types";
 import { ContainerCharts } from "../containers/ContainerCharts";
 import { TimeSeries, fmtPct } from "../charts/TimeSeries";
 import { bytes, bytesRate, uptime } from "../../lib/format";
-import { ErrorNote, FadeSwitch, Panel, Segmented, Select, Table, Td } from "../ui";
+import { ErrorNote, FadeSwitch, Panel, Segmented, Select, Table, Td, Meter } from "../ui";
 import { Connectivity } from "./Connectivity";
 import { NodeHistory } from "./NodeHistory";
 
@@ -35,9 +35,7 @@ function Tile({ icon, label, value, sub, ratio }: { icon: React.ReactNode; label
       </div>
       <div className="mt-1.5 text-xl font-semibold tabular-nums">{value}</div>
       {ratio !== undefined && (
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-2">
-          <div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${Math.min(100, ratio)}%` }} />
-        </div>
+        <Meter value={ratio} bar={`transition-[width] duration-500 ${tone}`} className="mt-2 h-1.5" />
       )}
       {sub && <div className="mt-1.5 truncate text-xs text-faint">{sub}</div>}
     </div>
@@ -259,9 +257,7 @@ function Volumes({ volumes }: { volumes: Volume[] }) {
             <Td className="tabular-nums">{bytes(v.available)}</Td>
             <Td>
               <div className="flex min-w-[140px] items-center gap-2">
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-2">
-                  <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, p)}%` }} />
-                </div>
+                <Meter value={p} bar={tone} className="h-1.5 flex-1" />
                 <span className={`w-11 text-right text-xs tabular-nums ${p > 90 ? "text-bad" : p > 75 ? "text-warn" : "text-muted"}`}>{fmtPct(p)}</span>
               </div>
             </Td>

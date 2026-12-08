@@ -10,7 +10,7 @@ import { nodeFacts, nodeTags, type Cluster, type OnboardingNode, type Server } f
 import { CancelJobButton } from "./CancelJob";
 import { onboardingName, onboardingStatus } from "./OnboardingDrawer";
 import { NodeTrafficCell, useTraffic } from "./Traffic";
-import { Badge, Status, Table, Td, ago, bytes, time, rowOpen } from "./ui";
+import { Badge, Status, Table, Td, ago, bytes, time, rowOpen, Meter as Bar } from "./ui";
 
 type SortKey = "hostname" | "status" | "last_seen_at" | "role";
 
@@ -23,9 +23,7 @@ function Meter({ value, label }: { value?: number; label?: string }) {
   const tone = value > 90 ? "bg-bad" : value > 75 ? "bg-warn" : "bg-accent";
   return (
     <div className="flex min-w-[88px] items-center gap-2" title={label}>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-2">
-        <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, value)}%` }} />
-      </div>
+      <Bar value={value} bar={tone} className="h-1.5 flex-1" />
       <span className="w-9 text-right text-xs text-muted tabular-nums">{value.toFixed(0)}%</span>
     </div>
   );
