@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
+use crate::error::{AgentError, AgentResult};
+
 /// Marks the rules Forge adds, so they can be told apart.
 const COMMENT: &str = "forge-node-port";
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -77,7 +79,7 @@ fn rule(iface: &str, gateway: Ipv4Addr, proto: &str, port: u16) -> Vec<String> {
 ///
 /// # Errors
 /// When `iptables` fails to add the rule.
-pub async fn allow_to(bridge: &Bridge, proto: &str, port: u16) -> Result<bool, String> {
+pub async fn allow_to(bridge: &Bridge, proto: &str, port: u16) -> AgentResult<bool> {
     let Ok(chain) = iptables(&["-S", "INPUT"]).await else {
         // No iptables: nothing to do here.
         return Ok(false);
@@ -199,22 +201,22 @@ pub fn nft_blocking_tables(ruleset: &str, iptables: bool) -> Vec<String> {
     out
 }
 
-async fn iptables(args: &[&str]) -> Result<String, String> {
+async fn iptables(args: &[&str]) -> AgentResult<String> {
     run("iptables", args).await
 }
 
-async fn nft(args: &[&str]) -> Result<String, String> {
+async fn nft(args: &[&str]) -> AgentResult<String> {
     run("nft", args).await
 }
 
-async fn run(program: &str, args: &[&str]) -> Result<String, String> {
+async fn run(program: &str, args: &[&str]) -> AgentResult<String> {
     let out = tokio::time::timeout(TIMEOUT, Command::new(program).args(args).output())
         .await
-        .map_err(|_| format!("{program} timed out"))?
-        .map_err(|e| format!("{program}: {e}"))?;
+        .map_err(|_| AgentError::tool(format!("{program} timed out")))?
+        .map_err(|e| AgentError::io(program, e))?;
 
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        return Err(AgentError::tool(String::from_utf8_lossy(&out.stderr).trim()));
     }
 
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())

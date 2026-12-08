@@ -197,6 +197,7 @@ async fn ensure_forwarding() -> Result<(), String> {
     tokio::task::spawn_blocking(|| super::write_private(Path::new(FORWARD_CONF), "net.ipv4.ip_forward = 1\n"))
         .await
         .map_err(|e| e.to_string())?
+        .map_err(String::from)
 }
 
 /// [`forge_catalog::fabric::FabricOp::NetworkEnsure`].

@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use crate::error::{AgentError, AgentResult};
+
 /// Writes `content` to `path` readable by the owner only, atomically.
 ///
 /// On Unix the data goes to a fresh `<path>.forge-tmp` created with mode
@@ -9,9 +11,9 @@ use std::path::Path;
 /// `path`, so readers never see a partial file and the mode is right from
 /// the first byte. The parent directory is created when missing. On Windows
 /// the folder's ACL already limits access (D-079), so it is a plain write.
-pub(crate) fn write_private(path: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn write_private(path: &Path, content: &str) -> AgentResult<()> {
     if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        std::fs::create_dir_all(d).map_err(|e| AgentError::io(d.display().to_string(), e))?;
     }
 
     #[cfg(unix)]
@@ -27,16 +29,18 @@ pub(crate) fn write_private(path: &Path, content: &str) -> Result<(), String> {
             .mode(0o600)
             .custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or(0))
             .open(&tmp)
-            .map_err(|e| format!("{}: {e}", tmp.display()))?;
-        f.write_all(content.as_bytes()).and_then(|()| f.sync_all()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+            .map_err(|e| AgentError::io(tmp.display().to_string(), e))?;
+        f.write_all(content.as_bytes())
+            .and_then(|()| f.sync_all())
+            .map_err(|e| AgentError::io(tmp.display().to_string(), e))?;
         drop(f);
 
-        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+        std::fs::rename(&tmp, path).map_err(|e| AgentError::io(path.display().to_string(), e))
     }
 
     #[cfg(not(unix))]
     {
-        std::fs::write(path, content).map_err(|e| format!("{}: {e}", path.display()))
+        std::fs::write(path, content).map_err(|e| AgentError::io(path.display().to_string(), e))
     }
 }
 

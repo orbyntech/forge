@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+use crate::error::{AgentError, AgentResult};
 use crate::executor::CommandError;
 use crate::private_file::write_private;
 
@@ -27,38 +28,43 @@ mod network;
 
 const T: Duration = Duration::from_secs(120);
 
-async fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
+async fn run(cmd: &str, args: &[&str]) -> AgentResult<String> {
     let out = tokio::time::timeout(crate::recipes::command_timeout(cmd, T), Command::new(cmd).args(args).output())
         .await
-        .map_err(|_| format!("{cmd}: timed out"))?
-        .map_err(|e| format!("{cmd}: {e}"))?;
+        .map_err(|_| AgentError::tool(format!("{cmd}: timed out")))?
+        .map_err(|e| AgentError::io(cmd, e))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    if out.status.success() { Ok(text) } else { Err(format!("{cmd} {}: {}", args.join(" "), text.trim())) }
+
+    if out.status.success() {
+        Ok(text)
+    } else {
+        Err(AgentError::tool(format!("{cmd} {}: {}", args.join(" "), text.trim())))
+    }
 }
 
 /// Run with `input` on stdin (used for `wg pubkey`, so the key is never an argument).
-async fn run_stdin(cmd: &str, args: &[&str], input: &str) -> Result<String, String> {
+async fn run_stdin(cmd: &str, args: &[&str], input: &str) -> AgentResult<String> {
     let mut child = Command::new(cmd)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("{cmd}: {e}"))?;
+        .map_err(|e| AgentError::io(cmd, e))?;
 
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(input.as_bytes()).await.map_err(|e| format!("{cmd}: {e}"))?;
+        stdin.write_all(input.as_bytes()).await.map_err(|e| AgentError::io(cmd, e))?;
     }
 
     let out = tokio::time::timeout(T, child.wait_with_output())
         .await
-        .map_err(|_| format!("{cmd}: timed out"))?
-        .map_err(|e| format!("{cmd}: {e}"))?;
+        .map_err(|_| AgentError::tool(format!("{cmd}: timed out")))?
+        .map_err(|e| AgentError::io(cmd, e))?;
 
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     } else {
-        Err(format!("{cmd}: {}", String::from_utf8_lossy(&out.stderr).trim()))
+        Err(AgentError::tool(format!("{cmd}: {}", String::from_utf8_lossy(&out.stderr).trim())))
     }
 }
 
@@ -93,7 +99,7 @@ async fn installed() -> bool {
     }
 }
 
-async fn install() -> Result<Value, String> {
+async fn install() -> AgentResult<Value> {
     if installed().await {
         return Ok(json!({ "installed": true, "changed": false }));
     }
@@ -113,7 +119,7 @@ async fn install() -> Result<Value, String> {
             ],
         )
         .await
-        .map_err(|e| format!("installing WireGuard for Windows with winget failed: {e}"))?;
+        .map_err(|e| AgentError::tool(format!("installing WireGuard for Windows with winget failed: {e}")))?;
     }
     #[cfg(not(windows))]
     {
@@ -140,7 +146,7 @@ async fn install() -> Result<Value, String> {
                     done = true;
                     break;
                 }
-                Err(e) => last = e,
+                Err(e) => last = e.to_string(),
             }
 
             // RHEL 8 and some rebuilds ship wireguard-tools in EPEL only.
@@ -150,18 +156,18 @@ async fn install() -> Result<Value, String> {
                         done = true;
                         break;
                     }
-                    Err(e) => last = e,
+                    Err(e) => last = e.to_string(),
                 }
             }
         }
         if !done {
-            return Err(format!(
+            return Err(AgentError::tool(format!(
                 "could not install wireguard-tools: {last} (on RHEL-like nodes it may need the EPEL repository)"
-            ));
+            )));
         }
     }
     if !installed().await {
-        return Err("WireGuard was installed but `wg` is still not available".into());
+        return Err(AgentError::tool("WireGuard was installed but `wg` is still not available"));
     }
 
     Ok(json!({ "installed": true, "changed": true }))
@@ -171,7 +177,7 @@ fn key_path(iface: &str) -> PathBuf {
     dir().join(format!("{iface}.key"))
 }
 
-async fn private_key(iface: &str) -> Result<String, String> {
+async fn private_key(iface: &str) -> AgentResult<String> {
     let p = key_path(iface);
     if let Ok(k) = std::fs::read_to_string(&p) {
         let k = k.trim().to_owned();
@@ -186,14 +192,14 @@ async fn private_key(iface: &str) -> Result<String, String> {
     Ok(k)
 }
 
-async fn key(iface: &str) -> Result<Value, String> {
+async fn key(iface: &str) -> AgentResult<Value> {
     if !installed().await {
-        return Err("WireGuard is not installed yet".into());
+        return Err(AgentError::unsupported("WireGuard is not installed yet"));
     }
 
     let private = private_key(iface).await?;
     let public = run_stdin(&wg(), &["pubkey"], &private).await?;
-    valid_key(&public)?;
+    valid_key(&public).map_err(AgentError::Failed)?;
 
     Ok(json!({ "public_key": public }))
 }
@@ -206,9 +212,9 @@ fn conf_path(iface: &str) -> PathBuf {
     }
 }
 
-async fn apply(c: &MeshConfig) -> Result<Value, String> {
+async fn apply(c: &MeshConfig) -> AgentResult<Value> {
     if !installed().await {
-        return Err("WireGuard is not installed yet".into());
+        return Err(AgentError::unsupported("WireGuard is not installed yet"));
     }
     let private = private_key(&c.iface).await?;
     let text = c.render(&private);
@@ -232,7 +238,7 @@ async fn apply(c: &MeshConfig) -> Result<Value, String> {
             run(WIREGUARD_EXE, &["/installtunnelservice", &path_s]).await?;
         }
         if c.forward {
-            return Err("this node was chosen as a relay, but relaying needs a Linux node".into());
+            return Err(AgentError::unsupported("this node was chosen as a relay, but relaying needs a Linux node"));
         }
         Ok(json!({ "iface": c.iface, "changed": !(running && unchanged), "peers": c.peers.len() }))
     }
@@ -292,7 +298,7 @@ async fn open_firewalld(port: u16) {
 
 /// `wg show <iface> dump`: the interface line, then one line per peer:
 /// public-key, preshared, endpoint, allowed-ips, latest-handshake, rx, tx, keepalive.
-async fn status(iface: &str) -> Result<Value, String> {
+async fn status(iface: &str) -> AgentResult<Value> {
     if !installed().await {
         return Ok(json!({ "installed": false, "up": false, "peers": [] }));
     }
@@ -322,7 +328,7 @@ async fn status(iface: &str) -> Result<Value, String> {
     Ok(json!({ "installed": true, "up": true, "public_key": public, "peers": peers }))
 }
 
-async fn remove(iface: &str) -> Result<Value, String> {
+async fn remove(iface: &str) -> AgentResult<Value> {
     #[cfg(windows)]
     {
         let _ = run(WIREGUARD_EXE, &["/uninstalltunnelservice", iface]).await;
@@ -338,7 +344,9 @@ async fn remove(iface: &str) -> Result<Value, String> {
     }
     for p in [conf_path(iface), key_path(iface)] {
         match std::fs::remove_file(&p) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", p.display())),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(AgentError::io(p.display().to_string(), e));
+            }
             _ => {}
         }
     }
@@ -390,20 +398,20 @@ async fn network_ensure(_: &str, _: &forge_catalog::fabric::Cidr, _: u16) -> Res
 }
 
 #[cfg(unix)]
-async fn network_remove(iface: &str) -> Result<Value, String> {
-    network::remove(iface).await
+async fn network_remove(iface: &str) -> AgentResult<Value> {
+    network::remove(iface).await.map_err(AgentError::Failed)
 }
 
 /// Windows nodes never get a container network, so there is nothing to remove.
 #[cfg(not(unix))]
-async fn network_remove(_: &str) -> Result<Value, String> {
+async fn network_remove(_: &str) -> AgentResult<Value> {
     Ok(json!({ "removed": false }))
 }
 
 /// Rewrites this fabric's block in the hosts file (cluster names → mesh
 /// addresses), the same safe way as the fleet's names (D-084). Returns the
 /// number of names.
-fn write_hosts(iface: &str, hosts: &[forge_catalog::fabric::HostEntry]) -> Result<usize, String> {
+fn write_hosts(iface: &str, hosts: &[forge_catalog::fabric::HostEntry]) -> AgentResult<usize> {
     let entries: Vec<forge_catalog::names::NameEntry> = hosts
         .iter()
         .map(|h| forge_catalog::names::NameEntry { name: h.name.clone(), ip: std::net::IpAddr::V4(h.ip) })

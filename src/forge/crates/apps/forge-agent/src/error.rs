@@ -1,0 +1,137 @@
+//! The agent's error type (code-quality R1).
+//!
+//! The message of every variant is the text the agent reported before it had
+//! a typed error: the control plane, the helper socket and the CLI see the
+//! same bytes. The variant says what kind of failure it is, so code can
+//! branch on the kind instead of on the text.
+
+use std::io;
+
+/// A failed operation on this node.
+#[derive(Debug, thiserror::Error)]
+pub enum AgentError {
+    /// What the command names does not exist on this node.
+    #[error("{0}")]
+    NotFound(String),
+    /// The target already exists.
+    #[error("{0}")]
+    Exists(String),
+    /// Refused by policy or by the operating system's permissions.
+    #[error("{0}")]
+    Denied(String),
+    /// The node cannot do this: the platform, a missing engine or tool.
+    #[error("{0}")]
+    Unsupported(String),
+    /// The command or its input is invalid.
+    #[error("{0}")]
+    Invalid(String),
+    /// The node is busy with other work; try again later.
+    #[error("{0}")]
+    Busy(String),
+    /// An external program failed; the message holds what it reported.
+    #[error("{0}")]
+    Tool(String),
+    /// An I/O call failed while working on `context` (usually a path).
+    #[error("{context}: {source}")]
+    IoAt {
+        context: String,
+        #[source]
+        source: io::Error,
+    },
+    /// An I/O call failed; the message is the system's.
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    /// A JSON value did not encode or decode.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// An HTTP exchange failed.
+    #[error(transparent)]
+    Http(#[from] hyper::Error),
+    /// An HTTP request could not be built.
+    #[error(transparent)]
+    HttpRequest(#[from] http::Error),
+    /// A blocking task panicked or was cancelled.
+    #[error(transparent)]
+    Join(#[from] tokio::task::JoinError),
+    /// Any other failure.
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// A result whose error is an [`AgentError`].
+pub type AgentResult<T> = Result<T, AgentError>;
+
+impl AgentError {
+    /// An I/O failure on `context`, reported as `"{context}: {e}"`.
+    #[must_use]
+    pub fn io(context: impl Into<String>, source: io::Error) -> Self {
+        Self::IoAt { context: context.into(), source }
+    }
+
+    /// An invalid command or input.
+    #[must_use]
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::Invalid(message.into())
+    }
+
+    /// A failure of another kind.
+    #[must_use]
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self::Failed(message.into())
+    }
+
+    /// Something the node cannot do.
+    #[must_use]
+    pub fn unsupported(message: impl Into<String>) -> Self {
+        Self::Unsupported(message.into())
+    }
+
+    /// A failed external program.
+    #[must_use]
+    pub fn tool(message: impl Into<String>) -> Self {
+        Self::Tool(message.into())
+    }
+}
+
+/// The message as the wire and the helper socket carry it, for code that
+/// still reports errors as text.
+impl From<AgentError> for String {
+    fn from(e: AgentError) -> Self {
+        e.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The messages are the ones the agent sent as plain strings before.
+    #[test]
+    fn messages_are_the_text_as_before() {
+        let text = "Nginx is not installed on this node (App Store → Nginx)";
+        let kinds = [
+            AgentError::NotFound(text.into()),
+            AgentError::Exists(text.into()),
+            AgentError::Denied(text.into()),
+            AgentError::Unsupported(text.into()),
+            AgentError::Invalid(text.into()),
+            AgentError::Busy(text.into()),
+            AgentError::Tool(text.into()),
+            AgentError::Failed(text.into()),
+        ];
+
+        for e in kinds {
+            assert_eq!(e.to_string(), text);
+            assert_eq!(String::from(e), text);
+        }
+
+        let io = || io::Error::new(io::ErrorKind::NotFound, "No such file or directory (os error 2)");
+        let path = "/etc/nginx/sites-enabled/a.conf";
+        assert_eq!(AgentError::io(path, io()).to_string(), format!("{path}: {}", io()));
+        assert_eq!(AgentError::from(io()).to_string(), io().to_string());
+
+        let json = serde_json::from_str::<u8>("x").unwrap_err();
+        let expected = json.to_string();
+        assert_eq!(AgentError::from(json).to_string(), expected);
+    }
+}

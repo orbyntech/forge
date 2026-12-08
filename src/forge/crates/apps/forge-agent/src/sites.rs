@@ -13,20 +13,22 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
-pub(crate) async fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(cmd).args(args).output().await.map_err(|e| format!("{cmd}: {e}"))?;
+use crate::error::{AgentError, AgentResult};
+
+pub(crate) async fn run(cmd: &str, args: &[&str]) -> AgentResult<String> {
+    let out = Command::new(cmd).args(args).output().await.map_err(|e| AgentError::io(cmd, e))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    if out.status.success() { Ok(text) } else { Err(text.trim().to_owned()) }
+    if out.status.success() { Ok(text) } else { Err(AgentError::tool(text.trim())) }
 }
 
-pub(crate) fn nginx_bin() -> Result<&'static str, String> {
+pub(crate) fn nginx_bin() -> AgentResult<&'static str> {
     ["/usr/sbin/nginx", "/usr/bin/nginx"]
         .into_iter()
         .find(|p| Path::new(p).exists())
-        .ok_or_else(|| "Nginx is not installed on this node (App Store → Nginx)".to_owned())
+        .ok_or_else(|| AgentError::unsupported("Nginx is not installed on this node (App Store → Nginx)"))
 }
 
-pub(crate) async fn reload(nginx: &str) -> Result<(), String> {
+pub(crate) async fn reload(nginx: &str) -> AgentResult<()> {
     if Path::new("/run/systemd/system").is_dir() {
         run("systemctl", &["reload", "nginx"]).await.map(|_| ())
     } else if run("pgrep", &["-x", "nginx"]).await.is_ok() {
@@ -51,7 +53,7 @@ fn nginx_group() -> Option<u32> {
 
 /// Writes a file; certificates and keys under [`TLS_DIR`] are root-only
 /// (0600); `htpasswd` files are 0640, readable by nginx's worker group only.
-fn write_file(path: &str, content: &str) -> Result<(), String> {
+fn write_file(path: &str, content: &str) -> AgentResult<()> {
     #[cfg(unix)]
     if path.starts_with(HTPASSWD_DIR) {
         use std::io::Write;
@@ -62,14 +64,16 @@ fn write_file(path: &str, content: &str) -> Result<(), String> {
             .truncate(true)
             .mode(0o640)
             .open(path)
-            .map_err(|e| format!("{path}: {e}"))?;
-        f.set_permissions(std::fs::Permissions::from_mode(0o640)).map_err(|e| format!("{path}: {e}"))?;
+            .map_err(|e| AgentError::io(path, e))?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o640)).map_err(|e| AgentError::io(path, e))?;
 
         // Without nginx's group the workers could not read the file.
-        let gid = nginx_group().ok_or("neither the www-data nor the nginx group exists; is Nginx installed?")?;
-        std::os::unix::fs::fchown(&f, Some(0), Some(gid)).map_err(|e| format!("{path}: {e}"))?;
+        let gid = nginx_group().ok_or_else(|| {
+            AgentError::unsupported("neither the www-data nor the nginx group exists; is Nginx installed?")
+        })?;
+        std::os::unix::fs::fchown(&f, Some(0), Some(gid)).map_err(|e| AgentError::io(path, e))?;
 
-        return f.write_all(content.as_bytes()).map_err(|e| format!("{path}: {e}"));
+        return f.write_all(content.as_bytes()).map_err(|e| AgentError::io(path, e));
     }
     #[cfg(unix)]
     if path.starts_with(TLS_DIR) {
@@ -81,14 +85,14 @@ fn write_file(path: &str, content: &str) -> Result<(), String> {
             .truncate(true)
             .mode(0o600)
             .open(path)
-            .map_err(|e| format!("{path}: {e}"))?;
+            .map_err(|e| AgentError::io(path, e))?;
 
         // An existing file keeps its mode on open: tighten it explicitly.
-        f.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("{path}: {e}"))?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|e| AgentError::io(path, e))?;
 
-        return f.write_all(content.as_bytes()).map_err(|e| format!("{path}: {e}"));
+        return f.write_all(content.as_bytes()).map_err(|e| AgentError::io(path, e));
     }
-    std::fs::write(path, content).map_err(|e| format!("{path}: {e}"))
+    std::fs::write(path, content).map_err(|e| AgentError::io(path, e))
 }
 
 /// The nginx binary and the directories a swap writes into.
@@ -101,24 +105,24 @@ struct Nginx<'a> {
 
 /// Writes `files`, runs `nginx -t`, reloads. Restores the previous files when
 /// the test fails, so a bad custom configuration never takes the edge down.
-async fn swap(files: &[(String, Option<String>)]) -> Result<String, String> {
+async fn swap(files: &[(String, Option<String>)]) -> AgentResult<String> {
     let dirs = [SITES_DIR, CUSTOM_DIR, TLS_DIR, HTPASSWD_DIR, LOG_DIR, CACHE_DIR];
     swap_with(&Nginx { bin: nginx_bin()?, dirs: &dirs, reload: true }, files).await
 }
 
-async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String>)]) -> Result<String, String> {
+async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String>)]) -> AgentResult<String> {
     for d in nginx.dirs {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(d)?;
     }
 
     #[cfg(unix)]
     if nginx.dirs.contains(&TLS_DIR) {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(TLS_DIR, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(TLS_DIR, std::fs::Permissions::from_mode(0o700))?;
     }
     let previous: Vec<(String, Option<String>)> =
         files.iter().map(|(p, _)| (p.clone(), std::fs::read_to_string(p).ok())).collect();
-    let apply = |set: &[(String, Option<String>)]| -> Result<(), String> {
+    let apply = |set: &[(String, Option<String>)]| -> AgentResult<()> {
         for (p, content) in set {
             match content {
                 Some(c) => write_file(p, c)?,
@@ -134,7 +138,7 @@ async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String>)]) -> Res
 
     if let Err(e) = run(nginx.bin, &["-t"]).await {
         apply(&previous)?;
-        return Err(format!("nginx -t failed; previous configuration restored:\n{e}"));
+        return Err(AgentError::tool(format!("nginx -t failed; previous configuration restored:\n{e}")));
     }
 
     if nginx.reload {
@@ -147,7 +151,7 @@ async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String>)]) -> Res
 /// The last lines (at most 1000 and 512 KiB) of one of the endpoint's own
 /// log files, and the file's size. Only the paths derived from the
 /// endpoint's validated name are read.
-async fn tail(path: &str) -> Result<Value, String> {
+async fn tail(path: &str) -> AgentResult<Value> {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     const MAX: u64 = 512 * 1024;
 
@@ -156,13 +160,13 @@ async fn tail(path: &str) -> Result<Value, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Ok(json!({ "path": path, "size": 0, "log": "", "missing": true }));
         }
-        Err(e) => return Err(format!("{path}: {e}")),
+        Err(e) => return Err(AgentError::io(path, e)),
     };
 
-    let size = f.metadata().await.map_err(|e| format!("{path}: {e}"))?.len();
-    f.seek(std::io::SeekFrom::Start(size.saturating_sub(MAX))).await.map_err(|e| format!("{path}: {e}"))?;
+    let size = f.metadata().await.map_err(|e| AgentError::io(path, e))?.len();
+    f.seek(std::io::SeekFrom::Start(size.saturating_sub(MAX))).await.map_err(|e| AgentError::io(path, e))?;
     let mut buf = Vec::new();
-    f.take(MAX).read_to_end(&mut buf).await.map_err(|e| format!("{path}: {e}"))?;
+    f.take(MAX).read_to_end(&mut buf).await.map_err(|e| AgentError::io(path, e))?;
     let text = String::from_utf8_lossy(&buf);
     let lines: Vec<&str> = text.lines().collect();
 
@@ -175,22 +179,22 @@ async fn tail(path: &str) -> Result<Value, String> {
 
 /// Empties the endpoint's cache directory (nginx keeps serving; entries are
 /// fetched again from the upstreams).
-async fn clear_cache(dir: &str) -> Result<Value, String> {
+async fn clear_cache(dir: &str) -> AgentResult<Value> {
     let mut removed = 0u64;
 
     let mut entries = match tokio::fs::read_dir(dir).await {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({ "state": "cleared", "removed": 0 })),
-        Err(e) => return Err(format!("{dir}: {e}")),
+        Err(e) => return Err(AgentError::io(dir, e)),
     };
 
-    while let Some(e) = entries.next_entry().await.map_err(|e| format!("{dir}: {e}"))? {
+    while let Some(e) = entries.next_entry().await.map_err(|e| AgentError::io(dir, e))? {
         let p = e.path();
-        let kind = e.file_type().await.map_err(|e| format!("{}: {e}", p.display()))?;
+        let kind = e.file_type().await.map_err(|e| AgentError::io(p.display().to_string(), e))?;
         if kind.is_dir() {
-            tokio::fs::remove_dir_all(&p).await.map_err(|e| format!("{}: {e}", p.display()))?;
+            tokio::fs::remove_dir_all(&p).await.map_err(|e| AgentError::io(p.display().to_string(), e))?;
         } else {
-            tokio::fs::remove_file(&p).await.map_err(|e| format!("{}: {e}", p.display()))?;
+            tokio::fs::remove_file(&p).await.map_err(|e| AgentError::io(p.display().to_string(), e))?;
         }
 
         removed += 1;
@@ -200,9 +204,9 @@ async fn clear_cache(dir: &str) -> Result<Value, String> {
 }
 
 /// Issues (or, with `force`, renews) the Let's Encrypt certificate over HTTP-01.
-async fn issue(spec: &SiteSpec, force: bool) -> Result<String, String> {
+async fn issue(spec: &SiteSpec, force: bool) -> AgentResult<String> {
     if !Path::new("/usr/bin/certbot").exists() {
-        return Err("TLS needs Certbot on this node (App Store → Certbot)".into());
+        return Err(AgentError::unsupported("TLS needs Certbot on this node (App Store → Certbot)"));
     }
 
     let name = cert_name(spec);
@@ -228,8 +232,9 @@ async fn issue(spec: &SiteSpec, force: bool) -> Result<String, String> {
         args.push(d);
     }
 
-    let out =
-        run("certbot", &args).await.map_err(|e| format!("certbot failed (is DNS pointing at this node?):\n{e}"))?;
+    let out = run("certbot", &args)
+        .await
+        .map_err(|e| AgentError::tool(format!("certbot failed (is DNS pointing at this node?):\n{e}")))?;
 
     Ok(out.lines().rev().take(4).collect::<Vec<_>>().join("\n"))
 }
@@ -246,7 +251,7 @@ async fn certificate(spec: &SiteSpec) -> Value {
             Some((expiry, days)) => json!({ "expiry": expiry, "days_left": days }),
             None => json!({ "missing": true }),
         },
-        Err(e) => json!({ "error": e.lines().last().unwrap_or_default() }),
+        Err(e) => json!({ "error": e.to_string().lines().last().unwrap_or_default() }),
     }
 }
 
@@ -262,17 +267,20 @@ pub(crate) fn parse_expiry(out: &str) -> Option<(String, i64)> {
     Some((date.trim().to_owned(), days))
 }
 
-async fn site(action: &str, spec: &SiteSpec) -> Result<Value, String> {
-    spec.validate()?;
+async fn site(action: &str, spec: &SiteSpec) -> AgentResult<Value> {
+    spec.validate().map_err(AgentError::Invalid)?;
 
     match action {
         "apply" => {
-            std::fs::create_dir_all(format!("{ACME_ROOT}/.well-known/acme-challenge")).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(format!("{ACME_ROOT}/.well-known/acme-challenge"))?;
             let custom = (spec.custom_path(), Some(spec.render_custom()));
             let htpasswd = (spec.htpasswd_path(), spec.access.htpasswd());
 
             if spec.tls == Tls::Uploaded {
-                let m = spec.material.as_ref().ok_or("the uploaded certificate was not sent with the command")?;
+                let m = spec
+                    .material
+                    .as_ref()
+                    .ok_or_else(|| AgentError::invalid("the uploaded certificate was not sent with the command"))?;
                 let (crt, key) = spec.cert_files();
                 let log = swap(&[
                     (crt, Some(m.chain_pem.clone())),
@@ -295,7 +303,7 @@ async fn site(action: &str, spec: &SiteSpec) -> Result<Value, String> {
 
             if tls && !has_cert {
                 if !Path::new("/usr/bin/certbot").exists() {
-                    return Err("TLS needs Certbot on this node (App Store → Certbot)".into());
+                    return Err(AgentError::unsupported("TLS needs Certbot on this node (App Store → Certbot)"));
                 }
 
                 log.push_str(&format!("\n{}", issue(spec, false).await?));
@@ -317,12 +325,12 @@ async fn site(action: &str, spec: &SiteSpec) -> Result<Value, String> {
         }
         "renew" => {
             if spec.tls != Tls::Acme {
-                return Err("only Let's Encrypt certificates are renewed by Forge".into());
+                return Err(AgentError::invalid("only Let's Encrypt certificates are renewed by Forge"));
             }
 
             let mut log = issue(spec, true).await?;
             let nginx = nginx_bin()?;
-            run(nginx, &["-t"]).await.map_err(|e| format!("nginx -t failed after renewal:\n{e}"))?;
+            run(nginx, &["-t"]).await.map_err(|e| AgentError::tool(format!("nginx -t failed after renewal:\n{e}")))?;
             reload(nginx).await?;
             log.push_str("\nnginx reloaded");
             Ok(json!({ "state": "renewed", "certificate": certificate(spec).await, "log": log }))
@@ -335,7 +343,7 @@ async fn site(action: &str, spec: &SiteSpec) -> Result<Value, String> {
         "clear_cache" => clear_cache(&spec.cache_path()).await,
         "access_log" => tail(&spec.access_log_path()).await,
         "error_log" => tail(&spec.error_log_path()).await,
-        other => Err(format!("unknown site action `{other}`")),
+        other => Err(AgentError::invalid(format!("unknown site action `{other}`"))),
     }
 }
 
@@ -367,8 +375,10 @@ fn fqdn_ok(n: &str) -> bool {
 
 impl DnsOp {
     /// Checks the zone and record names before the operation runs.
-    pub fn validate(&self) -> Result<(), String> {
-        let zone_ok = |z: &str| if fqdn_ok(z) { Ok(()) } else { Err(format!("invalid zone `{z}` (use example.com.)")) };
+    pub fn validate(&self) -> AgentResult<()> {
+        let zone_ok = |z: &str| {
+            if fqdn_ok(z) { Ok(()) } else { Err(AgentError::invalid(format!("invalid zone `{z}` (use example.com.)"))) }
+        };
 
         match self {
             Self::Zones => Ok(()),
@@ -376,7 +386,7 @@ impl DnsOp {
                 zone_ok(zone)?;
 
                 if nameservers.iter().any(|n| !fqdn_ok(n)) {
-                    return Err("name servers must be fully qualified (ns1.example.com.)".into());
+                    return Err(AgentError::invalid("name servers must be fully qualified (ns1.example.com.)"));
                 }
 
                 Ok(())
@@ -386,47 +396,53 @@ impl DnsOp {
                 zone_ok(zone)?;
 
                 if !fqdn_ok(name) || !name.ends_with(zone.as_str()) {
-                    return Err(format!("`{name}` must be a fully qualified name inside {zone}"));
+                    return Err(AgentError::invalid(format!("`{name}` must be a fully qualified name inside {zone}")));
                 }
 
                 if !RTYPES.contains(&rtype.as_str()) {
-                    return Err(format!("record type {rtype} is not supported"));
+                    return Err(AgentError::invalid(format!("record type {rtype} is not supported")));
                 }
 
                 if *ttl < 30 || *ttl > 604_800 || contents.is_empty() || contents.len() > 50 {
-                    return Err("ttl 30–604800 and 1–50 values".into());
+                    return Err(AgentError::invalid("ttl 30–604800 and 1–50 values"));
                 }
 
                 if contents.iter().any(|c| c.is_empty() || c.len() > 1024 || c.contains(['\n', '\r', '\0'])) {
-                    return Err("record values must be single lines".into());
+                    return Err(AgentError::invalid("record values must be single lines"));
                 }
 
                 Ok(())
             }
             Self::DeleteRecords { zone, name, rtype } => {
                 zone_ok(zone)?;
-                if fqdn_ok(name) && RTYPES.contains(&rtype.as_str()) { Ok(()) } else { Err("invalid record".into()) }
+
+                if fqdn_ok(name) && RTYPES.contains(&rtype.as_str()) {
+                    Ok(())
+                } else {
+                    Err(AgentError::invalid("invalid record"))
+                }
             }
         }
     }
 }
 
-fn pdns_env() -> Result<(String, String), String> {
+fn pdns_env() -> AgentResult<(String, String)> {
     let text = std::fs::read_to_string("/etc/forge/pkgs/powerdns.env")
-        .map_err(|_| "PowerDNS is not installed on this node (App Store → PowerDNS)".to_owned())?;
+        .map_err(|_| AgentError::unsupported("PowerDNS is not installed on this node (App Store → PowerDNS)"))?;
     let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{k}=")).map(str::to_owned));
-    let url = get("FORGE_PKG_POWERDNS_API_URL").ok_or("PowerDNS API URL missing")?;
-    let key = get("FORGE_PKG_POWERDNS_API_KEY").ok_or("PowerDNS API key missing")?;
+    let url = get("FORGE_PKG_POWERDNS_API_URL").ok_or_else(|| AgentError::failed("PowerDNS API URL missing"))?;
+    let key = get("FORGE_PKG_POWERDNS_API_KEY").ok_or_else(|| AgentError::failed("PowerDNS API key missing"))?;
 
     Ok((url.trim_start_matches("http://").to_owned(), key))
 }
 
-async fn pdns(method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+async fn pdns(method: &str, path: &str, body: Option<Value>) -> AgentResult<Value> {
     let (addr, key) = pdns_env()?;
     let run = async {
-        let stream = tokio::net::TcpStream::connect(&addr).await.map_err(|e| format!("PowerDNS API ({addr}): {e}"))?;
-        let (mut sender, conn) =
-            hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
+        let stream = tokio::net::TcpStream::connect(&addr)
+            .await
+            .map_err(|e| AgentError::io(format!("PowerDNS API ({addr})"), e))?;
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(conn);
         let req = Request::builder()
             .method(method)
@@ -434,24 +450,28 @@ async fn pdns(method: &str, path: &str, body: Option<Value>) -> Result<Value, St
             .header("Host", addr.as_str())
             .header("X-API-Key", key)
             .header("Content-Type", "application/json")
-            .body(Full::new(body.map_or_else(Bytes::new, |b| Bytes::from(b.to_string()))))
-            .map_err(|e| e.to_string())?;
-        let resp = sender.send_request(req).await.map_err(|e| e.to_string())?;
+            .body(Full::new(body.map_or_else(Bytes::new, |b| Bytes::from(b.to_string()))))?;
+        let resp = sender.send_request(req).await?;
         let status = resp.status().as_u16();
-        let bytes = resp.into_body().collect().await.map_err(|e| e.to_string())?.to_bytes();
+        let bytes = resp.into_body().collect().await?.to_bytes();
         let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
 
         if (200..300).contains(&status) {
             Ok(v)
         } else {
-            Err(format!("PowerDNS: {} (HTTP {status})", v["error"].as_str().unwrap_or("request failed")))
+            Err(AgentError::tool(format!(
+                "PowerDNS: {} (HTTP {status})",
+                v["error"].as_str().unwrap_or("request failed")
+            )))
         }
     };
 
-    tokio::time::timeout(Duration::from_secs(20), run).await.map_err(|_| "PowerDNS did not respond".to_owned())?
+    tokio::time::timeout(Duration::from_secs(20), run)
+        .await
+        .map_err(|_| AgentError::tool("PowerDNS did not respond"))?
 }
 
-async fn dns(op: &DnsOp) -> Result<Value, String> {
+async fn dns(op: &DnsOp) -> AgentResult<Value> {
     op.validate()?;
 
     match op {
@@ -505,12 +525,12 @@ async fn dns(op: &DnsOp) -> Result<Value, String> {
 }
 
 /// Entry points for the helper.
-pub async fn site_action(action: &str, spec: &SiteSpec) -> Result<Value, String> {
+pub async fn site_action(action: &str, spec: &SiteSpec) -> AgentResult<Value> {
     site(action, spec).await
 }
 
 /// Runs one DNS operation for the helper.
-pub async fn dns_action(op: &DnsOp) -> Result<Value, String> {
+pub async fn dns_action(op: &DnsOp) -> AgentResult<Value> {
     dns(op).await
 }
 
@@ -552,7 +572,8 @@ mod tests {
         let err =
             super::swap_with(&nginx, &[(site.clone(), Some("good 2".into())), (custom.clone(), Some("BAD".into()))])
                 .await
-                .unwrap_err();
+                .unwrap_err()
+                .to_string();
         assert!(err.contains("previous configuration restored") && err.contains("BAD"), "{err}");
         assert_eq!(std::fs::read_to_string(&site).unwrap(), "good 1");
         assert_eq!(std::fs::read_to_string(&custom).unwrap(), "c1");
