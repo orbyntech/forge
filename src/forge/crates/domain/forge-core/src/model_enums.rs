@@ -1,0 +1,127 @@
+//! Typed names stored and sent as strings: each keeps its stored and
+//! serialised name, pinned by a test.
+
+use serde::{Deserialize, Serialize};
+
+/// What a service's instance on a node is for. Stored and sent as
+/// `active` or `standby`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstanceRole {
+    /// Runs the service.
+    Active,
+    /// Kept ready on another node; its ports are not reserved.
+    Standby,
+}
+
+impl InstanceRole {
+    /// The stored and serialised name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Standby => "standby",
+        }
+    }
+}
+
+impl std::str::FromStr for InstanceRole {
+    type Err = crate::DomainError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "active" => Ok(Self::Active),
+            "standby" => Ok(Self::Standby),
+            other => Err(crate::DomainError::internal(format!("unknown instance role {other:?}"))),
+        }
+    }
+}
+
+/// Where a service instance stands. Stored and sent as its snake_case
+/// name. A stored name this version does not know (written by another
+/// version) is kept as [`InstanceStatus::Other`] and written back unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum InstanceStatus {
+    /// Placed, not deployed yet.
+    Pending,
+    /// A deploy job runs.
+    Deploying,
+    /// A remove job runs.
+    Removing,
+    /// A start job runs.
+    Starting,
+    /// A stop job runs.
+    Stopping,
+    /// A restart job runs.
+    Restarting,
+    /// Deployed and as recorded.
+    Deployed,
+    /// The last deploy failed, or the reconciler gave up.
+    Failed,
+    /// Its container runs another release than the last deploy.
+    Drifted,
+    /// Its node is lost (offline past the grace period, or drained).
+    Stranded,
+    /// A name this version does not know, kept as stored.
+    Other(String),
+}
+
+impl InstanceStatus {
+    /// The stored and serialised name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Pending => "pending",
+            Self::Deploying => "deploying",
+            Self::Removing => "removing",
+            Self::Starting => "starting",
+            Self::Stopping => "stopping",
+            Self::Restarting => "restarting",
+            Self::Deployed => "deployed",
+            Self::Failed => "failed",
+            Self::Drifted => "drifted",
+            Self::Stranded => "stranded",
+            Self::Other(name) => name,
+        }
+    }
+
+    /// The status for a stored name; an unknown name is kept as `Other`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "pending" => Self::Pending,
+            "deploying" => Self::Deploying,
+            "removing" => Self::Removing,
+            "starting" => Self::Starting,
+            "stopping" => Self::Stopping,
+            "restarting" => Self::Restarting,
+            "deployed" => Self::Deployed,
+            "failed" => Self::Failed,
+            "drifted" => Self::Drifted,
+            "stranded" => Self::Stranded,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+}
+
+impl From<String> for InstanceStatus {
+    fn from(name: String) -> Self {
+        Self::from_name(&name)
+    }
+}
+
+impl From<InstanceStatus> for String {
+    fn from(status: InstanceStatus) -> Self {
+        status.as_str().to_owned()
+    }
+}
+
+impl std::fmt::Display for InstanceStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests;
