@@ -3,8 +3,8 @@
     "allow_attributes": 20,
     "files_over_limit": 14,
     "json_macro": 269,
-    "map_err_to_string": 37,
-    "result_string": 80,
+    "map_err_to_string": 24,
+    "result_string": 47,
     "system_clock": 45,
     "too_many_arguments": 2,
     "unwrap_or_default": 157
