@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::access::{AuthzContext, EntityRef, Principal, Role};
 use crate::clock::Timestamp;
 use crate::ids::*;
-pub use crate::model_enums::{InstallationStatus, InstanceRole, InstanceStatus};
+pub use crate::model_enums::{ApprovalStatus, InstallationStatus, InstanceRole, InstanceStatus};
 
 // ---------------------------------------------------------------- tenancy
 
@@ -415,8 +415,8 @@ pub struct Approval {
     pub request: Value,
     pub summary: String,
     pub mfa_required: bool,
-    /// `pending`, `approved` (running), `executed`, `failed`, `denied`.
-    pub status: String,
+    /// `pending`, `approved` (running), `executed`, `failed`, `denied`, …
+    pub status: ApprovalStatus,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
     pub decided_by: Option<UserId>,

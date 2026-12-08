@@ -667,7 +667,7 @@ async fn expired_requests_do_not_block_new_ones() {
     // A decided request from long ago, past retention.
     let mut stale = template.clone();
     stale.id = "ap_stale".into();
-    stale.status = "denied".into();
+    stale.status = forge_core::model::ApprovalStatus::Denied;
     stale.created_at = forge_core::Timestamp(1_000);
     store.create_approval(&stale).await.unwrap();
 
@@ -675,11 +675,11 @@ async fn expired_requests_do_not_block_new_ones() {
     assert_ne!(next, first);
 
     for id in &old {
-        assert_eq!(store.get_approval(id).await.unwrap().unwrap().status, "expired");
+        assert_eq!(store.get_approval(id).await.unwrap().unwrap().status.as_str(), "expired");
     }
 
     assert!(store.get_approval("ap_stale").await.unwrap().is_none(), "old decided requests are dropped");
-    assert_eq!(store.get_approval(&first).await.unwrap().unwrap().status, "pending", "open requests stay");
+    assert_eq!(store.get_approval(&first).await.unwrap().unwrap().status.as_str(), "pending", "open requests stay");
 }
 
 #[tokio::test]

@@ -200,11 +200,11 @@ pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
     async fn count_pending(&self, connection_id: &str) -> DomainResult<u64>;
     /// Moves a pending, unexpired approval to `status` (single use): `false`
     /// when it was decided already or expired.
-    async fn decide_approval(&self, id: &str, status: &str, by: UserId, at: Timestamp) -> DomainResult<bool>;
+    async fn decide_approval(&self, id: &str, status: ApprovalStatus, by: UserId, at: Timestamp) -> DomainResult<bool>;
     async fn finish_approval(
         &self,
         id: &str,
-        status: &str,
+        status: ApprovalStatus,
         result: Option<&serde_json::Value>,
         error: Option<&str>,
     ) -> DomainResult<()>;

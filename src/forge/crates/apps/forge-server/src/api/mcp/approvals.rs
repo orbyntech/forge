@@ -55,7 +55,7 @@ pub(crate) async fn queue(
         request: json!({ "method": method.as_str(), "uri": uri, "body": body, "arguments": args }),
         summary: format!("{}: {method} {uri}", t.title),
         mfa_required: needs_mfa(t),
-        status: "pending".into(),
+        status: forge_core::model::ApprovalStatus::Pending,
         created_at: now,
         expires_at: forge_core::Timestamp(now.0 + APPROVAL_TTL_MS),
         decided_by: None,
