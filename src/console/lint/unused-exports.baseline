@@ -94,7 +94,6 @@ src/api/dockerResources.ts normImage
 src/api/explorer.ts useHealthSummary
 src/api/files.ts ArchiveFormat
 src/api/files.ts BulkAction
-src/api/files.ts DirPage
 src/api/files.ts Encoding
 src/api/files.ts EntryKind
 src/api/files.ts NewGrant
