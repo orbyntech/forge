@@ -1718,15 +1718,15 @@ Update this table in the pull request that finishes an item.
 | R12 | Per-row queries | Medium | Open |
 | R13 | Low-impact Rust items | Low | Done (C3) |
 | U1 | ESLint | High | Done; CI runs `npm run lint` and `npm test` (#307) |
-| U2 | UI tests | High | In progress: 64 tests (pure logic, live socket, DNS wire helpers, formats); fabric maths and browser smoke tests open; CI step parked |
-| U3 | Data layer | High | In progress: certificates, tags, users, node metrics, fabric suggestions, DNS, settings, service accounts, agent updates, processes, terminal logins, SFTP grants and trash through `src/api` hooks; key factory and the stacks `useAction` open |
-| U4 | Oversized components | High | In progress: DNS split (690 to 371 lines), dialogs mount only while open; FileExplorer, AddNode, NewContainer, RenameNodeDialog open |
+| U2 | UI tests | High | In progress: 77 tests (pure logic, live socket, DNS wire helpers, formats, fabric subnet maths, the New container draft); browser smoke tests open (need a browser runner and a lab) |
+| U3 | Data layer | High | In progress: certificates, tags, users, node metrics, fabric suggestions, DNS, settings, service accounts, agent updates, processes, terminal logins, SFTP grants and trash through `src/api` hooks; shared key factory `src/api/keys.ts` used by the live-events table; stacks on the shared `useAction` in #312; remaining component queries (about 15 files) and literal keys open |
+| U4 | Oversized components | High | In progress: FileExplorer 567 to 270 lines, `Dns.tsx` 371 to 226, NewContainer 497 to 344 with a `ContainerDraft`, AddNode's Assisted on `useForm`, RenameNodeDialog without its reset effect, dialogs mount only while open; not checked in a running app (no lab) |
 | U5 | Generated types | High | Parked (`refactor-parked.md`); clashing type names renamed |
-| U6 | Loading and error states | Medium | In progress: list error notes and Endpoints lookup errors added; the retry default and a shared list-state helper open |
+| U6 | Loading and error states | Medium | In progress: list error notes, Endpoints lookup errors, shared `QueryState` (Plugins, Registries, Clusters); the retry default parked (`refactor-parked.md`) |
 | U7 | Hook bugs | Medium | Done |
-| U8 | Interaction and accessibility | Medium | In progress: keyboard-openable rows, stable row keys, shared `TypedConfirm`; Button type default and Boundary open |
+| U8 | Interaction and accessibility | Medium | Done: keyboard-openable rows, stable row keys, shared `TypedConfirm`, `Button`/`IconButton` default `type="button"` after marking the 54 submit buttons, `Boundary` around tab panels and shell drawers |
 | U9 | Duplicated UI helpers | Medium | Done: shared formatters, `errorText`, `usePref` and `Meter` (three bars with different markup stay) |
-| U10 | Low-impact UI items | Low | In progress: tone type, js-yaml types, categories, sidebar width; text-size tokens, `ui/` split, feature folders and SearchSelect event open |
+| U10 | Low-impact UI items | Low | Done: tone type, js-yaml types, categories, sidebar width, `text-2xs`/`text-sm-dense` tokens, `ui/` folder, SettingsSections and AgentUpdates in feature folders, typed SearchSelect `onChange`; the agent file's text sizes parked |
 
 ## Container platform (feat/container-platform), left for later
 
