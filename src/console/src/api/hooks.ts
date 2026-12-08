@@ -357,21 +357,32 @@ export const useOnboardingNodes = (enabled = true) =>
 
 // ------------------------------------------------------------------ mutations
 
-/** A mutation that invalidates the given query prefixes on success. */
-export function useAction<TArgs, TResult, TCtx = unknown>(
-  fn: (args: TArgs) => Promise<TResult>,
-  invalidate: QueryKey[],
-  /** Optimistic update: `onMutate` returns a context that `onError` uses to roll back. */
-  optimistic?: { onMutate: (args: TArgs) => Promise<TCtx | undefined> | TCtx | undefined; onError: (ctx: TCtx | undefined) => void },
-) {
+/** Options of `useAction`. */
+interface ActionOptions<TArgs, TCtx> {
+  /** Optimistic update: returns a context that `onError` uses to roll back. */
+  onMutate?: (args: TArgs) => Promise<TCtx | undefined> | TCtx | undefined;
+  /** Rolls an optimistic update back. */
+  onError?: (ctx: TCtx | undefined) => void;
+  /** Refresh only after a success; by default the keys refresh after a failure too. */
+  successOnly?: boolean;
+}
+
+/**
+ * A mutation that invalidates the given query prefixes once it settles (or
+ * only on success, with `successOnly`). The mutation stays pending until the
+ * refetches finish.
+ */
+export function useAction<TArgs, TResult, TCtx = unknown>(fn: (args: TArgs) => Promise<TResult>, invalidate: QueryKey[], opts?: ActionOptions<TArgs, TCtx>) {
   const qc = useQueryClient();
+  const refresh = async () => {
+    await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: k })));
+  };
   return useMutation({
     mutationFn: fn,
-    onMutate: optimistic?.onMutate,
-    onError: (_e, _args, ctx) => optimistic?.onError(ctx),
-    onSettled: async () => {
-      await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: k })));
-    },
+    onMutate: opts?.onMutate,
+    onError: (_e, _args, ctx) => opts?.onError?.(ctx),
+    onSuccess: opts?.successOnly ? refresh : undefined,
+    onSettled: opts?.successOnly ? undefined : refresh,
   });
 }
 
