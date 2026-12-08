@@ -194,7 +194,7 @@ fn email_preview() {
 
     // A browser cannot resolve `cid:`; point it at the committed PNG.
     let mark = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/forge-server/assets/email/forge-mark-128.png")
+        .join("assets/email/forge-mark-128.png")
         .canonicalize()
         .unwrap();
     let mark = format!("file:///{}", mark.display().to_string().trim_start_matches(r"\\?\").replace('\\', "/"));

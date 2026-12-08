@@ -1,5 +1,5 @@
 //! Email notifications (#11, D-113): the SMTP transport behind
-//! `forge_alerts::notify::MailTransport`, built on `lettre` (rustls on
+//! `crate::notify::MailTransport`, built on `lettre` (rustls on
 //! `ring`, native roots; no OpenSSL).
 //!
 //! Like the HTTP transport, it is the only place an email leaves Forge. It
@@ -19,10 +19,10 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, SystemTime};
 
+use crate::notify::email::MARK_CID;
+use crate::notify::target::{TargetRules, address_allowed};
+use crate::notify::{MailTransport, OutboundMail, SendOutcome};
 use async_trait::async_trait;
-use forge_alerts::notify::email::MARK_CID;
-use forge_alerts::notify::target::{TargetRules, address_allowed};
-use forge_alerts::notify::{MailTransport, OutboundMail, SendOutcome};
 use forge_core::notifications::{FailureClass, SmtpTls};
 use forge_core::{DomainError, DomainResult};
 use lettre::message::header::{ContentType, Header, HeaderName, HeaderValue};

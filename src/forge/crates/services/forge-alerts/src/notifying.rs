@@ -1,5 +1,5 @@
 //! Alarm notifications (#11, D-110): the HTTP transport, the vault-backed
-//! secrets and the background loop behind `forge_alerts::notify::Notifier`.
+//! secrets and the background loop behind `crate::notify::Notifier`.
 //!
 //! The transport is the only place Forge sends a notification from. It
 //! connects only to addresses the target rules allow, checked on every
@@ -13,9 +13,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::notify::target::{TargetRules, address_allowed, check_address};
+use crate::notify::{ChannelSecrets, Notifier, Outbound, ResourceNames, SendOutcome, Transport};
 use async_trait::async_trait;
-use forge_alerts::notify::target::{TargetRules, address_allowed, check_address};
-use forge_alerts::notify::{ChannelSecrets, Notifier, Outbound, ResourceNames, SendOutcome, Transport};
 use forge_core::notifications::FailureClass;
 use forge_core::ports::{ServerRepository, ServiceRepository, VaultRepository};
 use forge_core::{ChannelId, DomainError, DomainResult, EntityKind, EntityRef, VaultItemId, WorkspaceId};

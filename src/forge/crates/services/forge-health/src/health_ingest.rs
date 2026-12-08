@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::ObservationRecorder;
 use forge_catalog::health::{ApplySpec, HealthPolicy};
 use forge_core::deploy::DeploymentRepository;
 use forge_core::model::Service;
@@ -25,7 +26,6 @@ use forge_core::observation::{
 use forge_core::ports::{FabricRepository, ServerRepository, ServiceRepository};
 use forge_core::tags::FactsRepository;
 use forge_core::{Clock, EntityKind, EntityRef, ServerId, ServiceId, Timestamp};
-use forge_health::ObservationRecorder;
 use forge_proto::Command;
 use forge_proto::CommandSigner;
 use forge_proto::messages::{AppAction, HealthReport, MAX_HEALTH_REPORTS};

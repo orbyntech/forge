@@ -13,14 +13,14 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
+pub use forge_alerts::{alerting, notify_mail, notifying};
+pub use forge_health::{app_health_status, health_checks, health_ingest, health_secrets, measures};
 pub mod agent_hub;
 pub mod agent_keys;
 pub mod agent_update_overview;
 pub mod agent_update_policy;
-pub mod alerting;
 pub mod allowed_hosts;
 pub mod api;
-pub mod app_health_status;
 pub mod app_roots;
 pub mod auth;
 pub mod bootstrap;
@@ -37,17 +37,11 @@ pub mod error_codes;
 pub mod events;
 pub mod facts;
 pub mod file_transport;
-pub mod health_checks;
-pub mod health_ingest;
-pub mod health_secrets;
 pub mod install;
 pub mod jobs;
-pub mod measures;
 pub mod names;
 pub mod net_access;
 pub mod node_rpc;
-pub mod notify_mail;
-pub mod notifying;
 pub mod perms;
 pub mod pins;
 pub mod platform;

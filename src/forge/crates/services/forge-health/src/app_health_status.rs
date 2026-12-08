@@ -34,7 +34,7 @@ pub struct InstanceCheck {
 #[derive(Debug, Serialize)]
 pub struct InstanceHealth {
     pub server_id: forge_core::ServerId,
-    pub status: forge_health::InstanceStatus,
+    pub status: crate::InstanceStatus,
     pub checks: Vec<InstanceCheck>,
 }
 
@@ -89,7 +89,7 @@ pub async fn instances(
 
             let effective = l.effective(now);
             let required = default || policy.readiness.iter().find(|c| c.name == name).is_none_or(|c| c.required);
-            let v = forge_health::CheckValue { value: effective, required: purpose != "readiness" || required };
+            let v = crate::CheckValue { value: effective, required: purpose != "readiness" || required };
 
             match purpose {
                 "startup" => startup.push(v),
@@ -120,7 +120,7 @@ pub async fn instances(
             };
 
             let required = policy.readiness.iter().find(|c| c.name == name).is_none_or(|c| c.required);
-            let v = forge_health::CheckValue { value, required: purpose != Purpose::Readiness || required };
+            let v = crate::CheckValue { value, required: purpose != Purpose::Readiness || required };
 
             match purpose {
                 // A disabled startup check gates nothing.
@@ -144,7 +144,7 @@ pub async fn instances(
 
         out.push(InstanceHealth {
             server_id: inst.server_id,
-            status: forge_health::instance_status(&startup, &readiness, &liveness),
+            status: crate::instance_status(&startup, &readiness, &liveness),
             checks,
         });
     }

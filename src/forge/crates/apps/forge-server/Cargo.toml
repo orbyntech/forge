@@ -73,8 +73,6 @@ async-trait.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
 reqwest.workspace = true
-# SMTP for email notifications (D-113).
-lettre.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 clap.workspace = true

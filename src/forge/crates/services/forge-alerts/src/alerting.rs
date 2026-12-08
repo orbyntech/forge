@@ -13,12 +13,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
-use forge_alerts::catalog::{
+use crate::catalog::{
     APP_DEPLOY_STATUS, NODE_AGENT_STATUS, NODE_CERT_EXPIRES, PACKAGE_STATE, PACKAGE_STATUS, SERVICE_INSTANCE_STATE,
     TAG_WATCH_FAILURES, TLS_CERT_EXPIRES,
 };
-use forge_alerts::{Evaluator, SeriesSample, SeriesSource};
+use crate::{Evaluator, SeriesSample, SeriesSource};
+use async_trait::async_trait;
 use forge_core::alerts::TagWatchFailures;
 use forge_core::model::{AgentStatus, Installation, Server, ServiceInstance, TlsCertificate};
 use forge_core::observation::ObservationQuery;

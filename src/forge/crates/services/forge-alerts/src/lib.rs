@@ -14,8 +14,11 @@
 //! so a failed message can never undo or repeat what happened here.
 
 pub mod alarms;
+pub mod alerting;
 pub mod catalog;
 pub mod notify;
+pub mod notify_mail;
+pub mod notifying;
 pub mod rules;
 pub mod silence;
 
