@@ -71,7 +71,7 @@ cargo test --workspace                                  # includes kill-and-resu
 cargo deny check && cargo audit
 cd ../..
 docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.21.2 dir /repo --no-banner   # secret scan (.gitleaks.toml)
-(cd src/console && npm ci && npm run build)
+(cd src/console && npm ci && npm run lint && npm run build && npm test)
 (cd docs && npm ci && npm run build)                    # must have no broken links
 
 # While iterating (in src/forge)
