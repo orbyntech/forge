@@ -20,76 +20,8 @@ use forge_core::ports::{
 };
 use forge_core::stacks::StackRepository;
 use forge_core::tunnels::TunnelTargetKind;
+pub use forge_core::tunnels::{LOOPBACK, ServicePort, role_for_target};
 use forge_core::{EnvironmentId, ServerId, WorkspaceId};
-use serde::Serialize;
-
-/// Loopback, as the agent dials it when no address is given.
-pub const LOOPBACK: &str = "127.0.0.1";
-
-/// One listening port of one service on one node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ServicePort {
-    /// `app`, `stack`, `package` or `ssh`.
-    pub kind: TunnelTargetKind,
-    /// The target reference tunnels and grants store: the service id,
-    /// `<stack id>/<service>`, the installation id or the server id.
-    pub id: String,
-    /// The name people type: the app name, `<stack>/<service>`, the package
-    /// id (`postgresql`) or the node's label.
-    pub name: String,
-    /// Stack service: the stack's name.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stack: Option<String>,
-    /// Stack service: the compose service name.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub service: Option<String>,
-    /// Shown in lists: `web/site`, `web/seq-b/seq`, `postgresql on lab-b`, `ssh on lab-b`.
-    pub label: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<EnvironmentId>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment: Option<String>,
-    pub server_id: ServerId,
-    /// The node's label.
-    pub server: String,
-    pub online: bool,
-    pub port: u16,
-    /// `tcp` or `udp`.
-    pub proto: String,
-    /// `http`, `db`, `ssh` or `tcp`: what a client would speak to it.
-    pub role: String,
-    /// The address the agent dials on the node.
-    pub dial_ip: String,
-}
-
-impl ServicePort {
-    /// Whether `q` names this entry: its id, name, label, `<ns>/<name>` or,
-    /// for a stack service, `<stack>/<service>`.
-    #[must_use]
-    pub fn matches(&self, q: &str) -> bool {
-        let q = q.trim();
-        if q.is_empty() {
-            return false;
-        }
-
-        q == self.id
-            || q == self.name
-            || q == self.label
-            || self.environment.as_deref().is_some_and(|ns| q == format!("{ns}/{}", self.name))
-            || (self.kind == TunnelTargetKind::Ssh && q == self.server_id.to_string())
-    }
-}
-
-/// What a port most likely speaks, from the port inside the container.
-#[must_use]
-pub fn role_for_target(target: u16) -> &'static str {
-    match target {
-        80 | 443 | 8000 | 8008 | 8080 | 8443 | 3000 | 5000 | 5080 => "http",
-        3306 | 5432 | 6379 | 27017 | 1433 | 9200 | 11211 | 8086 => "db",
-        22 => "ssh",
-        _ => "tcp",
-    }
-}
 
 fn role_for_package(p: &forge_catalog::Package) -> &'static str {
     match p.category {
@@ -342,38 +274,6 @@ pub fn package_ports(pkg: &forge_catalog::Package, params: &BTreeMap<String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn entry(kind: TunnelTargetKind, id: &str, name: &str, ns: Option<&str>, port: u16) -> ServicePort {
-        ServicePort {
-            kind,
-            id: id.into(),
-            name: name.into(),
-            stack: None,
-            service: None,
-            label: ns.map_or_else(|| name.to_owned(), |n| format!("{n}/{name}")),
-            environment_id: None,
-            environment: ns.map(str::to_owned),
-            server_id: ServerId::new(),
-            server: "lab-b".into(),
-            online: true,
-            port,
-            proto: "tcp".into(),
-            role: "http".into(),
-            dial_ip: LOOPBACK.into(),
-        }
-    }
-
-    #[test]
-    fn entries_match_ids_names_and_qualified_names() {
-        let app = entry(TunnelTargetKind::App, "app-1", "site", Some("web"), 3000);
-        assert!(app.matches("site") && app.matches("app-1") && app.matches("web/site"));
-        assert!(!app.matches("sites") && !app.matches("") && !app.matches("prod/site"));
-        let svc = entry(TunnelTargetKind::Stack, "stk-1/seq", "seq-b/seq", Some("web"), 80);
-        assert!(svc.matches("seq-b/seq") && svc.matches("web/seq-b/seq") && svc.matches("stk-1/seq"));
-        assert!(!svc.matches("seq-b"), "a stack alone is not a service");
-        let ssh = entry(TunnelTargetKind::Ssh, "n1", "lab-b", None, 22);
-        assert!(ssh.matches("lab-b") && ssh.matches(&ssh.server_id.to_string()));
-    }
 
     #[test]
     fn dial_addresses_and_roles() {
