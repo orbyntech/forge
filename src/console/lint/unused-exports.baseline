@@ -282,9 +282,6 @@ src/components/PlacementDialog.tsx PlacementRole
 src/components/SettingsLayout.tsx SettingsSection
 src/components/SettingsSections.tsx useSettings
 src/components/TagEditor.tsx TagChips
-src/components/TagEditor.tsx TagKind
-src/components/TagEditor.tsx useTagMap
-src/components/TagEditor.tsx useTags
 src/components/Traffic.tsx Flow
 src/components/Traffic.tsx NodeFlow
 src/components/Traffic.tsx TrafficReport
