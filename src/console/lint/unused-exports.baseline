@@ -245,7 +245,6 @@ src/app/terminals.tsx logSpecKey
 src/app/terminals.tsx popoutUrl
 src/app/toast.tsx ToastAction
 src/components/AdoptContainer.tsx serviceNameFrom
-src/components/AgentUpdates.tsx AutoUpdate
 src/components/AgentUpdates.tsx RolloutProgress
 src/components/ClusterModePicker.tsx DEFAULT_MODE
 src/components/ClusterModePicker.tsx MODES
@@ -279,7 +278,6 @@ src/components/Pager.tsx Paged
 src/components/Pins.tsx usePinToggle
 src/components/PlacementDialog.tsx PlacementRole
 src/components/SettingsLayout.tsx SettingsSection
-src/components/SettingsSections.tsx useSettings
 src/components/TagEditor.tsx TagChips
 src/components/Traffic.tsx Flow
 src/components/Traffic.tsx NodeFlow

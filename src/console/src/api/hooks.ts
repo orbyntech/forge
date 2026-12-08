@@ -1476,10 +1476,16 @@ export const useServicePorts = (service: string | undefined, kind: "app" | "stac
     retry: false,
   });
 
+/** Query key of a node's terminal logins. */
+export const serverLoginsKey = (server: string | undefined) => ["server-logins", server] as const;
+
+/** Replaces the logins saved for a node. */
+export const saveServerLogins = (server: string, logins: string[]) => api("PUT", `/api/v1/servers/${server}/logins`, { logins });
+
 /** Accounts a terminal can log in as on a node: saved for the node, and reported by it. */
 export const useServerLogins = (server: string | undefined) =>
   useQuery({
-    queryKey: ["server-logins", server],
+    queryKey: serverLoginsKey(server),
     queryFn: () => get<{ logins: string[]; saved?: string[]; discovered?: string[] }>(`/api/v1/servers/${server}/logins`),
     enabled: !!server,
   });

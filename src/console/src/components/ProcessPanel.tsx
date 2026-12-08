@@ -13,63 +13,13 @@
  * class on Windows (D-080). The server asks for MFA step-up and the node
  * refuses protected processes and reused PIDs.
  */
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowDown, Gauge, RefreshCw, Search, Skull, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { get, post } from "../api/client";
+import { useProcesses, useSetProcessPriority, useSignalProcess, type Proc, type SortKey } from "../api/processes";
 import { errorText, useToast } from "../app/toast";
 import { Button, Confirm, Field, Input, Modal, RowMenu, Select, Switch, type RowAction } from "./ui";
 import { readPref, writePref } from "../app/prefs";
-
-type SortKey = "cpu" | "mem" | "pid" | "time" | "name";
-
-interface Proc {
-  pid: number;
-  ppid: number | null;
-  user: string;
-  /** htop letter on Linux; null on Windows. */
-  state: string | null;
-  cpu: number;
-  mem: number;
-  virt: number;
-  mem_pct: number;
-  time: number;
-  /** Start time, epoch seconds: actions name it so a reused PID is never hit. */
-  started: number;
-  /** Linux only. */
-  nice?: number | null;
-  name: string;
-  cmd: string;
-}
-
-/** What the node can do to a process (absent on older agents). */
-interface ProcessCapabilities {
-  signals: string[];
-  tree: boolean;
-  nice: boolean;
-  priority_classes: string[];
-}
-
-interface Snapshot {
-  summary: {
-    os?: string;
-    cpus: number[];
-    cpu_total: number;
-    /** Null on Windows, which has no load average. */
-    load: [number, number, number] | null;
-    mem_total: number;
-    mem_used: number;
-    swap_total: number;
-    swap_used: number;
-    tasks: number;
-    running: number;
-    uptime: number;
-  };
-  matched: number;
-  processes: Proc[];
-  actions?: ProcessCapabilities;
-}
 
 const SIGNAL_LABEL: Record<string, string> = { term: "Send SIGTERM", kill: "Send SIGKILL", hup: "Send SIGHUP", int: "Send SIGINT" };
 const CLASS_LABEL: Record<string, string> = {
@@ -151,8 +101,7 @@ function SignalDialog({ pending, windows, onClose, onDone, serverId }: { pending
   const toast = useToast();
   const [tree, setTree] = useState(pending.tree);
   const p = pending.proc;
-  const m = useMutation({
-    mutationFn: () => post<{ affected?: number[] }>(`/api/v1/servers/${serverId}/processes/${p.pid}/signal`, { start_time: p.started, signal: pending.signal, tree }),
+  const m = useSignalProcess(serverId, {
     onSuccess: (r) => {
       const n = r.affected?.length ?? 1;
       toast(windows ? `${pending.signal === "kill" ? "Ended" : "Asked to close"} ${n === 1 ? p.name : `${n} processes`}` : `Sent SIG${pending.signal.toUpperCase()} to ${n === 1 ? p.name : `${n} processes`}`);
@@ -168,7 +117,7 @@ function SignalDialog({ pending, windows, onClose, onDone, serverId }: { pending
       title={title}
       confirmLabel={title}
       busy={m.isPending}
-      onConfirm={() => m.mutate()}
+      onConfirm={() => m.mutate({ pid: p.pid, body: { start_time: p.started, signal: pending.signal, tree } })}
       body={
         <div className="space-y-3">
           <p>
@@ -196,8 +145,7 @@ function PriorityDialog({ proc, windows, classes, onClose, onDone, serverId }: {
   const [cls, setCls] = useState("normal");
   const n = Number(nice);
   const valid = windows ? classes.includes(cls) : Number.isInteger(n) && n >= -20 && n <= 19 && nice.trim() !== "";
-  const m = useMutation({
-    mutationFn: () => post(`/api/v1/servers/${serverId}/processes/${proc.pid}/priority`, windows ? { start_time: proc.started, class: cls } : { start_time: proc.started, nice: n }),
+  const m = useSetProcessPriority(serverId, {
     onSuccess: () => {
       toast(windows ? `${proc.name}: priority ${CLASS_LABEL[cls] ?? cls}` : `${proc.name}: nice ${n}`);
       onDone();
@@ -227,7 +175,7 @@ function PriorityDialog({ proc, windows, classes, onClose, onDone, serverId }: {
         )}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!valid || m.isPending} onClick={() => m.mutate()}>
+          <Button variant="primary" disabled={!valid || m.isPending} onClick={() => m.mutate({ pid: proc.pid, body: windows ? { start_time: proc.started, class: cls } : { start_time: proc.started, nice: n } })}>
             Apply
           </Button>
         </div>
@@ -261,15 +209,7 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
     writePref(KEY, String(interval));
   }, [interval]);
 
-  const q = useQuery({
-    queryKey: ["processes", serverId, sort, remoteFilter],
-    queryFn: () =>
-      get<Snapshot>(`/api/v1/servers/${serverId}/processes?sort=${sort}&limit=150&filter=${encodeURIComponent(remoteFilter)}`),
-    enabled: online && visible,
-    refetchInterval: online && visible ? interval : false,
-    placeholderData: (prev) => prev,
-    retry: false,
-  });
+  const q = useProcesses(serverId, sort, remoteFilter, online && visible ? interval : false);
   const data = q.data;
 
   const rows = useMemo(() => {

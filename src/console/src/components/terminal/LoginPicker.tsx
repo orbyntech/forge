@@ -5,11 +5,11 @@
  * the highlighted entry. "Save for this node" adds a typed login to the
  * node's list (needs server.manage; the server checks).
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Search, SquareTerminal, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { api, get } from "../../api/client";
+import { saveServerLogins, serverLoginsKey, useServerLogins } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Modal } from "../ui";
 import { readJsonPref, writeJsonPref } from "../../app/prefs";
@@ -35,11 +35,7 @@ export function rememberLogin(nodeId: string, login: string) {
 export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; onPick: (login: string) => void; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const logins = useQuery({
-    queryKey: ["server-logins", node?.id],
-    queryFn: () => get<{ logins: string[]; saved?: string[]; discovered?: string[] }>(`/api/v1/servers/${node!.id}/logins`),
-    enabled: !!node,
-  }).data;
+  const logins = useServerLogins(node?.id).data;
   const saved = logins ? (logins.saved ?? logins.logins) : undefined;
   const discovered = logins?.discovered;
   const [q, setQ] = useState("");
@@ -71,8 +67,8 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
     if (!node) return;
     if (persist && !(saved ?? []).includes(login)) {
       try {
-        await api("PUT", `/api/v1/servers/${node.id}/logins`, { logins: [...(saved ?? []), login] });
-        void qc.invalidateQueries({ queryKey: ["server-logins", node.id] });
+        await saveServerLogins(node.id, [...(saved ?? []), login]);
+        void qc.invalidateQueries({ queryKey: serverLoginsKey(node.id) });
       } catch (e) {
         toast(`Not saved for this node: ${errorText(e)}`, "error");
       }

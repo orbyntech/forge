@@ -202,7 +202,7 @@ export interface SaveResult {
 export const saveFile = (serverId: string, root: string, path: string, content: Uint8Array, version?: string) =>
   post<SaveResult>(`${base(serverId)}/save`, { root, path, content_b64: encodeB64(content), version });
 
-export const listTrash = (serverId: string, root: string) =>
+const listTrash = (serverId: string, root: string) =>
   get<{ entries: TrashEntry[] }>(`${base(serverId)}/trash?root=${enc(root)}`).then((r) => r.entries ?? []);
 export const restoreTrash = (serverId: string, root: string, id: string, overwrite = false) =>
   post(`${base(serverId)}/trash/restore`, { root, id, overwrite });
@@ -465,19 +465,43 @@ export interface IssuedGrant {
   connection: { protocol: "SFTP"; host: string; port: number; username: string; password: string; expires_at: number; fingerprint: string };
 }
 
-export const sftpInfo = (serverId: string) => get<SftpInfo>(`${base(serverId)}/sftp`);
-export const listGrants = (serverId: string) => get<{ grants: FileGrant[] }>(`${base(serverId)}/grants`).then((r) => r.grants ?? []);
+const sftpInfo = (serverId: string) => get<SftpInfo>(`${base(serverId)}/sftp`);
+const listGrants = (serverId: string) => get<{ grants: FileGrant[] }>(`${base(serverId)}/grants`).then((r) => r.grants ?? []);
 export const createGrant = (serverId: string, g: NewGrant) => post<IssuedGrant>(`${base(serverId)}/grants`, g);
 export const revokeGrant = (serverId: string, id: string) => post<FileGrant>(`${base(serverId)}/grants/${enc(id)}/revoke`, {});
 export const updateGrant = (serverId: string, id: string, c: GrantChanges) => api<FileGrant>("PATCH", `${base(serverId)}/grants/${enc(id)}`, c);
 export const resetGrantPassword = (serverId: string, id: string) => post<IssuedGrant>(`${base(serverId)}/grants/${enc(id)}/reset-password`, {});
 /** Grants across the fleet that the caller may see. */
-export const listAllGrants = (f: { server?: string; status?: string; q?: string } = {}) => {
+const listAllGrants = (f: { server?: string; status?: string; q?: string } = {}) => {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(f)) if (v) q.set(k, v);
   const s = q.toString();
   return get<{ grants: FileGrant[] }>(`/api/v1/files/grants${s ? `?${s}` : ""}`).then((r) => (Array.isArray(r.grants) ? r.grants : []));
 };
+
+/** Query keys of SFTP access. Grants of one node sit under `["file-grants"]`, the fleet list under `["all-file-grants"]`. */
+export const grantKeys = {
+  sftpInfo: (serverId: string) => ["sftp-info", serverId] as const,
+  node: (serverId: string) => ["file-grants", serverId] as const,
+  nodeAll: ["file-grants"] as const,
+  fleet: (status: string) => ["all-file-grants", status] as const,
+  fleetAll: ["all-file-grants"] as const,
+};
+
+/** Whether a node's SFTP gateway is on, and how to connect. */
+export const useSftpInfo = (serverId: string) => useQuery({ queryKey: grantKeys.sftpInfo(serverId), queryFn: () => sftpInfo(serverId), retry: false });
+
+/** A node's grants, once the gateway is known to be on. */
+export const useNodeGrants = (serverId: string, enabled: boolean) =>
+  useQuery({ queryKey: grantKeys.node(serverId), queryFn: () => listGrants(serverId), retry: false, enabled });
+
+/** Grants across the fleet with this status, refreshed every 30 s. */
+export const useFleetGrants = (status: string) =>
+  useQuery({ queryKey: grantKeys.fleet(status), queryFn: () => listAllGrants({ status }), retry: false, refetchInterval: 30_000 });
+
+/** A root's trash. */
+export const useTrash = (serverId: string, root: string) =>
+  useQuery({ queryKey: ["file-trash", serverId, root], queryFn: () => listTrash(serverId, root), retry: false });
 
 // ---- permissions, archives and bulk actions -------------------------------------
 

@@ -11,14 +11,24 @@ import { useState } from "react";
 
 import {
   accessErrorText,
-  apiKeyList as normKeys,
   serviceAccountTokensKey,
   useApiKeys,
   useCreateApiKey,
   useRevokeApiKey,
   type ApiKey,
 } from "../api/accessControl";
-import { ApiError, api, get, post } from "../api/client";
+import { ApiError } from "../api/client";
+import {
+  settingsKeys,
+  useCreateServiceAccount,
+  useDeleteSetting,
+  usePutSetting,
+  useRevokeServiceAccountToken,
+  useServiceAccountTokens,
+  useServiceAccounts,
+  useSettings,
+  type ServiceAccount,
+} from "../api/settings";
 import { errorText, useToast } from "../app/toast";
 import { TokenAccess, type ScopeGrant } from "./access/TokenAccess";
 import {
@@ -43,42 +53,8 @@ import {
   time,
   useRowMenu,
 } from "./ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
-interface SettingsDoc {
-  instance: {
-    version: string;
-    public_url: string | null;
-    node_public_url: string;
-    agent_public_url: string;
-    cookie_secure: boolean;
-    data_dir: string;
-  };
-  auth: {
-    local_passwords: boolean;
-    oidc: {
-      issuer_url: string;
-      client_id: string;
-      auto_provision: boolean;
-    } | null;
-    users: number;
-    users_with_mfa: number;
-    mfa_required_for: string[];
-    /** Whether this server requires MFA (`forge-server mfa on|off`); absent on older servers. */
-    mfa_required?: boolean;
-    /** `[security] allow_elevated_tokens`; absent on older servers. */
-    allow_elevated_tokens?: boolean;
-  };
-  values: { key: string; value: string }[];
-}
-
-export const useSettings = () =>
-  useQuery({
-    queryKey: ["settings"],
-    queryFn: () => get<SettingsDoc>("/api/v1/settings"),
-    retry: false,
-    staleTime: 30_000,
-  });
 /** Workspace settings are for administrators: the server answers 403 to everyone else. */
 export function useIsWorkspaceAdmin(): boolean {
   const s = useSettings();
@@ -244,26 +220,15 @@ export function SignInPanel() {
 }
 
 export function BusinessSettingsPanel() {
-  const qc = useQueryClient();
   const toast = useToast();
   const s = useSettings();
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
-  const put = useMutation({
-    mutationFn: (b: { key: string; value: string }) =>
-      api<void>("PUT", `/api/v1/settings/${encodeURIComponent(b.key)}`, {
-        value: b.value,
-      }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["settings"] }),
+  const put = usePutSetting({
     onError: (e) => toast(errorText(e), "error"),
   });
-  const del = useMutation({
-    mutationFn: (k: string) =>
-      api<void>("DELETE", `/api/v1/settings/${encodeURIComponent(k)}`),
-    onSuccess: (_, k) => {
-      toast(`${k} deleted`);
-      void qc.invalidateQueries({ queryKey: ["settings"] });
-    },
+  const del = useDeleteSetting({
+    onSuccess: (_, k) => toast(`${k} deleted`),
     onError: (e) => toast(errorText(e), "error"),
   });
   const rm = useRowMenu();
@@ -764,77 +729,18 @@ function NewKeyDialog({
 
 // ------------------------------------------------------------ service accounts
 
-interface ServiceAccount {
-  id: string;
-  name: string;
-  description: string;
-  disabled: boolean;
-  owner: string | null;
-  owner_inactive: boolean;
-  tokens: number;
-  last_used_at: number | null;
-}
-
-function normAccounts(raw: unknown): ServiceAccount[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((x) => {
-    const r = x && typeof x === "object" ? (x as Record<string, unknown>) : {};
-    if (typeof r.id !== "string" || !r.id) return [];
-    const n = (v: unknown) =>
-      typeof v === "number" && Number.isFinite(v) ? v : null;
-    return [
-      {
-        id: r.id,
-        name: typeof r.name === "string" && r.name ? r.name : r.id.slice(0, 8),
-        description: typeof r.description === "string" ? r.description : "",
-        disabled: r.disabled === true,
-        owner: typeof r.owner === "string" && r.owner ? r.owner : null,
-        owner_inactive: r.owner_inactive === true,
-        tokens: n(r.tokens) ?? 0,
-        last_used_at: n(r.last_used_at),
-      },
-    ];
-  });
-}
-
-const SA_KEY = ["service-accounts"] as const;
-
-/** Service accounts; `null` data when the caller may not see them or the server has none (older server). */
-function useServiceAccounts() {
-  return useQuery({
-    queryKey: SA_KEY,
-    retry: false,
-    staleTime: 15_000,
-    queryFn: () =>
-      get<unknown>("/api/v1/service-accounts")
-        .then(normAccounts)
-        .catch((e: unknown) => {
-          if (e instanceof ApiError && [403, 404, 405].includes(e.status))
-            return null;
-          throw e;
-        }),
-  });
-}
-
 export function ServiceAccountsPanel() {
   const q = useServiceAccounts();
-  const qc = useQueryClient();
   const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [f, setF] = useState({ name: "", description: "" });
   const [open, setOpen] = useState<ServiceAccount>();
   const rm = useRowMenu();
-  const create = useMutation({
-    mutationFn: () =>
-      post<unknown>("/api/v1/service-accounts", {
-        name: f.name.trim(),
-        description: f.description.trim(),
-      }),
+  const create = useCreateServiceAccount({
     onSuccess: () => {
       toast(`svc-${f.name.trim()} created`);
       setCreating(false);
       setF({ name: "", description: "" });
-      void qc.invalidateQueries({ queryKey: SA_KEY });
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -932,7 +838,10 @@ export function ServiceAccountsPanel() {
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            create.mutate();
+            create.mutate({
+              name: f.name.trim(),
+              description: f.description.trim(),
+            });
           }}
         >
           <Field
@@ -999,26 +908,20 @@ export function ServiceAccountsPanel() {
 function ServiceAccountTokens({ account }: { account: ServiceAccount }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const base = `/api/v1/service-accounts/${encodeURIComponent(account.id)}/tokens`;
-  const key = serviceAccountTokensKey(account.id);
-  const tokens = useQuery({
-    queryKey: key,
-    queryFn: () => get<unknown>(base).then(normKeys),
-  });
+  const tokens = useServiceAccountTokens(account.id);
   const [issuing, setIssuing] = useState(false);
   const [shown, setShown] = useState<string>();
   const [revoking, setRevoking] = useState<ApiKey>();
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: key });
-    void qc.invalidateQueries({ queryKey: SA_KEY });
+    void qc.invalidateQueries({
+      queryKey: serviceAccountTokensKey(account.id),
+    });
+    void qc.invalidateQueries({ queryKey: settingsKeys.serviceAccounts });
   };
-  const revoke = useMutation({
-    mutationFn: (id: string) =>
-      api<void>("DELETE", `${base}/${encodeURIComponent(id)}`),
+  const revoke = useRevokeServiceAccountToken(account.id, {
     onSuccess: () => {
       toast("Token revoked");
       setRevoking(undefined);
-      refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
   });

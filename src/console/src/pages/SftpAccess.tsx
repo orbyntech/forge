@@ -1,8 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import { FolderLock } from "lucide-react";
 import { useState } from "react";
 
-import { listAllGrants } from "../api/files";
+import { useFleetGrants } from "../api/files";
 import { GrantList } from "../components/files/GrantList";
 import { Empty, ErrorNote, PageHeader, SearchInput, Select, Skeleton } from "../components/ui";
 
@@ -11,7 +10,7 @@ export function SftpAccess() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [server, setServer] = useState("");
-  const grants = useQuery({ queryKey: ["all-file-grants", status], queryFn: () => listAllGrants({ status }), retry: false, refetchInterval: 30_000 });
+  const grants = useFleetGrants(status);
   const all = grants.data ?? [];
   const nodes = [...new Map(all.map((g) => [g.server_id, g.server_name ?? g.server_id])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const needle = q.trim().toLowerCase();

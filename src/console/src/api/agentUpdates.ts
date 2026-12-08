@@ -1,9 +1,11 @@
 // Agent versions and what an update would do on each node
 // (`GET /api/v1/agents/versions`).
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { get } from "./client";
+import { ApiError, api, get, post } from "./client";
+import type { MutationCallbacks } from "./mutation";
+import type { Job } from "./types";
 
 /** What an agent update would do on a node, from the server's verdict. */
 export type UpdateVerdict = "will_update" | "needs_reinstall" | "offline" | "ahead" | "current" | "unknown";
@@ -46,7 +48,7 @@ export interface AgentVersions {
   nodes: AgentVersionRow[];
 }
 
-export const agentUpdateKeys = {
+const agentUpdateKeys = {
   versions: ["agent-versions"] as const,
   autoUpdate: ["agent-auto-update"] as const,
 };
@@ -57,6 +59,8 @@ const ISSUES: readonly UpdateIssue[] = ["not_linux", "no_agent_build", "no_syste
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const optStr = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const issues = (v: unknown): UpdateIssue[] =>
   (Array.isArray(v) ? v : []).map((x) => (ISSUES as readonly unknown[]).includes(x) ? (x as UpdateIssue) : "unknown");
 
@@ -111,3 +115,111 @@ export const ISSUE_TEXT: Record<UpdateIssue, string> = {
   ephemeral_container: "Updates last until the container is recreated",
   unknown: "Reported by a newer agent",
 };
+
+// ------------------------------------------------------------------ updates and rollouts
+
+/** What `POST /agents/update` started and refused. */
+interface AgentUpdateStarted {
+  jobs?: { server_id: string; job_id: string }[];
+  refused?: { server_id: string; error: string }[];
+}
+
+/** Updates the agents on these nodes now; jobs and versions refresh on success. */
+export function useUpdateAgents(cb?: MutationCallbacks<string[], AgentUpdateStarted>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => post<AgentUpdateStarted>("/api/v1/agents/update", { server_ids: ids }),
+    onSuccess: (r, ids) => {
+      cb?.onSuccess?.(r, ids);
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
+      void qc.invalidateQueries({ queryKey: agentUpdateKeys.versions });
+    },
+    onError: (e, ids) => cb?.onError?.(e, ids),
+  });
+}
+
+/** What `POST /agents/rollouts` started. */
+interface RolloutStarted {
+  job?: Job;
+  target?: string;
+  nodes?: number;
+  batches?: number;
+}
+
+/** Starts a batched agent rollout; jobs refresh after the caller's `onSuccess` toast. */
+export function useStartAgentRollout(cb?: MutationCallbacks<{ server_ids: string[]; batch: number }, RolloutStarted>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { server_ids: string[]; batch: number }) => post<RolloutStarted>("/api/v1/agents/rollouts", b),
+    onSuccess: (r, b) => {
+      cb?.onSuccess?.(r, b);
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
+    },
+    onError: (e, b) => cb?.onError?.(e, b),
+  });
+}
+
+// ------------------------------------------------------------------ automatic updates
+
+/** Automatic agent updates: the window, the batch size and the last run. */
+export interface AutoUpdate {
+  enabled: boolean;
+  days: string[];
+  start: string;
+  end: string;
+  batch: number;
+  timezone: string;
+  enabled_by: string | null;
+  last_target: string | null;
+  last_job: string | null;
+  last_error: string | null;
+}
+
+/** Weekdays in the order the window picker shows them. */
+export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+
+function normAuto(raw: unknown): AutoUpdate {
+  const r = rec(raw);
+  return {
+    enabled: r.enabled === true,
+    days: (Array.isArray(r.days) ? r.days : []).filter((d): d is string => typeof d === "string" && (DAYS as readonly string[]).includes(d)),
+    start: str(r.start) || "02:00",
+    end: str(r.end) || "05:00",
+    batch: num(r.batch) ?? 1,
+    timezone: str(r.timezone) || "UTC",
+    enabled_by: optStr(r.enabled_by),
+    last_target: optStr(r.last_target),
+    last_job: optStr(r.last_job),
+    last_error: optStr(r.last_error),
+  };
+}
+
+/** Automatic-update settings; `null` data when the server has no such endpoint (older server). */
+export function useAutoUpdate() {
+  return useQuery({
+    queryKey: agentUpdateKeys.autoUpdate,
+    queryFn: () =>
+      get<unknown>("/api/v1/agents/auto-update")
+        .then(normAuto)
+        .catch((e: unknown) => {
+          if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return null;
+          throw e;
+        }),
+    staleTime: 15_000,
+    refetchInterval: 60_000,
+  });
+}
+
+/** Saves the automatic-update window; the cache takes the server's answer. */
+export function useSaveAutoUpdate(cb?: MutationCallbacks<AutoUpdate, AutoUpdate>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: AutoUpdate) =>
+      api<unknown>("PUT", "/api/v1/agents/auto-update", { enabled: a.enabled, days: a.days, start: a.start, end: a.end, batch: a.batch }).then(normAuto),
+    onSuccess: (a, args) => {
+      qc.setQueryData(agentUpdateKeys.autoUpdate, a);
+      cb?.onSuccess?.(a, args);
+    },
+    onError: (e, args) => cb?.onError?.(e, args),
+  });
+}
