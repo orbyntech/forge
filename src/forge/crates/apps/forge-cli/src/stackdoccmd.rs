@@ -380,4 +380,36 @@ mod tests {
         assert_eq!(e.exit, Exit::General);
         assert!(e.message.starts_with("spec.compose.file:"), "{}", e.message);
     }
+
+    #[test]
+    fn plan_bodies_keep_their_wire_form() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("compose.yaml"), "services:\n  web:\n    image: nginx\n").unwrap();
+        std::fs::write(dir.path().join("prod.env"), "A=1\n").unwrap();
+        let doc = dir.path().join("forge.stack.yaml");
+        let text = "apiVersion: forge/v1\nkind: Stack\nmetadata: { name: orders, environment: prod }\nspec:\n  compose: { file: compose.yaml, envFile: prod.env }\n";
+        std::fs::write(&doc, text).unwrap();
+
+        let args = StackDocArgs { file: doc.display().to_string(), environment: Some("staging".into()) };
+        let l = load(&args).unwrap();
+        assert_eq!(
+            body(&l, &args).ok(),
+            Some(json!({
+                "document": text, "compose": "services:\n  web:\n    image: nginx\n",
+                "env": "A=1\n", "environment": "staging",
+            }))
+        );
+
+        let inline = "apiVersion: forge/v1\nkind: Stack\nmetadata: { name: orders, environment: prod }\nspec:\n  compose:\n    inline: |\n      services:\n        web:\n          image: nginx\n";
+        std::fs::write(&doc, inline).unwrap();
+        let args = StackDocArgs { file: doc.display().to_string(), environment: None };
+        let l = load(&args).unwrap();
+        assert_eq!(
+            body(&l, &args).ok(),
+            Some(json!({
+                "document": inline, "compose": "services:\n  web:\n    image: nginx\n",
+                "env": null, "environment": null,
+            }))
+        );
+    }
 }

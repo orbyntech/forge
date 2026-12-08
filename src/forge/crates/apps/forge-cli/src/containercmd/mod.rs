@@ -12,6 +12,9 @@ mod service;
 mod templates;
 mod webhooks;
 
+#[cfg(test)]
+mod tests;
+
 pub use cluster::*;
 pub use common::*;
 pub use docker_commands::*;
