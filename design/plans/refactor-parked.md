@@ -90,6 +90,15 @@ one with a 400. They are not moved, and their CLI copies stay as they are:
 | `NewAssignment` | `POST /access/assignments` | `api/access.rs` | `profilescmd/profiles.rs` (`user_id` from a raw id) |
 | `WebhookBody` | `POST /webhooks`, `PUT /webhooks/{id}` | `api/webhooks.rs` | `containercmd/webhooks.rs` (`--stack` into `StackId`) |
 | `ObjectInput` | `POST /clusters/{id}/swarm/objects` | `api/swarm_stacks.rs` | `swarmcmd/objects.rs` (`--from-vault` into `vault_item_id`; also holds a forge-catalog type) |
+| `AdoptBody` | `POST /services/adopt` | `api/services/adopt.rs` | `rescmd/services.rs` (`resolve_environment` passes id-like text through) |
+| `FileInput` | `POST /services/plan`, `/services/apply` | `api/service_files.rs` | `servicefilecmd.rs` (same `environment_id`) |
+| `Placement` | `PUT /services/{id}/instances` | `api/services/placement.rs` | `appspec` (pinned test uses `"s1"`, `"s2"` as server ids) |
+| `PreviewInput`, `CreateInput`, `FromTemplateInput` | `POST /stacks/preview`, `/stacks`, `/stacks/from-template` | `api/stacks/create.rs` | `rescmd/stacks.rs`, `containercmd/templates.rs` (`environment_id`) |
+| `CreateEnvironment`, `MoveEnvironment` | `POST /environments`, `PUT /environments/{id}/cluster` | `api/tenancy.rs` | `admincmd/settings.rs` (`cluster_id()`, `project_id()` pass id-like text through) |
+| `CreateBinding` | `POST /role-bindings` | `api/tenancy.rs` | `admincmd/access.rs` (`role` is a typed enum filled from user text) |
+| `CreateToken` | `POST /enrollment-tokens` | `api/servers.rs` | `admincmd/node_extra.rs` (`cluster_id()`) |
+| `EnableRequest` | `POST /servers/{id}/docker/endpoint` | `api/docker.rs` | `dockercmd.rs` (`--listen` text into `Option<IpAddr>`) |
+| `PolicyBody` | `POST /notification-policies`, `PUT …/{id}` | `api/notifications.rs` | `notifycmd` (`--rule` ids; also reads the stored policy into its own body, own enums) |
 
 Options:
 
@@ -100,7 +109,7 @@ Options:
   lines; no server change.
 - **(b) `String` ids in the shared types.** The CLI's behaviour stays, but
   each server handler must parse the ids itself, which edits server code
-  beyond the type move, in five handlers, and the OpenAPI schema loses the
+  beyond the type move, in about fifteen handlers, and the OpenAPI schema loses the
   `uuid` format hint where it had one.
 
 **Recommended: (a).** The id is wrong either way; the CLI says so sooner, and
