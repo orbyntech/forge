@@ -589,7 +589,7 @@ impl DeployService {
                 .put_instance(&ServiceInstance {
                     service_id: app.id,
                     server_id: *server,
-                    role: "active".into(),
+                    role: forge_core::model::InstanceRole::Active,
                     status: "pending".into(),
                     state: None,
                     last_job_id: None,

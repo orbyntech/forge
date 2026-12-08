@@ -142,6 +142,43 @@ async fn added_capabilities_need_stack_privileged() {
     assert_eq!(s, StatusCode::FORBIDDEN, "{r}");
 }
 
+/// C4 pins the placement role: `active` and `standby` are kept and returned
+/// as sent, and any other role is refused with the same 400 as before.
+#[tokio::test]
+async fn placement_roles_are_kept_and_others_are_refused() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let ns = environment(&admin).await;
+    let (a, b) = (node(&h).await, node(&h).await);
+    let (s, app) = admin.post("/api/v1/services", body(&ns, json!({}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{app}");
+    let path = format!("/api/v1/services/{}", app["id"].as_str().unwrap());
+
+    let bad = json!([{ "server_id": a.to_string(), "role": "primary" }]);
+    let (s, r) = admin.put(&format!("{path}/instances"), bad).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{r}");
+    assert!(r.to_string().contains("role must be active or standby"), "{r}");
+
+    let roles = json!([
+        { "server_id": a.to_string(), "role": "active" },
+        { "server_id": b.to_string(), "role": "standby" },
+    ]);
+    let (s, r) = admin.put(&format!("{path}/instances"), roles).await;
+    assert!(s.is_success(), "{r}");
+
+    let (_, got) = admin.get(&path).await;
+    let mut roles: Vec<(String, String)> = got["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| (i["server_id"].as_str().unwrap().to_owned(), i["role"].as_str().unwrap().to_owned()))
+        .collect();
+    roles.sort();
+    let mut want = vec![(a.to_string(), "active".to_owned()), (b.to_string(), "standby".to_owned())];
+    want.sort();
+    assert_eq!(roles, want);
+}
+
 #[tokio::test]
 async fn the_service_page_gets_its_console_urls_and_shell_targets() {
     use forge_core::ports::SiteRepository;

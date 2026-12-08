@@ -170,7 +170,7 @@ impl Resolver {
                     if copies.is_empty() {
                         out.push(Upstream {
                             address: host_port(&host, *port),
-                            standby: standby || i.role == "standby",
+                            standby: standby || i.role == forge_core::model::InstanceRole::Standby,
                             server_id: Some(sid),
                             state: i.state.clone(),
                             weight: 100,
@@ -185,7 +185,7 @@ impl Resolver {
                         let Some(p) = p else { continue };
                         out.push(Upstream {
                             address: host_port(&host, p),
-                            standby: standby || i.role == "standby",
+                            standby: standby || i.role == forge_core::model::InstanceRole::Standby,
                             server_id: Some(sid.clone()),
                             state: i.state.clone(),
                             weight: c.weight,

@@ -766,6 +766,18 @@ impl AuditEvent {
 mod tests {
     use super::*;
 
+    /// The stored and serialised names of an instance role do not change.
+    #[test]
+    fn instance_roles_keep_their_names() {
+        for (role, name) in [(InstanceRole::Active, "active"), (InstanceRole::Standby, "standby")] {
+            assert_eq!(role.as_str(), name);
+            assert_eq!(serde_json::to_value(role).unwrap(), serde_json::json!(name));
+            assert_eq!(name.parse::<InstanceRole>().unwrap(), role);
+        }
+
+        assert!("primary".parse::<InstanceRole>().is_err());
+    }
+
     #[test]
     fn agent_status_round_trips_and_rejects_unknown() {
         for st in [AgentStatus::Pending, AgentStatus::Online, AgentStatus::Offline, AgentStatus::Revoked] {
@@ -1025,13 +1037,46 @@ pub struct Service {
     pub adopted_id: Option<String>,
 }
 
+/// What a service's instance on a node is for. Stored and sent as
+/// `active` or `standby`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstanceRole {
+    /// Runs the service.
+    Active,
+    /// Kept ready on another node; its ports are not reserved.
+    Standby,
+}
+
+impl InstanceRole {
+    /// The stored and serialised name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Standby => "standby",
+        }
+    }
+}
+
+impl std::str::FromStr for InstanceRole {
+    type Err = crate::DomainError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "active" => Ok(Self::Active),
+            "standby" => Ok(Self::Standby),
+            other => Err(crate::DomainError::internal(format!("unknown instance role {other:?}"))),
+        }
+    }
+}
+
 /// Placement of a service on a node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceInstance {
     pub service_id: ServiceId,
     pub server_id: ServerId,
-    /// `active` or `standby`.
-    pub role: String,
+    pub role: InstanceRole,
     /// `pending`, `deploying`, `deployed`, `failed`, …
     pub status: String,
     /// Last state reported by the node, in the runtime's own words: systemd's

@@ -268,7 +268,7 @@ mod tests {
         let i = ServiceInstance {
             service_id: ServiceId::new(),
             server_id: ServerId::new(),
-            role: "active".into(),
+            role: forge_core::model::InstanceRole::Active,
             status: "failed".into(),
             state: None,
             last_job_id: None,

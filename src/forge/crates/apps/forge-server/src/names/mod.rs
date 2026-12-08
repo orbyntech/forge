@@ -416,7 +416,7 @@ async fn load_shared(state: &crate::platform::Platform, servers: &[Server]) -> R
     let instances = state.store.list_all_instances(None).await.map_err(e)?;
     let ids: Vec<ServiceId> = instances
         .iter()
-        .filter(|i| i.role != "standby")
+        .filter(|i| i.role != forge_core::model::InstanceRole::Standby)
         .map(|i| i.service_id)
         .collect::<HashSet<_>>()
         .into_iter()
@@ -580,7 +580,7 @@ async fn build_fleet(
     let environments: HashMap<_, _> =
         state.store.list_environments(ws, None).await.map_err(e)?.into_iter().map(|n| (n.id, n)).collect();
 
-    for i in shared.instances.iter().filter(|i| i.role != "standby") {
+    for i in shared.instances.iter().filter(|i| i.role != forge_core::model::InstanceRole::Standby) {
         let Some(cluster_id) = cluster_of.get(&i.server_id).copied() else { continue };
         let Some(app) = shared.apps.get(&i.service_id) else { continue };
         let Some(ns) = environments.get(&app.environment_id) else { continue };

@@ -532,7 +532,7 @@ async fn cluster_hosts(
         .ok()?;
     let mut apps: HashMap<ServiceId, Option<String>> = HashMap::new();
 
-    for i in instances.iter().filter(|i| i.role != "standby") {
+    for i in instances.iter().filter(|i| i.role != forge_core::model::InstanceRole::Standby) {
         let Some(ip) = ip_of(&i.server_id.to_string()) else { continue };
 
         if !members.iter().any(|m| m.id == i.server_id) {

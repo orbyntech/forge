@@ -278,7 +278,7 @@ async fn node_reports_become_instance_status_and_go_unknown_when_offline() {
             .put_instance(&forge_core::model::ServiceInstance {
                 service_id: id.parse().unwrap(),
                 server_id: node_id,
-                role: "active".into(),
+                role: forge_core::model::InstanceRole::Active,
                 status: "deployed".into(),
                 state: Some("running".into()),
                 last_job_id: None,
@@ -410,7 +410,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
         .put_instance(&forge_core::model::ServiceInstance {
             service_id: id.parse().unwrap(),
             server_id: node,
-            role: "active".into(),
+            role: forge_core::model::InstanceRole::Active,
             status: "deployed".into(),
             state: Some("running".into()),
             last_job_id: None,
@@ -571,7 +571,7 @@ async fn a_real_agent_runs_configured_checks_and_reports_them() {
         &forge_core::model::ServiceInstance {
             service_id: id.parse().unwrap(),
             server_id: node.parse().unwrap(),
-            role: "active".into(),
+            role: forge_core::model::InstanceRole::Active,
             status: "deployed".into(),
             state: Some("running".into()),
             last_job_id: None,
@@ -700,7 +700,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
         .put_instance(&forge_core::model::ServiceInstance {
             service_id,
             server_id: node,
-            role: "active".into(),
+            role: forge_core::model::InstanceRole::Active,
             status: "deployed".into(),
             state: Some("running".into()),
             last_job_id: None,
@@ -871,7 +871,7 @@ async fn a_policy_with_a_remote_target_carries_the_fleets_addresses() {
         .put_instance(&forge_core::model::ServiceInstance {
             service_id: id.parse().unwrap(),
             server_id: node,
-            role: "active".into(),
+            role: forge_core::model::InstanceRole::Active,
             status: "deployed".into(),
             state: Some("running".into()),
             last_job_id: None,

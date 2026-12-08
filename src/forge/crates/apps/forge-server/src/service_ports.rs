@@ -132,7 +132,10 @@ pub async fn catalogue(
     let instances = state.store.list_all_instances(None).await.map_err(e)?;
     let mut apps = HashMap::new();
 
-    for i in instances.iter().filter(|i| i.role != "standby" && by_id.contains_key(&i.server_id)) {
+    for i in instances
+        .iter()
+        .filter(|i| i.role != forge_core::model::InstanceRole::Standby && by_id.contains_key(&i.server_id))
+    {
         if let std::collections::hash_map::Entry::Vacant(v) = apps.entry(i.service_id) {
             v.insert(state.store.get_service(i.service_id).await.map_err(e)?);
         }
