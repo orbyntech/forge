@@ -6,7 +6,7 @@ import {
   EDIT_LIMIT,
   type FileRoot,
   READ_CHUNK,
-  type Revision,
+  type FileRevision,
   type TextKind,
   VIEW_LIMIT,
   baseName,
@@ -81,7 +81,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
   const [docKey, setDocKey] = useState(0);
   const [state, setState] = useState<"clean" | "saving" | "saved" | "validated">("clean");
   const [conflict, setConflict] = useState<{ current: string; version: string } | null>(null);
-  const [revisions, setRevisions] = useState<Revision[] | null>(null);
+  const [revisions, setRevisions] = useState<FileRevision[] | null>(null);
   const [busy, setBusy] = useState(false);
   // Files open as a preview; Edit switches to the editor.
   const [editing, setEditing] = useState(false);
@@ -185,7 +185,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
     }
   };
 
-  const loadRevision = async (rev: Revision) => {
+  const loadRevision = async (rev: FileRevision) => {
     if (!data || data.kind.kind !== "text") return;
     try {
       const r = await readRevision(serverId, root.id, path, rev.id);

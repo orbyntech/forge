@@ -153,11 +153,11 @@ src/api/server.ts serverKeys
 src/api/silences.ts normSilence
 src/api/silences.ts silenceKeys
 src/api/stacks.ts PreviewNode
-src/api/stacks.ts Revision
 src/api/stacks.ts ServiceState
 src/api/stacks.ts Severity
 src/api/stacks.ts StackKind
 src/api/stacks.ts StackNodeStatus
+src/api/stacks.ts StackRevision
 src/api/stacks.ts TemplateVariable
 src/api/stacks.ts flat
 src/api/stacks.ts normNode
@@ -323,8 +323,8 @@ src/components/filters/TimeRange.tsx rangeLabel
 src/components/health/CheckCard.tsx FieldError
 src/components/health/InstanceHealth.tsx HealthChecksList
 src/components/health/InstanceHealth.tsx overallStatus
-src/components/health/model.ts DiffLine
 src/components/health/model.ts MAX_YAML_BYTES
+src/components/health/model.ts PolicyChange
 src/components/health/model.ts compact
 src/components/health/model.ts wireCheck
 src/components/ingress/TargetEditor.tsx appPort

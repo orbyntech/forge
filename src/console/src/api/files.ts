@@ -84,7 +84,7 @@ export interface TrashEntry {
   kind: EntryKind;
 }
 
-export interface Revision {
+export interface FileRevision {
   id: string;
   saved_at: number;
   size: number;
@@ -209,7 +209,7 @@ export const restoreTrash = (serverId: string, root: string, id: string, overwri
 export const purgeTrash = (serverId: string, root: string, id?: string) => post(`${base(serverId)}/trash/purge`, { root, id });
 
 export const listRevisions = (serverId: string, root: string, path: string) =>
-  get<{ revisions: Revision[] }>(`${base(serverId)}/revisions?root=${enc(root)}&path=${enc(path)}`).then((r) => r.revisions ?? []);
+  get<{ revisions: FileRevision[] }>(`${base(serverId)}/revisions?root=${enc(root)}&path=${enc(path)}`).then((r) => r.revisions ?? []);
 export const readRevision = (serverId: string, root: string, path: string, revision: string) =>
   get<ReadResult>(`${base(serverId)}/revision?root=${enc(root)}&path=${enc(path)}&revision=${enc(revision)}`);
 
