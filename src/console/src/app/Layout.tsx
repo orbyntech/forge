@@ -1,6 +1,6 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { ScrollText, ShieldCheck, SquareTerminal } from "lucide-react";
-import { Suspense, lazy, useCallback, useState } from "react";
+import { type CSSProperties, Suspense, lazy, useCallback, useState } from "react";
 
 import { useLiveEvents, useVersion, useWorkspace } from "../api/hooks";
 import type { LiveEvent } from "../api/types";
@@ -9,7 +9,7 @@ import { CommandPalette } from "../components/CommandPalette";
 import { Header } from "../components/Header";
 import { JobsDrawer } from "../components/JobsDrawer";
 import { RouteProgress } from "../components/RouteProgress";
-import { Sidebar } from "../components/Sidebar";
+import { SIDEBAR_WIDTH, Sidebar } from "../components/Sidebar";
 import { usePrefs } from "./prefs";
 import { RouteGate } from "./RouteGate";
 import { StepUpProvider } from "./stepUp";
@@ -62,7 +62,7 @@ function Shell() {
           <div className="absolute inset-0 bg-black/40" />
         </div>
       )}
-      <div className={`flex min-w-0 flex-1 flex-col transition-[margin] ${sidebarCollapsed ? "md:ml-[56px]" : "md:ml-[216px]"}`}>
+      <div className="flex min-w-0 flex-1 flex-col transition-[margin] md:ml-(--sidebar-w)" style={{ "--sidebar-w": `${sidebarCollapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.open}px` } as CSSProperties}>
         <Header onJobs={openJobs} onMobileNav={() => setMobileNavAt(path)} />
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">
           <div className="mx-auto max-w-[1600px]">
