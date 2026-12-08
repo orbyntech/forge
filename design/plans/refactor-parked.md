@@ -57,3 +57,8 @@ Coverage limits what this buys: a recent server's document typed 231
 schemas over 345 paths; endpoints that return `Json<Value>` (R3) have no
 schema to generate from. The console-only part of U5 (the clashing type
 names) is done in its own PR.
+## Track 1: R1 step 2, typed refusal codes on the agent link
+
+- **What is parked.** Code-quality R1 step 2 adds error codes to `forge_proto::RefusalCode` so the server can tell agent refusals apart without reading their text.
+- **Why.** New codes change the agent wire format: an older server or agent would not know them.
+- **Decided.** Stays parked until the refactor is finished (maintainer, 2026-12-08). Issue #294 (fabric refusal codes never reach the control plane) belongs with it and stays open.

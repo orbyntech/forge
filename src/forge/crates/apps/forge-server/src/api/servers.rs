@@ -11,6 +11,7 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::views::ServerView;
 use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::auth::Ws;
@@ -33,7 +34,7 @@ pub async fn list(
     caller: Caller,
     Query(q): Query<ServerQuery>,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
-) -> ApiResult<Json<Vec<serde_json::Value>>> {
+) -> ApiResult<Json<Vec<ServerView>>> {
     use forge_core::tags::{FactsRepository, TagKind, TagRepository, has_all};
     let wanted: Vec<String> = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes())
         .filter(|(k, _)| k == "tag")
@@ -52,11 +53,8 @@ pub async fn list(
             continue;
         }
 
-        let f = crate::facts::with_live(&state.telemetry, s.id, facts.get(&s.id));
-        let mut v = serde_json::to_value(&s).unwrap_or_default();
-        v["facts"] = f;
-        v["tags"] = serde_json::json!(t);
-        out.push(v);
+        let facts = crate::facts::with_live(&state.telemetry, s.id, facts.get(&s.id));
+        out.push(ServerView { server: s, facts, tags: t, dns: None });
     }
 
     Ok(Json(out))
@@ -67,17 +65,16 @@ pub async fn get(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-) -> ApiResult<Json<serde_json::Value>> {
+) -> ApiResult<Json<ServerView>> {
     use forge_core::tags::{FactsRepository, TagKind, TagRepository};
     caller.authorize(Action::View, EntityRef::server(id)).await?;
     let s = state.store.get_server(id).await?;
     let facts = state.store.all_facts().await?;
-    let mut v = serde_json::to_value(&s).unwrap_or_default();
-    v["facts"] = crate::facts::with_live(&state.telemetry, id, facts.get(&id));
-    v["tags"] = serde_json::json!(state.store.tags_of(TagKind::Server, &id.to_string()).await?);
-    v["dns"] = super::names::of_node(&state, &s).await;
+    let facts = crate::facts::with_live(&state.telemetry, id, facts.get(&id));
+    let tags = state.store.tags_of(TagKind::Server, &id.to_string()).await?;
+    let dns = Some(super::names::of_node(&state, &s).await);
 
-    Ok(Json(v))
+    Ok(Json(ServerView { server: s, facts, tags, dns }))
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

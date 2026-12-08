@@ -10,6 +10,7 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::views::WorkspaceName;
 use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
@@ -67,9 +68,7 @@ pub async fn list(
         let fleet = crate::names::fleet(&state, ws).await.map_err(|e| ApiError::from(DomainError::internal(e)))?;
 
         for r in fleet.rows.iter().filter(|r| visible.contains_key(&r.server_id) && in_stack(r, app.as_deref())) {
-            let mut v = serde_json::to_value(r).unwrap_or_default();
-            v["workspace_id"] = json!(ws);
-            names.push(v);
+            names.push(WorkspaceName { row: r.clone(), workspace_id: ws });
         }
 
         for s in fleet.servers.iter().filter(|s| visible.contains_key(&s.id)) {

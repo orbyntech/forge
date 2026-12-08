@@ -63,3 +63,8 @@ a `DECISIONS.md` entry.
 | 2026-12-08 | C4 A4 | The `apikey:` prefix on a key's stand-in `Session.id_hash` | `Caller::sign_in()` returns `SignIn { Session(hash), ApiKey(id) }`, set where each caller is built; auditing, `still_signed_in`, tunnels and the remote-session registry match on it. The stand-in value stays but nothing parses it | Smaller than the four-variant `SessionOrigin` A4 suggests: the code only ever needs to tell keys from sessions. Security review found no issue. |
 | 2026-12-08 | C4 A4 | `auth.rs` would pass 500 lines | Move `still_signed_in` and `token_mfa` to `auth/sign_in.rs` first (move-only commit) | The file-size rule. |
 | 2026-12-08 | C4 R1 | `CommandExecutor` errors | `execute` returns `CommandError` and `open_exec` returns `AgentResult`; only agent updates report codes, as before | Same wire output; that fabric codes never reach the server is filed as #294. |
+| 2026-12-08 | C4 R3 | Serialise-then-patch in the server's node, token and name responses | Flattened view structs in `api/views/` (record fields plus the extra ones); pinned against the old patched output | Same JSON; key order may differ, which JSON ignores. |
+| 2026-12-08 | C4 R3 | `alerts.rs` `get_rule` (adds `condition`) | Left for the alerts step | The file is over 500 lines; nothing is added to it before it is split. |
+| 2026-12-08 | C4 R3 | The other `Json<Value>` handlers | Typed in S7 to S12, when each area's handlers move behind its service | Typing them now would touch each file twice. |
+| 2026-12-08 | C4 R3 | Types shared with the CLI | Asked the maintainer: a new crate is needed (D-077 keeps schemars out of forge-core); approved the same day as `forge-api-types` | |
+| 2026-12-08 | C4 R1 | New `RefusalCode` values | Parked | A wire format change. |
