@@ -408,14 +408,14 @@ fn a_pushed_policy_replaces_the_descriptor_of_a_deployed_app() {
     };
 
     // Not deployed here: refused.
-    assert!(apply_in(dir.path(), &spec("api", 9)).unwrap_err().contains("not deployed"));
+    assert!(apply_in(dir.path(), &spec("api", 9)).unwrap_err().to_string().contains("not deployed"));
     save(dir.path(), &svc("api", Some(8080))).unwrap();
     assert_eq!(apply_in(dir.path(), &spec("api", 9)).unwrap()["revision"], 42);
     let d = load_all(dir.path()).pop().unwrap();
     assert_eq!((d.revision, d.policy.liveness.len(), d.default_checks), (42, 1, true));
 
     // An invalid policy and a bad name are refused.
-    assert!(apply_in(dir.path(), &spec("api", 0)).unwrap_err().contains("invalid health policy"));
+    assert!(apply_in(dir.path(), &spec("api", 0)).unwrap_err().to_string().contains("invalid health policy"));
     assert!(apply_in(dir.path(), &spec("../x", 9)).is_err());
 }
 

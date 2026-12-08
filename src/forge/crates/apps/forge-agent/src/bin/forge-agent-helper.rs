@@ -16,6 +16,7 @@
 
 use std::io::{BufRead, Write};
 
+use forge_agent::error::AgentError;
 use forge_agent::helper::{HelperRequest, HelperResponse};
 use forge_agent::helper_trust::{self, Trust};
 use forge_agent::service;
@@ -35,7 +36,7 @@ async fn capabilities(container_exec: bool) -> HelperResponse {
         docker_version: docker_version().await,
         log_listener_blocked: listener_blocked().await,
     };
-    data(serde_json::to_value(caps).map_err(|e| e.to_string()))
+    data(serde_json::to_value(caps).map_err(AgentError::from))
 }
 
 /// The Docker Engine version, for the `docker_version` fact (the server
@@ -92,7 +93,7 @@ async fn server_pins(pin: Option<helper_trust::Pin>, keys: String) -> HelperResp
         let public = forge_secrets::crypto::b64url_decode(&pin.command_public_key).ok_or("bad pinned command key")?;
         let path = std::path::Path::new(forge_agent::pins::SYSTEM_DIR).join(forge_agent::pins::FILE);
         let changed = forge_agent::pins::apply_signed(&path, &signed, &public, &pin.server_id, SystemClock.now())
-            .map_err(|e| e.to_string())?;
+            .map_err(AgentError::from)?;
 
         if changed {
             tracing::info!(path = %path.display(), "control-plane key pins updated from Forge's announcement");
@@ -200,13 +201,13 @@ async fn handle(
             .await;
 
             match stored {
-                Ok(Ok(applied)) => data(serde_json::to_value(applied).map_err(|e| e.to_string())),
+                Ok(Ok(applied)) => data(serde_json::to_value(applied).map_err(AgentError::from)),
                 Ok(Err(e)) => HelperResponse::failed(e.to_string()),
                 Err(e) => HelperResponse::failed(e.to_string()),
             }
         }
         HelperRequest::HealthCheck { check } => {
-            data(serde_json::to_value(health.run(&check).await).map_err(|e| e.to_string()))
+            data(serde_json::to_value(health.run(&check).await).map_err(AgentError::from))
         }
         HelperRequest::Site { action, spec } => data(forge_agent::sites::site_action(&action, &spec).await),
         HelperRequest::Dns { dns } => data(forge_agent::sites::dns_action(&dns).await),

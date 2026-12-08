@@ -69,6 +69,9 @@ pub enum AgentError {
     #[cfg(target_os = "linux")]
     #[error(transparent)]
     BusCall(Box<zbus::fdo::Error>),
+    /// The control plane's key pins could not be read or changed.
+    #[error(transparent)]
+    Pin(#[from] crate::pins::PinError),
     /// A blocking task panicked or was cancelled.
     #[error(transparent)]
     Join(#[from] tokio::task::JoinError),

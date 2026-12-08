@@ -11,6 +11,7 @@ use prost::Message;
 use tokio::sync::{mpsc, watch};
 
 use crate::config::{AgentConfig, AgentIdentity, StatePaths};
+use crate::error::AgentError;
 use crate::executor::{CommandExecutor, LocalExecutor};
 use crate::link::{Endpoint, Link};
 use crate::policy::LocalPolicy;
@@ -445,12 +446,12 @@ impl Agent {
             );
             tokio::spawn(async move {
                 let pipe = exec.open_exec(&signed).await;
-                let r = crate::exec_stream::run(x, pipe, slot, endpoint, tls).await;
+                let r = crate::exec_stream::run(x, pipe.map_err(AgentError::Failed), slot, endpoint, tls).await;
                 if let Err(e) = &r {
                     tracing::warn!(op = %op, error = %e, "container shell not opened");
                 }
 
-                let _ = tx.send(to_result(r, op));
+                let _ = tx.send(to_result(r.map_err(String::from), op));
             });
 
             return None;
@@ -584,13 +585,13 @@ impl Agent {
                 Duration::from_secs(10),
             )
             .await;
-            if r.ok { Ok(()) } else { Err(r.error.unwrap_or_else(|| "the helper refused".into())) }
+            if r.ok { Ok(()) } else { Err(AgentError::failed(r.error.unwrap_or_else(|| "the helper refused".into()))) }
         } else {
             let (signed, server_id) = (signed.clone(), self.identity.server_id.clone());
             tokio::task::spawn_blocking(move || crate::pins::apply_signed(&path, &signed, &public, &server_id, now))
                 .await
-                .map_err(|e| e.to_string())
-                .and_then(|r| r.map(|_| ()).map_err(|e| e.to_string()))
+                .map_err(AgentError::from)
+                .and_then(|r| r.map(|_| ()).map_err(AgentError::from))
         };
 
         match result {

@@ -16,6 +16,7 @@ use prost::Message;
 use rustls::ClientConfig;
 use tokio::sync::watch;
 
+use crate::error::{AgentError, AgentResult};
 use crate::link::{Endpoint, Link, Outgoing};
 use crate::spool::{ReadyFile, Spool};
 
@@ -175,14 +176,14 @@ pub async fn run(
 }
 
 /// Sends one file and acts on the answer. `Err` means try later.
-async fn send_one(spool: &Arc<Spool>, sink: &mut dyn Sink, file: &ReadyFile) -> Result<(), String> {
+async fn send_one(spool: &Arc<Spool>, sink: &mut dyn Sink, file: &ReadyFile) -> AgentResult<()> {
     let finish = |acked: bool| {
         let (spool, stem) = (spool.clone(), file.stem.clone());
         async move {
             tokio::task::spawn_blocking(move || if acked { spool.ack(&stem) } else { spool.reject(&stem) })
                 .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())
+                .map_err(AgentError::from)?
+                .map_err(AgentError::from)
         }
     };
 
@@ -192,7 +193,7 @@ async fn send_one(spool: &Arc<Spool>, sink: &mut dyn Sink, file: &ReadyFile) -> 
             // Dropped by the cap meanwhile.
             return finish(false).await;
         }
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(e.into()),
     };
 
     match sink.upload(&file.stem, body).await {
@@ -201,6 +202,6 @@ async fn send_one(spool: &Arc<Spool>, sink: &mut dyn Sink, file: &ReadyFile) -> 
             tracing::warn!(file = %file.stem, %reason, "the analytics worker refused a spool file; dropped");
             finish(false).await
         }
-        Outcome::Retry(reason) => Err(reason),
+        Outcome::Retry(reason) => Err(AgentError::Failed(reason)),
     }
 }

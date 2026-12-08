@@ -15,6 +15,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
 use crate::container_telemetry::{Labels, Line, LogApps, Meta, Stream};
+use crate::error::{AgentError, AgentResult};
 
 /// Where deployed service specs live on the node.
 const SPECS_DIR: &str = "/etc/forge/apps";
@@ -144,7 +145,7 @@ async fn follow(
     since: Option<i64>,
     apps: &LogApps,
     push: &impl Fn(Line),
-) -> Result<(), String> {
+) -> AgentResult<()> {
     let mut cmd = Command::new("journalctl");
     cmd.args(["--follow", "--output=json", "--no-pager"]);
 
@@ -165,8 +166,8 @@ async fn follow(
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| e.to_string())?;
-    let stdout = child.stdout.take().ok_or("journalctl has no output")?;
+        .map_err(AgentError::from)?;
+    let stdout = child.stdout.take().ok_or_else(|| AgentError::failed("journalctl has no output"))?;
     let mut lines = BufReader::new(stdout).lines();
     let mut check = tokio::time::interval(RESCAN);
     check.tick().await;
@@ -181,8 +182,8 @@ async fn follow(
                         push(line);
                     }
                 }
-                Ok(None) => return Err("journalctl stopped".into()),
-                Err(e) => return Err(e.to_string()),
+                Ok(None) => return Err(AgentError::failed("journalctl stopped")),
+                Err(e) => return Err(e.into()),
             },
             _ = check.tick() => {
                 if scan_units(apps).await != *units {

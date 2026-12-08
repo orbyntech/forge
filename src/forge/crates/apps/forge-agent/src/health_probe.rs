@@ -24,6 +24,8 @@ use forge_catalog::health::{HttpProbe, Method, Probe, Scheme, canonical, forbidd
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::error::{AgentError, AgentResult};
+
 /// What an attempt says about the workload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -237,11 +239,11 @@ async fn http(h: &HttpProbe, ctx: Context<'_>) -> Outcome {
 /// The request bytes. Refuses anything that could add a line of its own.
 /// A header with a vault reference takes the next value of `secrets`, which
 /// must be for that header; errors name the header, never a value.
-fn request(h: &HttpProbe, secrets: &[crate::health_secrets::ResolvedHeader]) -> Result<Vec<u8>, String> {
+fn request(h: &HttpProbe, secrets: &[crate::health_secrets::ResolvedHeader]) -> AgentResult<Vec<u8>> {
     use std::fmt::Write as _;
     let clean = |s: &str| !s.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0);
     if !h.path.starts_with('/') || !clean(&h.path) || h.path.contains(' ') {
-        return Err("the path is not valid".into());
+        return Err(AgentError::failed("the path is not valid"));
     }
 
     let method = match h.method {
@@ -262,14 +264,14 @@ fn request(h: &HttpProbe, secrets: &[crate::health_secrets::ResolvedHeader]) -> 
             (Some(v), _) => v.as_str(),
             (None, Some(_)) => match resolved.next() {
                 Some(r) if r.name == hd.name => r.value(),
-                _ => return Err(format!("header `{}` has no value from the vault", hd.name)),
+                _ => return Err(AgentError::failed(format!("header `{}` has no value from the vault", hd.name))),
             },
-            (None, None) => return Err(format!("header `{}` has no value", hd.name)),
+            (None, None) => return Err(AgentError::failed(format!("header `{}` has no value", hd.name))),
         };
 
         let token = !hd.name.is_empty() && hd.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         if !token || !clean(value) {
-            return Err(format!("header `{}` is not valid", hd.name));
+            return Err(AgentError::failed(format!("header `{}` is not valid", hd.name)));
         }
 
         let _ = write!(out, "{}: {value}\r\n", hd.name);
@@ -281,14 +283,14 @@ fn request(h: &HttpProbe, secrets: &[crate::health_secrets::ResolvedHeader]) -> 
 }
 
 /// Sends the request and reads the status code; the body is not read.
-async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, request: &[u8]) -> Result<u16, String> {
-    stream.write_all(request).await.map_err(|e| format!("sending the request: {e}"))?;
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, request: &[u8]) -> AgentResult<u16> {
+    stream.write_all(request).await.map_err(|e| AgentError::failed(format!("sending the request: {e}")))?;
     let mut buf = Vec::with_capacity(64);
     let mut chunk = [0u8; 64];
 
     // Stop at the end of the status line.
     while buf.len() < 1024 && !buf.contains(&b'\n') {
-        let n = stream.read(&mut chunk).await.map_err(|e| format!("reading the answer: {e}"))?;
+        let n = stream.read(&mut chunk).await.map_err(|e| AgentError::failed(format!("reading the answer: {e}")))?;
         if n == 0 {
             break;
         }
@@ -296,7 +298,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, request: &[u
         buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
     }
 
-    status_code(&buf).ok_or_else(|| "the answer is not HTTP".to_owned())
+    status_code(&buf).ok_or_else(|| AgentError::failed("the answer is not HTTP"))
 }
 
 fn status_code(answer: &[u8]) -> Option<u16> {
