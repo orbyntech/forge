@@ -5,7 +5,6 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use forge_core::ports::ServerRepository;
 use forge_core::remote::TermSize;
 use forge_core::{Action, ServerId};
 use serde::{Deserialize, Serialize};
@@ -78,12 +77,11 @@ pub(crate) async fn refuse(
 /// and whose agent reports `container_exec`, and the per-user and per-node
 /// limits, whose place is held from here on. Refusals are audited.
 pub(crate) async fn agent_shell_target(state: &Remote, caller: &Caller, id: ServerId) -> ApiResult<AgentTarget> {
-    use forge_core::tags::FactsRepository;
-
     use super::remote_sessions::Limits;
     use crate::container_exec::{MAX_PER_NODE, MAX_PER_USER};
+    use crate::remote_nodes::ContainerExec;
     caller.authorize(Action::ContainerExec, EntityRef::server(id)).await?;
-    let server = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let server = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     let ws = Some(server.workspace_id);
 
     if server.os.eq_ignore_ascii_case("windows") {
@@ -96,18 +94,17 @@ pub(crate) async fn agent_shell_target(state: &Remote, caller: &Caller, id: Serv
         return Err(refuse(caller, id, ws, ApiError::conflict("the node is offline")).await);
     }
 
-    let facts = state.store.all_facts().await?;
-    let ready = match facts.get(&id) {
-        None => Err(ApiError::conflict("the node has not reported its facts yet; try again in a minute")),
-        Some((f, _)) if f.get("container_exec").and_then(serde_json::Value::as_bool) != Some(true) => {
-            Err(ApiError::new(
-                axum::http::StatusCode::CONFLICT,
-                crate::error_codes::AGENT_UPDATE_REQUIRED,
-                "container shells need a current agent on a Linux node whose helper is pinned: update the agent \
-                 (Software → Updates → Agents), or pass `login` to use SSH",
-            ))
+    let ready = match state.nodes.container_exec(id).await? {
+        ContainerExec::NoFacts => {
+            Err(ApiError::conflict("the node has not reported its facts yet; try again in a minute"))
         }
-        Some(_) => Ok(()),
+        ContainerExec::Unsupported => Err(ApiError::new(
+            axum::http::StatusCode::CONFLICT,
+            crate::error_codes::AGENT_UPDATE_REQUIRED,
+            "container shells need a current agent on a Linux node whose helper is pinned: update the agent \
+                 (Software → Updates → Agents), or pass `login` to use SSH",
+        )),
+        ContainerExec::Ready => Ok(()),
     };
 
     if let Err(e) = ready {

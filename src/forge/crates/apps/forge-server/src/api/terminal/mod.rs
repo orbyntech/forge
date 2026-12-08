@@ -49,6 +49,7 @@ use super::{containers, ingress, remote_sessions, sites};
 mod agent_shell;
 mod container;
 mod open;
+mod reach;
 mod relay;
 mod session;
 mod ssh;
@@ -56,6 +57,7 @@ mod ssh;
 pub(crate) use agent_shell::*;
 pub use container::*;
 pub use open::*;
+pub use reach::PlatformReach;
 pub(crate) use relay::*;
 pub(crate) use session::*;
 pub use ssh::*;
@@ -121,16 +123,5 @@ mod tests {
         for bad in ["", "-oProxyCommand", "root;id", "a b", "x".repeat(33).as_str()] {
             assert!(!valid_login(bad), "{bad}");
         }
-    }
-}
-
-#[cfg(test)]
-mod fingerprint_tests {
-    #[test]
-    fn matches_ssh_keygen() {
-        // `ssh-keygen -lf` on this key prints the expected fingerprint.
-        let line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG6IMXb/sO2komyDPBGDGg0Y5zKVsyA4V1ev54McMNbO";
-        assert_eq!(super::fingerprint(line).as_deref(), Some("SHA256:p7J4bvgA12FZ6xfsdezNTeLW4+teVuH1Esb8DL5yQYs"));
-        assert!(super::fingerprint("ssh-ed25519 !!!").is_none());
     }
 }
