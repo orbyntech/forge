@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, get } from "./client";
+import { keys } from "./keys";
 
 export type TagKind = "server" | "cluster" | "environment" | "service";
 
@@ -39,7 +40,7 @@ export function useSetTags(kind: TagKind, id: string) {
     onSuccess: (r) => {
       qc.setQueryData(tagKeys.one(kind, id), r);
       void qc.invalidateQueries({ queryKey: tagKeys.kind(kind) });
-      void qc.invalidateQueries({ queryKey: ["servers"] });
+      void qc.invalidateQueries({ queryKey: keys.servers });
     },
   });
 }

@@ -58,6 +58,7 @@ import type {
   TunnelTarget,
 } from "./types";
 import { errorText } from "../lib/errors";
+import { keys } from "./keys";
 
 const enc = encodeURIComponent;
 
@@ -89,10 +90,10 @@ export const fleetKeys = {
   projects: ["projects"] as const,
   project: (id: string | undefined) => ["projects", id] as const,
   environments: ["environments"] as const,
-  services: ["services"] as const,
+  services: keys.services,
   serviceList: (environment: string | undefined, cluster: string | null | undefined) => ["services", environment ?? "all", cluster ?? "any"] as const,
   service: (id: string | undefined) => ["service", id] as const,
-  serviceAny: ["service"] as const,
+  serviceAny: keys.serviceAny,
   health: (id: string | undefined) => ["service-health", id] as const,
 };
 
@@ -190,13 +191,13 @@ export const useTenants = () =>
   });
 
 export const useClusters = () =>
-  useQuery({ queryKey: ["clusters"], queryFn: () => get<Cluster[]>(`/api/v1/clusters`) });
+  useQuery({ queryKey: keys.clusters, queryFn: () => get<Cluster[]>(`/api/v1/clusters`) });
 
 export const useServers = (enabled = true) =>
-  useQuery({ queryKey: ["servers"], enabled, queryFn: () => get<Server[]>(`/api/v1/servers`) });
+  useQuery({ queryKey: keys.servers, enabled, queryFn: () => get<Server[]>(`/api/v1/servers`) });
 
 export const useServer = (id: string) =>
-  useQuery({ queryKey: ["server", id], queryFn: () => get<Server>(`/api/v1/servers/${id}`) });
+  useQuery({ queryKey: keys.server(id), queryFn: () => get<Server>(`/api/v1/servers/${id}`) });
 
 /**
  * Tags in use for a kind, with counts (filters). Always an array: `[]` when
@@ -221,7 +222,7 @@ const jobActive = (j?: Job) => !!j && (j.status === "queued" || j.status === "ru
 
 export const useJobs = (enabled = true) =>
   useQuery({
-    queryKey: ["jobs"],
+    queryKey: keys.jobs,
     enabled,
     queryFn: async () => {
       const r = await get<Job[]>(`/api/v1/jobs`);
@@ -233,7 +234,7 @@ export const useJobs = (enabled = true) =>
 
 export const useJob = (id?: string) =>
   useQuery({
-    queryKey: ["job", id],
+    queryKey: keys.job(id),
     queryFn: () => get<Job>(`/api/v1/jobs/${id}`),
     enabled: !!id,
     refetchInterval: (q) => (!q.state.data || jobActive(q.state.data) ? 2_000 : false),
@@ -241,7 +242,7 @@ export const useJob = (id?: string) =>
 
 export const useJobSteps = (id?: string) =>
   useQuery({
-    queryKey: ["steps", id],
+    queryKey: keys.steps(id),
     queryFn: () => get<JobStep[]>(`/api/v1/jobs/${id}/steps`),
     enabled: !!id,
     refetchInterval: (q) => (q.state.data?.some((s) => s.status === "running" || s.status === "retrying") || !q.state.data?.length ? 2_000 : false),
@@ -299,7 +300,7 @@ const CONSOLE_ACTIVE = new Set(["queued", "running"]);
 export function useOnboardingConsole(src: { jobId?: string | null; tokenId?: string | null }, enabled = true) {
   const q = src.jobId ? `job_id=${enc(src.jobId)}` : src.tokenId ? `token_id=${enc(src.tokenId)}` : "";
   return useQuery({
-    queryKey: ["onboarding-console", q],
+    queryKey: keys.onboardingConsole(q),
     enabled: enabled && !!q,
     queryFn: async (): Promise<OnboardingConsole> => {
       try {
@@ -322,7 +323,7 @@ export function useOnboardingConsole(src: { jobId?: string | null; tokenId?: str
 /** Nodes being onboarded (assisted jobs and manual installs); `[]` when unavailable. */
 export const useOnboardingNodes = (enabled = true) =>
   useQuery({
-    queryKey: ["onboarding-nodes"],
+    queryKey: keys.onboardingNodes,
     enabled,
     queryFn: async (): Promise<OnboardingNode[]> => {
       const r = await get<unknown>(`/api/v1/onboarding/nodes`).catch(() => []);
@@ -410,47 +411,47 @@ export const useSaveCluster = () =>
   useAction(
     ({ id, ...b }: { id?: string; name: string; description: string; environment_id: string | null; abbr?: string; icon?: string; mode?: ClusterMode }) =>
       id ? api<Cluster>("PUT", `/api/v1/clusters/${id}`, b) : post<Cluster>(`/api/v1/clusters`, b),
-    [["clusters"]],
+    [keys.clusters],
   );
 export const useDeleteCluster = () =>
-  useAction((id: string) => api<void>("DELETE", `/api/v1/clusters/${id}`), [["clusters"], ["servers"], fleetKeys.environments]);
+  useAction((id: string) => api<void>("DELETE", `/api/v1/clusters/${id}`), [keys.clusters, keys.servers, fleetKeys.environments]);
 
 export const useAssignServer = () =>
   useAction(
     ({ id, ...b }: { id: string; cluster_id: string | null; environment_id: string | null }) =>
       api<Server>("PATCH", `/api/v1/servers/${id}`, b),
-    [["servers"], ["server"], ["clusters"]],
+    [keys.servers, keys.serverAll, keys.clusters],
   );
 
 export const useServerCommand = () =>
   useAction(
     ({ server, command }: { server: string; command: Record<string, string> }) =>
       post<Job>(`/api/v1/servers/${server}/commands`, { command }),
-    [["jobs"]],
+    [keys.jobs],
   );
 
 export const useRevokeServer = () =>
   useAction(
     (b: { id: string; confirm_hostname: string; totp_code?: string }) =>
       post<void>(`/api/v1/servers/${b.id}/revoke`, { confirm_hostname: b.confirm_hostname, totp_code: b.totp_code }),
-    [["servers"], ["server"]],
+    [keys.servers, keys.serverAll],
   );
 /** Removes a node for good (revoke + delete); the name is free afterwards. */
 export const useRemoveServer = () =>
   useAction(
     (b: { id: string; confirm_hostname: string; totp_code?: string }) =>
       api<void>("DELETE", `/api/v1/servers/${b.id}`, { confirm_hostname: b.confirm_hostname, totp_code: b.totp_code }),
-    [["servers"], ["stacks"], ["names"]],
+    [keys.servers, keys.stacks, ["names"]],
   );
 /** Drains (`drained: true`) or undrains a node (`node.drain`). */
 export const useDrainServer = () =>
   useAction(
     (b: { id: string; drained: boolean }) => api<Server>("POST", `/api/v1/servers/${b.id}/${b.drained ? "drain" : "undrain"}`),
-    [["servers"], ["server"]],
+    [keys.servers, keys.serverAll],
   );
 
 export const useRenameServer = () =>
-  useAction((b: { id: string; name: string }) => api<Server>("PUT", `/api/v1/servers/${b.id}/name`, { name: b.name }), [["servers"], ["server"]]);
+  useAction((b: { id: string; name: string }) => api<Server>("PUT", `/api/v1/servers/${b.id}/name`, { name: b.name }), [keys.servers, keys.serverAll]);
 
 /** Local names of nodes and services (D-084). */
 export const useLocalNames = (enabled = true) =>
@@ -465,7 +466,7 @@ export const useSetNameSuffix = () =>
 
 /** Sets (empty: clears) a node's DNS label. */
 export const useSetDnsName = () =>
-  useAction((b: { id: string; label: string }) => api<NodeDns>("PUT", `/api/v1/servers/${b.id}/dns-name`, { label: b.label }), [["servers"], ["server"], ["names"]]);
+  useAction((b: { id: string; label: string }) => api<NodeDns>("PUT", `/api/v1/servers/${b.id}/dns-name`, { label: b.label }), [keys.servers, keys.serverAll, ["names"]]);
 
 export interface EnrollmentToken {
   id: string;
@@ -477,7 +478,7 @@ export const useCreateEnrollmentToken = () =>
   useAction(
     (b: { ttl_minutes: number; environment_id?: string; cluster_id?: string; hostname?: string }) =>
       post<EnrollmentToken>(`/api/v1/enrollment-tokens`, b),
-    [["onboarding-nodes"]],
+    [keys.onboardingNodes],
   );
 
 export const useProbeNode = () =>
@@ -504,14 +505,14 @@ export interface OnboardRequest {
 export const useOnboardNode = () =>
   useAction(
     (b: OnboardRequest) => post<{ job: Job }>(`/api/v1/nodes/onboard`, b),
-    [["jobs"], ["secrets"], ["onboarding-nodes"]],
+    [keys.jobs, ["secrets"], keys.onboardingNodes],
   );
 
 export const useDeleteSecret = () =>
   useAction((id: string) => api<void>("DELETE", `/api/v1/secrets/${id}`), [["secrets"]]);
 
 export const useCancelJob = () =>
-  useAction((id: string) => post<void>(`/api/v1/jobs/${id}/cancel`), [["jobs"], ["job"], ["steps"], ["onboarding-nodes"], ["onboarding-console"]]);
+  useAction((id: string) => post<void>(`/api/v1/jobs/${id}/cancel`), [keys.jobs, keys.jobAll, keys.stepsAll, keys.onboardingNodes, keys.onboardingConsoleAll]);
 
 export const useCreateUser = () =>
   useAction(
@@ -580,7 +581,7 @@ export const useCatalog = () =>
 
 export const useInstallations = (serverId?: string) =>
   useQuery({
-    queryKey: ["installations", serverId ?? "all"],
+    queryKey: keys.installations(serverId),
     queryFn: () => get<Installation[]>(`/api/v1/installations${serverId ? `?server_id=${enc(serverId)}` : ""}`),
     // Installs report through jobs; poll gently while anything is busy.
     refetchInterval: (q) => ((q.state.data ?? []).some((i) => i.status.endsWith("ing")) ? 3000 : false),
@@ -590,19 +591,19 @@ export const useInstallPackage = () =>
   useAction(
     (b: { package: string; version: string; params: Record<string, string>; server_ids: string[] }) =>
       post<{ server_id: string; installation: Installation; job: Job }[]>("/api/v1/packages/install", b),
-    [["installations"], ["jobs"]],
+    [keys.installationsAll, keys.jobs],
   );
 
 export const usePackageAction = () =>
   useAction(
     ({ id, action }: { id: string; action: "start" | "stop" | "restart" | "status" | "uninstall" | "install" }) =>
       post<Job>(`/api/v1/installations/${id}/actions`, { action }),
-    [["installations"], ["jobs"]],
+    [keys.installationsAll, keys.jobs],
   );
 
 export const usePackageUpdates = (enabled = true) =>
   useQuery({
-    queryKey: ["installations", "updates"],
+    queryKey: keys.installationUpdates,
     enabled,
     queryFn: () => get<UpdateRow[]>("/api/v1/package-updates"),
     refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status.endsWith("ing")) ? 3000 : 60_000),
@@ -611,15 +612,15 @@ export const usePackageUpdates = (enabled = true) =>
 export const usePackageReleases = () =>
   useQuery({ queryKey: ["package-releases"], queryFn: () => get<PackageRelease[]>("/api/v1/package-releases"), staleTime: 60 * 60_000 });
 
-export const useCheckUpdates = () => useAction(() => post<{ checks: number }>("/api/v1/package-updates/check", {}), [["jobs"]]);
+export const useCheckUpdates = () => useAction(() => post<{ checks: number }>("/api/v1/package-updates/check", {}), [keys.jobs]);
 
 export const useApplyUpdate = () =>
-  useAction(({ id, build }: { id: string; build: string }) => post<Job>(`/api/v1/installations/${id}/update`, { build }), [["installations"], ["jobs"]]);
+  useAction(({ id, build }: { id: string; build: string }) => post<Job>(`/api/v1/installations/${id}/update`, { build }), [keys.installationsAll, keys.jobs]);
 
 export const useUpdatePolicy = () =>
   useAction(
     ({ id, update_policy }: { id: string; update_policy: UpdatePolicy }) => api<Installation>("PUT", `/api/v1/installations/${id}/policy`, { update_policy }),
-    [["installations"]],
+    [keys.installationsAll],
   );
 
 // ------------------------------------------------------------------ containers
@@ -872,7 +873,7 @@ export function nodeBrowseHost(n: { role?: string; facts?: unknown }): string | 
 export const useContainerAction = (server: string) =>
   useAction(
     (b: ContainerCallBody) => containerCall<unknown>(server, b),
-    [["containers", server], ["jobs"]],
+    [["containers", server], keys.jobs],
   );
 
 // ------------------------------------------------------------------ services
@@ -916,7 +917,7 @@ export const useService = (id?: string) =>
 export const revealServiceEnv = (id: string, key: string) =>
   post<{ key: string; value: string }>(`/api/v1/services/${enc(id)}/env/${enc(key)}/reveal`).then((r) => r.value);
 
-const serviceKeys: QueryKey[] = [fleetKeys.services, fleetKeys.serviceAny, fleetKeys.projects, ["jobs"]];
+const serviceKeys: QueryKey[] = [fleetKeys.services, fleetKeys.serviceAny, fleetKeys.projects, keys.jobs];
 
 export const useSaveService = () =>
   useAction(

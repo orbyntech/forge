@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { api, get, post } from "./client";
 import { useAction, useJob } from "./hooks";
 import type { Job } from "./types";
+import { keys } from "./keys";
 
 const enc = encodeURIComponent;
 const base = (server: string) => `/api/v1/servers/${enc(server)}/docker/endpoint`;
@@ -78,13 +79,13 @@ export const useDockerEndpoint = (server: string, enabled = true) =>
 
 /** Starts a `docker.endpoint.enable` job (MFA step-up handled by the client). */
 export const useEnableDockerEndpoint = (server: string) =>
-  useAction((b: DockerEnableBody) => post<JobStarted>(base(server), b), [dockerKeys.endpoint(server), ["jobs"]]);
+  useAction((b: DockerEnableBody) => post<JobStarted>(base(server), b), [dockerKeys.endpoint(server), keys.jobs]);
 
 /** Starts a `docker.endpoint.disable` job; `force` forgets it without asking the node. */
 export const useDisableDockerEndpoint = (server: string) =>
   useAction(
     (force: boolean) => api<JobStarted>("DELETE", `${base(server)}${force ? "?force=true" : ""}`),
-    [dockerKeys.endpoint(server), ["jobs"]],
+    [dockerKeys.endpoint(server), keys.jobs],
   );
 
 /** Asks the daemon now; the fresh view replaces the cached one. */

@@ -36,6 +36,7 @@ import {
   type VisibleRow,
 } from "../../lib/explorerTree";
 import { readJsonPref, writeJsonPref } from "../../app/prefs";
+import { keys } from "../../api/keys";
 
 const EXPANDED_KEY = "forge.explorer.expanded";
 const TAGS_SHOWN = 3;
@@ -531,10 +532,10 @@ function PlacementTag({ p }: { p: TreePlacement }) {
 /** Refetches services (with node states), health checks and the tree's other lists on demand. */
 function RefreshButton() {
   const qc = useQueryClient();
-  const keys = [fleetKeys.services, fleetKeys.projects, fleetKeys.environments, ["servers"], explorerKeys.all];
-  const busy = useIsFetching({ predicate: (q) => keys.some((k) => k[0] === q.queryKey[0]) }) > 0;
+  const refreshKeys = [fleetKeys.services, fleetKeys.projects, fleetKeys.environments, keys.servers, explorerKeys.all];
+  const busy = useIsFetching({ predicate: (q) => refreshKeys.some((k) => k[0] === q.queryKey[0]) }) > 0;
   const refresh = () => {
-    for (const key of keys) void qc.invalidateQueries({ queryKey: key });
+    for (const key of refreshKeys) void qc.invalidateQueries({ queryKey: key });
   };
   return (
     <IconButton label={busy ? "Refreshing…" : "Refresh"} onClick={refresh} disabled={busy} className="enabled:hover:bg-accent-soft enabled:hover:text-accent">

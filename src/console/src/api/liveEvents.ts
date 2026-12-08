@@ -2,8 +2,8 @@
 import { useEffect, useRef } from "react";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 
-import { fleetKeys } from "./hooks";
 import type { LiveEvent } from "./types";
+import { keys } from "./keys";
 
 /**
  * Opens the events socket and keeps it open: after a drop it reconnects with
@@ -46,26 +46,26 @@ export function connectLiveEvents(url: string, onEvent: (ev: LiveEvent) => void)
 /** The queries a live event makes stale. */
 function invalidateFor(qc: QueryClient, ev: LiveEvent) {
   if (ev.type === "job") {
-    void qc.invalidateQueries({ queryKey: ["jobs"] });
-    void qc.invalidateQueries({ queryKey: ["job", ev.job_id] });
-    void qc.invalidateQueries({ queryKey: ["steps", ev.job_id] });
-    void qc.invalidateQueries({ queryKey: ["installations"] });
-    void qc.invalidateQueries({ queryKey: fleetKeys.services });
-    void qc.invalidateQueries({ queryKey: fleetKeys.serviceAny });
-    if (ev.kind === "app.action") void qc.invalidateQueries({ queryKey: ["cluster-routing"] });
+    void qc.invalidateQueries({ queryKey: keys.jobs });
+    void qc.invalidateQueries({ queryKey: keys.job(ev.job_id) });
+    void qc.invalidateQueries({ queryKey: keys.steps(ev.job_id) });
+    void qc.invalidateQueries({ queryKey: keys.installationsAll });
+    void qc.invalidateQueries({ queryKey: keys.services });
+    void qc.invalidateQueries({ queryKey: keys.serviceAny });
+    if (ev.kind === "app.action") void qc.invalidateQueries({ queryKey: keys.clusterRoutingAll });
     if (typeof ev.kind === "string" && ev.kind.startsWith("stack.")) {
-      void qc.invalidateQueries({ queryKey: ["stacks"] });
-      void qc.invalidateQueries({ queryKey: ["stack"] });
+      void qc.invalidateQueries({ queryKey: keys.stacks });
+      void qc.invalidateQueries({ queryKey: keys.stack });
     }
     if (ev.kind === "node.bootstrap") {
-      void qc.invalidateQueries({ queryKey: ["onboarding-nodes"] });
-      void qc.invalidateQueries({ queryKey: ["onboarding-console"] });
+      void qc.invalidateQueries({ queryKey: keys.onboardingNodes });
+      void qc.invalidateQueries({ queryKey: keys.onboardingConsoleAll });
     }
   } else {
-    void qc.invalidateQueries({ queryKey: ["servers"] });
-    void qc.invalidateQueries({ queryKey: ["server", ev.server_id] });
-    void qc.invalidateQueries({ queryKey: ["clusters"] });
-    void qc.invalidateQueries({ queryKey: ["cluster-routing"] });
+    void qc.invalidateQueries({ queryKey: keys.servers });
+    void qc.invalidateQueries({ queryKey: keys.server(ev.server_id) });
+    void qc.invalidateQueries({ queryKey: keys.clusters });
+    void qc.invalidateQueries({ queryKey: keys.clusterRoutingAll });
   }
 }
 

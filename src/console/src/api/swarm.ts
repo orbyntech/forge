@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, get, post } from "./client";
 import { fleetKeys, useAction } from "./hooks";
 import type { ClusterMode, Job } from "./types";
+import { keys } from "./keys";
 
 const enc = encodeURIComponent;
 const base = (cluster: string) => `/api/v1/clusters/${enc(cluster)}/swarm`;
@@ -193,7 +194,7 @@ export const useSwarm = (cluster: string, enabled = true) =>
 
 /** Joins a node (starts `swarm.member`, plus Docker installs when missing). MFA step-up via the client. */
 export const useJoinSwarm = (cluster: string) =>
-  useAction((b: SwarmJoinBody) => post<unknown>(`${base(cluster)}/members`, b).then(normJoin), [swarmKeys.view(cluster), ["jobs"]]);
+  useAction((b: SwarmJoinBody) => post<unknown>(`${base(cluster)}/members`, b).then(normJoin), [swarmKeys.view(cluster), keys.jobs]);
 
 function normJoin(v: unknown): SwarmJoinStarted {
   const o = rec(v);
@@ -211,7 +212,7 @@ export const useUpdateSwarmNode = (cluster: string) =>
 export const useLeaveSwarm = (cluster: string) =>
   useAction(
     ({ server, force }: { server: string; force: boolean }) => api<Job>("DELETE", `${base(cluster)}/members/${enc(server)}?force=${force}`),
-    [swarmKeys.view(cluster), ["jobs"]],
+    [swarmKeys.view(cluster), keys.jobs],
   );
 
 /** Rotates the worker and/or manager join token. */
@@ -456,7 +457,7 @@ export const useServiceSwarm = (id: string, enabled = true) =>
 
 /** Deploy, scale, restart, roll back or remove the Swarm service (starts a `swarm.service` job). */
 export const useServiceSwarmAction = (id: string) =>
-  useAction((b: ServiceSwarmAction) => post<Job>(svcBase(id), b), [swarmKeys.service(id), fleetKeys.services, fleetKeys.serviceAny, ["jobs"]]);
+  useAction((b: ServiceSwarmAction) => post<Job>(svcBase(id), b), [swarmKeys.service(id), fleetKeys.services, fleetKeys.serviceAny, keys.jobs]);
 
 /** The last `tail` log lines of every task; fetched on demand, never polled. */
 export const useServiceSwarmLogs = (id: string, tail: number, enabled = true) =>
@@ -675,7 +676,7 @@ export const useConvertCheck = (cluster: string, to: ClusterMode) =>
   });
 
 export const useConvertCluster = (cluster: string) =>
-  useAction((to: ClusterMode) => post<unknown>(`/api/v1/clusters/${enc(cluster)}/convert`, { to }).then(normConvert), [["clusters"], swarmKeys.all]);
+  useAction((to: ClusterMode) => post<unknown>(`/api/v1/clusters/${enc(cluster)}/convert`, { to }).then(normConvert), [keys.clusters, swarmKeys.all]);
 
 // ------------------------------------------------------------------ a stack in the swarm
 
@@ -783,10 +784,10 @@ export const useStackSwarm = (id: string, enabled = true) =>
 
 /** Deploys (or redeploys) the stack to the swarm; returns the `swarm.stack` job. */
 export const useDeploySwarmStack = (id: string) =>
-  useAction((revision?: number) => post<Job>(`${stackBase(id)}/deploy`, revision === undefined ? {} : { revision }), [swarmKeys.all, ["stacks"], ["jobs"]]);
+  useAction((revision?: number) => post<Job>(`${stackBase(id)}/deploy`, revision === undefined ? {} : { revision }), [swarmKeys.all, keys.stacks, keys.jobs]);
 
 /** Removes the stack's services from the swarm; returns the job. */
-export const useRemoveSwarmStack = (id: string) => useAction(() => post<Job>(`${stackBase(id)}/remove`), [swarmKeys.all, ["stacks"], ["jobs"]]);
+export const useRemoveSwarmStack = (id: string) => useAction(() => post<Job>(`${stackBase(id)}/remove`), [swarmKeys.all, keys.stacks, keys.jobs]);
 
 export type StackServiceAction = { kind: "scale"; replicas: number } | { kind: "restart" } | { kind: "rollback" };
 
