@@ -5,7 +5,7 @@ import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "
 
 import { get } from "../../api/client";
 import { type ContainerSummary, isLoopbackHost as isLoopback, nodeAddresses, useClusters, useNodeContainers, useServices, useServers } from "../../api/hooks";
-import { type RedirectRule, type RedirectTo, type RouteRule, type RuleKind, type Site, type StaticRoot, type Target, RULE_KINDS, ruleKindLabel, useSites } from "../../api/ingress";
+import { type Hop, type RedirectRule, type RedirectTo, type RouteEndpoint, type RouteRule, type RouteTarget, type RuleKind, type Site, type StaticRoot, type Target, RULE_KINDS, ruleKindLabel, useSites } from "../../api/ingress";
 import { nodeName, type Service, type ServiceInstance, type Server as Node } from "../../api/types";
 import type { IngressSearch } from "../../app/router";
 import { type LiveState, liveState } from "../InstanceState";
@@ -14,16 +14,6 @@ import { bytesRate as rate } from "../Traffic";
 import type { LiveResponse, SiteTraffic } from "./types";
 import { keys } from "../../api/keys";
 
-
-interface Hop {
-  address: string;
-  standby: boolean;
-  server_id: string | null;
-  node: string | null;
-  state: string | null;
-  /** Placement role, when the server sends it (newer servers). */
-  role?: "active" | "standby" | null;
-}
 type Role = "replica" | "standby";
 /**
  * The placement role of an app upstream: from the payload when present, else
@@ -36,23 +26,6 @@ const roleOf = (t: RouteTarget, u: Hop, apps: Map<string, Service>): Role | unde
   if (inst) return inst.role === "standby" ? "standby" : "replica";
   return u.standby ? "standby" : "replica";
 };
-interface RouteTarget {
-  target: { kind: "app"; service_id: string; port: number } | { kind: "node"; server_id: string; port: number } | { kind: "external"; address: string } | { kind: "swarm"; cluster_id: string; port: number; service?: string };
-  label: string;
-  internal_name: string | null;
-  standby: boolean;
-  upstreams: (Hop & { resolved?: string[] })[];
-}
-interface RouteEndpoint {
-  id: string;
-  name: string;
-  domains: string[];
-  tls: string | Record<string, unknown> | null;
-  edges: { server_id: string; name: string | null; address: string | null; status: string | null }[];
-  targets: RouteTarget[];
-  /** `profile`: linked to this cluster; `edges`: explicit edges on this cluster's nodes, not linked. */
-  source?: "profile" | "edges";
-}
 
 type Tone = "ok" | "bad" | "warn" | "idle";
 const dot: Record<Tone, string> = { ok: "bg-ok", bad: "bg-bad", warn: "bg-warn", idle: "bg-faint/60" };

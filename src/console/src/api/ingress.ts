@@ -554,6 +554,38 @@ export const NAME_RE = /^[a-z][a-z0-9-]{0,59}$/;
 const enc = encodeURIComponent;
 
 /** The one key factory for ingress queries. `sites` and `certificates` are prefixes other pages invalidate. */
+/** One upstream of a routing target, with the node it resolved to. */
+export interface Hop {
+  address: string;
+  standby: boolean;
+  server_id: string | null;
+  node: string | null;
+  state: string | null;
+  /** Placement role, when the server sends it (newer servers). */
+  role?: "active" | "standby" | null;
+}
+
+/** Where an endpoint sends traffic, with its upstreams. */
+export interface RouteTarget {
+  target: { kind: "app"; service_id: string; port: number } | { kind: "node"; server_id: string; port: number } | { kind: "external"; address: string } | { kind: "swarm"; cluster_id: string; port: number; service?: string };
+  label: string;
+  internal_name: string | null;
+  standby: boolean;
+  upstreams: (Hop & { resolved?: string[] })[];
+}
+
+/** One endpoint as a cluster's routing view shows it (`GET /clusters/{id}/routing`). */
+export interface RouteEndpoint {
+  id: string;
+  name: string;
+  domains: string[];
+  tls: string | Record<string, unknown> | null;
+  edges: { server_id: string; name: string | null; address: string | null; status: string | null }[];
+  targets: RouteTarget[];
+  /** `profile`: linked to this cluster; `edges`: explicit edges on this cluster's nodes, not linked. */
+  source?: "profile" | "edges";
+}
+
 export const ingressKeys = {
   sites: ["sites"] as const,
   preview: (body: unknown) => ["sites", "preview", body] as const,
