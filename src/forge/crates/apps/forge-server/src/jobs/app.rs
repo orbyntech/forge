@@ -30,6 +30,7 @@ use forge_catalog::{AppSpec, Runtime};
 use forge_core::files::FileRepository;
 use forge_core::model::{AgentStatus, AuditEvent, AuditOutcome, Service};
 use forge_core::ports::{ServerRepository, ServiceRepository};
+use forge_core::tags::{ADOPTED_FACT, ADOPTED_UNITS_FACT, LOG_FILES_FACT};
 use forge_core::{Action, Clock, EntityKind, EntityRef, ServerId, ServiceId, WorkspaceId};
 use forge_jobs::{JobHandler, StepContext, StepError};
 use forge_proto::messages::AppAction;
@@ -283,14 +284,6 @@ pub fn agent_takes_adopted(facts: Option<&Value>) -> Result<(), StepError> {
 
 /// The variable that carries a service's managed log key (D-187).
 pub const LOG_KEY_ENV: &str = "FORGE_LOG_KEY";
-
-/// Fact an agent reports when it understands adopted containers (D-180).
-pub const ADOPTED_FACT: &str = "adopted_containers";
-/// Fact an agent reports when it tails the files of `log_files`.
-pub const LOG_FILES_FACT: &str = "log_files";
-
-/// Fact an agent reports when it understands adopted systemd units (D-186).
-pub const ADOPTED_UNITS_FACT: &str = "adopted_units";
 
 /// The systemd unit a service was adopted from (D-186): Forge never
 /// deploys it. `None` for every other service.

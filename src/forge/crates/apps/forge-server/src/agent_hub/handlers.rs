@@ -150,7 +150,7 @@ pub(super) async fn enroll(
     let account = req.terminal_account.trim();
     if !account.is_empty()
         && let Ok(Some(before)) =
-            crate::api::logins::save_login(&state.store, server_id, account, state.clock.now()).await
+            crate::node_logins::save_login(&state.store, server_id, account, state.clock.now()).await
     {
         let mut after = before.clone();
         after.push(account.to_owned());
@@ -259,7 +259,7 @@ pub(super) async fn heartbeat(
 
     // OS, kernel and CPU facts: collected on connect, daily and right after
     // the agent changes version (facts.rs).
-    crate::facts::maybe_collect(&state, server.id, server.agent_version != hb.agent_version);
+    state.facts_collector().maybe_collect(server.id, server.agent_version != hb.agent_version);
 
     // Compose containers that changed since the last push: stored rows and
     // names follow them between deploys (D-172).

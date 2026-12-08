@@ -314,7 +314,7 @@ impl AdoptService {
         }
 
         let facts = self.facts.facts_of(server.id).await?;
-        if facts.as_ref().and_then(|(f, _)| f.get(crate::jobs::app::ADOPTED_FACT)).and_then(Value::as_bool)
+        if facts.as_ref().and_then(|(f, _)| f.get(forge_core::tags::ADOPTED_FACT)).and_then(Value::as_bool)
             != Some(true)
         {
             return Err(AdoptError::AgentTooOld);
@@ -394,7 +394,7 @@ impl AdoptService {
         }
 
         let facts = self.facts.facts_of(server.id).await?;
-        let fact = crate::jobs::app::ADOPTED_UNITS_FACT;
+        let fact = forge_core::tags::ADOPTED_UNITS_FACT;
         if facts.as_ref().and_then(|(f, _)| f.get(fact)).and_then(Value::as_bool) != Some(true) {
             return Err(AdoptError::AgentTooOld);
         }

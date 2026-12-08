@@ -372,6 +372,12 @@ pub async fn guard(
 /// The liveness probe answers on any host.
 pub const HEALTH_PATH: &str = "/api/health";
 
+impl From<NodeUrls> for crate::jobs::node_bootstrap::BootstrapUrls {
+    fn from(u: NodeUrls) -> Self {
+        Self { forge_url: u.forge_url, agent_url: u.agent_url }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -28,8 +28,9 @@ use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::swarm_stack::{KIND, Payload, StackAction};
+use crate::node_addresses::AddressChoice;
 use crate::state::AppState;
-use crate::swarm_stacks::{AddressChoice, ConvertCheck};
+use crate::swarm_stacks::ConvertCheck;
 use forge_core::EntityRef;
 
 pub const AUDIT_STACK: &str = "swarm.stack";

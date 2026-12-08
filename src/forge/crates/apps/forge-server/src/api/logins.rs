@@ -18,7 +18,7 @@ use axum::{Json, Router};
 use forge_core::ports::ServerRepository;
 use forge_core::tags::FactsRepository;
 use forge_core::tags::{NodeLoginRepository, valid_account_name, valid_login};
-use forge_core::{Action, DomainResult, EntityRef, ServerId, Timestamp};
+use forge_core::{Action, EntityRef, ServerId};
 use forge_proto::Command;
 use forge_proto::messages::TerminalAccount;
 use serde::Deserialize;
@@ -27,40 +27,13 @@ use serde_json::{Value, json};
 use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use crate::node_logins::{MAX_LOGINS, save_login};
 use crate::state::AppState;
-
-/// Most saved accounts per node.
-const MAX_LOGINS: usize = 32;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/servers/{id}/logins", get(list).put(set))
         .route("/servers/{id}/terminal-account", post(create_account))
-}
-
-/// Adds `login` to the end of a node's saved list. Returns the list before
-/// the change, or `None` when nothing changed (already saved, invalid, or
-/// the list is full).
-pub async fn save_login(
-    repo: &dyn NodeLoginRepository,
-    server: ServerId,
-    login: &str,
-    now: Timestamp,
-) -> DomainResult<Option<Vec<String>>> {
-    if !valid_login(login) {
-        return Ok(None);
-    }
-
-    let before = repo.logins_of(server).await?;
-    if before.iter().any(|l| l == login) || before.len() >= MAX_LOGINS {
-        return Ok(None);
-    }
-
-    let mut after = before.clone();
-    after.push(login.to_owned());
-    repo.set_logins(server, &after, now).await?;
-
-    Ok(Some(before))
 }
 
 /// Accounts a node reported in its facts that are not saved yet.

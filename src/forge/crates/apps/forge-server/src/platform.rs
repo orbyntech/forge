@@ -45,6 +45,17 @@ pub struct Platform {
 }
 
 impl Platform {
+    /// Collects node facts through this control plane's agent link.
+    #[must_use]
+    pub fn facts_collector(&self) -> crate::facts::FactsCollector {
+        crate::facts::FactsCollector {
+            hub: self.hub.clone(),
+            signer: self.signer.clone(),
+            facts: std::sync::Arc::new(self.store.clone()),
+            clock: self.clock.clone(),
+        }
+    }
+
     /// Resolves a resource's ancestry; fails if any part does not exist.
     pub async fn authz_resolve(
         &self,

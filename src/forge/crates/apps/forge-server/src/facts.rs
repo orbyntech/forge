@@ -4,16 +4,15 @@
 //! the node is offline. Works with existing agents: no protocol change.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use forge_core::ServerId;
+use forge_core::node_commands::NodeCommands;
 use forge_core::tags::FactsRepository;
-use forge_proto::Command;
+use forge_core::{Clock, ServerId};
 use forge_proto::messages::CollectFacts;
+use forge_proto::{Command, CommandSigner};
 use serde_json::Value;
-
-use crate::state::AppState;
 
 /// Who signs the command (visible in the agent's log).
 pub const SYSTEM_PRINCIPAL: &str = "system:facts";
@@ -58,7 +57,7 @@ pub fn note_address(server: ServerId, ip: std::net::IpAddr) {
 /// (loopback, link-local and container bridges skipped).
 fn note_interface(server: ServerId, facts: &Value) {
     let interfaces = serde_json::json!({ "interfaces": facts["interfaces"].clone() });
-    let first = crate::swarm_stacks::address_choices(None, Some(&interfaces), None)
+    let first = crate::node_addresses::address_choices(None, Some(&interfaces), None)
         .into_iter()
         .find_map(|c| c.address.parse::<std::net::IpAddr>().ok());
 
@@ -71,15 +70,12 @@ fn note_interface(server: ServerId, facts: &Value) {
 /// from (live), else the address in its saved facts. `None` for a node that
 /// never connected. A host name is not used: nothing guarantees that the
 /// control plane or the other nodes can resolve it.
-pub async fn node_address(
-    state: &crate::platform::Platform,
-    server: ServerId,
-) -> forge_core::DomainResult<Option<String>> {
+pub async fn node_address(facts: &dyn FactsRepository, server: ServerId) -> forge_core::DomainResult<Option<String>> {
     if let Some(ip) = live_address(server) {
         return Ok(Some(ip));
     }
 
-    let facts = forge_core::tags::FactsRepository::all_facts(&state.store).await?;
+    let facts = facts.all_facts().await?;
 
     Ok(facts.get(&server).and_then(|(f, _)| f["address"].as_str()).map(str::to_owned))
 }
@@ -102,43 +98,6 @@ fn attempts() -> &'static Mutex<HashMap<ServerId, i64>> {
 fn due(last: Option<i64>, now: i64, agent_changed: bool) -> bool {
     let gap = i64::try_from(RETRY.as_millis()).unwrap_or(i64::MAX);
     agent_changed || last.is_none_or(|t| now - t >= gap)
-}
-
-/// Called on every heartbeat: starts a background collection when due.
-/// Cheap when nothing is due (one map lookup). `agent_changed`: this
-/// heartbeat reports another agent version than the one on record.
-pub fn maybe_collect(state: &AppState, server: ServerId, agent_changed: bool) {
-    let now = state.clock.now().0;
-
-    let due = {
-        let Ok(mut a) = attempts().lock() else { return };
-        if due(a.get(&server).copied(), now, agent_changed) {
-            a.insert(server, now);
-            true
-        } else {
-            false
-        }
-    };
-
-    if !due {
-        return;
-    }
-
-    let state = state.clone();
-    tokio::spawn(async move {
-        match collect(&state, server).await {
-            Ok(()) => {
-                // Next run after a full day, not after the retry gap.
-                let next = now + i64::try_from(REFRESH.as_millis()).unwrap_or(0)
-                    - i64::try_from(RETRY.as_millis()).unwrap_or(0);
-
-                if let Ok(mut a) = attempts().lock() {
-                    a.insert(server, next);
-                }
-            }
-            Err(e) => tracing::debug!(%server, error = %e, "collecting node facts failed; will retry"),
-        }
-    });
 }
 
 /// Keeps the useful facts and drops large or sensitive ones (host keys).
@@ -176,7 +135,7 @@ fn keep(v: &Value) -> Value {
         "service_files",
         // Acts on adopted containers (D-180); `forge services adopt`
         // refuses nodes without it.
-        crate::jobs::app::ADOPTED_FACT,
+        forge_core::tags::ADOPTED_FACT,
         // Pushes native service container states (D-177).
         "app_states",
         "docker_version",
@@ -184,9 +143,9 @@ fn keep(v: &Value) -> Value {
         // Why containers can't reach the log listener (host firewall).
         "log_listener_blocked",
         // Tails the files a service lists (issue 5).
-        crate::jobs::app::LOG_FILES_FACT,
+        forge_core::tags::LOG_FILES_FACT,
         // Adopts systemd units (D-186): `forge services adopt --unit` checks it.
-        crate::jobs::app::ADOPTED_UNITS_FACT,
+        forge_core::tags::ADOPTED_UNITS_FACT,
     ] {
         if let Some(x) = v.get(k).filter(|x| !x.is_null()) {
             out.insert(k.to_owned(), x.clone());
@@ -196,31 +155,79 @@ fn keep(v: &Value) -> Value {
     Value::Object(out)
 }
 
-/// Collects and stores the node's facts now (also used when a stored fact
-/// may predate a change on the node, such as direct-tunnel support).
-pub(crate) async fn collect(state: &crate::platform::Platform, server: ServerId) -> Result<(), String> {
-    let (body, signed) = state.signer.issue(
-        &server.to_string(),
-        SYSTEM_PRINCIPAL,
-        Command::CollectFacts(CollectFacts {}),
-        state.clock.now(),
-        Duration::from_secs(120),
-    );
-    state.hub.enqueue(server, &body.operation_id, signed).map_err(|e| e.to_string())?;
-    let r = state.hub.wait(&body.operation_id, Duration::from_secs(90)).await.ok_or("the node did not answer")?;
-    if !r.ok {
-        return Err(r.error);
+/// Collects node facts through the agent link and saves them.
+#[derive(Debug, Clone)]
+pub struct FactsCollector {
+    pub hub: Arc<dyn NodeCommands>,
+    pub signer: Arc<CommandSigner>,
+    pub facts: Arc<dyn FactsRepository>,
+    pub clock: Arc<dyn Clock>,
+}
+
+impl FactsCollector {
+    /// Called on every heartbeat: starts a background collection when due.
+    /// Cheap when nothing is due (one map lookup). `agent_changed`: this
+    /// heartbeat reports another agent version than the one on record.
+    pub fn maybe_collect(&self, server: ServerId, agent_changed: bool) {
+        let now = self.clock.now().0;
+
+        let due = {
+            let Ok(mut a) = attempts().lock() else { return };
+            if due(a.get(&server).copied(), now, agent_changed) {
+                a.insert(server, now);
+                true
+            } else {
+                false
+            }
+        };
+
+        if !due {
+            return;
+        }
+
+        let collector = self.clone();
+        tokio::spawn(async move {
+            match collector.collect(server).await {
+                Ok(()) => {
+                    // Next run after a full day, not after the retry gap.
+                    let next = now + i64::try_from(REFRESH.as_millis()).unwrap_or(0)
+                        - i64::try_from(RETRY.as_millis()).unwrap_or(0);
+
+                    if let Ok(mut a) = attempts().lock() {
+                        a.insert(server, next);
+                    }
+                }
+                Err(e) => tracing::debug!(%server, error = %e, "collecting node facts failed; will retry"),
+            }
+        });
     }
 
-    let mut v: Value = serde_json::from_str(&r.output).map_err(|_| "invalid facts".to_owned())?;
-    note_interface(server, &v);
+    /// Collects and stores the node's facts now (also used when a stored fact
+    /// may predate a change on the node, such as direct-tunnel support).
+    pub async fn collect(&self, server: ServerId) -> Result<(), String> {
+        let (body, signed) = self.signer.issue(
+            &server.to_string(),
+            SYSTEM_PRINCIPAL,
+            Command::CollectFacts(CollectFacts {}),
+            self.clock.now(),
+            Duration::from_secs(120),
+        );
+        self.hub.enqueue(server, &body.operation_id, signed.into()).map_err(|e| e.to_string())?;
+        let r = self.hub.wait(&body.operation_id, Duration::from_secs(90)).await.ok_or("the node did not answer")?;
+        if !r.ok {
+            return Err(r.error);
+        }
 
-    // Where the agent connects from: the default address for SSH (terminal).
-    if let Some(ip) = live_address(server) {
-        v["address"] = Value::from(ip);
+        let mut v: Value = serde_json::from_str(&r.output).map_err(|_| "invalid facts".to_owned())?;
+        note_interface(server, &v);
+
+        // Where the agent connects from: the default address for SSH (terminal).
+        if let Some(ip) = live_address(server) {
+            v["address"] = Value::from(ip);
+        }
+
+        self.facts.put_facts(server, &keep(&v), self.clock.now()).await.map_err(|e| e.to_string())
     }
-
-    state.store.put_facts(server, &keep(&v), state.clock.now()).await.map_err(|e| e.to_string())
 }
 
 /// Facts for the API: stored facts plus live totals (RAM, disk, CPUs) from
@@ -312,7 +319,7 @@ mod tests {
     /// called every current agent too old, because this fact was dropped.
     #[test]
     fn the_adopted_containers_fact_is_kept() {
-        let v = serde_json::json!({ crate::jobs::app::ADOPTED_FACT: true });
+        let v = serde_json::json!({ forge_core::tags::ADOPTED_FACT: true });
         let k = keep(&v);
 
         assert!(crate::jobs::app::agent_takes_adopted(Some(&k)).is_ok());

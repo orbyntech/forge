@@ -53,7 +53,8 @@ GROUPS: dict[str, list[str]] = {
     ],
     "ingress": ["endpoints"],
     "nodes": [
-        "agent_keys", "agent_update_overview", "agent_update_policy", "facts", "names", "node_rpc",
+        "agent_dist", "agent_keys", "agent_update_overview", "agent_update_policy", "facts", "names",
+        "node_addresses", "node_logins", "node_rpc",
         "swarm", "jobs::swarm",
         "jobs::node_bootstrap", "jobs::node_op", "jobs::agent_command", "jobs::agent_rollout",
         "jobs::agent_update", "jobs::package", "jobs::docker_endpoint", "jobs::diagnostics",

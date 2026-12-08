@@ -590,6 +590,7 @@ impl Services {
             node_agent_url: config.node_agent_url().to_owned(),
             clock: clock.clone(),
             online_timeout: Duration::from_secs(120),
+            console: crate::api::onboarding::push_job,
         }));
         let jobs = Arc::new(JobEngine::new(
             Arc::new(store.clone()),

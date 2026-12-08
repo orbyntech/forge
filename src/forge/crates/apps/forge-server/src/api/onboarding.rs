@@ -60,6 +60,12 @@ fn consoles() -> &'static Mutex<HashMap<String, Console>> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Shows a job's new lines in its live console (the onboarding job's
+/// [`crate::jobs::node_bootstrap::OnboardingConsole`]).
+pub fn push_job(id: JobId, step: &str, lines: &[String], t: u64) {
+    push(&job_key(id), step, lines, t);
+}
+
 /// Console key of a job.
 #[must_use]
 pub fn job_key(id: JobId) -> String {
