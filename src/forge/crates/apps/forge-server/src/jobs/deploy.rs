@@ -25,7 +25,7 @@ use forge_core::deploy::{
     Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, DeploymentState, Release,
     ReleaseRepository, SlotRecord,
 };
-use forge_core::model::{AuditEvent, AuditOutcome, NewJob, Service};
+use forge_core::model::{AuditEvent, AuditOutcome, NewJob, Service, SlotState};
 use forge_core::ports::{AuditRecorder, ServiceRepository};
 use forge_core::{Action, Clock, DeploymentId, EntityKind, EntityRef, ServerId, ServiceId};
 use forge_jobs::{JobEngine, JobHandler, StepContext, StepError};
@@ -327,7 +327,7 @@ impl DeployJob {
             slot: Slot::name(t.slot).to_owned(),
             release_number: r.release.number,
             weight,
-            state: "starting".into(),
+            state: SlotState::Starting,
             ports: json!(map.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<serde_json::Map<_, _>>()),
             updated_at: self.clock.now(),
         };
@@ -346,7 +346,7 @@ impl DeployJob {
                     StepError::Retryable(m) | StepError::Fatal(m) => m.clone(),
                 };
 
-                row.state = "failed".into();
+                row.state = SlotState::Failed;
                 self.deploys.put_slot(&row).await?;
                 self.set_instance(r.app.id, server, |i| {
                     i.status = forge_core::model::InstanceStatus::Failed;
@@ -373,7 +373,7 @@ impl DeployJob {
             self.event(d.id, "info", Some(server), format!("pinned the image to {dg}")).await;
         }
 
-        row.state = "started".into();
+        row.state = SlotState::Started;
         row.updated_at = self.clock.now();
         self.deploys.put_slot(&row).await?;
         let state = out.get("state").and_then(Value::as_str).map(str::to_owned);
@@ -430,7 +430,7 @@ impl DeployJob {
 
             if tokio::time::Instant::now() >= deadline {
                 if let Some(mut row) = self.slot_row(r.app.id, server, t.slot).await? {
-                    row.state = "failed".into();
+                    row.state = SlotState::Failed;
                     row.updated_at = self.clock.now();
                     self.deploys.put_slot(&row).await?;
                 }
@@ -446,7 +446,7 @@ impl DeployJob {
         }
 
         if let Some(mut row) = self.slot_row(r.app.id, server, t.slot).await? {
-            row.state = "ready".into();
+            row.state = SlotState::Ready;
             row.updated_at = self.clock.now();
             self.deploys.put_slot(&row).await?;
         }
@@ -472,7 +472,7 @@ impl DeployJob {
                     slot: String::new(),
                     release_number: d.from_release,
                     weight: 100,
-                    state: "ready".into(),
+                    state: SlotState::Ready,
                     ports: json!({}),
                     updated_at: self.clock.now(),
                 },

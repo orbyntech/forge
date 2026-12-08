@@ -138,7 +138,7 @@ async fn the_database_stopped_template_fires_on_a_stopped_installation() {
         last_job_id: None,
         last_error: None,
         versions: None,
-        update_policy: "notify".into(),
+        update_policy: forge_core::model::UpdatePolicy::Notify,
         created_at: Timestamp(0),
         updated_at: Timestamp(0),
     };

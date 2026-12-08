@@ -222,7 +222,7 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
                 last_job_id: None,
                 last_error: None,
                 versions: None,
-                update_policy: "notify".into(),
+                update_policy: forge_core::model::UpdatePolicy::Notify,
                 created_at: now,
                 updated_at: now,
             });

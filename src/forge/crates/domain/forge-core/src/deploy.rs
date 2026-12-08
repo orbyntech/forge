@@ -217,8 +217,8 @@ pub struct SlotRecord {
     pub release_number: i64,
     /// Share of the node's traffic, 0–100 (0: out of traffic).
     pub weight: u32,
-    /// `starting`, `ready`, `failed`, `stopped`.
-    pub state: String,
+    /// `starting`, `started`, `ready`, `failed` or `stopped`.
+    pub state: crate::model::SlotState,
     /// Service port → the port this copy listens on, as JSON `{"8080": 21000}`.
     pub ports: serde_json::Value,
     pub updated_at: Timestamp,

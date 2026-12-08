@@ -25,7 +25,7 @@ fn row(r: &AnyRow) -> DomainResult<Installation> {
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
         versions: opt_text(r, "versions")?.and_then(|v| serde_json::from_str::<PackageVersions>(&v).ok()),
-        update_policy: text(r, "update_policy")?,
+        update_policy: forge_core::model::UpdatePolicy::from_name(&text(r, "update_policy")?),
         created_at: ts(r, "created_at")?,
         updated_at: ts(r, "updated_at")?,
     })
@@ -58,7 +58,7 @@ impl InstallationRepository for Store {
         .bind(i.created_at.0)
         .bind(i.updated_at.0)
         .bind(i.versions.as_ref().map(serde_json::to_string).transpose().map_err(DomainError::internal)?)
-        .bind(&i.update_policy)
+        .bind(i.update_policy.as_str())
         .execute(self.pool())
         .await
         .map_err(db_err)?;

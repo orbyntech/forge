@@ -82,7 +82,7 @@ pub fn serving(slots: &[SlotRecord], server: ServerId) -> Option<&SlotRecord> {
     slots
         .iter()
         .filter(|s| s.server_id == server)
-        .max_by_key(|s| (s.weight, s.state == "ready", s.release_number, s.slot.clone()))
+        .max_by_key(|s| (s.weight, s.state == forge_core::model::SlotState::Ready, s.release_number, s.slot.clone()))
 }
 
 /// A copy's service port → its own port.
@@ -791,7 +791,7 @@ mod tests {
             slot: slot.into(),
             release_number: 1,
             weight,
-            state: state.into(),
+            state: forge_core::model::SlotState::from_name(state),
             ports: json!({ "8080": 21000 }),
             updated_at: Timestamp(0),
         };

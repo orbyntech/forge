@@ -601,7 +601,7 @@ impl AppJob {
         let serving = slots
             .iter()
             .filter(|s| s.server_id == server)
-            .max_by_key(|s| (s.weight, s.state == "ready", s.release_number))
+            .max_by_key(|s| (s.weight, s.state == forge_core::model::SlotState::Ready, s.release_number))
             .map(|s| s.slot.clone());
         let Some(slot) = serving.as_deref().and_then(forge_catalog::deploy::Slot::parse) else { return Ok(()) };
 
@@ -1059,7 +1059,7 @@ mod tests {
             last_job_id: None,
             last_error: error.map(str::to_owned),
             versions: None,
-            update_policy: "notify".into(),
+            update_policy: forge_core::model::UpdatePolicy::Notify,
             created_at: forge_core::Timestamp(0),
             updated_at: forge_core::Timestamp(0),
         };

@@ -8,7 +8,7 @@ use crate::clock::Timestamp;
 use crate::ids::*;
 pub use crate::model_enums::{
     ApprovalStatus, COMPOSE_SERVICE_RUNTIME, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus, Runtime,
-    ServiceRuntime, StackJobOp, StackNodeStatus, StackServiceAction,
+    ServiceRuntime, SlotState, StackJobOp, StackNodeStatus, StackServiceAction, UpdatePolicy,
 };
 
 // ---------------------------------------------------------------- tenancy
@@ -932,13 +932,13 @@ pub struct Installation {
     pub versions: Option<PackageVersions>,
     /// `notify` (default) or `auto_patch`.
     #[serde(default = "default_update_policy")]
-    pub update_policy: String,
+    pub update_policy: UpdatePolicy,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
-fn default_update_policy() -> String {
-    "notify".into()
+fn default_update_policy() -> UpdatePolicy {
+    UpdatePolicy::Notify
 }
 
 /// What a node reports about an installed package's builds.
