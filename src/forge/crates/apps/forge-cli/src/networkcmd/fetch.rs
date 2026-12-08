@@ -2,7 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use forge_api_types::fabric::SuggestInput;
+use serde_json::Value;
 
 use super::render::{NODE_COLS, node_rows};
 use super::views::{FabricView, NodeStatus, Suggestion};
@@ -22,7 +23,7 @@ pub(super) async fn view(api: &mut Api, id: &str) -> Result<(Value, FabricView)>
 
 /// The body of `POST /api/v1/clusters/{id}/fabric/suggest`.
 pub(super) fn suggest_body(prefix: u8) -> Result<Value> {
-    Ok(json!({ "prefix": prefix }))
+    Ok(serde_json::to_value(SuggestInput { prefix, name: None })?)
 }
 
 pub(super) async fn suggestion(api: &mut Api, id: &str, prefix: u8) -> Result<(Value, Suggestion)> {

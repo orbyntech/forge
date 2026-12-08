@@ -245,16 +245,11 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
     Ok(started)
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ActionRequest {
-    pub action: String,
-}
-
 pub async fn action(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<InstallationId>,
-    Json(req): Json<ActionRequest>,
+    Json(req): Json<forge_api_types::package::ActionRequest>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let inst = state.store.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
     forge_catalog::validate(&inst.package, &inst.version, &req.action, &inst.params).map_err(ApiError::bad_request)?;

@@ -94,21 +94,13 @@ pub async fn list(
     })))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct DnsNameRequest {
-    /// The node's DNS label (`web-1`); empty goes back to the label derived
-    /// from its console name or hostname.
-    pub label: String,
-}
-
 /// `PUT /api/v1/servers/{id}/dns-name`: sets a node's DNS label (unique in
 /// its workspace). Every node's hosts file follows within one pass.
 pub async fn set_dns_name(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Json(req): Json<DnsNameRequest>,
+    Json(req): Json<forge_api_types::name::DnsNameRequest>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerRename, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;
@@ -226,14 +218,6 @@ pub async fn get_suffix(
     Ok(Json(suffix_view(&state).await?))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SuffixRequest {
-    /// The new suffix (`lab.local`, `home.arpa`, `corp.internal`); empty
-    /// clears the runtime setting and goes back to the config file's value.
-    pub suffix: String,
-}
-
 /// `PUT /api/v1/names/suffix`: sets the suffix of every local name in the
 /// fleet. `system.update` on the platform (it changes every node) and an
 /// MFA-verified session. Every node's hosts block is replaced on the next
@@ -241,7 +225,7 @@ pub struct SuffixRequest {
 pub async fn put_suffix(
     State(state): State<NodesState>,
     caller: Caller,
-    Json(req): Json<SuffixRequest>,
+    Json(req): Json<forge_api_types::name::SuffixRequest>,
 ) -> ApiResult<Json<Value>> {
     let platform = EntityRef::platform();
 

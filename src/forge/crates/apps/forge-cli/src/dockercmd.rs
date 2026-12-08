@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 use clap::{Subcommand, ValueEnum};
+use forge_api_types::docker::ContainerRequest;
 use futures::StreamExt;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -157,7 +158,12 @@ const CATALOG_COLS: &[Col] =
 
 /// The body of `POST /api/v1/servers/{id}/containers` for `inspect`.
 pub(crate) fn inspect_body(container: String, reveal_env: bool) -> Result<Value> {
-    Ok(json!({ "op": "inspect", "id": container, "reveal_env": reveal_env }))
+    Ok(serde_json::to_value(ContainerRequest {
+        op: "inspect".into(),
+        id: container,
+        reveal_env,
+        ..Default::default()
+    })?)
 }
 
 fn endpoint_path(id: &str) -> String {

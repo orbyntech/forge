@@ -149,24 +149,11 @@ pub async fn get(State(state): State<NodesState>, caller: Caller, Path(id): Path
     })))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct SuggestInput {
-    /// 16 (class B sized, default) or 24 (class C sized).
-    #[serde(default = "default_prefix")]
-    pub prefix: u8,
-    /// Cluster name for the default domain (the new-cluster wizard has no id yet).
-    #[serde(default)]
-    pub name: Option<String>,
-}
-fn default_prefix() -> u8 {
-    16
-}
-
 pub async fn suggest(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
-    Json(req): Json<SuggestInput>,
+    Json(req): Json<forge_api_types::fabric::SuggestInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     let c = state.store.get_cluster(id).await?;
@@ -179,7 +166,7 @@ pub async fn suggest_new(
     State(state): State<NodesState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<SuggestInput>,
+    Json(req): Json<forge_api_types::fabric::SuggestInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
     suggestion(&state, ws, None, req.name.as_deref().unwrap_or("cluster"), req.prefix).await

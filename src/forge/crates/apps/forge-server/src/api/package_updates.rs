@@ -25,7 +25,7 @@ use forge_catalog::versions::{UpdateKind, classify, compare, numbers};
 use forge_core::model::{AuditEvent, AuditOutcome, Installation, Job, PackageRelease};
 use forge_core::ports::{InstallationRepository, JobRepository, SettingsRepository};
 use forge_core::{Action, InstallationId, ServerId, Timestamp};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -204,17 +204,11 @@ pub async fn check(State(state): State<NodesState>, caller: Caller) -> ApiResult
     Ok((StatusCode::ACCEPTED, Json(json!({ "checks": jobs }))))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct UpdateRequest {
-    /// The exact build to install: the candidate the node reported.
-    pub build: String,
-}
-
 pub async fn update(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<InstallationId>,
-    Json(req): Json<UpdateRequest>,
+    Json(req): Json<forge_api_types::package::UpdateRequest>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let inst = state.store.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
     caller.authorize(Action::PackageManage, EntityRef::server(inst.server_id)).await?;
@@ -288,16 +282,11 @@ fn auto_patch_key(id: InstallationId) -> String {
     format!("packages.auto_patch_by.{id}")
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct PolicyRequest {
-    pub update_policy: String,
-}
-
 pub async fn set_policy(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<InstallationId>,
-    Json(req): Json<PolicyRequest>,
+    Json(req): Json<forge_api_types::package::PolicyRequest>,
 ) -> ApiResult<Json<Installation>> {
     if !matches!(req.update_policy.as_str(), "notify" | "auto_patch") {
         return Err(ApiError::bad_request("update_policy must be `notify` or `auto_patch`"));

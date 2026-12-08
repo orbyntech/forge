@@ -1,6 +1,7 @@
 //! Node extras: processes and more.
 
 use clap::Subcommand;
+use forge_api_types::process::{PriorityInput, SignalInput};
 use serde_json::{Value, json};
 
 use crate::api::Api;
@@ -167,12 +168,12 @@ pub(crate) async fn process_start(api: &mut Api, id: &str, pid: u32, given: Opti
 
 /// The body of `POST /api/v1/servers/{id}/processes/{pid}/signal`.
 pub(super) fn signal_body(start_time: u64, signal: String, tree: bool) -> Result<Value> {
-    Ok(json!({ "start_time": start_time, "signal": signal, "tree": tree }))
+    Ok(serde_json::to_value(SignalInput { start_time, signal, tree })?)
 }
 
 /// The body of `POST /api/v1/servers/{id}/processes/{pid}/priority`.
 pub(super) fn priority_body(start_time: u64, nice: Option<i32>, class: Option<String>) -> Result<Value> {
-    Ok(json!({ "start_time": start_time, "nice": nice, "class": class }))
+    Ok(serde_json::to_value(PriorityInput { start_time, nice, class })?)
 }
 
 /// `from=&to=` for the last `hours` hours (clamped to 1-9600).

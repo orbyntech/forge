@@ -3,6 +3,9 @@
 use std::time::Duration;
 
 use clap::Subcommand;
+use forge_api_types::name::DnsNameRequest;
+use forge_api_types::node::{RenameRequest, RevokeRequest};
+use forge_api_types::tag::SetTags;
 use serde_json::{Value, json};
 
 use crate::error::{CliError, Exit, Result};
@@ -342,23 +345,23 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
 
 /// The body of `PUT /api/v1/tags/server/{id}`.
 pub(super) fn tags_body(tags: Vec<String>) -> Result<Value> {
-    Ok(json!({ "tags": tags }))
+    Ok(serde_json::to_value(SetTags { tags })?)
 }
 
 /// The body of `PUT /api/v1/servers/{id}/name`.
 pub(super) fn rename_body(name: String) -> Result<Value> {
-    Ok(json!({ "name": name }))
+    Ok(serde_json::to_value(RenameRequest { name })?)
 }
 
 /// The body of `PUT /api/v1/servers/{id}/dns-name`.
 pub(super) fn dns_name_body(label: String) -> Result<Value> {
-    Ok(json!({ "label": label }))
+    Ok(serde_json::to_value(DnsNameRequest { label })?)
 }
 
 /// The body of `POST /api/v1/servers/{id}/revoke` and `DELETE
 /// /api/v1/servers/{id}`: the typed host name and the one-time code.
 pub(super) fn revoke_body(confirm_hostname: String, totp_code: Option<String>) -> Result<Value> {
-    Ok(json!({ "confirm_hostname": confirm_hostname, "totp_code": totp_code }))
+    Ok(serde_json::to_value(RevokeRequest { confirm_hostname, totp_code })?)
 }
 
 /// Keeps the nodes in cluster `id`.

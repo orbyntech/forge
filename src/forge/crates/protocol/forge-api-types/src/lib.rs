@@ -6,12 +6,20 @@
 //! for the server's OpenAPI document.
 
 pub mod access;
+pub mod agent_update;
 pub mod alert;
 pub mod api_key;
 pub mod deployment;
+pub mod docker;
+pub mod fabric;
 pub mod file;
 pub mod log;
+pub mod name;
+pub mod node;
+pub mod package;
+pub mod process;
 pub mod project;
+pub mod registry;
 pub mod server_setting;
 pub mod service;
 pub mod service_account;
@@ -20,4 +28,5 @@ pub mod silence;
 pub mod stack;
 pub mod swarm;
 pub mod system;
+pub mod tag;
 pub mod tenancy;

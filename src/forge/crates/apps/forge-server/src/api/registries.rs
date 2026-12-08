@@ -5,9 +5,9 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use forge_core::registries::{Registry, RegistryKind};
+use forge_api_types::registry::RegistryBody;
+use forge_core::registries::Registry;
 use forge_core::{Action, EntityRef, RegistryId};
-use serde::Deserialize;
 use serde_json::json;
 
 use crate::api::areas::WorkloadsState;
@@ -18,25 +18,6 @@ use crate::registries::RegistryInput;
 pub const AUDIT_CREATE: &str = "registry.create";
 pub const AUDIT_UPDATE: &str = "registry.update";
 pub const AUDIT_DELETE: &str = "registry.delete";
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct RegistryBody {
-    pub name: String,
-    /// `docker_hub`, `ghcr`, `gitlab`, `ecr` or `custom`.
-    #[schemars(with = "String")]
-    pub kind: RegistryKind,
-    /// `host[:port]`, e.g. `ghcr.io`.
-    pub host: String,
-    #[serde(default)]
-    pub username: String,
-    /// Password or token. Required on create; absent on update keeps it
-    /// (only while host, kind and user name stay the same).
-    #[serde(default)]
-    pub secret: Option<String>,
-    /// Images may be pushed to it (also needs `registry.manage`).
-    #[serde(default)]
-    pub allow_push: bool,
-}
 
 impl From<RegistryBody> for RegistryInput {
     fn from(b: RegistryBody) -> Self {
@@ -60,7 +41,7 @@ pub async fn create(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(body): Json<RegistryBody>,
+    Json(body): Json<forge_api_types::registry::RegistryBody>,
 ) -> ApiResult<(StatusCode, Json<Registry>)> {
     caller.authorize(Action::RegistryManage, EntityRef::workspace(ws)).await?;
     let r = state.registries.create(ws, &caller.principal(), body.into()).await?;
@@ -75,7 +56,7 @@ pub async fn update(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<RegistryId>,
-    Json(body): Json<RegistryBody>,
+    Json(body): Json<forge_api_types::registry::RegistryBody>,
 ) -> ApiResult<Json<Registry>> {
     let ws = state.registries.get(id).await?.workspace_id;
     caller.authorize(Action::RegistryManage, EntityRef::workspace(ws)).await?;

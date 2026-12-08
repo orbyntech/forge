@@ -3,11 +3,16 @@
 use std::time::{Duration, Instant};
 
 use clap::Subcommand;
+use forge_api_types::agent_update::{
+    AutoUpdateInput, RolloutRequest, UpdateMany, default_batch, default_end, default_start,
+};
+use forge_core::ServerId;
 use serde_json::{Value, json};
 
 use crate::cmds::{confirm, resolve_node};
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Format};
+use crate::rescmd::response_id;
 use crate::{Global, connect, target};
 
 #[derive(Subcommand, Debug)]
@@ -76,30 +81,38 @@ pub(crate) struct WindowFlags {
 /// The body of `PUT /api/v1/agents/auto-update`: the flags given, the rest
 /// from `cur`, the stored setting.
 pub(crate) fn auto_update_body(enabled: bool, f: WindowFlags, cur: &Value) -> Result<Value> {
-    Ok(json!({
-        "enabled": enabled,
-        "days": f.days.unwrap_or_else(|| {
+    let stored = |key: &str| cur[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+
+    Ok(serde_json::to_value(AutoUpdateInput {
+        enabled,
+        days: f.days.unwrap_or_else(|| {
             cur["days"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(str::to_owned)).collect()
         }),
         // A setting never saved reads back as "" / 0: use the defaults then.
-        "start": f.start.unwrap_or_else(|| cur["start"].as_str().filter(|s| !s.is_empty()).unwrap_or("02:00").to_owned()),
-        "end": f.end.unwrap_or_else(|| cur["end"].as_str().filter(|s| !s.is_empty()).unwrap_or("05:00").to_owned()),
-        "batch": f.batch
+        start: f.start.or_else(|| stored("start")).unwrap_or_else(default_start),
+        end: f.end.or_else(|| stored("end")).unwrap_or_else(default_end),
+        batch: f
+            .batch
             .or_else(|| cur["batch"].as_u64().filter(|b| *b > 0).and_then(|b| usize::try_from(b).ok()))
-            .unwrap_or(1),
-    }))
+            .unwrap_or_else(default_batch),
+    })?)
 }
 
 /// The body of `POST /api/v1/agents/rollouts`: node ids from the server's
 /// node list.
 pub(crate) fn rollout_body(ids: &[String], batch: usize) -> Result<Value> {
-    Ok(json!({ "server_ids": ids, "batch": batch }))
+    Ok(serde_json::to_value(RolloutRequest { server_ids: server_ids(ids)?, batch })?)
 }
 
 /// The body of `POST /api/v1/agents/update`: node ids from the server's node
 /// list; empty means every outdated online Linux node.
 pub(crate) fn update_body(ids: &[String]) -> Result<Value> {
-    Ok(json!({ "server_ids": ids }))
+    Ok(serde_json::to_value(UpdateMany { server_ids: server_ids(ids)? })?)
+}
+
+/// Node ids the server returned in its node list, as typed ids.
+fn server_ids(ids: &[String]) -> Result<Vec<ServerId>> {
+    ids.iter().map(|id| response_id(id)).collect()
 }
 
 pub async fn run(g: &Global, cmd: AgentsCmd) -> Result<()> {

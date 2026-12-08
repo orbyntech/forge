@@ -132,17 +132,12 @@ pub async fn of_item(
     Ok(Json(json!({ "tags": state.store.tags_of(k, &id).await? })))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct SetTags {
-    pub tags: Vec<String>,
-}
-
 /// Replaces an item's tags.
 pub async fn set(
     State(state): State<TenancyState>,
     caller: Caller,
     Path((k, id)): Path<(String, String)>,
-    Json(req): Json<SetTags>,
+    Json(req): Json<forge_api_types::tag::SetTags>,
 ) -> ApiResult<Json<Value>> {
     let k = kind(&k)?;
     let t = target(&state, k, &id).await?;

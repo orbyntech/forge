@@ -5,6 +5,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use forge_api_types::node::RevokeRequest;
 use forge_core::model::{AgentStatus, EnrollmentToken, Job, NewJob, Server};
 use forge_core::ports::{ClusterRepository, EnrollmentRepository, ServerRepository, TenancyRepository};
 use forge_core::*;
@@ -180,22 +181,11 @@ const LINUX_TOKEN_PROMPT: &str =
 /// PowerShell 5.1 and 7: reads the token masked into the environment.
 const WINDOWS_TOKEN_PROMPT: &str = "$t = Read-Host 'Enrollment token' -AsSecureString; $env:FORGE_ENROLL_TOKEN = [Net.NetworkCredential]::new('', $t).Password; Remove-Variable t; ";
 
-/// Revoking cuts a node off for good, so it is confirmed twice: the exact
-/// hostname, and a fresh authenticator code when the user has MFA enrolled.
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RevokeRequest {
-    #[serde(default)]
-    pub confirm_hostname: String,
-    #[serde(default)]
-    pub totp_code: Option<String>,
-}
-
 pub async fn revoke(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    body: Option<Json<RevokeRequest>>,
+    body: Option<Json<forge_api_types::node::RevokeRequest>>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;
@@ -237,7 +227,7 @@ pub async fn remove(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    body: Option<Json<RevokeRequest>>,
+    body: Option<Json<forge_api_types::node::RevokeRequest>>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;
@@ -412,20 +402,13 @@ pub async fn command(
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RenameRequest {
-    /// New console name; empty restores the machine hostname.
-    pub name: String,
-}
-
 /// `PUT /api/v1/servers/{id}/name`: renames a node in the console. The
 /// machine's hostname is untouched.
 pub async fn rename(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Json(req): Json<RenameRequest>,
+    Json(req): Json<forge_api_types::node::RenameRequest>,
 ) -> ApiResult<Json<Server>> {
     caller.authorize(Action::ServerRename, EntityRef::server(id)).await?;
     let server = state.store.get_server(id).await?;

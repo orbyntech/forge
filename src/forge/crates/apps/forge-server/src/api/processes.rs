@@ -97,33 +97,6 @@ const WINDOWS_SIGNALS: [&str; 2] = ["term", "kill"];
 /// Windows priority classes Forge sets (never `realtime`).
 const PRIORITY_CLASSES: [&str; 5] = ["idle", "below_normal", "normal", "above_normal", "high"];
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SignalInput {
-    /// The process's `started` value from the list (seconds since the epoch).
-    /// The node refuses when the PID now belongs to another process.
-    pub start_time: u64,
-    /// Linux: `term`, `kill`, `hup` or `int`. Windows: `term` (End task, asks
-    /// the process to close) or `kill` (End process, forced).
-    pub signal: String,
-    /// The process's descendants too, after the process itself.
-    #[serde(default)]
-    pub tree: bool,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PriorityInput {
-    /// The process's `started` value from the list (seconds since the epoch).
-    pub start_time: u64,
-    /// Linux: the nice value, -20 (highest priority) to 19.
-    #[serde(default)]
-    pub nice: Option<i32>,
-    /// Windows: `idle`, `below_normal`, `normal`, `above_normal` or `high`.
-    #[serde(default)]
-    pub class: Option<String>,
-}
-
 /// Sends the action to the node, waits for its answer and audits it.
 async fn act(
     state: &NodesArea,
@@ -178,7 +151,7 @@ pub async fn signal(
     State(state): State<NodesState>,
     caller: Caller,
     Path((id, pid)): Path<(ServerId, u32)>,
-    Json(req): Json<SignalInput>,
+    Json(req): Json<forge_api_types::process::SignalInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ProcessManage, EntityRef::new(EntityKind::Server, id)).await?;
     let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
@@ -210,7 +183,7 @@ pub async fn priority(
     State(state): State<NodesState>,
     caller: Caller,
     Path((id, pid)): Path<(ServerId, u32)>,
-    Json(req): Json<PriorityInput>,
+    Json(req): Json<forge_api_types::process::PriorityInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ProcessManage, EntityRef::new(EntityKind::Server, id)).await?;
     let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;

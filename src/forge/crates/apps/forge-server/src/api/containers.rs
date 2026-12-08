@@ -20,36 +20,12 @@ use axum::extract::{Path, State};
 use forge_core::model::{JobStatus, NewJob};
 use forge_core::ports::{JobRepository, ServerRepository};
 use forge_core::{EntityKind, EntityRef, ServerId};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::agent_command::{parse_command, required_action};
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ContainerRequest {
-    pub op: String,
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub image: String,
-    #[serde(default)]
-    pub tail: u32,
-    /// `logs`: lines after this Unix time (decimal seconds), for live follow.
-    #[serde(default)]
-    pub since: String,
-    /// `inspect`: also return environment values (`result.env`, `[{key,
-    /// value}]`). Needs `container.inspect_env` (MFA) and an agent that
-    /// supports it; the values are not stored with the job.
-    #[serde(default)]
-    pub reveal_env: bool,
-    /// `runtime`: the containers (ids or names, 1 to 100) whose network
-    /// addresses, CPU and memory to read in one call.
-    #[serde(default)]
-    pub ids: Vec<String>,
-}
 
 /// Container ids and names, as the node's helper accepts them:
 /// `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`.
@@ -67,7 +43,7 @@ pub async fn run(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(server_id): Path<ServerId>,
-    Json(req): Json<ContainerRequest>,
+    Json(req): Json<forge_api_types::docker::ContainerRequest>,
 ) -> ApiResult<Json<Value>> {
     if !req.since.is_empty() && !forge_agent_since_ok(&req.since) {
         return Err(ApiError::bad_request("`since` must be a Unix time in seconds"));

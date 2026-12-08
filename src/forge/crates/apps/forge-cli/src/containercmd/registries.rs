@@ -1,9 +1,9 @@
 //! `forge registries`: container registry credentials.
 
 use clap::{Args, Subcommand, ValueEnum};
+use forge_api_types::registry::RegistryBody;
 use reqwest::Method;
-use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::Global;
 use crate::admincmd::enc;
@@ -14,14 +14,25 @@ use crate::{connect, target};
 
 use super::common::{by_name, read_secret, show};
 
-#[derive(ValueEnum, Serialize, Debug, Clone, Copy)]
-#[serde(rename_all = "snake_case")]
+#[derive(ValueEnum, Debug, Clone, Copy)]
 pub enum RegistryKind {
     DockerHub,
     Ghcr,
     Gitlab,
     Ecr,
     Custom,
+}
+
+impl From<RegistryKind> for forge_core::registries::RegistryKind {
+    fn from(k: RegistryKind) -> Self {
+        match k {
+            RegistryKind::DockerHub => Self::DockerHub,
+            RegistryKind::Ghcr => Self::Ghcr,
+            RegistryKind::Gitlab => Self::Gitlab,
+            RegistryKind::Ecr => Self::Ecr,
+            RegistryKind::Custom => Self::Custom,
+        }
+    }
 }
 
 #[derive(Args, Debug)]
@@ -79,10 +90,9 @@ const REGISTRY_COLS: &[Col] = &[
 /// The body of `POST /api/v1/registries` and `PUT /api/v1/registries/{id}`;
 /// `secret` is what `--secret-stdin` read.
 pub(super) fn registry_body(name: String, f: RegistryFlags, secret: Option<String>) -> Result<Value> {
-    Ok(json!({
-        "name": name, "kind": f.kind, "host": f.host, "username": f.username,
-        "secret": secret, "allow_push": f.allow_push,
-    }))
+    let RegistryFlags { kind, host, username, secret_stdin: _, allow_push } = f;
+
+    Ok(serde_json::to_value(RegistryBody { name, kind: kind.into(), host, username, secret, allow_push })?)
 }
 
 pub async fn registries(g: &Global, cmd: RegistriesCmd) -> Result<()> {

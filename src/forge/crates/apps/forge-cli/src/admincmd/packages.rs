@@ -1,6 +1,7 @@
 //! `forge packages`.
 
 use clap::Subcommand;
+use forge_api_types::package::{ActionRequest, PolicyRequest, UpdateRequest};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -209,15 +210,15 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
 
 /// The body of `POST /api/v1/installations/{id}/update`.
 pub(super) fn update_body(build: String) -> Result<Value> {
-    Ok(json!({ "build": build }))
+    Ok(serde_json::to_value(UpdateRequest { build })?)
 }
 
 /// The body of `PUT /api/v1/installations/{id}/policy`.
 pub(super) fn policy_body(update_policy: String) -> Result<Value> {
-    Ok(json!({ "update_policy": update_policy }))
+    Ok(serde_json::to_value(PolicyRequest { update_policy })?)
 }
 
 /// The body of `POST /api/v1/installations/{id}/actions`.
 pub(super) fn action_body(action: String) -> Result<Value> {
-    Ok(json!({ "action": action }))
+    Ok(serde_json::to_value(ActionRequest { action })?)
 }

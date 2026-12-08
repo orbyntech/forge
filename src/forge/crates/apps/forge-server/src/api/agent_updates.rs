@@ -16,6 +16,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use forge_api_types::agent_update::{default_batch, default_end, default_start};
 use forge_core::model::{AgentStatus, Job, NewJob};
 use forge_core::ports::{JobRepository, ServerRepository};
 use forge_core::{Action, EntityKind, EntityRef, ServerId};
@@ -49,17 +50,6 @@ pub fn routes() -> Router<AppState> {
 /// update themselves (or not saying; see [`crate::agent_update_policy`]).
 async fn outdated_ids(state: &NodesState) -> ApiResult<Vec<ServerId>> {
     Ok(state.agent_updates.eligible_ids().await?)
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RolloutRequest {
-    /// Nodes to update; empty: every outdated online Linux node.
-    #[serde(default)]
-    #[schemars(with = "Vec<String>")]
-    pub server_ids: Vec<ServerId>,
-    /// Nodes per batch; the first batch is the canary.
-    pub batch: usize,
 }
 
 /// Submits an `agent.rollout` job as `principal` with `ctx` (shared by the
@@ -165,7 +155,7 @@ pub async fn rollout(
     State(state): State<NodesState>,
     caller: Caller,
     origin: RequestOrigin,
-    Json(req): Json<RolloutRequest>,
+    Json(req): Json<forge_api_types::agent_update::RolloutRequest>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     learn_download_address(&state, &caller, &origin).await;
     let ids = if req.server_ids.is_empty() { outdated_ids(&state).await? } else { req.server_ids };
@@ -313,16 +303,6 @@ pub struct AutoUpdate {
     pub last_error: Option<String>,
 }
 
-fn default_start() -> String {
-    "02:00".into()
-}
-fn default_end() -> String {
-    "05:00".into()
-}
-const fn default_batch() -> usize {
-    1
-}
-
 fn minutes(hhmm: &str) -> Option<u32> {
     let (h, m) = hhmm.split_once(':')?;
     let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
@@ -420,27 +400,13 @@ pub async fn auto_get(
     Ok(Json(auto_view(&load_auto(&state).await?)))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AutoUpdateInput {
-    pub enabled: bool,
-    #[serde(default)]
-    pub days: Vec<String>,
-    #[serde(default = "default_start")]
-    pub start: String,
-    #[serde(default = "default_end")]
-    pub end: String,
-    #[serde(default = "default_batch")]
-    pub batch: usize,
-}
-
 /// `PUT /agents/auto-update`: `system.update` on the platform (the setting
 /// covers every node), and an MFA-verified session. Rollouts then run as
 /// this person for at most [`AUTO_MFA_MAX_AGE_MS`]; saving again renews it.
 pub async fn auto_put(
     State(state): State<NodesState>,
     caller: Caller,
-    Json(req): Json<AutoUpdateInput>,
+    Json(req): Json<forge_api_types::agent_update::AutoUpdateInput>,
 ) -> ApiResult<Json<Value>> {
     let platform = EntityRef::platform();
 
@@ -964,19 +930,12 @@ pub async fn update_one(
     Ok((StatusCode::ACCEPTED, Json(submit(&state, &caller, id).await?)))
 }
 
-#[derive(Debug, Deserialize, Default, schemars::JsonSchema)]
-pub struct UpdateMany {
-    #[serde(default)]
-    #[schemars(with = "Vec<String>")]
-    pub server_ids: Vec<ServerId>,
-}
-
 /// Updates the listed nodes, or every outdated online Linux node.
 pub async fn update_many(
     State(state): State<NodesState>,
     caller: Caller,
     origin: RequestOrigin,
-    Json(req): Json<UpdateMany>,
+    Json(req): Json<forge_api_types::agent_update::UpdateMany>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     learn_download_address(&state, &caller, &origin).await;
 

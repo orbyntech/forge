@@ -1,6 +1,7 @@
 //! `forge dns`: cluster DNS records and suffixes.
 
 use clap::Subcommand;
+use forge_api_types::name::SuffixRequest;
 use serde_json::{Value, json};
 
 use crate::error::Result;
@@ -109,7 +110,7 @@ pub async fn dns(g: &Global, cmd: DnsCmd) -> Result<()> {
 
 /// The body of `PUT /api/v1/names/suffix`; empty clears the runtime setting.
 pub(super) fn suffix_body(suffix: String) -> Result<Value> {
-    Ok(json!({ "suffix": suffix }))
+    Ok(serde_json::to_value(SuffixRequest { suffix })?)
 }
 
 pub(crate) fn urlencoding(s: &str) -> String {
