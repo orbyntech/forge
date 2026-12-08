@@ -12,7 +12,9 @@
 //! Typed schemas (D-077): the handler's `Json<T>` body, `Query<T>` and
 //! `Json<T>` answer are recorded. When the module itself defines `T` with
 //! `#[derive(… JsonSchema …)]`, the generated code asks `schemars` for its
-//! schema (`super::<module>::T`); other types stay untyped.
+//! schema (`super::<module>::T`). A shared type from `forge-api-types`,
+//! written as `forge_api_types::<module>::T`, has one too; other types stay
+//! untyped.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -129,6 +131,16 @@ fn schema_expr(module: &str, module_src: &str, ty: &str) -> Option<String> {
     let last = ty.rsplit("::").next().unwrap_or(ty);
     if FOREIGN_BODIES.contains(&last) {
         return Some(format!("super::schema_types::{last}"));
+    }
+
+    // A shared API type written as `forge_api_types::<module>::T`: kept as
+    // is, so the build fails if that type has no schema.
+    if let Some(rest) = ty.strip_prefix("forge_api_types::")
+        && let Some((m, t)) = rest.split_once("::")
+        && m.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+        && t.chars().all(|c| c.is_alphanumeric() || c == '_')
+    {
+        return Some(ty.to_string());
     }
 
     // A sibling module's type written as `super::<module>::T`: kept as is,

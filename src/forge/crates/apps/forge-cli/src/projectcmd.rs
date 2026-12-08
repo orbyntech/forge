@@ -4,6 +4,7 @@
 //! `forge services`. The API serves projects at `/api/v1/projects`.
 
 use clap::Subcommand;
+use forge_api_types::project::{CreateProject, UpdateProject};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -91,17 +92,9 @@ fn update_body(name: Option<&str>, description: Option<&str>) -> Result<Value> {
         return Err(CliError::usage("pass --name and/or --description"));
     }
 
-    let mut body = serde_json::Map::new();
+    let body = UpdateProject { name: name.map(str::to_owned), description: description.map(str::to_owned) };
 
-    if let Some(n) = name {
-        body.insert("name".into(), json!(n));
-    }
-
-    if let Some(d) = description {
-        body.insert("description".into(), json!(d));
-    }
-
-    Ok(Value::Object(body))
+    Ok(serde_json::to_value(body)?)
 }
 
 async fn resolve(api: &mut Api, needle: &str) -> Result<Value> {
@@ -125,7 +118,7 @@ pub async fn run(g: &Global, cmd: ProjectsCmd) -> Result<()> {
             Ok(())
         }
         ProjectsCmd::Create { name, description } => {
-            let v = api.post(BASE, &json!({ "name": name, "description": description })).await?;
+            let v = api.post(BASE, &serde_json::to_value(CreateProject { name, description })?).await?;
             out::result(g.output, &v, None);
             Ok(())
         }

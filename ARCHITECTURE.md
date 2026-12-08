@@ -43,6 +43,7 @@ Library crates:
 | `forge-telemetry` | Node and container metrics in memory, service logs and their ingest keys, saved log filters (signals), the analytics worker's supervisor and client, and the analytics settings changed at runtime (D-128, D-136, D-141) |
 | `forge-plugin-host` | Manifest, signatures, lifecycle, permissions, quarantine, runner supervision |
 | `forge-sdk` | WIT interfaces and Rust SDK for plugin authors |
+| `forge-api-types` | REST API request and response bodies shared by the server and the CLI; JSON Schemas behind the `schema` feature (D-216) |
 | `forge-catalog` | App Store catalog (manifests, typed parameters, recipes) and service specs shared by the control plane and the root helper |
 | `forge-ssh` | SSH adapter (`russh`): pinned host keys, node bootstrap, browser terminal sessions |
 | `forge-docker` | Docker Engine API adapter: the deny-by-default endpoint catalog and the mutual-TLS client (D-125) |
@@ -55,7 +56,7 @@ A crate may depend only on layers above it in this table.
 | Layer | Folder | Crates | May depend on |
 | --- | --- | --- | --- |
 | Domain | `domain/` | `forge-core`: types, typed ids, ports (traits). No I/O | Nothing in the workspace |
-| Protocol | `protocol/` | `forge-proto`, `forge-analytics-proto`, `forge-sdk`, `forge-catalog` | Domain |
+| Protocol | `protocol/` | `forge-proto`, `forge-analytics-proto`, `forge-sdk`, `forge-api-types`, `forge-catalog` | Domain |
 | Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules`, `forge-telemetry` | Domain, protocol, other services |
 | Adapters | `adapters/` | `forge-store`, `forge-ssh`, `forge-docker`, `forge-analytics`, `forge-analytics-duckdb` | Domain, protocol, `forge-secrets` and `forge-pki` |
 | Apps | `apps/` | `forge-server`, `forge-agent`, `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` | Everything |

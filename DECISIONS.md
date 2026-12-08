@@ -243,6 +243,7 @@ many of them read:
 | D-212 | Releases keep fat LTO (thin LTO measured) | Decided: keep fat LTO |
 | D-213 | The enrollment limit per address is a config-file setting | In force |
 | D-214 | An idle heartbeat is held for a random 80–100 % of `heartbeat_hold_secs` | In force |
+| D-216 | REST bodies shared by the server and the CLI live in `forge-api-types` | In force |
 | D-280 | The console's linter runs from its own package, `src/console/lint` | In force |
 | D-281 | Console unit tests run with Vitest in Node | In force |
 
@@ -1937,6 +1938,13 @@ many of them read:
 **Decision.** `POST /servers/{id}/revoke` and `DELETE /servers/{id}` take the hostname and, from a caller with an authenticator, a fresh `totp_code` in the body, whatever the credential: console session, bearer token or API key. The code shares the person's step-up throttle. `POST /auth/step-up` refuses API keys: it upgrades a session, and a key cannot hold a session's MFA; keys get it only by being elevated (D-097). A service account has no authenticator, so where MFA is required its token must be elevated (#231).
 **Why.** The inline code confirms the one destructive action without a session upgrade, so automation run by a person can still revoke.
 **Notes.** Amended 2026-12-08 (maintainer): where MFA is required, a person with no authenticator is refused (`step_up_required`, audited) unless the session verified a passkey, as for the other MFA-guarded actions. Where MFA is not required, the hostname is the whole confirmation. A passkey-verified session passes without a fresh code: the rule every MFA-guarded action uses (maintainer, 2026-12-08). Turning MFA on leaves elevated keys made while it was off working; administrators review them (MFA guide). Both are product follow-ups in `design/plans/code-quality.md`.
+
+## D-216 REST bodies shared by the server and the CLI live in `forge-api-types`
+
+**Status.** In force (2026-12-08, maintainer).
+**Decision.** `crates/protocol/forge-api-types` holds the REST API's request and response structs: serde, plus `schemars::JsonSchema` behind a `schema` feature that only `forge-server` enables. No logic, no I/O, no dependency on `forge-store`, `axum` or `forge-server`. The CLI uses the same structs instead of its own copies; each type moves with a test that pins its JSON first.
+**Why.** R3 asks for one definition per body. D-077 keeps schemars out of `forge-core`, so the shared types needed a crate of their own.
+**Notes.** Handlers name a shared type as `forge_api_types::<module>::T`, so `build_routes.rs` gives it a schema.
 
 ## D-280 The console's linter runs from its own package, `src/console/lint`
 
