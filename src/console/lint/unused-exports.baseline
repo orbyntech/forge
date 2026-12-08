@@ -356,10 +356,6 @@ src/components/terminal/TerminalPane.tsx ConnState
 src/components/terminal/themes.ts TermTheme
 src/components/tunnels/parts.tsx Bytes
 src/components/tunnels/parts.tsx tunnelCommand
-src/components/ui.tsx ActionTone
-src/components/ui.tsx VIEW_EXPLORER
-src/components/ui.tsx ViewMode
-src/components/ui.tsx ViewOption
 src/components/vault/Credentials.tsx VaultItem
 src/components/vault/Credentials.tsx generatePassword
 src/lib/explorerTree.ts EMPTY_FILTER
