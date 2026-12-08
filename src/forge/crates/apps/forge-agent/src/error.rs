@@ -50,6 +50,13 @@ pub enum AgentError {
     /// An HTTP request could not be built.
     #[error(transparent)]
     HttpRequest(#[from] http::Error),
+    /// An archive could not be written.
+    #[error(transparent)]
+    Zip(#[from] zip::result::ZipError),
+    /// A system call failed; the message is the system's.
+    #[cfg(unix)]
+    #[error(transparent)]
+    Os(#[from] rustix::io::Errno),
     /// A blocking task panicked or was cancelled.
     #[error(transparent)]
     Join(#[from] tokio::task::JoinError),
@@ -72,6 +79,30 @@ impl AgentError {
     #[must_use]
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::Invalid(message.into())
+    }
+
+    /// Something that does not exist on this node.
+    #[must_use]
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::NotFound(message.into())
+    }
+
+    /// A target that already exists.
+    #[must_use]
+    pub fn exists(message: impl Into<String>) -> Self {
+        Self::Exists(message.into())
+    }
+
+    /// A refusal by policy or permissions.
+    #[must_use]
+    pub fn denied(message: impl Into<String>) -> Self {
+        Self::Denied(message.into())
+    }
+
+    /// The node is busy.
+    #[must_use]
+    pub fn busy(message: impl Into<String>) -> Self {
+        Self::Busy(message.into())
     }
 
     /// A failure of another kind.
@@ -129,6 +160,9 @@ mod tests {
         let path = "/etc/nginx/sites-enabled/a.conf";
         assert_eq!(AgentError::io(path, io()).to_string(), format!("{path}: {}", io()));
         assert_eq!(AgentError::from(io()).to_string(), io().to_string());
+
+        #[cfg(unix)]
+        assert_eq!(AgentError::from(rustix::io::Errno::NOENT).to_string(), rustix::io::Errno::NOENT.to_string());
 
         let json = serde_json::from_str::<u8>("x").unwrap_err();
         let expected = json.to_string();

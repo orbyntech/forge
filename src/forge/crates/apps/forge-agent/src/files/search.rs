@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{FileIo, Fs, Kind, protected, read_range, with};
+use crate::error::{AgentError, AgentResult};
 
 #[derive(Debug, Serialize)]
 struct LineMatch {
@@ -75,7 +76,7 @@ fn line_text(b: &[u8]) -> String {
     }
 }
 
-fn build_regex(spec: &SearchSpec) -> Result<Option<Regex>, String> {
+fn build_regex(spec: &SearchSpec) -> AgentResult<Option<Regex>> {
     if spec.content.is_empty() {
         return Ok(None);
     }
@@ -89,14 +90,14 @@ fn build_regex(spec: &SearchSpec) -> Result<Option<Regex>, String> {
         .dfa_size_limit(1 << 20)
         .build()
         .map(Some)
-        .map_err(|e| format!("invalid pattern: {e}"))
+        .map_err(|e| AgentError::failed(format!("invalid pattern: {e}")))
 }
 
-pub(crate) fn run<F: Fs>(fs: &F, root: &RootSpec, start: &FilePath, spec: &SearchSpec) -> Result<Value, String> {
+pub(crate) fn run<F: Fs>(fs: &F, root: &RootSpec, start: &FilePath, spec: &SearchSpec) -> AgentResult<Value> {
     let re = build_regex(spec)?;
     let dir = fs.stat(start.components())?;
     if dir.kind != Kind::Dir {
-        return Err(format!("`{start}` is not a directory"));
+        return Err(AgentError::failed(format!("`{start}` is not a directory")));
     }
 
     let mut st = State {

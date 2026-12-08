@@ -17,6 +17,8 @@ use forge_core::files::{
 };
 use serde_json::{Value, json};
 
+use crate::error::{AgentError, AgentResult};
+
 use super::{
     FileIo, Fs, FsError, Ids, Kind, Meta, Ops, b64, c, now_ms, protected, random_id, read_range, remove_tree, with,
 };
@@ -29,9 +31,9 @@ const TEMP_MAX_AGE_MS: i64 = 60 * 60 * 1000;
 /// Describes an entry's current or target state (`"0644"`, `"www-data:www-data"`).
 type Describe<'a> = dyn Fn(&Meta) -> String + 'a;
 /// Applies a change to one entry.
-type Apply<'a> = dyn Fn(&[String], &Meta) -> Result<(), String> + 'a;
+type Apply<'a> = dyn Fn(&[String], &Meta) -> AgentResult<()> + 'a;
 /// Adds one directory or file to an archive being written.
-type AddEntry<'a, T> = dyn FnMut(&str, &Meta, Option<&T>) -> Result<(), String> + 'a;
+type AddEntry<'a, T> = dyn FnMut(&str, &Meta, Option<&T>) -> AgentResult<()> + 'a;
 
 /// `std::io` reader over a [`FileIo`].
 struct Reader<'a, T: FileIo> {
@@ -100,9 +102,11 @@ impl<T: FileIo> Seek for Writer<'_, T> {
 
 /// Checks an archive entry name and returns its components. Refuses
 /// absolute paths, drive letters, `..`, NUL and names Forge reserves.
-pub(crate) fn safe_entry(raw: &str) -> Result<Vec<String>, String> {
+pub(crate) fn safe_entry(raw: &str) -> AgentResult<Vec<String>> {
     let name = raw.replace('\\', "/");
-    let bad = |why: &str| Err(format!("unsafe archive entry `{}`: {why}", raw.chars().take(200).collect::<String>()));
+    let bad = |why: &str| {
+        Err(AgentError::failed(format!("unsafe archive entry `{}`: {why}", raw.chars().take(200).collect::<String>())))
+    };
 
     if name.starts_with('/') {
         return bad("absolute path");
@@ -135,7 +139,8 @@ pub(crate) fn safe_entry(raw: &str) -> Result<Vec<String>, String> {
 
     #[cfg(windows)]
     for comp in &out {
-        super::windows::valid_windows_name(comp).map_err(|e| format!("unsafe archive entry `{raw}`: {e}"))?;
+        super::windows::valid_windows_name(comp)
+            .map_err(|e| AgentError::failed(format!("unsafe archive entry `{raw}`: {e}")))?;
     }
     Ok(out)
 }
@@ -147,25 +152,25 @@ struct Caps {
 }
 
 impl Caps {
-    fn entry(&mut self) -> Result<(), String> {
+    fn entry(&mut self) -> AgentResult<()> {
         self.entries += 1;
 
         if self.entries > ARCHIVE_MAX_ENTRIES {
-            return Err(format!("the archive has more than {ARCHIVE_MAX_ENTRIES} entries"));
+            return Err(AgentError::failed(format!("the archive has more than {ARCHIVE_MAX_ENTRIES} entries")));
         }
 
         Ok(())
     }
 
-    fn bytes(&mut self, n: u64, archive_size: u64) -> Result<(), String> {
+    fn bytes(&mut self, n: u64, archive_size: u64) -> AgentResult<()> {
         self.bytes = self.bytes.saturating_add(n);
 
         if self.bytes > ARCHIVE_MAX_BYTES {
-            return Err("the archive expands to more than 4 GiB".into());
+            return Err(AgentError::failed("the archive expands to more than 4 GiB"));
         }
 
         if self.bytes > 1024 * 1024 && self.bytes > archive_size.saturating_mul(ARCHIVE_MAX_RATIO) {
-            return Err("the archive expands more than 200 times its size (possible zip bomb)".into());
+            return Err(AgentError::failed("the archive expands more than 200 times its size (possible zip bomb)"));
         }
 
         Ok(())
@@ -185,7 +190,7 @@ impl<F: Fs> Ops<'_, F> {
         describe: &Describe<'_>,
         target: &Describe<'_>,
         apply: &Apply<'_>,
-    ) -> Result<Value, String> {
+    ) -> AgentResult<Value> {
         let mut stack = vec![c(path).to_vec()];
         let (mut changed, mut unchanged, mut skipped, mut seen) = (0usize, 0usize, 0usize, 0usize);
         let mut sample = Vec::new();
@@ -194,7 +199,7 @@ impl<F: Fs> Ops<'_, F> {
             seen += 1;
 
             if seen > super::MAX_DELETE_ENTRIES {
-                return Err("too many entries to change at once".into());
+                return Err(AgentError::failed("too many entries to change at once"));
             }
 
             let fp = FilePath::from_components(&p);
@@ -248,7 +253,7 @@ impl<F: Fs> Ops<'_, F> {
         mode: u32,
         recursive: bool,
         dry_run: bool,
-    ) -> Result<Value, String> {
+    ) -> AgentResult<Value> {
         let describe = |m: &Meta| format!("{:04o}", m.mode.unwrap_or(0) & 0o7777);
         let target = |_: &Meta| format!("{:04o}", mode & 0o7777);
         let apply = |p: &[String], _: &Meta| self.fs.set_mode(p, mode & 0o7777);
@@ -263,7 +268,7 @@ impl<F: Fs> Ops<'_, F> {
         group: Option<&str>,
         recursive: bool,
         dry_run: bool,
-    ) -> Result<Value, String> {
+    ) -> AgentResult<Value> {
         let ids = Ids::get();
 
         let uid = owner.map(|n| resolve_id(&ids.users, n, "user")).transpose()?;
@@ -279,7 +284,7 @@ impl<F: Fs> Ops<'_, F> {
         self.walk_apply(path, recursive, dry_run, &describe, &target, &apply)
     }
 
-    pub(crate) fn acl(&self, path: &FilePath) -> Result<Value, String> {
+    pub(crate) fn acl(&self, path: &FilePath) -> AgentResult<Value> {
         let m = self.fs.stat(c(path))?;
         let text = self.fs.acl(c(path))?;
 
@@ -293,9 +298,9 @@ impl<F: Fs> Ops<'_, F> {
         sources: &[FilePath],
         dest: Option<&FilePath>,
         format: ArchiveFormat,
-    ) -> Result<Value, String> {
+    ) -> AgentResult<Value> {
         if cfg!(windows) && format != ArchiveFormat::Zip {
-            return Err("Windows nodes create .zip archives only".into());
+            return Err(AgentError::unsupported("Windows nodes create .zip archives only"));
         }
 
         let store;
@@ -303,7 +308,7 @@ impl<F: Fs> Ops<'_, F> {
         let (out_fs, tmp, temp_id): (&F, Vec<String>, Option<String>) = match dest {
             Some(d) => {
                 if self.fs.stat(c(d)).is_ok() {
-                    return Err("the archive already exists; choose another name".into());
+                    return Err(AgentError::exists("the archive already exists; choose another name"));
                 }
 
                 (self.fs, with(c(&d.parent()), format!("{UPLOAD_PREFIX}{}.part", random_id())), None)
@@ -319,8 +324,9 @@ impl<F: Fs> Ops<'_, F> {
         let f = out_fs.open_write(&tmp, true, true)?;
         let mut caps = Caps { entries: 0, bytes: 0 };
         let mut skipped: Vec<Value> = Vec::new();
-        let result = (|| -> Result<u64, String> {
+        let result = (|| -> AgentResult<u64> {
             let w = Writer { f: &f, pos: 0, end: 0 };
+
             match format {
                 ArchiveFormat::Zip => {
                     let mut z = zip::ZipWriter::new(w);
@@ -332,15 +338,15 @@ impl<F: Fs> Ops<'_, F> {
                                 .unix_permissions(if m.kind == Kind::Dir { 0o755 } else { 0o644 });
 
                             if m.kind == Kind::Dir {
-                                z.add_directory(format!("{rel}/"), opts).map_err(|e| e.to_string())
+                                z.add_directory(format!("{rel}/"), opts).map_err(AgentError::from)
                             } else {
-                                z.start_file(rel, opts).map_err(|e| e.to_string())?;
+                                z.start_file(rel, opts)?;
                                 copy_into(f, m.size, &mut z)
                             }
                         })?;
                     }
 
-                    let w = z.finish().map_err(|e| e.to_string())?;
+                    let w = z.finish()?;
                     Ok(w.end)
                 }
                 ArchiveFormat::TarGz | ArchiveFormat::Tar => {
@@ -357,21 +363,21 @@ impl<F: Fs> Ops<'_, F> {
                                 h.set_mode(0o755);
                                 h.set_size(0);
                                 h.set_cksum();
-                                t.append_data(&mut h, format!("{rel}/"), std::io::empty()).map_err(|e| e.to_string())
+                                t.append_data(&mut h, format!("{rel}/"), std::io::empty()).map_err(AgentError::from)
                             } else {
                                 h.set_entry_type(tar::EntryType::Regular);
                                 h.set_mode(0o644);
                                 h.set_size(m.size);
                                 h.set_cksum();
-                                let file = f.ok_or("missing file")?;
+                                let file = f.ok_or_else(|| AgentError::failed("missing file"))?;
                                 let r = Reader { f: file, pos: 0, len: m.size };
-                                t.append_data(&mut h, rel, r.take(m.size)).map_err(|e| e.to_string())
+                                t.append_data(&mut h, rel, r.take(m.size)).map_err(AgentError::from)
                             }
                         })?;
                     }
 
-                    let gz = t.into_inner().map_err(|e| e.to_string())?;
-                    let w = gz.finish().map_err(|e| e.to_string())?;
+                    let gz = t.into_inner()?;
+                    let w = gz.finish()?;
                     Ok(w.end)
                 }
             }
@@ -399,19 +405,19 @@ impl<F: Fs> Ops<'_, F> {
         match (dest, temp_id) {
             (Some(d), _) => {
                 out_fs.inherit_owner(&tmp)?;
-                out_fs.rename(&tmp, out_fs, c(d), false).map_err(FsError::msg)?;
+                out_fs.rename(&tmp, out_fs, c(d), false).map_err(FsError::into_error)?;
                 Ok(
                     json!({ "dest": d.to_string(), "size": size, "entries": caps.entries, "bytes": caps.bytes, "skipped": skipped }),
                 )
             }
             (None, Some(id)) => {
                 let ext = if format == ArchiveFormat::Zip { "zip" } else { "tar.gz" };
-                out_fs.rename(&tmp, out_fs, &[format!("{id}.{ext}")], false).map_err(FsError::msg)?;
+                out_fs.rename(&tmp, out_fs, &[format!("{id}.{ext}")], false).map_err(FsError::into_error)?;
                 Ok(
                     json!({ "temp_id": id, "ext": ext, "size": size, "entries": caps.entries, "bytes": caps.bytes, "skipped": skipped }),
                 )
             }
-            (None, None) => Err("internal: no destination".into()),
+            (None, None) => Err(AgentError::failed("internal: no destination")),
         }
     }
 
@@ -423,7 +429,7 @@ impl<F: Fs> Ops<'_, F> {
         caps: &mut Caps,
         skipped: &mut Vec<Value>,
         add: &mut AddEntry<'_, F::File>,
-    ) -> Result<(), String> {
+    ) -> AgentResult<()> {
         let parent_len = src.components().len().saturating_sub(1);
         let mut stack = vec![c(src).to_vec()];
 
@@ -465,25 +471,28 @@ impl<F: Fs> Ops<'_, F> {
     /// it: atomically on Linux (`RENAME_EXCHANGE`), so a site served from
     /// `dest` never answers 404; elsewhere with two quick renames. The old
     /// content is removed afterwards.
-    pub(crate) fn extract(&self, archive: &FilePath, dest: &FilePath, replace: bool) -> Result<Value, String> {
-        let format = ArchiveFormat::from_name(archive.name().unwrap_or_default()).ok_or("unknown archive type")?;
+    pub(crate) fn extract(&self, archive: &FilePath, dest: &FilePath, replace: bool) -> AgentResult<Value> {
+        let format = ArchiveFormat::from_name(archive.name().unwrap_or_default())
+            .ok_or_else(|| AgentError::failed("unknown archive type"))?;
         let existing = self.fs.stat(c(dest)).ok();
         match &existing {
             Some(_) if !replace => {
-                return Err("the destination already exists; choose a new folder or use `replace`".into());
+                return Err(AgentError::exists("the destination already exists; choose a new folder or use `replace`"));
             }
-            Some(m) if m.kind != Kind::Dir => return Err(format!("`{dest}` exists and is not a folder")),
+            Some(m) if m.kind != Kind::Dir => {
+                return Err(AgentError::failed(format!("`{dest}` exists and is not a folder")));
+            }
             _ => {}
         }
 
         let parent = c(&dest.parent()).to_vec();
-        if self.fs.stat(&parent).map(|m| m.kind) != Ok(Kind::Dir) {
+        if self.fs.stat(&parent).ok().map(|m| m.kind) != Some(Kind::Dir) {
             return Err(self.missing_folder("the destination's folder", &dest.parent()));
         }
 
         let (src, am) = self.open_regular(c(archive))?;
         let tmp = with(&parent, format!("{UPLOAD_PREFIX}{}.part", random_id()));
-        self.fs.mkdir(&tmp).map_err(FsError::msg)?;
+        self.fs.mkdir(&tmp).map_err(FsError::into_error)?;
         let mut caps = Caps { entries: 0, bytes: 0 };
         let mut skipped: Vec<Value> = Vec::new();
         let r = self.extract_into(format, &src, am.size, &tmp, dest, &mut caps, &mut skipped);
@@ -509,7 +518,7 @@ impl<F: Fs> Ops<'_, F> {
         } else {
             if let Err(e) = self.fs.rename(&tmp, self.fs, c(dest), false) {
                 let _ = remove_tree(self.fs, &tmp, &mut 0);
-                return Err(e.msg());
+                return Err(e.into_error());
             }
 
             self.fs.inherit_owner(c(dest))?;
@@ -526,19 +535,19 @@ impl<F: Fs> Ops<'_, F> {
 
     /// Puts the folder `tmp` at `dest` and returns where the old `dest` now
     /// is (a hidden sibling, to be removed).
-    fn swap_in(&self, tmp: &[String], dest: &[String], parent: &[String]) -> Result<Vec<String>, String> {
+    fn swap_in(&self, tmp: &[String], dest: &[String], parent: &[String]) -> AgentResult<Vec<String>> {
         if self.fs.exchange(tmp, dest)? {
             // `tmp` now holds the old content.
             return Ok(tmp.to_vec());
         }
 
         let old = with(parent, format!("{UPLOAD_PREFIX}{}.old", random_id()));
-        self.fs.rename(dest, self.fs, &old, false).map_err(FsError::msg)?;
+        self.fs.rename(dest, self.fs, &old, false).map_err(FsError::into_error)?;
 
         if let Err(e) = self.fs.rename(tmp, self.fs, dest, false) {
             // Put the old content back.
             let _ = self.fs.rename(&old, self.fs, dest, false);
-            return Err(e.msg());
+            return Err(e.into_error());
         }
 
         Ok(old)
@@ -554,14 +563,16 @@ impl<F: Fs> Ops<'_, F> {
         dest: &FilePath,
         caps: &mut Caps,
         skipped: &mut Vec<Value>,
-    ) -> Result<(), String> {
+    ) -> AgentResult<()> {
         let reader = Reader { f: src, pos: 0, len: size };
 
         match format {
             ArchiveFormat::Zip => {
-                let mut z = zip::ZipArchive::new(reader).map_err(|e| format!("not a valid zip archive: {e}"))?;
+                let mut z = zip::ZipArchive::new(reader)
+                    .map_err(|e| AgentError::failed(format!("not a valid zip archive: {e}")))?;
+
                 if z.len() > ARCHIVE_MAX_ENTRIES {
-                    return Err(format!("the archive has more than {ARCHIVE_MAX_ENTRIES} entries"));
+                    return Err(AgentError::failed(format!("the archive has more than {ARCHIVE_MAX_ENTRIES} entries")));
                 }
 
                 let declared: u64 = (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|e| e.size())).sum();
@@ -569,12 +580,13 @@ impl<F: Fs> Ops<'_, F> {
                 if let Some(free) = self.fs.free_bytes(tmp)
                     && free < declared
                 {
-                    return Err("not enough free space to extract".into());
+                    return Err(AgentError::failed("not enough free space to extract"));
                 }
 
                 for i in 0..z.len() {
-                    let mut e = z.by_index(i).map_err(|e| format!("damaged zip archive: {e}"))?;
-                    let name = e.name().map_err(|err| format!("damaged zip archive: {err}"))?.into_owned();
+                    let mut e = z.by_index(i).map_err(|e| AgentError::failed(format!("damaged zip archive: {e}")))?;
+                    let name =
+                        e.name().map_err(|err| AgentError::failed(format!("damaged zip archive: {err}")))?.into_owned();
                     let comps = safe_entry(&name)?;
                     caps.entry()?;
 
@@ -593,7 +605,9 @@ impl<F: Fs> Ops<'_, F> {
                         );
                     } else {
                         if e.size() > 1024 * 1024 && e.size() > e.compressed_size().saturating_mul(ARCHIVE_MAX_RATIO) {
-                            return Err(format!("entry `{name}` expands more than 200 times (possible zip bomb)"));
+                            return Err(AgentError::failed(format!(
+                                "entry `{name}` expands more than 200 times (possible zip bomb)"
+                            )));
                         }
 
                         self.write_entry(tmp, &comps, dest, &mut e, size, caps)?;
@@ -611,8 +625,8 @@ impl<F: Fs> Ops<'_, F> {
 
                 let mut t = tar::Archive::new(inner);
 
-                for entry in t.entries().map_err(|e| format!("not a valid tar archive: {e}"))? {
-                    let mut e = entry.map_err(|e| format!("damaged tar archive: {e}"))?;
+                for entry in t.entries().map_err(|e| AgentError::failed(format!("not a valid tar archive: {e}")))? {
+                    let mut e = entry.map_err(|e| AgentError::failed(format!("damaged tar archive: {e}")))?;
                     let name = String::from_utf8_lossy(&e.path_bytes()).into_owned();
                     let comps = safe_entry(&name)?;
                     caps.entry()?;
@@ -644,7 +658,7 @@ impl<F: Fs> Ops<'_, F> {
     }
 
     /// Creates the folders of `comps` inside `tmp` (no links followed).
-    fn mkdirs(&self, tmp: &[String], comps: &[String], dest: &FilePath) -> Result<(), String> {
+    fn mkdirs(&self, tmp: &[String], comps: &[String], dest: &FilePath) -> AgentResult<()> {
         let mut p = tmp.to_vec();
 
         for (i, comp) in comps.iter().enumerate() {
@@ -653,11 +667,14 @@ impl<F: Fs> Ops<'_, F> {
 
             match self.fs.mkdir(&p) {
                 Ok(()) | Err(FsError::Exists) => {}
-                Err(e) => return Err(e.msg()),
+                Err(e) => return Err(e.into_error()),
             }
 
             if self.fs.stat(&p)?.kind != Kind::Dir {
-                return Err(format!("archive entry `{}` collides with a file", comps[..=i].join("/")));
+                return Err(AgentError::failed(format!(
+                    "archive entry `{}` collides with a file",
+                    comps[..=i].join("/")
+                )));
             }
         }
 
@@ -672,15 +689,15 @@ impl<F: Fs> Ops<'_, F> {
         r: &mut dyn Read,
         archive_size: u64,
         caps: &mut Caps,
-    ) -> Result<(), String> {
-        let (name, parents) = comps.split_last().ok_or("empty entry")?;
+    ) -> AgentResult<()> {
+        let (name, parents) = comps.split_last().ok_or_else(|| AgentError::failed("empty entry"))?;
         self.mkdirs(tmp, parents, dest)?;
         protected(self.spec, &dest.append(&FilePath::from_components(comps)))?;
         let mut p = tmp.to_vec();
         p.extend(comps.iter().cloned());
 
         if self.fs.stat(&p).is_ok() {
-            return Err(format!("archive entry `{}` appears twice", comps.join("/")));
+            return Err(AgentError::exists(format!("archive entry `{}` appears twice", comps.join("/"))));
         }
 
         let f = self.fs.open_write(&p, true, true)?;
@@ -689,7 +706,7 @@ impl<F: Fs> Ops<'_, F> {
         let mut off = 0u64;
 
         loop {
-            let n = r.read(&mut buf).map_err(|e| format!("damaged archive entry `{name}`: {e}"))?;
+            let n = r.read(&mut buf).map_err(|e| AgentError::failed(format!("damaged archive entry `{name}`: {e}")))?;
             if n == 0 {
                 break;
             }
@@ -712,21 +729,21 @@ impl<F: Fs> Ops<'_, F> {
         d.as_ref()[..6].iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    fn own_temp(&self, id: &str) -> Result<(), String> {
+    fn own_temp(&self, id: &str) -> AgentResult<()> {
         match id.rsplit_once('-') {
             Some((_, tag)) if tag == self.temp_tag() => Ok(()),
-            _ => Err("that archive is gone".into()),
+            _ => Err(AgentError::not_found("that archive is gone")),
         }
     }
 
-    pub(crate) fn temp_read(&self, id: &str, offset: u64, length: u32) -> Result<Value, String> {
+    pub(crate) fn temp_read(&self, id: &str, offset: u64, length: u32) -> AgentResult<Value> {
         self.own_temp(id)?;
         let store = self.fs.store("tmp")?;
         let (names, _, _) = store.read_dir(&[])?;
         let name = names
             .into_iter()
             .find(|n| n.starts_with(&format!("{id}.")) && !n.ends_with(".part"))
-            .ok_or("that archive is gone")?;
+            .ok_or_else(|| AgentError::not_found("that archive is gone"))?;
         let ext = name.split_once('.').map_or("zip", |(_, e)| e).to_owned();
         let f = store.open_read(&[name])?;
         let m = f.meta()?;
@@ -742,7 +759,7 @@ impl<F: Fs> Ops<'_, F> {
         }))
     }
 
-    pub(crate) fn temp_delete(&self, id: &str) -> Result<Value, String> {
+    pub(crate) fn temp_delete(&self, id: &str) -> AgentResult<Value> {
         self.own_temp(id)?;
         let store = self.fs.store("tmp")?;
         let (names, _, _) = store.read_dir(&[])?;
@@ -755,8 +772,8 @@ impl<F: Fs> Ops<'_, F> {
     }
 }
 
-fn copy_into<T: FileIo>(f: Option<&T>, size: u64, w: &mut dyn Write) -> Result<(), String> {
-    let f = f.ok_or("missing file")?;
+fn copy_into<T: FileIo>(f: Option<&T>, size: u64, w: &mut dyn Write) -> AgentResult<()> {
+    let f = f.ok_or_else(|| AgentError::failed("missing file"))?;
     let mut buf = vec![0u8; 256 * 1024];
     let mut off = 0u64;
 
@@ -766,7 +783,7 @@ fn copy_into<T: FileIo>(f: Option<&T>, size: u64, w: &mut dyn Write) -> Result<(
             break;
         }
 
-        w.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        w.write_all(&buf[..n])?;
         off += n as u64;
     }
 
@@ -796,12 +813,12 @@ pub(crate) fn supports_permissions(spec: &RootSpec) -> bool {
 /// Resolves an owner or group by name, or takes a numeric id as is.
 /// Container images run as ids with no account on the host (RustFS uses
 /// 10001), so a bare number needs no matching entry.
-fn resolve_id(map: &std::collections::HashMap<u32, String>, n: &str, kind: &str) -> Result<u32, String> {
+fn resolve_id(map: &std::collections::HashMap<u32, String>, n: &str, kind: &str) -> AgentResult<u32> {
     if let Some((id, _)) = map.iter().find(|(_, v)| v.as_str() == n) {
         return Ok(*id);
     }
 
-    n.parse::<u32>().map_err(|_| format!("no {kind} `{n}` on this node"))
+    n.parse::<u32>().map_err(|_| AgentError::failed(format!("no {kind} `{n}` on this node")))
 }
 
 #[cfg(test)]
@@ -816,8 +833,8 @@ mod tests {
     fn numeric_ids_need_no_host_account() {
         let users = HashMap::from([(0, "root".to_owned()), (1000, "ops".to_owned())]);
 
-        assert_eq!(resolve_id(&users, "ops", "user"), Ok(1000));
-        assert_eq!(resolve_id(&users, "10001", "user"), Ok(10001));
+        assert_eq!(resolve_id(&users, "ops", "user").ok(), Some(1000));
+        assert_eq!(resolve_id(&users, "10001", "user").ok(), Some(10001));
         assert!(resolve_id(&users, "nobody-here", "user").is_err());
     }
 }

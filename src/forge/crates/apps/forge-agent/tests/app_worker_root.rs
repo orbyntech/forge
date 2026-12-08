@@ -63,7 +63,7 @@ fn cleanup() {
 }
 
 async fn run(op: FileOp) -> Result<serde_json::Value, String> {
-    forge_agent::files::run_async(op).await
+    Ok(forge_agent::files::run_async(op).await?)
 }
 
 #[tokio::test]
