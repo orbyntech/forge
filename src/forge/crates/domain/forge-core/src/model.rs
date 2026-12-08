@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::access::{AuthzContext, EntityRef, Principal, Role};
 use crate::clock::Timestamp;
 use crate::ids::*;
-pub use crate::model_enums::{ApprovalStatus, InstallationStatus, InstanceRole, InstanceStatus};
+pub use crate::model_enums::{ApprovalStatus, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus};
 
 // ---------------------------------------------------------------- tenancy
 
@@ -560,7 +560,8 @@ pub struct JobStepRecord {
     pub job_id: JobId,
     pub index: u32,
     pub name: String,
-    pub status: String,
+    /// `running`, `succeeded`, `failed` or `retrying`.
+    pub status: JobStepStatus,
     pub started_at: Timestamp,
     pub finished_at: Option<Timestamp>,
     pub error: Option<String>,
