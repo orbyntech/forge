@@ -1,9 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Globe, Loader2, Lock, RefreshCw, Rocket, Save, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError, get } from "../../api/client";
+import { ApiError } from "../../api/client";
 import { useServers } from "../../api/hooks";
 import {
   type Preview,
@@ -18,7 +17,7 @@ import {
 } from "../../api/stacks";
 import { nodeName, type Job } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
-import type { Certificate } from "../ingress/types";
+import { useCertificates } from "../../api/ingress";
 import { Badge, Button, CopyButton, Field, Input, Modal, Select } from "../ui";
 import { Designer, MeshToggle, ServicePicker, YamlEditor, startBlocker, useMfaRetry } from "./parts";
 import { DiffView } from "./Revisions";
@@ -260,7 +259,7 @@ export function ExposeDialog({ d, onClose }: { d: StackDetail; onClose: () => vo
   const toast = useToast();
   const expose = useExposeStack();
   const servers = (useServers().data ?? []).filter((s) => s.status !== "revoked");
-  const certs = useQuery({ queryKey: ["certificates"], queryFn: () => get<Certificate[]>("/api/v1/certificates").then((r) => (Array.isArray(r) ? r : [])).catch(() => [] as Certificate[]), staleTime: 60_000 }).data ?? [];
+  const certs = useCertificates().data ?? [];
   const candidates = (d.preview?.services ?? []).filter((s) => s.ports.some((p) => p.protocol === "tcp" && /^\d+$/.test(p.published)));
   const [service, setService] = useState(candidates.find((c) => c.expose)?.name ?? candidates[0]?.name ?? "");
   const svc = candidates.find((c) => c.name === service);

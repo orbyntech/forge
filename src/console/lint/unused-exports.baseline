@@ -92,7 +92,6 @@ src/api/dockerResources.ts normDisk
 src/api/dockerResources.ts normEvent
 src/api/dockerResources.ts normImage
 src/api/explorer.ts useHealthSummary
-src/api/fabric.ts fabricKeys
 src/api/files.ts ArchiveFormat
 src/api/files.ts BulkAction
 src/api/files.ts DirPage

@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Activity, Bell, Check, Crosshair, FilePlus2, LifeBuoy, type LucideIcon, Loader2, Power, Sparkles, Tag, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
@@ -16,13 +15,12 @@ import {
   useAlertTemplates,
   useSaveRule,
 } from "../../api/alerts";
-import { get } from "../../api/client";
 import { serviceWithContext, useEnvPaths } from "../../api/envPaths";
 import { useServices, useInstallations, useServers } from "../../api/hooks";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Field, Input, Modal, Select, Skeleton, Switch, short } from "../ui";
-import type { Certificate } from "../ingress/types";
+import { useCertificates } from "../../api/ingress";
 import { FormError } from "./parts";
 
 type ModeKind = "at_once" | "sustained" | "window_average" | "repeated" | "any_in_window";
@@ -762,10 +760,6 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
   );
 }
 
-/** Uploaded ingress certificates, for the scope picker (same key as the Certificates page). */
-const useCertificateList = (enabled: boolean) =>
-  useQuery({ queryKey: ["certificates"], queryFn: () => get<Certificate[]>("/api/v1/certificates"), enabled });
-
 /** Which kind of resource the rule watches, and which ones: "All …" or chosen ones as chips. */
 function ScopePicker({
   kind,
@@ -782,7 +776,7 @@ function ScopePicker({
   const apps = useServices(undefined, undefined, kind === "services");
   const envPaths = useEnvPaths();
   const installs = useInstallations();
-  const certs = useCertificateList(kind === "certificates");
+  const certs = useCertificates(kind === "certificates");
   const host = (id: string) => {
     const n = (nodes.data ?? []).find((x) => x.id === id);
     return n ? nodeName(n) : short(id);

@@ -578,9 +578,10 @@ export function useSites(enabled = true) {
 }
 
 /** Uploaded certificates (never the key). */
-export const useCertificates = () =>
+export const useCertificates = (enabled = true) =>
   useQuery({
     queryKey: ingressKeys.certificates,
+    enabled,
     queryFn: async () =>
       arr<Certificate>(await get<unknown>("/api/v1/certificates")),
     staleTime: 30_000,
@@ -689,6 +690,10 @@ export const useRenewSite = () =>
       ),
     [ingressKeys.sites, ingressKeys.certificates],
   );
+/** Delete an uploaded certificate. */
+export const useDeleteCertificate = () =>
+  useAction((id: string) => api("DELETE", `/api/v1/certificates/${enc(id)}`), [ingressKeys.certificates]);
+
 /** Upload a certificate (chain + key). */
 export const useUploadCertificate = () =>
   useAction(

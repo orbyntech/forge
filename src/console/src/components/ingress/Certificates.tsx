@@ -1,14 +1,12 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, FileKey2, Lock, Plus, RefreshCw, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { api, post } from "../../api/client";
 import { useServers } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Confirm, Empty, Field, Input, Modal, Skeleton, ago } from "../ui";
 import { CodeField } from "../CodeField";
 import { AddAlertButton } from "../alerts/AddAlert";
-import { type Certificate, type EdgeCert, type Site, useCertificates, useSites } from "../../api/ingress";
+import { type Certificate, type Site, useCertificates, useDeleteCertificate, useRenewSite, useSites, useUploadCertificate } from "../../api/ingress";
 
 type Tone = "ok" | "warn" | "bad" | "idle";
 const toneText: Record<Tone, string> = { ok: "text-ok", warn: "text-warn", bad: "text-bad", idle: "text-faint" };
@@ -68,7 +66,6 @@ const Section = ({ title, hint, actions, children }: { title: string; hint: stri
  * renewed on the edges) and certificates you uploaded (from your CA).
  */
 export function Certificates({ clusterId }: { clusterId?: string }) {
-  const qc = useQueryClient();
   const toast = useToast();
   const nodes = useServers().data ?? [];
   const list = useCertificates();
@@ -79,39 +76,38 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
   const [renewing, setRenewing] = useState<string>();
   const host = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
 
-  const upload = useMutation({
-    mutationFn: () => post<Certificate>("/api/v1/certificates", form),
-    onSuccess: (c) => {
-      toast(`Certificate “${c.name}” uploaded`);
-      setOpen(false);
-      setForm({ name: "", chain_pem: "", key_pem: "" });
-      void qc.invalidateQueries({ queryKey: ["certificates"] });
-    },
-    onError: (e) => toast(errorText(e), "error"),
-  });
-  const drop = useMutation({
-    mutationFn: (id: string) => api("DELETE", `/api/v1/certificates/${id}`),
-    onSuccess: () => {
-      toast("Certificate deleted");
-      setDropping(undefined);
-      void qc.invalidateQueries({ queryKey: ["certificates"] });
-    },
-    onError: (e) => toast(errorText(e), "error"),
-  });
-  const renew = useMutation({
-    mutationFn: (id: string) => post<{ ok: boolean; certificates: Record<string, EdgeCert | null> }>(`/api/v1/sites/${id}/renew`),
-    onMutate: (id) => setRenewing(id),
-    onSettled: () => {
-      setRenewing(undefined);
-      void qc.invalidateQueries({ queryKey: ["sites"] });
-    },
-    onSuccess: (r) => {
-      const bad = Object.entries(r.certificates).find(([, c]) => c?.renew_error);
-      if (bad) toast(`Renewal failed on ${host(bad[0])}: ${bad[1]?.renew_error}`, "error");
-      else toast("Certificate renewed on every edge");
-    },
-    onError: (e) => toast(errorText(e), "error"),
-  });
+  const upload = useUploadCertificate();
+  const drop = useDeleteCertificate();
+  const renew = useRenewSite();
+  const uploadNow = () =>
+    upload.mutate(form, {
+      onSuccess: (c) => {
+        toast(`Certificate “${c.name}” uploaded`);
+        setOpen(false);
+        setForm({ name: "", chain_pem: "", key_pem: "" });
+      },
+      onError: (e) => toast(errorText(e), "error"),
+    });
+  const dropNow = (id: string) =>
+    drop.mutate(id, {
+      onSuccess: () => {
+        toast("Certificate deleted");
+        setDropping(undefined);
+      },
+      onError: (e) => toast(errorText(e), "error"),
+    });
+  const renewNow = (id: string) => {
+    setRenewing(id);
+    renew.mutate(id, {
+      onSettled: () => setRenewing(undefined),
+      onSuccess: (r) => {
+        const bad = Object.entries(r.certificates).find(([, c]) => c?.renew_error);
+        if (bad) toast(`Renewal failed on ${host(bad[0])}: ${bad[1]?.renew_error}`, "error");
+        else toast("Certificate renewed on every edge");
+      },
+      onError: (e) => toast(errorText(e), "error"),
+    });
+  };
 
   if (list.isLoading || sites.isLoading) return <Skeleton />;
   const certs = list.data ?? [];
@@ -158,7 +154,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
                       })}
                     </div>
                   </div>
-                  <Button className="h-7 px-2 text-xs" disabled={renewing === s.id} onClick={() => renew.mutate(s.id)} title="Renew now on every edge">
+                  <Button className="h-7 px-2 text-xs" disabled={renewing === s.id} onClick={() => renewNow(s.id)} title="Renew now on every edge">
                     <RefreshCw className={`size-3.5 ${renewing === s.id ? "animate-spin" : ""}`} /> Renew now
                   </Button>
                 </div>
@@ -233,7 +229,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            upload.mutate();
+            uploadNow();
           }}
         >
           <Field label="Name">
@@ -254,7 +250,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
         title={`Delete “${dropping?.name}”?`}
         confirmLabel="Delete"
         busy={drop.isPending}
-        onConfirm={() => dropping && drop.mutate(dropping.id)}
+        onConfirm={() => dropping && dropNow(dropping.id)}
         body="The certificate and its key are removed from Forge. Edges keep serving their current copy until an endpoint changes."
       />
     </div>
