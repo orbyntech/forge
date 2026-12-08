@@ -6,7 +6,8 @@ import { api, ApiError, post } from "../../api/client";
 import { fabricKeys, useClusterFabric } from "../../api/fabric";
 import { useClusters } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
-import { blankFabric, FabricForm, type FabricResponse, type FabricSpec, type Lease, meshNetworkName, type NodeSync, validSubnet } from "../fabric/FabricForm";
+import { blankFabric, FabricForm, type FabricResponse, type FabricSpec, type Lease, type NodeSync } from "../fabric/FabricForm";
+import { meshNetworkName, validSubnet } from "../fabric/subnet";
 import { PAGE_SIZES, Pager, usePaged } from "../Pager";
 import { Badge, Button, Empty, Field, Input, Modal, SectionBar, Panel, RowMenu, type RowAction, SearchInput, Skeleton, Status, Table, Td, useRowMenu } from "../ui";
 

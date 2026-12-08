@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { blankFabric, FabricForm, type FabricSpec, validSubnet } from "../fabric/FabricForm";
+import { blankFabric, FabricForm, type FabricSpec } from "../fabric/FabricForm";
+import { validSubnet } from "../fabric/subnet";
 import { Check, CheckCircle2, CircleDashed, Loader2, XCircle } from "lucide-react";
 import { useState } from "react";
 
