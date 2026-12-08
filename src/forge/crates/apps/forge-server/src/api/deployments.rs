@@ -22,6 +22,7 @@ use async_trait::async_trait;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use forge_api_types::deployment::DocInput;
 use forge_catalog::deploy as cat;
 use forge_core::deploy::{
     Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, Release, ReleaseRepository,
@@ -55,16 +56,6 @@ mod audit {
     pub const REQUEST: &str = "deployment.request";
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct DocInput {
-    /// The `forge.deploy.yaml` text.
-    pub yaml: String,
-    /// Apply to this environment instead of `metadata.environment` (its
-    /// `overrides` entry is merged in).
-    #[serde(default)]
-    pub environment: Option<String>,
-}
-
 #[derive(Debug, Serialize)]
 pub struct Validated {
     pub valid: bool,
@@ -75,7 +66,10 @@ pub struct Validated {
     pub policy: cat::RolloutPolicy,
 }
 
-pub async fn validate(_caller: Caller, Json(input): Json<DocInput>) -> ApiResult<Json<Validated>> {
+pub async fn validate(
+    _caller: Caller,
+    Json(input): Json<forge_api_types::deployment::DocInput>,
+) -> ApiResult<Json<Validated>> {
     let doc = crate::deploy::read_document(&input.yaml, input.environment.as_deref())?;
     let artifact = doc.spec.artifact.resolve(doc.spec.runtime).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let policy = doc.policy().map_err(|e| ApiError::bad_request(e.to_string()))?;
@@ -158,7 +152,7 @@ pub async fn plan(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(input): Json<DocInput>,
+    Json(input): Json<forge_api_types::deployment::DocInput>,
 ) -> ApiResult<Json<PlanView>> {
     let p = prepare(&state, &caller, ws, &input).await?;
     authorize(&state, &caller, &p).await?;
@@ -180,7 +174,7 @@ pub async fn apply(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(input): Json<DocInput>,
+    Json(input): Json<forge_api_types::deployment::DocInput>,
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     let p = prepare(&state, &caller, ws, &input).await?;
     let mounts = authorize(&state, &caller, &p).await?;
@@ -275,13 +269,6 @@ pub async fn slots(
     }))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ReleaseInput {
-    /// The release to roll out (rollback: default the one before the current).
-    #[serde(default)]
-    pub release: Option<i64>,
-}
-
 async fn redeploy(
     state: &WorkloadsState,
     caller: &Caller,
@@ -313,7 +300,7 @@ pub async fn deploy_release(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<ReleaseInput>,
+    Json(input): Json<forge_api_types::deployment::ReleaseInput>,
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     let app = load_app(&state, id).await?;
     let number = input.release.ok_or_else(|| ApiError::bad_request("release is required"))?;
@@ -325,7 +312,7 @@ pub async fn rollback(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<ReleaseInput>,
+    Json(input): Json<forge_api_types::deployment::ReleaseInput>,
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     let app = load_app(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;

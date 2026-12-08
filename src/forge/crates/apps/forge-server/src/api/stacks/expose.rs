@@ -124,7 +124,7 @@ pub async fn set_watch(
     State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
-    Json(input): Json<super::services::WatchInput>,
+    Json(input): Json<forge_api_types::service::WatchInput>,
 ) -> ApiResult<Json<crate::tag_watch::Watch>> {
     let stack = load(&state, id).await?;
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;

@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
+use forge_api_types::log::{NewLogKey, PurgeInput};
 use serde_json::Value;
 use serde_json::json;
 
@@ -99,12 +100,14 @@ fn before_ms(s: &str) -> Result<i64> {
 
 /// The body of `POST /api/v1/logs/purge`.
 fn purge_body(service_id: Option<String>, before: Option<i64>, all: bool) -> Result<Value> {
-    Ok(json!({ "service_id": service_id, "before": before, "all": all }))
+    let service_id = service_id.as_deref().map(crate::rescmd::response_id).transpose()?;
+
+    Ok(serde_json::to_value(PurgeInput { service_id, before, all })?)
 }
 
 /// The body of `POST /api/v1/services/{id}/log-keys`.
 fn log_key_body(name: String) -> Result<Value> {
-    Ok(json!({ "name": name }))
+    Ok(serde_json::to_value(NewLogKey { name })?)
 }
 
 async fn purge(g: &Global, a: PurgeArgs) -> Result<()> {

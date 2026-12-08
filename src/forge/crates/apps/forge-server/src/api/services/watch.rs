@@ -4,7 +4,6 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_core::{Action, ServiceId};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::areas::WorkloadsState;
@@ -12,17 +11,6 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 
 use super::*;
-
-/// Body of `PUT /services/{id}/watch`.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WatchInput {
-    /// Minutes between registry checks, 5 to 1440.
-    pub interval_minutes: u32,
-    /// Redeploy only inside this daily window, `HH:MM-HH:MM` UTC.
-    #[serde(default)]
-    pub window: Option<String>,
-}
 
 /// `GET /services/{id}/watch`: the service's watched tag, or `null`.
 pub async fn get_watch(
@@ -43,7 +31,7 @@ pub async fn set_watch(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<WatchInput>,
+    Json(input): Json<forge_api_types::service::WatchInput>,
 ) -> ApiResult<Json<crate::tag_watch::Watch>> {
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;

@@ -1,5 +1,7 @@
 //! Resolving environments, stacks and services by id or name, and reading inputs.
 
+use std::str::FromStr;
+
 use serde_json::Value;
 
 use crate::Global;
@@ -17,6 +19,12 @@ pub(crate) fn looks_like_id(s: &str) -> bool {
     s.len() == 36
         && s.bytes().filter(|&b| b == b'-').count() == 4
         && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+/// A typed id the server returned in an earlier response (a lookup by
+/// name), for a request body that holds the typed id.
+pub(crate) fn response_id<T: FromStr>(id: &str) -> Result<T> {
+    id.parse().map_err(|_| CliError::new(Exit::General, format!("the server returned an invalid id `{id}`")))
 }
 
 /// An environment id from an id or a name.

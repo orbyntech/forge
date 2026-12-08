@@ -6,6 +6,9 @@
 //! for the server's OpenAPI document.
 
 pub mod alert;
+pub mod deployment;
 pub mod file;
+pub mod log;
 pub mod project;
+pub mod service;
 pub mod silence;

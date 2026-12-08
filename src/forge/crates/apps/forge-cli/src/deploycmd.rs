@@ -17,6 +17,7 @@ use std::io::Read;
 use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
+use forge_api_types::deployment::{DocInput, ReleaseInput};
 use serde_json::{Value, json};
 
 use crate::admincmd::enc;
@@ -192,12 +193,12 @@ fn body(doc: &DocArgs) -> Result<Value> {
 
 /// The body of `POST /api/v1/deployments/validate`, `/plan` and `/deployments`.
 fn doc_body(yaml: String, environment: Option<String>) -> Result<Value> {
-    Ok(json!({ "yaml": yaml, "environment": environment }))
+    Ok(serde_json::to_value(DocInput { yaml, environment })?)
 }
 
 /// The body of `POST /api/v1/services/{id}/deployments` and `/rollback`.
 fn release_body(release: Option<i64>) -> Result<Value> {
-    Ok(json!({ "release": release }))
+    Ok(serde_json::to_value(ReleaseInput { release })?)
 }
 
 async fn service_id(api: &mut crate::api::Api, svc: &ServiceArg) -> Result<String> {

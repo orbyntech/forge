@@ -40,13 +40,6 @@ const fn yes() -> bool {
     true
 }
 
-/// A new node count.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ScaleInput {
-    /// Nodes the service runs on (one copy per node), 1 to 1000.
-    pub replicas: u32,
-}
-
 /// A services file.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ExportView {
@@ -88,7 +81,7 @@ pub async fn scale(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<ScaleInput>,
+    Json(input): Json<forge_api_types::service::ScaleInput>,
 ) -> ApiResult<Json<Applied>> {
     caller.authorize(Action::Deploy, svc_ref(id)).await?;
     let plan = state.service_files.plan_scale(id, input.replicas).await?;

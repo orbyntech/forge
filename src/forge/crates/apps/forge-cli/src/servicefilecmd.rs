@@ -12,6 +12,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use forge_api_types::service::ScaleInput;
 use serde_json::{Map, Value, json};
 
 use crate::Global;
@@ -148,7 +149,7 @@ async fn body(api: &mut Api, a: &FileArgs<'_>) -> Result<Value> {
 
 /// The body of `POST /api/v1/services/{id}/scale`.
 fn scale_body(replicas: u32) -> Result<Value> {
-    Ok(json!({ "replicas": replicas }))
+    Ok(serde_json::to_value(ScaleInput { replicas })?)
 }
 
 /// `forge services plan`.

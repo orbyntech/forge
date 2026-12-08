@@ -4,8 +4,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_core::ports::ServiceRepository;
-use forge_core::{Action, ServerId, ServiceId};
-use serde::Deserialize;
+use forge_core::{Action, ServiceId};
 use serde_json::{Value, json};
 
 use crate::api::areas::WorkloadsState;
@@ -17,23 +16,6 @@ use super::*;
 /// Audit action of [`convert_to_stack`].
 pub const AUDIT_CONVERT: &str = "service.convert_to_stack";
 
-/// Body of `POST /services/{id}/convert-to-stack`.
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ConvertInput {
-    /// Stack name (default: the service's name).
-    #[serde(default)]
-    pub name: Option<String>,
-    /// Node the stack is created on (default: the one node the service is
-    /// placed on).
-    #[serde(default)]
-    #[schemars(with = "Option<String>")]
-    pub server_id: Option<ServerId>,
-    /// Only show the compose file and the variable names; create nothing.
-    #[serde(default)]
-    pub dry_run: bool,
-}
-
 /// `POST /services/{id}/convert-to-stack`: creates a compose stack from a
 /// container service (issue #88). Every variable, sealed ones included,
 /// moves into the stack's sealed `.env` on the server. Nothing is deployed
@@ -44,7 +26,7 @@ pub async fn convert_to_stack(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<ConvertInput>,
+    Json(input): Json<forge_api_types::service::ConvertInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let app = load_own(&state, id).await?;
     let target = ns_ref(app.environment_id);

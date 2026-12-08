@@ -14,7 +14,7 @@
 //! roots) also need `stack.privileged` (administrators, MFA). `.env` values
 //! are sealed at rest and never returned; reads need `view`.
 
-use super::{services, sites, swarm_stacks};
+use super::{sites, swarm_stacks};
 
 mod common;
 mod create;

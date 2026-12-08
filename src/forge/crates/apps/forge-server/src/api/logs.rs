@@ -410,23 +410,6 @@ pub async fn histogram(
 /// Audit action of [`purge`].
 pub const AUDIT_PURGE: &str = "logs.purge";
 
-/// Body of `POST /api/v1/logs/purge`.
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PurgeInput {
-    /// Only this service's events. Without it every stored event goes,
-    /// node and container lines included.
-    #[serde(default)]
-    #[schemars(with = "Option<String>")]
-    pub service_id: Option<ServiceId>,
-    /// Only events before this time, epoch milliseconds.
-    #[serde(default)]
-    pub before: Option<i64>,
-    /// Must be `true` to purge without `service_id`: the whole store.
-    #[serde(default)]
-    pub all: bool,
-}
-
 /// What a purge deleted.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Purged {
@@ -440,7 +423,7 @@ pub struct Purged {
 pub async fn purge(
     State(state): State<TelemetryState>,
     caller: Caller,
-    Json(input): Json<PurgeInput>,
+    Json(input): Json<forge_api_types::log::PurgeInput>,
 ) -> ApiResult<Json<Purged>> {
     let (target, workspace, service) = match input.service_id {
         Some(id) => {
@@ -488,18 +471,12 @@ pub async fn list_keys(
     Ok(Json(state.logs.list_keys(id).await.map_err(logs_error)?))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct NewLogKey {
-    /// What sends with this key, e.g. `api-prod`. 1 to 80 characters.
-    pub name: String,
-}
-
 /// `POST /api/v1/services/{id}/log-keys`: the token is in this response only.
 pub async fn create_key(
     State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(body): Json<NewLogKey>,
+    Json(body): Json<forge_api_types::log::NewLogKey>,
 ) -> ApiResult<(StatusCode, Json<CreatedKey>)> {
     caller.authorize(Action::LogManage, app_ref(id)).await?;
     let app = state.logs.services(Some(id)).await.map_err(logs_error)?.into_iter().next();
