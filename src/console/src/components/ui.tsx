@@ -628,6 +628,69 @@ export interface RowAction {
   hidden?: boolean;
 }
 
+/**
+ * A destructive confirmation; with `word`, the user has to type it first.
+ * `onConfirm` resolves true to close the dialog.
+ */
+export function TypedConfirm({
+  open,
+  onOpenChange,
+  title,
+  body,
+  word,
+  wordLabel = "Type the name to confirm",
+  confirmLabel = "Delete",
+  busyLabel = "Deleting…",
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange(o: boolean): void;
+  title: string;
+  body: string;
+  word?: string;
+  wordLabel?: string;
+  confirmLabel?: string;
+  busyLabel?: string;
+  onConfirm(): Promise<boolean>;
+}) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) setTyped("");
+  }, [open]);
+  const ready = !word || typed.trim() === word;
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title={title}>
+      <form
+        className="space-y-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!ready) return;
+          setBusy(true);
+          const ok = await onConfirm();
+          setBusy(false);
+          if (ok) onOpenChange(false);
+        }}
+      >
+        <p className="text-[13px] break-all text-muted">{body}</p>
+        {word && (
+          <Field label={wordLabel} hint={<span className="font-mono">{word}</span>}>
+            <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} autoFocus />
+          </Field>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button variant="danger" disabled={!ready || busy}>
+            {busy ? busyLabel : confirmLabel}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /** Per-row "⋯" menu: replaces inline links and buttons at the end of table rows. Pair it with `useRowMenu` for right-click. */
 export function RowMenu({ actions, label = "Actions" }: { actions: RowAction[]; label?: string }) {
   if (!actions.some((a) => !a.hidden)) return null;
