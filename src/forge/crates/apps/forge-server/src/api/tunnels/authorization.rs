@@ -1,10 +1,11 @@
 //! Who may open a tunnel to what, checked again while it runs.
 
-use forge_core::tunnels::{TunnelGrant, TunnelGrantRepository, TunnelTargetKind};
+use forge_core::tunnels::{TunnelGrant, TunnelTargetKind};
 use forge_core::*;
 
 use crate::api::areas::Remote;
 use crate::auth::{Caller, SignIn};
+use crate::tunnel_service::Wanted;
 use crate::tunnels::Tunnel;
 
 use super::*;
@@ -57,16 +58,11 @@ pub async fn allowance(
         return Some(Allowance { grant: None });
     }
 
-    let now = state.clock.now();
-    let user = caller.session.user.id;
-
     // Fails closed: a failed read allows nothing.
-    let grants = state.store.list_tunnel_grants(Some(user)).await.ok()?;
+    let want = Wanted { kind, target_ref, server, port };
+    let grant = state.tunnel_service.covering_grant(caller.session.user.id, &want).await?;
 
-    grants
-        .into_iter()
-        .find(|g| g.covers(user, kind, target_ref, server, port, now))
-        .map(|g| Allowance { grant: Some(g) })
+    Some(Allowance { grant: Some(grant) })
 }
 
 /// Whether a tunnel's owner may still use it (the 15 s re-check): the

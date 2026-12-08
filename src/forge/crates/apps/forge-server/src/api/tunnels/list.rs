@@ -3,8 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use forge_core::ports::{ServerRepository, UserRepository};
-use forge_core::tunnels::TunnelRepository;
+use forge_core::ports::ServerRepository;
 use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -30,13 +29,7 @@ pub(crate) type NameMap<K> = std::collections::HashMap<K, String>;
 
 /// Display names of users, for lists.
 pub(crate) async fn user_names(state: &Remote) -> forge_core::DomainResult<NameMap<UserId>> {
-    Ok(state
-        .store
-        .list_users()
-        .await?
-        .into_iter()
-        .map(|u| (u.id, u.username.clone().or_else(|| u.email.clone()).unwrap_or_else(|| u.id.to_string())))
-        .collect())
+    state.tunnel_service.user_names().await
 }
 
 pub(crate) async fn node_names(state: &Remote) -> forge_core::DomainResult<NameMap<ServerId>> {
@@ -74,21 +67,10 @@ pub async fn list(
     }
 
     if which != "open" {
-        let rows = state.store.list_tunnels((!q.all).then_some(me), HISTORY_LIMIT).await?;
+        let rows = state.tunnel_service.history((!q.all).then_some(me), HISTORY_LIMIT).await?;
         let (users, nodes) = (user_names(&state).await?, node_names(&state).await?);
 
         for r in rows {
-            if r.closed_at.is_none() {
-                // Open in the store but gone from the registry: never claimed
-                // (dropped after 30 s). Record that now.
-                if state.tunnels.get(&r.id).is_none() {
-                    let _ =
-                        state.store.close_tunnel(&r.id, state.clock.now(), "unclaimed", r.bytes_up, r.bytes_down).await;
-                }
-
-                continue;
-            }
-
             let user = users.get(&r.user_id).cloned().unwrap_or_else(|| r.user_id.to_string());
             let node = nodes.get(&r.server_id).cloned().unwrap_or_default();
             items.push(row_view(&r, &user, &node));

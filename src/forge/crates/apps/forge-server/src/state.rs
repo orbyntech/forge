@@ -913,6 +913,17 @@ impl Services {
                 clock: platform.clock.clone(),
             })),
             ssh_ca: ssh_ca.clone(),
+            tunnel_service: Arc::new(crate::tunnel_service::TunnelService::new(
+                tunnels.clone(),
+                crate::tunnel_service::TunnelPorts {
+                    rows: Arc::new(platform.store.clone()),
+                    grants: Arc::new(platform.store.clone()),
+                    users: Arc::new(platform.store.clone()),
+                    sessions: Arc::new(platform.store.clone()),
+                    api_keys: Arc::new(platform.store.clone()),
+                    clock: platform.clock.clone(),
+                },
+            )),
             tunnels,
             remote_sessions: remote_sessions.clone(),
             docker: docker.clone(),

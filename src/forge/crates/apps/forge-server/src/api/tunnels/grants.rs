@@ -3,8 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use forge_core::ports::UserRepository;
-use forge_core::tunnels::{TunnelGrant, TunnelGrantRepository};
+use forge_core::tunnels::TunnelGrant;
 use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,6 +11,7 @@ use serde_json::{Value, json};
 use crate::api::areas::{Remote, RemoteState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
+use crate::tunnel_service::Revoked;
 
 use super::*;
 
@@ -67,7 +67,7 @@ pub async fn list_grants(
     }
 
     let now = state.clock.now();
-    let grants = state.store.list_tunnel_grants(user).await?;
+    let grants = state.tunnel_service.grants(user).await?;
     let (users, names) = (user_names(&state).await?, target_names(&state, ws).await);
     let items: Vec<Value> = grants
         .iter()
@@ -127,7 +127,7 @@ pub async fn create_grant(
         return Err(ApiError::bad_request("raw ports cannot be granted; they need `network.tunnel.any`"));
     }
 
-    let grantee = state.store.get_user(req.user_id).await.map_err(|_| ApiError::not_found("user not found"))?;
+    let grantee = state.tunnel_service.user(req.user_id).await.map_err(|_| ApiError::not_found("user not found"))?;
     if grantee.disabled {
         return Err(ApiError::conflict("the user is disabled"));
     }
@@ -175,7 +175,7 @@ pub async fn create_grant(
         revoked_at: None,
         note,
     };
-    state.store.put_tunnel_grant(&g).await?;
+    state.tunnel_service.put_grant(&g).await?;
     let user = grantee.username.clone().or_else(|| grantee.email.clone()).unwrap_or_else(|| grantee.id.to_string());
     caller
         .audit(
@@ -201,24 +201,8 @@ pub async fn revoke_grant(
     Path(id): Path<TunnelGrantId>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
-    let mut g = state
-        .store
-        .get_tunnel_grant(id)
-        .await?
-        .filter(|g| g.workspace_id == ws)
-        .ok_or_else(|| ApiError::not_found("grant not found"))?;
-
-    if g.revoked_at.is_none() {
-        g.revoked_at = Some(state.clock.now());
-        state.store.put_tunnel_grant(&g).await?;
-    }
-
-    let live: Vec<String> =
-        state.tunnels.list().into_iter().filter(|t| t.target.grant_id == Some(id)).map(|t| t.id).collect();
-
-    for t in &live {
-        end_tunnel(&state, t, "access_withdrawn").await;
-    }
+    let Revoked { grant: g, closed: live } =
+        state.tunnel_service.revoke_grant(ws, id).await?.ok_or_else(|| ApiError::not_found("grant not found"))?;
 
     caller
         .audit(

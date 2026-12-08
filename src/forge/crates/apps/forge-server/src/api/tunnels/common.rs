@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use axum::http::{HeaderMap, StatusCode};
-use forge_core::ports::UserRepository;
 use forge_core::*;
 use serde_json::{Value, json};
 
@@ -75,7 +74,6 @@ pub(crate) fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMa
 /// token names, when it is a live sign-in of the same user with the same
 /// second-factor state. Returns its id.
 pub(crate) async fn refreshed(state: &Remote, caller: &Caller, text: &str) -> Option<String> {
-    use forge_core::ports::SessionRepository;
     let v: Value = serde_json::from_str(text).ok()?;
     if v["type"] != "refresh" {
         return None;
@@ -85,7 +83,7 @@ pub(crate) async fn refreshed(state: &Remote, caller: &Caller, text: &str) -> Op
     let hash = forge_secrets::crypto::sha256_hex(token.as_bytes());
 
     // Fails closed: a failed read refuses the refresh.
-    let s = state.store.get_session(&hash).await.ok()??;
+    let s = state.tunnel_service.session(&hash).await.ok()??;
     let same = s.user_id == caller.session.user.id
         && s.expires_at > state.clock.now()
         && s.connection_id.is_none()
@@ -96,20 +94,8 @@ pub(crate) async fn refreshed(state: &Remote, caller: &Caller, text: &str) -> Op
 
 /// The owner's session or API key still exists.
 pub(crate) async fn session_alive(state: &Remote, caller: &Caller, session: &SignIn) -> bool {
-    use forge_core::ports::{ApiKeyRepository, SessionRepository};
-    let now = state.clock.now();
-
     match session {
-        SignIn::ApiKey(key) => {
-            let user = caller.session.user.id;
-            let enabled = state.store.get_user(user).await.is_ok_and(|u| !u.disabled);
-            enabled
-                && state
-                    .store
-                    .list_api_keys(user)
-                    .await
-                    .is_ok_and(|keys| keys.iter().any(|k| &k.id == key && k.expires_at.is_none_or(|e| e > now)))
-        }
-        SignIn::Session(hash) => matches!(state.store.get_session(hash).await, Ok(Some(s)) if s.expires_at > now),
+        SignIn::ApiKey(key) => state.tunnel_service.key_alive(caller.session.user.id, key).await,
+        SignIn::Session(hash) => state.tunnel_service.session_alive(hash).await,
     }
 }

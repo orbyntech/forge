@@ -1,6 +1,6 @@
 //! Response shapes of tunnels and their records.
 
-use forge_core::tunnels::{TunnelRecord, TunnelRepository, TunnelTargetKind};
+use forge_core::tunnels::{TunnelRecord, TunnelTargetKind};
 use forge_core::*;
 use serde_json::{Value, json};
 
@@ -74,36 +74,7 @@ pub(crate) fn row_view(r: &TunnelRecord, user: &str, server: &str) -> Value {
     })
 }
 
-pub(crate) fn record(t: &Tunnel) -> TunnelRecord {
-    let (up, down) = t.bytes();
-    TunnelRecord {
-        id: t.id.clone(),
-        workspace_id: t.workspace_id,
-        user_id: t.user_id,
-        server_id: t.server_id,
-        target_kind: t.target.kind,
-        target_ref: t.target.target_ref.clone(),
-        label: t.target.label.clone(),
-        port: t.port,
-        dial_ip: t.target.dial_ip.clone(),
-        bind: t.bind.clone(),
-        grant_id: t.target.grant_id,
-        opened_at: t.started_at,
-        expires_at: t.expires_at,
-        closed_at: None,
-        close_reason: None,
-        bytes_up: up,
-        bytes_down: down,
-    }
-}
-
 /// Ends a tunnel everywhere: the registry (every leg closes) and its row.
 pub async fn end_tunnel(state: &Remote, id: &str, reason: &'static str) -> Option<Tunnel> {
-    let t = state.tunnels.close_with(id, reason)?;
-    let (up, down) = t.bytes();
-    if let Err(e) = state.store.close_tunnel(id, state.clock.now(), reason, up, down).await {
-        tracing::warn!(error = %e, tunnel = id, "tunnel row not closed");
-    }
-
-    Some(t)
+    state.tunnel_service.end(id, reason).await
 }
