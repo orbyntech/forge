@@ -2,6 +2,7 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use forge_core::{Action, EntityKind, EntityRef, UserId};
 use serde_json::{Value, json};
 
@@ -9,6 +10,14 @@ use super::err;
 use crate::api::areas::SignInState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
+
+/// A missing user is a 404; any other lookup failure is reported as itself.
+fn user_lookup_error(e: forge_core::DomainError) -> ApiError {
+    match e {
+        forge_core::DomainError::NotFound(_) => ApiError::not_found("user not found"),
+        e => ApiError::from(e),
+    }
+}
 
 /// Recovery: removes every passkey of a user and signs them out everywhere.
 /// Platform-wide `user.manage` (accounts are platform-wide: a workspace
@@ -35,13 +44,51 @@ pub async fn remove_all(
         return Err(ApiError::step_up_required("removing someone's passkeys needs an MFA session"));
     }
 
-    state.users.get_user(id).await.map_err(|_| ApiError::not_found("user not found"))?;
-    let n = state.passkeys.remove_all(id).await.map_err(err)?;
+    // Every failure from here on is audited with the steps already done.
+    let (who, what) = (&caller, &target);
+    let failed = |details: Value, error: String| async move {
+        who.audit_failed(forge_core::audit_actions::AUTH_PASSKEY_REMOVE_ALL, what, Some(ws), details, &error).await;
+    };
+
+    if let Err(e) = state.users.get_user(id).await.map_err(user_lookup_error) {
+        if e.status != StatusCode::NOT_FOUND {
+            failed(json!({}), e.message.clone()).await;
+        }
+
+        return Err(e);
+    }
+
+    let n = match state.passkeys.remove_all(id).await {
+        Ok(n) => n,
+        Err(e) => {
+            let e = err(e);
+            failed(json!({ "removed": 0 }), e.message.clone()).await;
+
+            return Err(e);
+        }
+    };
 
     // Sessions created with a removed (perhaps stolen) passkey end too, and
-    // the API keys such a session may have made.
-    state.identity.revoke_all(id).await?;
-    let keys = state.api_keys.delete_user_api_keys(id).await?;
+    // the API keys such a session may have made. Not atomic, and safe to
+    // repeat: a failure leaves sessions or keys alive, and a surviving session
+    // may add a passkey; running the removal again removes it and repeats
+    // both revocations.
+    if let Err(e) = state.identity.revoke_all(id).await.map_err(ApiError::from) {
+        failed(json!({ "removed": n, "sessions_revoked": false }), e.message.clone()).await;
+
+        return Err(e);
+    }
+
+    let keys = match state.api_keys.delete_user_api_keys(id).await.map_err(ApiError::from) {
+        Ok(keys) => keys,
+        Err(e) => {
+            let details = json!({ "removed": n, "sessions_revoked": true, "api_keys_revoked": false });
+            failed(details, e.message.clone()).await;
+
+            return Err(e);
+        }
+    };
+
     state.remote_sessions.end_user_api_keys(id);
     caller
         .audit(
@@ -54,3 +101,6 @@ pub async fn remove_all(
 
     Ok(Json(json!({ "removed": n, "api_keys_revoked": keys })))
 }
+
+#[cfg(test)]
+mod tests;
