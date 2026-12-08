@@ -25,6 +25,7 @@ import {
 } from "../api/hooks";
 import type { HostKey } from "../api/types";
 import { errorText, useToast } from "../app/toast";
+import { useForm } from "../lib/useForm";
 import { TokenConsole } from "../components/Console";
 import { JobDetail } from "../components/JobsDrawer";
 import {
@@ -170,24 +171,42 @@ function StepHeading({
 }
 
 /** Assisted onboarding: probe → confirm host key → credential → live job. */
+/** The assisted form's fields; the host key, its confirmation and the job are steps, not fields. */
+interface AssistedForm {
+  host: string;
+  port: number;
+  username: string;
+  method: "password" | "private_key";
+  secret: string;
+  passphrase: string;
+  sudoPassword: string;
+  cluster: string;
+  env: string;
+  keep: boolean;
+  account: TerminalAccount;
+}
+
 function Assisted({ initialCluster }: { initialCluster: string }) {
   const me = useMe();
   const probe = useProbeNode();
   const onboard = useOnboardNode();
   const toast = useToast();
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState(22);
+  const [f, set] = useForm<AssistedForm>(() => ({
+    host: "",
+    port: 22,
+    username: "",
+    method: "password",
+    secret: "",
+    passphrase: "",
+    sudoPassword: "",
+    cluster: initialCluster,
+    env: "",
+    keep: false,
+    account: DEFAULT_ACCOUNT,
+  }));
+  const { host, port, username, method, secret, passphrase, sudoPassword, cluster, env, keep, account } = f;
   const [key, setKey] = useState<HostKey>();
   const [confirmed, setConfirmed] = useState(false);
-  const [username, setUsername] = useState("");
-  const [method, setMethod] = useState<"password" | "private_key">("password");
-  const [secret, setSecret] = useState("");
-  const [passphrase, setPassphrase] = useState("");
-  const [sudoPassword, setSudoPassword] = useState("");
-  const [cluster, setCluster] = useState(initialCluster);
-  const [env, setEnv] = useState("");
-  const [keep, setKeep] = useState(false);
-  const [account, setAccount] = useState<TerminalAccount>(DEFAULT_ACCOUNT);
   const [jobId, setJobId] = useState<string>();
 
   if (me.data && !me.data.mfa) {
@@ -239,7 +258,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
               <Input
                 required
                 value={host}
-                onChange={(e) => setHost(e.target.value)}
+                onChange={(e) => set({ host: e.target.value })}
                 placeholder="203.0.113.10 or vm1.example.com"
               />
             </Field>
@@ -251,7 +270,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
                 min={1}
                 max={65535}
                 value={port}
-                onChange={(e) => setPort(Number(e.target.value))}
+                onChange={(e) => set({ port: Number(e.target.value) })}
               />
             </Field>
           </div>
@@ -319,8 +338,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
               },
               {
                 onSuccess: (r) => {
-                  setSecret("");
-                  setSudoPassword("");
+                  set({ secret: "", sudoPassword: "" });
                   setJobId(r.job.id);
                 },
                 onError: (err) => toast(errorText(err), "error"),
@@ -338,7 +356,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
                 <Input
                   required
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => set({ username: e.target.value })}
                   placeholder="ubuntu"
                   autoComplete="off"
                 />
@@ -347,7 +365,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
                 <Select
                   value={method}
                   onChange={(e) =>
-                    setMethod(e.target.value as "password" | "private_key")
+                    set({ method: e.target.value as "password" | "private_key" })
                   }
                 >
                   <option value="password">Password</option>
@@ -362,7 +380,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
                     required
                     type="password"
                     value={secret}
-                    onChange={(e) => setSecret(e.target.value)}
+                    onChange={(e) => set({ secret: e.target.value })}
                     autoComplete="new-password"
                   />
                 </Field>
@@ -373,7 +391,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
                       required
                       rows={5}
                       value={secret}
-                      onChange={(e) => setSecret(e.target.value)}
+                      onChange={(e) => set({ secret: e.target.value })}
                       placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
                       spellCheck={false}
                     />
@@ -382,7 +400,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
                     <Input
                       type="password"
                       value={passphrase}
-                      onChange={(e) => setPassphrase(e.target.value)}
+                      onChange={(e) => set({ passphrase: e.target.value })}
                       autoComplete="new-password"
                     />
                   </Field>
@@ -399,7 +417,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
                 <Input
                   type="password"
                   value={sudoPassword}
-                  onChange={(e) => setSudoPassword(e.target.value)}
+                  onChange={(e) => set({ sudoPassword: e.target.value })}
                   autoComplete="new-password"
                 />
               </Field>
@@ -411,14 +429,14 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
             <Placement
               cluster={cluster}
               env={env}
-              onCluster={setCluster}
-              onEnv={setEnv}
+              onCluster={(v) => set({ cluster: v })}
+              onEnv={(v) => set({ env: v })}
             />
           </section>
 
           <section>
             <StepHeading n={5} title="Terminal access" />
-            <TerminalAccountFields value={account} onChange={setAccount} />
+            <TerminalAccountFields value={account} onChange={(v) => set({ account: v })} />
             <p className="mt-2 text-xs text-faint">
               <span className="font-mono">{username || "The SSH user"}</span> is
               also saved as a terminal account for this node.
@@ -450,7 +468,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
                 type="checkbox"
                 className="mt-1"
                 checked={keep}
-                onChange={(e) => setKeep(e.target.checked)}
+                onChange={(e) => set({ keep: e.target.checked })}
               />
               <span>
                 Keep the credential for repairs{" "}
