@@ -10,14 +10,10 @@
 //! `ShellWriter`. No terminal account and no credential is involved.
 
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::{Body, BodyDataStream};
-use axum::extract::{Extension, Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use forge_core::remote::{ShellReader, ShellWriter, TermSize};
 use forge_core::{DomainError, DomainResult, ServerId, Timestamp};
@@ -26,13 +22,10 @@ use forge_proto::messages::ContainerExecOpen;
 use futures::StreamExt;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::agent_hub::AgentPeer;
-use crate::state::AppState;
-
 /// The header the node presents its stream token in.
 pub const TOKEN_HEADER: &str = "x-forge-exec-token";
 /// Frames queued towards the node before the browser side pauses.
-const QUEUE: usize = 8;
+pub const QUEUE: usize = 8;
 /// A pending stream the node did not dial back within this long expires;
 /// also the `expires_at_ms` signed into the command.
 const PENDING_MS: i64 = 30_000;
@@ -97,7 +90,7 @@ impl ExecStreams {
 
     /// The node's dial-back: right node, right single-use token. The
     /// pending entry is taken whether or not it matches.
-    fn accept(&self, session: &str, from: Option<ServerId>, token: &str) -> Option<oneshot::Sender<NodeStream>> {
+    pub fn accept(&self, session: &str, from: Option<ServerId>, token: &str) -> Option<oneshot::Sender<NodeStream>> {
         let p = self.inner.lock().ok()?.remove(session)?;
         let hash = forge_secrets::crypto::sha256_hex(token.as_bytes());
         let ok = from == Some(p.server_id)
@@ -105,35 +98,6 @@ impl ExecStreams {
 
         ok.then_some(p.tx)
     }
-}
-
-/// `POST /agent/v1/exec/{session}`: the node's shell stream.
-pub(crate) async fn hub_stream(
-    State(state): State<AppState>,
-    Extension(peer): Extension<AgentPeer>,
-    Path(session): Path<String>,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
-    let from = match crate::agent_hub::authenticated_server(&state, &peer).await {
-        Ok(s) => Some(s.id),
-        Err(r) => return *r,
-    };
-
-    let token = headers.get(TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
-
-    let Some(tx) = state.remote.exec_streams.accept(&session, from, token) else {
-        return StatusCode::FORBIDDEN.into_response();
-    };
-
-    let (to_node, mut rx) = mpsc::channel::<Bytes>(QUEUE);
-    if tx.send(NodeStream { from_node: body, to_node }).is_err() {
-        return StatusCode::GONE.into_response();
-    }
-
-    let stream = futures::stream::poll_fn(move |cx| rx.poll_recv(cx).map(|o| o.map(Ok::<Bytes, Infallible>)));
-
-    Response::new(Body::from_stream(stream))
 }
 
 /// How a shell ended, as the node reported it.
@@ -355,6 +319,8 @@ pub async fn open(
 
 #[cfg(test)]
 mod tests {
+    use std::convert::Infallible;
+
     use super::*;
 
     #[test]
