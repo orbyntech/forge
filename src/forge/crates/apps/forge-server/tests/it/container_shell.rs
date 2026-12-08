@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use forge_agent::container_exec::ExecPipe;
 use forge_agent::enroll::{HostFacts, enroll};
-use forge_agent::executor::CommandExecutor;
+use forge_agent::error::{AgentError, AgentResult};
+use forge_agent::executor::{CommandError, CommandExecutor};
 use forge_agent::{Agent, AgentConfig, StatePaths};
 use forge_core::ports::ServerRepository;
 use forge_core::tags::FactsRepository;
@@ -45,14 +46,14 @@ struct FakeHelper {
 
 #[async_trait::async_trait]
 impl CommandExecutor for FakeHelper {
-    async fn execute(&self, cmd: &forge_proto::Command, _: &SignedCommand) -> Result<Value, String> {
+    async fn execute(&self, cmd: &forge_proto::Command, _: &SignedCommand) -> Result<Value, CommandError> {
         Ok(match cmd {
             forge_proto::Command::CollectFacts(_) => json!({ "os": "linux", "container_exec": true }),
             _ => json!({}),
         })
     }
 
-    async fn open_exec(&self, signed: &SignedCommand) -> Result<ExecPipe, String> {
+    async fn open_exec(&self, signed: &SignedCommand) -> AgentResult<ExecPipe> {
         let body = CommandBody::decode(signed.body.as_slice()).unwrap();
         let Some(forge_proto::Command::ContainerExecOpen(x)) = body.command else { panic!("not an exec") };
         self.seen.lock().unwrap().containers.push(x.container.clone());
@@ -62,7 +63,7 @@ impl CommandExecutor for FakeHelper {
         }
 
         if x.container == "missing" {
-            return Err("no container `missing` on this node".into());
+            return Err(AgentError::Failed("no container `missing` on this node".into()));
         }
 
         let (agent, helper) = tokio::io::duplex(64 * 1024);

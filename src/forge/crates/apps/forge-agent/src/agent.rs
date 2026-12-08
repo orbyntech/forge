@@ -446,7 +446,7 @@ impl Agent {
             );
             tokio::spawn(async move {
                 let pipe = exec.open_exec(&signed).await;
-                let r = crate::exec_stream::run(x, pipe.map_err(AgentError::Failed), slot, endpoint, tls).await;
+                let r = crate::exec_stream::run(x, pipe, slot, endpoint, tls).await;
                 if let Err(e) = &r {
                     tracing::warn!(op = %op, error = %e, "container shell not opened");
                 }
@@ -506,7 +506,8 @@ impl Agent {
 
                 running.lock().unwrap_or_else(PoisonError::into_inner).remove(&op);
 
-                let result = to_result(r, op);
+                // Only agent updates report refusal codes (`execute_coded`).
+                let result = to_result(r.map_err(|e| e.message), op);
 
                 // Nobody waits any more (timed out, or not a quick one).
                 if let Err(result) = quick_tx.send(result) {
@@ -542,7 +543,7 @@ impl Agent {
             });
         }
 
-        Some(to_result(self.executor.execute(command, cmd).await, body.operation_id))
+        Some(to_result(self.executor.execute(command, cmd).await.map_err(|e| e.message), body.operation_id))
     }
 
     /// Pins the control-plane keys Forge announced (D-167). The reply came
