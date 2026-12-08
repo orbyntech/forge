@@ -133,6 +133,20 @@ fn extend_takes_by_or_until() {
 }
 
 #[test]
+fn an_extension_until_a_time_sends_only_the_new_end() {
+    let Ok(SilencesCmd::Extend { flags, .. }) = parse(&["extend", "s1", "--until", "2026-11-20T02:00:00Z"]) else {
+        panic!()
+    };
+
+    let body = extend_body(&flags).unwrap_or_else(|e| panic!("{e}"));
+
+    assert_eq!(
+        serde_json::to_value(body).unwrap_or_else(|e| panic!("{e}")),
+        serde_json::json!({"ends_at": 1_795_140_000_000_i64})
+    );
+}
+
+#[test]
 fn list_and_end_parse() {
     assert!(matches!(
         parse(&["list", "--state", "active", "--limit", "10"]),
