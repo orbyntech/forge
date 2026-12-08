@@ -52,7 +52,6 @@
   },
   "forge-cli": {
     "allow_attributes": 6,
-    "files_over_limit": 3,
     "json_macro": 364,
     "result_string": 3,
     "system_clock": 20,
