@@ -13,6 +13,7 @@ use hyper::body::Bytes;
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 
+use crate::error::{AgentError, AgentResult};
 use crate::helper::ContainerOp;
 
 /// The Docker Engine socket.
@@ -20,11 +21,11 @@ pub const SOCKET: &str = "/var/run/docker.sock";
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const LOG_LIMIT: usize = 256 * 1024;
 
-async fn call(method: &str, path: &str, timeout: Duration) -> Result<(u16, Bytes), String> {
+async fn call(method: &str, path: &str, timeout: Duration) -> AgentResult<(u16, Bytes)> {
     call_with(method, path, None, timeout).await
 }
 
-async fn call_with(method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> Result<(u16, Bytes), String> {
+async fn call_with(method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> AgentResult<(u16, Bytes)> {
     call_at(std::path::Path::new(SOCKET), method, path, body, timeout).await
 }
 
@@ -35,7 +36,7 @@ pub(crate) async fn call_at(
     path: &str,
     body: Option<&Value>,
     timeout: Duration,
-) -> Result<(u16, Bytes), String> {
+) -> AgentResult<(u16, Bytes)> {
     call_with_registry_auth(socket, method, path, body, None, timeout).await
 }
 
@@ -48,13 +49,10 @@ pub(crate) async fn call_with_registry_auth(
     body: Option<&Value>,
     registry_auth: Option<&str>,
     timeout: Duration,
-) -> Result<(u16, Bytes), String> {
+) -> AgentResult<(u16, Bytes)> {
     let run = async {
-        let stream = tokio::net::UnixStream::connect(socket)
-            .await
-            .map_err(|e| format!("{} ({}: {e})", forge_catalog::apps::DOCKER_UNAVAILABLE, socket.display()))?;
-        let (mut sender, conn) =
-            hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
+        let stream = tokio::net::UnixStream::connect(socket).await.map_err(|e| unavailable(socket, &e))?;
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(conn);
         let mut req = Request::builder()
             .method(method)
@@ -66,19 +64,17 @@ pub(crate) async fn call_with_registry_auth(
             req = req.header("X-Registry-Auth", auth);
         }
 
-        let req = req
-            .body(Full::new(body.map_or_else(Bytes::new, |b| Bytes::from(b.to_string()))))
-            .map_err(|e| e.to_string())?;
-        let resp = sender.send_request(req).await.map_err(|e| e.to_string())?;
+        let req = req.body(Full::new(body.map_or_else(Bytes::new, |b| Bytes::from(b.to_string()))))?;
+        let resp = sender.send_request(req).await?;
         let status = resp.status().as_u16();
         let body = http_body_util::Limited::new(resp.into_body(), MAX_BODY)
             .collect()
             .await
-            .map_err(|e| format!("reading Docker response: {e}"))?
+            .map_err(|e| AgentError::failed(format!("reading Docker response: {e}")))?
             .to_bytes();
         Ok((status, body))
     };
-    tokio::time::timeout(timeout, run).await.map_err(|_| "Docker did not respond in time".to_owned())?
+    tokio::time::timeout(timeout, run).await.map_err(|_| AgentError::failed("Docker did not respond in time"))?
 }
 
 /// Longest single line kept while streaming (a progress line is short).
@@ -94,14 +90,11 @@ pub(crate) async fn call_lines(
     registry_auth: Option<&str>,
     timeout: Duration,
     mut on_line: impl FnMut(&str),
-) -> Result<u16, String> {
+) -> AgentResult<u16> {
     let run = async {
         let socket = std::path::Path::new(SOCKET);
-        let stream = tokio::net::UnixStream::connect(socket)
-            .await
-            .map_err(|e| format!("{} ({}: {e})", forge_catalog::apps::DOCKER_UNAVAILABLE, socket.display()))?;
-        let (mut sender, conn) =
-            hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
+        let stream = tokio::net::UnixStream::connect(socket).await.map_err(|e| unavailable(socket, &e))?;
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(conn);
         let mut req = Request::builder()
             .method(method)
@@ -113,8 +106,8 @@ pub(crate) async fn call_lines(
             req = req.header("X-Registry-Auth", auth);
         }
 
-        let req = req.body(Full::new(Bytes::new())).map_err(|e| e.to_string())?;
-        let resp = sender.send_request(req).await.map_err(|e| e.to_string())?;
+        let req = req.body(Full::new(Bytes::new()))?;
+        let resp = sender.send_request(req).await?;
         let status = resp.status().as_u16();
         let mut body = resp.into_body();
 
@@ -134,7 +127,7 @@ pub(crate) async fn call_lines(
         let mut skipping = false;
 
         while let Some(frame) = body.frame().await {
-            let frame = frame.map_err(|e| format!("reading Docker response: {e}"))?;
+            let frame = frame.map_err(|e| AgentError::failed(format!("reading Docker response: {e}")))?;
             let Ok(data) = frame.into_data() else { continue };
             buf.extend_from_slice(&data);
 
@@ -161,7 +154,7 @@ pub(crate) async fn call_lines(
 
         Ok(status)
     };
-    tokio::time::timeout(timeout, run).await.map_err(|_| "Docker did not respond in time".to_owned())?
+    tokio::time::timeout(timeout, run).await.map_err(|_| AgentError::failed("Docker did not respond in time"))?
 }
 
 /// Opens a streaming Engine API call (`GET`, e.g. logs with `follow=1` or
@@ -171,23 +164,21 @@ pub(crate) async fn stream_at(
     socket: &std::path::Path,
     path: &str,
     timeout: Duration,
-) -> Result<Option<hyper::body::Incoming>, String> {
+) -> AgentResult<Option<hyper::body::Incoming>> {
     let open = async {
-        let stream = tokio::net::UnixStream::connect(socket)
-            .await
-            .map_err(|e| format!("{} ({}: {e})", forge_catalog::apps::DOCKER_UNAVAILABLE, socket.display()))?;
-        let (mut sender, conn) =
-            hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
+        let stream = tokio::net::UnixStream::connect(socket).await.map_err(|e| unavailable(socket, &e))?;
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(conn);
         let req = Request::builder()
             .method("GET")
             .uri(format!("http://docker/v1.43{path}"))
             .header("Host", "docker")
-            .body(Full::new(Bytes::new()))
-            .map_err(|e| e.to_string())?;
-        sender.send_request(req).await.map_err(|e| e.to_string())
+            .body(Full::new(Bytes::new()))?;
+        sender.send_request(req).await.map_err(AgentError::from)
     };
-    let resp = tokio::time::timeout(timeout, open).await.map_err(|_| "Docker did not respond in time".to_owned())??;
+    let resp = tokio::time::timeout(timeout, open)
+        .await
+        .map_err(|_| AgentError::failed("Docker did not respond in time"))??;
     let status = resp.status().as_u16();
     if status == 404 {
         return Ok(None);
@@ -211,30 +202,48 @@ pub(crate) fn stats_cpu_percent(s: &Value) -> f64 {
     cpu_percent(s)
 }
 
-pub(crate) fn docker_error(status: u16, body: &[u8]) -> String {
+/// The error for a Docker socket that does not answer.
+fn unavailable(socket: &std::path::Path, e: &std::io::Error) -> AgentError {
+    AgentError::unsupported(format!("{} ({}: {e})", forge_catalog::apps::DOCKER_UNAVAILABLE, socket.display()))
+}
+
+/// The error for a value Docker's answer should have carried (`what`:
+/// "service id", "swarm version" and the like).
+pub(crate) fn unreported(what: &str) -> AgentError {
+    AgentError::failed(format!("Docker did not report the {what}"))
+}
+
+/// The error for a failed Engine API call: Docker's message and the status.
+pub(crate) fn docker_error(status: u16, body: &[u8]) -> AgentError {
     let msg = serde_json::from_slice::<Value>(body)
         .ok()
         .and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_owned))
         .unwrap_or_else(|| String::from_utf8_lossy(body).trim().to_owned());
-    format!("Docker: {msg} (HTTP {status})")
+    let text = format!("Docker: {msg} (HTTP {status})");
+
+    match status {
+        404 => AgentError::NotFound(text),
+        409 => AgentError::Exists(text),
+        _ => AgentError::Tool(text),
+    }
 }
 
-async fn json_call(method: &str, path: &str, timeout: Duration) -> Result<Value, String> {
+async fn json_call(method: &str, path: &str, timeout: Duration) -> AgentResult<Value> {
     let (status, body) = call(method, path, timeout).await?;
     if !(200..300).contains(&status) && status != 304 {
         return Err(docker_error(status, &body));
     }
 
-    if body.is_empty() { Ok(Value::Null) } else { serde_json::from_slice(&body).map_err(|e| e.to_string()) }
+    if body.is_empty() { Ok(Value::Null) } else { serde_json::from_slice(&body).map_err(AgentError::from) }
 }
 
 /// A Forge app container's run state for its health check (D-085): only the
 /// short id, whether it runs, Docker's status word and the image
 /// `HEALTHCHECK` status (`healthy`, `unhealthy`, `starting` or null). Nothing
 /// else (no environment, labels or mounts) leaves the helper.
-pub async fn container_state(name: &str) -> Result<Value, String> {
+pub async fn container_state(name: &str) -> AgentResult<Value> {
     if !crate::helper::valid_app_container(name) {
-        return Err(format!("`{name}` is not a Forge app container"));
+        return Err(AgentError::invalid(format!("`{name}` is not a Forge app container")));
     }
 
     let v = json_call("GET", &format!("/containers/{name}/json"), Duration::from_secs(5)).await?;
@@ -304,7 +313,7 @@ fn cpu_percent(s: &Value) -> f64 {
 }
 
 /// Calls the Engine API with an optional JSON body; 404 is reported as `Ok(None)`.
-pub async fn api(method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> Result<Option<Value>, String> {
+pub async fn api(method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> AgentResult<Option<Value>> {
     let (status, bytes) = call_with(method, path, body, timeout).await?;
 
     api_answer(status, &bytes)
@@ -319,7 +328,7 @@ pub(crate) async fn api_with_registry_auth(
     path: &str,
     registry_auth: Option<&str>,
     timeout: Duration,
-) -> Result<Option<Value>, String> {
+) -> AgentResult<Option<Value>> {
     let (status, bytes) = call_with_registry_auth(socket, method, path, None, registry_auth, timeout).await?;
 
     api_answer(status, &bytes)
@@ -327,7 +336,7 @@ pub(crate) async fn api_with_registry_auth(
 
 /// What [`api`] makes of Docker's answer: 404 is `Ok(None)`, other errors
 /// (also one that arrives mid-stream) are `Err`.
-fn api_answer(status: u16, bytes: &[u8]) -> Result<Option<Value>, String> {
+fn api_answer(status: u16, bytes: &[u8]) -> AgentResult<Option<Value>> {
     if status == 404 {
         return Ok(None);
     }
@@ -343,14 +352,14 @@ fn api_answer(status: u16, bytes: &[u8]) -> Result<Option<Value>, String> {
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .find_map(|v| v["error"].as_str().map(str::to_owned))
     {
-        return Err(format!("Docker: {err}"));
+        return Err(AgentError::failed(format!("Docker: {err}")));
     }
 
     Ok(Some(serde_json::from_slice(bytes).unwrap_or(Value::Null)))
 }
 
 /// Last `tail` log lines of a container, demultiplexed.
-pub async fn logs(name: &str, tail: u32) -> Result<String, String> {
+pub async fn logs(name: &str, tail: u32) -> AgentResult<String> {
     let (status, body) = call(
         "GET",
         &format!("/containers/{name}/logs?stdout=1&stderr=1&timestamps=1&tail={tail}"),
@@ -367,7 +376,7 @@ pub async fn logs(name: &str, tail: u32) -> Result<String, String> {
 
 /// Logs written in `[since, until)` (Unix seconds, fractional), timestamped.
 /// `Ok(None)` when the container does not exist (stopped and removed).
-pub async fn logs_window(name: &str, since: f64, until: f64) -> Result<Option<String>, String> {
+pub async fn logs_window(name: &str, since: f64, until: f64) -> AgentResult<Option<String>> {
     let (status, body) = call(
         "GET",
         &format!("/containers/{name}/logs?stdout=1&stderr=1&timestamps=1&since={since:.6}&until={until:.6}"),
@@ -443,7 +452,7 @@ const RUNTIME_STATS_AT_ONCE: usize = 8;
 /// Addresses and resources of `ids` (names or ids): one container list for
 /// the addresses, then a bounded number of stats calls for the running ones.
 /// A container that is not running gets `running: false` and no stats.
-async fn runtime(ids: &[String]) -> Result<Value, String> {
+async fn runtime(ids: &[String]) -> AgentResult<Value> {
     const QUICK: Duration = Duration::from_secs(30);
 
     let list = json_call("GET", "/containers/json", QUICK).await?;
@@ -492,7 +501,7 @@ async fn runtime(ids: &[String]) -> Result<Value, String> {
         let mut stats = vec![None; chunk.len()];
 
         while let Some(done) = set.join_next().await {
-            let (i, s) = done.map_err(|e| e.to_string())?;
+            let (i, s) = done?;
 
             // One container's stats failing (it just stopped) leaves only its numbers out.
             stats[i] = s.ok();
@@ -515,7 +524,7 @@ async fn runtime(ids: &[String]) -> Result<Value, String> {
 }
 
 /// Runs one validated operation.
-pub async fn run(op: &ContainerOp) -> Result<Value, String> {
+pub async fn run(op: &ContainerOp) -> AgentResult<Value> {
     const QUICK: Duration = Duration::from_secs(30);
 
     match op {
@@ -626,7 +635,7 @@ pub async fn run(op: &ContainerOp) -> Result<Value, String> {
                 .filter_map(|l| serde_json::from_str::<Value>(l).ok())
                 .find_map(|v| v["error"].as_str().map(str::to_owned))
             {
-                return Err(format!("Docker: {err}"));
+                return Err(AgentError::failed(format!("Docker: {err}")));
             }
 
             Ok(json!({ "image": format!("{name}:{tag}"), "done": "pull" }))
@@ -740,7 +749,7 @@ fn kill_in_container(_pid: i64, _container: &str) -> bool {
 }
 
 /// `Some(pid)` while the exec still runs.
-async fn exec_running(exec: &str) -> Result<Option<i64>, String> {
+async fn exec_running(exec: &str) -> AgentResult<Option<i64>> {
     // 404: Docker forgot the exec, so it does not run.
     let v = api("GET", &format!("/exec/{exec}/json"), None, EXEC_QUICK).await?.unwrap_or(Value::Null);
 
@@ -844,21 +853,18 @@ impl StreamTail {
 
 /// Starts the exec and reads its output stream to the end, keeping the end
 /// of the output. `Ok(Err(detail))`: Docker refused to start it.
-async fn exec_start(exec: &str) -> Result<Result<Vec<u8>, String>, String> {
-    let stream = tokio::net::UnixStream::connect(SOCKET)
-        .await
-        .map_err(|e| format!("{} ({SOCKET}: {e})", forge_catalog::apps::DOCKER_UNAVAILABLE))?;
-    let (mut sender, conn) =
-        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
+async fn exec_start(exec: &str) -> AgentResult<Result<Vec<u8>, String>> {
+    let stream =
+        tokio::net::UnixStream::connect(SOCKET).await.map_err(|e| unavailable(std::path::Path::new(SOCKET), &e))?;
+    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     tokio::spawn(conn);
     let req = Request::builder()
         .method("POST")
         .uri(format!("http://docker/v1.43/exec/{exec}/start"))
         .header("Host", "docker")
         .header("Content-Type", "application/json")
-        .body(Full::new(Bytes::from(json!({ "Detach": false, "Tty": false }).to_string())))
-        .map_err(|e| e.to_string())?;
-    let resp = sender.send_request(req).await.map_err(|e| e.to_string())?;
+        .body(Full::new(Bytes::from(json!({ "Detach": false, "Tty": false }).to_string())))?;
+    let resp = sender.send_request(req).await?;
     let status = resp.status().as_u16();
     let mut body = resp.into_body();
     let mut tail = StreamTail::default();
@@ -867,7 +873,7 @@ async fn exec_start(exec: &str) -> Result<Result<Vec<u8>, String>, String> {
     let mut error = Vec::new();
 
     while let Some(frame) = body.frame().await {
-        let frame = frame.map_err(|e| format!("reading Docker response: {e}"))?;
+        let frame = frame.map_err(|e| AgentError::failed(format!("reading Docker response: {e}")))?;
         if let Some(data) = frame.data_ref() {
             if status == 200 {
                 tail.feed(data);
@@ -880,7 +886,7 @@ async fn exec_start(exec: &str) -> Result<Result<Vec<u8>, String>, String> {
         }
     }
 
-    Ok(if status == 200 { Ok(tail.tail) } else { Err(docker_error(status, &error)) })
+    Ok(if status == 200 { Ok(tail.tail) } else { Err(docker_error(status, &error).to_string()) })
 }
 
 /// Runs `cmd` in the Forge app container of `target` for a health check
@@ -891,10 +897,10 @@ pub async fn exec_in_app(
     cmd: &[String],
     limit: Duration,
     stuck: &std::sync::Arc<StuckRuns>,
-) -> Result<ExecEnd, String> {
+) -> AgentResult<ExecEnd> {
     let name = target.container.as_str();
     if !crate::helper::valid_app_container(name) {
-        return Err(format!("`{name}` is not a Forge app container"));
+        return Err(AgentError::invalid(format!("`{name}` is not a Forge app container")));
     }
 
     if let Some((exec, container)) = stuck.get(&target.check) {
@@ -933,7 +939,7 @@ pub async fn exec_in_app(
     };
 
     let Some(exec) = exec.filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())) else {
-        return Err("Docker returned no exec id".into());
+        return Err(AgentError::failed("Docker returned no exec id"));
     };
 
     // From here until the exit code is read, dropping this future (timeout
@@ -971,7 +977,7 @@ pub async fn exec_in_app(
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    Err("Docker did not report how the command ended".into())
+    Err(AgentError::failed("Docker did not report how the command ended"))
 }
 
 #[cfg(test)]
@@ -1012,7 +1018,7 @@ mod tests {
         for name in ["postgres", "forge-app-", "forge-app-a/../b"] {
             let target = super::ExecTarget { container: name.into(), app_label: "a/b".into(), check: "k".into() };
             let r = super::exec_in_app(&target, &["true".to_owned()], std::time::Duration::from_secs(1), &stuck).await;
-            assert!(r.is_err_and(|e| e.contains("not a Forge app container")), "{name}");
+            assert!(r.is_err_and(|e| e.to_string().contains("not a Forge app container")), "{name}");
         }
     }
 

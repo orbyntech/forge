@@ -287,7 +287,7 @@ async fn handle(
         }
         #[cfg(unix)]
         HelperRequest::ContainerTelemetry { telemetry } => match &ctx.containers {
-            Some(c) => data(c.handle(telemetry).await.and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))),
+            Some(c) => data(c.handle(telemetry).await.and_then(|r| Ok(serde_json::to_value(r)?))),
             None => HelperResponse::failed("container telemetry needs `forge-agent-helper serve`"),
         },
         #[cfg(unix)]

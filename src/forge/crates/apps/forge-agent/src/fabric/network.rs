@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::run;
 use crate::docker::SOCKET;
 use crate::docker_ops::{call, enc, get};
+use crate::error::{AgentError, AgentResult};
 use crate::executor::CommandError;
 
 const QUICK: Duration = Duration::from_secs(30);
@@ -89,14 +90,16 @@ pub(crate) fn plan_ensure(
     mtu: u16,
     current: Option<&Value>,
     others: &[Value],
-) -> Result<EnsureStep, String> {
+) -> AgentResult<EnsureStep> {
     let name = network_name(iface);
 
     for n in others {
         if let Some(s) = subnets(n).iter().find(|s| s.overlaps(subnet)) {
             let other = n["Name"].as_str().unwrap_or("?");
 
-            return Err(format!("Docker network {other} already uses {s}, which overlaps {subnet}"));
+            return Err(AgentError::failed(format!(
+                "Docker network {other} already uses {s}, which overlaps {subnet}"
+            )));
         }
     }
 
@@ -111,10 +114,10 @@ pub(crate) fn plan_ensure(
     if !users.is_empty() {
         let old = subnets(n).iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
 
-        return Err(format!(
+        return Err(AgentError::failed(format!(
             "network {name} has {} containers on subnet {old}; redeploy stacks to move to {subnet}",
             users.len()
-        ));
+        )));
     }
 
     Ok(EnsureStep::Recreate(n["Id"].as_str().unwrap_or(&name).to_owned()))
@@ -149,7 +152,7 @@ fn docker_present() -> Result<(), CommandError> {
 
 /// The inspected network named for `iface`, if it exists. The name filter
 /// matches substrings, so the exact name is picked from the list.
-async fn find(iface: &str) -> Result<(Option<Value>, Vec<Value>), String> {
+async fn find(iface: &str) -> AgentResult<(Option<Value>, Vec<Value>)> {
     let name = network_name(iface);
     let all = get("/networks").await?;
     let list = all.as_array().cloned().unwrap_or_default();
@@ -163,9 +166,9 @@ async fn find(iface: &str) -> Result<(Option<Value>, Vec<Value>), String> {
 
 /// Checks that `subnet` lies inside the address prefix of `iface`, so the
 /// mesh routes it to this node. Returns the node's mesh address.
-async fn inside_interface(iface: &str, subnet: &Cidr) -> Result<std::net::Ipv4Addr, String> {
+async fn inside_interface(iface: &str, subnet: &Cidr) -> AgentResult<std::net::Ipv4Addr> {
     let text = run("ip", &["-j", "addr", "show", iface]).await?;
-    let links: Value = serde_json::from_str(&text).map_err(|e| format!("ip addr {iface}: {e}"))?;
+    let links: Value = serde_json::from_str(&text).map_err(|e| AgentError::failed(format!("ip addr {iface}: {e}")))?;
     let addrs = links.pointer("/0/addr_info").and_then(Value::as_array).cloned().unwrap_or_default();
 
     let inside = addrs.iter().find_map(|a| {
@@ -179,14 +182,15 @@ async fn inside_interface(iface: &str, subnet: &Cidr) -> Result<std::net::Ipv4Ad
         return Ok(ip);
     }
 
-    Err(format!("{subnet} is not inside the addresses of {iface}"))
+    Err(AgentError::failed(format!("{subnet} is not inside the addresses of {iface}")))
 }
 
 /// Turns on IPv4 forwarding when it is off and keeps it on across reboots,
 /// as relays do: containers on the routed bridge are reached through it.
-async fn ensure_forwarding() -> Result<(), String> {
-    let now =
-        tokio::fs::read_to_string("/proc/sys/net/ipv4/ip_forward").await.map_err(|e| format!("ip_forward: {e}"))?;
+async fn ensure_forwarding() -> AgentResult<()> {
+    let now = tokio::fs::read_to_string("/proc/sys/net/ipv4/ip_forward")
+        .await
+        .map_err(|e| AgentError::failed(format!("ip_forward: {e}")))?;
 
     if now.trim() == "1" {
         return Ok(());
@@ -194,10 +198,7 @@ async fn ensure_forwarding() -> Result<(), String> {
 
     run("sysctl", &["-w", "net.ipv4.ip_forward=1"]).await?;
 
-    tokio::task::spawn_blocking(|| super::write_private(Path::new(FORWARD_CONF), "net.ipv4.ip_forward = 1\n"))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(String::from)
+    tokio::task::spawn_blocking(|| super::write_private(Path::new(FORWARD_CONF), "net.ipv4.ip_forward = 1\n")).await?
 }
 
 /// [`forge_catalog::fabric::FabricOp::NetworkEnsure`].
@@ -238,7 +239,7 @@ pub async fn ensure(iface: &str, subnet: &Cidr, mtu: u16) -> Result<Value, Comma
 
 /// [`forge_catalog::fabric::FabricOp::NetworkRemove`]. A node without Docker
 /// has nothing to remove.
-pub async fn remove(iface: &str) -> Result<Value, String> {
+pub async fn remove(iface: &str) -> AgentResult<Value> {
     let name = network_name(iface);
 
     if !Path::new(SOCKET).exists() {
@@ -250,7 +251,7 @@ pub async fn remove(iface: &str) -> Result<Value, String> {
     let users = attached(&n);
 
     if !users.is_empty() {
-        return Err(format!("network {name} still has containers attached: {}", users.join(", ")));
+        return Err(AgentError::failed(format!("network {name} still has containers attached: {}", users.join(", "))));
     }
 
     let id = n["Id"].as_str().unwrap_or(&name);
@@ -306,7 +307,7 @@ mod tests {
 
         let e = plan(Some(&net("10.64.9.0/24", &["a", "b"]))).unwrap_err();
         assert_eq!(
-            e,
+            e.to_string(),
             "network forge-forgea1b2c3 has 2 containers on subnet 10.64.9.0/24; redeploy stacks to move to 10.64.12.0/24"
         );
     }
@@ -315,7 +316,7 @@ mod tests {
     fn ensure_refuses_overlap_with_other_networks() {
         let other = json!({ "Name": "shop_default", "IPAM": { "Config": [ { "Subnet": "10.64.0.0/16" } ] } });
 
-        assert!(plan_ensure(IFACE, &block(), 1420, None, &[other]).unwrap_err().contains("shop_default"));
+        assert!(plan_ensure(IFACE, &block(), 1420, None, &[other]).unwrap_err().to_string().contains("shop_default"));
     }
 
     #[test]

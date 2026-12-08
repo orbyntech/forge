@@ -399,7 +399,7 @@ async fn network_ensure(_: &str, _: &forge_catalog::fabric::Cidr, _: u16) -> Res
 
 #[cfg(unix)]
 async fn network_remove(iface: &str) -> AgentResult<Value> {
-    network::remove(iface).await.map_err(AgentError::Failed)
+    network::remove(iface).await
 }
 
 /// Windows nodes never get a container network, so there is nothing to remove.

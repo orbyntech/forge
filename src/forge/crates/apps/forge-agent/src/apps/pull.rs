@@ -26,7 +26,10 @@ pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&Reg
             tokio::time::sleep(Duration::from_secs(5 * attempt * attempt)).await;
         }
 
-        match docker::api_with_registry_auth(socket, "POST", &path, header, Duration::from_secs(20 * 60)).await {
+        match docker::api_with_registry_auth(socket, "POST", &path, header, Duration::from_secs(20 * 60))
+            .await
+            .map_err(String::from)
+        {
             Ok(_) => return Ok(()),
             Err(e) if refused_pull_error(&e) => return Err(refused_pull(from, tag, auth.is_some(), &e)),
             Err(e) if transient_pull_error(&e) => last = e,

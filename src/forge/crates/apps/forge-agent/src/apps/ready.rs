@@ -27,7 +27,7 @@ pub(crate) async fn container_ready(name: &str) -> (bool, String) {
             }
         }
         Ok(None) => (false, "the container does not exist".into()),
-        Err(e) => (false, e),
+        Err(e) => (false, e.to_string()),
     }
 }
 

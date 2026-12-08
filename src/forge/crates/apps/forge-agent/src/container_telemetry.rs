@@ -31,6 +31,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AgentError, AgentResult};
+
 /// Most lines buffered in the helper.
 pub const MAX_BUFFER_LINES: usize = 20_000;
 /// Most bytes of lines buffered in the helper.
@@ -62,15 +64,15 @@ pub struct TelemetryRequest {
 }
 
 impl TelemetryRequest {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> AgentResult<()> {
         use forge_proto::messages::{MAX_CONTAINER_EXCLUDES, MAX_CONTAINER_FIELD_BYTES};
 
         if self.exclude.len() > MAX_CONTAINER_EXCLUDES {
-            return Err(format!("at most {MAX_CONTAINER_EXCLUDES} exclude entries"));
+            return Err(AgentError::invalid(format!("at most {MAX_CONTAINER_EXCLUDES} exclude entries")));
         }
 
         if self.exclude.iter().any(|e| e.is_empty() || e.len() > MAX_CONTAINER_FIELD_BYTES) {
-            return Err("an exclude entry is 1 to 256 bytes".into());
+            return Err(AgentError::invalid("an exclude entry is 1 to 256 bytes"));
         }
 
         Ok(())
@@ -463,6 +465,7 @@ mod collector {
     use super::{
         Buffer, Cursors, Demux, Line, Meta, Sample, TelemetryRequest, TelemetryResponse, excluded, split_timestamp,
     };
+    use crate::error::{AgentError, AgentResult};
 
     const CURSOR_FILE: &str = "container-cursors.json";
     const MAX_CURSOR_FILE: u64 = 1024 * 1024;
@@ -590,7 +593,7 @@ mod collector {
         }
 
         /// One poll of the agent.
-        pub async fn handle(&self, req: TelemetryRequest) -> Result<TelemetryResponse, String> {
+        pub async fn handle(&self, req: TelemetryRequest) -> AgentResult<TelemetryResponse> {
             req.validate()?;
             self.configure(&req).await;
 
@@ -778,6 +781,8 @@ mod collector {
                 let sel = Selection { exclude: &exclude, apps: &apps };
 
                 if let Err(e) = self.watch(sel, &mut followers, &mut tasks, &mut stats).await {
+                    let e = e.to_string();
+
                     // Said once, not every retry (a node without Docker).
                     if e != last_error {
                         eprintln!("forge-agent-helper: container telemetry: {e}");
@@ -798,7 +803,7 @@ mod collector {
             followers: &mut HashMap<String, tokio::task::AbortHandle>,
             tasks: &mut JoinSet<()>,
             stats: &mut tokio::time::Interval,
-        ) -> Result<(), String> {
+        ) -> AgentResult<()> {
             let filters = r#"{"type":["container"],"event":["start","destroy"]}"#;
             let path = format!(
                 "/events?filters={}",
@@ -806,7 +811,7 @@ mod collector {
             );
             let mut events = crate::docker::stream_at(&self.socket, &path, QUICK)
                 .await?
-                .ok_or_else(|| "Docker has no events endpoint".to_owned())?;
+                .ok_or_else(|| AgentError::failed("Docker has no events endpoint"))?;
 
             // Containers already running when the watch starts.
             let (status, body) = crate::docker::call_at(&self.socket, "GET", "/containers/json", None, QUICK).await?;
@@ -814,7 +819,7 @@ mod collector {
                 return Err(crate::docker::docker_error(status, &body));
             }
 
-            let running: Vec<Listed> = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+            let running: Vec<Listed> = serde_json::from_slice(&body).map_err(AgentError::from)?;
 
             for c in running {
                 self.follow(c.id, sel, followers, tasks);
@@ -825,8 +830,8 @@ mod collector {
             loop {
                 tokio::select! {
                     frame = events.frame() => {
-                        let Some(frame) = frame else { return Err("Docker closed the event stream".into()) };
-                        let frame = frame.map_err(|e| e.to_string())?;
+                        let Some(frame) = frame else { return Err(AgentError::failed("Docker closed the event stream")) };
+                        let frame = frame.map_err(AgentError::from)?;
                         let Ok(data) = frame.into_data() else { continue };
                         partial.extend_from_slice(&data);
                         while let Some(nl) = partial.iter().position(|b| *b == b'\n') {
@@ -872,18 +877,18 @@ mod collector {
             followers.insert(key, h);
         }
 
-        async fn inspect(&self, id: &str) -> Result<Option<Inspect>, String> {
+        async fn inspect(&self, id: &str) -> AgentResult<Option<Inspect>> {
             let (status, body) =
                 crate::docker::call_at(&self.socket, "GET", &format!("/containers/{id}/json"), None, QUICK).await?;
 
             match status {
-                200 => serde_json::from_slice(&body).map(Some).map_err(|e| e.to_string()),
+                200 => serde_json::from_slice(&body).map(Some).map_err(AgentError::from),
                 404 => Ok(None),
                 _ => Err(crate::docker::docker_error(status, &body)),
             }
         }
 
-        async fn follow_one(&self, id: &str, sel: Selection<'_>) -> Result<(), String> {
+        async fn follow_one(&self, id: &str, sel: Selection<'_>) -> AgentResult<()> {
             let Some(c) = self.inspect(id).await? else { return Ok(()) };
             if c.excluded(sel.exclude) {
                 return Ok(());
@@ -916,7 +921,7 @@ mod collector {
             let mut demux = Demux::new(c.config.tty);
 
             while let Some(frame) = body.frame().await {
-                let frame = frame.map_err(|e| e.to_string())?;
+                let frame = frame.map_err(AgentError::from)?;
                 let Ok(data) = frame.into_data() else { continue };
                 let lines: Vec<Line> = demux
                     .push(&data)

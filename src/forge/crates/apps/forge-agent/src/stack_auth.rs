@@ -15,6 +15,8 @@ use forge_catalog::swarm::RegistryAuth;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::error::{AgentError, AgentResult};
+
 /// Where the temporary config folders live (root-only, tmpfs on most systems).
 const AUTH_BASE: &str = "/run/forge-stack-auth";
 /// Root's Compose plugin folder, linked into the temporary config so a
@@ -35,13 +37,14 @@ struct AuthBody {
 }
 
 /// `config.json` with an `auths` entry for each credential.
-pub fn config_json(auths: &[RegistryAuth]) -> Result<String, String> {
+pub fn config_json(auths: &[RegistryAuth]) -> AgentResult<String> {
     let mut entries = Map::new();
 
     for a in auths {
-        let raw =
-            forge_secrets::crypto::b64url_decode(a.0.trim_end_matches('=')).ok_or("invalid registry credentials")?;
-        let body: AuthBody = serde_json::from_slice(&raw).map_err(|_| "invalid registry credentials")?;
+        let raw = forge_secrets::crypto::b64url_decode(a.0.trim_end_matches('='))
+            .ok_or_else(|| AgentError::invalid("invalid registry credentials"))?;
+        let body: AuthBody =
+            serde_json::from_slice(&raw).map_err(|_| AgentError::invalid("invalid registry credentials"))?;
         let pair = format!("{}:{}", body.username, body.password);
         let auth = base64::engine::general_purpose::STANDARD.encode(pair.as_bytes());
 
@@ -64,11 +67,11 @@ pub struct DockerConfig {
 
 impl DockerConfig {
     /// Writes the credentials below `/run`; `None` when there are none.
-    pub fn create(auths: &[RegistryAuth]) -> Result<Option<Self>, String> {
+    pub fn create(auths: &[RegistryAuth]) -> AgentResult<Option<Self>> {
         Self::create_in(Path::new(AUTH_BASE), auths)
     }
 
-    pub(crate) fn create_in(base: &Path, auths: &[RegistryAuth]) -> Result<Option<Self>, String> {
+    pub(crate) fn create_in(base: &Path, auths: &[RegistryAuth]) -> AgentResult<Option<Self>> {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
         if auths.is_empty() {
@@ -76,7 +79,7 @@ impl DockerConfig {
         }
 
         let json = config_json(auths)?;
-        let err = |e: std::io::Error| format!("registry credentials: {e}");
+        let err = |e: std::io::Error| AgentError::io("registry credentials", e);
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(base).map_err(err)?;
         std::fs::set_permissions(base, std::fs::Permissions::from_mode(0o700)).map_err(err)?;
         sweep_stale(base, STALE_AFTER);
