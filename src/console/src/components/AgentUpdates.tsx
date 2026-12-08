@@ -19,7 +19,7 @@ import { errorText, useToast } from "../app/toast";
 import { JobDetail } from "./JobsDrawer";
 import { isActive } from "./jobMeta";
 import { Pager, usePaged } from "./Pager";
-import { Badge, Button, Field, Input, Modal, Panel, SearchInput, Status, Switch, Table, Td, UnsavedBar, ago, short, time } from "./ui";
+import { Badge, Button, Field, Input, Modal, Panel, SearchInput, Status, Switch, Table, Td, UnsavedBar, ago, short, time, Meter } from "./ui";
 
 // ------------------------------------------------------------------ data
 
@@ -510,9 +510,16 @@ export function RolloutProgress({ jobId, names, onDetails, onDismiss }: { jobId:
         <span className="font-mono text-[11px] text-muted tabular-nums">
           batch {total !== null ? `${Math.min(done + (isActive(j) ? 1 : 0), total)} of ${total}` : "—"}
         </span>
-        <div className="h-1.5 w-32 overflow-hidden rounded-full bg-panel-2" role="progressbar" aria-valuemin={0} aria-valuemax={total ?? 0} aria-valuenow={done} aria-label="Batches done">
-          <div className={`h-full rounded-full ${j?.status === "failed" ? "bg-bad" : j?.status === "succeeded" ? "bg-ok" : "bg-accent"}`} style={{ width: `${pct}%` }} />
-        </div>
+        <Meter
+          value={pct}
+          bar={j?.status === "failed" ? "bg-bad" : j?.status === "succeeded" ? "bg-ok" : "bg-accent"}
+          className="h-1.5 w-32"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={total ?? 0}
+          aria-valuenow={done}
+          aria-label="Batches done"
+        />
         {j && (
           <span className="text-[11px] text-faint" title={time(j.updated_at)}>
             {ago(j.updated_at)}

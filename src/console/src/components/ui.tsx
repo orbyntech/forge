@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useBlocker } from "@tanstack/react-router";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, LayoutGrid, List, ListTree, Loader2, Lock, type LucideIcon, MoreHorizontal, Rows3, Search, X } from "lucide-react";
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TdHTMLAttributes } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TdHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { readPref, usePref, writePref } from "../app/prefs";
 import { useToast } from "../app/toast";
@@ -386,6 +386,19 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="h-8 animate-pulse rounded bg-panel-2" />
       ))}
+    </div>
+  );
+}
+
+/**
+ * A thin progress or usage bar. `value` is a percentage (clamped to 0-100);
+ * `bar` is the fill's colour class; `className` sizes the track. Other props
+ * (title, role, aria-*) go on the track.
+ */
+export function Meter({ value, bar = "bg-accent", className = "", ...rest }: { value: number; bar?: string; className?: string } & Omit<HTMLAttributes<HTMLDivElement>, "children">) {
+  return (
+    <div className={`overflow-hidden rounded-full bg-panel-2 ${className}`} {...rest}>
+      <div className={`h-full rounded-full ${bar}`} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
     </div>
   );
 }

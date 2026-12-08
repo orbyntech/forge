@@ -10,7 +10,7 @@ import { errorText, useToast } from "../app/toast";
 import { ClusterWizard } from "../components/setup/ClusterWizard";
 import { ModePicker } from "../components/ClusterModePicker";
 import { usePinAction } from "../components/Pins";
-import { Badge, Button, Confirm, Empty, ErrorNote, FadeSwitch, Field, IconButton, Input, Modal, PageHeader, Panel, RowMenu, Select, Skeleton, Table, Td, TextArea, VIEW_CARDS, VIEW_LIST, ViewToggle, usePageView } from "../components/ui";
+import { Badge, Button, Confirm, Empty, ErrorNote, FadeSwitch, Field, IconButton, Input, Modal, PageHeader, Panel, RowMenu, Select, Skeleton, Table, Td, TextArea, VIEW_CARDS, VIEW_LIST, ViewToggle, usePageView, Meter } from "../components/ui";
 import { FilterBar } from "../components/filters/FilterBar";
 import type { ClustersSearch } from "../app/router";
 
@@ -253,9 +253,7 @@ export function Clusters() {
                   </span>
                   {env && <span className="rounded bg-panel-2 px-1.5 py-0.5 text-muted">{env.name}</span>}
                 </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-panel-2" aria-label={`${pct}% online`}>
-                  <div className={`h-full rounded-full ${pct === 100 ? "bg-ok" : "btn-primary"}`} style={{ width: `${pct}%` }} />
-                </div>
+                <Meter value={pct} bar={pct === 100 ? "bg-ok" : "btn-primary"} className="mt-1.5 h-1.5" aria-label={`${pct}% online`} />
               </article>
             );
           })}
