@@ -1129,41 +1129,40 @@ export interface Volume {
 }
 
 export function useNodeMetrics(server: string, intervalMs: number, keepMs: number) {
-  const [samples, setSamples] = useState<MetricSample[]>([]);
-  const [volumes, setVolumes] = useState<Volume[]>([]);
-  const [error, setError] = useState<unknown>();
-  const last = useRef(0);
-  useEffect(() => {
-    last.current = 0;
-    setSamples([]);
-  }, [server]);
-  useEffect(() => {
-    let stop = false;
-    const tick = async () => {
-      try {
-        const r = await get<{ samples: MetricSample[]; volumes: Volume[] }>(`/api/v1/servers/${enc(server)}/metrics?since=${last.current}`);
-        if (stop) return;
-        setError(undefined);
-        setVolumes(r.volumes ?? []);
-        if (r.samples.length) {
-          last.current = r.samples[r.samples.length - 1]?.t ?? last.current;
-          const cutoff = Date.now() - keepMs;
-          setSamples((s) => [...s, ...r.samples].filter((x) => x.t >= cutoff));
-        }
-      } catch (e) {
-        if (!stop) setError(e);
-      }
-    };
-    void tick();
-    if (!intervalMs) return () => void (stop = true);
-    const id = setInterval(() => void tick(), intervalMs);
-    return () => {
-      stop = true;
-      clearInterval(id);
-    };
-  }, [server, intervalMs, keepMs]);
-  return { samples, volumes, error };
+  const qc = useQueryClient();
+  const key = ["node-metrics", server, keepMs];
+  const q = useQuery({
+    queryKey: key,
+    // Incremental: ask only for samples after the last one held, and keep
+    // `keepMs` of them. One request at a time (the query never overlaps).
+    queryFn: async (): Promise<NodeMetrics> => {
+      const prev = qc.getQueryData<NodeMetrics>(key);
+      const since = prev?.last ?? 0;
+      const r = await get<{ samples: MetricSample[]; volumes: Volume[] }>(`/api/v1/servers/${enc(server)}/metrics?since=${since}`);
+      const fresh = r.samples ?? [];
+      const cutoff = Date.now() - keepMs;
+      return {
+        samples: fresh.length ? [...(prev?.samples ?? []), ...fresh].filter((x) => x.t >= cutoff) : (prev?.samples ?? []),
+        volumes: r.volumes ?? [],
+        last: fresh[fresh.length - 1]?.t ?? since,
+      };
+    },
+    refetchInterval: intervalMs || false,
+    retry: false,
+    // Dropped on unmount, so the next visit starts a fresh window.
+    gcTime: 0,
+  });
+  return { samples: q.data?.samples ?? NO_SAMPLES, volumes: q.data?.volumes ?? NO_VOLUMES, error: q.error ?? undefined };
 }
+
+interface NodeMetrics {
+  samples: MetricSample[];
+  volumes: Volume[];
+  /** Time of the newest sample held, the next request's `since`. */
+  last: number;
+}
+const NO_SAMPLES: MetricSample[] = [];
+const NO_VOLUMES: Volume[] = [];
 
 export interface ProbeResult {
   server_id?: string;
