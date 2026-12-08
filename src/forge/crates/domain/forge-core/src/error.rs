@@ -14,6 +14,11 @@ pub enum DomainError {
     Invalid(String),
     #[error("access denied: {0}")]
     Denied(String),
+    /// Denied only because the session has not verified MFA: the role
+    /// allows the action. Clients ask for a code instead of showing a
+    /// denial. The text keeps the `mfa_required:` marker it always had.
+    #[error("access denied: mfa_required: {0}")]
+    StepUpRequired(String),
     #[error("unauthenticated")]
     Unauthenticated,
     #[error("lease lost for job {0}")]

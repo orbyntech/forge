@@ -173,6 +173,8 @@ fn fatal(e: impl std::fmt::Display) -> StepError {
 fn classify(e: DomainError) -> StepError {
     match e {
         DomainError::Denied(m) | DomainError::NotFound(m) => StepError::Fatal(m),
+        // The text a denial for a missing step-up carried as `Denied`.
+        DomainError::StepUpRequired(m) => StepError::Fatal(format!("mfa_required: {m}")),
         other => StepError::Retryable(other.to_string()),
     }
 }

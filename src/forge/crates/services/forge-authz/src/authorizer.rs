@@ -8,8 +8,6 @@ use crate::engine::{AuthzError, PolicyEngine};
 
 /// Policy id of the step-up MFA guardrail (`policies/guardrails.cedar`).
 const MFA_GUARD: &str = "guard:sensitive-requires-mfa";
-/// Prefix of denials caused only by a missing MFA step-up.
-pub const MFA_REQUIRED_PREFIX: &str = "mfa_required:";
 
 /// [`Authorizer`] backed by Cedar. Resolves the resource's ancestry through
 /// the injected [`ResourceResolver`], then evaluates.
@@ -107,10 +105,7 @@ impl CedarAuthorizer {
             if decision.reasons.iter().any(|r| r == MFA_GUARD) {
                 // The role allows it; only the step-up is missing. Say so,
                 // so clients can ask for a code instead of showing a denial.
-                return Err(DomainError::Denied(format!(
-                    "{MFA_REQUIRED_PREFIX} {} needs an MFA-verified sign-in",
-                    request.action
-                )));
+                return Err(DomainError::StepUpRequired(format!("{} needs an MFA-verified sign-in", request.action)));
             }
 
             Err(DomainError::Denied(format!("{} on {}", request.action, request.resource)))

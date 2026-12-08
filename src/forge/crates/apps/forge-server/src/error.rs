@@ -108,10 +108,8 @@ impl From<DomainError> for ApiError {
             DomainError::NotFound(m) => Self::not_found(m),
             DomainError::Conflict(m) => Self::new(StatusCode::CONFLICT, error_codes::CONFLICT, m),
             DomainError::Invalid(m) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, error_codes::INVALID, m),
-            DomainError::Denied(m) => match m.strip_prefix(forge_authz::MFA_REQUIRED_PREFIX) {
-                Some(rest) => Self::step_up_required(rest.trim().to_owned()),
-                None => Self::forbidden(m),
-            },
+            DomainError::Denied(m) => Self::forbidden(m),
+            DomainError::StepUpRequired(m) => Self::step_up_required(m),
             DomainError::Unauthenticated => Self::unauthorized(),
             DomainError::LeaseLost(_) | DomainError::Internal(_) => Self::internal(e),
         }
