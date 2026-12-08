@@ -60,11 +60,14 @@ export function Endpoints({
 }) {
   const toast = useToast();
   const sites = useSites();
-  const certs = useCertificates().data ?? [];
+  const certsQ = useCertificates();
+  const certs = certsQ.data ?? [];
   const nodesQ = useServers();
   const nodes = useMemo(() => nodesQ.data ?? [], [nodesQ.data]);
   const clustersQ = useClusters();
   const clusters = useMemo(() => clustersQ.data ?? [], [clustersQ.data]);
+  // The lookups only decorate rows; a failed one gets a note instead of silently blank names.
+  const lookupError = certsQ.error ?? nodesQ.error ?? clustersQ.error;
   const run = useSiteRun();
   const renew = useRenewSite();
   const del = useDeleteSite();
@@ -182,6 +185,7 @@ export function Endpoints({
           </>
         }
       >
+        {!sites.error && <ErrorNote error={lookupError} />}
         {sites.error ? (
           <ErrorNote error={sites.error} />
         ) : sites.isLoading ? (
