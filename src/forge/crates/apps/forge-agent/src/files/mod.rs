@@ -48,6 +48,8 @@ use serde_json::{Value, json};
 #[cfg(windows)]
 pub(crate) use windows::Root;
 
+use crate::error::{AgentError, AgentResult};
+
 /// A directory with more entries than this is listed partially.
 const MAX_DIR_ENTRIES: usize = 100_000;
 /// Copies (and cross-filesystem moves) larger than this are refused.
@@ -129,48 +131,63 @@ pub(crate) enum FsError {
     CrossDevice,
     /// The destination exists.
     Exists,
-    Other(String),
+    Other(AgentError),
 }
 
-impl From<String> for FsError {
-    fn from(s: String) -> Self {
-        Self::Other(s)
+impl From<AgentError> for FsError {
+    fn from(e: AgentError) -> Self {
+        Self::Other(e)
     }
 }
 
 impl FsError {
-    fn msg(self) -> String {
+    /// The error reported when the caller does not branch on this one.
+    fn into_error(self) -> AgentError {
         match self {
-            Self::CrossDevice => "the source and destination are on different filesystems".into(),
-            Self::Exists => "the destination already exists".into(),
-            Self::Other(s) => s,
+            Self::CrossDevice => AgentError::failed("the source and destination are on different filesystems"),
+            Self::Exists => AgentError::exists("the destination already exists"),
+            Self::Other(e) => e,
         }
+    }
+}
+
+/// Why an upload commit failed, and whether its partial file stays.
+enum CommitError {
+    /// The client can resume or commit again: the partial file is kept.
+    Resumable(AgentError),
+    /// Anything else: the partial file is removed (F-08).
+    Final(AgentError),
+}
+
+impl From<AgentError> for CommitError {
+    fn from(e: AgentError) -> Self {
+        Self::Final(e)
     }
 }
 
 /// Positional reads and writes on an open file.
 pub(crate) trait FileIo {
-    fn read_at(&self, buf: &mut [u8], offset: u64) -> Result<usize, String>;
-    fn write_all_at(&self, buf: &[u8], offset: u64) -> Result<(), String>;
-    fn meta(&self) -> Result<Meta, String>;
-    fn sync(&self) -> Result<(), String>;
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> AgentResult<usize>;
+    fn write_all_at(&self, buf: &[u8], offset: u64) -> AgentResult<()>;
+    fn meta(&self) -> AgentResult<Meta>;
+    fn sync(&self) -> AgentResult<()>;
     /// Owner and permission bits like `like` (Linux; no-op on Windows).
-    fn chown_like(&self, like: &Meta) -> Result<(), String>;
+    fn chown_like(&self, like: &Meta) -> AgentResult<()>;
 }
 
 /// A root opened on this node. Paths are component slices below the root's
 /// base; implementations resolve them without following links.
 pub(crate) trait Fs {
     type File: FileIo;
-    fn stat(&self, path: &[String]) -> Result<Meta, String>;
+    fn stat(&self, path: &[String]) -> AgentResult<Meta>;
     /// Names in a directory (without `.`/`..`), the count of names that are
     /// not UTF-8, and whether the listing was cut at [`MAX_DIR_ENTRIES`].
-    fn read_dir(&self, path: &[String]) -> Result<(Vec<String>, usize, bool), String>;
+    fn read_dir(&self, path: &[String]) -> AgentResult<(Vec<String>, usize, bool)>;
     /// Opens an existing file for reading.
-    fn open_read(&self, path: &[String]) -> Result<Self::File, String>;
+    fn open_read(&self, path: &[String]) -> AgentResult<Self::File>;
     /// Opens a file for writing; `create` makes it (mode `0600`) if missing,
     /// `truncate` empties it. Fails on links and non-regular files.
-    fn open_write(&self, path: &[String], create: bool, truncate: bool) -> Result<Self::File, String>;
+    fn open_write(&self, path: &[String], create: bool, truncate: bool) -> AgentResult<Self::File>;
     fn mkdir(&self, path: &[String]) -> Result<(), FsError>;
     /// Renames within this root, or into `to_root` (another root of this
     /// platform, such as the trash).
@@ -178,24 +195,24 @@ pub(crate) trait Fs {
     /// Swaps two entries of this root in one atomic step (Linux
     /// `RENAME_EXCHANGE`). `Ok(false)` when the platform or filesystem cannot,
     /// so the caller falls back to two renames.
-    fn exchange(&self, a: &[String], b: &[String]) -> Result<bool, String>;
-    fn remove_file(&self, path: &[String]) -> Result<(), String>;
-    fn remove_dir(&self, path: &[String]) -> Result<(), String>;
-    fn symlink(&self, target: &str, path: &[String]) -> Result<(), String>;
+    fn exchange(&self, a: &[String], b: &[String]) -> AgentResult<bool>;
+    fn remove_file(&self, path: &[String]) -> AgentResult<()>;
+    fn remove_dir(&self, path: &[String]) -> AgentResult<()>;
+    fn symlink(&self, target: &str, path: &[String]) -> AgentResult<()>;
     /// Gives a new entry the owner and group of its parent (Linux).
-    fn inherit_owner(&self, path: &[String]) -> Result<(), String>;
+    fn inherit_owner(&self, path: &[String]) -> AgentResult<()>;
     /// Free bytes on the filesystem holding `path`'s parent, if known.
     fn free_bytes(&self, path: &[String]) -> Option<u64>;
     /// Whether `(dev, ino)` is a file in a protected location (hard links).
     fn is_protected_inode(&self, dev: u64, ino: u64) -> bool;
     /// Sets permission bits (regular files and directories only).
-    fn set_mode(&self, path: &[String], mode: u32) -> Result<(), String>;
+    fn set_mode(&self, path: &[String], mode: u32) -> AgentResult<()>;
     /// Sets owner and/or group (links are changed, never followed).
-    fn set_owner(&self, path: &[String], uid: Option<u32>, gid: Option<u32>) -> Result<(), String>;
+    fn set_owner(&self, path: &[String], uid: Option<u32>, gid: Option<u32>) -> AgentResult<()>;
     /// The access control list as text (Windows `icacls`; Linux: mode only).
-    fn acl(&self, path: &[String]) -> Result<String, String>;
+    fn acl(&self, path: &[String]) -> AgentResult<String>;
     /// Forge's private store (`trash`, `revisions`) for this node.
-    fn store(&self, sub: &str) -> Result<Self, String>
+    fn store(&self, sub: &str) -> AgentResult<Self>
     where
         Self: Sized;
 }
@@ -212,14 +229,14 @@ impl SearchSlot {
         &N
     }
 
-    fn take() -> Result<Self, String> {
+    fn take() -> AgentResult<Self> {
         use std::sync::atomic::Ordering;
         let n = Self::count();
         let mut cur = n.load(Ordering::Acquire);
 
         loop {
             if cur >= MAX_SEARCHES {
-                return Err("the node is busy with other searches; try again shortly".into());
+                return Err(AgentError::busy("the node is busy with other searches; try again shortly"));
             }
 
             match n.compare_exchange(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire) {
@@ -248,7 +265,7 @@ fn lower_priority() {
 
 /// Runs a search on its own low-priority thread, so it neither slows
 /// management commands nor leaves a pool thread at low priority.
-async fn run_search(op: FileOp) -> Result<Value, String> {
+async fn run_search(op: FileOp) -> AgentResult<Value> {
     let slot = SearchSlot::take()?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
@@ -259,21 +276,21 @@ async fn run_search(op: FileOp) -> Result<Value, String> {
             let r = Root::open(op.root(), None).and_then(|root| Ops::new(&root, op.root(), false).run(&op));
             let _ = tx.send(r);
         })
-        .map_err(|e| format!("cannot start the search: {e}"))?;
+        .map_err(|e| AgentError::failed(format!("cannot start the search: {e}")))?;
 
-    rx.await.map_err(|_| "the search stopped unexpectedly".to_owned())?
+    rx.await.map_err(|_| AgentError::failed("the search stopped unexpectedly"))?
 }
 
 /// Runs one operation against this node's filesystem.
-pub async fn run_async(op: FileOp) -> Result<Value, String> {
-    op.validate()?;
+pub async fn run_async(op: FileOp) -> AgentResult<Value> {
+    op.validate().map_err(AgentError::Invalid)?;
 
     // D-083: an app's folder is worked on as the app's account. A plain
     // directory on an app's folder (from an older control plane) is treated
     // as that app's root; one around or inside app folders is refused.
     let op = match op.root().clone() {
         RootSpec::Dir { .. } if OS == NodeOs::Linux => {
-            let spec = op.root().clone().for_linux_apps()?;
+            let spec = op.root().clone().for_linux_apps().map_err(AgentError::Invalid)?;
             op.with_root(spec)
         }
         _ => op,
@@ -283,7 +300,7 @@ pub async fn run_async(op: FileOp) -> Result<Value, String> {
         #[cfg(target_os = "linux")]
         return app_worker::run(op).await;
         #[cfg(not(target_os = "linux"))]
-        return Err("app roots need a Linux node".into());
+        return Err(AgentError::unsupported("app roots need a Linux node"));
     }
 
     run_local(op).await
@@ -291,7 +308,7 @@ pub async fn run_async(op: FileOp) -> Result<Value, String> {
 
 /// Runs one validated operation in this process, as whoever runs it: root
 /// in the helper, or an app's account in its file worker.
-pub(crate) async fn run_local(op: FileOp) -> Result<Value, String> {
+pub(crate) async fn run_local(op: FileOp) -> AgentResult<Value> {
     if matches!(op, FileOp::Search { .. }) && !matches!(op.root(), RootSpec::Container { .. }) {
         return run_search(op).await;
     }
@@ -307,14 +324,16 @@ pub(crate) async fn run_local(op: FileOp) -> Result<Value, String> {
         Ops::new(&root, op.root(), pid.is_some()).run(&op)
     })
     .await
-    .map_err(|_| "file operation panicked".to_owned())?;
+    .map_err(|_| AgentError::failed("file operation panicked"))?;
 
     // A container replaced or restarted while the operation ran: say so
     // rather than report a result from another process's filesystem.
     if let (Some(before), RootSpec::Container { container, .. }) = (pid, &spec)
         && container_pid(container).await.ok() != Some(before)
     {
-        return Err("the container was restarted or replaced during the operation; check the result and retry".into());
+        return Err(AgentError::failed(
+            "the container was restarted or replaced during the operation; check the result and retry",
+        ));
     }
 
     result
@@ -322,30 +341,31 @@ pub(crate) async fn run_local(op: FileOp) -> Result<Value, String> {
 
 /// Container roots need Docker on a Linux node.
 #[cfg(not(unix))]
-async fn container_pid(_id: &str) -> Result<u32, String> {
-    Err("container files are not supported on Windows nodes".into())
+async fn container_pid(_id: &str) -> AgentResult<u32> {
+    Err(AgentError::unsupported("container files are not supported on Windows nodes"))
 }
 
 /// The init process of a running container, by exact id.
 #[cfg(unix)]
-async fn container_pid(id: &str) -> Result<u32, String> {
+async fn container_pid(id: &str) -> AgentResult<u32> {
     let v = crate::docker::api("GET", &format!("/containers/{id}/json"), None, std::time::Duration::from_secs(10))
-        .await?
-        .ok_or("the container was not found")?;
+        .await
+        .map_err(AgentError::Failed)?
+        .ok_or_else(|| AgentError::not_found("the container was not found"))?;
 
     if v["Id"].as_str() != Some(id) {
-        return Err("the container was replaced; reopen it".into());
+        return Err(AgentError::failed("the container was replaced; reopen it"));
     }
 
     if v.pointer("/State/Running").and_then(Value::as_bool) != Some(true) {
-        return Err("the container is not running; start it to browse its files".into());
+        return Err(AgentError::failed("the container is not running; start it to browse its files"));
     }
 
     v.pointer("/State/Pid")
         .and_then(Value::as_u64)
         .and_then(|p| u32::try_from(p).ok())
         .filter(|p| *p > 0)
-        .ok_or_else(|| "the container has no running process".to_owned())
+        .ok_or_else(|| AgentError::failed("the container has no running process"))
 }
 
 /// Inside a container the container's own system paths are protected.
@@ -354,28 +374,28 @@ fn policy_os(root: &RootSpec) -> NodeOs {
 }
 
 /// The policy check for every path an operation touches.
-pub(crate) fn protected(root: &RootSpec, path: &FilePath) -> Result<(), String> {
+pub(crate) fn protected(root: &RootSpec, path: &FilePath) -> AgentResult<()> {
     match protected_reason(policy_os(root), &root.full_path(path)) {
-        Some(why) => Err(format!("protected path ({why})")),
+        Some(why) => Err(AgentError::denied(format!("protected path ({why})"))),
         None => Ok(()),
     }
 }
 
 /// The check for a path moved, replaced or removed as a whole: nothing
 /// protected may lie below it either.
-pub(crate) fn protected_tree(root: &RootSpec, path: &FilePath) -> Result<(), String> {
+pub(crate) fn protected_tree(root: &RootSpec, path: &FilePath) -> AgentResult<()> {
     protected(root, path)?;
 
     match protected_within(policy_os(root), &root.full_path(path)) {
-        Some(why) => Err(format!("protected path (it contains protected files: {why})")),
+        Some(why) => Err(AgentError::denied(format!("protected path (it contains protected files: {why})"))),
         None => Ok(()),
     }
 }
 
 /// The error for a path on the way that exists but is no folder (a link
 /// included: links are never followed).
-fn not_a_folder(p: &FilePath) -> String {
-    format!("`{p}` is a link or not a folder; Forge does not follow links")
+fn not_a_folder(p: &FilePath) -> AgentError {
+    AgentError::invalid(format!("`{p}` is a link or not a folder; Forge does not follow links"))
 }
 
 /// A partial upload file not written for this long is abandoned: upload
@@ -426,10 +446,10 @@ impl PathLock {
         LOCKS.get_or_init(|| Mutex::new(HashSet::new()))
     }
 
-    fn take(key: String) -> Result<Self, String> {
-        let mut set = Self::set().lock().map_err(|_| "lock poisoned".to_owned())?;
+    fn take(key: String) -> AgentResult<Self> {
+        let mut set = Self::set().lock().map_err(|_| AgentError::failed("lock poisoned"))?;
         if !set.insert(key.clone()) {
-            return Err("another change to this path is in progress; try again".into());
+            return Err(AgentError::busy("another change to this path is in progress; try again"));
         }
 
         Ok(Self(key))
@@ -536,7 +556,7 @@ impl Budget {
         Self { bytes: 0, entries: 0 }
     }
 
-    fn take(&mut self, m: &Meta) -> Result<(), String> {
+    fn take(&mut self, m: &Meta) -> AgentResult<()> {
         self.entries += 1;
 
         if m.kind == Kind::File {
@@ -544,28 +564,28 @@ impl Budget {
         }
 
         if self.entries > MAX_COPY_ENTRIES || self.bytes > MAX_COPY_BYTES {
-            return Err("too large to copy at once (limit: 10,000 entries or 1 GiB)".into());
+            return Err(AgentError::failed("too large to copy at once (limit: 10,000 entries or 1 GiB)"));
         }
 
         Ok(())
     }
 }
 
-fn write_small<F: Fs>(fs: &F, path: &[String], data: &[u8]) -> Result<(), String> {
+fn write_small<F: Fs>(fs: &F, path: &[String], data: &[u8]) -> AgentResult<()> {
     let f = fs.open_write(path, true, true)?;
     f.write_all_at(data, 0)?;
 
     f.sync()
 }
 
-fn read_all<F: Fs>(fs: &F, path: &[String], max: u64) -> Result<Vec<u8>, String> {
+fn read_all<F: Fs>(fs: &F, path: &[String], max: u64) -> AgentResult<Vec<u8>> {
     let f = fs.open_read(path)?;
     let size = f.meta()?.size.min(max);
 
     read_range(&f, 0, size)
 }
 
-pub(crate) fn read_range<T: FileIo>(f: &T, offset: u64, want: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_range<T: FileIo>(f: &T, offset: u64, want: u64) -> AgentResult<Vec<u8>> {
     let mut buf = vec![0u8; usize::try_from(want).unwrap_or(0)];
     let mut got = 0usize;
 
@@ -581,7 +601,7 @@ pub(crate) fn read_range<T: FileIo>(f: &T, offset: u64, want: u64) -> Result<Vec
     Ok(buf)
 }
 
-fn sha256_of<T: FileIo>(f: &T, size: u64) -> Result<String, String> {
+fn sha256_of<T: FileIo>(f: &T, size: u64) -> AgentResult<String> {
     let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buf = vec![0u8; 1024 * 1024];
     let mut off = 0u64;
@@ -600,11 +620,11 @@ fn sha256_of<T: FileIo>(f: &T, size: u64) -> Result<String, String> {
 }
 
 /// Removes a tree without following links.
-pub(crate) fn remove_tree<F: Fs>(fs: &F, path: &[String], count: &mut usize) -> Result<(), String> {
+pub(crate) fn remove_tree<F: Fs>(fs: &F, path: &[String], count: &mut usize) -> AgentResult<()> {
     *count += 1;
 
     if *count > MAX_DELETE_ENTRIES {
-        return Err("too many entries to delete at once".into());
+        return Err(AgentError::failed("too many entries to delete at once"));
     }
 
     let m = fs.stat(path)?;
@@ -623,17 +643,17 @@ pub(crate) fn remove_tree<F: Fs>(fs: &F, path: &[String], count: &mut usize) -> 
 
 /// Streams a regular file from `src` into `dst` through a private
 /// temporary file next to the destination, then renames it into place.
-fn copy_file<F: Fs>(src_fs: &F, from: &[String], dst_fs: &F, to: &[String], replace: bool) -> Result<(), String> {
+fn copy_file<F: Fs>(src_fs: &F, from: &[String], dst_fs: &F, to: &[String], replace: bool) -> AgentResult<()> {
     let src = src_fs.open_read(from)?;
     let m = src.meta()?;
     if m.kind != Kind::File {
-        return Err("not a regular file".into());
+        return Err(AgentError::failed("not a regular file"));
     }
 
     if let Some(free) = dst_fs.free_bytes(to)
         && free < m.size
     {
-        return Err("not enough free space at the destination".into());
+        return Err(AgentError::failed("not enough free space at the destination"));
     }
 
     let mut tmp = to.to_vec();
@@ -658,7 +678,7 @@ fn copy_file<F: Fs>(src_fs: &F, from: &[String], dst_fs: &F, to: &[String], repl
 
         out.sync()?;
         out.chown_like(&m)?;
-        dst_fs.rename(&tmp, dst_fs, to, replace).map_err(FsError::msg)
+        dst_fs.rename(&tmp, dst_fs, to, replace).map_err(FsError::into_error)
     })();
 
     if result.is_err() {
@@ -669,7 +689,7 @@ fn copy_file<F: Fs>(src_fs: &F, from: &[String], dst_fs: &F, to: &[String], repl
 }
 
 /// Vets a source and destination path pair (protected paths).
-type PairCheck<'a> = dyn Fn(&[String], &[String]) -> Result<(), String> + 'a;
+type PairCheck<'a> = dyn Fn(&[String], &[String]) -> AgentResult<()> + 'a;
 
 /// Copies a file, link or directory tree between roots of this platform.
 /// `check` vets every source and destination path (protected paths).
@@ -681,7 +701,7 @@ fn copy_tree<F: Fs>(
     replace: bool,
     budget: &mut Budget,
     check: &PairCheck<'_>,
-) -> Result<(), String> {
+) -> AgentResult<()> {
     check(from, to)?;
     let m = src_fs.stat(from)?;
     budget.take(&m)?;
@@ -702,7 +722,7 @@ fn copy_tree<F: Fs>(
             match dst_fs.mkdir(to) {
                 Ok(()) => dst_fs.inherit_owner(to)?,
                 Err(FsError::Exists) if replace => {}
-                Err(e) => return Err(e.msg()),
+                Err(e) => return Err(e.into_error()),
             }
 
             let (names, _, _) = src_fs.read_dir(from)?;
@@ -757,7 +777,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         Self { fs, spec, container }
     }
 
-    pub(crate) fn run(&self, op: &FileOp) -> Result<Value, String> {
+    pub(crate) fn run(&self, op: &FileOp) -> AgentResult<Value> {
         for p in op.paths() {
             protected(self.spec, p)?;
         }
@@ -777,7 +797,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             FileOp::Read { path, offset, length, version, .. } => {
                 let (f, m) = self.open_regular(c(path))?;
                 if version.as_ref().is_some_and(|x| *x != m.version) {
-                    return Err("source changed: the file was modified or replaced".into());
+                    return Err(AgentError::failed("source changed: the file was modified or replaced"));
                 }
 
                 let data = read_range(&f, *offset, m.size.saturating_sub(*offset).min(u64::from(*length)))?;
@@ -830,14 +850,16 @@ impl<'a, F: Fs> Ops<'a, F> {
             FileOp::Search { path, spec, .. } => search::run(self.fs, self.spec, path, spec),
             FileOp::SetPermissions { path, mode, recursive, dry_run, .. } => {
                 if !manage::supports_permissions(self.spec) {
-                    return Err("permissions can be changed on Linux node and directory roots only".into());
+                    return Err(AgentError::failed(
+                        "permissions can be changed on Linux node and directory roots only",
+                    ));
                 }
 
                 self.set_permissions(path, *mode, *recursive, *dry_run)
             }
             FileOp::SetOwner { path, owner, group, recursive, dry_run, .. } => {
                 if !manage::supports_permissions(self.spec) {
-                    return Err("owners can be changed on Linux node and directory roots only".into());
+                    return Err(AgentError::failed("owners can be changed on Linux node and directory roots only"));
                 }
 
                 self.set_owner(path, owner.as_deref(), group.as_deref(), *recursive, *dry_run)
@@ -854,19 +876,19 @@ impl<'a, F: Fs> Ops<'a, F> {
         format!("{}\n{path}", serde_json::to_string(self.spec).unwrap_or_default())
     }
 
-    fn check_pair(&self, from: &[String], to: &[String]) -> Result<(), String> {
+    fn check_pair(&self, from: &[String], to: &[String]) -> AgentResult<()> {
         protected(self.spec, &FilePath::from_components(from))?;
         protected(self.spec, &FilePath::from_components(to))
     }
 
-    fn list(&self, path: &FilePath, offset: u32, limit: u32, hidden: bool) -> Result<Value, String> {
+    fn list(&self, path: &FilePath, offset: u32, limit: u32, hidden: bool) -> AgentResult<Value> {
         let dir = self.fs.stat(c(path))?;
         if dir.kind == Kind::Symlink {
-            return Err(format!("`{path}` is a link; Forge does not follow links"));
+            return Err(AgentError::failed(format!("`{path}` is a link; Forge does not follow links")));
         }
 
         if dir.kind != Kind::Dir {
-            return Err(format!("`{path}` is not a directory"));
+            return Err(AgentError::failed(format!("`{path}` is not a directory")));
         }
 
         let (names, skipped, truncated) = self.fs.read_dir(c(path))?;
@@ -908,15 +930,18 @@ impl<'a, F: Fs> Ops<'a, F> {
     }
 
     /// Opens a regular file, refusing hard links to protected files.
-    pub(crate) fn open_regular(&self, path: &[String]) -> Result<(F::File, Meta), String> {
+    pub(crate) fn open_regular(&self, path: &[String]) -> AgentResult<(F::File, Meta)> {
         let f = self.fs.open_read(path)?;
         let m = f.meta()?;
         if m.kind != Kind::File {
-            return Err(format!("`{}` is not a regular file", path.last().map_or("/", String::as_str)));
+            return Err(AgentError::failed(format!(
+                "`{}` is not a regular file",
+                path.last().map_or("/", String::as_str)
+            )));
         }
 
         if m.nlink > 1 && self.fs.is_protected_inode(m.dev, m.ino) {
-            return Err("protected path (hard link to a protected file)".into());
+            return Err(AgentError::denied("protected path (hard link to a protected file)"));
         }
 
         Ok((f, m))
@@ -933,30 +958,30 @@ impl<'a, F: Fs> Ops<'a, F> {
     }
 
     /// The error for a folder that is missing below `dir`.
-    pub(crate) fn missing_folder(&self, what: &str, dir: &FilePath) -> String {
+    pub(crate) fn missing_folder(&self, what: &str, dir: &FilePath) -> AgentError {
         match self.first_missing(dir) {
             Some(m) if self.fs.stat(c(&m)).is_ok() => not_a_folder(&m),
-            Some(m) if &m == dir => format!("{what} {dir} does not exist"),
-            Some(m) => format!("{what} {dir} does not exist (its parent folder {m} is missing)"),
-            None => format!("{what} {dir} is not available"),
+            Some(m) if &m == dir => AgentError::not_found(format!("{what} {dir} does not exist")),
+            Some(m) => AgentError::not_found(format!("{what} {dir} does not exist (its parent folder {m} is missing)")),
+            None => AgentError::not_found(format!("{what} {dir} is not available")),
         }
     }
 
     /// Creates `path`; with `parents`, every missing folder on the way.
-    fn mkdir(&self, path: &FilePath, parents: bool) -> Result<Value, String> {
+    fn mkdir(&self, path: &FilePath, parents: bool) -> AgentResult<Value> {
         if !parents {
             if let Some(m) = self.first_missing(&path.parent()) {
                 return Err(if self.fs.stat(c(&m)).is_ok() {
                     not_a_folder(&m)
                 } else {
-                    format!("parent folder {m} does not exist; create it first or use `parents`")
+                    AgentError::not_found(format!("parent folder {m} does not exist; create it first or use `parents`"))
                 });
             }
 
             match self.fs.mkdir(c(path)) {
                 Ok(()) => {}
-                Err(FsError::Exists) => return Err(format!("`{path}` already exists")),
-                Err(e) => return Err(e.msg()),
+                Err(FsError::Exists) => return Err(AgentError::exists(format!("`{path}` already exists"))),
+                Err(e) => return Err(e.into_error()),
             }
 
             self.fs.inherit_owner(c(path))?;
@@ -982,7 +1007,7 @@ impl<'a, F: Fs> Ops<'a, F> {
                         return Err(not_a_folder(&shown));
                     }
                 }
-                Err(e) => return Err(e.msg()),
+                Err(e) => return Err(e.into_error()),
             }
         }
 
@@ -994,8 +1019,8 @@ impl<'a, F: Fs> Ops<'a, F> {
         with(c(&path.parent()), format!("{UPLOAD_PREFIX}{upload}.part"))
     }
 
-    fn chunk(&self, path: &FilePath, upload: &str, offset: u64, data_b64: &str) -> Result<Value, String> {
-        let data = b64().decode(data_b64).map_err(|_| "chunk is not valid base64".to_owned())?;
+    fn chunk(&self, path: &FilePath, upload: &str, offset: u64, data_b64: &str) -> AgentResult<Value> {
+        let data = b64().decode(data_b64).map_err(|_| AgentError::failed("chunk is not valid base64"))?;
 
         if !matches!(self.fs.stat(c(&path.parent())), Ok(m) if m.kind == Kind::Dir) {
             return Err(self.missing_folder("the destination folder", &path.parent()));
@@ -1010,7 +1035,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             let f = self
                 .fs
                 .open_write(&tmp, false, false)
-                .map_err(|_| "the upload was not started or has expired".to_owned())?;
+                .map_err(|_| AgentError::not_found("the upload was not started or has expired"))?;
             let have = f.meta()?.size;
             if have == offset + data.len() as u64 {
                 // A retried chunk that was already written.
@@ -1018,7 +1043,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             }
 
             if have != offset {
-                return Err(format!("upload is at byte {have}, not {offset}; resume from there"));
+                return Err(AgentError::failed(format!("upload is at byte {have}, not {offset}; resume from there")));
             }
 
             f
@@ -1050,18 +1075,18 @@ impl<'a, F: Fs> Ops<'a, F> {
         size: u64,
         sha256: &str,
         overwrite: &Overwrite,
-    ) -> Result<Value, String> {
+    ) -> AgentResult<Value> {
         let _lock = PathLock::take(self.lock_key(path))?;
-        let r = self.commit_locked(path, upload, size, sha256, overwrite);
-        if let Err(e) = &r
-            && !e.starts_with("upload incomplete")
-            && !e.starts_with("the upload was not started")
-            && !e.starts_with("checksum mismatch")
-        {
-            let _ = self.fs.remove_file(&Self::partial(path, upload));
-        }
 
-        r
+        match self.commit_locked(path, upload, size, sha256, overwrite) {
+            Ok(v) => Ok(v),
+            Err(CommitError::Resumable(e)) => Err(e),
+            Err(CommitError::Final(e)) => {
+                let _ = self.fs.remove_file(&Self::partial(path, upload));
+
+                Err(e)
+            }
+        }
     }
 
     fn commit_locked(
@@ -1071,31 +1096,45 @@ impl<'a, F: Fs> Ops<'a, F> {
         size: u64,
         sha256: &str,
         overwrite: &Overwrite,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, CommitError> {
         let tmp = Self::partial(path, upload);
         let f = self
             .fs
             .open_write(&tmp, false, false)
-            .map_err(|_| "the upload was not started or has expired".to_owned())?;
+            .map_err(|_| CommitError::Resumable(AgentError::not_found("the upload was not started or has expired")))?;
         let have = f.meta()?.size;
         if have != size {
-            return Err(format!("upload incomplete: {have} of {size} bytes received"));
+            let e = AgentError::invalid(format!("upload incomplete: {have} of {size} bytes received"));
+
+            return Err(CommitError::Resumable(e));
         }
 
         if !sha256_of(&f, size)?.eq_ignore_ascii_case(sha256) {
-            return Err("checksum mismatch: the uploaded bytes differ from the source".into());
+            let e = AgentError::invalid("checksum mismatch: the uploaded bytes differ from the source");
+
+            return Err(CommitError::Resumable(e));
         }
 
         f.sync()?;
         let existing = self.fs.stat(c(path)).ok();
         match (&existing, overwrite) {
-            (Some(m), _) if m.kind != Kind::File => return Err(format!("`{path}` exists and is not a regular file")),
-            (Some(_), Overwrite::Never) => return Err("the destination already exists".into()),
+            (Some(m), _) if m.kind != Kind::File => {
+                return Err(CommitError::Final(AgentError::failed(format!(
+                    "`{path}` exists and is not a regular file"
+                ))));
+            }
+            (Some(_), Overwrite::Never) => {
+                return Err(CommitError::Final(AgentError::exists("the destination already exists")));
+            }
             (Some(m), Overwrite::IfVersion { version }) if &m.version != version => {
-                return Err("source changed: the file was modified since you opened it".into());
+                return Err(CommitError::Final(AgentError::failed(
+                    "source changed: the file was modified since you opened it",
+                )));
             }
             (None, Overwrite::IfVersion { .. }) => {
-                return Err("source changed: the file was deleted since you opened it".into());
+                return Err(CommitError::Final(AgentError::failed(
+                    "source changed: the file was deleted since you opened it",
+                )));
             }
             _ => {}
         }
@@ -1122,15 +1161,15 @@ impl<'a, F: Fs> Ops<'a, F> {
         }
 
         self.fs.rename(&tmp, self.fs, c(path), existing.is_some()).map_err(|e| match e {
-            FsError::Exists => "the destination was created by someone else meanwhile".to_owned(),
-            e => e.msg(),
+            FsError::Exists => AgentError::exists("the destination was created by someone else meanwhile"),
+            e => e.into_error(),
         })?;
         let m = self.fs.stat(c(path))?;
 
         Ok(json!({ "path": path.to_string(), "size": m.size, "version": m.version, "replaced": existing.is_some() }))
     }
 
-    fn rename(&self, from: &FilePath, to: &FilePath, overwrite: bool) -> Result<Value, String> {
+    fn rename(&self, from: &FilePath, to: &FilePath, overwrite: bool) -> AgentResult<Value> {
         let _lock = PathLock::take(self.lock_key(to))?;
         let src = self.fs.stat(c(from))?;
 
@@ -1141,13 +1180,13 @@ impl<'a, F: Fs> Ops<'a, F> {
                 copy_tree(self.fs, c(from), self.fs, c(to), overwrite, &mut budget, &|f, t| self.check_pair(f, t))?;
                 remove_tree(self.fs, c(from), &mut 0)?;
             }
-            Err(e) => return Err(e.msg()),
+            Err(e) => return Err(e.into_error()),
         }
 
         Ok(json!({ "from": from.to_string(), "to": to.to_string(), "kind": EntryKind::from(src.kind) }))
     }
 
-    fn delete(&self, path: &FilePath, permanent: bool) -> Result<Value, String> {
+    fn delete(&self, path: &FilePath, permanent: bool) -> AgentResult<Value> {
         let m = self.fs.stat(c(path))?;
 
         if permanent {
@@ -1158,40 +1197,36 @@ impl<'a, F: Fs> Ops<'a, F> {
         }
 
         if self.container {
-            return Err("containers have no trash; delete permanently instead".into());
+            return Err(AgentError::failed("containers have no trash; delete permanently instead"));
         }
 
         let trash = self.fs.store("trash")?;
         let id = format!("{}-{}", now_ms(), random_id());
-        trash.mkdir(std::slice::from_ref(&id)).map_err(FsError::msg)?;
+        trash.mkdir(std::slice::from_ref(&id)).map_err(FsError::into_error)?;
         let size = tree_size(self.fs, c(path));
         let meta =
             TrashMeta { root: self.spec.clone(), path: path.clone(), deleted_at: now_ms(), size, kind: m.kind.into() };
-        let undo = |e: String| {
+        let undo = |e: AgentError| {
             let _ = remove_tree(&trash, std::slice::from_ref(&id), &mut 0);
             e
         };
-        write_small(
-            &trash,
-            &with(std::slice::from_ref(&id), "meta.json"),
-            &serde_json::to_vec(&meta).map_err(|e| e.to_string())?,
-        )
-        .map_err(undo)?;
+        write_small(&trash, &with(std::slice::from_ref(&id), "meta.json"), &serde_json::to_vec(&meta)?)
+            .map_err(undo)?;
         let dest = with(std::slice::from_ref(&id), "item");
         match self.fs.rename(c(path), &trash, &dest, false) {
             Ok(()) => {}
             Err(FsError::CrossDevice) => {
                 if size > MAX_COPY_BYTES {
-                    return Err(undo(
-                        "too large to move to the trash from this filesystem; delete permanently instead".into(),
-                    ));
+                    return Err(undo(AgentError::invalid(
+                        "too large to move to the trash from this filesystem; delete permanently instead",
+                    )));
                 }
 
                 let mut budget = Budget::new();
                 copy_tree(self.fs, c(path), &trash, &dest, false, &mut budget, &|_, _| Ok(())).map_err(undo)?;
                 remove_tree(self.fs, c(path), &mut 0)?;
             }
-            Err(e) => return Err(undo(e.msg())),
+            Err(e) => return Err(undo(e.into_error())),
         }
 
         prune_trash(&trash);
@@ -1210,7 +1245,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             .collect()
     }
 
-    fn trash_list(&self) -> Result<Value, String> {
+    fn trash_list(&self) -> AgentResult<Value> {
         if self.container {
             return Ok(json!({ "entries": [] }));
         }
@@ -1226,17 +1261,17 @@ impl<'a, F: Fs> Ops<'a, F> {
         Ok(json!({ "entries": entries }))
     }
 
-    fn trash_restore(&self, id: &str, overwrite: bool) -> Result<Value, String> {
+    fn trash_restore(&self, id: &str, overwrite: bool) -> AgentResult<Value> {
         let trash = self.fs.store("trash")?;
         let (_, meta) = self
             .trash_entries(&trash)
             .into_iter()
             .find(|(i, _)| i == id)
-            .ok_or("that trash entry does not exist for this root")?;
+            .ok_or_else(|| AgentError::not_found("that trash entry does not exist for this root"))?;
         protected_tree(self.spec, &meta.path)?;
         let parent = self.fs.stat(c(&meta.path.parent()));
-        if parent.map(|m| m.kind) != Ok(Kind::Dir) {
-            return Err("the original folder no longer exists; recreate it first".into());
+        if parent.ok().map(|m| m.kind) != Some(Kind::Dir) {
+            return Err(AgentError::not_found("the original folder no longer exists; recreate it first"));
         }
 
         let item = with(&[id.to_owned()], "item");
@@ -1250,8 +1285,8 @@ impl<'a, F: Fs> Ops<'a, F> {
                     protected(self.spec, &FilePath::from_components(t))
                 })?;
             }
-            Err(FsError::Exists) => return Err("something now exists at the original path".into()),
-            Err(e) => return Err(e.msg()),
+            Err(FsError::Exists) => return Err(AgentError::exists("something now exists at the original path")),
+            Err(e) => return Err(e.into_error()),
         }
 
         remove_tree(&trash, &[id.to_owned()], &mut 0)?;
@@ -1259,7 +1294,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         Ok(json!({ "path": meta.path.to_string(), "restored": true }))
     }
 
-    fn trash_purge(&self, id: Option<&str>) -> Result<Value, String> {
+    fn trash_purge(&self, id: Option<&str>) -> AgentResult<Value> {
         let trash = self.fs.store("trash")?;
         let mut purged = 0usize;
 
@@ -1271,7 +1306,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         }
 
         if id.is_some() && purged == 0 {
-            return Err("that trash entry does not exist for this root".into());
+            return Err(AgentError::not_found("that trash entry does not exist for this root"));
         }
 
         Ok(json!({ "purged": purged }))
@@ -1282,12 +1317,12 @@ impl<'a, F: Fs> Ops<'a, F> {
         hex(ring::digest::digest(&ring::digest::SHA256, self.lock_key(path).as_bytes()).as_ref())
     }
 
-    fn save_revision(&self, path: &FilePath) -> Result<(), String> {
+    fn save_revision(&self, path: &FilePath) -> AgentResult<()> {
         let store = self.fs.store("revisions")?;
         let key = self.revision_key(path);
         match store.mkdir(std::slice::from_ref(&key)) {
             Ok(()) | Err(FsError::Exists) => {}
-            Err(e) => return Err(e.msg()),
+            Err(e) => return Err(e.into_error()),
         }
 
         copy_file(
@@ -1311,7 +1346,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         Ok(())
     }
 
-    fn revisions(&self, path: &FilePath) -> Result<Value, String> {
+    fn revisions(&self, path: &FilePath) -> AgentResult<Value> {
         if self.container {
             return Ok(json!({ "path": path.to_string(), "revisions": [] }));
         }
@@ -1332,11 +1367,11 @@ impl<'a, F: Fs> Ops<'a, F> {
         Ok(json!({ "path": path.to_string(), "revisions": revs }))
     }
 
-    fn revision_read(&self, path: &FilePath, rev: &str, offset: u64, length: u32) -> Result<Value, String> {
+    fn revision_read(&self, path: &FilePath, rev: &str, offset: u64, length: u32) -> AgentResult<Value> {
         let store = self.fs.store("revisions")?;
         let f = store
             .open_read(&with(&[self.revision_key(path)], rev))
-            .map_err(|_| "that revision does not exist".to_owned())?;
+            .map_err(|_| AgentError::not_found("that revision does not exist"))?;
         let m = f.meta()?;
         let data = read_range(&f, offset, m.size.saturating_sub(offset).min(u64::from(length)))?;
 

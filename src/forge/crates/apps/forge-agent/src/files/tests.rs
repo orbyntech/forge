@@ -24,7 +24,7 @@ impl Env {
         op.validate()?;
         let root = Root::at(self.base.path(), self.store.path())?;
 
-        Ops::new(&root, &RootSpec::Node, false).run(&op)
+        Ok(Ops::new(&root, &RootSpec::Node, false).run(&op)?)
     }
 
     fn upload(&self, path: &str, data: &[u8], overwrite: &str) -> Result<Value, String> {
@@ -459,7 +459,7 @@ fn compress_and_extract_round_trip() {
         format!(r#"{{"op":"temp_delete","root":{{"kind":"dir","base":"/elsewhere"}},"id":"{id}"}}"#),
     ] {
         let op: FileOp = serde_json::from_str(&op).unwrap();
-        assert!(Ops::new(&other, &spec, false).run(&op).unwrap_err().contains("gone"));
+        assert!(Ops::new(&other, &spec, false).run(&op).unwrap_err().to_string().contains("gone"));
     }
 
     assert!(e.run(&format!(r#"{{"op":"temp_read","root":ROOT,"id":"{id}","length":10}}"#)).is_ok());

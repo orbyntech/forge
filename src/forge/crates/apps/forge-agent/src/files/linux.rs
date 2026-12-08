@@ -12,6 +12,7 @@ use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, RenameFlags, Stat};
 use rustix::io::Errno;
 
 use super::{FileIo, Fs, FsError, Kind, MAX_DIR_ENTRIES, Meta};
+use crate::error::{AgentError, AgentResult};
 
 /// Forge's private store for trash and revisions (protected path).
 const STORE: &str = "/var/lib/forge-agent/files";
@@ -33,17 +34,19 @@ impl std::fmt::Debug for Root {
     }
 }
 
-fn errno(what: &str, e: Errno) -> String {
+fn errno(what: &str, e: Errno) -> AgentError {
     match e {
-        Errno::NOENT => format!("`{what}` was not found"),
-        Errno::LOOP | Errno::NOTDIR => format!("`{what}` is a link or not a directory; Forge does not follow links"),
-        Errno::ACCESS | Errno::PERM => format!("permission denied on `{what}`"),
-        Errno::NOSPC | Errno::DQUOT => "the disk is full".to_owned(),
-        Errno::ROFS => "the filesystem is read-only".to_owned(),
-        Errno::NOTEMPTY => format!("`{what}` is not empty"),
-        Errno::ISDIR => format!("`{what}` is a directory"),
-        Errno::TXTBSY => format!("`{what}` is busy"),
-        other => format!("`{what}`: {other}"),
+        Errno::NOENT => AgentError::not_found(format!("`{what}` was not found")),
+        Errno::LOOP | Errno::NOTDIR => {
+            AgentError::invalid(format!("`{what}` is a link or not a directory; Forge does not follow links"))
+        }
+        Errno::ACCESS | Errno::PERM => AgentError::denied(format!("permission denied on `{what}`")),
+        Errno::NOSPC | Errno::DQUOT => AgentError::failed("the disk is full"),
+        Errno::ROFS => AgentError::denied("the filesystem is read-only"),
+        Errno::NOTEMPTY => AgentError::invalid(format!("`{what}` is not empty")),
+        Errno::ISDIR => AgentError::invalid(format!("`{what}` is a directory")),
+        Errno::TXTBSY => AgentError::busy(format!("`{what}` is busy")),
+        other => AgentError::failed(format!("`{what}`: {other}")),
     }
 }
 
@@ -57,7 +60,7 @@ fn dir_flags() -> OFlags {
 
 impl Root {
     /// Opens a root. `pid` is the container's init process for container roots.
-    pub(crate) fn open(spec: &RootSpec, pid: Option<u32>) -> Result<Self, String> {
+    pub(crate) fn open(spec: &RootSpec, pid: Option<u32>) -> AgentResult<Self> {
         let slash = fs::open("/", OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())
             .map_err(|e| errno("/", e))?;
 
@@ -65,9 +68,9 @@ impl Root {
             RootSpec::Node => (slash, Vec::new(), true),
             RootSpec::Dir { base } => (slash, base.components().to_vec(), true),
             // Opened by the app's own worker process as a plain directory (D-083).
-            RootSpec::App { .. } => return Err("an app root runs as the app's account, not here".into()),
+            RootSpec::App { .. } => return Err(AgentError::failed("an app root runs as the app's account, not here")),
             RootSpec::Container { base, .. } => {
-                let pid = pid.ok_or("container root without a process")?;
+                let pid = pid.ok_or_else(|| AgentError::failed("container root without a process"))?;
 
                 // The container's root directory as its init process sees it
                 // (works for shell-less images; no overlay internals).
@@ -88,23 +91,24 @@ impl Root {
 
     /// A root at an existing directory (tests).
     #[cfg(test)]
-    pub(crate) fn at(dir: &std::path::Path, store: &std::path::Path) -> Result<Self, String> {
+    pub(crate) fn at(dir: &std::path::Path, store: &std::path::Path) -> AgentResult<Self> {
         let base = fs::open(dir, dir_flags(), Mode::empty()).map_err(|e| errno("base", e))?;
         Ok(Self { base, store: store.to_path_buf(), system: false })
     }
 
-    fn walk(&self, comps: &[String]) -> Result<OwnedFd, String> {
+    fn walk(&self, comps: &[String]) -> AgentResult<OwnedFd> {
         walk_from(&self.base, comps)
     }
 
     /// Parent directory handle and final name.
-    fn split<'p>(&self, path: &'p [String]) -> Result<(OwnedFd, &'p str), String> {
-        let (name, parents) = path.split_last().ok_or("cannot do that to the root itself")?;
+    fn split<'p>(&self, path: &'p [String]) -> AgentResult<(OwnedFd, &'p str)> {
+        let (name, parents) =
+            path.split_last().ok_or_else(|| AgentError::failed("cannot do that to the root itself"))?;
         Ok((self.walk(parents)?, name.as_str()))
     }
 }
 
-fn walk_from(start: &OwnedFd, comps: &[String]) -> Result<OwnedFd, String> {
+fn walk_from(start: &OwnedFd, comps: &[String]) -> AgentResult<OwnedFd> {
     let mut fd = fs::openat(start, ".", dir_flags(), Mode::empty()).map_err(|e| errno("/", e))?;
 
     for c in comps {
@@ -159,21 +163,21 @@ pub(crate) struct File {
 }
 
 impl FileIo for File {
-    fn read_at(&self, buf: &mut [u8], offset: u64) -> Result<usize, String> {
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> AgentResult<usize> {
         loop {
             match rustix::io::pread(&self.fd, &mut *buf, offset) {
                 Err(Errno::INTR) => {}
-                r => return r.map_err(|e| format!("read failed: {e}")),
+                r => return r.map_err(|e| AgentError::failed(format!("read failed: {e}"))),
             }
         }
     }
 
-    fn write_all_at(&self, buf: &[u8], offset: u64) -> Result<(), String> {
+    fn write_all_at(&self, buf: &[u8], offset: u64) -> AgentResult<()> {
         let mut done = 0usize;
 
         while done < buf.len() {
             match rustix::io::pwrite(&self.fd, &buf[done..], offset + done as u64) {
-                Ok(0) => return Err("write failed".into()),
+                Ok(0) => return Err(AgentError::failed("write failed")),
                 Ok(n) => done += n,
                 Err(Errno::INTR) => {}
                 Err(e) => return Err(errno("file", e)),
@@ -183,15 +187,15 @@ impl FileIo for File {
         Ok(())
     }
 
-    fn meta(&self) -> Result<Meta, String> {
-        fs::fstat(&self.fd).map(|s| meta(&s)).map_err(|e| e.to_string())
+    fn meta(&self) -> AgentResult<Meta> {
+        fs::fstat(&self.fd).map(|s| meta(&s)).map_err(AgentError::from)
     }
 
-    fn sync(&self) -> Result<(), String> {
+    fn sync(&self) -> AgentResult<()> {
         fs::fsync(&self.fd).map_err(|e| errno("file", e))
     }
 
-    fn chown_like(&self, like: &Meta) -> Result<(), String> {
+    fn chown_like(&self, like: &Meta) -> AgentResult<()> {
         if let (Some(uid), Some(gid)) = (like.uid, like.gid) {
             // Only root may give files away; unprivileged test runs skip it.
             let _ = fs::fchown(&self.fd, Some(rustix::fs::Uid::from_raw(uid)), Some(rustix::fs::Gid::from_raw(gid)));
@@ -208,7 +212,7 @@ impl FileIo for File {
 impl Fs for Root {
     type File = File;
 
-    fn stat(&self, path: &[String]) -> Result<Meta, String> {
+    fn stat(&self, path: &[String]) -> AgentResult<Meta> {
         if path.is_empty() {
             return fs::fstat(&self.base).map(|s| meta(&s)).map_err(|e| errno("/", e));
         }
@@ -227,7 +231,7 @@ impl Fs for Root {
         Ok(m)
     }
 
-    fn read_dir(&self, path: &[String]) -> Result<(Vec<String>, usize, bool), String> {
+    fn read_dir(&self, path: &[String]) -> AgentResult<(Vec<String>, usize, bool)> {
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
 
         let dir = match path.split_last() {
@@ -240,7 +244,7 @@ impl Fs for Root {
         let (mut names, mut skipped, mut truncated) = (Vec::new(), 0usize, false);
 
         for item in fs::Dir::read_from(&dir).map_err(|e| errno(last(path), e))? {
-            let item = item.map_err(|e| e.to_string())?;
+            let item = item?;
             let bytes = item.file_name().to_bytes();
             if bytes == b"." || bytes == b".." {
                 continue;
@@ -261,18 +265,18 @@ impl Fs for Root {
         Ok((names, skipped, truncated))
     }
 
-    fn open_read(&self, path: &[String]) -> Result<File, String> {
+    fn open_read(&self, path: &[String]) -> AgentResult<File> {
         let (parent, name) = self.split(path)?;
         let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
         let fd = fs::openat(&parent, name, flags, Mode::empty()).map_err(|e| match e {
-            Errno::LOOP => format!("`{name}` is a link; Forge does not follow links"),
+            Errno::LOOP => AgentError::invalid(format!("`{name}` is a link; Forge does not follow links")),
             e => errno(name, e),
         })?;
 
         Ok(File { fd })
     }
 
-    fn open_write(&self, path: &[String], create: bool, truncate: bool) -> Result<File, String> {
+    fn open_write(&self, path: &[String], create: bool, truncate: bool) -> AgentResult<File> {
         let (parent, name) = self.split(path)?;
 
         // Read access too: commits hash the partial file through this handle.
@@ -287,12 +291,12 @@ impl Fs for Root {
         }
 
         let fd = fs::openat(&parent, name, flags, Mode::from_raw_mode(0o600)).map_err(|e| match e {
-            Errno::LOOP => format!("`{name}` is a link; Forge does not follow links"),
+            Errno::LOOP => AgentError::invalid(format!("`{name}` is a link; Forge does not follow links")),
             e => errno(name, e),
         })?;
         let f = File { fd };
         if f.meta()?.kind != Kind::File {
-            return Err(format!("`{name}` is not a regular file"));
+            return Err(AgentError::failed(format!("`{name}` is not a regular file")));
         }
 
         Ok(f)
@@ -330,7 +334,7 @@ impl Fs for Root {
         }
     }
 
-    fn exchange(&self, a: &[String], b: &[String]) -> Result<bool, String> {
+    fn exchange(&self, a: &[String], b: &[String]) -> AgentResult<bool> {
         let (ap, aname) = self.split(a)?;
         let (bp, bname) = self.split(b)?;
         match fs::renameat_with(&ap, aname, &bp, bname, RenameFlags::EXCHANGE) {
@@ -341,24 +345,24 @@ impl Fs for Root {
         }
     }
 
-    fn remove_file(&self, path: &[String]) -> Result<(), String> {
+    fn remove_file(&self, path: &[String]) -> AgentResult<()> {
         let (parent, name) = self.split(path)?;
         fs::unlinkat(&parent, name, AtFlags::empty()).map_err(|e| errno(name, e))
     }
 
-    fn remove_dir(&self, path: &[String]) -> Result<(), String> {
+    fn remove_dir(&self, path: &[String]) -> AgentResult<()> {
         let (parent, name) = self.split(path)?;
         fs::unlinkat(&parent, name, AtFlags::REMOVEDIR).map_err(|e| errno(name, e))
     }
 
-    fn symlink(&self, target: &str, path: &[String]) -> Result<(), String> {
+    fn symlink(&self, target: &str, path: &[String]) -> AgentResult<()> {
         let (parent, name) = self.split(path)?;
         fs::symlinkat(target, &parent, name).map_err(|e| errno(name, e))
     }
 
-    fn inherit_owner(&self, path: &[String]) -> Result<(), String> {
+    fn inherit_owner(&self, path: &[String]) -> AgentResult<()> {
         let (parent, name) = self.split(path)?;
-        let p = fs::fstat(&parent).map_err(|e| e.to_string())?;
+        let p = fs::fstat(&parent)?;
 
         // Only root may give files away; unprivileged test runs skip it.
         let _ = fs::chownat(
@@ -380,7 +384,7 @@ impl Fs for Root {
         Some((s.f_bavail as u64).saturating_mul(s.f_frsize as u64))
     }
 
-    fn set_mode(&self, path: &[String], mode: u32) -> Result<(), String> {
+    fn set_mode(&self, path: &[String], mode: u32) -> AgentResult<()> {
         let (parent, name) = self.split(path)?;
         let st = fs::statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW).map_err(|e| errno(name, e))?;
         let mut flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
@@ -388,7 +392,7 @@ impl Fs for Root {
         match FileType::from_raw_mode(st.st_mode as _) {
             FileType::RegularFile => {}
             FileType::Directory => flags |= OFlags::DIRECTORY,
-            _ => return Err(format!("`{name}` is not a regular file or folder")),
+            _ => return Err(AgentError::failed(format!("`{name}` is not a regular file or folder"))),
         }
 
         let fd = fs::openat(&parent, name, flags, Mode::empty()).map_err(|e| errno(name, e))?;
@@ -396,7 +400,7 @@ impl Fs for Root {
         fs::fchmod(&fd, Mode::from_raw_mode(mode & 0o7777)).map_err(|e| errno(name, e))
     }
 
-    fn set_owner(&self, path: &[String], uid: Option<u32>, gid: Option<u32>) -> Result<(), String> {
+    fn set_owner(&self, path: &[String], uid: Option<u32>, gid: Option<u32>) -> AgentResult<()> {
         let (parent, name) = self.split(path)?;
         fs::chownat(
             &parent,
@@ -408,7 +412,7 @@ impl Fs for Root {
         .map_err(|e| errno(name, e))
     }
 
-    fn acl(&self, path: &[String]) -> Result<String, String> {
+    fn acl(&self, path: &[String]) -> AgentResult<String> {
         let m = self.stat(path)?;
         Ok(format!("POSIX permissions {:04o} (extended ACLs are not shown)", m.mode.unwrap_or(0) & 0o7777))
     }
@@ -417,9 +421,10 @@ impl Fs for Root {
         self.system && protected_inodes(PROTECTED_FILES, true).contains(&(dev, ino))
     }
 
-    fn store(&self, sub: &str) -> Result<Self, String> {
+    fn store(&self, sub: &str) -> AgentResult<Self> {
         let dir = self.store.join(sub);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create Forge's file store: {e}"))?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| AgentError::failed(format!("cannot create Forge's file store: {e}")))?;
         let _ = std::fs::set_permissions(&self.store, std::os::unix::fs::PermissionsExt::from_mode(0o700));
         let base = fs::open(&dir, dir_flags(), Mode::empty()).map_err(|e| errno(sub, e))?;
 

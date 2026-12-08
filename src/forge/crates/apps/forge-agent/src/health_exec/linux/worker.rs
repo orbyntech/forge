@@ -88,7 +88,7 @@ pub(crate) enum WorkerError {
     Argument(&'static str),
     /// Not every id of this process is the app's (the file worker's check).
     #[error("{0}")]
-    Identity(String),
+    Identity(crate::error::AgentError),
     #[error("the command is too large")]
     TooLarge,
     #[error("invalid command: {0}")]
