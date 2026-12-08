@@ -184,4 +184,13 @@ mod tests {
         let st = tcp("127.0.0.1", port, 2).await;
         assert_eq!((st.sent, st.received), (2, 2));
     }
+
+    /// The refusals of a probe target, as the control plane shows them.
+    #[test]
+    fn target_refusals_are_pinned() {
+        let e = |t: &str| parse_target(t).unwrap_err().to_string();
+        assert_eq!(e("[::1"), "bad IPv6 target");
+        assert_eq!(e("host:http"), "bad port in `host:http`");
+        assert_eq!(e("-x"), "invalid target `-x`");
+    }
 }
