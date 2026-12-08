@@ -190,13 +190,13 @@ async fn a_refused_pull_fails_at_once_and_names_the_host() {
         fake_docker(dir.path(), "500 Internal Server Error", "{\"message\":\"error from registry: unauthorized\"}");
     let auth = RegistryAuth("c2VjcmV0LXRva2Vu".into());
 
-    let e = pull(&socket, "ghcr.io/acme/app", "1", Some(&auth)).await.unwrap_err();
+    let e = pull(&socket, "ghcr.io/acme/app", "1", Some(&auth)).await.unwrap_err().to_string();
     assert_eq!(seen.lock().unwrap().len(), 1, "no retry");
     assert!(e.contains("ghcr.io") && e.contains("refused the credentials"), "{e}");
     assert!(e.contains("unauthorized"), "Docker's own words stay: {e}");
     assert!(!e.contains("c2VjcmV0LXRva2Vu"), "{e}");
 
-    let e = pull(&socket, "ghcr.io/acme/app", "1", None).await.unwrap_err();
+    let e = pull(&socket, "ghcr.io/acme/app", "1", None).await.unwrap_err().to_string();
     assert!(e.contains("add a registry for ghcr.io"), "{e}");
 }
 
@@ -265,7 +265,7 @@ fn launcher_folder_refuses_a_symlink_planted_by_the_app_user() {
     let target = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(target.path(), home.path().join(".forge")).unwrap();
     let h = home.path().to_str().unwrap();
-    let err = open_forge_dir(h, true, me()).unwrap_err();
+    let err = open_forge_dir(h, true, me()).unwrap_err().to_string();
     assert!(err.contains("symlink"), "{err}");
     assert!(open_forge_dir(h, false, me()).is_err());
 
@@ -277,7 +277,7 @@ fn launcher_folder_refuses_a_symlink_planted_by_the_app_user() {
 fn launcher_folder_refuses_a_folder_owned_by_someone_else() {
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir(home.path().join(".forge")).unwrap();
-    let err = open_forge_dir(home.path().to_str().unwrap(), true, me().wrapping_add(1)).unwrap_err();
+    let err = open_forge_dir(home.path().to_str().unwrap(), true, me().wrapping_add(1)).unwrap_err().to_string();
     assert!(err.contains("not owned by root"), "{err}");
 }
 
@@ -338,4 +338,27 @@ fn app_states_carry_labels_state_and_exit_code() {
     assert_eq!(rows[1]["exit_code"], Value::Null);
     assert_eq!(rows[2]["release"], "4");
     assert_eq!(rows[2]["exit_code"], 137);
+}
+
+/// The texts the control plane shows for a refused pull and for a folder or
+/// file the helper cannot make.
+#[test]
+fn pull_and_file_messages_are_pinned() {
+    assert_eq!(
+        refused_pull("ghcr.io/acme/app", "1", true, "Docker: denied (HTTP 500)").to_string(),
+        "the registry ghcr.io refused the credentials Forge has for it while pulling ghcr.io/acme/app:1; check the registry for ghcr.io in Forge (Settings > Registries): its user name, and a token that may read this image (Docker: denied (HTTP 500))"
+    );
+    assert_eq!(
+        refused_pull("ghcr.io/acme/app", "1", false, "Docker: denied (HTTP 500)").to_string(),
+        "the registry ghcr.io refused to pull ghcr.io/acme/app:1 without credentials (or the image does not exist); for a private image add a registry for ghcr.io in Forge (Settings > Registries, or forge registries add) and deploy again (Docker: denied (HTTP 500))"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("f");
+    std::fs::write(&file, "x").unwrap();
+    let below = format!("{}/sub", file.display());
+    let not_dir = std::io::Error::from_raw_os_error(rustix::io::Errno::NOTDIR.raw_os_error());
+
+    assert_eq!(mkdir(&below, 0o700).unwrap_err().to_string(), format!("{below}: {not_dir}"));
+    assert_eq!(write(&format!("{below}/x"), "y", 0o600).unwrap_err().to_string(), format!("{below}: {not_dir}"));
 }

@@ -5,6 +5,7 @@ use std::path::Path;
 use forge_catalog::AppSpec;
 
 use super::*;
+use crate::error::{AgentError, AgentResult};
 
 /// Most bytes a release archive may have (2 GiB).
 pub(crate) const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024;
@@ -12,7 +13,7 @@ pub(crate) const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024;
 pub(crate) const KEEP_RELEASES: u64 = 5;
 
 /// Runs `args` as the app's own account, with its home as `HOME`.
-pub(crate) async fn as_app(user: &str, home: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) async fn as_app(user: &str, home: &str, args: &[&str]) -> AgentResult<String> {
     let mut full = vec!["-u", user, "--", "env", "GIT_TERMINAL_PROMPT=0"];
     let home_env = format!("HOME={home}");
     full.push(&home_env);
@@ -26,9 +27,9 @@ pub(crate) async fn as_app(user: &str, home: &str, args: &[&str]) -> Result<Stri
 /// and unpacking run as the app's own account, so a hostile archive can
 /// only touch what that account can write anyway; root only checks the
 /// result (without following links) and renames it into place.
-pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy::ArtifactRef) -> Result<(), String> {
+pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy::ArtifactRef) -> AgentResult<()> {
     use forge_catalog::deploy::{ArchiveKind, ArtifactRef};
-    a.validate()?;
+    a.validate().map_err(AgentError::Invalid)?;
     let home = spec.home();
     let releases = format!("{home}/releases");
     let dir = spec.release_dir();
@@ -37,7 +38,7 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
     let want = match a {
         ArtifactRef::Git { commit, .. } => format!("git {commit}"),
         ArtifactRef::Archive { sha256, .. } => format!("sha256 {sha256}"),
-        ArtifactRef::Image { .. } => return Err("an image is not fetched into a folder".into()),
+        ArtifactRef::Image { .. } => return Err(AgentError::invalid("an image is not fetched into a folder")),
     };
 
     if crate::self_update::read_nofollow(Path::new(&marker), 4096)
@@ -53,9 +54,13 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
     match a {
         ArtifactRef::Git { repo, commit, .. } => {
             as_app(user, &home, &["git", "init", "-q", &tmp]).await?;
-            as_app(user, &home, &["git", "-C", &tmp, "fetch", "-q", "--depth", "1", repo, commit])
-                .await
-                .map_err(|e| format!("git fetch {commit} failed (is git installed and the commit reachable?): {e}"))?;
+            as_app(user, &home, &["git", "-C", &tmp, "fetch", "-q", "--depth", "1", repo, commit]).await.map_err(
+                |e| {
+                    AgentError::tool(format!(
+                        "git fetch {commit} failed (is git installed and the commit reachable?): {e}"
+                    ))
+                },
+            )?;
             as_app(
                 user,
                 &home,
@@ -64,7 +69,7 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
             .await?;
             let head = as_app(user, &home, &["git", "-C", &tmp, "rev-parse", "HEAD"]).await?;
             if head.trim() != commit {
-                return Err(format!("checked out {} instead of {commit}", head.trim()));
+                return Err(AgentError::tool(format!("checked out {} instead of {commit}", head.trim())));
             }
         }
         ArtifactRef::Archive { url, sha256, strip_components } => {
@@ -100,26 +105,26 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
                 ],
             )
             .await
-            .map_err(|e| format!("download failed (archives are limited to 2 GiB): {e}"))?;
+            .map_err(|e| AgentError::failed(format!("download failed (archives are limited to 2 GiB): {e}")))?;
 
             // Hashed in 64 KiB chunks off the async runtime: memory stays
             // flat whatever the archive's size.
             let path = std::path::PathBuf::from(&file);
             let hashed = tokio::task::spawn_blocking(move || crate::self_update::sha256_nofollow(&path, MAX_ARCHIVE))
                 .await
-                .map_err(|e| format!("hashing the archive stopped: {e}"))?;
+                .map_err(|e| AgentError::failed(format!("hashing the archive stopped: {e}")))?;
 
             let got = match hashed {
                 Ok((got, _)) => got,
                 Err(e) => {
                     let _ = tokio::fs::remove_file(&file).await;
-                    return Err(format!("cannot read the downloaded archive: {e}"));
+                    return Err(AgentError::failed(format!("cannot read the downloaded archive: {e}")));
                 }
             };
 
             if got != *sha256 {
                 let _ = tokio::fs::remove_file(&file).await;
-                return Err(format!("the archive's SHA-256 is {got}, not {sha256}: refused"));
+                return Err(AgentError::denied(format!("the archive's SHA-256 is {got}, not {sha256}: refused")));
             }
 
             as_app(user, &home, &["mkdir", "-p", &tmp]).await?;
@@ -145,7 +150,7 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
                 Some(ArchiveKind::Zip) => {
                     let r = as_app(user, &home, &["unzip", "-q", &file, "-d", &tmp])
                         .await
-                        .map_err(|e| format!("unzip failed (is unzip installed?): {e}"));
+                        .map_err(|e| AgentError::tool(format!("unzip failed (is unzip installed?): {e}")));
 
                     if r.is_ok() && *strip_components > 0 {
                         strip_zip(user, &home, &tmp, *strip_components).await?;
@@ -153,7 +158,7 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
 
                     r
                 }
-                None => Err("unknown archive type".into()),
+                None => Err(AgentError::failed("unknown archive type")),
             };
 
             let _ = tokio::fs::remove_file(&file).await;
@@ -172,12 +177,16 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
 }
 
 /// Drops `n` leading folders of an unzipped tree (each level must be one folder).
-pub(crate) async fn strip_zip(user: &str, home: &str, tmp: &str, n: u32) -> Result<(), String> {
+pub(crate) async fn strip_zip(user: &str, home: &str, tmp: &str, n: u32) -> AgentResult<()> {
     for _ in 0..n {
-        let entries: Vec<_> = std::fs::read_dir(tmp).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
-        let [only] = entries.as_slice() else { return Err("stripComponents needs one top folder in the zip".into()) };
+        let entries: Vec<_> = std::fs::read_dir(tmp).map_err(AgentError::from)?.filter_map(Result::ok).collect();
+
+        let [only] = entries.as_slice() else {
+            return Err(AgentError::invalid("stripComponents needs one top folder in the zip"));
+        };
+
         if !only.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-            return Err("stripComponents needs one top folder in the zip".into());
+            return Err(AgentError::invalid("stripComponents needs one top folder in the zip"));
         }
 
         let inner = only.path().to_string_lossy().into_owned();

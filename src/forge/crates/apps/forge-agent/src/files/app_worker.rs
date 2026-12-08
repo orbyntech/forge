@@ -120,11 +120,11 @@ pub async fn run(op: FileOp) -> AgentResult<Value> {
         return Err(AgentError::failed("not an app root"));
     };
 
-    let (account, uid, gid) = crate::apps::app_account(&environment, &app).await.map_err(AgentError::Failed)?;
+    let (account, uid, gid) = crate::apps::app_account(&environment, &app).await?;
     let base = RootSpec::app_base(&environment, &app);
     let search = matches!(op, FileOp::Search { .. });
     let op = prepare(op, &base)?;
-    let store = crate::apps::ensure_app_store(&environment, &app, uid, gid).map_err(AgentError::Failed)?;
+    let store = crate::apps::ensure_app_store(&environment, &app, uid, gid)?;
     let input = serde_json::to_vec(&op)?;
     if input.len() > MAX_INPUT {
         return Err(AgentError::failed("the request is too large"));

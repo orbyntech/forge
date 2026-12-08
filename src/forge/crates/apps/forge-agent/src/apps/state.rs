@@ -5,16 +5,12 @@ use forge_catalog::{AppSpec, Runtime};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::error::{AgentError, AgentResult};
 
 /// Runs one action for a validated spec. `registry_auth` is Docker's
 /// `X-Registry-Auth` for a container deploy from a private registry.
-pub async fn run(
-    action: &str,
-    spec: &AppSpec,
-    tail: u32,
-    registry_auth: Option<&RegistryAuth>,
-) -> Result<Value, String> {
-    spec.validate()?;
+pub async fn run(action: &str, spec: &AppSpec, tail: u32, registry_auth: Option<&RegistryAuth>) -> AgentResult<Value> {
+    spec.validate().map_err(AgentError::Invalid)?;
 
     match spec.runtime {
         Runtime::Container => container(action, spec, tail, registry_auth).await,
@@ -27,7 +23,7 @@ pub async fn run(
 /// by app and slot. `app` is the `forge.app` label, empty on a container
 /// Forge did not create; those rows let the server follow an adopted
 /// container (D-180) by `name`.
-pub async fn app_states() -> Result<Value, String> {
+pub async fn app_states() -> AgentResult<Value> {
     let list = crate::docker_ops::get("/containers/json?all=1").await?;
 
     Ok(group_app_states(&list))
