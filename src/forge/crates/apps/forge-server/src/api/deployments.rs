@@ -120,7 +120,7 @@ async fn authorize(state: &WorkloadsState, caller: &Caller, p: &Prepared) -> Api
     }
 
     for n in &p.nodes {
-        let roots = crate::stacks::bind_roots(&state.store, *n).await;
+        let roots = forge_core::stacks::bind_roots(&state.store, *n).await;
         mounts.extend(crate::jobs::app::privileged_mounts(&spec, &roots));
     }
 

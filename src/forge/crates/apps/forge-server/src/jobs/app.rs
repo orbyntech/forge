@@ -748,7 +748,7 @@ impl AppJob {
         self.ensure_agent_takes(&spec, p.server_id).await?;
 
         if p.action == "deploy" {
-            let roots = crate::stacks::bind_roots(self.files.as_ref(), p.server_id).await;
+            let roots = forge_core::stacks::bind_roots(self.files.as_ref(), p.server_id).await;
             if let Some(v) = privileged_mounts(&spec, &roots).into_iter().find(|v| !p.privileged_mounts.contains(v)) {
                 return Err(StepError::Fatal(format!(
                     "`{v}` (a volume outside the app folder and the approved file roots, a capability, a device or a sysctl) needs stack.privileged                      (an administrator with MFA): deploy again as one"

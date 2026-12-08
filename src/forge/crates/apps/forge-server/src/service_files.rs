@@ -396,7 +396,7 @@ impl ServiceFiles {
             let spec = crate::jobs::app::build_spec(&app, None).map_err(DomainError::Invalid)?;
 
             for n in &deploy_on {
-                let roots = crate::stacks::bind_roots(self.files.as_ref(), *n).await;
+                let roots = forge_core::stacks::bind_roots(self.files.as_ref(), *n).await;
                 mounts.insert(*n, crate::jobs::app::privileged_mounts(&spec, &roots));
             }
         }

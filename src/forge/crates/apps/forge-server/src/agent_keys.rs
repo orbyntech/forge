@@ -54,7 +54,24 @@ use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use serde::{Deserialize, Serialize};
 
-use crate::config::AgentTlsSettings;
+/// `[agent_tls]`: rotation of the control-plane key that agents pin (D-167).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AgentTlsSettings {
+    /// Days a key serves before the server switches to the next one
+    /// (after `grace_days` and once every online agent has it); 0: only
+    /// `forge-server agent-key rotate` switches.
+    pub rotate_days: u32,
+    /// Days the next key is announced to agents before a switch, and days
+    /// agents keep a retired key afterwards.
+    pub grace_days: u32,
+}
+
+impl Default for AgentTlsSettings {
+    fn default() -> Self {
+        Self { rotate_days: 365, grace_days: 30 }
+    }
+}
 
 /// Prefix of this module's settings rows: internal, never listed or
 /// edited through the generic settings API.

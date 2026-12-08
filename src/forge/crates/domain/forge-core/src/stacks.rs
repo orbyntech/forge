@@ -134,3 +134,18 @@ pub trait StackRepository: Send + Sync + std::fmt::Debug {
     async fn nodes_on_server(&self, server: ServerId) -> DomainResult<Vec<StackNode>>;
     async fn delete_node(&self, stack: StackId, server: ServerId) -> DomainResult<()>;
 }
+
+/// Approved, writable directory roots on a node (bind mounts may use them).
+pub async fn bind_roots(files: &dyn crate::files::FileRepository, server: ServerId) -> Vec<String> {
+    files
+        .list_roots(server)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| !r.read_only)
+        .filter_map(|r| match r.spec {
+            crate::files::RootSpec::Dir { base } => Some(base.to_string()),
+            _ => None,
+        })
+        .collect()
+}

@@ -359,7 +359,7 @@ impl SwarmStacks {
         let mut per_node = Vec::new();
 
         for m in self.swarms.list_members(cluster).await? {
-            per_node.push(crate::stacks::bind_roots(self.files.as_ref(), m.server_id).await);
+            per_node.push(forge_core::stacks::bind_roots(self.files.as_ref(), m.server_id).await);
         }
 
         let secrets = newest(&self.objects(cluster, ObjectKind::Secret, principal).await?);

@@ -770,7 +770,7 @@ async fn redeploy(
 
     // Everything is checked before anything starts.
     for i in &instances {
-        let roots = crate::stacks::bind_roots(&state.store, i.server_id).await;
+        let roots = forge_core::stacks::bind_roots(&state.store, i.server_id).await;
         let mounts = crate::jobs::app::privileged_mounts(&spec, &roots);
         let (principal, context) = if mounts.is_empty() {
             (by.clone(), AuthzContext::default())

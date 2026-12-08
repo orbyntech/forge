@@ -301,7 +301,7 @@ impl DeployJob {
         let server = server_of(&t.server_id)?;
         let (spec, map) = self.copy_spec(r, t).await?;
         self.runner.runtimes_ready(&spec, server).await?;
-        let roots = crate::stacks::bind_roots(self.runner.files.as_ref(), server).await;
+        let roots = forge_core::stacks::bind_roots(self.runner.files.as_ref(), server).await;
 
         if let Some(v) =
             super::app::privileged_mounts(&spec, &roots).into_iter().find(|v| !r.payload.privileged_mounts.contains(v))

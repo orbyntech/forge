@@ -854,7 +854,7 @@ impl ServiceReconciler {
     /// Volumes of `app` on `server` that need `stack.privileged`.
     async fn privileged_mounts(&self, app: &Service, server: ServerId) -> Vec<String> {
         let Ok(spec) = crate::jobs::app::build_spec(app, None) else { return Vec::new() };
-        let roots = crate::stacks::bind_roots(self.files.as_ref(), server).await;
+        let roots = forge_core::stacks::bind_roots(self.files.as_ref(), server).await;
 
         crate::jobs::app::privileged_mounts(&spec, &roots)
     }

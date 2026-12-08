@@ -8,9 +8,10 @@ use forge_catalog::fabric::{Lease, LeaseKind, interface_name, network_name};
 use forge_catalog::stacks::{
     self as cat, MAX_COMPOSE_BYTES, Placement, Policy, PublishedPort, Report, Severity, StackPart,
 };
-use forge_core::files::{FileRepository, RootSpec};
+use forge_core::files::FileRepository;
 use forge_core::model::Server;
 use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository};
+use forge_core::stacks::bind_roots;
 use forge_core::tags::FactsRepository;
 use forge_core::{ServerId, StackId, WorkspaceId};
 use forge_secrets::Envelope;
@@ -328,21 +329,6 @@ pub fn decide_mesh(
     }
 
     (Some(net), None)
-}
-
-/// Approved, writable directory roots on a node (bind mounts may use them).
-pub async fn bind_roots(files: &dyn FileRepository, server: ServerId) -> Vec<String> {
-    files
-        .list_roots(server)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|r| !r.read_only)
-        .filter_map(|r| match r.spec {
-            RootSpec::Dir { base } => Some(base.to_string()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// A node of workspace `ws` by hostname, console name or id.

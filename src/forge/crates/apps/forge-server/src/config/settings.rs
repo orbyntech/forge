@@ -1,4 +1,4 @@
-//! The settings sections: SFTP, agent TLS, tunnels, alerts, names, DNS, MCP, security, updates and OIDC.
+//! The settings sections: SFTP, tunnels, alerts, names, DNS, MCP, security, updates and OIDC.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -34,25 +34,6 @@ impl Default for SftpSettings {
             max_hours: 7 * 24,
             allow_never_expiry: false,
         }
-    }
-}
-
-/// `[agent_tls]`: rotation of the control-plane key that agents pin (D-167).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct AgentTlsSettings {
-    /// Days a key serves before the server switches to the next one
-    /// (after `grace_days` and once every online agent has it); 0: only
-    /// `forge-server agent-key rotate` switches.
-    pub rotate_days: u32,
-    /// Days the next key is announced to agents before a switch, and days
-    /// agents keep a retired key afterwards.
-    pub grace_days: u32,
-}
-
-impl Default for AgentTlsSettings {
-    fn default() -> Self {
-        Self { rotate_days: 365, grace_days: 30 }
     }
 }
 

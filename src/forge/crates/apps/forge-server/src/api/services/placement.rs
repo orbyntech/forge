@@ -137,7 +137,7 @@ pub(crate) async fn mounts_needing_approval(
     server: ServerId,
 ) -> ApiResult<Vec<String>> {
     let spec = build_spec(app, None).map_err(ApiError::bad_request)?;
-    let roots = crate::stacks::bind_roots(&state.store, server).await;
+    let roots = forge_core::stacks::bind_roots(&state.store, server).await;
 
     Ok(crate::jobs::app::privileged_mounts(&spec, &roots))
 }
