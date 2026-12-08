@@ -61,7 +61,7 @@ fn instance_row(r: &AnyRow) -> DomainResult<ServiceInstance> {
         service_id: parsed(r, "service_id")?,
         server_id: parsed(r, "server_id")?,
         role: text(r, "role")?.parse()?,
-        status: text(r, "status")?,
+        status: forge_core::model::InstanceStatus::from_name(&text(r, "status")?),
         state: opt_text(r, "state")?,
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
@@ -225,7 +225,7 @@ impl ServiceRepository for Store {
         .bind(i.service_id.to_string())
         .bind(i.server_id.to_string())
         .bind(i.role.as_str())
-        .bind(&i.status)
+        .bind(i.status.as_str())
         .bind(i.state.clone())
         .bind(i.last_job_id.map(|j| j.to_string()))
         .bind(i.last_error.clone())
@@ -358,8 +358,8 @@ impl ServiceRepository for Store {
         )
         .bind(app.to_string())
         .bind(server.to_string())
-        .bind(&change.from)
-        .bind(&change.to)
+        .bind(change.from.as_str())
+        .bind(change.to.as_str())
         .bind(change.error.clone())
         .bind(change.at.0)
         .execute(self.pool())

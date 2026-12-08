@@ -103,13 +103,16 @@ async fn a_movable_service_leaves_a_lost_node_and_the_old_instance_is_stranded()
     lose(&h, old).await;
 
     reconcile_until(&h, "a deployed instance on the other node", || async {
-        instances(&h, &app).await.iter().any(|i| i.server_id == new && i.status == "deployed")
+        instances(&h, &app)
+            .await
+            .iter()
+            .any(|i| i.server_id == new && i.status == forge_core::model::InstanceStatus::Deployed)
     })
     .await;
 
     let all = instances(&h, &app).await;
     let stranded = all.iter().find(|i| i.server_id == old).unwrap();
-    assert_eq!(stranded.status, "stranded", "{all:?}");
+    assert_eq!(stranded.status, forge_core::model::InstanceStatus::Stranded, "{all:?}");
     let (_, audit) = admin.get("/api/v1/audit?action=service.reconcile.move").await;
     assert!(audit.to_string().contains("system:reconciler"), "{audit}");
 }
@@ -128,12 +131,12 @@ async fn a_service_with_a_volume_is_stranded_and_not_moved() {
     svc.spec["volumes"] = json!(["/srv/db:/var/lib/data"]);
     h.app.state.store.put_service(&svc).await.unwrap();
     let mut i = instances(&h, &app).await.remove(0);
-    i.status = "deployed".into();
+    i.status = forge_core::model::InstanceStatus::Deployed;
     h.app.state.store.put_instance(&i).await.unwrap();
     lose(&h, old).await;
 
     reconcile_until(&h, "a stranded instance", || async {
-        instances(&h, &app).await.iter().any(|i| i.status == "stranded")
+        instances(&h, &app).await.iter().any(|i| i.status == forge_core::model::InstanceStatus::Stranded)
     })
     .await;
 

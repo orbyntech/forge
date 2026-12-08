@@ -269,7 +269,7 @@ mod tests {
             service_id: ServiceId::new(),
             server_id: ServerId::new(),
             role: forge_core::model::InstanceRole::Active,
-            status: "failed".into(),
+            status: forge_core::model::InstanceStatus::Failed,
             state: None,
             last_job_id: None,
             last_error: None,

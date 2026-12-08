@@ -311,13 +311,13 @@ pub fn mesh_wanted(app: &Service) -> bool {
 
 /// Instance status while an action runs.
 #[must_use]
-pub fn busy_status(action: &str) -> Option<&'static str> {
+pub fn busy_status(action: &str) -> Option<forge_core::model::InstanceStatus> {
     match action {
-        "deploy" => Some("deploying"),
-        "remove" => Some("removing"),
-        "start" => Some("starting"),
-        "stop" => Some("stopping"),
-        "restart" => Some("restarting"),
+        "deploy" => Some(forge_core::model::InstanceStatus::Deploying),
+        "remove" => Some(forge_core::model::InstanceStatus::Removing),
+        "start" => Some(forge_core::model::InstanceStatus::Starting),
+        "stop" => Some(forge_core::model::InstanceStatus::Stopping),
+        "restart" => Some(forge_core::model::InstanceStatus::Restarting),
         _ => None,
     }
 }
@@ -780,8 +780,8 @@ impl AppJob {
         let desired = desired_after(&p.action);
 
         self.update(&p, ctx, |i| {
-            if let Some(b) = busy {
-                i.status = b.into();
+            if let Some(b) = busy.clone() {
+                i.status = b;
             }
 
             if let Some(d) = desired {
@@ -826,9 +826,9 @@ impl AppJob {
             let deploy = p.action == "deploy";
             self.update(&p, ctx, |i| {
                 if deploy {
-                    i.status = "failed".into();
-                } else if i.status.ends_with("ing") || i.status == "running-job" {
-                    i.status = "deployed".into();
+                    i.status = forge_core::model::InstanceStatus::Failed;
+                } else if i.status.as_str().ends_with("ing") || i.status.as_str() == "running-job" {
+                    i.status = forge_core::model::InstanceStatus::Deployed;
                 }
 
                 i.last_error = Some(message.clone());
@@ -907,10 +907,11 @@ pub fn desired_after(action: &str) -> Option<forge_core::model::InstanceDesired>
 /// change made on the node clears it (D-177).
 fn settle(i: &mut forge_core::model::ServiceInstance, action: &str, reported: Option<String>) {
     let read = matches!(action, "status" | "logs" | "follow");
-    let marked = matches!(i.status.as_str(), "drifted" | "stranded");
+    let marked =
+        matches!(i.status, forge_core::model::InstanceStatus::Drifted | forge_core::model::InstanceStatus::Stranded);
 
-    if (i.status != "pending" || action == "deploy") && !(read && marked) {
-        i.status = "deployed".into();
+    if (i.status != forge_core::model::InstanceStatus::Pending || action == "deploy") && !(read && marked) {
+        i.status = forge_core::model::InstanceStatus::Deployed;
     }
 
     if reported.is_some() {
@@ -1009,7 +1010,7 @@ mod tests {
             service_id: ServiceId::new(),
             server_id: ServerId::new(),
             role: forge_core::model::InstanceRole::Active,
-            status: status.into(),
+            status: forge_core::model::InstanceStatus::from_name(status),
             state: state.map(str::to_owned),
             last_job_id: None,
             last_error: None,
@@ -1039,7 +1040,7 @@ mod tests {
         // A placement that was never deployed stays pending for read-only actions.
         let mut p = instance("pending", None);
         settle(&mut p, "status", Some("not-deployed".into()));
-        assert_eq!(p.status, "pending");
+        assert_eq!(p.status, forge_core::model::InstanceStatus::Pending);
     }
 
     #[test]

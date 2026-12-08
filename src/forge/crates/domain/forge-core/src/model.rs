@@ -778,6 +778,35 @@ mod tests {
         assert!("primary".parse::<InstanceRole>().is_err());
     }
 
+    /// Instance statuses keep their stored and serialised names, and a name
+    /// this version does not know survives a read and a write unchanged.
+    #[test]
+    fn instance_statuses_keep_their_names() {
+        let known = [
+            (InstanceStatus::Pending, "pending"),
+            (InstanceStatus::Deploying, "deploying"),
+            (InstanceStatus::Removing, "removing"),
+            (InstanceStatus::Starting, "starting"),
+            (InstanceStatus::Stopping, "stopping"),
+            (InstanceStatus::Restarting, "restarting"),
+            (InstanceStatus::Deployed, "deployed"),
+            (InstanceStatus::Failed, "failed"),
+            (InstanceStatus::Drifted, "drifted"),
+            (InstanceStatus::Stranded, "stranded"),
+        ];
+
+        for (status, name) in known {
+            assert_eq!(status.as_str(), name);
+            assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!(name));
+            assert_eq!(serde_json::from_value::<InstanceStatus>(serde_json::json!(name)).unwrap(), status);
+            assert_eq!(InstanceStatus::from_name(name), status);
+        }
+
+        let old = InstanceStatus::from_name("paused");
+        assert_eq!(old, InstanceStatus::Other("paused".into()));
+        assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
+    }
+
     #[test]
     fn agent_status_round_trips_and_rejects_unknown() {
         for st in [AgentStatus::Pending, AgentStatus::Online, AgentStatus::Offline, AgentStatus::Revoked] {
@@ -1071,14 +1100,99 @@ impl std::str::FromStr for InstanceRole {
     }
 }
 
+/// Where a service instance stands. Stored and sent as its snake_case
+/// name. A stored name this version does not know (written by another
+/// version) is kept as [`InstanceStatus::Other`] and written back unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum InstanceStatus {
+    /// Placed, not deployed yet.
+    Pending,
+    /// A deploy job runs.
+    Deploying,
+    /// A remove job runs.
+    Removing,
+    /// A start job runs.
+    Starting,
+    /// A stop job runs.
+    Stopping,
+    /// A restart job runs.
+    Restarting,
+    /// Deployed and as recorded.
+    Deployed,
+    /// The last deploy failed, or the reconciler gave up.
+    Failed,
+    /// Its container runs another release than the last deploy.
+    Drifted,
+    /// Its node is lost (offline past the grace period, or drained).
+    Stranded,
+    /// A name this version does not know, kept as stored.
+    Other(String),
+}
+
+impl InstanceStatus {
+    /// The stored and serialised name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Pending => "pending",
+            Self::Deploying => "deploying",
+            Self::Removing => "removing",
+            Self::Starting => "starting",
+            Self::Stopping => "stopping",
+            Self::Restarting => "restarting",
+            Self::Deployed => "deployed",
+            Self::Failed => "failed",
+            Self::Drifted => "drifted",
+            Self::Stranded => "stranded",
+            Self::Other(name) => name,
+        }
+    }
+
+    /// The status for a stored name; an unknown name is kept as `Other`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "pending" => Self::Pending,
+            "deploying" => Self::Deploying,
+            "removing" => Self::Removing,
+            "starting" => Self::Starting,
+            "stopping" => Self::Stopping,
+            "restarting" => Self::Restarting,
+            "deployed" => Self::Deployed,
+            "failed" => Self::Failed,
+            "drifted" => Self::Drifted,
+            "stranded" => Self::Stranded,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+}
+
+impl From<String> for InstanceStatus {
+    fn from(name: String) -> Self {
+        Self::from_name(&name)
+    }
+}
+
+impl From<InstanceStatus> for String {
+    fn from(status: InstanceStatus) -> Self {
+        status.as_str().to_owned()
+    }
+}
+
+impl std::fmt::Display for InstanceStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Placement of a service on a node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceInstance {
     pub service_id: ServiceId,
     pub server_id: ServerId,
     pub role: InstanceRole,
-    /// `pending`, `deploying`, `deployed`, `failed`, …
-    pub status: String,
+    pub status: InstanceStatus,
     /// Last state reported by the node, in the runtime's own words: systemd's
     /// (`active`, `inactive`, `failed`, …) or Docker's (`running`, `exited`, …).
     pub state: Option<String>,

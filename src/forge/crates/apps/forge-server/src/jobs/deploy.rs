@@ -333,7 +333,7 @@ impl DeployJob {
         };
         self.deploys.put_slot(&row).await?;
         self.set_instance(r.app.id, server, |i| {
-            i.status = "deploying".into();
+            i.status = forge_core::model::InstanceStatus::Deploying;
             i.last_error = None;
         })
         .await?;
@@ -349,7 +349,7 @@ impl DeployJob {
                 row.state = "failed".into();
                 self.deploys.put_slot(&row).await?;
                 self.set_instance(r.app.id, server, |i| {
-                    i.status = "failed".into();
+                    i.status = forge_core::model::InstanceStatus::Failed;
                     i.last_error = Some(msg.clone());
                 })
                 .await?;
@@ -378,7 +378,7 @@ impl DeployJob {
         self.deploys.put_slot(&row).await?;
         let state = out.get("state").and_then(Value::as_str).map(str::to_owned);
         self.set_instance(r.app.id, server, |i| {
-            i.status = "deployed".into();
+            i.status = forge_core::model::InstanceStatus::Deployed;
 
             if state.is_some() {
                 i.state = state;

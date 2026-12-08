@@ -502,7 +502,7 @@ impl ServiceFiles {
         let mut busy = false;
 
         for i in instances {
-            busy |= i.status != "pending";
+            busy |= i.status != forge_core::model::InstanceStatus::Pending;
             self.take_off(app, i, who, jobs, &format!("services-apply:{}:remove:{}", app.id, i.server_id)).await?;
         }
 
@@ -533,7 +533,7 @@ impl ServiceFiles {
         jobs: &mut Vec<Job>,
         key: &str,
     ) -> DomainResult<()> {
-        if i.status == "pending" {
+        if i.status == forge_core::model::InstanceStatus::Pending {
             return self.services.delete_instance(app.id, i.server_id).await;
         }
 
@@ -635,7 +635,7 @@ fn pending_instance(service: ServiceId, server: ServerId, now: forge_core::Times
         service_id: service,
         server_id: server,
         role: forge_core::model::InstanceRole::Active,
-        status: "pending".into(),
+        status: forge_core::model::InstanceStatus::Pending,
         state: None,
         last_job_id: None,
         last_error: None,

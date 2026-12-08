@@ -52,7 +52,7 @@ pub async fn place(
 
     for i in &existing {
         if !wanted.contains(&i.server_id) {
-            if i.status == "pending" {
+            if i.status == forge_core::model::InstanceStatus::Pending {
                 // A prepared (never deployed) placement: its automatic root goes.
                 crate::app_roots::remove(&state.store, state.audit.as_ref(), &actor, &app, i.server_id).await?;
                 state.store.delete_instance(id, i.server_id).await?;
@@ -78,7 +78,7 @@ pub async fn place(
             service_id: id,
             server_id: p.server_id,
             role,
-            status: "pending".into(),
+            status: forge_core::model::InstanceStatus::Pending,
             state: None,
             last_job_id: None,
             last_error: None,

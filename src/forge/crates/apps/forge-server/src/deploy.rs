@@ -477,7 +477,10 @@ impl DeployService {
 
             let serving_now = match serving(&slots, *id) {
                 Some(s) => Some(Slot::parse(&s.slot)),
-                None => instances.iter().find(|i| i.server_id == *id && i.status != "pending").map(|_| None),
+                None => instances
+                    .iter()
+                    .find(|i| i.server_id == *id && i.status != forge_core::model::InstanceStatus::Pending)
+                    .map(|_| None),
             };
 
             plan_nodes.push(PlanNode {
@@ -590,7 +593,7 @@ impl DeployService {
                     service_id: app.id,
                     server_id: *server,
                     role: forge_core::model::InstanceRole::Active,
-                    status: "pending".into(),
+                    status: forge_core::model::InstanceStatus::Pending,
                     state: None,
                     last_job_id: None,
                     last_error: None,

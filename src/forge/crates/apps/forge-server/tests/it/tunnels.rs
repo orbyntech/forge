@@ -111,7 +111,7 @@ async fn site_app(h: &Harness, admin: &Client, node: &str, port: u16) -> (String
             service_id,
             server_id: node.parse().unwrap(),
             role: forge_core::model::InstanceRole::Active,
-            status: "deployed".into(),
+            status: forge_core::model::InstanceStatus::Deployed,
             state: Some("active".into()),
             last_job_id: None,
             last_error: None,
