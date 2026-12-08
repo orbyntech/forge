@@ -137,3 +137,15 @@ pub trait SwarmRepository: Send + Sync + std::fmt::Debug {
     async fn put_member(&self, member: &SwarmMember) -> DomainResult<()>;
     async fn delete_member(&self, server: ServerId) -> DomainResult<()>;
 }
+
+/// The Swarm cluster an environment belongs to, if its cluster is one.
+pub async fn swarm_of_environment(
+    tenancy: &dyn crate::ports::TenancyRepository,
+    clusters: &dyn crate::ports::ClusterRepository,
+    env: crate::ids::EnvironmentId,
+) -> DomainResult<Option<ClusterId>> {
+    let Some(cluster) = tenancy.get_environment(env).await?.cluster_id else { return Ok(None) };
+    let c = clusters.get_cluster(cluster).await?;
+
+    Ok((c.mode == crate::model::ClusterMode::Swarm).then_some(c.id))
+}

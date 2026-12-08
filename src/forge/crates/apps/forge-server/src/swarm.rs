@@ -144,10 +144,7 @@ impl SwarmService {
 
     /// The Swarm cluster an environment belongs to, if its cluster is one.
     pub async fn swarm_of_environment(&self, env: EnvironmentId) -> DomainResult<Option<ClusterId>> {
-        let Some(cluster) = self.tenancy.get_environment(env).await?.cluster_id else { return Ok(None) };
-        let c = self.clusters.get_cluster(cluster).await?;
-
-        Ok((c.mode == ClusterMode::Swarm).then_some(c.id))
+        forge_core::swarm::swarm_of_environment(self.tenancy.as_ref(), self.clusters.as_ref(), env).await
     }
 
     /// Refuses system services in a Swarm cluster: Swarm runs containers only.
