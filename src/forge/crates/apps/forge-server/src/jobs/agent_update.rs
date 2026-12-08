@@ -38,6 +38,9 @@ use serde_json::{Value, json};
 use crate::agent_update_policy::has_reached;
 use crate::install::AgentDist;
 
+/// Job kind of one node's agent update.
+pub const KIND: &str = "agent.update";
+
 /// Where nodes download agent binaries (D-167): `node_public_url`, else
 /// the console address (pinned, else the one an administrator last signed
 /// in on). Never a localhost default: with no address known the update
@@ -150,7 +153,7 @@ pub async fn active_jobs(jobs: &dyn JobRepository, kind: &str) -> DomainResult<V
 /// The queued or running `agent.update` job of node `id`, if any.
 pub async fn active_update(jobs: &dyn JobRepository, id: ServerId) -> DomainResult<Option<Job>> {
     let id = id.to_string();
-    Ok(active_jobs(jobs, "agent.update")
+    Ok(active_jobs(jobs, KIND)
         .await?
         .into_iter()
         .find(|j| j.payload.get("server_id").and_then(Value::as_str) == Some(id.as_str())))
@@ -372,7 +375,7 @@ impl AgentUpdateJob {
 #[async_trait]
 impl JobHandler for AgentUpdateJob {
     fn kind(&self) -> &'static str {
-        "agent.update"
+        KIND
     }
 
     fn steps(&self) -> &'static [&'static str] {

@@ -37,6 +37,9 @@ use serde_json::{Value, json};
 
 use super::agent_update::{SUBMIT_LOCK, active_update};
 
+/// Job kind of a fleet-wide agent update rollout.
+pub const KIND: &str = "agent.rollout";
+
 /// Largest batch.
 pub const MAX_BATCH: usize = 100;
 /// Extra time a batch gets after its nodes' deadline, for nodes that came
@@ -96,7 +99,7 @@ fn node_workspace(payload: &Value, id: ServerId) -> Option<WorkspaceId> {
 #[async_trait]
 impl JobHandler for AgentRolloutJob {
     fn kind(&self) -> &'static str {
-        "agent.rollout"
+        KIND
     }
 
     fn steps(&self) -> &'static [&'static str] {
@@ -178,7 +181,7 @@ impl AgentRolloutJob {
 
         engine
             .submit(NewJob {
-                kind: "agent.update".into(),
+                kind: super::agent_update::KIND.into(),
                 workspace_id: node_workspace(&ctx.job.payload, id),
                 resource: EntityRef::new(EntityKind::Server, id),
                 principal: ctx.job.principal.clone(),

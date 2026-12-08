@@ -131,7 +131,7 @@ async fn submit_rollout(
         .collect();
     let _guard = SUBMIT_LOCK.lock().await;
 
-    if let Some(j) = active_jobs(&state.store, "agent.rollout").await?.first() {
+    if let Some(j) = active_jobs(&state.store, crate::jobs::agent_rollout::KIND).await?.first() {
         return Err(ApiError::conflict(format!(
             "rollout {} is still queued or running: wait for it to finish or cancel it",
             j.id
@@ -144,7 +144,7 @@ async fn submit_rollout(
     Ok(state
         .jobs
         .submit(NewJob {
-            kind: "agent.rollout".into(),
+            kind: crate::jobs::agent_rollout::KIND.into(),
             workspace_id: None,
             resource: EntityRef::platform(),
             principal,
@@ -532,7 +532,7 @@ async fn auto_tick(state: &NodesState) -> ApiResult<()> {
 
     let Some(by) = a.enabled_by.clone() else { return Ok(()) };
     let ids = outdated_ids(state).await?;
-    if ids.is_empty() || !active_jobs(&state.store, "agent.rollout").await?.is_empty() {
+    if ids.is_empty() || !active_jobs(&state.store, crate::jobs::agent_rollout::KIND).await?.is_empty() {
         return Ok(());
     }
 
@@ -870,7 +870,7 @@ async fn update_key(state: &NodesState, id: ServerId) -> ApiResult<String> {
 
     for n in 0..MAX_UPDATE_ATTEMPTS {
         let key = if n == 0 { base.clone() } else { format!("{base}:r{n}") };
-        match state.store.find_job_by_key("agent.update", &key).await? {
+        match state.store.find_job_by_key(crate::jobs::agent_update::KIND, &key).await? {
             Some(j) if matches!(j.status, JobStatus::Failed | JobStatus::Cancelled) => {}
             // Free, or queued, running or succeeded: a submit with it finds that job.
             _ => return Ok(key),
@@ -941,7 +941,7 @@ async fn submit(state: &NodesState, caller: &Caller, id: ServerId) -> ApiResult<
     Ok(state
         .jobs
         .submit(NewJob {
-            kind: "agent.update".into(),
+            kind: crate::jobs::agent_update::KIND.into(),
             workspace_id: Some(node.workspace_id),
             resource: EntityRef::server(id),
             principal: caller.principal(),

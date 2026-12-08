@@ -16,6 +16,9 @@ use forge_proto::messages::{
 use forge_proto::{Command, CommandSigner};
 use serde_json::{Value, json};
 
+/// Job kind of one agent command run on a node.
+pub const KIND: &str = "agent.command";
+
 #[derive(Debug)]
 pub struct AgentCommandJob {
     pub hub: Arc<dyn forge_core::node_commands::NodeCommands>,
@@ -376,7 +379,7 @@ fn has_custom(v: Option<&Value>) -> bool {
 #[async_trait]
 impl JobHandler for AgentCommandJob {
     fn kind(&self) -> &'static str {
-        "agent.command"
+        KIND
     }
 
     fn steps(&self) -> &'static [&'static str] {

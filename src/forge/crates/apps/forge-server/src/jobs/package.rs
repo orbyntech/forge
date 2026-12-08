@@ -20,6 +20,9 @@ use forge_proto::{Command, CommandSigner};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+/// Job kind of a package install or removal on a node.
+pub const KIND: &str = "package.action";
+
 /// How long the agent has to pick up the signed command.
 const COMMAND_TTL: Duration = Duration::from_secs(120);
 /// How long a recipe may run (the node helper stops it at 45 minutes).
@@ -277,7 +280,7 @@ pub fn runs_build(running: &str, installed: &str) -> bool {
 #[async_trait]
 impl JobHandler for PackageJob {
     fn kind(&self) -> &'static str {
-        "package.action"
+        KIND
     }
 
     fn steps(&self) -> &'static [&'static str] {

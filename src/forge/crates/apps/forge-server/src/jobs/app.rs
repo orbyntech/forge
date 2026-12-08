@@ -952,7 +952,7 @@ fn engine_wait(installations: &[forge_core::model::Installation], waited: bool) 
 #[async_trait]
 impl JobHandler for AppJob {
     fn kind(&self) -> &'static str {
-        "app.action"
+        crate::service_jobs::APP_ACTION_KIND
     }
 
     fn steps(&self) -> &'static [&'static str] {

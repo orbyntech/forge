@@ -194,7 +194,7 @@ pub async fn onboard(
     let job = state
         .jobs
         .submit(NewJob {
-            kind: "node.bootstrap".into(),
+            kind: crate::jobs::node_bootstrap::KIND.into(),
             workspace_id: Some(ws),
             resource: scope,
             principal: caller.principal(),
