@@ -177,7 +177,7 @@ pub(crate) async fn auto_endpoint(
         caller.principal(),
         caller.ctx(),
         server.id,
-        json!({ "type": "collect_facts" }),
+        crate::jobs::agent_command::NodeCommand::CollectFacts,
         Duration::from_secs(20),
     )
     .await

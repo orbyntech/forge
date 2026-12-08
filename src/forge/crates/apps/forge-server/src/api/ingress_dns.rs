@@ -74,7 +74,7 @@ pub async fn publish(
         by.principal.clone(),
         by.context,
         node,
-        json!({ "type": "dns", "op": { "op": "zones" } }),
+        crate::jobs::agent_command::NodeCommand::Dns { op: json!({ "op": "zones" }) },
         WAIT,
     )
     .await
@@ -114,8 +114,15 @@ pub async fn publish(
                 }
 
                 let op = json!({ "op": "set_records", "zone": zone, "name": format!("{}.", domain.trim_end_matches('.')), "rtype": rtype, "ttl": dns.ttl, "contents": contents });
-                let r = run_as(state, by.principal.clone(), by.context, node, json!({ "type": "dns", "op": op }), WAIT)
-                    .await;
+                let r = run_as(
+                    state,
+                    by.principal.clone(),
+                    by.context,
+                    node,
+                    crate::jobs::agent_command::NodeCommand::Dns { op },
+                    WAIT,
+                )
+                .await;
                 records.push(match r {
                     Ok(r) => json!({ "name": domain, "type": rtype, "zone": zone, "status": r["status"], "error": r["error"] }),
                     Err(e) => json!({ "name": domain, "type": rtype, "zone": zone, "status": "failed", "error": e.message }),

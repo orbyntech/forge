@@ -212,7 +212,7 @@ async fn exec_coded(state: &NodesState, by: &AppliedBy, node: &Server, op: Fabri
 }
 
 async fn exec_raw(state: &NodesState, by: &AppliedBy, node: &Server, op: FabricOp) -> Result<Value, String> {
-    let cmd = json!({ "type": "fabric", "op": op });
+    let cmd = crate::jobs::agent_command::NodeCommand::Fabric { op };
     let r = run_as(state, by.principal.clone(), by.context, node.id, cmd, WAIT).await.map_err(|e| e.message)?;
     match r.get("status").and_then(Value::as_str) {
         Some("succeeded") => Ok(r.get("result").cloned().unwrap_or(Value::Null)),

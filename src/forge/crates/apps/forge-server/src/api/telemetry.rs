@@ -197,10 +197,10 @@ pub async fn probe(
     }
 
     let count = body.and_then(|b| b.0.count).unwrap_or(4).clamp(1, 10);
-    let targets: Vec<&str> = peers.iter().map(|p| p.target.as_str()).collect();
+    let targets: Vec<String> = peers.iter().map(|p| p.target.clone()).collect();
     let r = state
         .node_jobs
-        .run(&caller, id, json!({ "type": "probe", "targets": targets, "count": count }), Duration::from_secs(40))
+        .run(&caller, id, crate::jobs::agent_command::NodeCommand::Probe { targets, count }, Duration::from_secs(40))
         .await?;
 
     if r.get("status").and_then(Value::as_str) != Some("succeeded") {

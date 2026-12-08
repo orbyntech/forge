@@ -395,7 +395,9 @@ pub async fn delete(
         let iface = forge_catalog::fabric::interface_name(&id.to_string());
 
         for m in authorize_members(&state, &caller, id).await? {
-            let op = json!({ "type": "fabric", "op": { "op": "remove", "iface": iface } });
+            let op = crate::jobs::agent_command::NodeCommand::Fabric {
+                op: forge_catalog::fabric::FabricOp::Remove { iface: iface.to_owned() },
+            };
             let ok = m.status == forge_core::model::AgentStatus::Online
                 && super::sites::run_on_node(&state, &caller, m.id, op, std::time::Duration::from_secs(60))
                     .await

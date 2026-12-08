@@ -76,7 +76,10 @@ async fn check_site(
                 principal.clone(),
                 ctx,
                 edge,
-                json!({ "type": "site", "action": "status", "spec": spec }),
+                crate::jobs::agent_command::NodeCommand::Site {
+                    action: crate::jobs::agent_command::SiteCommand::Status,
+                    spec: Box::new(spec.clone()),
+                },
                 WAIT,
             )
             .await;
@@ -101,7 +104,10 @@ async fn check_site(
                 principal.clone(),
                 ctx,
                 edge,
-                json!({ "type": "site", "action": "renew", "spec": spec }),
+                crate::jobs::agent_command::NodeCommand::Site {
+                    action: crate::jobs::agent_command::SiteCommand::Renew,
+                    spec: Box::new(spec),
+                },
                 WAIT,
             )
             .await;
