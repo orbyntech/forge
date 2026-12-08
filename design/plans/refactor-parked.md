@@ -31,3 +31,8 @@ U1 added `npm run lint` in `src/console` (D-280). Track 3 changes only
 - **Done instead.** The server builds every command as a `NodeCommand` that serialises to the same JSON. Authorization, parsing and the wait still read the raw JSON.
 - **Needed from you.** Should malformed commands be refused up front (a stricter API), and should re-dispatch be limited to idempotent commands? With a yes to either, it becomes a `fix/` pull request with a `DECISIONS.md` entry.
 
+
+## Track 2: security, report privately: an app-account check in the agent helper
+
+- **What is parked.** A reviewer of the R1 apps PR (#279) noted a check in `forge-agent`'s `apps/account.rs` (`shaped_like_app_account`) that may not fail closed when a system lookup fails. It is outside the refactor's scope (no behaviour change allowed) and is not filed as a public issue.
+- **Needed from you.** Assess it privately (see `SECURITY.md`); if confirmed, fix it in a `fix/` pull request with a test.
