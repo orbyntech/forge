@@ -28,8 +28,9 @@ put shared pieces into `ui.tsx` or `components/`.
 ## Style
 
 - **Slim and dense.** This is an operator console, not a marketing page. Use
-  small type (`text-xs`, `text-[13px]`, `font-mono text-[11px]
-  tabular-nums` for numbers, IDs and builds) and tight padding. Prefer one
+  small type (`text-xs`, `text-sm-dense` (13px), `font-mono text-2xs
+  tabular-nums` (11px) for numbers, IDs and builds; no arbitrary
+  `text-[..px]` sizes) and tight padding. Prefer one
   line per item over big cards. Don't put boxes inside boxes. Prefer a thin
   border (`border-line`) to a heavy panel.
 - **Show the relationship.** Show how things connect with links and arrows

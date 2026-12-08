@@ -65,10 +65,3 @@ requests.
 **Needed from the maintainer:** a yes or no on that default. With a yes, the
 change is one `retry` function in `main.tsx` plus deleting the `retry: false`
 lines that then match it.
-
-## Track 3: ui-engineer agent text sizes
-
-`.claude/agents/ui-engineer.md` (line 31) tells agents to use `text-[13px]` and
-`font-mono text-[11px]`. The console now has the tokens `text-sm-dense` (13px)
-and `text-2xs` (11px) and uses them everywhere. Needed from the maintainer:
-update that line to the token names (track 3 may not edit `.claude/`).
