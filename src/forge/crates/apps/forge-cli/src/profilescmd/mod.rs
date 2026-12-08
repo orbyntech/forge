@@ -8,6 +8,9 @@ mod lookups;
 mod profiles;
 mod service_accounts;
 
+#[cfg(test)]
+mod tests;
+
 pub use groups::*;
 use lookups::*;
 pub use profiles::*;

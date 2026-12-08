@@ -62,3 +62,90 @@ mod package_tests {
         assert_eq!(lines.next(), Some(vec!["i1", "docker", "lab-c", "stable", "installed", "running", "notify"]));
     }
 }
+
+mod body_tests {
+    use serde_json::json;
+
+    use super::super::access::user_body;
+    use super::super::settings::{email_test_body, public_address_body, setting_body, tenant_body};
+    use super::super::system::apply_body;
+    use super::super::{TokenFlags, grant, token_body};
+
+    #[test]
+    fn token_bodies_keep_their_wire_form() {
+        let plain = TokenFlags { never_expires: false, elevated: false };
+        let both = TokenFlags { never_expires: true, elevated: true };
+        let scope = "service:0190b6a2-7c3e-7a10-8f00-00000000d001";
+
+        assert_eq!(
+            token_body("ci".into(), None, plain, None).ok(),
+            Some(json!({ "name": "ci", "expires_days": null, "never_expires": false }))
+        );
+        assert_eq!(
+            token_body("ci".into(), Some(30), plain, None).ok(),
+            Some(json!({ "name": "ci", "expires_days": 30, "never_expires": false }))
+        );
+        assert_eq!(
+            token_body(
+                "deploy".into(),
+                None,
+                both,
+                serde_json::from_value(json!([{ "scope": scope, "actions": ["view", "deploy"] }])).ok(),
+            )
+            .ok(),
+            Some(json!({
+                "name": "deploy", "expires_days": null, "never_expires": true, "elevated": true,
+                "restrictions": [{ "scope": scope, "actions": ["view", "deploy"] }],
+            }))
+        );
+    }
+
+    #[test]
+    fn token_grants_keep_their_wire_form() {
+        let scope = "environment:0190b6a2-7c3e-7a10-8f00-00000000d002";
+
+        assert_eq!(
+            serde_json::to_value(grant(scope.into(), " view, health.view ,")).ok(),
+            Some(json!({ "scope": scope, "actions": ["view", "health.view"] }))
+        );
+        assert_eq!(serde_json::to_value(grant(scope.into(), "")).ok(), Some(json!({ "scope": scope, "actions": [] })));
+    }
+
+    #[test]
+    fn user_bodies_keep_their_wire_form() {
+        assert_eq!(
+            user_body("alice".into(), Some("alice@example.com".into()), "Alice".into(), "pw-123456".into()).ok(),
+            Some(json!({
+                "username": "alice", "email": "alice@example.com", "display_name": "Alice", "password": "pw-123456",
+            }))
+        );
+        assert_eq!(
+            user_body("bob".into(), None, String::new(), "pw-654321".into()).ok(),
+            Some(json!({ "username": "bob", "email": null, "display_name": "", "password": "pw-654321" }))
+        );
+    }
+
+    #[test]
+    fn settings_bodies_keep_their_wire_form() {
+        assert_eq!(setting_body("on".into()).ok(), Some(json!({ "value": "on" })));
+        assert_eq!(
+            public_address_body("https://forge.example.com".into()).ok(),
+            Some(json!({ "value": "https://forge.example.com" }))
+        );
+        assert_eq!(email_test_body(Some("ops@example.com".into())).ok(), Some(json!({ "to": "ops@example.com" })));
+        assert_eq!(email_test_body(None).ok(), Some(json!({ "to": null })));
+        assert_eq!(tenant_body("acme".into()).ok(), Some(json!({ "name": "acme" })));
+    }
+
+    #[test]
+    fn apply_bodies_keep_their_wire_form() {
+        assert_eq!(
+            apply_body("1.2.0".into(), "rollout".into(), 1).ok(),
+            Some(json!({ "version": "1.2.0", "agents": "rollout", "batch": 1 }))
+        );
+        assert_eq!(
+            apply_body("1.3.0-rc-01".into(), "none".into(), 5).ok(),
+            Some(json!({ "version": "1.3.0-rc-01", "agents": "none", "batch": 5 }))
+        );
+    }
+}
