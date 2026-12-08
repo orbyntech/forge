@@ -1,14 +1,10 @@
 // Compose stacks and single containers (issue #7). Every reader normalizes
 // the server's JSON so an older server, a missing field or a failed request
 // never crashes a view.
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryKey,
-} from "@tanstack/react-query";
+import { useQuery, type QueryKey } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
+import { useAction } from "./hooks";
 import type { Job } from "./types";
 
 const enc = encodeURIComponent;
@@ -574,18 +570,9 @@ export async function stackLogs(
 
 // ------------------------------------------------------------------ mutations
 
-function useAction<A, R>(
-  fn: (a: A) => Promise<R>,
-  keys: QueryKey[] = [["stacks"], ["stack"], ["jobs"], ["services"]],
-) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: async () => {
-      await Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: k })));
-    },
-  });
-}
+/** Stack mutations refresh stacks, jobs and services, after a success only. */
+const STACK_KEYS: QueryKey[] = [["stacks"], ["stack"], ["jobs"], ["services"]];
+const SUCCESS_ONLY = { successOnly: true } as const;
 
 export const useCreateStack = () =>
   useAction(
@@ -604,6 +591,8 @@ export const useCreateStack = () =>
       if (!stack) throw new Error("The server returned no stack.");
       return { stack, preview: normPreview(o.preview) };
     },
+    STACK_KEYS,
+    SUCCESS_ONLY,
   );
 
 export const useCreateFromTemplate = () =>
@@ -621,6 +610,8 @@ export const useCreateFromTemplate = () =>
       if (!stack) throw new Error("The server returned no stack.");
       return { stack, preview: normPreview(o.preview) };
     },
+    STACK_KEYS,
+    SUCCESS_ONLY,
   );
 
 export const useCreateContainer = () =>
@@ -638,6 +629,8 @@ export const useCreateContainer = () =>
       if (!stack) throw new Error("The server returned no stack.");
       return { stack, preview: normPreview(o.preview), jobs: jobsOf(o.jobs) };
     },
+    STACK_KEYS,
+    SUCCESS_ONLY,
   );
 
 export const useUpdateStack = () =>
@@ -659,6 +652,8 @@ export const useUpdateStack = () =>
       const o = isObj(r) ? r : {};
       return { stack: normStack(o.stack), preview: normPreview(o.preview) };
     },
+    STACK_KEYS,
+    SUCCESS_ONLY,
   );
 
 export const useDeployStack = () =>
@@ -672,6 +667,8 @@ export const useDeployStack = () =>
       services?: string[];
       pull?: boolean;
     }) => jobsOf(await post<unknown>(`/api/v1/stacks/${enc(id)}/deploy`, b)),
+    STACK_KEYS,
+    SUCCESS_ONLY,
   );
 
 export const useStackServiceAction = () =>
@@ -685,11 +682,16 @@ export const useStackServiceAction = () =>
       action: "start" | "stop" | "restart" | "pull";
       services?: string[];
     }) => jobsOf(await post<unknown>(`/api/v1/stacks/${enc(id)}/services`, b)),
+    STACK_KEYS,
+    SUCCESS_ONLY,
   );
 
 export const useRefreshStack = () =>
-  useAction(async (id: string) =>
-    jobsOf(await post<unknown>(`/api/v1/stacks/${enc(id)}/refresh`, {})),
+  useAction(
+    async (id: string) =>
+      jobsOf(await post<unknown>(`/api/v1/stacks/${enc(id)}/refresh`, {})),
+    STACK_KEYS,
+    SUCCESS_ONLY,
   );
 
 export const useDownStack = () =>
@@ -702,10 +704,16 @@ export const useDownStack = () =>
       volumes: boolean;
       server_id?: string;
     }) => jobsOf(await post<unknown>(`/api/v1/stacks/${enc(id)}/down`, b)),
+    STACK_KEYS,
+    SUCCESS_ONLY,
   );
 
 export const useDeleteStack = () =>
-  useAction((id: string) => api<void>("DELETE", `/api/v1/stacks/${enc(id)}`));
+  useAction(
+    (id: string) => api<void>("DELETE", `/api/v1/stacks/${enc(id)}`),
+    STACK_KEYS,
+    SUCCESS_ONLY,
+  );
 
 export const useExposeStack = () =>
   useAction(
@@ -727,6 +735,7 @@ export const useExposeStack = () =>
       return { site: o.site, next: s(o.next) };
     },
     [["stacks"], ["stack"], ["sites"], ["ingress"]],
+    SUCCESS_ONLY,
   );
 
 // ------------------------------------------------------------------ helpers
