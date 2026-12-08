@@ -1,5 +1,5 @@
 import { Check, Download, File as FileIcon, History, Loader2, Pencil, Save, WrapText, X } from "lucide-react";
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
 import {
@@ -89,7 +89,11 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
   const name = baseName(path);
   const canWrite = !root.read_only && root.permissions.write;
 
+  // Each load takes a ticket; a slower, superseded load drops its result.
+  const loads = useRef(0);
   const load = async () => {
+    const ticket = ++loads.current;
+    const current = () => ticket === loads.current;
     setError(null);
     setData(null);
     setConflict(null);
@@ -101,6 +105,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
       const image = kind.kind === "binary" && IMAGE.test(name) && r.size <= 5 * 1024 * 1024;
       const full = editable || image ? await readUpTo(serverId, root.id, path, EDIT_LIMIT * 3) : { bytes: head, size: r.size, version: r.version, eof: r.eof, modified: r.modified_ms };
       const kind2 = IMAGE.test(name) && name.toLowerCase().endsWith(".svg") ? kind : detectText(full.bytes.subarray(0, 8192));
+      if (!current()) return;
       setData({ ...full, kind: kind2 });
       if (kind2.kind === "text") {
         const t = decodeText(full.bytes, kind2);
@@ -109,6 +114,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
         setLang(detectLanguage(name, t.slice(0, 200).split("\n")[0] ?? ""));
       }
     } catch (e) {
+      if (!current()) return;
       if (e instanceof ApiError && e.status === 404 && canWrite) {
         setEditing(true);
         // A new file: created on first save.
@@ -126,7 +132,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the file changes; `load` is a fresh closure (U7 moves this to a query)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the file changes; `load` is a fresh closure and drops superseded results
   }, [serverId, root.id, path]);
 
   const dirty = text !== original;
