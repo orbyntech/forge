@@ -238,7 +238,8 @@ pub(crate) async fn install_runtimes(
             let ok = have.iter().any(|x| {
                 x.package == d.package
                     && x.version == d.version
-                    && (x.status == "installed" || x.status.ends_with("ing"))
+                    && (x.status == forge_core::model::InstallationStatus::Installed
+                        || x.status.as_str().ends_with("ing"))
             });
 
             if !ok {

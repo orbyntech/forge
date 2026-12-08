@@ -139,7 +139,7 @@ fn row(i: &Installation, releases: &BTreeMap<String, Vec<PackageRelease>>) -> Op
         package: i.package.clone(),
         name: pkg.name,
         line: i.version.clone(),
-        status: i.status.clone(),
+        status: i.status.as_str().to_owned(),
         state: i.state.clone(),
         manager: v.manager,
         os_package: v.package,
@@ -183,7 +183,8 @@ pub async fn list(State(state): State<NodesState>, caller: Caller) -> ApiResult<
 }
 
 fn checkable(i: &Installation) -> bool {
-    i.status == "installed" && forge_catalog::find(&i.package).is_some_and(forge_catalog::updatable)
+    i.status == forge_core::model::InstallationStatus::Installed
+        && forge_catalog::find(&i.package).is_some_and(forge_catalog::updatable)
 }
 
 /// Asks every node the caller manages for fresh build facts.
@@ -268,12 +269,12 @@ async fn start_update(
         return Err(ApiError::conflict(format!("{build} is not newer than the installed {}", v.installed)));
     }
 
-    if inst.status.ends_with("ing") {
+    if inst.status.as_str().ends_with("ing") {
         return Err(ApiError::conflict(format!("{} is {}; wait for it to finish", inst.package, inst.status)));
     }
 
     let mut busy = inst.clone();
-    busy.status = "updating".into();
+    busy.status = forge_core::model::InstallationStatus::Updating;
     busy.updated_at = state.clock.now();
     state.store.put_installation(&busy).await?;
 

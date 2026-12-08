@@ -25,6 +25,7 @@ pub mod log_text;
 pub mod logs;
 pub mod mail;
 pub mod model;
+mod model_enums;
 pub mod node_commands;
 pub mod node_logs;
 pub mod notifications;

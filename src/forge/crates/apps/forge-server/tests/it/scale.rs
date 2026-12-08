@@ -123,7 +123,7 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
                 package: pkg.into(),
                 version: "distro".into(),
                 params: BTreeMap::new(),
-                status: "installed".into(),
+                status: forge_core::model::InstallationStatus::Installed,
                 state: Some("running".into()),
                 env: BTreeMap::new(),
                 last_job_id: None,

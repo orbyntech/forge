@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_core::model::{AgentStatus, PackageVersions};
+use forge_core::model::{AgentStatus, InstallationStatus, PackageVersions};
 use forge_core::ports::{InstallationRepository, ServerRepository};
 use forge_core::{Action, Clock, InstallationId, ServerId};
 use forge_jobs::{JobHandler, StepContext, StepError};
@@ -50,15 +50,15 @@ pub struct PackageJob {
 
 /// Status shown while an action runs.
 #[must_use]
-pub fn busy_status(action: &str) -> &'static str {
+pub fn busy_status(action: &str) -> InstallationStatus {
     match action {
-        "install" => "installing",
-        "uninstall" => "removing",
-        "start" => "starting",
-        "stop" => "stopping",
-        "restart" => "restarting",
-        "upgrade" => "updating",
-        _ => "checking",
+        "install" => InstallationStatus::Installing,
+        "uninstall" => InstallationStatus::Removing,
+        "start" => InstallationStatus::Starting,
+        "stop" => InstallationStatus::Stopping,
+        "restart" => InstallationStatus::Restarting,
+        "upgrade" => InstallationStatus::Updating,
+        _ => InstallationStatus::Checking,
     }
 }
 
@@ -96,7 +96,7 @@ impl PackageJob {
 
         self.update(&p, ctx, |i| {
             if !forge_catalog::READ_ONLY_ACTIONS.contains(&action.as_str()) {
-                i.status = busy_status(&action).into();
+                i.status = busy_status(&action);
             }
 
             i.last_error = None;
@@ -162,9 +162,9 @@ impl PackageJob {
             let failed_install = p.action == "install";
             self.update(&p, ctx, |i| {
                 if failed_install {
-                    i.status = "failed".into();
-                } else if i.status.ends_with("ing") {
-                    i.status = "installed".into();
+                    i.status = InstallationStatus::Failed;
+                } else if i.status.as_str().ends_with("ing") {
+                    i.status = InstallationStatus::Installed;
                 }
 
                 i.last_error = Some(message.clone());
@@ -195,7 +195,12 @@ impl PackageJob {
         }
 
         self.update(&p, ctx, |i| {
-            i.status = if state.as_deref() == Some("not-installed") { "missing".into() } else { "installed".into() };
+            i.status = if state.as_deref() == Some("not-installed") {
+                InstallationStatus::Missing
+            } else {
+                InstallationStatus::Installed
+            };
+
             i.state = state.clone();
 
             if !env.is_empty() {
@@ -246,7 +251,7 @@ impl PackageJob {
             });
 
             if upgraded {
-                i.status = "installed".into();
+                i.status = InstallationStatus::Installed;
 
                 if run_state.is_some() {
                     i.state.clone_from(&run_state);
@@ -323,8 +328,8 @@ mod tests {
 
     #[test]
     fn busy_statuses() {
-        assert_eq!(busy_status("install"), "installing");
-        assert_eq!(busy_status("uninstall"), "removing");
-        assert_eq!(busy_status("status"), "checking");
+        assert_eq!(busy_status("install").as_str(), "installing");
+        assert_eq!(busy_status("uninstall").as_str(), "removing");
+        assert_eq!(busy_status("status").as_str(), "checking");
     }
 }

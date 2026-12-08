@@ -169,7 +169,10 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
         let installed = state.store.list_installations(Some(id)).await?;
 
         for dep in v.package.requires {
-            if !installed.iter().any(|i| i.package == *dep && i.status == "installed") {
+            if !installed
+                .iter()
+                .any(|i| i.package == *dep && i.status == forge_core::model::InstallationStatus::Installed)
+            {
                 let dep_name = forge_catalog::find(dep).map_or(*dep, |p| p.name);
                 return Err(ApiError::conflict(format!(
                     "{} needs {dep_name} on {} first",
@@ -178,8 +181,9 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
             }
         }
 
-        if let Some(busy) =
-            installed.iter().find(|i| i.package == v.package.id && i.version == v.version && i.status.ends_with("ing"))
+        if let Some(busy) = installed
+            .iter()
+            .find(|i| i.package == v.package.id && i.version == v.version && i.status.as_str().ends_with("ing"))
         {
             return Err(ApiError::conflict(format!(
                 "{} is already {} on {}",
@@ -212,7 +216,7 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
                 package: v.package.id.to_owned(),
                 version: v.version.to_owned(),
                 params: BTreeMap::new(),
-                status: "pending".into(),
+                status: forge_core::model::InstallationStatus::Pending,
                 state: None,
                 env: BTreeMap::new(),
                 last_job_id: None,
@@ -223,7 +227,7 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
                 updated_at: now,
             });
         inst.params.clone_from(&params);
-        inst.status = busy_status("install").into();
+        inst.status = busy_status("install");
         inst.updated_at = now;
         state.store.put_installation(&inst).await?;
         let job = submit(state, caller, &inst, "install").await?;
@@ -263,7 +267,7 @@ pub async fn action(
     let needed = if read_only { Action::ServerManage } else { Action::PackageManage };
     caller.authorize(needed, EntityRef::server(inst.server_id)).await?;
 
-    if inst.status.ends_with("ing") && !read_only {
+    if inst.status.as_str().ends_with("ing") && !read_only {
         return Err(ApiError::conflict(format!("{} is {}; wait for it to finish", inst.package, inst.status)));
     }
 
@@ -271,7 +275,7 @@ pub async fn action(
     // status check keeps the current status, e.g. `failed`.
     if !read_only {
         let mut busy = inst.clone();
-        busy.status = busy_status(&req.action).into();
+        busy.status = busy_status(&req.action);
         busy.updated_at = state.clock.now();
         state.store.put_installation(&busy).await?;
     }
