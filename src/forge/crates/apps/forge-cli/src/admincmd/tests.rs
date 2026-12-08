@@ -67,6 +67,8 @@ mod body_tests {
     use serde_json::json;
 
     use super::super::access::user_body;
+    use super::super::node_extra::{priority_body, signal_body};
+    use super::super::packages::{action_body, policy_body, update_body};
     use super::super::settings::{email_test_body, public_address_body, setting_body, tenant_body};
     use super::super::system::apply_body;
     use super::super::{TokenFlags, grant, token_body};
@@ -147,5 +149,32 @@ mod body_tests {
             apply_body("1.3.0-rc-01".into(), "none".into(), 5).ok(),
             Some(json!({ "version": "1.3.0-rc-01", "agents": "none", "batch": 5 }))
         );
+    }
+
+    #[test]
+    fn process_bodies_keep_their_wire_form() {
+        assert_eq!(
+            signal_body(1_700_000_000, "kill".into(), true).ok(),
+            Some(json!({ "start_time": 1_700_000_000_u64, "signal": "kill", "tree": true }))
+        );
+        assert_eq!(
+            signal_body(1_700_000_000, "term".into(), false).ok(),
+            Some(json!({ "start_time": 1_700_000_000_u64, "signal": "term", "tree": false }))
+        );
+        assert_eq!(
+            priority_body(1_700_000_000, Some(-5), None).ok(),
+            Some(json!({ "start_time": 1_700_000_000_u64, "nice": -5, "class": null }))
+        );
+        assert_eq!(
+            priority_body(1_700_000_000, None, Some("high".into())).ok(),
+            Some(json!({ "start_time": 1_700_000_000_u64, "nice": null, "class": "high" }))
+        );
+    }
+
+    #[test]
+    fn package_bodies_keep_their_wire_form() {
+        assert_eq!(update_body("27.3.1-1".into()).ok(), Some(json!({ "build": "27.3.1-1" })));
+        assert_eq!(policy_body("auto_patch".into()).ok(), Some(json!({ "update_policy": "auto_patch" })));
+        assert_eq!(action_body("restart".into()).ok(), Some(json!({ "action": "restart" })));
     }
 }

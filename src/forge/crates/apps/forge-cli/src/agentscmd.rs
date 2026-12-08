@@ -251,3 +251,6 @@ pub async fn run(g: &Global, cmd: AgentsCmd) -> Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

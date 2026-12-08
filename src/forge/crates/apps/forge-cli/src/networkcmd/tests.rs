@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use forge_catalog::fabric::{FabricMode, FabricSpec};
 
+use super::fetch::suggest_body;
 use super::spec::{SetArgs, merged_spec, parse_endpoint};
 use super::views::Suggestion;
 
@@ -56,4 +57,10 @@ fn a_saved_network_keeps_what_the_flags_leave_out() {
     let mut a = args();
     a.subnet = Some("8.8.0.0/16".parse().unwrap());
     assert!(merged_spec(Some(saved), a, None).is_err(), "a public subnet is refused before sending");
+}
+
+#[test]
+fn suggest_bodies_keep_their_wire_form() {
+    assert_eq!(suggest_body(16).ok(), Some(serde_json::json!({ "prefix": 16 })));
+    assert_eq!(suggest_body(24).ok(), Some(serde_json::json!({ "prefix": 24 })));
 }

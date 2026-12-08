@@ -325,3 +325,6 @@ async fn call(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -36,3 +36,38 @@ fn command_results_are_readable() {
     assert_eq!(command_result("x", &json!("active\n")), json!("active"));
     assert_eq!(command_result("x", &json!("{\"active\":true}")), json!({ "active": true }));
 }
+
+mod body_tests {
+    use serde_json::json;
+
+    use super::super::dns::suffix_body;
+    use super::super::nodes::{dns_name_body, rename_body, revoke_body, tags_body};
+
+    #[test]
+    fn node_bodies_keep_their_wire_form() {
+        assert_eq!(tags_body(vec!["web".into(), "prod".into()]).ok(), Some(json!({ "tags": ["web", "prod"] })));
+        assert_eq!(tags_body(Vec::new()).ok(), Some(json!({ "tags": [] })));
+        assert_eq!(rename_body("Web 1".into()).ok(), Some(json!({ "name": "Web 1" })));
+        assert_eq!(rename_body(String::new()).ok(), Some(json!({ "name": "" })));
+        assert_eq!(dns_name_body("web-1".into()).ok(), Some(json!({ "label": "web-1" })));
+        assert_eq!(dns_name_body(String::new()).ok(), Some(json!({ "label": "" })));
+    }
+
+    #[test]
+    fn revoke_bodies_keep_their_wire_form() {
+        assert_eq!(
+            revoke_body("lab-a".into(), Some("123456".into())).ok(),
+            Some(json!({ "confirm_hostname": "lab-a", "totp_code": "123456" }))
+        );
+        assert_eq!(
+            revoke_body("lab-a".into(), None).ok(),
+            Some(json!({ "confirm_hostname": "lab-a", "totp_code": null }))
+        );
+    }
+
+    #[test]
+    fn suffix_bodies_keep_their_wire_form() {
+        assert_eq!(suffix_body("home.arpa".into()).ok(), Some(json!({ "suffix": "home.arpa" })));
+        assert_eq!(suffix_body(String::new()).ok(), Some(json!({ "suffix": "" })));
+    }
+}
