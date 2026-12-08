@@ -2,4 +2,5 @@
 //! ingress profiles and DNS, TLS certificates and their renewal. Services
 //! take ports; the HTTP handlers stay in `forge-server`.
 
+pub mod certificates;
 pub mod endpoints;
