@@ -76,15 +76,23 @@ const REGISTRY_COLS: &[Col] = &[
     ("PUSH", "/allow_push"),
 ];
 
+/// The body of `POST /api/v1/registries` and `PUT /api/v1/registries/{id}`;
+/// `secret` is what `--secret-stdin` read.
+pub(super) fn registry_body(name: String, f: RegistryFlags, secret: Option<String>) -> Result<Value> {
+    Ok(json!({
+        "name": name, "kind": f.kind, "host": f.host, "username": f.username,
+        "secret": secret, "allow_push": f.allow_push,
+    }))
+}
+
 pub async fn registries(g: &Global, cmd: RegistriesCmd) -> Result<()> {
     const PATH: &str = "/api/v1/registries";
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
     let body = |name: String, f: RegistryFlags| -> Result<Value> {
-        Ok(json!({
-            "name": name, "kind": f.kind, "host": f.host, "username": f.username,
-            "secret": read_secret(f.secret_stdin)?, "allow_push": f.allow_push,
-        }))
+        let secret = read_secret(f.secret_stdin)?;
+
+        registry_body(name, f, secret)
     };
 
     match cmd {

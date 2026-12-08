@@ -95,16 +95,21 @@ pub async fn dns(g: &Global, cmd: DnsCmd) -> Result<()> {
             let v = match c {
                 SuffixCmd::Get => api.get("/api/v1/names/suffix").await?,
                 SuffixCmd::Set { suffix } => {
-                    api.call(reqwest::Method::PUT, "/api/v1/names/suffix", Some(&json!({ "suffix": suffix }))).await?
+                    api.call(reqwest::Method::PUT, "/api/v1/names/suffix", Some(&suffix_body(suffix)?)).await?
                 }
                 SuffixCmd::Reset => {
-                    api.call(reqwest::Method::PUT, "/api/v1/names/suffix", Some(&json!({ "suffix": "" }))).await?
+                    api.call(reqwest::Method::PUT, "/api/v1/names/suffix", Some(&suffix_body(String::new())?)).await?
                 }
             };
 
             show(g, &v, Some(SUFFIX_COLS))
         }
     }
+}
+
+/// The body of `PUT /api/v1/names/suffix`; empty clears the runtime setting.
+pub(super) fn suffix_body(suffix: String) -> Result<Value> {
+    Ok(json!({ "suffix": suffix }))
 }
 
 pub(crate) fn urlencoding(s: &str) -> String {

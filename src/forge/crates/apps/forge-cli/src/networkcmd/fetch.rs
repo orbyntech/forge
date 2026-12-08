@@ -20,8 +20,13 @@ pub(super) async fn view(api: &mut Api, id: &str) -> Result<(Value, FabricView)>
     Ok((raw, parsed))
 }
 
+/// The body of `POST /api/v1/clusters/{id}/fabric/suggest`.
+pub(super) fn suggest_body(prefix: u8) -> Result<Value> {
+    Ok(json!({ "prefix": prefix }))
+}
+
 pub(super) async fn suggestion(api: &mut Api, id: &str, prefix: u8) -> Result<(Value, Suggestion)> {
-    let raw = api.post(&format!("/api/v1/clusters/{}/fabric/suggest", enc(id)), &json!({ "prefix": prefix })).await?;
+    let raw = api.post(&format!("/api/v1/clusters/{}/fabric/suggest", enc(id)), &suggest_body(prefix)?).await?;
     let parsed = serde_json::from_value(raw.clone())
         .map_err(|e| CliError::new(Exit::General, format!("the server's suggestion: {e}")))?;
 

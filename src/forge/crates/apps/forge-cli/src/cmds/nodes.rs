@@ -207,7 +207,7 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
             };
 
             let v = match wanted {
-                Some(tags) => api.call(reqwest::Method::PUT, &path, Some(&json!({ "tags": tags }))).await?,
+                Some(tags) => api.call(reqwest::Method::PUT, &path, Some(&tags_body(tags)?)).await?,
                 None => json!({ "tags": current }),
             };
 
@@ -257,14 +257,14 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
         NodesCmd::Rename { node, name } => {
             let id = resolve_node(&mut api, &node).await?["id"].as_str().unwrap_or_default().to_owned();
             let v = api
-                .call(reqwest::Method::PUT, &format!("/api/v1/servers/{id}/name"), Some(&json!({ "name": name })))
+                .call(reqwest::Method::PUT, &format!("/api/v1/servers/{id}/name"), Some(&rename_body(name)?))
                 .await?;
             show(g, &v, None)
         }
         NodesCmd::DnsName { node, label } => {
             let id = resolve_node(&mut api, &node).await?["id"].as_str().unwrap_or_default().to_owned();
             let v = api
-                .call(reqwest::Method::PUT, &format!("/api/v1/servers/{id}/dns-name"), Some(&json!({ "label": label })))
+                .call(reqwest::Method::PUT, &format!("/api/v1/servers/{id}/dns-name"), Some(&dns_name_body(label)?))
                 .await?;
             show(g, &v, None)
         }
@@ -327,7 +327,7 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
                 }
             };
 
-            let body = json!({ "confirm_hostname": hostname, "totp_code": code });
+            let body = revoke_body(hostname.clone(), code)?;
 
             if remove {
                 api.call(reqwest::Method::DELETE, &format!("/api/v1/servers/{id}"), Some(&body)).await?;
@@ -338,6 +338,27 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
             show(g, &v, None)
         }
     }
+}
+
+/// The body of `PUT /api/v1/tags/server/{id}`.
+pub(super) fn tags_body(tags: Vec<String>) -> Result<Value> {
+    Ok(json!({ "tags": tags }))
+}
+
+/// The body of `PUT /api/v1/servers/{id}/name`.
+pub(super) fn rename_body(name: String) -> Result<Value> {
+    Ok(json!({ "name": name }))
+}
+
+/// The body of `PUT /api/v1/servers/{id}/dns-name`.
+pub(super) fn dns_name_body(label: String) -> Result<Value> {
+    Ok(json!({ "label": label }))
+}
+
+/// The body of `POST /api/v1/servers/{id}/revoke` and `DELETE
+/// /api/v1/servers/{id}`: the typed host name and the one-time code.
+pub(super) fn revoke_body(confirm_hostname: String, totp_code: Option<String>) -> Result<Value> {
+    Ok(json!({ "confirm_hostname": confirm_hostname, "totp_code": totp_code }))
 }
 
 /// Keeps the nodes in cluster `id`.

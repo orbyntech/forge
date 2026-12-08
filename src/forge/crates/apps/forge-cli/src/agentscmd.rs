@@ -64,6 +64,44 @@ pub enum AgentsCmd {
     },
 }
 
+/// The window flags of `forge agents auto-update`; unset ones keep the
+/// stored value.
+pub(crate) struct WindowFlags {
+    pub days: Option<Vec<String>>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub batch: Option<usize>,
+}
+
+/// The body of `PUT /api/v1/agents/auto-update`: the flags given, the rest
+/// from `cur`, the stored setting.
+pub(crate) fn auto_update_body(enabled: bool, f: WindowFlags, cur: &Value) -> Result<Value> {
+    Ok(json!({
+        "enabled": enabled,
+        "days": f.days.unwrap_or_else(|| {
+            cur["days"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(str::to_owned)).collect()
+        }),
+        // A setting never saved reads back as "" / 0: use the defaults then.
+        "start": f.start.unwrap_or_else(|| cur["start"].as_str().filter(|s| !s.is_empty()).unwrap_or("02:00").to_owned()),
+        "end": f.end.unwrap_or_else(|| cur["end"].as_str().filter(|s| !s.is_empty()).unwrap_or("05:00").to_owned()),
+        "batch": f.batch
+            .or_else(|| cur["batch"].as_u64().filter(|b| *b > 0).and_then(|b| usize::try_from(b).ok()))
+            .unwrap_or(1),
+    }))
+}
+
+/// The body of `POST /api/v1/agents/rollouts`: node ids from the server's
+/// node list.
+pub(crate) fn rollout_body(ids: &[String], batch: usize) -> Result<Value> {
+    Ok(json!({ "server_ids": ids, "batch": batch }))
+}
+
+/// The body of `POST /api/v1/agents/update`: node ids from the server's node
+/// list; empty means every outdated online Linux node.
+pub(crate) fn update_body(ids: &[String]) -> Result<Value> {
+    Ok(json!({ "server_ids": ids }))
+}
+
 pub async fn run(g: &Global, cmd: AgentsCmd) -> Result<()> {
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
@@ -85,18 +123,7 @@ pub async fn run(g: &Global, cmd: AgentsCmd) -> Result<()> {
                 cur["enabled"].as_bool().unwrap_or(false)
             };
 
-            let body = json!({
-                "enabled": enabled,
-                "days": days.unwrap_or_else(|| {
-                    cur["days"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(str::to_owned)).collect()
-                }),
-                // A setting never saved reads back as "" / 0: use the defaults then.
-                "start": start.unwrap_or_else(|| cur["start"].as_str().filter(|s| !s.is_empty()).unwrap_or("02:00").to_owned()),
-                "end": end.unwrap_or_else(|| cur["end"].as_str().filter(|s| !s.is_empty()).unwrap_or("05:00").to_owned()),
-                "batch": batch
-                    .or_else(|| cur["batch"].as_u64().filter(|b| *b > 0).and_then(|b| usize::try_from(b).ok()))
-                    .unwrap_or(1),
-            });
+            let body = auto_update_body(enabled, WindowFlags { days, start, end, batch }, &cur)?;
             confirm(
                 g,
                 yes,
@@ -160,7 +187,7 @@ pub async fn run(g: &Global, cmd: AgentsCmd) -> Result<()> {
             )?;
 
             if let Some(batch) = canary {
-                let r = api.post("/api/v1/agents/rollouts", &json!({ "server_ids": ids, "batch": batch })).await?;
+                let r = api.post("/api/v1/agents/rollouts", &rollout_body(&ids, batch)?).await?;
                 let job = r["job"]["id"].as_str().unwrap_or_default().to_owned();
 
                 if !wait {
@@ -179,7 +206,7 @@ pub async fn run(g: &Global, cmd: AgentsCmd) -> Result<()> {
                 return Ok(());
             }
 
-            let r = api.post("/api/v1/agents/update", &json!({ "server_ids": ids })).await?;
+            let r = api.post("/api/v1/agents/update", &update_body(&ids)?).await?;
 
             if !wait {
                 out::result(g.output, &r, None);

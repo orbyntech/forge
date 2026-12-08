@@ -2,7 +2,7 @@
 
 use clap::Subcommand;
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::cmds::confirm;
 use crate::error::{CliError, Exit, Result};
@@ -166,9 +166,8 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             };
 
             confirm(g, yes, &format!("Update installation {installation} to {build}?"))?;
-            let v = api
-                .post(&format!("/api/v1/installations/{}/update", enc(&installation)), &json!({ "build": build }))
-                .await?;
+            let v =
+                api.post(&format!("/api/v1/installations/{}/update", enc(&installation)), &update_body(build)?).await?;
             show(g, &v, None)
         }
         PackagesCmd::Policy { installation, policy, yes } => {
@@ -178,7 +177,7 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
                 &api.call(
                     Method::PUT,
                     &format!("/api/v1/installations/{}/policy", enc(&installation)),
-                    Some(&json!({ "update_policy": policy })),
+                    Some(&policy_body(policy)?),
                 )
                 .await?,
                 None,
@@ -187,7 +186,7 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
         PackagesCmd::Action { installation, action, yes } => {
             confirm(g, yes, &format!("Run `{action}` on installation {installation}?"))?;
             let v = api
-                .post(&format!("/api/v1/installations/{}/actions", enc(&installation)), &json!({ "action": action }))
+                .post(&format!("/api/v1/installations/{}/actions", enc(&installation)), &action_body(action)?)
                 .await?;
             show(g, &v, None)
         }
@@ -206,4 +205,19 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             )
         }
     }
+}
+
+/// The body of `POST /api/v1/installations/{id}/update`.
+pub(super) fn update_body(build: String) -> Result<Value> {
+    Ok(json!({ "build": build }))
+}
+
+/// The body of `PUT /api/v1/installations/{id}/policy`.
+pub(super) fn policy_body(update_policy: String) -> Result<Value> {
+    Ok(json!({ "update_policy": update_policy }))
+}
+
+/// The body of `POST /api/v1/installations/{id}/actions`.
+pub(super) fn action_body(action: String) -> Result<Value> {
+    Ok(json!({ "action": action }))
 }

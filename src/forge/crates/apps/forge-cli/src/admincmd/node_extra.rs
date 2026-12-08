@@ -165,6 +165,16 @@ pub(crate) async fn process_start(api: &mut Api, id: &str, pid: u32, given: Opti
         })
 }
 
+/// The body of `POST /api/v1/servers/{id}/processes/{pid}/signal`.
+pub(super) fn signal_body(start_time: u64, signal: String, tree: bool) -> Result<Value> {
+    Ok(json!({ "start_time": start_time, "signal": signal, "tree": tree }))
+}
+
+/// The body of `POST /api/v1/servers/{id}/processes/{pid}/priority`.
+pub(super) fn priority_body(start_time: u64, nice: Option<i32>, class: Option<String>) -> Result<Value> {
+    Ok(json!({ "start_time": start_time, "nice": nice, "class": class }))
+}
+
 /// `from=&to=` for the last `hours` hours (clamped to 1-9600).
 pub(crate) fn window(hours: u32) -> String {
     let now = std::time::SystemTime::now()
@@ -237,7 +247,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
             let (started, name) = process_start(&mut api, &id, pid, start_time).await?;
             let what = if tree { "and its descendants " } else { "" };
             confirm(g, yes, &format!("Send `{signal}` to process {pid} ({name}) {what}on {node}?"))?;
-            let body = json!({ "start_time": started, "signal": signal, "tree": tree });
+            let body = signal_body(started, signal, tree)?;
             show(g, &api.post(&format!("/api/v1/servers/{id}/processes/{pid}/signal"), &body).await?, None)
         }
         NodeExtraCmd::Priority { node, pid, nice, class, start_time } => {
@@ -247,7 +257,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
 
             let id = node_id(&mut api, &node).await?;
             let (started, _) = process_start(&mut api, &id, pid, start_time).await?;
-            let body = json!({ "start_time": started, "nice": nice, "class": class });
+            let body = priority_body(started, nice, class)?;
             show(g, &api.post(&format!("/api/v1/servers/{id}/processes/{pid}/priority"), &body).await?, None)
         }
         NodeExtraCmd::Connectivity { node, probe } => {

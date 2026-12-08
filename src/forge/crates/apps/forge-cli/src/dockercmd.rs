@@ -155,6 +155,11 @@ const ENDPOINT_COLS: &[Col] = &[
 const CATALOG_COLS: &[Col] =
     &[("METHOD", "/method"), ("PATH", "/path"), ("CLASS", "/class"), ("ACTION", "/action"), ("OP", "/op")];
 
+/// The body of `POST /api/v1/servers/{id}/containers` for `inspect`.
+pub(crate) fn inspect_body(container: String, reveal_env: bool) -> Result<Value> {
+    Ok(json!({ "op": "inspect", "id": container, "reveal_env": reveal_env }))
+}
+
 fn endpoint_path(id: &str) -> String {
     format!("/api/v1/servers/{}/docker/endpoint", enc(id))
 }
@@ -184,7 +189,7 @@ pub async fn run(g: &Global, cmd: DockerCmd) -> Result<()> {
         }
         DockerCmd::Inspect { node, container, reveal_env } => {
             let id = node_id(&mut api, &node).await?;
-            let body = json!({ "op": "inspect", "id": container, "reveal_env": reveal_env });
+            let body = inspect_body(container, reveal_env)?;
             let v = api.post(&format!("/api/v1/servers/{}/containers", enc(&id)), &body).await?;
 
             // Environment values are often secrets.
