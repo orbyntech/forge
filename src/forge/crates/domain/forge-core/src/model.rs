@@ -8,7 +8,7 @@ use crate::clock::Timestamp;
 use crate::ids::*;
 pub use crate::model_enums::{
     ApprovalStatus, COMPOSE_SERVICE_RUNTIME, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus, Runtime,
-    ServiceRuntime, StackNodeStatus,
+    ServiceRuntime, StackJobOp, StackNodeStatus, StackServiceAction,
 };
 
 // ---------------------------------------------------------------- tenancy

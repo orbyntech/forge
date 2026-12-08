@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use forge_catalog::stacks::{StackOp, interpolate, project_name, with_dependencies};
 use forge_catalog::swarm::RegistryAuth;
 use forge_core::files::FileRepository;
-use forge_core::model::{AgentStatus, Service, ServiceInstance, StackNodeStatus};
+use forge_core::model::{AgentStatus, Service, ServiceInstance, StackJobOp, StackNodeStatus, StackServiceAction};
 use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, TenancyRepository};
 use forge_core::registries::image_host;
 use forge_core::stacks::{Stack, StackNode, StackRepository};
@@ -40,7 +40,7 @@ const COMMAND_TTL: Duration = Duration::from_secs(120);
 pub struct Payload {
     pub stack_id: StackId,
     pub server_id: ServerId,
-    pub op: String,
+    pub op: StackJobOp,
     #[serde(default)]
     pub revision: i64,
     #[serde(default)]
@@ -48,7 +48,7 @@ pub struct Payload {
     #[serde(default)]
     pub pull: bool,
     #[serde(default)]
-    pub action: String,
+    pub action: StackServiceAction,
     #[serde(default)]
     pub volumes: bool,
     #[serde(default)]
@@ -127,12 +127,14 @@ fn fatal(e: impl std::fmt::Display) -> StepError {
 
 /// Node status while an operation runs.
 fn busy(p: &Payload) -> Option<StackNodeStatus> {
-    match (p.op.as_str(), p.action.as_str()) {
-        ("deploy", _) => Some(StackNodeStatus::Deploying),
-        ("down", _) => Some(StackNodeStatus::Removing),
-        ("service", "stop") => Some(StackNodeStatus::Stopping),
-        ("service", "start" | "restart") => Some(StackNodeStatus::Starting),
-        ("service", "pull") => Some(StackNodeStatus::Pulling),
+    match (&p.op, &p.action) {
+        (StackJobOp::Deploy, _) => Some(StackNodeStatus::Deploying),
+        (StackJobOp::Down, _) => Some(StackNodeStatus::Removing),
+        (StackJobOp::Service, StackServiceAction::Stop) => Some(StackNodeStatus::Stopping),
+        (StackJobOp::Service, StackServiceAction::Start | StackServiceAction::Restart) => {
+            Some(StackNodeStatus::Starting)
+        }
+        (StackJobOp::Service, StackServiceAction::Pull) => Some(StackNodeStatus::Pulling),
         _ => None,
     }
 }
@@ -271,8 +273,8 @@ impl StackJob {
         let project = project_name(&ns, &stack.name);
         let dir = stack_dir(stack.dir.as_deref(), &ns, &stack.name);
 
-        let op = match p.op.as_str() {
-            "deploy" => {
+        let op = match &p.op {
+            StackJobOp::Deploy => {
                 let rev = self
                     .stacks
                     .get_revision(stack.id, p.revision)
@@ -327,8 +329,8 @@ impl StackJob {
 
                 return Ok((op, all, images));
             }
-            "service" => {
-                let registry_auths = if p.action == "pull" {
+            StackJobOp::Service => {
+                let registry_auths = if p.action == StackServiceAction::Pull {
                     let images = self.deployed_images(p, &stack).await?;
 
                     self.registry_auths(stack.workspace_id, &images).await?
@@ -339,15 +341,15 @@ impl StackJob {
                 StackOp::Service {
                     project,
                     dir,
-                    action: p.action.clone(),
+                    action: p.action.as_str().to_owned(),
                     services: p.services.clone(),
                     registry_auths,
                 }
             }
-            "down" => StackOp::Down { project, dir, volumes: p.volumes },
-            "ps" => StackOp::Ps { project, dir },
-            "logs" => StackOp::Logs { project, dir, service: p.service.clone(), tail: p.tail },
-            other => return Err(fatal(format!("unknown stack operation `{other}`"))),
+            StackJobOp::Down => StackOp::Down { project, dir, volumes: p.volumes },
+            StackJobOp::Ps => StackOp::Ps { project, dir },
+            StackJobOp::Logs => StackOp::Logs { project, dir, service: p.service.clone(), tail: p.tail },
+            other @ StackJobOp::Other(_) => return Err(fatal(format!("unknown stack operation `{other}`"))),
         };
 
         Ok((op, Vec::new(), Vec::new()))
@@ -363,7 +365,7 @@ impl StackJob {
         let (op, services, images) = match self.build_op(&p).await {
             Ok(x) => x,
             Err(e) => {
-                if p.op == "deploy" {
+                if p.op == StackJobOp::Deploy {
                     let msg = match &e {
                         StepError::Fatal(m) | StepError::Retryable(m) => m.clone(),
                     };
@@ -378,7 +380,7 @@ impl StackJob {
         op.validate().map_err(fatal)?;
         ctx.set_state("services", json!(services));
 
-        if p.op == "deploy" {
+        if p.op == StackJobOp::Deploy {
             ctx.set_state("images", json!(images));
         }
 
@@ -413,15 +415,15 @@ impl StackJob {
             }
         };
 
-        let wait = match p.op.as_str() {
-            "deploy" | "down" => Duration::from_secs(35 * 60),
-            "service" if p.action == "pull" => Duration::from_secs(35 * 60),
+        let wait = match p.op {
+            StackJobOp::Deploy | StackJobOp::Down => Duration::from_secs(35 * 60),
+            StackJobOp::Service if p.action == StackServiceAction::Pull => Duration::from_secs(35 * 60),
             _ => Duration::from_secs(150),
         };
 
         let result = self.hub.wait(&op, wait).await.ok_or_else(|| retry("the node did not report a result in time"))?;
         if !result.ok {
-            if p.op == "deploy" {
+            if p.op == StackJobOp::Deploy {
                 self.deploy_failed(&p, ctx, &result.error).await?;
             } else if busy(&p).is_some() {
                 self.set_status(&p, ctx, Some(StackNodeStatus::Deployed), Some(result.error.clone())).await?;
@@ -441,13 +443,13 @@ impl StackJob {
         let out = ctx.state_value("output").cloned().unwrap_or(Value::Null);
         let now = self.clock.now();
 
-        match p.op.as_str() {
-            "logs" => Ok(()),
-            "down" => {
+        match p.op {
+            StackJobOp::Logs => Ok(()),
+            StackJobOp::Down => {
                 self.stacks.delete_node(p.stack_id, p.server_id).await.map_err(retry)?;
                 self.deregister(&p).await
             }
-            "deploy" => {
+            StackJobOp::Deploy => {
                 let services: Vec<String> = ctx
                     .state_value("services")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -686,11 +688,11 @@ mod tests {
         let p = |op: &str, action: &str| Payload {
             stack_id: StackId::new(),
             server_id: ServerId::new(),
-            op: op.into(),
+            op: StackJobOp::from_name(op),
             revision: 1,
             services: Vec::new(),
             pull: false,
-            action: action.into(),
+            action: StackServiceAction::from_name(action),
             volumes: false,
             service: String::new(),
             tail: 0,
