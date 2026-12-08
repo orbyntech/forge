@@ -740,4 +740,4 @@ its own.
 | S15 | `forge-cli` by command group | L | Open |
 | S16 | `forge-file-gateway` as a library | S | Open |
 | S17 | Group `forge-core` by feature | M | Open |
-| U | Web console items U1 to U10 | L | In progress: U1 done |
+| U | Web console items U1 to U10 | L | In progress: U1 done, U2 started |

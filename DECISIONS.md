@@ -244,6 +244,7 @@ many of them read:
 | D-213 | The enrollment limit per address is a config-file setting | In force |
 | D-214 | An idle heartbeat is held for a random 80–100 % of `heartbeat_hold_secs` | In force |
 | D-280 | The console's linter runs from its own package, `src/console/lint` | In force |
+| D-281 | Console unit tests run with Vitest in Node | In force |
 
 ## Entries
 
@@ -1943,3 +1944,9 @@ many of them read:
 **Decision.** `npm run lint` runs ESLint 10 with typescript-eslint, `eslint-plugin-react-hooks` and `globals` (all MIT) from `src/console/lint/`, which has its own `package.json`, lock file and TypeScript 6. It also runs `lint/unused-exports.mjs`, which fails on a new export no module imports, against a baseline that only shrinks.
 **Why.** typescript-eslint needs TypeScript 6 or older, and the console builds with TypeScript 7, which has no JavaScript API. oxlint and knip were tried first; their prebuilt binaries need AVX2, so they cannot run on every developer machine.
 **Notes.** React Compiler rules of the hooks plugin are off for now; they flag the effects U4 and U7 remove.
+
+## D-281 Console unit tests run with Vitest in Node
+
+**Status.** In force.
+**Decision.** `npm test` in `src/console` runs Vitest (MIT), a dev dependency that reuses the Vite config. Tests are `*.test.ts` files next to the code and run in Node, with no DOM library: they cover pure logic, and stub `fetch`, `document` or `WebSocket` where the code touches them.
+**Why.** Vitest shares the build's transform, so tests need no second toolchain. A DOM environment (jsdom) and browser smoke tests wait until a test needs them.

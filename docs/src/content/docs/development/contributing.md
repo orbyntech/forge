@@ -43,7 +43,7 @@ request when the refactor is finished.
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
    cargo deny check
-   (cd src/console && npm ci && npm run lint && npm run build)
+   (cd src/console && npm ci && npm run lint && npm test && npm run build)
    (cd docs && npm ci && npm run build)
    ```
 
@@ -79,7 +79,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check && cargo audit
-(cd src/console && npm run lint && npm run build && npm audit --omit=dev)
+(cd src/console && npm run lint && npm test && npm run build && npm audit --omit=dev)
 (cd docs && npm run build && npm audit --omit=dev)
 ```
 
