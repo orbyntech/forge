@@ -223,6 +223,24 @@ async fn authorizer_port_maps_deny_to_error() {
     assert!(matches!(authz.authorize(&manage).await, Err(DomainError::Denied(_))));
 }
 
+/// A denial caused only by the missing step-up says so, with this exact
+/// text: clients and the job log show it, and the API turns it into
+/// `step_up_required`.
+#[tokio::test]
+async fn a_missing_step_up_is_its_own_denial() {
+    let engine = Arc::new(PolicyEngine::new().unwrap());
+    let user = UserId::new();
+    bind(&engine, user, Role::PlatformAdmin, EntityRef::platform());
+    let authz = CedarAuthorizer::new(engine, Arc::new(StaticResolver));
+    let srv = EntityRef::new(EntityKind::Server, "s1");
+    let ctx = |mfa| AuthzContext { mfa };
+    let command = AccessRequest::new(Principal::User(user), Action::ServerCommand, srv.clone(), ctx(false));
+    let err = authz.authorize(&command).await.unwrap_err();
+    assert_eq!(err.to_string(), "access denied: mfa_required: server.command needs an MFA-verified sign-in");
+    let verified = AccessRequest::new(Principal::User(user), Action::ServerCommand, srv, ctx(true));
+    assert!(authz.authorize(&verified).await.is_ok());
+}
+
 /// A node in a cluster *and* an environment: a cluster-scoped operator may
 /// manage it, an operator on another cluster may not, and an environment
 /// binding still applies through the second parent.
