@@ -15,7 +15,8 @@ export interface Rec {
   contents: string[];
 }
 
-interface Zone {
+/** A zone on the DNS node. */
+export interface Zone {
   name: string;
   serial: number;
 }

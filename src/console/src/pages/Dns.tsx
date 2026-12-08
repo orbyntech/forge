@@ -1,4 +1,4 @@
-import { Copy, Globe, Network, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Copy, Globe, Network, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
@@ -7,11 +7,13 @@ import { useInstallations, useServers } from "../api/hooks";
 import { nodeName } from "../api/types";
 import { LocalNamesPanel } from "../components/LocalNamesPanel";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, Empty, ErrorNote, IconButton, Input, PageHeader, Panel, Select, Skeleton, TypedConfirm } from "../components/ui";
+import { Button, Empty, IconButton, PageHeader, Panel, Select, TypedConfirm } from "../components/ui";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
 import { NewZoneDialog } from "../components/dns/NewZoneDialog";
 import { RecordDialog } from "../components/dns/RecordDialog";
-import { EDITABLE, TYPES, relName, ttlText } from "../components/dns/model";
+import { relName } from "../components/dns/model";
+import { RecordsBody } from "../components/dns/RecordsBody";
+import { ZoneList } from "../components/dns/ZoneList";
 
 /** Zones and records on PowerDNS nodes (App Store → PowerDNS). */
 export function Dns() {
@@ -50,19 +52,6 @@ export function Dns() {
     }
   };
 
-  const shownZones = (zones ?? []).filter((z) => z.name.includes(zq.toLowerCase()));
-  const counts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const r of records ?? []) c[r.type] = (c[r.type] ?? 0) + r.contents.length;
-    return c;
-  }, [records]);
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return (records ?? [])
-      .filter((r) => typeFilter === "all" || r.type === typeFilter)
-      .filter((r) => !needle || r.name.toLowerCase().includes(needle) || r.contents.some((c) => c.toLowerCase().includes(needle)))
-      .sort((a, b) => Number(a.name !== zone) - Number(b.name !== zone) || a.name.localeCompare(b.name) || a.type.localeCompare(b.type));
-  }, [records, typeFilter, q, zone]);
 
   const bind = () => (records ?? []).flatMap((r) => r.contents.map((c) => `${r.name}\t${r.ttl}\tIN\t${r.type}\t${c}`)).join("\n");
 
@@ -117,58 +106,7 @@ export function Dns() {
       <div className="mt-4" />
 
       <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-        {/* Zones */}
-        <Panel
-          title={`Zones${zones ? ` (${zones.length})` : ""}`}
-          actions={
-            <IconButton label="Refresh zones" onClick={() => void loadZones()}>
-              <RefreshCw className="size-4" />
-            </IconButton>
-          }
-        >
-          <div className="border-b border-line p-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-              <Input className="py-1 pl-8" value={zq} onChange={(e) => setZq(e.target.value)} placeholder="Filter zones" />
-            </div>
-          </div>
-          {zonesQ.isError ? (
-            <ErrorNote error={zonesQ.error} />
-          ) : !zones ? (
-            <Skeleton rows={3} />
-          ) : (
-            <ul className="max-h-[60vh] overflow-y-auto p-1.5">
-              {shownZones.map((z) => (
-                <li key={z.name}>
-                  <button
-                    className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left ${zone === z.name ? "bg-accent-soft text-accent" : "hover:bg-panel-2"}`}
-                    onClick={() => setZone(z.name)}
-                  >
-                    <Globe className="size-4 shrink-0 opacity-70" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium">{z.name.replace(/\.$/, "")}</span>
-                      <span className="block text-[11px] text-faint">serial {z.serial}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {shownZones.length === 0 && (
-                <li className="px-3 py-6 text-center text-[13px] text-muted">
-                  {zones.length === 0 ? (
-                    <>
-                      No zones yet.{" "}
-                      <button className="text-accent hover:underline" onClick={() => setAddZone(true)}>
-                        Create one
-                      </button>
-                    </>
-                  ) : (
-                    "No match."
-                  )}
-                </li>
-              )}
-            </ul>
-          )}
-        </Panel>
+        <ZoneList zones={zones} error={zonesQ.isError ? zonesQ.error : null} zone={zone} filter={zq} onFilter={setZq} onPick={setZone} onRefresh={() => void loadZones()} onAdd={() => setAddZone(true)} />
 
         {/* Records */}
         <Panel
@@ -202,87 +140,17 @@ export function Dns() {
             <Empty icon={<Globe className="size-5" />} title="Pick or create a zone" />
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-                <div className="flex flex-wrap gap-1">
-                  {["all", ...Object.keys(counts).sort()].map((t) => (
-                    <button
-                      key={t}
-                      onClick={() => setTypeFilter(t)}
-                      className={`rounded-full border px-2.5 py-0.5 text-xs ${typeFilter === t ? "border-accent/40 bg-accent-soft text-accent" : "border-line text-muted hover:text-fg"}`}
-                    >
-                      {t === "all" ? "All" : t}
-                      <span className="ml-1 text-faint">{t === "all" ? Object.values(counts).reduce((a, b) => a + b, 0) : counts[t]}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="relative ml-auto w-full sm:w-56">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-                  <Input className="py-1 pl-8" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or value" />
-                </div>
-              </div>
-              {zone && recordsQ.isError ? (
-                <ErrorNote error={recordsQ.error} />
-              ) : !records ? (
-                <Skeleton rows={5} />
-              ) : rows.length === 0 ? (
-                <Empty icon={<Network className="size-5" />} title={records.length ? "No matching records" : "No records"}>
-                  {!records.length && "Add an A record to point a name at a server."}
-                </Empty>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[13px]">
-                    <thead>
-                      <tr className="border-b border-line text-left text-[11px] tracking-wide text-faint uppercase">
-                        <th className="px-4 py-2 font-medium">Name</th>
-                        <th className="px-2 py-2 font-medium">Type</th>
-                        <th className="px-2 py-2 font-medium">Value</th>
-                        <th className="px-2 py-2 font-medium">TTL</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {rows.map((r) => {
-                        const locked = !EDITABLE.includes(r.type) || (r.type === "NS" && r.name === zone);
-                        return (
-                          <tr key={`${r.name}/${r.type}`} className="group align-top hover:bg-panel-2/60">
-                            <td className="px-4 py-2.5">
-                              <span className="font-mono text-xs font-medium">{relName(r.name, zone)}</span>
-                              {r.name !== zone && <div className="truncate font-mono text-[11px] text-faint">{r.name}</div>}
-                            </td>
-                            <td className="px-2 py-2.5">
-                              <span className={`font-mono text-xs font-semibold ${TYPES[r.type]?.tone ?? "text-faint"}`}>{r.type}</span>
-                            </td>
-                            <td className="max-w-[420px] px-2 py-2.5">
-                              <div className="flex flex-col gap-1">
-                                {r.contents.map((c) => (
-                                  <span key={c} className="w-fit max-w-full truncate rounded bg-panel-2 px-1.5 py-0.5 font-mono text-xs" title={c}>
-                                    {c}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="px-2 py-2.5 text-xs text-muted tabular-nums">{ttlText(r.ttl)}</td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                              {locked ? (
-                                <Badge>managed</Badge>
-                              ) : (
-                                <span className="opacity-60 group-hover:opacity-100">
-                                  <IconButton label="Edit" onClick={() => setEditing(r)}>
-                                    <Pencil className="size-4" />
-                                  </IconButton>
-                                  <IconButton label="Delete" className="hover:text-bad" onClick={() => setDropRec(r)}>
-                                    <Trash2 className="size-4" />
-                                  </IconButton>
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              <RecordsBody
+                zone={zone}
+                records={records}
+                error={recordsQ.isError ? recordsQ.error : null}
+                q={q}
+                onQ={setQ}
+                typeFilter={typeFilter}
+                onTypeFilter={setTypeFilter}
+                onEdit={setEditing}
+                onDelete={setDropRec}
+              />
             </>
           )}
         </Panel>
