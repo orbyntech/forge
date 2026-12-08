@@ -322,3 +322,6 @@ fn token_out(g: &Global, v: &Value, pointer: &str) {
         _ => out::result(g.output, v, None),
     }
 }
+
+#[cfg(test)]
+mod tests;

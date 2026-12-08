@@ -475,6 +475,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn document_bodies_keep_their_wire_form() {
+        assert_eq!(
+            doc_body("kind: Deployment\n".into(), Some("prod".into())).ok(),
+            Some(json!({ "yaml": "kind: Deployment\n", "environment": "prod" }))
+        );
+        assert_eq!(doc_body(String::new(), None).ok(), Some(json!({ "yaml": "", "environment": null })));
+    }
+
+    #[test]
+    fn release_bodies_keep_their_wire_form() {
+        assert_eq!(release_body(Some(7)).ok(), Some(json!({ "release": 7 })));
+        assert_eq!(release_body(None).ok(), Some(json!({ "release": null })));
+    }
+
+    #[test]
     fn artifacts_read_in_one_line() {
         let d = format!("sha256:{}", "a".repeat(64));
         assert_eq!(

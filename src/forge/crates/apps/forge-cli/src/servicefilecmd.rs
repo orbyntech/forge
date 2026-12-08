@@ -248,6 +248,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scale_bodies_keep_their_wire_form() {
+        assert_eq!(scale_body(3).ok(), Some(json!({ "replicas": 3 })));
+        assert_eq!(scale_body(0).ok(), Some(json!({ "replicas": 0 })));
+    }
+
+    #[test]
     fn env_files_are_inlined_and_environment_wins() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("app.env"), "A=from-file\nB=2\n").unwrap();
