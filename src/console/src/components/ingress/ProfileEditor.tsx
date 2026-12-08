@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronRight, Cpu, Loader2, Rocket, Shield } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { api, post } from "../../api/client";
 import { useInstallations, useInstallPackage, useServers } from "../../api/hooks";
@@ -76,8 +76,20 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
   const servers = useServers().data ?? [];
   const dnsNodes = servers.filter((n) => installs.some((i) => i.server_id === n.id && i.package === "powerdns" && i.status === "installed"));
   const saved = useMemo<ClusterProfile>(() => ({ ingress: data.profile?.ingress ?? null }), [data.profile]);
-  const [p, setP] = useState<ClusterProfile>(saved);
-  useEffect(() => setP(saved), [saved]);
+  const [p, setDraft] = useState<ClusterProfile>(saved);
+  // A refetch with a changed profile replaces the form only when it has no
+  // unsaved edits, or right after this editor saved (to show the stored form).
+  const [base, setBase] = useState(saved);
+  const [adoptNext, setAdoptNext] = useState(false);
+  if (saved !== base) {
+    setBase(saved);
+    setAdoptNext(false);
+    if (adoptNext || JSON.stringify(p) === JSON.stringify(base)) setDraft(saved);
+  }
+  const setP: typeof setDraft = (v) => {
+    setAdoptNext(false);
+    setDraft(v);
+  };
   const dirty = JSON.stringify(p) !== JSON.stringify(saved);
 
   const members = data.members;
@@ -110,6 +122,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
     mutationFn: () => api("PUT", `/api/v1/clusters/${clusterId}/profile`, p),
     onSuccess: () => {
       toast("Profile saved. Apply pushes it to the edge nodes.");
+      setAdoptNext(true);
       void qc.invalidateQueries({ queryKey: ["cluster-profile", clusterId] });
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -128,6 +141,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
       else if (r.dns && (r.dns.error || r.dns.records.some((x) => x.status !== "succeeded")))
         toast(`Edges applied; DNS: ${r.dns.error ?? r.dns.records.find((x) => x.status !== "succeeded")?.error ?? "not finished"}`, "error");
       else toast(`Applied to ${n} edge node${n === 1 ? "" : "s"}${r.dns ? ` · ${r.dns.records.length} DNS record${r.dns.records.length === 1 ? "" : "s"} published` : ""}`);
+      setAdoptNext(true);
       void qc.invalidateQueries({ queryKey: ["cluster-profile", clusterId] });
       void qc.invalidateQueries({ queryKey: ["cluster-live", clusterId] });
     },
