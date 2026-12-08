@@ -18,8 +18,11 @@ on:
   workflow_dispatch:
 
 concurrency:
+  # Pull requests: the newest run wins. Pushes to master are never cancelled
+  # mid-run; they stay in one group, so images publish in push order and a
+  # push that is still waiting gives way to a newer one.
   group: docs-image-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
