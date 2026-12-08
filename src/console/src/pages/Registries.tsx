@@ -5,7 +5,8 @@ import { ApiError } from "../api/client";
 import { REGISTRY_KINDS, type Registry, type RegistryBody, type RegistryKind, useCreateRegistry, useDeleteRegistry, useRegistries, useUpdateRegistry } from "../api/registries";
 import { errorText, useToast } from "../app/toast";
 import { SettingsTabs } from "../components/SettingsTabs";
-import { ago, Button, Confirm, CopyIcon, Empty, ErrorNote, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, Select, Skeleton, Table, Td, time, useRowMenu } from "../components/ui";
+import { ago, Button, Confirm, CopyIcon, Empty, ErrorNote, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, Select, Table, Td, time, useRowMenu } from "../components/ui";
+import { QueryState } from "../components/QueryState";
 
 const KIND: Record<RegistryKind, { label: string; icon: ReactNode; host: string; placeholder: string }> = {
   docker_hub: { label: "Docker Hub", icon: <Container className="size-3.5" />, host: "docker.io", placeholder: "docker.io" },
@@ -48,64 +49,64 @@ export function Registries() {
           <p className="p-4 text-[13px] text-muted">You cannot see the registries of this workspace.</p>
         ) : missing ? (
           <ErrorNote error="This Forge server does not offer registries yet. Update Forge to use them." />
-        ) : q.error ? (
-          <ErrorNote error={q.error} />
-        ) : q.isLoading ? (
-          <Skeleton rows={3} />
-        ) : rows.length === 0 ? (
-          <Empty
-            icon={<KeyRound className="size-5" />}
-            title="No registries"
-            action={
-              <Button variant="primary" onClick={() => setDialog({ kind: "add" })}>
-                <Plus className="size-4" /> Add registry
-              </Button>
-            }
-          >
-            Add one to pull private images and to push images from a node's Docker tab.
-          </Empty>
         ) : (
-          <Table head={["Name", "Kind", "Host", "User", "Updated", ""]}>
-            {rows.map((r) => {
-              const k = KIND[r.kind];
-              const actions: RowAction[] = [
-                { label: "Edit…", icon: Pencil, tone: "accent", onSelect: () => setDialog({ kind: "edit", r }) },
-                { label: "Delete…", icon: Trash2, danger: true, onSelect: () => setDialog({ kind: "delete", r }) },
-              ];
-              return (
-                <tr key={r.id} className="hover:bg-panel-2/60" {...rm.rowProps(actions, `Actions for ${r.name}`)}>
-                  <Td className="max-w-[220px]">
-                    <span className="block truncate text-[13px] font-medium" title={r.name}>
-                      {r.name || "—"}
-                    </span>
-                  </Td>
-                  <Td className="text-xs whitespace-nowrap text-muted">
-                    <span className="inline-flex items-center gap-1.5">
-                      {k.icon}
-                      {k.label}
-                    </span>
-                  </Td>
-                  <Td className="max-w-[300px]">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate font-mono text-[12px] select-all" title={r.host}>
-                        {r.host || "—"}
+          <QueryState q={q} rows={3}>
+            {rows.length === 0 ? (
+            <Empty
+              icon={<KeyRound className="size-5" />}
+              title="No registries"
+              action={
+                <Button variant="primary" onClick={() => setDialog({ kind: "add" })}>
+                  <Plus className="size-4" /> Add registry
+                </Button>
+              }
+            >
+              Add one to pull private images and to push images from a node's Docker tab.
+            </Empty>
+          ) : (
+            <Table head={["Name", "Kind", "Host", "User", "Updated", ""]}>
+              {rows.map((r) => {
+                const k = KIND[r.kind];
+                const actions: RowAction[] = [
+                  { label: "Edit…", icon: Pencil, tone: "accent", onSelect: () => setDialog({ kind: "edit", r }) },
+                  { label: "Delete…", icon: Trash2, danger: true, onSelect: () => setDialog({ kind: "delete", r }) },
+                ];
+                return (
+                  <tr key={r.id} className="hover:bg-panel-2/60" {...rm.rowProps(actions, `Actions for ${r.name}`)}>
+                    <Td className="max-w-[220px]">
+                      <span className="block truncate text-[13px] font-medium" title={r.name}>
+                        {r.name || "—"}
                       </span>
-                      {r.host && <CopyIcon text={r.host} label="Copy host" />}
-                    </div>
-                  </Td>
-                  <Td className="max-w-[180px] truncate font-mono text-[11px] text-muted" title={r.username}>
-                    {r.username || "—"}
-                  </Td>
-                  <Td className="text-xs whitespace-nowrap text-muted" title={r.updated_at ? time(r.updated_at) : undefined}>
-                    {r.updated_at ? ago(r.updated_at) : "—"}
-                  </Td>
-                  <Td className="text-right">
-                    <RowMenu actions={actions} label={`Actions for ${r.name}`} />
-                  </Td>
-                </tr>
-              );
-            })}
-          </Table>
+                    </Td>
+                    <Td className="text-xs whitespace-nowrap text-muted">
+                      <span className="inline-flex items-center gap-1.5">
+                        {k.icon}
+                        {k.label}
+                      </span>
+                    </Td>
+                    <Td className="max-w-[300px]">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-mono text-[12px] select-all" title={r.host}>
+                          {r.host || "—"}
+                        </span>
+                        {r.host && <CopyIcon text={r.host} label="Copy host" />}
+                      </div>
+                    </Td>
+                    <Td className="max-w-[180px] truncate font-mono text-[11px] text-muted" title={r.username}>
+                      {r.username || "—"}
+                    </Td>
+                    <Td className="text-xs whitespace-nowrap text-muted" title={r.updated_at ? time(r.updated_at) : undefined}>
+                      {r.updated_at ? ago(r.updated_at) : "—"}
+                    </Td>
+                    <Td className="text-right">
+                      <RowMenu actions={actions} label={`Actions for ${r.name}`} />
+                    </Td>
+                  </tr>
+                );
+              })}
+            </Table>
+            )}
+          </QueryState>
         )}
         {rm.menu}
       </Panel>
