@@ -1718,15 +1718,15 @@ Update this table in the pull request that finishes an item.
 | R12 | Per-row queries | Medium | Open |
 | R13 | Low-impact Rust items | Low | Done (C3) |
 | U1 | ESLint | High | Done (CI step parked: `refactor-parked.md`) |
-| U2 | UI tests | High | In progress: Vitest and the pure-logic tests; DNS and fabric maths with U4; browser smoke tests open; CI step parked |
-| U3 | Data layer | High | Open |
-| U4 | Oversized components | High | Open |
-| U5 | Generated types | High | Open |
-| U6 | Loading and error states | Medium | Open |
-| U7 | Hook bugs | Medium | Open |
-| U8 | Interaction and accessibility | Medium | Open |
-| U9 | Duplicated UI helpers | Medium | Open |
-| U10 | Low-impact UI items | Low | Open |
+| U2 | UI tests | High | In progress: Vitest, the pure-logic, live-socket, DNS and format tests; fabric maths and browser smoke tests open; CI step parked |
+| U3 | Data layer | High | In progress: certificates, tags, users, node metrics, fabric suggestions and DNS through queries; settings, agent updates, process panel, login picker and grants open; key factory open |
+| U4 | Oversized components | High | In progress: DNS split (690 to 371 lines), dialogs mount only while open; FileExplorer, AddNode, NewContainer, RenameNodeDialog open |
+| U5 | Generated types | High | Parked (`refactor-parked.md`); clashing type names renamed |
+| U6 | Loading and error states | Medium | In progress: list error notes added; retry default and Endpoints lookups open |
+| U7 | Hook bugs | Medium | Done |
+| U8 | Interaction and accessibility | Medium | In progress: keyboard-openable rows, stable row keys, shared `TypedConfirm`; Button type default and Boundary open |
+| U9 | Duplicated UI helpers | Medium | In progress: shared formatters, `errorText` and `usePref`; Meter open |
+| U10 | Low-impact UI items | Low | In progress: tone type, js-yaml types, categories, sidebar width; text-size tokens, `ui/` split, feature folders and SearchSelect event open |
 
 ## Container platform (feat/container-platform), left for later
 
