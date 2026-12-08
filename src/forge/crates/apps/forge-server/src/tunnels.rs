@@ -14,10 +14,10 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use axum::body::Body;
 use bytes::Bytes;
 use forge_core::tunnels::TunnelTargetKind;
 use forge_core::{EnvironmentId, ServerId, Timestamp, TunnelGrantId, UserId, WorkspaceId};
+use futures::stream::BoxStream;
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// The header the node presents its stream token in.
@@ -104,13 +104,21 @@ impl Tunnel {
     }
 }
 
+/// Bytes from a node's dial-back stream, as the HTTP layer hands them over.
+pub type NodeBytes = BoxStream<'static, Result<Bytes, Box<dyn std::error::Error + Send + Sync>>>;
+
 /// The node's half of a connection, handed to the CLI side.
-#[derive(Debug)]
 pub struct NodeStream {
     /// Bytes from the node.
-    pub from_node: Body,
+    pub from_node: NodeBytes,
     /// Bytes to the node; dropping it ends the stream.
     pub to_node: mpsc::Sender<Bytes>,
+}
+
+impl std::fmt::Debug for NodeStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NodeStream").finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]

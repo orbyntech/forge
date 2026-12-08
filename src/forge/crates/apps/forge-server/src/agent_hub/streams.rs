@@ -9,6 +9,7 @@ use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
+use futures::{StreamExt, TryStreamExt};
 use tokio::sync::mpsc;
 
 use super::AgentPeer;
@@ -38,7 +39,11 @@ pub(crate) async fn tunnel(
     };
 
     let (to_node, mut rx) = mpsc::channel::<Bytes>(crate::tunnels::QUEUE);
-    if tx.send(crate::tunnels::NodeStream { from_node: body, to_node }).is_err() {
+
+    if tx
+        .send(crate::tunnels::NodeStream { from_node: body.into_data_stream().map_err(Into::into).boxed(), to_node })
+        .is_err()
+    {
         return StatusCode::GONE.into_response();
     }
 
@@ -67,7 +72,14 @@ pub(crate) async fn exec(
     };
 
     let (to_node, mut rx) = mpsc::channel::<Bytes>(crate::container_exec::QUEUE);
-    if tx.send(crate::container_exec::NodeStream { from_node: body, to_node }).is_err() {
+
+    if tx
+        .send(crate::container_exec::NodeStream {
+            from_node: body.into_data_stream().map_err(Into::into).boxed(),
+            to_node,
+        })
+        .is_err()
+    {
         return StatusCode::GONE.into_response();
     }
 

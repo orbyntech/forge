@@ -11,7 +11,7 @@ use forge_secrets::Envelope;
 use forge_ssh::SshUserCa;
 
 use crate::api::remote_sessions::RemoteSessions;
-use crate::container_exec::ExecStreams;
+use crate::container_exec::{ContainerShells, ExecStreams};
 use crate::docker_engine::DockerEngines;
 use crate::platform::Platform;
 use crate::state::AppState;
@@ -40,6 +40,8 @@ pub struct Remote {
     pub docker: Arc<DockerEngines>,
     /// Container shells waiting for their node to dial back (D-114).
     pub exec_streams: ExecStreams,
+    /// Opens container shells through the agent link.
+    pub container_shells: Arc<ContainerShells>,
 }
 
 impl RemoteState {
