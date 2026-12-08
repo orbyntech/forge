@@ -6,7 +6,7 @@ import type { Server, ServiceInstance } from "../../../api/types";
 import { InstanceHealthBadge } from "../../health/InstanceHealth";
 import { liveState, type LiveState } from "../../InstanceState";
 import { Tag, time } from "../../ui";
-import { useSeen } from "./hooks/useNodeRuntime";
+import { useSeen } from "./hooks/useSeen";
 import type { Ctx, Row } from "./types";
 
 export const deployTone = (

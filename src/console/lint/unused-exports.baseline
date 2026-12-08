@@ -62,6 +62,8 @@ src/api/connectors.ts ConnectionsResult
 src/api/connectors.ts ConsentResult
 src/api/connectors.ts MODE_LABEL
 src/api/connectors.ts OAUTH_CLIENTS_KEY
+src/api/containerRuntime.ts MAX_RUNTIME_IDS
+src/api/containerRuntime.ts normRuntime
 src/api/containerTelemetry.ts ContainerHistory
 src/api/containerTelemetry.ts ContainerPoint
 src/api/containerTelemetry.ts containerTelemetryKeys
@@ -335,8 +337,6 @@ src/components/node/services/PortMapping.tsx PortCard
 src/components/node/services/PortMapping.tsx PortChip
 src/components/node/services/PortMapping.tsx chip
 src/components/node/services/ServiceStatus.tsx deployTone
-src/components/node/services/hooks/useNodeRuntime.ts MAX_RUNTIME_IDS
-src/components/node/services/hooks/useNodeRuntime.ts normRuntime
 src/components/node/services/types.ts Kind
 src/components/node/services/utils/ports.ts WILDCARDS
 src/components/node/services/utils/ports.ts collapse

@@ -46,7 +46,8 @@ import {
   useRowMenu,
   useViewPref,
 } from "../../ui";
-import { useNodeRuntime, useSeen } from "./hooks/useNodeRuntime";
+import { useNodeRuntime } from "../../../api/containerRuntime";
+import { useSeen } from "./hooks/useSeen";
 import { ServiceCard } from "./ServiceCard";
 import { GroupHeader } from "./ServiceGroup";
 import { ServiceRow } from "./ServiceRow";

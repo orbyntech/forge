@@ -10,7 +10,7 @@ import type {
   ServiceInstance,
 } from "../../../api/types";
 import type { RowAction } from "../../ui";
-import type { RuntimeRow } from "./hooks/useNodeRuntime";
+import type { RuntimeRow } from "../../../api/containerRuntime";
 
 /** Roles that grant `deploy` (start/stop/restart). The server enforces it; this only disables the menu items. */
 export const DEPLOYERS: Role[] = [
