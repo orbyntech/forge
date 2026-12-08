@@ -5,6 +5,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, LayoutGrid, List, ListTree, Loader2, Lock, type LucideIcon, MoreHorizontal, Rows3, Search, X } from "lucide-react";
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TdHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
+import { readPref, usePref, writePref } from "../app/prefs";
 import { useToast } from "../app/toast";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
 import { SearchSelect } from "./SearchSelect";
@@ -805,33 +806,9 @@ export const VIEW_EXPLORER: ViewOption<"explorer"> = { id: "explorer", label: "E
 /** A grouped layout ("By cluster", "By environment"). */
 export const groupedView = <V extends string>(id: V, label: string, icon: LucideIcon = Rows3): ViewOption<V> => ({ id, label, icon });
 
-function readPref(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writePref(key: string, v: string) {
-  try {
-    localStorage.setItem(key, v);
-  } catch {
-    /* private mode: keep it for this visit */
-  }
-}
-
 /** Remembered **List / Cards** choice for a catalog-style page (per browser). */
 export function useViewPref(key: string, fallback: ViewMode = "list"): [ViewMode, (v: ViewMode) => void] {
-  const [view, setViewState] = useState<ViewMode>(() => {
-    const v = readPref(key);
-    return v === "cards" || v === "list" || v === "explorer" ? v : fallback;
-  });
-  const setView = (v: ViewMode) => {
-    setViewState(v);
-    writePref(key, v);
-  };
-  return [view, setView];
+  return usePref<ViewMode>(key, (v) => (v === "cards" || v === "list" || v === "explorer" ? v : fallback));
 }
 
 /**

@@ -18,28 +18,62 @@ interface Prefs {
 
 const Ctx = createContext<Prefs | null>(null);
 
-function read<T>(key: string, fallback: T): T {
+/**
+ * The raw stored value of a per-browser preference, or null when it is unset
+ * or storage is unavailable (private mode, blocked cookies).
+ */
+export function readPref(key: string): string | null {
   try {
-    const v = localStorage.getItem(key);
-    return v === null ? fallback : (JSON.parse(v) as T);
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Stores a per-browser preference; when storage is unavailable it just isn't remembered. */
+export function writePref(key: string, raw: string) {
+  try {
+    localStorage.setItem(key, raw);
+  } catch {
+    /* storage unavailable: the preference just isn't remembered */
+  }
+}
+
+/** A stored JSON preference; anything unreadable is the fallback. */
+export function readJsonPref<T>(key: string, fallback: T): T {
+  const v = readPref(key);
+  if (v === null) return fallback;
+  try {
+    return JSON.parse(v) as T;
   } catch {
     return fallback;
   }
 }
 
-function write(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage unavailable: preference just isn't remembered */
-  }
+export const writeJsonPref = (key: string, value: unknown) => writePref(key, JSON.stringify(value));
+
+/**
+ * A per-browser preference as state. `decode` turns the stored text (null
+ * when unset, or anything an older console wrote) into a valid value;
+ * `encode` is what gets stored.
+ */
+export function usePref<T>(key: string, decode: (raw: string | null) => T, encode: (v: T) => string = String): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => decode(readPref(key)));
+  const set = useCallback(
+    (v: T) => {
+      setValue(v);
+      writePref(key, encode(v));
+    },
+    [key, encode],
+  );
+  return [value, set];
 }
 
 /** Per-browser UI preferences. Light theme is the default. */
 export function PrefsProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => read<Theme>("forge.theme", "light"));
+  const [theme, setTheme] = useState<Theme>(() => readJsonPref<Theme>("forge.theme", "light"));
   const [environment, setEnvironment] = useState<string | undefined>(undefined);
-  const [sidebarCollapsed, setCollapsed] = useState(() => read("forge.sidebar", false));
+  const [sidebarCollapsed, setCollapsed] = useState(() => readJsonPref("forge.sidebar", false));
   // Log consoles follow the app theme on every page load; the console toggle
   // overrides it for this visit only and is not saved. Switching the app theme
   // drops the override so both match again.
@@ -52,7 +86,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    write("forge.theme", theme);
+    writeJsonPref("forge.theme", theme);
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
@@ -62,7 +96,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const toggleSidebar = useCallback(
     () =>
       setCollapsed((c) => {
-        write("forge.sidebar", !c);
+        writeJsonPref("forge.sidebar", !c);
         return !c;
       }),
     [],
