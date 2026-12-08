@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use forge_proto::messages::RefusalCode;
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AgentError, AgentResult};
 use crate::executor::CommandError;
 
 use super::*;
@@ -44,7 +45,7 @@ impl UpdateLock {
             .truncate(false)
             .write(true)
             .open(&path)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+            .map_err(|e| AgentError::io(path.display().to_string(), e))?;
 
         #[cfg(unix)]
         rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
@@ -54,18 +55,18 @@ impl UpdateLock {
 }
 
 /// The hash of `p`, `None` when it does not exist.
-pub(crate) fn hash_of(p: &Path) -> Result<Option<String>, String> {
+pub(crate) fn hash_of(p: &Path) -> AgentResult<Option<String>> {
     match sha256_nofollow(p, MAX_BYTES) {
         Ok((h, _)) => Ok(Some(h)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("{}: {e}", p.display())),
+        Err(e) => Err(AgentError::io(p.display().to_string(), e)),
     }
 }
 
 /// Flushes a folder's entries (renames) to disk.
-pub(crate) fn sync_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn sync_dir(dir: &Path) -> AgentResult<()> {
     #[cfg(unix)]
-    std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| AgentError::io(dir.display().to_string(), e))?;
     #[cfg(not(unix))]
     let _ = dir;
     Ok(())
@@ -74,7 +75,7 @@ pub(crate) fn sync_dir(dir: &Path) -> Result<(), String> {
 /// Installs `src` at `dst` (expected hash `want`), keeping the current file
 /// as `dst.prev`: a copy to `dst.new` in the same folder, fsync, a second
 /// hash, then one rename and an fsync of the folder.
-pub(crate) fn install_file(src: &Path, dst: &Path, want: &str) -> Result<(), String> {
+pub(crate) fn install_file(src: &Path, dst: &Path, want: &str) -> AgentResult<()> {
     use std::io::Write as _;
     let new = sibling(dst, ".new");
     let _ = std::fs::remove_file(&new);
@@ -87,24 +88,24 @@ pub(crate) fn install_file(src: &Path, dst: &Path, want: &str) -> Result<(), Str
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o755).custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or(0));
         }
-        let mut out = opts.open(&new).map_err(|e| format!("{}: {e}", new.display()))?;
-        let data = std::fs::read(src).map_err(|e| format!("{}: {e}", src.display()))?;
-        out.write_all(&data).and_then(|()| out.sync_all()).map_err(|e| format!("{}: {e}", new.display()))?;
+        let mut out = opts.open(&new).map_err(|e| AgentError::io(new.display().to_string(), e))?;
+        let data = std::fs::read(src).map_err(|e| AgentError::io(src.display().to_string(), e))?;
+        out.write_all(&data).and_then(|()| out.sync_all()).map_err(|e| AgentError::io(new.display().to_string(), e))?;
     }
 
     if hash_of(&new)?.as_deref() != Some(want) {
         let _ = std::fs::remove_file(&new);
-        return Err(format!("{}: the copy does not match the checksum", new.display()));
+        return Err(AgentError::failed(format!("{}: the copy does not match the checksum", new.display())));
     }
 
     let old = prev(dst);
     let _ = std::fs::remove_file(&old);
 
     if dst.exists() && std::fs::hard_link(dst, &old).is_err() {
-        std::fs::copy(dst, &old).map_err(|e| format!("backup {}: {e}", dst.display()))?;
+        std::fs::copy(dst, &old).map_err(|e| AgentError::failed(format!("backup {}: {e}", dst.display())))?;
     }
 
-    std::fs::rename(&new, dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    std::fs::rename(&new, dst).map_err(|e| AgentError::io(dst.display().to_string(), e))?;
 
     sync_dir(dst.parent().unwrap_or(Path::new("/")))
 }

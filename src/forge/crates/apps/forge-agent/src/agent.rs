@@ -367,11 +367,11 @@ impl Agent {
             if matches!(command, forge_proto::Command::AgentUpdate(_)) {
                 return Some(CommandResult {
                     error_code: forge_proto::messages::RefusalCode::Unsupported.as_str().into(),
-                    ..fail(e)
+                    ..fail(e.into())
                 });
             }
 
-            return Some(fail(e));
+            return Some(fail(e.into()));
         }
 
         tracing::info!(op = %body.operation_id, command = command.name(), principal = %body.principal, "executing command");
@@ -417,7 +417,7 @@ impl Agent {
                     tracing::warn!(op = %op, error = %e, "tunnel connection refused");
                 }
 
-                let _ = tx.send(to_result(r, op));
+                let _ = tx.send(to_result(r.map_err(String::from), op));
             });
 
             return None;

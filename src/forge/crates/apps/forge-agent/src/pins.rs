@@ -31,6 +31,8 @@ use std::path::{Path, PathBuf};
 use forge_proto::messages::{ServerKey, ServerKeys, SignedServerKeys};
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AgentError, AgentResult};
+
 /// Most keys in a pin set.
 pub const MAX_PINS: usize = 8;
 /// Largest pin file read.
@@ -431,17 +433,17 @@ pub fn adopt_staged(staged: &Path, system: &Path) -> Result<Adoption, PinError> 
 /// [`SYSTEM_DIR`], that file is missing, and an enrollment's set is still
 /// staged: the agent would otherwise start without pins and fall back to
 /// the CA and host name. Blocking.
-pub fn check_adopted(state_dir: &Path) -> Result<(), String> {
+pub fn check_adopted(state_dir: &Path) -> AgentResult<()> {
     check_adopted_at(&path(state_dir), &staged_path(state_dir), root_owned(state_dir))
 }
 
-fn check_adopted_at(system: &Path, staged: &Path, root_owned: bool) -> Result<(), String> {
+fn check_adopted_at(system: &Path, staged: &Path, root_owned: bool) -> AgentResult<()> {
     if root_owned && !system.exists() && staged.exists() {
-        return Err(format!(
+        return Err(AgentError::not_found(format!(
             "the pins of this enrollment are staged in {} but {} does not exist; run 'forge-agent-helper pin' as root to adopt them",
             staged.display(),
             system.display()
-        ));
+        )));
     }
 
     Ok(())
@@ -485,7 +487,7 @@ pub fn save(path: &Path, set: &PinSet) -> Result<(), PinError> {
         }
     }
 
-    crate::self_update::write_nofollow(path, set.to_toml()?.as_bytes()).map_err(|e| PinError::Io(shown, e))
+    crate::self_update::write_nofollow(path, set.to_toml()?.as_bytes()).map_err(|e| PinError::Io(shown, e.into()))
 }
 
 /// The lock file next to the pin file at `path`.
@@ -691,7 +693,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let system = state.path().join("system").join(FILE);
         let staged = staged_set(state.path(), 4);
-        assert!(check_adopted_at(&system, &staged, true).unwrap_err().contains("forge-agent-helper pin"));
+        assert!(check_adopted_at(&system, &staged, true).unwrap_err().to_string().contains("forge-agent-helper pin"));
         assert!(check_adopted_at(&system, &staged, false).is_ok(), "not root-owned: the staged file is ignored");
         adopt_staged(&staged, &system).unwrap();
         assert!(check_adopted_at(&system, &staged, true).is_ok());
