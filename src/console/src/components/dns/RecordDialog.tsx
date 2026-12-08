@@ -3,7 +3,8 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button, Field, IconButton, Input, Modal, Select } from "../ui";
-import { type Rec, TYPES, EDITABLE, TTLS, toWire, fromWire, relName } from "./model";
+import type { Rec } from "../../api/dns";
+import { TYPES, EDITABLE, TTLS, toWire, fromWire, relName } from "./model";
 
 export function RecordDialog({
   zone,

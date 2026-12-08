@@ -1,17 +1,18 @@
 import { Copy, Globe, Network, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 
-import { post } from "../api/client";
+import { type Rec, dnsKeys, dnsOp, useDnsRecords, useDnsZones } from "../api/dns";
 import { useInstallations, useServers } from "../api/hooks";
 import { nodeName } from "../api/types";
 import { LocalNamesPanel } from "../components/LocalNamesPanel";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, Empty, IconButton, Input, PageHeader, Panel, Select, Skeleton } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, IconButton, Input, PageHeader, Panel, Select, Skeleton } from "../components/ui";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
 import { NewZoneDialog } from "../components/dns/NewZoneDialog";
 import { RecordDialog } from "../components/dns/RecordDialog";
 import { TypedConfirm } from "../components/dns/TypedConfirm";
-import { type NodeResult, type Rec, type Zone, EDITABLE, TYPES, relName, ttlText } from "../components/dns/model";
+import { EDITABLE, TYPES, relName, ttlText } from "../components/dns/model";
 
 /** Zones and records on PowerDNS nodes (App Store → PowerDNS). */
 export function Dns() {
@@ -20,9 +21,7 @@ export function Dns() {
   const installs = useInstallations().data ?? [];
   const dnsNodes = nodes.filter((n) => installs.some((i) => i.server_id === n.id && i.package === "powerdns" && i.status === "installed"));
   const [server, setServer] = useState("");
-  const [zones, setZones] = useState<Zone[]>();
-  const [zone, setZone] = useState("");
-  const [records, setRecords] = useState<Rec[]>();
+  const [picked, setZone] = useState("");
   const [zq, setZq] = useState("");
   const [q, setQ] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -32,40 +31,25 @@ export function Dns() {
   const [dropRec, setDropRec] = useState<Rec>();
   const node = server || dnsNodes[0]?.id || "";
 
-  const call = useCallback(
-    async <T,>(op: Record<string, unknown>): Promise<T | undefined> => {
-      try {
-        const r = await post<NodeResult<T>>(`/api/v1/servers/${node}/dns`, op);
-        if (r.status !== "succeeded") {
-          toast(r.error ?? "DNS operation did not finish", "error");
-          return undefined;
-        }
-        return (r.result ?? true) as T;
-      } catch (e) {
-        toast(errorText(e), "error");
-        return undefined;
-      }
-    },
-    [node, toast],
-  );
+  const qc = useQueryClient();
+  const zonesQ = useDnsZones(node);
+  const zones = zonesQ.data;
+  // The chosen zone while it exists, else the first one.
+  const zone = zones?.some((z) => z.name === picked) ? picked : (zones?.[0]?.name ?? "");
+  const recordsQ = useDnsRecords(node, zone);
+  const records = useMemo(() => (zone ? recordsQ.data : []), [zone, recordsQ.data]);
+  const loadZones = () => qc.invalidateQueries({ queryKey: dnsKeys.zones(node) });
+  const loadRecords = () => qc.invalidateQueries({ queryKey: dnsKeys.records(node, zone) });
 
-  const loadZones = useCallback(async () => {
-    if (!node) return;
-    const z = await call<Zone[]>({ op: "zones" });
-    if (z) {
-      setZones(z);
-      setZone((cur) => (z.some((x) => x.name === cur) ? cur : (z[0]?.name ?? "")));
+  /** A change on the node; a failure is a toast and `undefined`. */
+  const call = async <T,>(op: Record<string, unknown>): Promise<T | undefined> => {
+    try {
+      return await dnsOp<T>(node, op);
+    } catch (e) {
+      toast(errorText(e), "error");
+      return undefined;
     }
-  }, [node, call]);
-  const loadRecords = useCallback(async () => {
-    if (!node || !zone) return setRecords([]);
-    setRecords(undefined);
-    const r = await call<{ records: Rec[] }>({ op: "records", zone });
-    setRecords(r?.records ?? []);
-  }, [node, zone, call]);
-
-  useEffect(() => void loadZones(), [loadZones]);
-  useEffect(() => void loadRecords(), [loadRecords]);
+  };
 
   const shownZones = (zones ?? []).filter((z) => z.name.includes(zq.toLowerCase()));
   const counts = useMemo(() => {
@@ -113,7 +97,6 @@ export function Dns() {
                   value={node}
                   onChange={(e) => {
                     setServer(e.target.value);
-                    setZones(undefined);
                     setZone("");
                   }}
                 >
@@ -150,7 +133,9 @@ export function Dns() {
               <Input className="py-1 pl-8" value={zq} onChange={(e) => setZq(e.target.value)} placeholder="Filter zones" />
             </div>
           </div>
-          {!zones ? (
+          {zonesQ.isError ? (
+            <ErrorNote error={zonesQ.error} />
+          ) : !zones ? (
             <Skeleton rows={3} />
           ) : (
             <ul className="max-h-[60vh] overflow-y-auto p-1.5">
@@ -236,7 +221,9 @@ export function Dns() {
                   <Input className="py-1 pl-8" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or value" />
                 </div>
               </div>
-              {!records ? (
+              {zone && recordsQ.isError ? (
+                <ErrorNote error={recordsQ.error} />
+              ) : !records ? (
                 <Skeleton rows={5} />
               ) : rows.length === 0 ? (
                 <Empty icon={<Network className="size-5" />} title={records.length ? "No matching records" : "No records"}>
