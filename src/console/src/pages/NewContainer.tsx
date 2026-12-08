@@ -1,91 +1,18 @@
 import { Link, useSearch } from "@tanstack/react-router";
-import { ChevronRight, Loader2, Lock, Plus, Rocket, Save, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { ChevronRight, Loader2, Lock, Rocket, Save } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { useServers } from "../api/hooks";
-import { type ContainerForm, jobServer, useCreateContainer, useStack } from "../api/stacks";
+import { type ContainerForm, useCreateContainer } from "../api/stacks";
 import { nodeName, type Job } from "../api/types";
 import { errorText, useToast } from "../app/toast";
-import { NodeJobTabs } from "../components/JobLog";
 import { useEnvironmentChoices } from "../components/stacks/CreateStack";
-import { YamlEditor, useMfaRetry } from "../components/stacks/parts";
-import { ActionBar, Badge, Button, CopyButton, ErrorNote, Field, Input, PageCrumb, PageHeader, Select, Skeleton, useRowKeys } from "../components/ui";
+import { useMfaRetry } from "../components/stacks/parts";
+import { NAME, blankDraft, type KV, type PortRow, type VolRow, draftProblems, toContainerForm } from "../components/stacks/containerDraft";
+import { Created, Crumb, Line, Rows, Section, small } from "../components/stacks/NewContainerParts";
+import { useForm } from "../lib/useForm";
+import { ActionBar, Badge, Button, Field, Input, PageHeader, Select } from "../components/ui";
 
-const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
-const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-interface PortRow {
-  container: string;
-  host: string;
-  protocol: "tcp" | "udp";
-  public: boolean;
-}
-interface KV {
-  key: string;
-  value: string;
-}
-interface VolRow {
-  source: string;
-  target: string;
-  read_only: boolean;
-}
-
-/** A titled section of the form: bordered card with a header strip and optional note. */
-function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="overflow-hidden rounded-lg border border-line bg-panel shadow-sm">
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 border-b border-line bg-panel-2 px-4 py-2">
-        <h2 className="text-[13px] font-semibold">{title}</h2>
-        {note && <span className="min-w-0 text-[11px] text-faint">{note}</span>}
-      </div>
-      <div className="space-y-3 p-4">{children}</div>
-    </section>
-  );
-}
-
-/** A labelled list of rows with add/remove buttons; the hint sits with the label, and an empty list says what that means. */
-function Rows<T>({ label, hint, empty, rows, onChange, blank, render }: { label: string; hint?: ReactNode; empty: string; rows: T[]; onChange: (r: T[]) => void; blank: T; render: (r: T, set: (p: Partial<T>) => void, i: number) => ReactNode }) {
-  const rowKeys = useRowKeys(rows.length);
-  return (
-    <div className="space-y-1">
-      <div className="flex min-w-0 items-start justify-between gap-2">
-        <div className="min-w-0">
-          <span className="text-xs font-medium text-muted">{label}</span>
-          {hint && <p className="text-[11px] text-faint">{hint}</p>}
-        </div>
-        <button type="button" onClick={() => onChange([...rows, { ...blank }])} className="inline-flex shrink-0 items-center gap-1 rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:bg-panel-2 hover:text-accent">
-          <Plus className="size-3.5" /> Add {label.toLowerCase().replace(/s$/, "")}
-        </button>
-      </div>
-      {rows.length === 0 && <p className="rounded-md border border-dashed border-line px-2.5 py-1.5 text-xs text-faint">{empty}</p>}
-      {rows.map((r, i) => (
-        <div key={rowKeys.keys[i]} className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
-          {render(r, (p) => onChange(rows.map((x, j) => (j === i ? { ...x, ...p } : x))), i)}
-          <button type="button" aria-label={`Remove ${label.toLowerCase()} row ${i + 1}`} onClick={() => {
-              rowKeys.removed(i);
-              onChange(rows.filter((_, j) => j !== i));
-            }} className="grid size-7 shrink-0 place-items-center rounded text-faint hover:bg-panel-2 hover:text-bad">
-            <X className="size-3.5" />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** One line of the summary column. */
-function Line({ k, children }: { k: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 gap-2">
-      <dt className="w-16 shrink-0 text-faint">{k}</dt>
-      <dd className="min-w-0 flex-1 truncate">{children}</dd>
-    </div>
-  );
-}
-
-const small = "py-1 text-xs";
-
-const Crumb = ({ current }: { current: string }) => <PageCrumb back={<Link to="/stacks">Stacks</Link>} current={current} />;
 
 /**
  * New container (`/stacks/new-container`): one image as a compose stack of
@@ -95,26 +22,9 @@ export function NewContainer() {
   const search = useSearch({ from: "/stacks/new-container" });
   const toast = useToast();
   const servers = (useServers().data ?? []).filter((s) => s.status !== "revoked");
-  const [serverId, setServerId] = useState(search.node ?? "");
+  const [d, set] = useForm(() => blankDraft(search.node ?? "", search.environment ?? ""));
+  const { serverId, ns, name, image, command, entrypoint, ports, env, volumes, labels, restart, cpus, memory, network, hcTest, hcInterval, expose, dir, start } = d;
   const choices = useEnvironmentChoices(serverId);
-  const [ns, setNs] = useState(search.environment ?? "");
-  const [name, setName] = useState("");
-  const [image, setImage] = useState("");
-  const [command, setCommand] = useState("");
-  const [entrypoint, setEntrypoint] = useState("");
-  const [ports, setPorts] = useState<PortRow[]>([]);
-  const [env, setEnv] = useState<KV[]>([]);
-  const [volumes, setVolumes] = useState<VolRow[]>([]);
-  const [labels, setLabels] = useState<KV[]>([]);
-  const [restart, setRestart] = useState<ContainerForm["restart"]>("unless-stopped");
-  const [cpus, setCpus] = useState("");
-  const [memory, setMemory] = useState("");
-  const [network, setNetwork] = useState("");
-  const [hcTest, setHcTest] = useState("");
-  const [hcInterval, setHcInterval] = useState("30s");
-  const [expose, setExpose] = useState<"" | "http" | "https">("");
-  const [dir, setDir] = useState("");
-  const [start, setStart] = useState(true);
   const [result, setResult] = useState<{ id: string; name: string; jobs: Job[] }>();
   const create = useCreateContainer();
   const mfa = useMfaRetry();
@@ -122,38 +32,15 @@ export function NewContainer() {
   useEffect(() => {
     if (ns && choices.list.some((n) => n.id === ns)) return;
     const pick = choices.list.find((n) => n.id === choices.server?.environment_id) ?? choices.list[0];
-    if (pick) setNs(pick.id);
-  }, [choices.list, choices.server, ns]);
+    if (pick) set({ ns: pick.id });
+  }, [choices.list, choices.server, ns, set]);
 
-  const problems: string[] = [];
-  if (name && !NAME.test(name)) problems.push("Name: letters, digits, '.', '_' and '-', starting with a letter or digit.");
-  if (ports.some((p) => !/^\d+$/.test(p.container) || Number(p.container) < 1 || Number(p.container) > 65535 || (p.host !== "" && (!/^\d+$/.test(p.host) || Number(p.host) > 65535))))
-    problems.push("Ports must be numbers from 1 to 65535.");
-  if (env.some((e) => !KEY.test(e.key))) problems.push("Environment keys: letters, digits and _, not starting with a digit.");
-  if (volumes.some((v) => !v.source.trim() || !v.target.startsWith("/"))) problems.push("Volumes need a source and an absolute target path.");
-  if (cpus && !(Number(cpus) > 0)) problems.push("CPUs must be a positive number.");
-  if (memory && !(Number.isInteger(Number(memory)) && Number(memory) > 0)) problems.push("Memory must be a whole number of MiB.");
-  if (expose && !ports.some((p) => p.protocol === "tcp")) problems.push("Expose via Nginx needs a TCP port.");
+  const problems = draftProblems(d);
 
   const ready = !!serverId && !!ns && NAME.test(name) && image.trim().length > 0 && problems.length === 0;
 
   const submit = async () => {
-    const container: ContainerForm = {
-      name: name.trim(),
-      image: image.trim(),
-      command: command.trim() || undefined,
-      entrypoint: entrypoint.trim() || undefined,
-      ports: ports.map((p) => ({ container: Number(p.container), host: p.host ? Number(p.host) : undefined, protocol: p.protocol, public: p.public })),
-      env: env.filter((e) => e.key).map((e) => ({ key: e.key, value: e.value })),
-      volumes: volumes.map((v) => ({ source: v.source.trim(), target: v.target.trim(), read_only: v.read_only })),
-      restart,
-      cpus: cpus ? Number(cpus) : undefined,
-      memory_mb: memory ? Number(memory) : undefined,
-      network: network.trim() || undefined,
-      healthcheck: hcTest.trim() ? { test: hcTest.trim(), interval: hcInterval.trim() || "30s" } : undefined,
-      labels: labels.some((l) => l.key) ? Object.fromEntries(labels.filter((l) => l.key).map((l) => [l.key, l.value])) : undefined,
-      expose: expose || undefined,
-    };
+    const container = toContainerForm(d);
     try {
       const r = await mfa(() => create.mutateAsync({ environment_id: ns, server_id: serverId, dir: dir.trim() || undefined, start, container }));
       toast(start ? `Creating ${r.stack.name}; following the job` : `Saved ${r.stack.name}`);
@@ -193,7 +80,7 @@ export function NewContainer() {
           <Section title="Basics" note="Required">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Node">
-                <Select value={serverId} onChange={(e) => setServerId(e.target.value)} required>
+                <Select value={serverId} onChange={(e) => set({ serverId: e.target.value })} required>
                   <option value="">Select a node</option>
                   {servers.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -203,7 +90,7 @@ export function NewContainer() {
                 </Select>
               </Field>
               <Field label="Environment" hint="The Forge environment that owns the stack.">
-                <Select value={ns} onChange={(e) => setNs(e.target.value)} required>
+                <Select value={ns} onChange={(e) => set({ ns: e.target.value })} required>
                   <option value="">Select an environment</option>
                   {choices.list.map((n) => (
                     <option key={n.id} value={n.id}>
@@ -213,10 +100,10 @@ export function NewContainer() {
                 </Select>
               </Field>
               <Field label="Name" hint="Also the stack name (lower-cased).">
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="web" maxLength={63} required />
+                <Input value={name} onChange={(e) => set({ name: e.target.value })} placeholder="web" maxLength={63} required />
               </Field>
               <Field label="Image">
-                <Input value={image} onChange={(e) => setImage(e.target.value)} placeholder="nginx:1.27 or ghcr.io/org/app:tag" className="font-mono text-xs" required />
+                <Input value={image} onChange={(e) => set({ image: e.target.value })} placeholder="nginx:1.27 or ghcr.io/org/app:tag" className="font-mono text-xs" required />
               </Field>
             </div>
           </Section>
@@ -225,7 +112,7 @@ export function NewContainer() {
             <Rows
               label="Ports"
               rows={ports}
-              onChange={setPorts}
+              onChange={(ports: PortRow[]) => set({ ports })}
               blank={{ container: "", host: "", protocol: "tcp", public: false }}
               hint="host → container. Internal binds to the node's cluster address (or loopback); public listens on every interface."
               empty="No ports published; the container is reachable only on its compose network."
@@ -258,14 +145,14 @@ export function NewContainer() {
             />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Expose via Nginx" hint="Marks the first TCP port for a Site; create it later from the stack page.">
-                <Select value={expose} onChange={(e) => setExpose(e.target.value as "" | "http" | "https")}>
+                <Select value={expose} onChange={(e) => set({ expose: e.target.value as "" | "http" | "https" })}>
                   <option value="">Not exposed</option>
                   <option value="http">http</option>
                   <option value="https">https</option>
                 </Select>
               </Field>
               <Field label="Network" hint="Blank uses the stack's default network.">
-                <Input placeholder="stack default" value={network} onChange={(e) => setNetwork(e.target.value)} className="font-mono text-xs" />
+                <Input placeholder="stack default" value={network} onChange={(e) => set({ network: e.target.value })} className="font-mono text-xs" />
               </Field>
             </div>
           </Section>
@@ -274,7 +161,7 @@ export function NewContainer() {
             <Rows
               label="Environment variables"
               rows={env}
-              onChange={setEnv}
+              onChange={(env: KV[]) => set({ env })}
               blank={{ key: "", value: "" }}
               hint={
                 <span className="inline-flex items-center gap-1">
@@ -292,7 +179,7 @@ export function NewContainer() {
             <Rows
               label="Volumes"
               rows={volumes}
-              onChange={setVolumes}
+              onChange={(volumes: VolRow[]) => set({ volumes })}
               blank={{ source: "", target: "", read_only: false }}
               hint="A volume name (data) or a host path inside an approved folder → path in the container."
               empty="No volumes; data written in the container is lost when it is recreated."
@@ -309,10 +196,10 @@ export function NewContainer() {
             />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Command (optional)">
-                <Input value={command} onChange={(e) => setCommand(e.target.value)} placeholder="image default" className="font-mono text-xs" />
+                <Input value={command} onChange={(e) => set({ command: e.target.value })} placeholder="image default" className="font-mono text-xs" />
               </Field>
               <Field label="Entrypoint (optional)">
-                <Input value={entrypoint} onChange={(e) => setEntrypoint(e.target.value)} placeholder="image default" className="font-mono text-xs" />
+                <Input value={entrypoint} onChange={(e) => set({ entrypoint: e.target.value })} placeholder="image default" className="font-mono text-xs" />
               </Field>
             </div>
           </Section>
@@ -320,7 +207,7 @@ export function NewContainer() {
           <Section title="Resources & health" note="Blank means no limit and no health check.">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field label="Restart">
-                <Select value={restart} onChange={(e) => setRestart(e.target.value as ContainerForm["restart"])}>
+                <Select value={restart} onChange={(e) => set({ restart: e.target.value as ContainerForm["restart"] })}>
                   <option value="unless-stopped">unless-stopped</option>
                   <option value="always">always</option>
                   <option value="on-failure">on-failure</option>
@@ -328,18 +215,18 @@ export function NewContainer() {
                 </Select>
               </Field>
               <Field label="CPUs">
-                <Input inputMode="decimal" placeholder="no limit" value={cpus} onChange={(e) => setCpus(e.target.value)} className="font-mono text-xs tabular-nums" />
+                <Input inputMode="decimal" placeholder="no limit" value={cpus} onChange={(e) => set({ cpus: e.target.value })} className="font-mono text-xs tabular-nums" />
               </Field>
               <Field label="Memory (MiB)">
-                <Input inputMode="numeric" placeholder="no limit" value={memory} onChange={(e) => setMemory(e.target.value)} className="font-mono text-xs tabular-nums" />
+                <Input inputMode="numeric" placeholder="no limit" value={memory} onChange={(e) => set({ memory: e.target.value })} className="font-mono text-xs tabular-nums" />
               </Field>
             </div>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
               <Field label="Health check (optional)">
-                <Input placeholder="curl -fsS http://localhost/ || exit 1" value={hcTest} onChange={(e) => setHcTest(e.target.value)} className="font-mono text-xs" />
+                <Input placeholder="curl -fsS http://localhost/ || exit 1" value={hcTest} onChange={(e) => set({ hcTest: e.target.value })} className="font-mono text-xs" />
               </Field>
               <Field label="Interval" hint={hcTest.trim() ? undefined : "Set a health check first."}>
-                <Input value={hcInterval} onChange={(e) => setHcInterval(e.target.value)} disabled={!hcTest.trim()} className="font-mono text-xs" />
+                <Input value={hcInterval} onChange={(e) => set({ hcInterval: e.target.value })} disabled={!hcTest.trim()} className="font-mono text-xs" />
               </Field>
             </div>
           </Section>
@@ -354,7 +241,7 @@ export function NewContainer() {
               <Rows
                 label="Labels"
                 rows={labels}
-                onChange={setLabels}
+                onChange={(labels: KV[]) => set({ labels })}
                 blank={{ key: "", value: "" }}
                 empty="No labels."
                 render={(r, set, i) => (
@@ -365,7 +252,7 @@ export function NewContainer() {
                 )}
               />
               <Field label="Folder (optional)" hint="Default: /opt/forge/stacks/<environment>/<name>">
-                <Input value={dir} onChange={(e) => setDir(e.target.value)} className="font-mono text-xs" />
+                <Input value={dir} onChange={(e) => set({ dir: e.target.value })} className="font-mono text-xs" />
               </Field>
             </div>
           </details>
@@ -438,7 +325,7 @@ export function NewContainer() {
 
       <ActionBar note={why ? <span className="text-warn">{why}</span> : "Forge saves it as a compose stack; edit it later like any other stack."}>
         <label className="flex items-center gap-1.5 text-[13px]" title="Unticked: save the stack without deploying it.">
-          <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} /> Start now
+          <input type="checkbox" checked={start} onChange={(e) => set({ start: e.target.checked })} /> Start now
         </label>
         <Link to="/stacks">
           <Button type="button" variant="ghost">
@@ -453,45 +340,5 @@ export function NewContainer() {
         </span>
       </ActionBar>
     </form>
-  );
-}
-
-/** After creating: the generated compose file and the deployment jobs. */
-function Created({ result, hostOf }: { result: { id: string; name: string; jobs: Job[] }; hostOf: (id: string) => string }) {
-  const stack = useStack(result.id);
-  const content = stack.data?.content ?? "";
-  return (
-    <>
-      <Crumb current={result.name} />
-      <PageHeader
-        title={`Container ${result.name}`}
-        description="Forge saved it as a compose stack. This is the file it generated."
-        actions={
-          <Link to="/stacks/$stackId" params={{ stackId: result.id }}>
-            <Button variant="primary">Open stack</Button>
-          </Link>
-        }
-      />
-      <div className="max-w-5xl space-y-4">
-        <div>
-          <div className="mb-1 flex items-center justify-between">
-            <span className="font-mono text-xs text-muted">compose.yaml · revision {stack.data?.stack.revision ?? "—"}</span>
-            {content && <CopyButton text={content} />}
-          </div>
-          {stack.isLoading ? (
-            <Skeleton rows={4} />
-          ) : stack.error ? (
-            <ErrorNote error={stack.error} />
-          ) : (
-            <YamlEditor value={content} docKey={`gen-${result.id}-${content.length}`} onChange={() => {}} readOnly height="h-56" />
-          )}
-        </div>
-        {result.jobs.length > 0 ? (
-          <NodeJobTabs jobs={result.jobs.map((j) => ({ nodeId: jobServer(j) || j.id, nodeName: hostOf(jobServer(j)), jobId: j.id }))} />
-        ) : (
-          <p className="text-xs text-muted">Not started. Deploy it from the stack page.</p>
-        )}
-      </div>
-    </>
   );
 }
