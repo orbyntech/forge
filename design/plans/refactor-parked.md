@@ -65,3 +65,10 @@ requests.
 **Needed from the maintainer:** a yes or no on that default. With a yes, the
 change is one `retry` function in `main.tsx` plus deleting the `retry: false`
 lines that then match it.
+
+## Track 1: S7 security, report privately: remote access
+
+The security reviews of S7's moves noted two existing weaknesses in the
+remote-access code (port tunnels and SSH endpoints). The moves neither cause
+nor change them. Needed from the maintainer: ask track 1 for the details
+privately and decide whether to fix them before or after S7.
