@@ -207,6 +207,11 @@ fn describe_spec(spec: &Value) -> String {
     }
 }
 
+/// The body of `POST /api/v1/alarms/{id}/acknowledge` and `/notes`.
+fn note_body(note: String) -> Result<Value> {
+    Ok(json!({ "note": note }))
+}
+
 fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);
     Ok(())
@@ -270,7 +275,7 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
             show(g, &v, None)
         }
         AlertsCmd::Ack { id, note } => {
-            let v = api.post(&format!("/api/v1/alarms/{}/acknowledge", enc(&id)), &json!({ "note": note })).await?;
+            let v = api.post(&format!("/api/v1/alarms/{}/acknowledge", enc(&id)), &note_body(note)?).await?;
             show(g, &v, None)
         }
         AlertsCmd::Unack { id } => {
@@ -278,7 +283,7 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
             show(g, &v, None)
         }
         AlertsCmd::Note { id, text } => {
-            api.post(&format!("/api/v1/alarms/{}/notes", enc(&id)), &json!({ "note": text })).await?;
+            api.post(&format!("/api/v1/alarms/{}/notes", enc(&id)), &note_body(text)?).await?;
             show(g, &json!({ "added": true }), None)
         }
         AlertsCmd::Rules { workspace, paging } => {
