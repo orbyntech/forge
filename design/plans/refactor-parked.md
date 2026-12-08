@@ -72,3 +72,10 @@ lines that then match it.
 `font-mono text-[11px]`. The console now has the tokens `text-sm-dense` (13px)
 and `text-2xs` (11px) and uses them everywhere. Needed from the maintainer:
 update that line to the token names (track 3 may not edit `.claude/`).
+
+## Track 1: S7 security, report privately: remote access
+
+The security reviews of S7's moves noted two existing weaknesses in the
+remote-access code (port tunnels and SSH endpoints). The moves neither cause
+nor change them. Needed from the maintainer: ask track 1 for the details
+privately and decide whether to fix them before or after S7.
