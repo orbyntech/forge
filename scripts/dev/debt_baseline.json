@@ -73,7 +73,6 @@
   },
   "forge-file-gateway": {
     "allow_attributes": 1,
-    "files_over_limit": 2,
     "json_macro": 7,
     "map_err_to_string": 6,
     "result_string": 3,
