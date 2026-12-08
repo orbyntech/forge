@@ -1,10 +1,12 @@
 // Your passkeys (`/api/v1/me/passkeys`). The WebAuthn ceremony itself lives
 // in `lib/webauthn.ts`.
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { errorText } from "../lib/errors";
-import { ApiError, get } from "./client";
+import { createPasskey } from "../lib/webauthn";
+import { ApiError, api, get, post } from "./client";
+import type { MutationCallbacks } from "./mutation";
 
 type Json = Record<string, unknown>;
 
@@ -26,7 +28,7 @@ export interface PasskeyList {
   error?: string;
 }
 
-export const PASSKEYS_KEY = ["me", "passkeys"] as const;
+const PASSKEYS_KEY = ["me", "passkeys"] as const;
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -50,3 +52,46 @@ export const usePasskeys = (enabled = true) =>
       }
     },
   });
+
+/** Registers a passkey: begin (with the password when the server asks for one), the browser ceremony, finish. */
+export function useAddPasskey(cb?: MutationCallbacks<{ name: string; password?: string }, PasskeyInfo>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ name: n, password: pw }: { name: string; password?: string }) => {
+      const options = await post<unknown>("/api/v1/me/passkeys/register/begin", pw ? { password: pw } : undefined);
+      const body = await createPasskey(options, n);
+      return post<PasskeyInfo>("/api/v1/me/passkeys/register/finish", body);
+    },
+    onSuccess: (r, args) => {
+      cb?.onSuccess?.(r, args);
+      void qc.invalidateQueries({ queryKey: PASSKEYS_KEY });
+    },
+    onError: (e, args) => cb?.onError?.(e, args),
+  });
+}
+
+/** Renames one of your passkeys. */
+export function useRenamePasskey(cb?: MutationCallbacks<{ id: string; name: string }, unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => api("PATCH", `/api/v1/me/passkeys/${encodeURIComponent(id)}`, { name }),
+    onSuccess: (r, args) => {
+      cb?.onSuccess?.(r, args);
+      void qc.invalidateQueries({ queryKey: PASSKEYS_KEY });
+    },
+    onError: (e, args) => cb?.onError?.(e, args),
+  });
+}
+
+/** Removes one of your passkeys. */
+export function useRemovePasskey(cb?: MutationCallbacks<string, unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api("DELETE", `/api/v1/me/passkeys/${encodeURIComponent(id)}`),
+    onSuccess: (r, id) => {
+      cb?.onSuccess?.(r, id);
+      void qc.invalidateQueries({ queryKey: PASSKEYS_KEY });
+    },
+    onError: (e, id) => cb?.onError?.(e, id),
+  });
+}

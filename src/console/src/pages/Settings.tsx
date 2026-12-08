@@ -2,25 +2,23 @@ import { ApiKeysPanel, BusinessSettingsPanel, InstancePanel, ServiceAccountsPane
 import { SettingsLayout, type SettingsGroup } from "../components/SettingsLayout";
 import { MyTunnels } from "../components/tunnels/MyTunnels";
 import { ConnectedAppsPanel, RegisteredConnectorsPanel } from "../components/ConnectedApps";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useParams } from "@tanstack/react-router";
 import { Building2, Cable, Fingerprint, KeyRound, Loader2, LockKeyhole, Moon, Pencil, PlugZap, Plus, Server, ShieldCheck, Sun, Trash2, UserRound } from "lucide-react";
 import QRCode from "qrcode";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { ApiError, api, post } from "../api/client";
+import { ApiError } from "../api/client";
 import { useBeginTotp, useCapabilities, useChangePassword, useConfirmTotp, useMe, useUpdateProfile, useVersion } from "../api/hooks";
 import type { User } from "../api/types";
 import { usePrefs } from "../app/prefs";
 import { errorText, useToast } from "../app/toast";
 import { Badge, Button, Confirm, Empty, ErrorNote, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, Skeleton, UnsavedBar, ago, time, useRowMenu } from "../components/ui";
-import { PASSKEYS_KEY, usePasskeys, type PasskeyInfo } from "../api/passkeys";
-import { createPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
+import { type PasskeyInfo, useAddPasskey, usePasskeys, useRemovePasskey, useRenamePasskey } from "../api/passkeys";
+import { isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
 
 function PasskeysPanel({ className = "" }: { className?: string }) {
   const me = useMe();
   const keys = usePasskeys(me.data?.session_kind !== "bearer");
-  const qc = useQueryClient();
   const toast = useToast();
   const support = passkeySupport();
   const [adding, setAdding] = useState(false);
@@ -31,7 +29,6 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
   const [renaming, setRenaming] = useState<PasskeyInfo>();
   const [newName, setNewName] = useState("");
   const [removing, setRemoving] = useState<PasskeyInfo>();
-  const refresh = () => qc.invalidateQueries({ queryKey: PASSKEYS_KEY });
   const rm = useRowMenu();
   const keyActions = (k: PasskeyInfo): RowAction[] => [
     {
@@ -45,17 +42,11 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
     { label: "Remove", icon: Trash2, danger: true, onSelect: () => setRemoving(k) },
   ];
 
-  const add = useMutation({
-    mutationFn: async ({ name: n, password: pw }: { name: string; password?: string }) => {
-      const options = await post<unknown>("/api/v1/me/passkeys/register/begin", pw ? { password: pw } : undefined);
-      const body = await createPasskey(options, n);
-      return post<PasskeyInfo>("/api/v1/me/passkeys/register/finish", body);
-    },
+  const add = useAddPasskey({
     onSuccess: () => {
       toast("Passkey added");
       setAdding(false);
       setPassword("");
-      void refresh();
     },
     onError: (e) => {
       if (e instanceof ApiError && e.code === "password_required") {
@@ -69,21 +60,17 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
       if (!isPasskeyCancel(e)) toast(passkeyErrorText(e), "error");
     },
   });
-  const rename = useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) => api("PATCH", `/api/v1/me/passkeys/${encodeURIComponent(id)}`, { name }),
+  const rename = useRenamePasskey({
     onSuccess: () => {
       toast("Passkey renamed");
       setRenaming(undefined);
-      void refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
   });
-  const remove = useMutation({
-    mutationFn: (id: string) => api("DELETE", `/api/v1/me/passkeys/${encodeURIComponent(id)}`),
+  const remove = useRemovePasskey({
     onSuccess: () => {
       toast("Passkey removed");
       setRemoving(undefined);
-      void refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
   });
