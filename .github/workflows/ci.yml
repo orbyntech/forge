@@ -236,7 +236,7 @@ jobs:
           node-version: 22
       - name: UI
         working-directory: src/console
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light sh -c 'npm ci && npm run build'
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light sh -c 'npm ci && npm run lint && npm run build && npm test'
       - name: Docs
         working-directory: docs
         run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light sh -c 'npm ci && npm run build'

@@ -6,7 +6,9 @@ lucide icons. The root [`CLAUDE.md`](../../CLAUDE.md) still applies.
 ```sh
 npm ci
 npm run dev      # dev server, proxies the API to a local forge-server
+npm run lint     # ESLint and the unused-exports check (D-280); must pass before a PR
 npm run build    # type-check and production build; must pass before a PR
+npm test         # Vitest unit tests (D-281); must pass before a PR
 ```
 
 ## Rules

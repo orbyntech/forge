@@ -68,3 +68,4 @@ a `DECISIONS.md` entry.
 | 2026-12-08 | C4 R3 | The other `Json<Value>` handlers | Typed in S7 to S12, when each area's handlers move behind its service | Typing them now would touch each file twice. |
 | 2026-12-08 | C4 R3 | Types shared with the CLI | Asked the maintainer: a new crate is needed (D-077 keeps schemars out of forge-core); approved the same day as `forge-api-types` | |
 | 2026-12-08 | C4 R1 | New `RefusalCode` values | Parked | A wire format change. |
+| 2026-12-08 | U1 | Console lint and tests in CI (parked by track 3) | Track 1 adds `npm run lint` and `npm test` to CI's UI step and to the command lists in `CLAUDE.md`, `CONTRIBUTING.md` and `src/console/CLAUDE.md` | Done in track 1 because these files are outside track 3's area. |
