@@ -36,3 +36,24 @@ U1 added `npm run lint` in `src/console` (D-280). Track 3 changes only
 
 - **What is parked.** A reviewer of the R1 apps PR (#279) noted a check in `forge-agent`'s `apps/account.rs` (`shaped_like_app_account`) that may not fail closed when a system lookup fails. It is outside the refactor's scope (no behaviour change allowed) and is not filed as a public issue.
 - **Needed from you.** Assess it privately (see `SECURITY.md`); if confirmed, fix it in a `fix/` pull request with a test.
+
+## Track 3: generated console types from the OpenAPI document (U5)
+
+U5 asks for console types generated from the server's OpenAPI document and
+a CI check that fails when a response type changes without the console
+changing. The document exists only at run time (`GET /api/openapi.json`,
+built from the route scan and `JsonSchema` types), so the console's CI has
+nothing to generate from without building and starting the server. Needed
+from the maintainer, server side:
+
+- A way to emit the document without a running server, for example a
+  `forge-server` test or subcommand that writes it to a checked-in file
+  (say `docs/openapi.json`) and fails when the file is stale.
+- Then track 3 can add `openapi-typescript` (MIT, dev only), generate
+  `src/console/src/api/schema.d.ts` from that file, alias the
+  `api/types.ts` types to it and fail the build on drift.
+
+Coverage limits what this buys: a recent server's document typed 231
+schemas over 345 paths; endpoints that return `Json<Value>` (R3) have no
+schema to generate from. The console-only part of U5 (the clashing type
+names) is done in its own PR.
