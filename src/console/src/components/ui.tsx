@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useBlocker } from "@tanstack/react-router";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, LayoutGrid, List, ListTree, Loader2, Lock, type LucideIcon, MoreHorizontal, Rows3, Search, X } from "lucide-react";
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TdHTMLAttributes } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TdHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { useToast } from "../app/toast";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
@@ -454,6 +454,24 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
 }
 
 // ------------------------------------------------------------------ tables
+
+/**
+ * Props for a table row that opens something: click, or Tab to it and press
+ * Enter or Space. Keys pressed on a control inside the row stay with it.
+ */
+export function rowOpen(open: () => void, className = "") {
+  return {
+    tabIndex: 0,
+    className: `${className} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`,
+    onClick: open,
+    onKeyDown: (e: KeyboardEvent<HTMLTableRowElement>) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+        e.preventDefault();
+        open();
+      }
+    },
+  };
+}
 
 export function Table({ head, children }: { head: ReactNode[]; children: ReactNode }) {
   return (

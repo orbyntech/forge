@@ -23,7 +23,7 @@ import {
 import { nodeName } from "../../api/types";
 import { useToast } from "../../app/toast";
 import { SearchSelect } from "../SearchSelect";
-import { Badge, Button, Confirm, CopyIcon, Drawer, Empty, ErrorNote, Field, Input, Modal, Mono, Panel, RowMenu, Select, Skeleton, Table, Td, ago, short, time } from "../ui";
+import { Badge, Button, Confirm, CopyIcon, Drawer, Empty, ErrorNote, Field, Input, Modal, Mono, Panel, RowMenu, Select, Skeleton, Table, Td, ago, short, time, rowOpen } from "../ui";
 import { FormError, Group, POLICY_ROLE_HINT, PickList, SEVERITIES, actionError, useNotificationRights } from "./parts";
 
 const STATE_TONE: Record<SilenceState, "ok" | "accent" | "muted"> = { active: "ok", scheduled: "accent", expired: "muted" };
@@ -195,7 +195,7 @@ export function SilencesTab({ openId, onOpen, onOpenAlarms }: { openId?: string;
         <>
           <Table head={["State", "Scope", "Matches", "Starts", "Ends", "Reason", ""]}>
             {list.map((s) => (
-              <tr key={s.id} className="cursor-pointer hover:bg-panel-2" onClick={() => onOpen(s.id)}>
+              <tr key={s.id} {...rowOpen(() => onOpen(s.id), "cursor-pointer hover:bg-panel-2")}>
                 <Td>
                   <SilenceStateBadge state={s.state} />
                 </Td>

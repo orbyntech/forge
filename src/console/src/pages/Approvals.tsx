@@ -6,7 +6,7 @@ import { ApiError } from "../api/client";
 import { actionTitle, effectiveStatus, useApproval, useApprovals, useDecideApproval, type Approval } from "../api/approvals";
 import { useMe } from "../api/hooks";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, CopyIcon, Empty, ErrorNote, Modal, PageHeader, Panel, Skeleton, Status, Table, Td, ago, time } from "../components/ui";
+import { Badge, Button, CopyIcon, Empty, ErrorNote, Modal, PageHeader, Panel, Skeleton, Status, Table, Td, ago, time, rowOpen } from "../components/ui";
 
 /** Re-renders every `every` ms so countdowns stay current between polls. */
 function useNow(every: number) {
@@ -129,7 +129,7 @@ export function Approvals() {
             ) : (
               <Table head={["Status", "Connector", "Action", "Request", "Decided"]}>
                 {recent.map((a) => (
-                  <tr key={a.id} className="cursor-pointer text-[13px] hover:bg-panel-2" onClick={() => open(a.id)}>
+                  <tr key={a.id} {...rowOpen(() => open(a.id), "cursor-pointer text-[13px] hover:bg-panel-2")}>
                     <Td>
                       <Status value={effectiveStatus(a, now)} />
                     </Td>

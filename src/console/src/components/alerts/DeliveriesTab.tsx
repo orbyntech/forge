@@ -2,7 +2,7 @@ import { BellOff, ChevronRight, Loader2, Send } from "lucide-react";
 import { useState } from "react";
 
 import { DELIVERY_LIMIT, DELIVERY_STATUSES, type Delivery, type DeliveryFilter, type DeliveryStatus, type RecipientSkip, deliveryOpen, useChannels, useDeliveries, useDelivery } from "../../api/notifications";
-import { Badge, CopyIcon, Drawer, Empty, ErrorNote, IconButton, Mono, Panel, Select, Skeleton, Table, Td, ago, duration, short, time } from "../ui";
+import { Badge, CopyIcon, Drawer, Empty, ErrorNote, IconButton, Mono, Panel, Select, Skeleton, Table, Td, ago, duration, short, time, rowOpen } from "../ui";
 import { DeliveryBadge, attemptText, errorHelp, eventLabel, lastResult } from "./parts";
 
 const recipientCount = (n: number) => `${n} ${n === 1 ? "recipient" : "recipients"}`;
@@ -57,7 +57,7 @@ export function DeliveriesTab({ onOpenAlarm, onOpenSilence }: { onOpenAlarm: (id
         <>
           <Table head={["Time", "Event", "Alarm", "Channel", "Policy", "Status", "Attempts", "Last error", ""]}>
             {list.map((d) => (
-              <tr key={d.id} className="cursor-pointer hover:bg-panel-2" onClick={() => setOpen(d.id)}>
+              <tr key={d.id} {...rowOpen(() => setOpen(d.id), "cursor-pointer hover:bg-panel-2")}>
                 <Td className="text-xs whitespace-nowrap text-muted" title={time(d.created_at)}>
                   {ago(d.created_at)}
                 </Td>

@@ -7,7 +7,7 @@ import { CancelJobButton } from "../components/CancelJob";
 import { JobDetail, TargetLink } from "../components/JobsDrawer";
 import { JobStatusPill, KindIcon, jobTone, toneBorder, toneText } from "../components/JobVisuals";
 import { elapsed, isActive, isBackground, jobAction, jobTarget, jobTitle, useJobNames, useNow } from "../components/jobMeta";
-import { Drawer, Empty, ErrorNote, PageHeader, Panel, SearchInput, Select, Skeleton, Table, Td, ago, duration, short, time } from "../components/ui";
+import { Drawer, Empty, ErrorNote, PageHeader, Panel, SearchInput, Select, Skeleton, Table, Td, ago, duration, short, time, rowOpen } from "../components/ui";
 
 const STATUSES: (JobStatus | "")[] = ["", "queued", "running", "succeeded", "failed", "cancelled"];
 
@@ -67,7 +67,7 @@ export function Jobs() {
             {rows.map((j) => {
               const title = jobTitle(j, names);
               return (
-                <tr key={j.id} className="cursor-pointer hover:bg-panel-2/60" onClick={() => setOpen(j.id)}>
+                <tr key={j.id} {...rowOpen(() => setOpen(j.id), "cursor-pointer hover:bg-panel-2/60")}>
                   <Td className={`max-w-[360px] border-l-[3px] !py-1.5 ${toneBorder[jobTone(j)]}`}>
                     <div className="flex min-w-0 items-center gap-2">
                       <KindIcon job={j} />
