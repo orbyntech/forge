@@ -22,7 +22,7 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::swarm::{InitSettings, KIND, MemberAction, Payload};
 use crate::jobs::swarm_service::ServiceAction;
-use crate::swarm::{NodeChange, SwarmView};
+use crate::swarm::{NodeChange, SwarmView, TokenRotation};
 use forge_core::EntityRef;
 
 pub const AUDIT_JOIN: &str = "swarm.member.join";
@@ -223,7 +223,11 @@ pub async fn rotate_tokens(
     caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let details = json!({ "worker": req.worker, "manager": req.manager });
 
-    if let Err(e) = state.swarm.rotate_tokens(id, &caller.principal().to_string(), req.worker, req.manager).await {
+    if let Err(e) = state
+        .swarm
+        .rotate_tokens(id, &caller.principal().to_string(), TokenRotation { worker: req.worker, manager: req.manager })
+        .await
+    {
         caller.audit_failed(AUDIT_TOKENS_ROTATE, &EntityRef::cluster(id), None, details, &e.to_string()).await;
         return Err(e.into());
     }

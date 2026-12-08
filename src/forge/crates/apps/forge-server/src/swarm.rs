@@ -82,6 +82,13 @@ pub struct NodeChange {
     pub labels: Option<std::collections::BTreeMap<String, String>>,
 }
 
+/// Which join tokens a rotation replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenRotation {
+    pub worker: bool,
+    pub manager: bool,
+}
+
 #[derive(Debug)]
 pub struct SwarmService {
     pub swarms: Arc<dyn SwarmRepository>,
@@ -479,13 +486,8 @@ impl SwarmService {
     }
 
     /// Rotates join tokens on a manager and keeps the new ones sealed.
-    pub async fn rotate_tokens(
-        &self,
-        cluster: ClusterId,
-        principal: &str,
-        worker: bool,
-        manager: bool,
-    ) -> DomainResult<()> {
+    pub async fn rotate_tokens(&self, cluster: ClusterId, principal: &str, which: TokenRotation) -> DomainResult<()> {
+        let TokenRotation { worker, manager } = which;
         self.swarm_cluster(cluster).await?;
         let mut s =
             self.swarms.get_swarm(cluster).await?.ok_or_else(|| DomainError::NotFound("no swarm yet".into()))?;
