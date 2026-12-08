@@ -11,6 +11,7 @@ use forge_catalog::docker_ops::{DockerOp, network_protected};
 use serde_json::{Value, json};
 
 use crate::docker::{SOCKET, call_with_registry_auth, docker_error};
+use crate::error::{AgentError, AgentResult};
 
 const QUICK: Duration = Duration::from_secs(30);
 /// Pulls, pushes and prunes move layers.
@@ -38,7 +39,7 @@ pub(crate) async fn call(
     body: Option<&Value>,
     auth: Option<&str>,
     timeout: Duration,
-) -> Result<Value, String> {
+) -> AgentResult<Value> {
     let (status, bytes) = call_with_registry_auth(Path::new(SOCKET), method, path, body, auth, timeout).await?;
     if !(200..300).contains(&status) && status != 304 {
         return Err(docker_error(status, &bytes));
@@ -52,7 +53,7 @@ pub(crate) async fn call(
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .find_map(|v| v["error"].as_str().map(str::to_owned))
     {
-        return Err(format!("Docker: {err}"));
+        return Err(AgentError::failed(format!("Docker: {err}")));
     }
 
     // Some answers are empty or JSON lines; the summary below reads JSON only.
@@ -115,17 +116,17 @@ pub fn bridge_of(v: &Value) -> Option<crate::host_firewall::Bridge> {
     Some(crate::host_firewall::Bridge { iface, gateway })
 }
 
-pub(crate) async fn get(path: &str) -> Result<Value, String> {
+pub(crate) async fn get(path: &str) -> AgentResult<Value> {
     call("GET", path, None, None, QUICK).await
 }
 
 /// A network checked against the protected set by its *name*, whatever the
 /// caller used to name it.
-async fn unprotected_network(id: &str) -> Result<Value, String> {
+async fn unprotected_network(id: &str) -> AgentResult<Value> {
     let n = get(&format!("/networks/{}", enc(id))).await?;
     let name = n["Name"].as_str().unwrap_or_default();
     if network_protected(name) || n["Labels"]["forge.managed"] == "true" {
-        return Err(format!("network `{name}` belongs to Docker or Forge"));
+        return Err(AgentError::failed(format!("network `{name}` belongs to Docker or Forge")));
     }
 
     Ok(n)
@@ -141,20 +142,22 @@ fn forge_container(c: &Value) -> bool {
 }
 
 /// Refuses Forge's own containers for network changes.
-async fn foreign_container(name: &str) -> Result<(), String> {
+async fn foreign_container(name: &str) -> AgentResult<()> {
     let c = get(&format!("/containers/{}/json", enc(name))).await?;
     if forge_container(&c) {
-        return Err(format!("container `{name}` is managed by Forge; change its networks through its service"));
+        return Err(AgentError::failed(format!(
+            "container `{name}` is managed by Forge; change its networks through its service"
+        )));
     }
 
     Ok(())
 }
 
 /// Refuses Forge's volumes (labelled, or named in Forge's namespace).
-async fn foreign_volume(name: &str) -> Result<(), String> {
+async fn foreign_volume(name: &str) -> AgentResult<()> {
     let v = get(&format!("/volumes/{}", enc(name))).await?;
     if v["Labels"]["forge.managed"] == "true" || name.starts_with("forge") {
-        return Err(format!("volume `{name}` belongs to Forge"));
+        return Err(AgentError::failed(format!("volume `{name}` belongs to Forge")));
     }
 
     Ok(())
@@ -162,18 +165,18 @@ async fn foreign_volume(name: &str) -> Result<(), String> {
 
 /// A forced remove of an image that Forge's containers use is refused: the
 /// next restart or reschedule would fail.
-async fn image_unused_by_forge(id: &str) -> Result<(), String> {
+async fn image_unused_by_forge(id: &str) -> AgentResult<()> {
     let filter = enc(&json!({ "ancestor": [id] }).to_string());
     let users = get(&format!("/containers/json?all=1&filters={filter}")).await?;
     if users.as_array().is_some_and(|a| a.iter().any(forge_container)) {
-        return Err(format!("image `{id}` is used by containers Forge manages"));
+        return Err(AgentError::failed(format!("image `{id}` is used by containers Forge manages")));
     }
 
     Ok(())
 }
 
 /// Streams a pull or push, keeping only the last error line.
-async fn transfer(method: &str, path: &str, auth: Option<&str>) -> Result<(), String> {
+async fn transfer(method: &str, path: &str, auth: Option<&str>) -> AgentResult<()> {
     let mut last_error: Option<String> = None;
     crate::docker::call_lines(method, path, auth, SLOW, |line| {
         if let Some(e) = serde_json::from_str::<Value>(line).ok().and_then(|v| v["error"].as_str().map(str::to_owned)) {
@@ -183,7 +186,7 @@ async fn transfer(method: &str, path: &str, auth: Option<&str>) -> Result<(), St
     .await?;
 
     match last_error {
-        Some(e) => Err(format!("Docker: {e}")),
+        Some(e) => Err(AgentError::failed(format!("Docker: {e}"))),
         None => Ok(()),
     }
 }
@@ -229,19 +232,22 @@ fn overlaps(a: (std::net::IpAddr, u8), b: (std::net::IpAddr, u8)) -> bool {
 
 /// Refuses a subnet that overlaps a route of the node: the bridge would take
 /// that traffic (the node's LAN, the fabric, the way to the control plane).
-async fn subnet_free(cidr: &str) -> Result<(), String> {
-    let Some(net) = forge_catalog::docker_ops::subnet(cidr) else { return Err("invalid subnet".into()) };
+async fn subnet_free(cidr: &str) -> AgentResult<()> {
+    let Some(net) = forge_catalog::docker_ops::subnet(cidr) else { return Err(AgentError::invalid("invalid subnet")) };
     let (file, parse): (&str, fn(&str) -> Vec<Route>) =
         if net.0.is_ipv4() { ("/proc/net/route", ipv4_routes) } else { ("/proc/net/ipv6_route", ipv6_routes) };
-    let text = tokio::fs::read_to_string(file).await.map_err(|e| format!("reading the node's routes: {e}"))?;
+    let text = tokio::fs::read_to_string(file)
+        .await
+        .map_err(|e| AgentError::failed(format!("reading the node's routes: {e}")))?;
+
     if let Some((ip, len)) = parse(&text).into_iter().find(|r| overlaps(*r, net)) {
-        return Err(format!("{cidr} overlaps the node's route {ip}/{len}"));
+        return Err(AgentError::failed(format!("{cidr} overlaps the node's route {ip}/{len}")));
     }
 
     Ok(())
 }
 
-pub async fn run(op: &DockerOp) -> Result<Value, String> {
+pub async fn run(op: &DockerOp) -> AgentResult<Value> {
     match op {
         DockerOp::DiskUsage {} => Ok(disk_usage(&get("/system/df").await?)),
         DockerOp::Images {} => {
@@ -316,7 +322,7 @@ pub async fn run(op: &DockerOp) -> Result<Value, String> {
             let mut body = json!({ "Name": name, "Driver": "local", "Labels": labels });
 
             if let Some(r) = remote {
-                r.validate()?;
+                r.validate().map_err(AgentError::Invalid)?;
                 body["DriverOpts"] = json!(r.driver_opts());
             }
 
@@ -395,8 +401,11 @@ fn split_tag(image: &str) -> (&str, &str) {
     }
 }
 
-async fn events(since_secs: u32) -> Result<Value, String> {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+async fn events(since_secs: u32) -> AgentResult<Value> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| AgentError::failed(e.to_string()))?
+        .as_secs();
     let since = now.saturating_sub(u64::from(since_secs));
     let path = format!("/events?since={since}&until={now}");
 

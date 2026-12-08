@@ -53,6 +53,10 @@ pub enum AgentError {
     /// An archive could not be written.
     #[error(transparent)]
     Zip(#[from] zip::result::ZipError),
+    /// A key or certificate request could not be made.
+    #[cfg(unix)]
+    #[error(transparent)]
+    Cert(#[from] rcgen::Error),
     /// A system call failed; the message is the system's.
     #[cfg(unix)]
     #[error(transparent)]
@@ -122,6 +126,24 @@ impl AgentError {
     pub fn tool(message: impl Into<String>) -> Self {
         Self::Tool(message.into())
     }
+
+    /// The same kind with its message rewritten by `f` (to redact a secret
+    /// or reword it). Kinds without their own text become `Failed`.
+    #[must_use]
+    pub fn map_text(self, f: impl FnOnce(&str) -> String) -> Self {
+        let text = f(&self.to_string());
+
+        match self {
+            Self::NotFound(_) => Self::NotFound(text),
+            Self::Exists(_) => Self::Exists(text),
+            Self::Denied(_) => Self::Denied(text),
+            Self::Unsupported(_) => Self::Unsupported(text),
+            Self::Invalid(_) => Self::Invalid(text),
+            Self::Busy(_) => Self::Busy(text),
+            Self::Tool(_) => Self::Tool(text),
+            _ => Self::Failed(text),
+        }
+    }
 }
 
 /// The message as the wire and the helper socket carry it, for code that
@@ -163,6 +185,12 @@ mod tests {
 
         #[cfg(unix)]
         assert_eq!(AgentError::from(rustix::io::Errno::NOENT).to_string(), rustix::io::Errno::NOENT.to_string());
+
+        let secret = AgentError::Tool("join failed: token SWMTKN-1-abc".into());
+        let redacted = secret.map_text(|t| t.replace("SWMTKN-1-abc", "<token>"));
+        assert!(matches!(&redacted, AgentError::Tool(t) if t == "join failed: token <token>"));
+        let io = AgentError::io("/x", io::Error::other("boom")).map_text(|t| t.to_uppercase());
+        assert_eq!(io.to_string(), "/X: BOOM");
 
         let json = serde_json::from_str::<u8>("x").unwrap_err();
         let expected = json.to_string();

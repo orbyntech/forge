@@ -349,8 +349,7 @@ async fn container_pid(_id: &str) -> AgentResult<u32> {
 #[cfg(unix)]
 async fn container_pid(id: &str) -> AgentResult<u32> {
     let v = crate::docker::api("GET", &format!("/containers/{id}/json"), None, std::time::Duration::from_secs(10))
-        .await
-        .map_err(AgentError::Failed)?
+        .await?
         .ok_or_else(|| AgentError::not_found("the container was not found"))?;
 
     if v["Id"].as_str() != Some(id) {

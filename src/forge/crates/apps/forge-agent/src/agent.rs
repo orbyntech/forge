@@ -431,7 +431,7 @@ impl Agent {
 
             let slot = match checked {
                 Ok(s) => s,
-                Err(e) => return Some(fail(e)),
+                Err(e) => return Some(fail(e.into())),
             };
 
             let (x, endpoint, tls, tx, op, exec, signed) = (

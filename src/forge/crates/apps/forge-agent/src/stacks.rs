@@ -29,6 +29,7 @@ use forge_catalog::stacks::{
 use serde_json::{Value, json};
 use tokio::process::Command;
 
+use crate::error::{AgentError, AgentResult};
 use crate::private_file::write_private;
 use crate::stack_auth::DockerConfig;
 
@@ -41,8 +42,8 @@ const SHORT: Duration = Duration::from_secs(120);
 const LONG: Duration = Duration::from_secs(30 * 60);
 
 /// Runs one stack operation (validated first).
-pub async fn run_op(op: &StackOp) -> Result<Value, String> {
-    op.validate()?;
+pub async fn run_op(op: &StackOp) -> AgentResult<Value> {
+    op.validate().map_err(AgentError::Invalid)?;
 
     match op {
         StackOp::Deploy { part, services, pull, registry_auths } => {
@@ -73,7 +74,7 @@ pub async fn run_op(op: &StackOp) -> Result<Value, String> {
 }
 
 /// `docker compose -p <project> --project-directory <dir> -f <dir>/compose.yaml <args>`.
-async fn compose(project: &str, dir: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+async fn compose(project: &str, dir: &str, args: &[&str], timeout: Duration) -> AgentResult<String> {
     compose_with(project, dir, args, timeout, None).await
 }
 
@@ -84,20 +85,22 @@ async fn compose_with(
     args: &[&str],
     timeout: Duration,
     auth: Option<&DockerConfig>,
-) -> Result<String, String> {
+) -> AgentResult<String> {
     let file = format!("{dir}/{COMPOSE_FILE}");
 
     // Not `is_file`: that follows links, and Compose runs as root.
     let regular = |p: &str| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file());
     if !regular(&file) {
-        return Err(format!("this stack is not deployed on the node ({file} is missing or not a regular file)"));
+        return Err(AgentError::not_found(format!(
+            "this stack is not deployed on the node ({file} is missing or not a regular file)"
+        )));
     }
 
     let mut argv: Vec<&str> =
         vec!["compose", "--ansi", "never", "-p", project, "--project-directory", dir, "-f", &file];
     let env_file = format!("{dir}/{ENV_FILE}");
     if std::fs::symlink_metadata(&env_file).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(format!("{env_file} is a symbolic link; deploy the stack again"));
+        return Err(AgentError::failed(format!("{env_file} is a symbolic link; deploy the stack again")));
     }
 
     if regular(&env_file) {
@@ -111,12 +114,12 @@ async fn compose_with(
     run_env("docker", &argv, timeout, &env).await
 }
 
-pub(crate) async fn run(cmd: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+pub(crate) async fn run(cmd: &str, args: &[&str], timeout: Duration) -> AgentResult<String> {
     run_env(cmd, args, timeout, &[]).await
 }
 
 /// [`run`] with extra environment variables (`DOCKER_CONFIG`).
-async fn run_env(cmd: &str, args: &[&str], timeout: Duration, env: &[(&str, &str)]) -> Result<String, String> {
+async fn run_env(cmd: &str, args: &[&str], timeout: Duration, env: &[(&str, &str)]) -> AgentResult<String> {
     let child = Command::new(cmd)
         .args(args)
         .env_clear()
@@ -130,15 +133,17 @@ async fn run_env(cmd: &str, args: &[&str], timeout: Duration, env: &[(&str, &str
         .output();
     let out = tokio::time::timeout(timeout, child)
         .await
-        .map_err(|_| format!("docker {} timed out", args.iter().find(|a| !a.starts_with('-')).unwrap_or(&"")))?
-        .map_err(|e| format!("{cmd}: {e}"))?;
+        .map_err(|_| {
+            AgentError::failed(format!("docker {} timed out", args.iter().find(|a| !a.starts_with('-')).unwrap_or(&"")))
+        })?
+        .map_err(|e| AgentError::io(cmd, e))?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
 
     if out.status.success() {
         Ok(stdout)
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
-        Err(format!("docker compose failed: {}", compose_error(&err)))
+        Err(AgentError::failed(format!("docker compose failed: {}", compose_error(&err))))
     }
 }
 
@@ -168,19 +173,21 @@ const GW_PRIORITY_COMPOSE: (u32, u32, u32) = (2, 33, 1);
 /// Checks that Compose is installed and, when `tree` sets a network's
 /// `gw_priority`, new enough to honour it: an older one would fail the
 /// deploy with a schema error that does not name the cause.
-async fn compose_available(tree: &serde_json::Value) -> Result<(), String> {
+async fn compose_available(tree: &serde_json::Value) -> AgentResult<()> {
     let version = run("docker", &["compose", "version", "--short"], SHORT).await.map_err(|_| {
-        "the Docker Compose plugin is not installed on this node; install Docker Engine from the App Store".to_owned()
+        AgentError::unsupported(
+            "the Docker Compose plugin is not installed on this node; install Docker Engine from the App Store",
+        )
     })?;
 
     if uses_gw_priority(tree) && parse_version(&version).is_some_and(|v| v < GW_PRIORITY_COMPOSE) {
         let (a, b, c) = GW_PRIORITY_COMPOSE;
 
-        return Err(format!(
+        return Err(AgentError::failed(format!(
             "this node has Docker Compose {}; the cluster network needs {a}.{b}.{c} or newer. Update Docker on the node, \
              or set `x-forge.mesh: false` on the stack",
             version.trim()
-        ));
+        )));
     }
 
     Ok(())
@@ -207,26 +214,26 @@ fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// Creates the stack folder (0750, root) and refuses symlinks on the way.
-fn ensure_dir(dir: &str) -> Result<(), String> {
+fn ensure_dir(dir: &str) -> AgentResult<()> {
     ensure_dir_in(STACKS_DIR, dir)
 }
 
 /// Creates `dir` (0750, root) below `base`, refusing symlinks on the way.
-pub(crate) fn ensure_dir_in(base: &str, dir: &str) -> Result<(), String> {
+pub(crate) fn ensure_dir_in(base: &str, dir: &str) -> AgentResult<()> {
     if dir.starts_with(base) {
         for d in [base, Path::new(dir).parent().and_then(Path::to_str).unwrap_or(base)] {
-            std::fs::create_dir_all(d).map_err(|e| format!("{d}: {e}"))?;
-            std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("{d}: {e}"))?;
+            std::fs::create_dir_all(d).map_err(|e| AgentError::io(d, e))?;
+            std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o755)).map_err(|e| AgentError::io(d, e))?;
         }
     }
 
-    std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
-    let real = std::fs::canonicalize(dir).map_err(|e| format!("{dir}: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| AgentError::io(dir, e))?;
+    let real = std::fs::canonicalize(dir).map_err(|e| AgentError::io(dir, e))?;
     if real != Path::new(dir) {
-        return Err(format!("the stack folder {dir} passes through a symlink"));
+        return Err(AgentError::failed(format!("the stack folder {dir} passes through a symlink")));
     }
 
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750)).map_err(|e| format!("{dir}: {e}"))
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750)).map_err(|e| AgentError::io(dir, e))
 }
 
 /// Walks an absolute host path from `/` one component at a time without
@@ -240,16 +247,16 @@ pub(crate) fn ensure_dir_in(base: &str, dir: &str) -> Result<(), String> {
 /// swapped in after this check is still possible where an untrusted process
 /// can write; the policy keeps those places (writable binds) off the path.
 #[allow(clippy::cast_possible_truncation, clippy::unnecessary_cast, reason = "stat field types differ between targets")]
-pub fn walk_host_path(path: &str, create: bool) -> Result<bool, String> {
+pub fn walk_host_path(path: &str, create: bool) -> AgentResult<bool> {
     use rustix::fs::{self as rfs, AtFlags, FileType, Mode, OFlags};
     use rustix::io::Errno;
     let comps: Vec<&str> = path.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
     if !path.starts_with('/') || comps.contains(&"..") {
-        return Err(format!("{path}: the path must be absolute without `..`"));
+        return Err(AgentError::invalid(format!("{path}: the path must be absolute without `..`")));
     }
 
     let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut fd = rfs::open("/", flags, Mode::empty()).map_err(|e| format!("/: {e}"))?;
+    let mut fd = rfs::open("/", flags, Mode::empty()).map_err(|e| AgentError::failed(format!("/: {e}")))?;
     let mut cur = String::new();
 
     for (i, c) in comps.iter().enumerate() {
@@ -262,18 +269,21 @@ pub fn walk_host_path(path: &str, create: bool) -> Result<bool, String> {
             Err(Errno::NOENT) if create => {
                 match rfs::mkdirat(&fd, *c, Mode::from_raw_mode(0o755)) {
                     Ok(()) | Err(Errno::EXIST) => {}
-                    Err(e) => return Err(format!("{cur}: {e}")),
+                    Err(e) => return Err(AgentError::failed(format!("{cur}: {e}"))),
                 }
 
-                rfs::statat(&fd, *c, AtFlags::SYMLINK_NOFOLLOW).map_err(|e| format!("{cur}: {e}"))?
+                rfs::statat(&fd, *c, AtFlags::SYMLINK_NOFOLLOW)
+                    .map_err(|e| AgentError::failed(format!("{cur}: {e}")))?
             }
             Err(Errno::NOENT) => return Ok(false),
-            Err(e) => return Err(format!("{cur}: {e}")),
+            Err(e) => return Err(AgentError::failed(format!("{cur}: {e}"))),
         };
 
         let link = FileType::from_raw_mode(st.st_mode as _) == FileType::Symlink;
         if link && !(st.st_uid as u32 == 0 && (parent_is_root || is_system_path(&cur))) {
-            return Err(format!("{path}: {cur} is a symbolic link; bind sources must be real folders"));
+            return Err(AgentError::invalid(format!(
+                "{path}: {cur} is a symbolic link; bind sources must be real folders"
+            )));
         }
 
         if last {
@@ -283,8 +293,8 @@ pub fn walk_host_path(path: &str, create: bool) -> Result<bool, String> {
         // Trusted system links are followed; everything else is opened as is.
         let open_flags = if link { flags.difference(OFlags::NOFOLLOW) } else { flags };
         fd = rfs::openat(&fd, *c, open_flags, Mode::empty()).map_err(|e| match e {
-            Errno::NOTDIR | Errno::LOOP => format!("{path}: {cur} is not a folder"),
-            e => format!("{cur}: {e}"),
+            Errno::NOTDIR | Errno::LOOP => AgentError::invalid(format!("{path}: {cur} is not a folder")),
+            e => AgentError::failed(format!("{cur}: {e}")),
         })?;
     }
 
@@ -294,7 +304,7 @@ pub fn walk_host_path(path: &str, create: bool) -> Result<bool, String> {
 /// Re-checks host paths on the node: missing bind sources are created
 /// without following links, no path may pass through a link, and the
 /// resolved path must pass the policy too.
-fn recheck_links(tree: &Value, part: &StackPart) -> Result<(), String> {
+fn recheck_links(tree: &Value, part: &StackPart) -> AgentResult<()> {
     let sources: Vec<String> = binds(tree, &part.dir).into_iter().map(|b| b.path).collect();
 
     for p in host_paths(tree, &part.dir) {
@@ -303,11 +313,12 @@ fn recheck_links(tree: &Value, part: &StackPart) -> Result<(), String> {
             continue;
         }
 
-        let real = std::fs::canonicalize(&p).map_err(|e| format!("{p}: {e}"))?;
+        let real = std::fs::canonicalize(&p).map_err(|e| AgentError::io(&p, e))?;
         let real = real.to_string_lossy();
         if real != p {
             let r = check_path(&real, &part.policy);
-            r.ensure(part.policy.allow_privileged).map_err(|e| format!("{p} resolves to {real}: {e}"))?;
+            r.ensure(part.policy.allow_privileged)
+                .map_err(|e| AgentError::failed(format!("{p} resolves to {real}: {e}")))?;
         }
     }
 
@@ -342,14 +353,9 @@ async fn with_search(part: &StackPart) -> StackPart {
     part
 }
 
-async fn deploy(
-    part: &StackPart,
-    services: &[String],
-    pull: bool,
-    auth: Option<&DockerConfig>,
-) -> Result<Value, String> {
+async fn deploy(part: &StackPart, services: &[String], pull: bool, auth: Option<&DockerConfig>) -> AgentResult<Value> {
     let part = &with_search(part).await;
-    let (tree, ports) = part.prepare()?;
+    let (tree, ports) = part.prepare().map_err(AgentError::Invalid)?;
     recheck_links(&tree, part)?;
     compose_available(&tree).await?;
     ensure_dir(&part.dir)?;
@@ -362,7 +368,7 @@ async fn deploy(
     args.extend(services.iter().map(String::as_str));
     let up = compose_with(&project, &part.dir, &args, LONG, auth).await;
     let status = ps(&project, &part.dir).await.unwrap_or_default();
-    up.map_err(|e| format!("{e}\n{}", summary(&status)))?;
+    up.map_err(|e| AgentError::failed(format!("{e}\n{}", summary(&status))))?;
 
     Ok(json!({ "services": status, "ports": ports }))
 }
@@ -387,7 +393,7 @@ fn summary(status: &[Value]) -> String {
 /// Each row also carries the replica `number` and, when the container is on
 /// the cluster container network, its `mesh_ip` (Compose does not report
 /// addresses, so they come from the Engine API).
-async fn ps(project: &str, dir: &str) -> Result<Vec<Value>, String> {
+async fn ps(project: &str, dir: &str) -> AgentResult<Vec<Value>> {
     let out = compose(project, dir, &["ps", "--all", "--format", "json"], SHORT).await?;
     let mut rows = parse_ps(&out);
 
@@ -402,7 +408,7 @@ async fn ps(project: &str, dir: &str) -> Result<Vec<Value>, String> {
 /// Every Forge compose container on the node, grouped by its stack label
 /// (`<environment>/<stack>`): `{service, name, number, state, health,
 /// mesh_ip}` rows, for names that follow replicas between deploys.
-pub async fn states() -> Result<Value, String> {
+pub async fn states() -> AgentResult<Value> {
     let filters = json!({ "label": [forge_catalog::stacks::STACK_LABEL] }).to_string();
     let path = format!("/containers/json?all=1&filters={}", crate::docker_ops::enc(&filters));
     let list = crate::docker_ops::get(&path).await?;
@@ -495,7 +501,7 @@ pub fn parse_ps(out: &str) -> Vec<Value> {
         .collect()
 }
 
-async fn down(project: &str, dir: &str, volumes: bool) -> Result<Value, String> {
+async fn down(project: &str, dir: &str, volumes: bool) -> AgentResult<Value> {
     let file = format!("{dir}/{COMPOSE_FILE}");
     if Path::new(&file).is_file() {
         let mut args = vec!["down", "--remove-orphans"];

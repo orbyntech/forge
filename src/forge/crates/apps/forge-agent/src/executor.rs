@@ -86,7 +86,7 @@ pub trait CommandExecutor: Send + Sync + std::fmt::Debug {
     /// Asks the root helper for a container shell with the command as Forge
     /// signed it (D-114). Tests replace it with an in-memory helper.
     async fn open_exec(&self, signed: &SignedCommand) -> Result<crate::container_exec::ExecPipe, String> {
-        crate::container_exec::open_helper(signed).await
+        crate::container_exec::open_helper(signed).await.map_err(String::from)
     }
 }
 

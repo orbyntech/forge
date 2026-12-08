@@ -18,6 +18,8 @@ use std::time::Duration;
 use forge_catalog::docker_tls::{DockerTlsOp, Prepared};
 use serde_json::{Value, json};
 
+use crate::error::{AgentError, AgentResult};
+
 const DIR: &str = "/etc/docker/forge-tls";
 const DROP_IN_DIR: &str = "/etc/systemd/system/docker.service.d";
 const DROP_IN: &str = "/etc/systemd/system/docker.service.d/forge-tls.conf";
@@ -28,8 +30,8 @@ fn file(name: &str) -> String {
 }
 
 /// Runs one operation.
-pub async fn run(op: &DockerTlsOp) -> Result<Value, String> {
-    op.validate()?;
+pub async fn run(op: &DockerTlsOp) -> AgentResult<Value> {
+    op.validate().map_err(AgentError::Invalid)?;
 
     match op {
         DockerTlsOp::Prepare {} => prepare().await,
@@ -49,27 +51,31 @@ fn installed() -> Option<String> {
     text.split_whitespace().find_map(|w| w.strip_prefix("tcp://").map(str::to_owned))
 }
 
-async fn sh(program: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+async fn sh(program: &str, args: &[&str], timeout: Duration) -> AgentResult<String> {
     let out = tokio::time::timeout(timeout, tokio::process::Command::new(program).args(args).output())
         .await
-        .map_err(|_| format!("{program} timed out"))?
-        .map_err(|e| format!("{program}: {e}"))?;
+        .map_err(|_| AgentError::failed(format!("{program} timed out")))?
+        .map_err(|e| AgentError::io(program, e))?;
 
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(format!("{program} {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()))
+        Err(AgentError::failed(format!(
+            "{program} {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        )))
     }
 }
 
-fn mkdir_private() -> Result<(), String> {
+fn mkdir_private() -> AgentResult<()> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(DIR).map_err(|e| format!("{DIR}: {e}"))?;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(DIR).map_err(|e| AgentError::io(DIR, e))?;
 
-    std::fs::set_permissions(DIR, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{DIR}: {e}"))
+    std::fs::set_permissions(DIR, std::fs::Permissions::from_mode(0o700)).map_err(|e| AgentError::io(DIR, e))
 }
 
-fn write(path: &str, data: &str, mode: u32) -> Result<(), String> {
+fn write(path: &str, data: &str, mode: u32) -> AgentResult<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = format!("{path}.tmp");
@@ -79,37 +85,38 @@ fn write(path: &str, data: &str, mode: u32) -> Result<(), String> {
         .truncate(true)
         .mode(mode)
         .open(&tmp)
-        .map_err(|e| format!("{tmp}: {e}"))?;
-    f.write_all(data.as_bytes()).map_err(|e| format!("{tmp}: {e}"))?;
-    f.sync_all().map_err(|e| format!("{tmp}: {e}"))?;
+        .map_err(|e| AgentError::io(&tmp, e))?;
+    f.write_all(data.as_bytes()).map_err(|e| AgentError::io(&tmp, e))?;
+    f.sync_all().map_err(|e| AgentError::io(&tmp, e))?;
 
-    std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
+    std::fs::rename(&tmp, path).map_err(|e| AgentError::io(path, e))
 }
 
-async fn prepare() -> Result<Value, String> {
+async fn prepare() -> AgentResult<Value> {
     let info = crate::docker::api("GET", "/info", None, Duration::from_secs(15))
         .await?
-        .ok_or("Docker is not answering on its socket")?;
+        .ok_or_else(|| AgentError::failed("Docker is not answering on its socket"))?;
     let key_path = file("key.pem");
-    let csr_pem = tokio::task::spawn_blocking(move || -> Result<String, String> {
+    let csr_pem = tokio::task::spawn_blocking(move || -> AgentResult<String> {
         mkdir_private()?;
+
         // The key is made once and kept: a repeated prepare (a retried job)
         // signs the same key.
         let key_pem = match std::fs::read_to_string(&key_path) {
             Ok(k) => k,
             Err(_) => {
-                let key = rcgen::KeyPair::generate().map_err(|e| e.to_string())?;
+                let key = rcgen::KeyPair::generate().map_err(AgentError::from)?;
                 let pem = key.serialize_pem();
                 write(&key_path, &pem, 0o600)?;
                 pem
             }
         };
-        let key = rcgen::KeyPair::from_pem(&key_pem).map_err(|e| e.to_string())?;
-        let params = rcgen::CertificateParams::new(Vec::<String>::new()).map_err(|e| e.to_string())?;
-        params.serialize_request(&key).and_then(|c| c.pem()).map_err(|e| e.to_string())
+
+        let key = rcgen::KeyPair::from_pem(&key_pem).map_err(AgentError::from)?;
+        let params = rcgen::CertificateParams::new(Vec::<String>::new()).map_err(AgentError::from)?;
+        params.serialize_request(&key).and_then(|c| c.pem()).map_err(AgentError::from)
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await??;
     let prepared = Prepared {
         csr_pem,
         addresses: addresses().await,
@@ -119,7 +126,7 @@ async fn prepare() -> Result<Value, String> {
         installed: installed(),
     };
 
-    serde_json::to_value(prepared).map_err(|e| e.to_string())
+    serde_json::to_value(prepared).map_err(AgentError::from)
 }
 
 /// The node's global unicast addresses (`ip -j addr`).
@@ -141,7 +148,7 @@ async fn addresses() -> Vec<std::net::IpAddr> {
 
 /// dockerd's command line without Forge's drop-in: saved the first time,
 /// so re-applying never stacks listeners.
-async fn base_command() -> Result<String, String> {
+async fn base_command() -> AgentResult<String> {
     if let Ok(saved) = std::fs::read_to_string(file("execstart"))
         && !saved.trim().is_empty()
     {
@@ -150,9 +157,11 @@ async fn base_command() -> Result<String, String> {
 
     let shown =
         sh("systemctl", &["show", "docker.service", "-p", "ExecStart", "--value"], Duration::from_secs(10)).await?;
-    let argv = parse_exec_start(&shown).ok_or("cannot read dockerd's command line from systemd")?;
+    let argv = parse_exec_start(&shown)
+        .ok_or_else(|| AgentError::failed("cannot read dockerd's command line from systemd"))?;
+
     if argv.contains("tcp://") {
-        return Err("dockerd already listens on TCP outside Forge; remove that listener first".into());
+        return Err(AgentError::failed("dockerd already listens on TCP outside Forge; remove that listener first"));
     }
 
     write(&file("execstart"), &argv, 0o600)?;
@@ -179,7 +188,7 @@ fn drop_in(base: &str, listen: &str, port: u16) -> String {
     )
 }
 
-async fn restart_and_wait() -> Result<(), String> {
+async fn restart_and_wait() -> AgentResult<()> {
     sh("systemctl", &["daemon-reload"], Duration::from_secs(30)).await?;
     sh("systemctl", &["restart", "docker.service"], Duration::from_secs(120)).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -195,16 +204,16 @@ async fn restart_and_wait() -> Result<(), String> {
             let log = sh("journalctl", &["-u", "docker.service", "-n", "15", "--no-pager"], Duration::from_secs(10))
                 .await
                 .unwrap_or_default();
-            return Err(format!("dockerd did not come back: {}", log.trim()));
+            return Err(AgentError::failed(format!("dockerd did not come back: {}", log.trim())));
         }
 
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
 
-async fn apply(ca_pem: &str, cert_pem: &str, listen: &str, port: u16) -> Result<Value, String> {
+async fn apply(ca_pem: &str, cert_pem: &str, listen: &str, port: u16) -> AgentResult<Value> {
     if !Path::new(&file("key.pem")).exists() {
-        return Err("no dockerd key on this node: prepare first".into());
+        return Err(AgentError::failed("no dockerd key on this node: prepare first"));
     }
 
     let base = base_command().await?;
@@ -222,7 +231,7 @@ async fn apply(ca_pem: &str, cert_pem: &str, listen: &str, port: u16) -> Result<
     mkdir_private()?;
     write(&file("ca.pem"), ca_pem, 0o644)?;
     write(&file("cert.pem"), cert_pem, 0o644)?;
-    std::fs::create_dir_all(DROP_IN_DIR).map_err(|e| format!("{DROP_IN_DIR}: {e}"))?;
+    std::fs::create_dir_all(DROP_IN_DIR).map_err(|e| AgentError::io(DROP_IN_DIR, e))?;
     write(DROP_IN, &unit, 0o644)?;
 
     if let Err(e) = restart_and_wait().await {
@@ -242,18 +251,18 @@ async fn apply(ca_pem: &str, cert_pem: &str, listen: &str, port: u16) -> Result<
         let back = restart_and_wait().await;
 
         return Err(match back {
-            Ok(()) => format!("{e} (rolled back; Docker runs as before)"),
-            Err(b) => format!("{e}; rolling back also failed: {b}"),
+            Ok(()) => AgentError::failed(format!("{e} (rolled back; Docker runs as before)")),
+            Err(b) => AgentError::failed(format!("{e}; rolling back also failed: {b}")),
         });
     }
 
     Ok(json!({ "listening": format!("{listen}:{port}"), "restarted": true }))
 }
 
-async fn remove() -> Result<Value, String> {
+async fn remove() -> AgentResult<Value> {
     let had = Path::new(DROP_IN).exists();
     if had {
-        std::fs::remove_file(DROP_IN).map_err(|e| format!("{DROP_IN}: {e}"))?;
+        std::fs::remove_file(DROP_IN).map_err(|e| AgentError::io(DROP_IN, e))?;
         restart_and_wait().await?;
     }
 
