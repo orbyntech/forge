@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::agent_hub::CommandQueue;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use crate::jobs::agent_command::NodeCommand;
 use crate::platform::Platform;
 
 /// Runs one agent command as a job and waits up to `wait` for its result.
@@ -19,7 +20,7 @@ pub async fn run_on_node(
     state: &crate::platform::Platform,
     caller: &Caller,
     server: ServerId,
-    command: Value,
+    command: NodeCommand,
     wait: Duration,
 ) -> ApiResult<Value> {
     run_as(state, caller.principal(), caller.ctx(), server, command, wait).await
@@ -32,7 +33,7 @@ pub async fn run_as(
     principal: forge_core::Principal,
     context: forge_core::AuthzContext,
     server: ServerId,
-    command: Value,
+    command: NodeCommand,
     wait: Duration,
 ) -> ApiResult<Value> {
     submit_and_wait(state, principal, context, server, command, wait, None).await
@@ -57,7 +58,7 @@ pub(crate) async fn submit_and_wait(
     principal: forge_core::Principal,
     context: forge_core::AuthzContext,
     server: ServerId,
-    command: Value,
+    command: NodeCommand,
     wait: Duration,
     endpoint: Option<EndpointFlow<'_>>,
 ) -> ApiResult<Value> {
@@ -90,7 +91,13 @@ impl NodeJobRunner {
     }
 
     /// [`run_on_node`] with this runner.
-    pub async fn run(&self, caller: &Caller, server: ServerId, command: Value, wait: Duration) -> ApiResult<Value> {
+    pub async fn run(
+        &self,
+        caller: &Caller,
+        server: ServerId,
+        command: NodeCommand,
+        wait: Duration,
+    ) -> ApiResult<Value> {
         self.submit_and_wait(caller.principal(), caller.ctx(), server, command, wait, None).await
     }
 
@@ -100,10 +107,11 @@ impl NodeJobRunner {
         principal: forge_core::Principal,
         context: forge_core::AuthzContext,
         server: ServerId,
-        command: Value,
+        command: NodeCommand,
         wait: Duration,
         endpoint: Option<EndpointFlow<'_>>,
     ) -> ApiResult<Value> {
+        let command = command.to_value()?;
         crate::jobs::agent_command::parse_command(&command).map_err(ApiError::bad_request)?;
         let node = self.servers.get_server(server).await.map_err(|_| ApiError::not_found("server not found"))?;
         let job = self

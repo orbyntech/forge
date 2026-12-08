@@ -66,7 +66,7 @@ fn commands_serialise_as_the_json_they_replace() {
         (SiteCommand::AccessLog, "access_log"),
         (SiteCommand::ErrorLog, "error_log"),
     ] {
-        let command = NodeCommand::Site { action, spec: spec.clone() };
+        let command = NodeCommand::Site { action, spec: Box::new(spec.clone()) };
         assert_eq!(command.to_value().unwrap(), json!({ "type": "site", "action": name, "spec": spec }));
         assert_eq!(action.as_str(), name);
     }
@@ -77,7 +77,7 @@ fn commands_serialise_as_the_json_they_replace() {
 #[test]
 fn every_command_parses_and_has_its_action() {
     let action = |c: &NodeCommand| required_action(&json!({ "command": c.to_value().unwrap() }));
-    let site = |a| NodeCommand::Site { action: a, spec: spec() };
+    let site = |a| NodeCommand::Site { action: a, spec: Box::new(spec()) };
     let cases = [
         (NodeCommand::CollectFacts, Action::ServerManage),
         (

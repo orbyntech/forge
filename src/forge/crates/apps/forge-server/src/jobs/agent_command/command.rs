@@ -32,7 +32,7 @@ pub enum NodeCommand {
     /// An ingress (Nginx and keepalived) operation.
     Ingress { op: IngressOp },
     /// An Nginx site operation.
-    Site { action: SiteCommand, spec: SiteSpec },
+    Site { action: SiteCommand, spec: Box<SiteSpec> },
 }
 
 /// What a [`NodeCommand::Site`] does with its site.

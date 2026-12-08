@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::api::areas::IngressArea;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use crate::jobs::agent_command::{NodeCommand, SiteCommand};
 
 use super::*;
 
@@ -19,10 +20,10 @@ pub(crate) async fn on_edges(
     state: &IngressArea,
     caller: &Caller,
     site: &mut Site,
-    action: &str,
+    action: SiteCommand,
     (spec, edges): (SiteSpec, Vec<ServerId>),
 ) -> ApiResult<Vec<Value>> {
-    let attach = action == "apply" && spec.tls == forge_catalog::sites::Tls::Uploaded;
+    let attach = action == SiteCommand::Apply && spec.tls == forge_catalog::sites::Tls::Uploaded;
     let site_id = site.id.clone();
     let mut results = Vec::new();
 
@@ -32,7 +33,7 @@ pub(crate) async fn on_edges(
             caller.principal(),
             caller.ctx(),
             e,
-            json!({ "type": "site", "action": action, "spec": spec }),
+            NodeCommand::Site { action, spec: Box::new(spec) },
             Duration::from_secs(150),
             Some(EndpointFlow { site: &site_id, attach_certificate: attach }),
         )
@@ -40,8 +41,8 @@ pub(crate) async fn on_edges(
 
         let status = match (action, r["status"].as_str()) {
             (_, Some("failed")) => "failed",
-            ("apply", Some("succeeded")) => "applied",
-            ("remove", Some("succeeded")) => "removed",
+            (SiteCommand::Apply, Some("succeeded")) => "applied",
+            (SiteCommand::Remove, Some("succeeded")) => "removed",
             _ => "pending",
         };
 
@@ -137,7 +138,7 @@ pub(crate) async fn reapply_for_app(
                 by.principal.clone(),
                 by.context,
                 e,
-                json!({ "type": "site", "action": "apply", "spec": spec }),
+                NodeCommand::Site { action: SiteCommand::Apply, spec: Box::new(spec) },
                 Duration::from_secs(150),
                 Some(EndpointFlow { site: &site_id, attach_certificate: attach }),
             )

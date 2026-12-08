@@ -19,3 +19,15 @@ U1 added `npm run lint` in `src/console` (D-280). Track 3 changes only
   (step 5) and `src/console/CLAUDE.md`: add `npm run lint` (and `npm test`
   after U2) beside `npm run build`. The docs contributing page already lists
   them.
+## Track 1: A2 points 4 to 6, typed authorization of node commands
+
+- **What is parked.** The A2 fix in `code-quality.md` also asks for `required_action()`, `wait_budget()` and `is_idempotent()` on the typed `NodeCommand`, and for re-dispatching after a restart only when a command is idempotent.
+- **Why.** `POST /servers/{id}/commands` stores the command exactly as the caller sent it. Reading it through the typed enum changes results for malformed commands:
+  - some would need a stronger Cedar action (`server.command` instead of `server.manage` or `proxy.manage`), so the API answers 403 where it now accepts and fails the job;
+  - some refusal texts would change;
+  - `{"type":"ping","action":"apply"}` would wait 2 minutes instead of 20.
+  
+  Limiting re-dispatch to idempotent commands changes what happens after a control-plane restart. `tests.rs` in `jobs/agent_command/` pins today's results for these cases.
+- **Done instead.** The server builds every command as a `NodeCommand` that serialises to the same JSON. Authorization, parsing and the wait still read the raw JSON.
+- **Needed from you.** Should malformed commands be refused up front (a stricter API), and should re-dispatch be limited to idempotent commands? With a yes to either, it becomes a `fix/` pull request with a `DECISIONS.md` entry.
+

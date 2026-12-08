@@ -210,7 +210,7 @@ async fn edges_op(
             state,
             caller,
             *e,
-            json!({ "type": "ingress", "op": serde_json::to_value(&op).map_err(forge_core::DomainError::internal)? }),
+            crate::jobs::agent_command::NodeCommand::Ingress { op },
             Duration::from_secs(120),
         )
         .await?;
@@ -357,7 +357,7 @@ pub async fn live(
             &state,
             &caller,
             e,
-            json!({ "type": "ingress", "op": serde_json::to_value(&op).map_err(forge_core::DomainError::internal)? }),
+            crate::jobs::agent_command::NodeCommand::Ingress { op },
             Duration::from_secs(15),
         )
         .await?;

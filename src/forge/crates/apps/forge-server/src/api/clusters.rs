@@ -310,7 +310,9 @@ pub async fn assign(
 
         if state.store.get_fabric(old).await?.is_some() {
             tokio::spawn(async move {
-                let cmd = json!({ "type": "fabric", "op": { "op": "remove", "iface": iface } });
+                let cmd = crate::jobs::agent_command::NodeCommand::Fabric {
+                    op: forge_catalog::fabric::FabricOp::Remove { iface: iface.to_owned() },
+                };
 
                 if let Err(e) =
                     super::sites::run_as(&s, principal, ctx, id, cmd, std::time::Duration::from_secs(120)).await

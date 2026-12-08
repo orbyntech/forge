@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
+use crate::jobs::agent_command::{NodeCommand, SiteCommand};
 
 use super::*;
 use forge_core::EntityRef;
@@ -36,7 +37,7 @@ pub async fn apply(
         at: state.clock.now(),
     })
     .map_err(forge_core::DomainError::internal)?;
-    let edges = on_edges(&state, &caller, &mut site, "apply", checked).await?;
+    let edges = on_edges(&state, &caller, &mut site, SiteCommand::Apply, checked).await?;
     caller
         .audit(
             forge_core::audit_actions::SITE_APPLY,
@@ -69,7 +70,7 @@ pub async fn remove(
 ) -> ApiResult<Json<Value>> {
     let mut site = load_visible(&state, &caller, ws, &id).await?;
     let checked = authorize_edges(&state, &caller, &site, "remove").await?;
-    let edges = on_edges(&state, &caller, &mut site, "remove", checked).await?;
+    let edges = on_edges(&state, &caller, &mut site, SiteCommand::Remove, checked).await?;
     caller
         .audit(
             forge_core::audit_actions::SITE_REMOVE,
@@ -103,7 +104,7 @@ pub async fn clear_cache(
             caller.principal(),
             caller.ctx(),
             e,
-            json!({ "type": "site", "action": "clear_cache", "spec": spec }),
+            NodeCommand::Site { action: SiteCommand::ClearCache, spec: Box::new(spec.clone()) },
             Duration::from_secs(60),
             Some(EndpointFlow { site: &site.id, attach_certificate: false }),
         )
@@ -162,15 +163,15 @@ pub async fn logs(
     caller.authorize(Action::ServerManage, EntityRef::server(q.server_id)).await?;
 
     let action = match q.log {
-        LogKind::Access => "access_log",
-        LogKind::Error => "error_log",
+        LogKind::Access => SiteCommand::AccessLog,
+        LogKind::Error => SiteCommand::ErrorLog,
     };
 
     let r = run_on_node(
         &state,
         &caller,
         q.server_id,
-        json!({ "type": "site", "action": action, "spec": spec }),
+        NodeCommand::Site { action, spec: Box::new(spec) },
         Duration::from_secs(20),
     )
     .await?;
@@ -214,9 +215,7 @@ pub(crate) async fn publish_dns(
             }
 
             let op = json!({ "op": "set_records", "zone": d.zone, "name": format!("{domain}."), "rtype": rtype, "ttl": d.ttl, "contents": contents });
-            let r =
-                run_on_node(state, caller, d.server_id, json!({ "type": "dns", "op": op }), Duration::from_secs(30))
-                    .await?;
+            let r = run_on_node(state, caller, d.server_id, NodeCommand::Dns { op }, Duration::from_secs(30)).await?;
             out.push(json!({ "name": domain, "type": rtype, "status": r["status"], "error": r["error"] }));
         }
     }
@@ -231,7 +230,7 @@ pub async fn dns(
     Path(server): Path<ServerId>,
     Json(op): Json<Value>,
 ) -> ApiResult<Json<Value>> {
-    let r = run_on_node(&state, &caller, server, json!({ "type": "dns", "op": op }), Duration::from_secs(25)).await?;
+    let r = run_on_node(&state, &caller, server, NodeCommand::Dns { op: op.clone() }, Duration::from_secs(25)).await?;
 
     if op["op"] != "zones" && op["op"] != "records" {
         let node = state.store.get_server(server).await?;

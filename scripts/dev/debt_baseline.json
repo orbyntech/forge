@@ -135,7 +135,7 @@
   "forge-server": {
     "allow_attributes": 17,
     "files_over_limit": 34,
-    "json_macro": 755,
+    "json_macro": 738,
     "json_value": 158,
     "map_err_to_string": 55,
     "result_string": 63,
