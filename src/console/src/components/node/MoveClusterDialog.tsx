@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Loader2, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { useServices, useAssignServer, useClusters } from "../../api/hooks";
@@ -13,6 +13,7 @@ import { Badge, Button, Field, Modal, Select } from "../ui";
  * then "Move node". The server refuses (409) while the node still holds a
  * role in the old cluster (ingress edge); that
  * message is shown as a blocker, with links to where the role is moved.
+ * Mount it only while open, so each opening starts from a blank form.
  */
 export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; open: boolean; onOpenChange: (o: boolean) => void }) {
   const clusters = useClusters().data ?? [];
@@ -27,14 +28,6 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
   // Services in the old cluster that run on this node.
   const apps = useServices(undefined, from, open && !!from);
   const dependents = open && from ? (Array.isArray(apps.data) ? apps.data : []).filter((a) => (a.instances ?? []).some((i) => i?.server_id === node.id)) : [];
-
-  useEffect(() => {
-    if (!open) return;
-    setTo("");
-    setBlocker(undefined);
-    assign.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the dialog opens (U4 mounts it on open instead)
-  }, [open]);
 
   const target = to === "none" ? null : to || undefined;
   const fromName = fromCluster?.name ?? (from ? from.slice(0, 8) : "No cluster");

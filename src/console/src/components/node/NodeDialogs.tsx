@@ -37,13 +37,6 @@ export function RevokeNodeDialog({
   const [typed, setTyped] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
-  useEffect(() => {
-    if (open) {
-      setTyped("");
-      setCode("");
-      setError(undefined);
-    }
-  }, [open]);
   const caps = useCapabilities().data?.capabilities ?? [];
   const mfaCap = caps.find((c) => c.id === "security.mfa_required");
   const devNoMfa = mfaCap ? !mfaCap.enabled : caps.some((c) => c.id === "dev.skip_mfa" && c.enabled);

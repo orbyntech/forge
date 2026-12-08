@@ -135,7 +135,7 @@ export function Overview() {
           </Button>
         </div>
       )}
-      <ClusterWizard open={wizard} onOpenChange={setWizard} onDone={() => void navigate({ to: "/ingress" })} />
+      {wizard && <ClusterWizard open onOpenChange={setWizard} onDone={() => void navigate({ to: "/ingress" })} />}
 
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
         <Stat label="Nodes online" value={<>{online}<span className="text-sm text-faint"> / {nodes.length}</span></>} hint="Agents connected over mTLS" icon={<Server className="size-4" />} tone={online === nodes.length ? "ok" : "warn"} onClick={() => void navigate({ to: "/nodes" })} />

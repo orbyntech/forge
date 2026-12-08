@@ -303,8 +303,8 @@ export function NodeDetail() {
         </Tabs.Content>
       </Tabs.Root>
 
-      <RevokeNodeDialog node={n} open={confirmRevoke} onOpenChange={setConfirmRevoke} />
-      <RevokeNodeDialog node={n} mode="remove" open={confirmRemove} onOpenChange={setConfirmRemove} onRemoved={() => void navigate({ to: "/nodes" })} />
+      {confirmRevoke && <RevokeNodeDialog node={n} open onOpenChange={setConfirmRevoke} />}
+      {confirmRemove && <RevokeNodeDialog node={n} mode="remove" open onOpenChange={setConfirmRemove} onRemoved={() => void navigate({ to: "/nodes" })} />}
       <RenameNodeDialog node={n} open={renaming} onOpenChange={setRenaming} />
       {confirmDrain && (
         <Confirm
@@ -455,7 +455,7 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
           )}
         </Panel>
 
-        <MoveClusterDialog node={n} open={moving} onOpenChange={setMoving} />
+        {moving && <MoveClusterDialog node={n} open onOpenChange={setMoving} />}
         <Panel title="Recent jobs on this node">
           <ul className="divide-y divide-line">
             {nodeJobs.slice(0, 10).map((j) => (
