@@ -6,6 +6,7 @@ use std::time::Duration;
 use forge_proto::messages::RefusalCode;
 use serde_json::{Value, json};
 
+use crate::error::{AgentError, AgentResult};
 use crate::executor::CommandError;
 
 use super::*;
@@ -98,7 +99,7 @@ pub(crate) fn stage_and_swap(
     #[cfg(unix)]
     for p in [&a, &h] {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).map_err(AgentError::from)?;
     }
     // Dry run: both new binaries must start and report the expected version;
     // a helper that cannot start would leave the node without its watchdog.
@@ -112,7 +113,7 @@ pub(crate) fn stage_and_swap(
             IntentFile { path: l.agent_bin.clone(), old: hash_of(&l.agent_bin)?, new: want_agent.to_owned() },
         ],
     };
-    write_nofollow(&l.state.join(INTENT), &serde_json::to_vec(&intent).map_err(|e| e.to_string())?)?;
+    write_nofollow(&l.state.join(INTENT), &serde_json::to_vec(&intent).map_err(AgentError::from)?)?;
     sync_dir(&l.state)?;
 
     for (src, f) in [&h, &a].into_iter().zip(&intent.files) {
@@ -167,11 +168,11 @@ pub(crate) fn rollback_in(l: &Layout, host: &dyn UpdateHost, reason: &str) -> bo
 }
 
 /// Clears the marker (called by the new agent after a good heartbeat).
-pub fn confirm(agent_dir: &Path) -> Result<Value, String> {
+pub fn confirm(agent_dir: &Path) -> AgentResult<Value> {
     confirm_in(&Layout::system(agent_dir))
 }
 
-pub(crate) fn confirm_in(l: &Layout) -> Result<Value, String> {
+pub(crate) fn confirm_in(l: &Layout) -> AgentResult<Value> {
     let (agent_dir, state) = (l.agent_dir.as_path(), l.state.as_path());
 
     // Never while an update runs or a swap is half done: confirming removes

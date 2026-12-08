@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AgentError, AgentResult};
 use crate::service::valid_service_name;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,7 +247,7 @@ pub fn valid_image(s: &str) -> bool {
 }
 
 impl ContainerOp {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> AgentResult<()> {
         match self {
             Self::Info | Self::List | Self::Images => Ok(()),
             Self::Inspect { id, .. }
@@ -258,25 +259,28 @@ impl ContainerOp {
                 if valid_container_id(id) {
                     Ok(())
                 } else {
-                    Err(format!("invalid container id `{id}`"))
+                    Err(AgentError::invalid(format!("invalid container id `{id}`")))
                 }
             }
             Self::Runtime { ids } => {
                 if ids.is_empty() || ids.len() > forge_proto::messages::MAX_RUNTIME_IDS {
-                    Err(format!("runtime reads 1 to {} containers", forge_proto::messages::MAX_RUNTIME_IDS))
+                    Err(AgentError::invalid(format!(
+                        "runtime reads 1 to {} containers",
+                        forge_proto::messages::MAX_RUNTIME_IDS
+                    )))
                 } else if let Some(bad) = ids.iter().find(|i| !valid_container_id(i)) {
-                    Err(format!("invalid container id `{bad}`"))
+                    Err(AgentError::invalid(format!("invalid container id `{bad}`")))
                 } else {
                     Ok(())
                 }
             }
             Self::Logs { id, tail, since } => {
                 if !valid_container_id(id) {
-                    Err(format!("invalid container id `{id}`"))
+                    Err(AgentError::invalid(format!("invalid container id `{id}`")))
                 } else if since.as_deref().is_some_and(|s| !valid_since(s)) {
-                    Err("`since` must be a Unix time in seconds".into())
+                    Err(AgentError::invalid("`since` must be a Unix time in seconds"))
                 } else if *tail == 0 || *tail > 5000 {
-                    Err("tail must be 1-5000 lines".into())
+                    Err(AgentError::invalid("tail must be 1-5000 lines"))
                 } else {
                     Ok(())
                 }
@@ -285,7 +289,7 @@ impl ContainerOp {
                 if valid_image(image) {
                     Ok(())
                 } else {
-                    Err(format!("invalid image reference `{image}`"))
+                    Err(AgentError::invalid(format!("invalid image reference `{image}`")))
                 }
             }
         }
@@ -293,7 +297,7 @@ impl ContainerOp {
 
     /// The operation of a wire command: `runtime` takes its `ids`, every
     /// other operation the single-container fields.
-    pub fn from_action(c: &forge_proto::messages::ContainerAction) -> Result<Self, String> {
+    pub fn from_action(c: &forge_proto::messages::ContainerAction) -> AgentResult<Self> {
         if c.op != "runtime" {
             return Self::from_wire(&c.op, &c.id, &c.image, c.tail, &c.since, c.reveal_env);
         }
@@ -305,14 +309,7 @@ impl ContainerOp {
     }
 
     /// Builds an operation from the wire command's fields.
-    pub fn from_wire(
-        op: &str,
-        id: &str,
-        image: &str,
-        tail: u32,
-        since: &str,
-        reveal_env: bool,
-    ) -> Result<Self, String> {
+    pub fn from_wire(op: &str, id: &str, image: &str, tail: u32, since: &str, reveal_env: bool) -> AgentResult<Self> {
         let id = id.to_owned();
 
         let v = match op {
@@ -331,7 +328,7 @@ impl ContainerOp {
             },
             "stats" => Self::Stats { id },
             "pull" => Self::Pull { image: image.to_owned() },
-            other => return Err(format!("unknown container operation `{other}`")),
+            other => return Err(AgentError::invalid(format!("unknown container operation `{other}`"))),
         };
 
         v.validate()?;
@@ -400,26 +397,26 @@ const _: () = assert!(
 
 impl HelperRequest {
     /// Parses and validates a request line.
-    pub fn parse(line: &str) -> Result<Self, String> {
+    pub fn parse(line: &str) -> AgentResult<Self> {
         if line.len() > MAX_REQUEST_BYTES {
-            return Err("request too large".into());
+            return Err(AgentError::invalid("request too large"));
         }
 
-        let req: Self = serde_json::from_str(line).map_err(|e| format!("rejected: {e}"))?;
+        let req: Self = serde_json::from_str(line).map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
 
         req.validate()
     }
 
     /// Checks a request's arguments (also for requests derived from a signed
     /// command).
-    pub fn validate(self) -> Result<Self, String> {
+    pub fn validate(self) -> AgentResult<Self> {
         let req = self;
         match &req {
             Self::RestartService { name } | Self::ServiceStatus { name } if !valid_service_name(name) => {
-                Err(format!("rejected: invalid service name `{name}`"))
+                Err(AgentError::invalid(format!("rejected: invalid service name `{name}`")))
             }
             Self::Container { container } => {
-                container.validate().map_err(|e| format!("rejected: {e}"))?;
+                container.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Site { action, spec } => {
@@ -427,53 +424,55 @@ impl HelperRequest {
                     action.as_str(),
                     "apply" | "remove" | "status" | "renew" | "clear_cache" | "access_log" | "error_log"
                 ) {
-                    return Err(format!("rejected: unknown site action `{action}`"));
+                    return Err(AgentError::invalid(format!("rejected: unknown site action `{action}`")));
                 }
 
-                spec.validate().map_err(|e| format!("rejected: {e}"))?;
+                spec.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Dns { dns } => {
-                dns.validate().map_err(|e| format!("rejected: {e}"))?;
+                dns.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Ingress { ingress } => {
-                ingress.validate().map_err(|e| format!("rejected: {e}"))?;
+                ingress.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Fabric { fabric } => {
-                fabric.validate().map_err(|e| format!("rejected: {e}"))?;
+                fabric.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Files { files } => {
-                files.validate().map_err(|e| format!("rejected: {e}"))?;
+                files.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Stack { stack } => {
-                stack.validate().map_err(|e| format!("rejected: {e}"))?;
+                stack.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::DockerTls { docker_tls } => {
-                docker_tls.validate().map_err(|e| format!("rejected: {e}"))?;
+                docker_tls.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Swarm { swarm } => {
-                swarm.validate().map_err(|e| format!("rejected: {e}"))?;
+                swarm.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Docker { docker } => {
-                docker.validate().map_err(|e| format!("rejected: {e}"))?;
+                docker.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Process { process } => {
-                process.validate().map_err(|e| format!("rejected: {e}"))?;
+                process.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Names { suffix, entries, records, .. } => {
-                crate::host_names::check_list(suffix, entries).map_err(|e| format!("rejected: {e}"))?;
+                crate::host_names::check_list(suffix, entries)
+                    .map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
 
                 if let Some(r) = records {
-                    crate::host_names::check_records(suffix, r).map_err(|e| format!("rejected: {e}"))?;
+                    crate::host_names::check_records(suffix, r)
+                        .map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 }
 
                 Ok(req)
@@ -482,49 +481,53 @@ impl HelperRequest {
                 if !forge_catalog::apps::valid_slug(&health.environment, 40)
                     || !forge_catalog::apps::valid_slug(&health.name, 40)
                 {
-                    return Err("rejected: invalid app name".into());
+                    return Err(AgentError::invalid("rejected: invalid app name"));
                 }
 
                 if let Some(e) = health.policy.validate().first() {
-                    return Err(format!("rejected: invalid health policy: {}: {}", e.field, e.message));
+                    return Err(AgentError::invalid(format!(
+                        "rejected: invalid health policy: {}: {}",
+                        e.field, e.message
+                    )));
                 }
 
                 Ok(req)
             }
             Self::ContainerExec { exec } => {
-                exec.validate().map_err(|e| format!("rejected: {e}"))?;
+                exec.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::HealthCheck { check } => {
-                check.validate().map_err(|e| format!("rejected: {e}"))?;
+                check.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::ContainerTelemetry { telemetry } => {
-                telemetry.validate().map_err(|e| format!("rejected: {e}"))?;
+                telemetry.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::ContainerState { name } if !valid_app_container(name) => {
-                Err(format!("rejected: `{name}` is not a Forge app container"))
+                Err(AgentError::invalid(format!("rejected: `{name}` is not a Forge app container")))
             }
             Self::TerminalAccount { name, .. } if !crate::terminal_accounts::valid_account_name(name) => {
-                Err(format!("rejected: `{name}` is not an allowed terminal account name"))
+                Err(AgentError::invalid(format!("rejected: `{name}` is not an allowed terminal account name")))
             }
             Self::App { action, spec, registry_auth, .. } => {
                 if !forge_catalog::apps::APP_ACTIONS.contains(&action.as_str())
                     && !forge_catalog::apps::ROLLOUT_ACTIONS.contains(&action.as_str())
                 {
-                    return Err(format!("rejected: unknown app action `{action}`"));
+                    return Err(AgentError::invalid(format!("rejected: unknown app action `{action}`")));
                 }
 
                 if registry_auth.as_ref().is_some_and(|a| !a.valid()) {
-                    return Err("rejected: invalid registry credential".into());
+                    return Err(AgentError::invalid("rejected: invalid registry credential"));
                 }
 
-                spec.validate().map_err(|e| format!("rejected: {e}"))?;
+                spec.validate().map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             Self::Package { package, version, action, params } => {
-                forge_catalog::validate(package, version, action, params).map_err(|e| format!("rejected: {e}"))?;
+                forge_catalog::validate(package, version, action, params)
+                    .map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 Ok(req)
             }
             _ => Ok(req),
@@ -535,7 +538,7 @@ impl HelperRequest {
     /// commands the agent runs itself (ping, facts, probes, processes). The
     /// single translation used by the agent and, for signed commands, by the
     /// helper.
-    pub fn from_command(cmd: &forge_proto::Command) -> Result<Option<Self>, String> {
+    pub fn from_command(cmd: &forge_proto::Command) -> AgentResult<Option<Self>> {
         use forge_proto::Command as C;
 
         let req = match cmd {
@@ -548,13 +551,19 @@ impl HelperRequest {
             // The health policy travels as an app command (D-105); its
             // spec is an `ApplySpec`, not an app.
             C::AppAction(a) if a.action == forge_catalog::health::APPLY_ACTION => Self::HealthPolicy {
-                health: Box::new(serde_json::from_str(&a.spec_json).map_err(|e| format!("invalid health spec: {e}"))?),
+                health: Box::new(
+                    serde_json::from_str(&a.spec_json)
+                        .map_err(|e| AgentError::invalid(format!("invalid health spec: {e}")))?,
+                ),
                 // `Trust::admit` sets it from the signed body.
                 issued_at_ms: 0,
             },
             C::AppAction(a) => Self::App {
                 action: a.action.clone(),
-                spec: Box::new(serde_json::from_str(&a.spec_json).map_err(|e| format!("invalid app spec: {e}"))?),
+                spec: Box::new(
+                    serde_json::from_str(&a.spec_json)
+                        .map_err(|e| AgentError::invalid(format!("invalid app spec: {e}")))?,
+                ),
                 tail: a.tail,
                 cursor: a.cursor.clone(),
                 registry_auth: Some(&a.registry_auth)
@@ -563,13 +572,18 @@ impl HelperRequest {
             },
             C::SiteAction(s) => Self::Site {
                 action: s.action.clone(),
-                spec: Box::new(serde_json::from_str(&s.spec_json).map_err(|e| format!("invalid site: {e}"))?),
+                spec: Box::new(
+                    serde_json::from_str(&s.spec_json)
+                        .map_err(|e| AgentError::invalid(format!("invalid site: {e}")))?,
+                ),
             },
-            C::DnsAction(d) => {
-                Self::Dns { dns: serde_json::from_str(&d.op_json).map_err(|e| format!("invalid DNS operation: {e}"))? }
-            }
+            C::DnsAction(d) => Self::Dns {
+                dns: serde_json::from_str(&d.op_json)
+                    .map_err(|e| AgentError::invalid(format!("invalid DNS operation: {e}")))?,
+            },
             C::IngressAction(i) => Self::Ingress {
-                ingress: serde_json::from_str(&i.op_json).map_err(|e| format!("invalid ingress operation: {e}"))?,
+                ingress: serde_json::from_str(&i.op_json)
+                    .map_err(|e| AgentError::invalid(format!("invalid ingress operation: {e}")))?,
             },
             C::AgentUpdate(u) => {
                 let update = crate::self_update::UpdateSpec {
@@ -584,35 +598,44 @@ impl HelperRequest {
                 Self::UpdateAgent { update }
             }
             C::FileAction(f) => Self::Files {
-                files: serde_json::from_str(&f.op_json).map_err(|e| format!("invalid file operation: {e}"))?,
+                files: serde_json::from_str(&f.op_json)
+                    .map_err(|e| AgentError::invalid(format!("invalid file operation: {e}")))?,
             },
             C::StackAction(s) => Self::Stack {
-                stack: serde_json::from_str(&s.op_json).map_err(|e| format!("invalid stack operation: {e}"))?,
+                stack: serde_json::from_str(&s.op_json)
+                    .map_err(|e| AgentError::invalid(format!("invalid stack operation: {e}")))?,
             },
             C::DockerTlsAction(d) => Self::DockerTls {
                 docker_tls: serde_json::from_str(&d.op_json)
-                    .map_err(|e| format!("invalid Docker TLS operation: {e}"))?,
+                    .map_err(|e| AgentError::invalid(format!("invalid Docker TLS operation: {e}")))?,
             },
             C::DockerAction(d) => Self::Docker {
-                docker: serde_json::from_str(&d.op_json).map_err(|e| format!("invalid Docker operation: {e}"))?,
+                docker: serde_json::from_str(&d.op_json)
+                    .map_err(|e| AgentError::invalid(format!("invalid Docker operation: {e}")))?,
             },
             C::SwarmAction(s) => Self::Swarm {
-                swarm: serde_json::from_str(&s.op_json).map_err(|e| format!("invalid swarm operation: {e}"))?,
+                swarm: serde_json::from_str(&s.op_json)
+                    .map_err(|e| AgentError::invalid(format!("invalid swarm operation: {e}")))?,
             },
             C::TerminalAccount(t) => Self::TerminalAccount { name: t.name.clone(), sudo: t.sudo },
             C::ProcessAction(p) => Self::Process { process: crate::processes::ProcessOp::from_wire(p)? },
             C::HostNames(h) => Self::Names {
                 suffix: h.suffix.clone(),
-                entries: serde_json::from_str(&h.entries_json).map_err(|e| format!("invalid name list: {e}"))?,
+                entries: serde_json::from_str(&h.entries_json)
+                    .map_err(|e| AgentError::invalid(format!("invalid name list: {e}")))?,
                 containers: h.containers,
                 records: if h.records_json.is_empty() {
                     None
                 } else {
-                    Some(serde_json::from_str(&h.records_json).map_err(|e| format!("invalid records: {e}"))?)
+                    Some(
+                        serde_json::from_str(&h.records_json)
+                            .map_err(|e| AgentError::invalid(format!("invalid records: {e}")))?,
+                    )
                 },
             },
             C::FabricAction(f) => Self::Fabric {
-                fabric: serde_json::from_str(&f.op_json).map_err(|e| format!("invalid fabric operation: {e}"))?,
+                fabric: serde_json::from_str(&f.op_json)
+                    .map_err(|e| AgentError::invalid(format!("invalid fabric operation: {e}")))?,
             },
             C::ContainerAction(c) => Self::Container { container: ContainerOp::from_action(c)? },
             C::ContainerExecOpen(x) => Self::ContainerExec { exec: crate::container_exec::ExecSpec::from_wire(x) },
@@ -699,19 +722,21 @@ fn is_old_helper(error: &str) -> bool {
 pub async fn call(req: &HelperRequest, timeout: std::time::Duration) -> HelperResponse {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let run = async {
-        let mut stream = tokio::net::UnixStream::connect(SOCKET)
-            .await
-            .map_err(|e| format!("forge-agent-helper is not running ({SOCKET}: {e}); re-run the node installer"))?;
-        let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
+        let mut stream = tokio::net::UnixStream::connect(SOCKET).await.map_err(|e| {
+            AgentError::unsupported(format!(
+                "forge-agent-helper is not running ({SOCKET}: {e}); re-run the node installer"
+            ))
+        })?;
+        let mut line = serde_json::to_string(req).map_err(AgentError::from)?;
         line.push('\n');
-        stream.write_all(line.as_bytes()).await.map_err(|e| e.to_string())?;
+        stream.write_all(line.as_bytes()).await.map_err(AgentError::from)?;
         let mut reader = BufReader::new(stream);
 
         // Zero or more `{"progress": "<line>"}` lines, then the response.
         loop {
             let mut resp = String::new();
-            if reader.read_line(&mut resp).await.map_err(|e| e.to_string())? == 0 {
-                return Err("helper closed the connection".into());
+            if reader.read_line(&mut resp).await.map_err(AgentError::from)? == 0 {
+                return Err(AgentError::failed("helper closed the connection"));
             }
 
             if let Ok(p) = serde_json::from_str::<Progress>(&resp) {
@@ -719,7 +744,8 @@ pub async fn call(req: &HelperRequest, timeout: std::time::Duration) -> HelperRe
                 continue;
             }
 
-            return serde_json::from_str::<HelperResponse>(&resp).map_err(|e| format!("bad helper response: {e}"));
+            return serde_json::from_str::<HelperResponse>(&resp)
+                .map_err(|e| AgentError::invalid(format!("bad helper response: {e}")));
         }
     };
 
@@ -856,7 +882,7 @@ mod tests {
         assert!(line.len() > 256 * 1024);
         assert!(HelperRequest::parse(&line).is_ok(), "{:?}", HelperRequest::parse(&line).err());
         let huge = format!(r#"{{"op":"restart_service","name":"{}"}}"#, "a".repeat(MAX_REQUEST_BYTES));
-        assert_eq!(HelperRequest::parse(&huge).err().as_deref(), Some("request too large"));
+        assert_eq!(HelperRequest::parse(&huge).err().map(|e| e.to_string()).as_deref(), Some("request too large"));
     }
 
     #[test]
@@ -911,14 +937,14 @@ mod tests {
         assert!(ContainerOp::from_wire("logs", "web", "", 100, "1731234567.123456789", false).is_ok());
         assert!(ContainerOp::from_wire("logs", "web", "", 100, "1731234567&until=1", false).is_err());
         assert_eq!(
-            ContainerOp::from_wire("inspect", "web", "", 0, "", true),
-            Ok(ContainerOp::Inspect { id: "web".into(), reveal_env: true })
+            ContainerOp::from_wire("inspect", "web", "", 0, "", true).ok(),
+            Some(ContainerOp::Inspect { id: "web".into(), reveal_env: true })
         );
 
         // Other operations never carry values, whatever the flag says.
         assert_eq!(
-            ContainerOp::from_wire("stats", "web", "", 0, "", true),
-            Ok(ContainerOp::Stats { id: "web".into() })
+            ContainerOp::from_wire("stats", "web", "", 0, "", true).ok(),
+            Some(ContainerOp::Stats { id: "web".into() })
         );
 
         let runtime = |ids: Vec<String>| {
@@ -929,7 +955,7 @@ mod tests {
             })
         };
         let ids = vec!["web".to_owned(), "db".to_owned()];
-        assert_eq!(runtime(ids.clone()), Ok(ContainerOp::Runtime { ids }));
+        assert_eq!(runtime(ids.clone()).ok(), Some(ContainerOp::Runtime { ids }));
         assert!(runtime(Vec::new()).is_err());
         assert!(runtime(vec!["a b".into()]).is_err());
         let many: Vec<String> = (0..=forge_proto::messages::MAX_RUNTIME_IDS).map(|i| format!("c{i}")).collect();

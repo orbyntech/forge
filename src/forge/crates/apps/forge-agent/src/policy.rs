@@ -4,6 +4,8 @@ use std::collections::HashSet;
 
 use forge_proto::Command;
 
+use crate::error::{AgentError, AgentResult};
+
 #[derive(Debug, Clone)]
 pub struct LocalPolicy {
     allowed: HashSet<String>,
@@ -15,11 +17,11 @@ impl LocalPolicy {
         Self { allowed: allowed.iter().cloned().collect() }
     }
 
-    pub fn check(&self, cmd: &Command) -> Result<(), String> {
+    pub fn check(&self, cmd: &Command) -> AgentResult<()> {
         if self.allowed.contains(cmd.name()) {
             Ok(())
         } else {
-            Err(format!("command `{}` is not allowed by this agent's local policy", cmd.name()))
+            Err(AgentError::denied(format!("command `{}` is not allowed by this agent's local policy", cmd.name())))
         }
     }
 }

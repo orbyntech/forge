@@ -99,13 +99,13 @@ pub(crate) fn save(dir: &Path, s: &Stored) -> Result<(), StoreError> {
     }
 
     if let Some(parent) = dir.parent() {
-        ensure_private_dir(parent).map_err(StoreError::Io)?;
+        ensure_private_dir(parent).map_err(|e| StoreError::Io(e.into()))?;
     }
 
-    ensure_private_dir(dir).map_err(StoreError::Io)?;
+    ensure_private_dir(dir).map_err(|e| StoreError::Io(e.into()))?;
     let raw = serde_json::to_vec(s).map_err(|e| StoreError::Io(e.to_string()))?;
 
-    write_nofollow(&file_of(dir, &s.environment, &s.name), &raw).map_err(StoreError::Io)
+    write_nofollow(&file_of(dir, &s.environment, &s.name), &raw).map_err(|e| StoreError::Io(e.into()))
 }
 
 /// The signed app command `health`: replaces the command checks the helper

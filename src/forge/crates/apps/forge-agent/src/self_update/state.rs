@@ -6,6 +6,8 @@ use std::time::Duration;
 pub(crate) use crate::node_analytics::now_ms;
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AgentError, AgentResult};
+
 /// Installed binaries.
 pub const AGENT_BIN: &str = "/usr/local/bin/forge-agent";
 pub const HELPER_BIN: &str = "/usr/local/bin/forge-agent-helper";
@@ -60,36 +62,38 @@ pub fn marker(agent_dir: &Path) -> PathBuf {
 
 /// Creates `dir` (0700) if needed and checks that it is a real directory
 /// owned by this (root) process, not a link someone planted.
-pub(crate) fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn ensure_private_dir(dir: &Path) -> AgentResult<()> {
     match std::fs::create_dir(dir) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
+        Err(e) => return Err(AgentError::io(dir.display().to_string(), e)),
     }
 
-    let meta = std::fs::symlink_metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| AgentError::io(dir.display().to_string(), e))?;
     if !meta.is_dir() {
-        return Err(format!("{} is not a directory", dir.display()));
+        return Err(AgentError::denied(format!("{} is not a directory", dir.display())));
     }
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         if meta.uid() != rustix::process::geteuid().as_raw() {
-            return Err(format!("{} is not owned by root", dir.display()));
+            return Err(AgentError::denied(format!("{} is not owned by root", dir.display())));
         }
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
+            .map_err(|e| AgentError::io(dir.display().to_string(), e))?;
     }
     Ok(())
 }
 
 /// A temporary name next to `path` that no other writer uses: the file
 /// name, the process id and 64 random bits.
-pub(crate) fn unique_tmp(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn unique_tmp(path: &Path) -> AgentResult<PathBuf> {
     use ring::rand::SecureRandom as _;
     let mut r = [0u8; 8];
-    ring::rand::SystemRandom::new().fill(&mut r).map_err(|_| "no randomness for a temporary name".to_owned())?;
+    ring::rand::SystemRandom::new()
+        .fill(&mut r)
+        .map_err(|_| AgentError::failed("no randomness for a temporary name"))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let suffix: String = r.iter().map(|b| format!("{b:02x}")).collect();
 
@@ -100,7 +104,7 @@ pub(crate) fn unique_tmp(path: &Path) -> Result<PathBuf, String> {
 /// `path` or at the temporary name is replaced or refused, never followed.
 /// The temporary name is unique, so concurrent writers never share it;
 /// the last rename wins (callers that load, modify and save hold a lock).
-pub(crate) fn write_nofollow(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn write_nofollow(path: &Path, data: &[u8]) -> AgentResult<()> {
     use std::io::Write as _;
     let tmp = unique_tmp(path)?;
     let mut opts = std::fs::OpenOptions::new();
@@ -111,7 +115,7 @@ pub(crate) fn write_nofollow(path: &Path, data: &[u8]) -> Result<(), String> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o644).custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or(0));
     }
-    let mut f = opts.open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let mut f = opts.open(&tmp).map_err(|e| AgentError::io(tmp.display().to_string(), e))?;
 
     // The creation mode is masked by the umask (the installer runs with a
     // strict one), so set 0644 explicitly: the pin file must stay readable
@@ -126,9 +130,11 @@ pub(crate) fn write_nofollow(path: &Path, data: &[u8]) -> Result<(), String> {
     let written = made_readable
         .and_then(|()| f.write_all(data))
         .and_then(|()| f.sync_all())
-        .map_err(|e| format!("{}: {e}", tmp.display()));
+        .map_err(|e| AgentError::io(tmp.display().to_string(), e));
     drop(f);
-    let renamed = written.and_then(|()| std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display())));
+    let renamed =
+        written.and_then(|()| std::fs::rename(&tmp, path).map_err(|e| AgentError::io(path.display().to_string(), e)));
+
     if renamed.is_err() {
         // Best effort: a failed write leaves no temporary file behind.
         let _ = std::fs::remove_file(&tmp);
@@ -195,8 +201,8 @@ pub(crate) fn read_marker(path: &Path) -> Option<Pending> {
 }
 
 /// Records the pending update: the real marker in `state`, the agent's copy in `agent_dir`.
-pub(crate) fn save_pending(p: &Pending, agent_dir: &Path, state: &Path) -> Result<(), String> {
-    let raw = serde_json::to_vec(p).map_err(|e| e.to_string())?;
+pub(crate) fn save_pending(p: &Pending, agent_dir: &Path, state: &Path) -> AgentResult<()> {
+    let raw = serde_json::to_vec(p).map_err(AgentError::from)?;
     write_nofollow(&state.join(PENDING), &raw)?;
 
     write_nofollow(&marker(agent_dir), &raw)

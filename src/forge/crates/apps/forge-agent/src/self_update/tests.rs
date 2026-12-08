@@ -272,11 +272,14 @@ impl UpdateHost for FakeHost {
 
         std::fs::write(to, body).map_err(|e| CommandError::from(e.to_string()))
     }
-    fn report_version(&self, bin: &Path) -> Result<String, String> {
+    fn report_version(&self, bin: &Path) -> crate::error::AgentResult<String> {
         let name = bin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.versions.get(name.as_str()).cloned().ok_or_else(|| format!("{name} crashed"))
+        self.versions
+            .get(name.as_str())
+            .cloned()
+            .ok_or_else(|| crate::error::AgentError::failed(format!("{name} crashed")))
     }
-    fn restart(&self) -> Result<(), String> {
+    fn restart(&self) -> crate::error::AgentResult<()> {
         self.restarts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
