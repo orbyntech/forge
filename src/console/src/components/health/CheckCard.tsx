@@ -5,7 +5,7 @@ import { ChevronRight, Copy, Info, Plus, ShieldAlert, Trash2, X } from "lucide-r
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { HealthHeader, HealthProbe, HealthProbeType, HealthPurpose, HttpProbe, TcpProbe } from "../../api/types";
-import { IconButton, Input, Select, Switch } from "../ui";
+import { IconButton, Input, Select, Switch, useRowKeys } from "../ui";
 import { type DraftCheck, MAX_ARGS, MAX_HEADERS, defaultProbe, isRemoteHost } from "./model";
 import { CodeField } from "../CodeField";
 
@@ -188,6 +188,7 @@ function HttpFields({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProbe>
 function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProbe>) => void; err: ErrLookup }) {
   const headers = p.headers ?? [];
   const setH = (i: number, h: HealthHeader) => set({ headers: headers.map((x, j) => (j === i ? h : x)) });
+  const headerKeys = useRowKeys(headers.length);
   return (
     <div className="space-y-2">
       <div className="space-y-1">
@@ -196,7 +197,7 @@ function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProb
           const at = `probe.headers[${i}]`;
           const secret = h.secret !== undefined;
           return (
-            <div key={i} className="space-y-0.5">
+            <div key={headerKeys.keys[i]} className="space-y-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Input aria-label={`Header ${i + 1} name`} aria-invalid={!!err(`${at}.name`)} className={`${dense} w-40 font-mono ${bad(err(`${at}.name`))}`} placeholder="Accept" value={h.name} onChange={(e) => setH(i, { ...h, name: e.target.value })} spellCheck={false} />
                 <Select aria-label={`Header ${i + 1} kind`} className={`${dense} w-32`} value={secret ? "secret" : "value"} onChange={(e) => setH(i, e.target.value === "secret" ? { name: h.name, secret: "vault:" } : { name: h.name, value: "" })}>
@@ -208,7 +209,10 @@ function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProb
                 ) : (
                   <Input aria-label={`Header ${i + 1} value`} aria-invalid={!!err(`${at}.value`)} className={`${dense} min-w-[10rem] flex-1 font-mono ${bad(err(`${at}.value`))}`} placeholder="application/json" value={h.value ?? ""} onChange={(e) => setH(i, { name: h.name, value: e.target.value })} spellCheck={false} />
                 )}
-                <RemoveRow label={`Remove header ${i + 1}`} onClick={() => set({ headers: headers.filter((_, j) => j !== i) })} />
+                <RemoveRow label={`Remove header ${i + 1}`} onClick={() => {
+                    headerKeys.removed(i);
+                    set({ headers: headers.filter((_, j) => j !== i) });
+                  }} />
               </div>
               <FieldError text={err(`${at}.name`) ?? err(`${at}.value`) ?? err(`${at}.secret`) ?? err(at)} />
             </div>
@@ -241,11 +245,12 @@ function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProb
 
 function ArgvEditor({ argv, set, error }: { argv: string[]; set: (a: string[]) => void; error?: string }) {
   const rows = argv.length ? argv : [""];
+  const rowKeys = useRowKeys(rows.length);
   return (
     <div className="space-y-1">
       <span className="text-[11px] font-medium text-muted">Program and arguments</span>
       {rows.map((a, i) => (
-        <div key={i} className="flex items-center gap-1.5">
+        <div key={rowKeys.keys[i]} className="flex items-center gap-1.5">
           <span className="w-16 shrink-0 text-[11px] text-faint">{i === 0 ? "Program" : `Arg ${i}`}</span>
           <Input
             aria-label={i === 0 ? "Program" : `Argument ${i}`}
@@ -256,7 +261,10 @@ function ArgvEditor({ argv, set, error }: { argv: string[]; set: (a: string[]) =
             onChange={(e) => set(rows.map((x, j) => (j === i ? e.target.value : x)))}
             spellCheck={false}
           />
-          {i > 0 && <RemoveRow label={`Remove argument ${i}`} onClick={() => set(rows.filter((_, j) => j !== i))} />}
+          {i > 0 && <RemoveRow label={`Remove argument ${i}`} onClick={() => {
+                rowKeys.removed(i);
+                set(rows.filter((_, j) => j !== i));
+              }} />}
         </div>
       ))}
       <div className="flex flex-wrap items-center gap-2">

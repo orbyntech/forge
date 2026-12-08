@@ -473,6 +473,26 @@ export function rowOpen(open: () => void, className = "") {
   };
 }
 
+let rowKeySeq = 0;
+const nextRowKey = () => `row-${++rowKeySeq}`;
+
+/**
+ * Stable React keys for an editable list whose rows carry no id, so removing
+ * a row in the middle does not hand its inputs to the next one. Rows added
+ * at the end get new keys by themselves; call `removed(i)` together with the
+ * change that drops row `i`.
+ */
+export function useRowKeys(length: number): { keys: string[]; removed: (i: number) => void } {
+  const [keys, setKeys] = useState<string[]>(() => Array.from({ length }, nextRowKey));
+  const removed = (i: number) => setKeys((k) => k.filter((_, j) => j !== i));
+  if (keys.length !== length) {
+    const fixed = keys.length > length ? keys.slice(0, length) : [...keys, ...Array.from({ length: length - keys.length }, nextRowKey)];
+    setKeys(fixed);
+    return { keys: fixed, removed };
+  }
+  return { keys, removed };
+}
+
 export function Table({ head, children }: { head: ReactNode[]; children: ReactNode }) {
   return (
     <div className="overflow-x-auto">
