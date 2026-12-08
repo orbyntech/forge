@@ -61,6 +61,14 @@ pub enum AgentError {
     #[cfg(unix)]
     #[error(transparent)]
     Os(#[from] rustix::io::Errno),
+    /// A D-Bus call (systemd) failed.
+    #[cfg(target_os = "linux")]
+    #[error(transparent)]
+    Bus(Box<zbus::Error>),
+    /// A D-Bus method or property (systemd) returned an error.
+    #[cfg(target_os = "linux")]
+    #[error(transparent)]
+    BusCall(Box<zbus::fdo::Error>),
     /// A blocking task panicked or was cancelled.
     #[error(transparent)]
     Join(#[from] tokio::task::JoinError),
@@ -143,6 +151,21 @@ impl AgentError {
             Self::Tool(_) => Self::Tool(text),
             _ => Self::Failed(text),
         }
+    }
+}
+
+/// Boxed: D-Bus errors are large, and every result carries the error type.
+#[cfg(target_os = "linux")]
+impl From<zbus::Error> for AgentError {
+    fn from(e: zbus::Error) -> Self {
+        Self::Bus(Box::new(e))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl From<zbus::fdo::Error> for AgentError {
+    fn from(e: zbus::fdo::Error) -> Self {
+        Self::BusCall(Box::new(e))
     }
 }
 

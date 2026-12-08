@@ -12,6 +12,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::error::{AgentError, AgentResult};
+
 /// The agent's own unprivileged account; never a terminal account.
 pub const AGENT_USER: &str = "forge-agent";
 /// Prefix of Forge's sudoers drop-ins (`/etc/sudoers.d/forge-<name>`).
@@ -119,23 +121,23 @@ pub fn discover(passwd: &str, shadow: Option<&str>, root_allowed: bool, today: i
 /// Checks a requested terminal account against this node's users and
 /// groups. `Ok(true)` when the account already exists as a regular user (it
 /// is kept as it is), `Ok(false)` when it will be created.
-pub fn check_account(name: &str, passwd: &str, group: &str) -> Result<bool, String> {
+pub fn check_account(name: &str, passwd: &str, group: &str) -> AgentResult<bool> {
     if !valid_account_name(name) {
-        return Err(format!(
+        return Err(AgentError::denied(format!(
             "`{name}` is not allowed: use 1–32 of a-z, 0-9, `_` and `-`, starting with a letter or `_`, and not a system name"
-        ));
+        )));
     }
 
     if let Some(e) = parse_passwd(passwd).into_iter().find(|e| e.name == name) {
         if e.uid < FIRST_UID || e.uid == NOBODY_UID {
-            return Err(format!("`{name}` is a system account on this node (uid {})", e.uid));
+            return Err(AgentError::denied(format!("`{name}` is a system account on this node (uid {})", e.uid)));
         }
 
         return Ok(true);
     }
 
     if group.lines().any(|l| l.split(':').next() == Some(name)) {
-        return Err(format!("`{name}` is already a group on this node; choose another name"));
+        return Err(AgentError::exists(format!("`{name}` is already a group on this node; choose another name")));
     }
 
     Ok(false)
@@ -185,21 +187,26 @@ pub fn gather_unprivileged() -> Vec<String> {
 }
 
 #[cfg(unix)]
-async fn run(program: &str, args: &[&str]) -> Result<(), String> {
-    let out = tokio::process::Command::new(program).args(args).output().await.map_err(|e| format!("{program}: {e}"))?;
+async fn run(program: &str, args: &[&str]) -> AgentResult<()> {
+    let out = tokio::process::Command::new(program)
+        .args(args)
+        .output()
+        .await
+        .map_err(|e| AgentError::failed(format!("{program}: {e}")))?;
+
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("{program} failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
+        Err(AgentError::tool(format!("{program} failed: {}", String::from_utf8_lossy(&out.stderr).trim())))
     }
 }
 
 /// Creates (or keeps) terminal account `name` and sets its sudo drop-in to
 /// `sudo`. Root only (the helper). Returns `{name, created, sudo}`.
 #[cfg(unix)]
-pub async fn ensure(name: &str, sudo: bool) -> Result<serde_json::Value, String> {
+pub async fn ensure(name: &str, sudo: bool) -> AgentResult<serde_json::Value> {
     use std::os::unix::fs::PermissionsExt;
-    let passwd = std::fs::read_to_string("/etc/passwd").map_err(|e| format!("/etc/passwd: {e}"))?;
+    let passwd = std::fs::read_to_string("/etc/passwd").map_err(|e| AgentError::io("/etc/passwd", e))?;
     let group = std::fs::read_to_string("/etc/group").unwrap_or_default();
     let existed = check_account(name, &passwd, &group)?;
     if !existed {
@@ -220,23 +227,24 @@ pub async fn ensure(name: &str, sudo: bool) -> Result<serde_json::Value, String>
 
     if sudo {
         if !dir.is_dir() {
-            return Err("sudo is not installed on this node (/etc/sudoers.d is missing)".into());
+            return Err(AgentError::unsupported("sudo is not installed on this node (/etc/sudoers.d is missing)"));
         }
 
         // sudo ignores files whose name contains a dot, so the draft is inert.
         let draft = dir.join(format!(".{SUDOERS_PREFIX}{name}.new"));
-        std::fs::write(&draft, sudoers_entry(name)).map_err(|e| format!("{}: {e}", draft.display()))?;
+        std::fs::write(&draft, sudoers_entry(name))
+            .map_err(|e| AgentError::failed(format!("{}: {e}", draft.display())))?;
         std::fs::set_permissions(&draft, std::fs::Permissions::from_mode(0o440))
-            .map_err(|e| format!("{}: {e}", draft.display()))?;
+            .map_err(|e| AgentError::failed(format!("{}: {e}", draft.display())))?;
         let draft_s = draft.to_string_lossy().into_owned();
         if let Err(e) = run("visudo", &["-c", "-q", "-f", &draft_s]).await {
             let _ = std::fs::remove_file(&draft);
-            return Err(format!("the sudo rule was rejected, nothing changed: {e}"));
+            return Err(AgentError::tool(format!("the sudo rule was rejected, nothing changed: {e}")));
         }
 
-        std::fs::rename(&draft, &file).map_err(|e| format!("{}: {e}", file.display()))?;
+        std::fs::rename(&draft, &file).map_err(|e| AgentError::failed(format!("{}: {e}", file.display())))?;
     } else if std::fs::read_to_string(&file).is_ok_and(|s| s.starts_with(SUDOERS_MARK)) {
-        std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        std::fs::remove_file(&file).map_err(|e| AgentError::failed(format!("{}: {e}", file.display())))?;
     }
 
     Ok(serde_json::json!({ "name": name, "created": !existed, "sudo": sudo }))
@@ -304,13 +312,13 @@ old:$y$j9T$abc:19000:0:99999:7::19500:
     #[test]
     fn requested_accounts_never_collide_with_system_users_or_groups() {
         let group = "root:x:0:\nsudo:x:27:alice\nstaff:x:50:\n";
-        assert_eq!(check_account("forge-ops", PASSWD, group), Ok(false));
-        assert_eq!(check_account("alice", PASSWD, group), Ok(true));
+        assert_eq!(check_account("forge-ops", PASSWD, group).ok(), Some(false));
+        assert_eq!(check_account("alice", PASSWD, group).ok(), Some(true));
         assert!(check_account("forge-agent", PASSWD, group).is_err());
         assert!(check_account("daemon", PASSWD, group).is_err());
-        assert!(check_account("staff", PASSWD, group).unwrap_err().contains("group"));
+        assert!(check_account("staff", PASSWD, group).unwrap_err().to_string().contains("group"));
         let sys = "backupd:x:120:120::/:/bin/bash\n";
-        assert!(check_account("backupd", sys, "").unwrap_err().contains("system account"));
+        assert!(check_account("backupd", sys, "").unwrap_err().to_string().contains("system account"));
     }
 
     #[test]

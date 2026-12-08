@@ -24,6 +24,8 @@ use sysinfo::{
     CpuRefreshKind, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind,
 };
 
+use crate::error::{AgentError, AgentResult};
+
 /// Most processes returned.
 pub const MAX_LIMIT: u32 = 500;
 /// Longest command line returned (characters).
@@ -479,21 +481,23 @@ pub enum ProcessOp {
 
 impl ProcessOp {
     /// From the signed command's fields; validated.
-    pub fn from_wire(a: &forge_proto::messages::ProcessAction) -> Result<Self, String> {
+    pub fn from_wire(a: &forge_proto::messages::ProcessAction) -> AgentResult<Self> {
         let op = match a.op.as_str() {
             "signal" => Self::Signal {
                 pid: a.pid,
                 start_time: a.start_time,
-                signal: Signal::parse(&a.signal).ok_or_else(|| format!("unknown signal `{}`", a.signal))?,
+                signal: Signal::parse(&a.signal)
+                    .ok_or_else(|| AgentError::invalid(format!("unknown signal `{}`", a.signal)))?,
                 tree: a.tree,
             },
             "nice" => Self::Nice { pid: a.pid, start_time: a.start_time, nice: a.nice },
             "priority_class" => Self::PriorityClass {
                 pid: a.pid,
                 start_time: a.start_time,
-                class: PriorityClass::parse(&a.class).ok_or_else(|| format!("unknown priority class `{}`", a.class))?,
+                class: PriorityClass::parse(&a.class)
+                    .ok_or_else(|| AgentError::invalid(format!("unknown priority class `{}`", a.class)))?,
             },
-            other => return Err(format!("unknown process action `{other}`")),
+            other => return Err(AgentError::invalid(format!("unknown process action `{other}`"))),
         };
 
         op.validate()?;
@@ -518,22 +522,28 @@ impl ProcessOp {
     }
 
     /// Checks the arguments and that this OS supports the action.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> AgentResult<()> {
         self.validate_for(cfg!(windows))
     }
 
-    fn validate_for(&self, windows: bool) -> Result<(), String> {
+    fn validate_for(&self, windows: bool) -> AgentResult<()> {
         if self.pid() == 0 {
-            return Err("PID 0 is not a process Forge can act on".into());
+            return Err(AgentError::invalid("PID 0 is not a process Forge can act on"));
         }
 
         match self {
-            Self::Signal { signal: s @ (Signal::Hup | Signal::Int), .. } if windows => {
-                Err(format!("Windows has no `{}` signal; use `term` (End task) or `kill` (End process)", s.as_str()))
+            Self::Signal { signal: s @ (Signal::Hup | Signal::Int), .. } if windows => Err(AgentError::unsupported(
+                format!("Windows has no `{}` signal; use `term` (End task) or `kill` (End process)", s.as_str()),
+            )),
+            Self::Nice { nice, .. } if !NICE_RANGE.contains(nice) => {
+                Err(AgentError::invalid(format!("nice must be -20 to 19, not {nice}")))
             }
-            Self::Nice { nice, .. } if !NICE_RANGE.contains(nice) => Err(format!("nice must be -20 to 19, not {nice}")),
-            Self::Nice { .. } if windows => Err("Windows uses priority classes, not nice values".into()),
-            Self::PriorityClass { .. } if !windows => Err("priority classes are for Windows; use nice".into()),
+            Self::Nice { .. } if windows => {
+                Err(AgentError::unsupported("Windows uses priority classes, not nice values"))
+            }
+            Self::PriorityClass { .. } if !windows => {
+                Err(AgentError::unsupported("priority classes are for Windows; use nice"))
+            }
             _ => Ok(()),
         }
     }
@@ -629,17 +639,17 @@ fn targets(sys: &System, pid: u32, tree: bool) -> Vec<(u32, u64)> {
 
 /// Runs a process action on this node. Refuses before acting when the PID
 /// was reused or any affected process is protected.
-pub fn run(op: &ProcessOp) -> Result<Value, String> {
+pub fn run(op: &ProcessOp) -> AgentResult<Value> {
     op.validate()?;
     let mut sys = System::new();
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     let pid = op.pid();
     let target = sys
         .process(sysinfo::Pid::from_u32(pid))
-        .ok_or_else(|| format!("process {pid} is not running (refresh the list)"))?;
+        .ok_or_else(|| AgentError::not_found(format!("process {pid} is not running (refresh the list)")))?;
 
     if target.start_time() != op.start_time() {
-        return Err(stale_message(pid));
+        return Err(stale_message(pid).into());
     }
 
     let tree = matches!(op, ProcessOp::Signal { tree: true, .. });
@@ -650,11 +660,11 @@ pub fn run(op: &ProcessOp) -> Result<Value, String> {
             && let Some(why) =
                 protected_reason(*p, x.parent().map(sysinfo::Pid::as_u32), &x.name().to_string_lossy(), cfg!(windows))
         {
-            return Err(if *p == pid {
+            return Err(AgentError::denied(if *p == pid {
                 format!("refused: {why}")
             } else {
                 format!("refused: process {p} in the tree is protected: {why}")
-            });
+            }));
         }
     }
 
@@ -670,21 +680,44 @@ pub fn run(op: &ProcessOp) -> Result<Value, String> {
         match r {
             Ok(true) => done.push(p),
             // Exited meanwhile: nothing left to do. Only an error for the target.
-            Ok(false) if p == pid => return Err(format!("process {pid} exited before Forge acted")),
+            Ok(false) if p == pid => {
+                return Err(AgentError::not_found(format!("process {pid} exited before Forge acted")));
+            }
             Ok(false) => gone.push(p),
             // A descendant that exited and whose PID was taken since the
             // listing is not part of the tree any more.
-            Err(e) if p != pid && e == stale_message(p) => gone.push(p),
-            Err(e) if p == pid || done.is_empty() => return Err(e),
-            Err(e) => return Err(format!("{e} (already done for {done:?})")),
+            Err(ActError::Stale(_)) if p != pid => gone.push(p),
+            Err(e) if p == pid || done.is_empty() => return Err(e.into()),
+            Err(e) => return Err(AgentError::failed(format!("{e} (already done for {done:?})"))),
         }
     }
 
     Ok(json!({ "pid": pid, "action": op, "affected": done, "exited": gone }))
 }
 
-pub(crate) fn stale_message(pid: u32) -> String {
-    format!("process {pid} is no longer the one listed: it exited and the PID was reused (refresh the list)")
+/// Why acting on one process of an action failed.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ActError {
+    /// The PID now belongs to another process than the one listed.
+    #[error("process {0} is no longer the one listed: it exited and the PID was reused (refresh the list)")]
+    Stale(u32),
+    /// Any other failure.
+    #[error(transparent)]
+    Other(#[from] AgentError),
+}
+
+impl From<ActError> for AgentError {
+    fn from(e: ActError) -> Self {
+        match e {
+            ActError::Stale(pid) => Self::NotFound(ActError::Stale(pid).to_string()),
+            ActError::Other(e) => e,
+        }
+    }
+}
+
+/// The PID `pid` was reused since the list was read.
+pub(crate) const fn stale_message(pid: u32) -> ActError {
+    ActError::Stale(pid)
 }
 
 /// Linux: pidfd-based signals (a reused PID can never receive them) and
@@ -695,6 +728,7 @@ mod platform {
     use rustix::process::{Pid, PidfdFlags, Signal as Sig};
 
     use super::Signal;
+    use crate::error::{AgentError, AgentResult};
 
     fn start_time_now(pid: u32) -> Option<u64> {
         let mut sys = sysinfo::System::new();
@@ -708,12 +742,12 @@ mod platform {
         sys.process(p).map(sysinfo::Process::start_time)
     }
 
-    fn rpid(pid: u32) -> Result<Pid, String> {
-        i32::try_from(pid).ok().and_then(Pid::from_raw).ok_or_else(|| format!("invalid PID {pid}"))
+    fn rpid(pid: u32) -> AgentResult<Pid> {
+        i32::try_from(pid).ok().and_then(Pid::from_raw).ok_or_else(|| AgentError::invalid(format!("invalid PID {pid}")))
     }
 
     /// `Ok(false)` when the process is gone.
-    pub(super) fn signal(pid: u32, started: u64, signal: Signal) -> Result<bool, String> {
+    pub(super) fn signal(pid: u32, started: u64, signal: Signal) -> Result<bool, super::ActError> {
         let p = rpid(pid)?;
 
         let sig = match signal {
@@ -745,11 +779,11 @@ mod platform {
         match r {
             Ok(()) => Ok(true),
             Err(Errno::SRCH) => Ok(false),
-            Err(e) => Err(format!("could not signal process {pid}: {e}")),
+            Err(e) => Err(AgentError::failed(format!("could not signal process {pid}: {e}")).into()),
         }
     }
 
-    pub(super) fn nice(pid: u32, started: u64, nice: i32) -> Result<bool, String> {
+    pub(super) fn nice(pid: u32, started: u64, nice: i32) -> Result<bool, super::ActError> {
         let p = rpid(pid)?;
 
         match start_time_now(pid) {
@@ -761,50 +795,57 @@ mod platform {
         match rustix::process::setpriority_process(Some(p), nice) {
             Ok(()) => Ok(true),
             Err(Errno::SRCH) => Ok(false),
-            Err(e) => Err(format!("could not change the priority of process {pid}: {e}")),
+            Err(e) => Err(AgentError::failed(format!("could not change the priority of process {pid}: {e}")).into()),
         }
     }
 
-    pub(super) fn priority_class(_: u32, _: u64, _: super::PriorityClass) -> Result<bool, String> {
-        Err("priority classes are for Windows; use nice".into())
+    pub(super) fn priority_class(_: u32, _: u64, _: super::PriorityClass) -> Result<bool, super::ActError> {
+        Err(AgentError::unsupported("priority classes are for Windows; use nice").into())
     }
 }
 
 #[cfg(windows)]
 mod platform {
     use super::Signal;
+    use crate::error::AgentError;
 
-    pub(super) fn signal(pid: u32, started: u64, signal: Signal) -> Result<bool, String> {
+    pub(super) fn signal(pid: u32, started: u64, signal: Signal) -> Result<bool, super::ActError> {
         match signal {
             Signal::Term => crate::processes_windows::terminate(pid, started, false),
             Signal::Kill => crate::processes_windows::terminate(pid, started, true),
-            other => Err(format!("Windows has no `{}` signal; use End task or End process", other.as_str())),
+            other => Err(AgentError::unsupported(format!(
+                "Windows has no `{}` signal; use End task or End process",
+                other.as_str()
+            ))
+            .into()),
         }
     }
 
-    pub(super) fn nice(_: u32, _: u64, _: i32) -> Result<bool, String> {
-        Err("Windows uses priority classes, not nice values".into())
+    pub(super) fn nice(_: u32, _: u64, _: i32) -> Result<bool, super::ActError> {
+        Err(AgentError::unsupported("Windows uses priority classes, not nice values").into())
     }
 
-    pub(super) fn priority_class(pid: u32, started: u64, class: super::PriorityClass) -> Result<bool, String> {
+    pub(super) fn priority_class(pid: u32, started: u64, class: super::PriorityClass) -> Result<bool, super::ActError> {
         crate::processes_windows::set_priority_class(pid, started, class)
     }
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 mod platform {
+    use crate::error::AgentError;
+
     const NO: &str = "process actions need a Linux or Windows node";
 
-    pub(super) fn signal(_: u32, _: u64, _: super::Signal) -> Result<bool, String> {
-        Err(NO.into())
+    pub(super) fn signal(_: u32, _: u64, _: super::Signal) -> Result<bool, super::ActError> {
+        Err(AgentError::unsupported(NO).into())
     }
 
-    pub(super) fn nice(_: u32, _: u64, _: i32) -> Result<bool, String> {
-        Err(NO.into())
+    pub(super) fn nice(_: u32, _: u64, _: i32) -> Result<bool, super::ActError> {
+        Err(AgentError::unsupported(NO).into())
     }
 
-    pub(super) fn priority_class(_: u32, _: u64, _: super::PriorityClass) -> Result<bool, String> {
-        Err(NO.into())
+    pub(super) fn priority_class(_: u32, _: u64, _: super::PriorityClass) -> Result<bool, super::ActError> {
+        Err(AgentError::unsupported(NO).into())
     }
 }
 
@@ -908,8 +949,8 @@ mod tests {
         w.signal = "term".into();
         w.tree = true;
         assert_eq!(
-            ProcessOp::from_wire(&w),
-            Ok(ProcessOp::Signal { pid: 4242, start_time: 1_700_000_000, signal: Signal::Term, tree: true })
+            ProcessOp::from_wire(&w).ok(),
+            Some(ProcessOp::Signal { pid: 4242, start_time: 1_700_000_000, signal: Signal::Term, tree: true })
         );
         w.signal = "stop".into();
         assert!(ProcessOp::from_wire(&w).is_err(), "only the listed signals");
@@ -994,9 +1035,9 @@ mod tests {
     fn a_reused_pid_or_a_protected_process_is_refused_before_acting() {
         let me = std::process::id();
         let wrong = ProcessOp::Signal { pid: me, start_time: 1, signal: Signal::Kill, tree: false };
-        assert!(run(&wrong).is_err_and(|e| e.contains("no longer the one listed")), "stale start time");
+        assert!(run(&wrong).is_err_and(|e| e.to_string().contains("no longer the one listed")), "stale start time");
         let missing = ProcessOp::Signal { pid: u32::MAX - 7, start_time: 1, signal: Signal::Kill, tree: false };
-        assert!(run(&missing).is_err_and(|e| e.contains("not running")));
+        assert!(run(&missing).is_err_and(|e| e.to_string().contains("not running")));
     }
 
     #[test]

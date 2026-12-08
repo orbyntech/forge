@@ -10,6 +10,7 @@ use windows_sys::Win32::System::Services::{
 };
 
 use super::{ServiceManager, ServiceState, valid_service_name};
+use crate::error::{AgentError, AgentResult};
 
 #[derive(Debug)]
 pub(super) struct Scm;
@@ -30,15 +31,15 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn open(name: &str, access: u32) -> Result<Option<(Handle, Handle)>, String> {
+fn open(name: &str, access: u32) -> AgentResult<Option<(Handle, Handle)>> {
     if !valid_service_name(name) {
-        return Err(format!("invalid service name `{name}`"));
+        return Err(AgentError::invalid(format!("invalid service name `{name}`")));
     }
 
     // SAFETY: null machine/database names select the local SCM; the result is checked.
     let scm = Handle(unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) });
     if scm.0.is_null() {
-        return Err(std::io::Error::last_os_error().to_string());
+        return Err(std::io::Error::last_os_error().into());
     }
 
     let wname = wide(name);
@@ -49,19 +50,19 @@ fn open(name: &str, access: u32) -> Result<Option<(Handle, Handle)>, String> {
         let err = std::io::Error::last_os_error();
 
         // ERROR_SERVICE_DOES_NOT_EXIST = 1060
-        return if err.raw_os_error() == Some(1060) { Ok(None) } else { Err(err.to_string()) };
+        return if err.raw_os_error() == Some(1060) { Ok(None) } else { Err(err.into()) };
     }
 
     Ok(Some((scm, svc)))
 }
 
-fn query(svc: &Handle) -> Result<u32, String> {
+fn query(svc: &Handle) -> AgentResult<u32> {
     // SAFETY: SERVICE_STATUS is plain data; zeroed is a valid initial value.
     let mut status: SERVICE_STATUS = unsafe { std::mem::zeroed() };
 
     // SAFETY: `svc` is a valid service handle with SERVICE_QUERY_STATUS access.
     if unsafe { QueryServiceStatus(svc.0, &mut status) } == 0 {
-        return Err(std::io::Error::last_os_error().to_string());
+        return Err(std::io::Error::last_os_error().into());
     }
 
     Ok(status.dwCurrentState)
@@ -79,21 +80,20 @@ fn map_state(s: u32) -> ServiceState {
 
 #[async_trait]
 impl ServiceManager for Scm {
-    async fn status(&self, name: &str) -> Result<ServiceState, String> {
+    async fn status(&self, name: &str) -> AgentResult<ServiceState> {
         let name = name.to_owned();
         tokio::task::spawn_blocking(move || match open(&name, SERVICE_QUERY_STATUS)? {
             None => Ok(ServiceState::NotFound),
             Some((_scm, svc)) => query(&svc).map(map_state),
         })
-        .await
-        .map_err(|e| e.to_string())?
+        .await?
     }
 
-    async fn restart(&self, name: &str) -> Result<(), String> {
+    async fn restart(&self, name: &str) -> AgentResult<()> {
         let name = name.to_owned();
         tokio::task::spawn_blocking(move || {
-            let (_scm, svc) =
-                open(&name, SERVICE_QUERY_STATUS | SERVICE_STOP | SERVICE_START)?.ok_or("service not found")?;
+            let (_scm, svc) = open(&name, SERVICE_QUERY_STATUS | SERVICE_STOP | SERVICE_START)?
+                .ok_or_else(|| AgentError::not_found("service not found"))?;
 
             if query(&svc)? != SERVICE_STOPPED {
                 // SAFETY: SERVICE_STATUS is plain data; zeroed is valid.
@@ -113,11 +113,10 @@ impl ServiceManager for Scm {
 
             // SAFETY: valid handle with SERVICE_START access; no arguments.
             if unsafe { StartServiceW(svc.0, 0, std::ptr::null()) } == 0 {
-                return Err(std::io::Error::last_os_error().to_string());
+                return Err(std::io::Error::last_os_error().into());
             }
             Ok(())
         })
-        .await
-        .map_err(|e| e.to_string())?
+        .await?
     }
 }
