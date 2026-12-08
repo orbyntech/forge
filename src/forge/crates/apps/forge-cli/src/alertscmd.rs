@@ -1,6 +1,7 @@
 //! `forge alerts …`: alert rules and alarms (#11, D-087).
 
 use clap::Subcommand;
+use forge_api_types::alert::NoteInput;
 use serde_json::{Value, json};
 
 use crate::admincmd::read_json;
@@ -209,7 +210,7 @@ fn describe_spec(spec: &Value) -> String {
 
 /// The body of `POST /api/v1/alarms/{id}/acknowledge` and `/notes`.
 fn note_body(note: String) -> Result<Value> {
-    Ok(json!({ "note": note }))
+    Ok(serde_json::to_value(NoteInput { note })?)
 }
 
 fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {

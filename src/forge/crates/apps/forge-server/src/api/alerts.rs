@@ -482,14 +482,6 @@ pub async fn get_alarm(
     Ok(Json(AlarmDetail { alarm, events }))
 }
 
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NoteInput {
-    /// Free text, at most 2000 characters.
-    #[serde(default)]
-    pub note: String,
-}
-
 fn clean_note(n: &str) -> ApiResult<String> {
     let n = n.trim();
     if n.chars().count() > MAX_NOTE || n.chars().any(|c| c.is_control() && c != '\n') {
@@ -505,7 +497,7 @@ pub async fn acknowledge(
     State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlarmId>,
-    body: Option<Json<NoteInput>>,
+    body: Option<Json<forge_api_types::alert::NoteInput>>,
 ) -> ApiResult<Json<Alarm>> {
     let a = alarm_for(&state, &caller, id, Action::AlertManage).await?;
     let note = clean_note(&body.map(|b| b.0.note).unwrap_or_default())?;
@@ -566,7 +558,7 @@ pub async fn add_note(
     State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<AlarmId>,
-    Json(input): Json<NoteInput>,
+    Json(input): Json<forge_api_types::alert::NoteInput>,
 ) -> ApiResult<StatusCode> {
     let a = alarm_for(&state, &caller, id, Action::AlertManage).await?;
     let note = clean_note(&input.note)?;

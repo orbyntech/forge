@@ -5,4 +5,5 @@
 //! With the `schema` feature each type also derives `schemars::JsonSchema`
 //! for the server's OpenAPI document.
 
+pub mod alert;
 pub mod project;
