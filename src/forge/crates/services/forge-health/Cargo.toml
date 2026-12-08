@@ -1,6 +1,6 @@
 [package]
 name = "forge-health"
-description = "Orbyn Forge observations: validation, freshness and the transition feed (D-085)."
+description = "Orbyn Forge health: observations (validation, freshness, the transition feed), service health checks and node measurements (D-085)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

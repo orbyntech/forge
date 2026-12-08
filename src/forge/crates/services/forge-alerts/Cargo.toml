@@ -1,6 +1,6 @@
 [package]
 name = "forge-alerts"
-description = "Alert evaluation for Orbyn Forge: rules over observations open and close durable alarm episodes (#11)."
+description = "Alerting for Orbyn Forge: rules over observations open and close durable alarm episodes; notifications over HTTP and SMTP (#11)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

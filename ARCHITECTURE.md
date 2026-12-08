@@ -28,11 +28,11 @@ Library crates:
 | `forge-store` | `sqlx` repositories + migrations (SQLite default, PostgreSQL feature) |
 | `forge-jobs` | Durable job engine: leases, fencing tokens, idempotency, step state, retry with backoff |
 | `forge-audit` | Append-only, hash-chained, signed audit log + verifier |
-| `forge-health` | Observations: validation, freshness on the server clock, change detection and the ordered transition feed (D-085) |
+| `forge-health` | Observations: validation, freshness on the server clock, change detection and the ordered transition feed (D-085); the health check report ingest and policy push to nodes (`health_ingest`), vault-backed probe headers (`health_secrets`), per-node health and the probe target rule (`app_health_status`, `health_checks`) and node measurements as observations (`measures`) |
 | `forge-file-gateway` | Forge-managed SFTP gateway (`russh` + `russh-sftp`): temporary access grants, SFTP only, every request through `forge-files` |
 | `forge-files` | File explorer service: roots, Cedar checks per operation, read-only roots, protected paths, upload ownership, audit (used by the API and the SFTP gateway) |
 | `forge-rules` | Pure rule evaluation (sustained, window average, repeated, any-in-window, immediate; hysteresis recovery; unknown is not evidence), shared by alerts, automation and node alarms |
-| `forge-alerts` | Alert evaluator: rules over evidence open and close durable alarm episodes, per workspace and scope. `notify`: notification channels and policies, the delivery planner and dispatcher, target rules and the payload (D-110) |
+| `forge-alerts` | Alert evaluator: rules over evidence open and close durable alarm episodes, per workspace and scope. `notify`: notification channels and policies, the delivery planner and dispatcher, target rules and the payload (D-110); rule and alarm management (`rules`, `alarms`), the evaluation loop (`alerting`) and the HTTP and SMTP notification transports (`notifying`, `notify_mail`) |
 | `forge-pki` | Internal CA, CSR signing, enrollment tokens, rotation, revocation |
 | `forge-proto` | Agent protocol (protobuf via `prost`), command signing and replay protection |
 | `forge-analytics-proto` | Control protocol between `forge-server` and the analytics worker: framed typed messages, the worker configuration, and the analytics settings contract (D-141) |
@@ -677,9 +677,10 @@ three application crates.
 | `forge-cli` | 0.9 MB in 44 files | Command files of about 2,000 lines |
 | `forge-catalog` | 0.8 MB in 32 files | Filed under `protocol/`, but holds domain logic for sites, stacks, compose, Swarm, ingress and rollout planning |
 
-Extracted so far: sign-in into `forge-identity` (S5) and telemetry into
-`forge-telemetry` (S6). Their state structs, `SignIn` and `TelemetryArea`,
-hold ports and handles wired in `state.rs` and no store.
+Extracted so far: sign-in into `forge-identity` (S5), telemetry into
+`forge-telemetry` (S6) and health and alerting into `forge-health` and
+`forge-alerts` (S8). Their state structs, `SignIn`, `TelemetryArea` and
+`HealthArea`, hold ports and handles wired in `state.rs` and no store.
 
 Because feature logic and the concrete store share the `forge-server` crate,
 the compiler cannot stop a handler or a feature module from using the store
@@ -712,7 +713,7 @@ or the server's state.
 | `forge-remote` (new) | Terminals, port tunnels, container shells, the Docker Engine API | `tunnels`, `container_exec`, `docker_engine`, `file_transport`, and the logic in `api/terminal.rs` and `api/tunnels.rs` |
 | `forge-telemetry` (done, S6) | Analytics control, the worker supervisor and client, service logs, log signals, node and container metrics | `analytics_*`, `analytics_worker/`, `logs`, `log_signals`, `container_telemetry`, `metrics`, `telemetry_nodes` moved in; the telemetry handlers reach storage only through ports |
 | `forge-identity` (done, S5) | Sign-in | `throttle`, `challenge`, `captcha`, `password_recovery`, `mfa_config`, `access`, `console_access`, `system_email` moved in; the sign-in handlers reach storage only through ports |
-| `forge-health`, `forge-alerts` (exist) | Health and alerting | gain `health_ingest`, `health_secrets`, `app_health_status`, `measures`, `alerting`, `notifying`, `notify_mail` |
+| `forge-health`, `forge-alerts` (done, S8) | Health and alerting | `health_ingest`, `health_secrets`, `app_health_status`, `measures` and the new `health_checks` moved into `forge-health`; `alerting`, `notifying` (with the HTTP transport) and `notify_mail` (with the SMTP transport) into `forge-alerts`, which also gained the `rules` and `alarms` services; the health and alerting handlers reach storage only through ports |
 
 The map comes from the modules' own descriptions and from counting references
 between them with `scripts/dev/crate_map.py`. Re-run on `develop` at
