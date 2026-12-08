@@ -1,10 +1,9 @@
-import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Container, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { type ContainerResult, type ContainerSummary, type DockerInfo, containerCall, useServers } from "../../api/hooks";
-import { keys } from "../../api/keys";
+import { useContainerLists, useDockerInfos } from "../../api/clusterContainers";
+import { type ContainerResult, type ContainerSummary, useServers } from "../../api/hooks";
 import { nodeName, type Server } from "../../api/types";
 import { useOwnerResolver } from "../containers/owner";
 import { OwnerLink } from "../containers/OwnerLink";
@@ -29,24 +28,9 @@ export function ClusterContainersTab({ clusterId }: { clusterId: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const owner = useOwnerResolver();
 
-  const infos = useQueries({
-    queries: online.map((n) => ({
-      queryKey: keys.containerQuery(n.id, "info"),
-      queryFn: () => containerCall<DockerInfo>(n.id, { op: "info" }),
-      retry: false,
-      staleTime: 60_000,
-    })),
-  });
+  const infos = useDockerInfos(online.map((n) => n.id));
   const docker = online.filter((_, i) => infos[i]?.data?.status === "succeeded");
-  const lists = useQueries({
-    queries: docker.map((n) => ({
-      queryKey: keys.containerQuery(n.id, "list"),
-      queryFn: () => containerCall<ContainerSummary[]>(n.id, { op: "list" }),
-      retry: false,
-      staleTime: 10_000,
-      refetchInterval: 20_000,
-    })),
-  });
+  const lists = useContainerLists(docker.map((n) => n.id));
 
   const rows = useMemo(() => {
     const out: { node: Server; c: ContainerSummary }[] = [];
