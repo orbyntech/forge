@@ -207,7 +207,12 @@ async fn revoking_needs_the_hostname_and_renaming_keeps_it() {
         StatusCode::BAD_REQUEST,
         "the machine hostname, not the label"
     );
-    assert_eq!(admin.post(&path, json!({"confirm_hostname": "db-1"})).await.0, StatusCode::NO_CONTENT);
+
+    // The right hostname, with a code (MFA is required).
+    let secret = enrol(&admin).await;
+    let code = totp_code(&secret, unix_now() + 30);
+    let (s, e) = admin.post(&path, json!({"confirm_hostname": "db-1", "totp_code": code})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
     let (_, audit) = admin.get("/api/v1/audit?limit=50").await;
     let actions: Vec<(&str, &str)> = audit
         .as_array()
@@ -451,20 +456,65 @@ async fn an_elevated_service_account_token_revokes_and_removes() {
 }
 
 #[tokio::test]
-async fn people_without_an_authenticator_revoke_as_before() {
+async fn with_mfa_required_people_without_an_authenticator_cannot_revoke_or_remove() {
     let h = start().await;
     let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     let n = online_nodes(&h, &["db-1", "db-2"]).await;
+    let (revoke, remove) = (format!("/api/v1/servers/{}/revoke", n[0].id), format!("/api/v1/servers/{}", n[1].id));
 
-    // A console session of a person with no authenticator: no code asked.
-    let (s, e) = admin.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
-    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+    // A console session of a person with no authenticator is refused, and
+    // told to set one up.
+    let (s, e) = admin.post(&revoke, json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+    assert!(e["detail"].as_str().unwrap_or_default().contains("authenticator"), "{e}");
+    let (s, e) = admin.call(Method::DELETE, &remove, Some(json!({"confirm_hostname": "db-2"}))).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
 
-    // That person's normal API key: also unchanged by the service-account rule.
+    // That person's normal API key is refused the same way.
     let (_, key) = admin.post("/api/v1/api-keys", json!({"name": "plain"})).await;
     let mut k = Client::anonymous(&h.base);
     k.bearer = key["secret"].as_str().map(str::to_owned);
-    let (s, e) = k.post(&format!("/api/v1/servers/{}/revoke", n[1].id), json!({"confirm_hostname": "db-2"})).await;
+    let (s, e) = k.post(&revoke, json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+
+    for node in &n {
+        let (_, b) = admin.get(&format!("/api/v1/servers/{}", node.id)).await;
+        assert_eq!(b["status"], "online", "nothing was revoked: {b}");
+    }
+
+    // Every refusal is audited, with the reason.
+    let mut denied: Vec<String> = denials(&admin, "server.", "an authenticator is required")
+        .await
+        .iter()
+        .map(|e| e["action"].as_str().unwrap().to_owned())
+        .collect();
+    denied.sort();
+    assert_eq!(denied, ["server.remove", "server.revoke", "server.revoke"]);
+
+    // Once they set up an authenticator, a valid code revokes.
+    let secret = enrol(&admin).await;
+    let code = totp_code(&secret, unix_now() + 30);
+    let (s, e) = admin.post(&revoke, json!({"confirm_hostname": "db-1", "totp_code": code})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+}
+
+#[tokio::test]
+async fn with_mfa_not_required_people_without_an_authenticator_revoke_as_before() {
+    let h = start_with(|c| c.security.require_mfa = false).await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let n = online_nodes(&h, &["db-1", "db-2"]).await;
+
+    // A console session: the hostname is the whole confirmation.
+    let (s, e) = admin.post(&format!("/api/v1/servers/{}/revoke", n[0].id), json!({"confirm_hostname": "db-1"})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+
+    // That person's normal API key: the same.
+    let (_, key) = admin.post("/api/v1/api-keys", json!({"name": "plain"})).await;
+    let mut k = Client::anonymous(&h.base);
+    k.bearer = key["secret"].as_str().map(str::to_owned);
+    let (s, e) = k
+        .call(Method::DELETE, &format!("/api/v1/servers/{}", n[1].id), Some(json!({"confirm_hostname": "db-2"})))
+        .await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
 }
 

@@ -55,8 +55,11 @@ shows **Verify it's you**. Confirm with a passkey or a 6-digit code,
 whichever you have. Forge upgrades the session and retries the action. You do
 not need to sign out.
 
-Revoking a node always asks for a fresh authenticator code, even in a
-verified session.
+Revoking or removing a node always asks for a fresh authenticator code, even
+in a verified session. Without an authenticator app you cannot revoke or
+remove a node while MFA is required: Forge refuses with `step_up_required`
+and asks you to set one up first. A session that verified a passkey is the
+exception.
 
 The `forge` CLI asks for the code itself when a command needs MFA, or you run
 `forge auth step-up`. See

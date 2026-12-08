@@ -632,7 +632,9 @@ confirm: the node's host name, and the one-time code when one is needed.
 :::caution
 Revoking cuts the node off for good: to use it again, enroll it again with a
 new token. In scripts that run where MFA is required, pass `--code`; without
-a terminal the CLI cannot ask for it.
+a terminal the CLI cannot ask for it. Where MFA is required and you have
+no authenticator, the server refuses the revoke: set up an authenticator
+app first.
 :::
 
 **Examples**
