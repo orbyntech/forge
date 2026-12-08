@@ -22,7 +22,6 @@ src/api/agentUpdates.ts AgentVersions
 src/api/agentUpdates.ts UpdateVerdict
 src/api/agentUpdates.ts normAgentVersions
 src/api/alerts.ts AlarmEvent
-src/api/alerts.ts AlarmState
 src/api/alerts.ts RuleSpec
 src/api/alerts.ts SubjectInfo
 src/api/alerts.ts SubjectList
@@ -282,7 +281,6 @@ src/components/Pins.tsx usePinToggle
 src/components/PlacementDialog.tsx PlacementRole
 src/components/SettingsLayout.tsx SettingsSection
 src/components/SettingsSections.tsx useSettings
-src/components/Sidebar.tsx SIDEBAR_WIDTH
 src/components/TagEditor.tsx TagChips
 src/components/TagEditor.tsx TagKind
 src/components/TagEditor.tsx useTagMap
