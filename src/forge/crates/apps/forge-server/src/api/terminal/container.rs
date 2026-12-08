@@ -56,7 +56,7 @@ pub(crate) fn shell_path(login: Option<&str>) -> ShellPath {
 /// the shell until it registers.
 pub(crate) struct AgentTarget {
     pub(crate) workspace: forge_core::WorkspaceId,
-    pub(crate) reservation: super::remote_sessions::Reservation,
+    pub(crate) reservation: crate::remote_sessions::Reservation,
 }
 
 /// The audit action of a container shell opening (also its refusals).
@@ -77,9 +77,9 @@ pub(crate) async fn refuse(
 /// and whose agent reports `container_exec`, and the per-user and per-node
 /// limits, whose place is held from here on. Refusals are audited.
 pub(crate) async fn agent_shell_target(state: &Remote, caller: &Caller, id: ServerId) -> ApiResult<AgentTarget> {
-    use super::remote_sessions::Limits;
     use crate::container_exec::{MAX_PER_NODE, MAX_PER_USER};
     use crate::remote_nodes::ContainerExec;
+    use crate::remote_sessions::Limits;
     caller.authorize(Action::ContainerExec, EntityRef::server(id)).await?;
     let server = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     let ws = Some(server.workspace_id);
@@ -121,8 +121,8 @@ pub(crate) async fn agent_shell_target(state: &Remote, caller: &Caller, id: Serv
 /// The remote-session kind of a container shell.
 pub(crate) const SHELL_KIND: &str = "container";
 
-pub(crate) fn limit_message(r: super::remote_sessions::Refusal) -> String {
-    use super::remote_sessions::Refusal;
+pub(crate) fn limit_message(r: crate::remote_sessions::Refusal) -> String {
+    use crate::remote_sessions::Refusal;
 
     match r {
         Refusal::PerUser(n) => format!("you already have {n} open container shells"),

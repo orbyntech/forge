@@ -14,9 +14,9 @@ use forge_secrets::Envelope;
 use tokio::sync::broadcast;
 
 use crate::api::areas::{NodesState, SignInState, TenancyState};
-use crate::api::remote_sessions::RemoteSessions;
 use crate::events::ServerEvent;
 use crate::platform::Platform;
+use crate::remote_sessions::RemoteSessions;
 use crate::state::AppState;
 
 /// What the administration handlers reach. Cheap to clone.

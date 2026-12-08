@@ -44,7 +44,7 @@
 //! `container.exec` / `container.exec_close`. Every open session is listed
 //! in [`super::remote_sessions`] and can be revoked there.
 
-use super::{containers, ingress, remote_sessions, sites};
+use super::{containers, ingress, sites};
 
 mod agent_shell;
 mod container;

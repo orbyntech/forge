@@ -77,9 +77,9 @@ impl AgentShell {
             self.state.remote_sessions.count_open(SHELL_KIND, self.caller.session.user.id, self.server_id);
 
         let over = if mine > crate::container_exec::MAX_PER_USER {
-            Some(super::remote_sessions::Refusal::PerUser(crate::container_exec::MAX_PER_USER))
+            Some(crate::remote_sessions::Refusal::PerUser(crate::container_exec::MAX_PER_USER))
         } else if on_node > crate::container_exec::MAX_PER_NODE {
-            Some(super::remote_sessions::Refusal::PerNode(crate::container_exec::MAX_PER_NODE))
+            Some(crate::remote_sessions::Refusal::PerNode(crate::container_exec::MAX_PER_NODE))
         } else {
             None
         };

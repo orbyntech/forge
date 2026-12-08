@@ -13,10 +13,10 @@ use forge_identity::IdentityService;
 use forge_identity::oidc::{OidcProvider, PendingLogins};
 use forge_identity::passkeys::PasskeyService;
 
-use crate::api::remote_sessions::RemoteSessions;
 use crate::config::ServerConfig;
 use crate::public_address::AdminAddressSources;
 use crate::rate_limit::Windows;
+use crate::remote_sessions::RemoteSessions;
 use crate::state::AppState;
 use forge_identity::captcha::Captchas;
 use forge_identity::challenge::LoginChallenges;

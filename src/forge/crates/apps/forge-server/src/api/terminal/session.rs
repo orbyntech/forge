@@ -66,9 +66,9 @@ pub(crate) struct NewRemote<'a> {
     pub(crate) client: &'static str,
 }
 
-pub(crate) fn register(state: &Remote, caller: &Caller, n: &NewRemote<'_>) -> super::remote_sessions::Registration {
+pub(crate) fn register(state: &Remote, caller: &Caller, n: &NewRemote<'_>) -> crate::remote_sessions::Registration {
     let u = &caller.session.user;
-    state.remote_sessions.register(super::remote_sessions::NewSession {
+    state.remote_sessions.register(crate::remote_sessions::NewSession {
         user_id: u.id,
         user: u.username.clone().or_else(|| u.email.clone()).unwrap_or_else(|| u.id.to_string()),
         server_id: n.server_id,
@@ -112,7 +112,7 @@ impl Session {
         if self.container.is_some() { Action::ContainerExec } else { Action::TerminalOpen }
     }
 
-    pub(crate) fn register(&self, kind: &'static str) -> super::remote_sessions::Registration {
+    pub(crate) fn register(&self, kind: &'static str) -> crate::remote_sessions::Registration {
         let n = NewRemote { server_id: self.server_id, login: &self.login, kind, client: self.client };
         register(&self.state, &self.caller, &n)
     }

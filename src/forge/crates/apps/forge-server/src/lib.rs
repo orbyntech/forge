@@ -57,6 +57,7 @@ pub mod reconcile;
 pub mod registries;
 pub mod remote_nodes;
 pub mod remote_ports;
+pub mod remote_sessions;
 pub mod request_origin;
 pub mod service_adopt;
 pub mod service_console;

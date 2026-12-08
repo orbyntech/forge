@@ -42,7 +42,7 @@ pub struct Services {
     /// The connectors area's state (S4): OAuth, consent, device sign-in, MCP.
     pub connectors: crate::api::areas::ConnectorsState,
     /// Open terminal and exec sessions (`forge sessions`, issue #5).
-    pub remote_sessions: crate::api::remote_sessions::RemoteSessions,
+    pub remote_sessions: crate::remote_sessions::RemoteSessions,
     /// The access area's state (S4): profiles, assignments, groups.
     pub access: crate::api::areas::AccessState,
     /// Nodes' Docker Engine API over mutual TLS (D-125).
@@ -753,7 +753,7 @@ impl Services {
             Arc::new(store.clone()),
             dist.clone(),
         ));
-        let remote_sessions = crate::api::remote_sessions::RemoteSessions::default();
+        let remote_sessions = crate::remote_sessions::RemoteSessions::default();
         let platform = Arc::new(crate::platform::Platform {
             config,
             store,

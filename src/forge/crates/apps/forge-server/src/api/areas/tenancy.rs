@@ -12,8 +12,8 @@ use forge_core::{DomainResult, RoleBindingId, UserId};
 use forge_identity::IdentityService;
 use tokio::sync::broadcast;
 
-use crate::api::remote_sessions::RemoteSessions;
 use crate::platform::Platform;
+use crate::remote_sessions::RemoteSessions;
 use crate::state::AppState;
 
 /// What the tenancy handlers reach. Cheap to clone.
