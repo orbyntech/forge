@@ -1022,4 +1022,34 @@ mod tests {
         assert!(list.contains(&child.id()), "the child is in the tree: {list:?}");
         assert_eq!(targets(&sys, me, false).len(), 1);
     }
+
+    /// The refusals a process action reports, as the control plane shows them.
+    #[test]
+    fn process_refusal_messages_are_pinned() {
+        let text = |a: ProcessAction| ProcessOp::from_wire(&a).unwrap_err().to_string();
+
+        assert_eq!(text(ProcessAction { signal: "usr1".into(), ..wire("signal") }), "unknown signal `usr1`");
+        assert_eq!(
+            text(ProcessAction { class: "max".into(), ..wire("priority_class") }),
+            "unknown priority class `max`"
+        );
+        assert_eq!(text(wire("pause")), "unknown process action `pause`");
+        assert_eq!(
+            text(ProcessAction { pid: 0, signal: "term".into(), ..wire("signal") }),
+            "PID 0 is not a process Forge can act on"
+        );
+
+        let nice = |nice| ProcessOp::Nice { pid: 7, start_time: 1, nice };
+        let class = ProcessOp::PriorityClass { pid: 7, start_time: 1, class: PriorityClass::High };
+        let hup = ProcessOp::Signal { pid: 7, start_time: 1, signal: Signal::Hup, tree: false };
+        let msg = |op: &ProcessOp, windows| op.validate_for(windows).unwrap_err().to_string();
+        assert_eq!(msg(&nice(40), false), "nice must be -20 to 19, not 40");
+        assert_eq!(msg(&nice(5), true), "Windows uses priority classes, not nice values");
+        assert_eq!(msg(&class, false), "priority classes are for Windows; use nice");
+        assert_eq!(msg(&hup, true), "Windows has no `hup` signal; use `term` (End task) or `kill` (End process)");
+        assert_eq!(
+            stale_message(7).to_string(),
+            "process 7 is no longer the one listed: it exited and the PID was reused (refresh the list)"
+        );
+    }
 }
