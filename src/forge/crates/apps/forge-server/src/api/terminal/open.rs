@@ -1,14 +1,11 @@
 //! Opening a terminal: the query, its controls, the command and the endpoint.
 
-use std::time::Duration;
-
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use forge_core::model::SessionKind;
 use forge_core::model::SshEndpoint;
-use forge_core::ports::{ServerRepository, SshEndpointRepository};
 use forge_core::remote::TermSize;
 use forge_core::{Action, ServerId};
 use serde::Deserialize;
@@ -121,7 +118,7 @@ pub(crate) async fn prepare(
 
     caller.authorize(action, EntityRef::server(id)).await?;
 
-    if privileged_login(&q.login) && !node_bound(state, id).await {
+    if privileged_login(&q.login) && !state.nodes.node_bound(id).await {
         caller
             .audit_denied(
                 action.as_str(),
@@ -137,25 +134,14 @@ pub(crate) async fn prepare(
         ));
     }
 
-    let server = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let server = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
 
-    let endpoint = match state.store.get_ssh_endpoint(id).await? {
+    let endpoint = match state.nodes.endpoint(id).await? {
         Some(e) => e,
         None => auto_endpoint(state, caller, &server).await?,
     };
 
     Ok((server.workspace_id, endpoint))
-}
-
-/// `SHA256:<base64>` of an OpenSSH public key line (`type base64 …`).
-#[must_use]
-pub fn fingerprint(pubkey_line: &str) -> Option<String> {
-    use base64::Engine;
-    let blob = pubkey_line.split_whitespace().nth(1)?;
-    let raw = base64::engine::general_purpose::STANDARD.decode(blob).ok()?;
-    let digest = ring::digest::digest(&ring::digest::SHA256, &raw);
-
-    Some(format!("SHA256:{}", base64::engine::general_purpose::STANDARD_NO_PAD.encode(digest.as_ref())))
 }
 
 /// Nodes enrolled with the installer (not onboarded over SSH) have no SSH
@@ -166,38 +152,22 @@ pub(crate) async fn auto_endpoint(
     caller: &Caller,
     server: &forge_core::model::Server,
 ) -> ApiResult<SshEndpoint> {
-    let none = || ApiError::conflict("no SSH endpoint configured for this node (node → SSH / Terminal → set endpoint)");
+    use crate::remote_nodes::Discovery;
 
-    if server.status != forge_core::model::AgentStatus::Online {
-        return Err(none());
-    }
-
-    let r = super::sites::run_as(
-        state,
-        caller.principal(),
-        caller.ctx(),
-        server.id,
-        crate::jobs::agent_command::NodeCommand::CollectFacts,
-        Duration::from_secs(20),
-    )
-    .await
-    .map_err(|_| none())?;
-    let keys = r.pointer("/result/ssh_host_keys").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
-
-    let Some(fp) = keys.iter().filter_map(serde_json::Value::as_str).find_map(fingerprint) else {
-        return Err(ApiError::conflict(
-            "this node did not report an SSH host key (is OpenSSH installed?); set the endpoint by hand under node → SSH",
-        ));
+    let endpoint = match state.nodes.discover(caller.principal(), caller.ctx(), server).await? {
+        Ok(endpoint) => endpoint,
+        Err(Discovery::Unavailable) => {
+            return Err(ApiError::conflict(
+                "no SSH endpoint configured for this node (node → SSH / Terminal → set endpoint)",
+            ));
+        }
+        Err(Discovery::NoHostKey) => {
+            return Err(ApiError::conflict(
+                "this node did not report an SSH host key (is OpenSSH installed?); set the endpoint by hand under node → SSH",
+            ));
+        }
     };
 
-    let endpoint = SshEndpoint {
-        server_id: server.id,
-        host: super::ingress::node_address(state, server).await,
-        port: 22,
-        host_key_fingerprint: fp,
-        updated_at: state.clock.now(),
-    };
-    state.store.put_ssh_endpoint(&endpoint).await?;
     caller
         .audit(
             forge_core::audit_actions::SERVER_SSH_ENDPOINT,

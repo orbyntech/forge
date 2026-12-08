@@ -87,6 +87,7 @@ use tower_http::trace::TraceLayer;
 use crate::state::AppState;
 
 pub use sites::NodeJobRunner;
+pub use terminal::PlatformReach;
 
 /// Plugin packages are the largest bodies.
 const MAX_BODY: usize = 16 * 1024 * 1024;

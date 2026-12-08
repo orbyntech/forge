@@ -905,6 +905,13 @@ impl Services {
             platform: platform.clone(),
             envelope: envelope.clone(),
             ssh: ssh.clone(),
+            nodes: Arc::new(crate::remote_nodes::RemoteNodes::new(crate::remote_nodes::RemoteNodePorts {
+                servers: Arc::new(platform.store.clone()),
+                ssh_endpoints: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+                reach: Arc::new(crate::api::PlatformReach(platform.clone())),
+                clock: platform.clock.clone(),
+            })),
             ssh_ca: ssh_ca.clone(),
             tunnels,
             remote_sessions: remote_sessions.clone(),
