@@ -661,4 +661,29 @@ mod tests {
         let plain = HelperRequest::parse(r#"{"op":"fabric","fabric":{"op":"status","iface":"forge01a1d3"}}"#).unwrap();
         assert!(trust.admit(plain, NOW).is_ok());
     }
+
+    /// The helper's refusals, as the agent passes them on to Forge.
+    #[test]
+    fn admission_refusals_are_pinned() {
+        let forge = CommandSigner::generate().unwrap();
+        let agent = enrolled(&forge);
+        let state = tempfile::tempdir().unwrap();
+        let trust = Trust::open(state.path(), agent.path(), true, NOW);
+        let refusal = |r: HelperRequest| trust.admit(r, NOW).unwrap_err().to_string();
+
+        let plain = HelperRequest::parse(r#"{"op":"fabric","fabric":{"op":"status","iface":"forge01a1d3"}}"#).unwrap();
+        assert_eq!(refusal(plain), "refused: privileged requests must be commands signed by Forge (D-068)");
+        assert_eq!(
+            refusal(HelperRequest::Signed { command: "!".into() }),
+            "refused: the signed command is not base64url"
+        );
+        assert_eq!(refusal(HelperRequest::Signed { command: "AAAA".into() }), "refused: malformed signed command");
+        assert_eq!(refusal(signed(&forge, "srv-1", Command::Ping(Ping {}))), "refused: `ping` needs no helper");
+
+        let policy = crate::policy::LocalPolicy::new(&[]);
+        assert_eq!(
+            policy.check(&Command::Ping(Ping {})).unwrap_err().to_string(),
+            "command `ping` is not allowed by this agent's local policy"
+        );
+    }
 }
