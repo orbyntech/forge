@@ -1130,6 +1130,13 @@ pub struct VaultLink {
     pub id: String,
 }
 
+/// AAD binding a credential vault item's sealed secret to its id: the
+/// vault API seals with it, and every reader opens with it.
+#[must_use]
+pub fn vault_aad(id: VaultItemId) -> String {
+    format!("vault:{id}")
+}
+
 /// A credential kept for people (credential vault). `sealed` holds the
 /// envelope-encrypted password and is never serialized.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

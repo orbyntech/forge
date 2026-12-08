@@ -523,7 +523,7 @@ impl AppJob {
             })?;
             let plain = self
                 .envelope
-                .open(&item.sealed, &crate::jobs::vault_aad(item.id))
+                .open(&item.sealed, &forge_core::model::vault_aad(item.id))
                 .map_err(|_| StepError::Fatal(format!("cannot unseal the credential vault item `{}`", r.item)))?;
             let value = String::from_utf8(plain)
                 .map_err(|_| StepError::Fatal(format!("the credential vault item `{}` is not text", r.item)))?;

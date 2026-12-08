@@ -25,10 +25,3 @@ pub use diagnostics::{DiagnosticsJob, KIND as DIAGNOSTICS_KIND};
 pub use node_bootstrap::NodeBootstrapJob;
 pub use package::PackageJob;
 pub use stack::StackJob;
-
-/// AAD binding a credential vault item's sealed secret to its id (the vault
-/// API seals with it too).
-#[must_use]
-pub fn vault_aad(id: forge_core::VaultItemId) -> String {
-    format!("vault:{id}")
-}

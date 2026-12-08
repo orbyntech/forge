@@ -39,7 +39,7 @@ use crate::error::{ApiError, ApiResult};
 const MAX_PASSWORD: usize = 4096;
 
 fn aad(id: VaultItemId) -> String {
-    crate::jobs::vault_aad(id)
+    forge_core::model::vault_aad(id)
 }
 
 /// The vault is for platform administrators only.
