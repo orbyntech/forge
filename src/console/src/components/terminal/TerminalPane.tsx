@@ -23,7 +23,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { PointerMenu, type PointerMenuState } from "../ui";
 
 import { ApiError, csrfToken, get } from "../../api/client";
-import { themeById } from "./themes";
+import { SEARCH_DECORATIONS, themeById } from "./themes";
 
 export type ConnState = "connecting" | "ready" | "closed" | "error";
 
@@ -451,7 +451,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         term.current?.reset();
         connect();
       },
-      findNext: (q) => search.current?.findNext(q, { decorations: { matchOverviewRuler: "#4cc3dd", activeMatchColorOverviewRuler: "#1f6fc4", activeMatchBackground: "#1f6fc4" } }) ?? false,
+      findNext: (q) => search.current?.findNext(q, { decorations: SEARCH_DECORATIONS }) ?? false,
       findPrevious: (q) => search.current?.findPrevious(q) ?? false,
       clearSearch: () => search.current?.clearDecorations(),
       clear: () => term.current?.clear(),
