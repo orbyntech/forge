@@ -77,10 +77,16 @@ pub async fn run(
         return Err(ApiError::bad_request("`reveal_env` applies to `inspect` only"));
     }
 
-    let command = json!({
-        "type": "container", "op": req.op, "id": req.id, "image": req.image, "tail": req.tail, "since": req.since,
-        "reveal_env": req.reveal_env, "ids": req.ids,
-    });
+    let command = crate::jobs::agent_command::NodeCommand::Container {
+        op: req.op.clone(),
+        id: req.id.clone(),
+        image: req.image.clone(),
+        tail: req.tail,
+        since: req.since.clone(),
+        reveal_env: req.reveal_env,
+        ids: req.ids.clone(),
+    }
+    .to_value()?;
     parse_command(&command).map_err(ApiError::bad_request)?;
 
     // Same rules as the node helper, so bad input fails fast with a 400.
