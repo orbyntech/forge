@@ -10,9 +10,7 @@
 
 use axum::Json;
 use axum::extract::{Query, State};
-use forge_core::observation::{
-    Latest, ObservationFilter, ObservationKey, ObservationQuery, ObservedValue, ReasonCode, Subject,
-};
+use forge_core::observation::{Latest, ObservationFilter, ObservationKey, ObservedValue, ReasonCode, Subject};
 use forge_core::{Action, EntityKind, EntityRef, ServerId, Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -88,7 +86,7 @@ pub async fn list(
     caller.authorize(Action::HealthView, resource.clone()).await?;
     let filter = ObservationFilter { resource: Some(resource), server: q.server, subject_prefix: q.subject_prefix };
     let now = state.clock.now();
-    let rows = ObservationQuery::latest(&state.store, &filter, limit(q.limit)).await?;
+    let rows = state.observations.latest(&filter, limit(q.limit)).await?;
 
     Ok(Json(ListResponse { now, observations: rows.into_iter().map(|l| ObservationView::new(l, now)).collect() }))
 }
@@ -131,7 +129,7 @@ pub async fn history(
     let subject = Subject::new(q.subject).map_err(|e| ApiError::bad_request(e.to_string()))?;
     caller.authorize(Action::HealthView, resource.clone()).await?;
     let key = ObservationKey { resource, server: q.server, subject };
-    let rows = ObservationQuery::history(&state.store, &key, Timestamp(q.since), limit(q.limit)).await?;
+    let rows = state.observations.history(&key, Timestamp(q.since), limit(q.limit)).await?;
     let entries = rows
         .into_iter()
         .map(|l| HistoryEntry {

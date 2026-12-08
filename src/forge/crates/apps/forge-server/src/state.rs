@@ -805,6 +805,22 @@ impl Services {
         let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
             platform: platform.clone(),
             notifier: notifier.clone(),
+            rules: Arc::new(forge_alerts::rules::AlertRules {
+                alerts: Arc::new(platform.store.clone()),
+                tenancy: Arc::new(platform.store.clone()),
+                servers: Arc::new(platform.store.clone()),
+                installations: Arc::new(platform.store.clone()),
+                certificates: Arc::new(platform.store.clone()),
+                observations: Arc::new(platform.store.clone()),
+                resolver: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+                max_per_workspace: platform.config.alerts.max_rules_per_workspace as usize,
+            }),
+            alarms: Arc::new(forge_alerts::alarms::Alarms {
+                alerts: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
+            observations: Arc::new(platform.store.clone()),
             ingest: Arc::new(crate::health_ingest::HealthIngest::new(crate::health_ingest::Ports {
                 services: Arc::new(platform.store.clone()),
                 deployments: Arc::new(platform.store.clone()),

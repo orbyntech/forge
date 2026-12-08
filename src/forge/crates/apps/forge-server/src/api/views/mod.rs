@@ -2,6 +2,7 @@
 //! record, so the JSON has the record's fields plus the extra ones.
 
 use forge_core::WorkspaceId;
+use forge_core::alerts::AlertRule;
 use forge_core::model::{ApiKey, Server};
 use serde::Serialize;
 use serde_json::Value;
@@ -33,6 +34,15 @@ pub struct WorkspaceName {
     #[serde(flatten)]
     pub row: NameRow,
     pub workspace_id: WorkspaceId,
+}
+
+/// An alert rule with its condition in words (`> 85 for 30 min`); `null`
+/// when the stored condition does not parse.
+#[derive(Debug, Serialize)]
+pub struct RuleView {
+    #[serde(flatten)]
+    pub rule: AlertRule,
+    pub condition: Option<String>,
 }
 
 #[cfg(test)]

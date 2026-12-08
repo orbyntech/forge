@@ -6,7 +6,10 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
+use forge_alerts::alarms::Alarms;
 use forge_alerts::notify::Notifier;
+use forge_alerts::rules::AlertRules;
+use forge_core::observation::ObservationQuery;
 
 use crate::health_ingest::HealthIngest;
 use crate::health_secrets::HealthSecrets;
@@ -26,6 +29,12 @@ pub struct HealthArea {
     /// Alarm notifications: channels, policies and delivery (D-110), and
     /// silences (`notifier.silences`, D-112).
     pub notifier: Notifier,
+    /// Alert rules: checks, revisions (D-087).
+    pub rules: Arc<AlertRules>,
+    /// Alarms as operators handle them.
+    pub alarms: Arc<Alarms>,
+    /// The stored observations (D-085).
+    pub observations: Arc<dyn ObservationQuery>,
     /// Health check reports in, health policies out to the nodes (D-085).
     pub ingest: Arc<HealthIngest>,
     /// Vault-backed header values for health checks, handed to nodes (D-111).

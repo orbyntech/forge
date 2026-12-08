@@ -1,7 +1,7 @@
 use forge_core::model::Server;
 use serde_json::{Value, json};
 
-use super::ServerView;
+use super::{RuleView, ServerView};
 
 fn server() -> Server {
     let id = "00000000-0000-0000-0000-000000000001";
@@ -43,4 +43,23 @@ fn the_single_view_keeps_a_null_dns() {
     let view = ServerView { server: s, facts: json!({}), tags: vec![], dns: Some(Value::Null) };
 
     assert_eq!(serde_json::to_value(&view).expect("serialise"), expected);
+}
+
+#[test]
+fn the_rule_view_matches_the_patched_rule() {
+    let id = "00000000-0000-0000-0000-000000000001";
+    let rule: forge_core::alerts::AlertRule = serde_json::from_value(json!({
+        "id": id, "workspace_id": id, "name": "cpu", "description": "", "enabled": true,
+        "severity": "warning", "scope": { "kind": "servers", "ids": [] }, "subject": "node.cpu.percent",
+        "spec": { "x": 1 }, "revision": 1, "created_by": { "type": "user", "id": id }, "created_at": 1, "updated_at": 2,
+    }))
+    .expect("a rule");
+
+    for condition in [Some("> 85 for 30 min".to_owned()), None] {
+        let mut expected = serde_json::to_value(&rule).expect("serialise");
+        expected["condition"] = json!(condition);
+        let view = RuleView { rule: rule.clone(), condition };
+
+        assert_eq!(serde_json::to_value(&view).expect("serialise"), expected);
+    }
 }
