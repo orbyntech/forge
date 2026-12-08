@@ -14,6 +14,7 @@ npm ci
 npm run dev        # http://localhost:55132, proxies /api and /oauth to :55130 (FORGE_API and FORGE_UI_PORT override)
 npm run build      # dist/ — serve with ui_dir in forge.toml
 npm run lint       # ESLint, then the unused-exports check
+npm test           # Vitest unit tests
 ```
 
 `npm run lint` runs ESLint from `src/console/lint/`, a separate package with
@@ -32,6 +33,12 @@ no other module imports. `lint/unused-exports.baseline` lists the ones that
 were there when the check came in; it only shrinks. When your change makes
 one of them used or removes it, delete its line (or run
 `node lint/unused-exports.mjs --update`).
+
+`npm test` runs Vitest. Tests sit next to the code as `*.test.ts` and cover
+pure logic: formatters, the compose and health-policy codecs, the API
+client's step-up retry, chunked uploads and the live-events socket. They run
+in Node, without a browser; stub `fetch`, `document` or `WebSocket` with
+`vi.stubGlobal` where the code needs them.
 
 ## Structure
 

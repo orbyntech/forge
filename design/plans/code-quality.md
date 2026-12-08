@@ -1710,7 +1710,7 @@ Update this table in the pull request that finishes an item.
 | R12 | Per-row queries | Medium | Open |
 | R13 | Low-impact Rust items | Low | Done (C3) |
 | U1 | ESLint | High | Done (CI step parked: `refactor-parked.md`) |
-| U2 | UI tests | High | Open |
+| U2 | UI tests | High | In progress: Vitest and the pure-logic tests; DNS and fabric maths with U4; browser smoke tests open; CI step parked |
 | U3 | Data layer | High | Open |
 | U4 | Oversized components | High | Open |
 | U5 | Generated types | High | Open |

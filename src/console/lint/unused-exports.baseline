@@ -333,7 +333,6 @@ src/components/health/InstanceHealth.tsx overallStatus
 src/components/health/model.ts DiffLine
 src/components/health/model.ts MAX_YAML_BYTES
 src/components/health/model.ts compact
-src/components/health/model.ts shapeErrors
 src/components/health/model.ts wireCheck
 src/components/ingress/TargetEditor.tsx appPort
 src/components/ingress/TargetEditor.tsx hostPort
@@ -361,7 +360,6 @@ src/components/service-editor/ServiceEditor.tsx ServiceEditorProps
 src/components/service-editor/sections.ts SECTIONS
 src/components/service-editor/sections.ts fileName
 src/components/service-editor/sections.ts plural
-src/components/service-editor/sections.ts serviceUser
 src/components/stacks/diff.ts DiffLine
 src/components/swarm/SwarmNetworks.tsx SHARED_NETWORK
 src/components/terminal/TerminalPane.tsx ConnState
