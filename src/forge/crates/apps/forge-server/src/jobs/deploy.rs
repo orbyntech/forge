@@ -490,8 +490,8 @@ impl DeployJob {
         nodes.dedup();
 
         for n in nodes {
-            let was = crate::deploy::serving(&before, n).map(|s| s.slot.clone());
-            let now = crate::deploy::serving(&after, n).map(|s| s.slot.clone());
+            let was = forge_core::deploy::serving(&before, n).map(|s| s.slot.clone());
+            let now = forge_core::deploy::serving(&after, n).map(|s| s.slot.clone());
             if was != now {
                 self.effects()?.push_health(r.app.id, n).await;
             }

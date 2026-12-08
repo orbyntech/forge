@@ -12,20 +12,23 @@
 //! gets the policy again, at most once per [`PUSH_RETRY`].
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use forge_catalog::health::{ApplySpec, HealthPolicy};
+use forge_core::deploy::DeploymentRepository;
 use forge_core::model::Service;
+use forge_core::node_commands::NodeCommands;
 use forge_core::observation::{
     HealthState, Observation, ObservationKey, ObservationSource, ObservedValue, ReasonCode, StartupState, Subject,
 };
-use forge_core::ports::ServiceRepository;
-use forge_core::{EntityKind, EntityRef, ServerId, ServiceId, Timestamp};
+use forge_core::ports::{FabricRepository, ServerRepository, ServiceRepository};
+use forge_core::tags::FactsRepository;
+use forge_core::{Clock, EntityKind, EntityRef, ServerId, ServiceId, Timestamp};
+use forge_health::ObservationRecorder;
 use forge_proto::Command;
+use forge_proto::CommandSigner;
 use forge_proto::messages::{AppAction, HealthReport, MAX_HEALTH_REPORTS};
-
-use crate::state::AppState;
 
 /// The principal recorded in policy pushes.
 pub const SYSTEM_PRINCIPAL: &str = "system:health";
@@ -71,7 +74,7 @@ pub fn apply_spec(app: &Service) -> Option<ApplySpec> {
 pub fn node_apply_spec(app: &Service, serving: Option<&forge_core::deploy::SlotRecord>) -> Option<ApplySpec> {
     let mut spec = apply_spec(app)?;
     let Some(slot) = serving.filter(|s| !s.slot.is_empty()) else { return Some(spec) };
-    let map = crate::deploy::port_map(slot);
+    let map = forge_core::deploy::port_map(slot);
     if let Some(p) = spec.listen_port.and_then(|p| map.get(&p)) {
         spec.listen_port = Some(*p);
     }
@@ -85,9 +88,28 @@ pub fn node_apply_spec(app: &Service, serving: Option<&forge_core::deploy::SlotR
 /// Last push per node and app: the revision sent and when (epoch ms).
 type Pushes = HashMap<(ServerId, ServiceId), (i64, i64)>;
 
-fn pushes() -> &'static Mutex<Pushes> {
-    static P: OnceLock<Mutex<Pushes>> = OnceLock::new();
-    P.get_or_init(|| Mutex::new(HashMap::new()))
+/// What [`HealthIngest`] reads and sends through.
+#[derive(Debug, Clone)]
+pub struct Ports {
+    pub services: Arc<dyn ServiceRepository>,
+    pub deployments: Arc<dyn DeploymentRepository>,
+    pub servers: Arc<dyn ServerRepository>,
+    pub facts: Arc<dyn FactsRepository>,
+    pub fabrics: Arc<dyn FabricRepository>,
+    /// Where a node's agent connects from, as this process saw it.
+    pub live_address: fn(ServerId) -> Option<String>,
+    pub commands: Arc<dyn NodeCommands>,
+    pub signer: Arc<CommandSigner>,
+    pub clock: Arc<dyn Clock>,
+    pub recorder: ObservationRecorder,
+}
+
+/// Health check reports in, health policies out: records the reports of a
+/// heartbeat as observations and sends a service's policy to its nodes.
+#[derive(Debug)]
+pub struct HealthIngest {
+    p: Ports,
+    pushes: Mutex<Pushes>,
 }
 
 /// Whether to send `revision` now, given the last push `(revision, at)`.
@@ -96,144 +118,152 @@ fn push_due(last: Option<(i64, i64)>, revision: i64, now: i64) -> bool {
     last.is_none_or(|(sent, at)| sent != revision || now.saturating_sub(at) >= retry)
 }
 
-/// Sends `app`'s health policy to `server` (in the background). With
-/// `force`, at once (the policy was just saved); otherwise only when the
-/// same revision wasn't sent within [`PUSH_RETRY`].
-pub fn push(state: &std::sync::Arc<crate::platform::Platform>, app: &Service, server: ServerId, force: bool) {
-    let (state, app) = (state.clone(), app.clone());
-    tokio::spawn(async move {
-        // The copy that serves there decides the unit and ports (#73).
-        let slots = match forge_core::deploy::DeploymentRepository::list_slots(&state.store, app.id).await {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::warn!(%server, app = %app.name, error = %e, "reading the service's copies failed");
+impl HealthIngest {
+    /// A service with no push sent yet.
+    #[must_use]
+    pub fn new(p: Ports) -> Self {
+        Self { p, pushes: Mutex::new(HashMap::new()) }
+    }
+
+    /// Sends `app`'s health policy to `server` (in the background). With
+    /// `force`, at once (the policy was just saved); otherwise only when the
+    /// same revision wasn't sent within [`PUSH_RETRY`].
+    pub fn push(self: &Arc<Self>, app: &Service, server: ServerId, force: bool) {
+        let (state, app) = (self.clone(), app.clone());
+        tokio::spawn(async move {
+            // The copy that serves there decides the unit and ports (#73).
+            let slots = match state.p.deployments.list_slots(app.id).await {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::warn!(%server, app = %app.name, error = %e, "reading the service's copies failed");
+                    return;
+                }
+            };
+
+            let Some(spec) = node_apply_spec(&app, forge_core::deploy::serving(&slots, server)) else { return };
+            state.push_spec(&app, server, spec, force);
+        });
+    }
+
+    fn push_spec(self: &Arc<Self>, app: &Service, server: ServerId, mut spec: ApplySpec, force: bool) {
+        let now = self.p.clock.now().0;
+
+        {
+            let Ok(mut p) = self.pushes.lock() else { return };
+            if !force && !push_due(p.get(&(server, app.id)).copied(), spec.revision, now) {
                 return;
             }
-        };
 
-        let Some(spec) = node_apply_spec(&app, crate::deploy::serving(&slots, server)) else { return };
-        push_spec(&state, &app, server, spec, force);
-    });
-}
+            p.insert((server, app.id), (spec.revision, now));
+        }
 
-fn push_spec(
-    state: &std::sync::Arc<crate::platform::Platform>,
-    app: &Service,
-    server: ServerId,
-    mut spec: ApplySpec,
-    force: bool,
-) {
-    let now = state.clock.now().0;
-
-    {
-        let Ok(mut p) = pushes().lock() else { return };
-        if !force && !push_due(p.get(&(server, app.id)).copied(), spec.revision, now) {
+        // Only a check that probes another host needs to know the fleet; every
+        // other policy is queued at once.
+        if spec.policy.checks().all(|(_, c)| c.probe.remote_host().is_none()) {
+            self.send(server, &app.name, &spec);
             return;
         }
 
-        p.insert((server, app.id), (spec.revision, now));
-    }
+        let (state, service_id, workspace, app) = (self.clone(), app.id, app.workspace_id, app.name.clone());
+        tokio::spawn(async move {
+            match state.fleet_addresses(server, workspace).await {
+                Ok(fleet) => {
+                    spec.fleet = fleet;
+                    state.send(server, &app, &spec);
+                }
+                // Without the list the node could not refuse the fleet's
+                // addresses: nothing is sent, and the push is not counted as
+                // done, so the node's next report tries again.
+                Err(e) => {
+                    tracing::warn!(%server, %app, error = %e, "the fleet list for a health policy could not be built");
 
-    // Only a check that probes another host needs to know the fleet; every
-    // other policy is queued at once.
-    if spec.policy.checks().all(|(_, c)| c.probe.remote_host().is_none()) {
-        send(state, server, &app.name, &spec);
-        return;
-    }
-
-    let (state, service_id, workspace, app) = (state.clone(), app.id, app.workspace_id, app.name.clone());
-    tokio::spawn(async move {
-        match fleet_addresses(&state, server, workspace).await {
-            Ok(fleet) => {
-                spec.fleet = fleet;
-                send(&state, server, &app, &spec);
-            }
-            // Without the list the node could not refuse the fleet's
-            // addresses: nothing is sent, and the push is not counted as
-            // done, so the node's next report tries again.
-            Err(e) => {
-                tracing::warn!(%server, %app, error = %e, "the fleet list for a health policy could not be built");
-
-                if let Ok(mut p) = pushes().lock() {
-                    p.remove(&(server, service_id));
+                    if let Ok(mut p) = state.pushes.lock() {
+                        p.remove(&(server, service_id));
+                    }
                 }
             }
-        }
-    });
-}
-
-/// Signs and queues the policy for `server`; the node's answer is logged.
-fn send(state: &std::sync::Arc<crate::platform::Platform>, server: ServerId, app: &str, spec: &ApplySpec) {
-    let Ok(spec_json) = serde_json::to_string(spec) else { return };
-    let command = Command::AppAction(AppAction {
-        action: forge_catalog::health::APPLY_ACTION.into(),
-        spec_json,
-        tail: 0,
-        cursor: String::new(),
-        registry_auth: String::new(),
-    });
-    let (body, signed) =
-        state.signer.issue(&server.to_string(), SYSTEM_PRINCIPAL, command, state.clock.now(), Duration::from_secs(120));
-
-    if let Err(e) = state.hub.enqueue(server, &body.operation_id, signed) {
-        tracing::debug!(%server, %app, error = %e, "queueing the health policy failed");
-        return;
+        });
     }
 
-    let (state, app) = (state.clone(), app.to_owned());
-    tokio::spawn(async move {
-        match state.hub.wait(&body.operation_id, Duration::from_secs(90)).await {
-            Some(r) if r.ok => tracing::debug!(%server, %app, "health policy applied on the node"),
-            Some(r) => tracing::debug!(%server, %app, error = %r.error, "the node refused the health policy"),
-            None => tracing::debug!(%server, %app, "the node did not answer the health policy"),
-        }
-    });
-}
-
-/// The addresses of every node except `target`, as Forge knows them now:
-/// where each agent connects from, the addresses in its facts (its own and
-/// its interfaces') and its fabric address. A node refuses to probe them
-/// (D-111). An address `target` itself has is left out: nodes behind one
-/// NAT share the address their agents connect from. Sorted, at most
-/// [`MAX_FLEET_ADDRESSES`](forge_catalog::health::MAX_FLEET_ADDRESSES).
-///
-/// Only the nodes of the service's `workspace` are listed. A store
-/// error is an error: the caller sends nothing rather than a policy whose
-/// list is missing a source. A list cut at the limit is logged.
-pub async fn fleet_addresses(
-    state: &crate::platform::Platform,
-    target: ServerId,
-    workspace: forge_core::WorkspaceId,
-) -> forge_core::DomainResult<Vec<std::net::IpAddr>> {
-    use forge_core::ports::{FabricRepository, ServerRepository};
-    let servers = state.store.list_servers(Some(workspace)).await?;
-    let facts = forge_core::tags::FactsRepository::all_facts(&state.store).await?;
-    let fabrics = state.store.list_fabrics(Some(workspace)).await?;
-    let known: Vec<NodeAddresses> = servers
-        .iter()
-        .map(|s| NodeAddresses {
-            node: s.id.to_string(),
-            live: crate::facts::live_address(s.id),
-            facts: facts.get(&s.id).map(|(f, _)| f.clone()),
-        })
-        .collect();
-    let leases: Vec<forge_catalog::fabric::Lease> = fabrics
-        .iter()
-        // A fabric whose stored leases don't parse contributes nothing; its
-        // own page reports that.
-        .flat_map(|f| serde_json::from_value::<Vec<forge_catalog::fabric::Lease>>(f.leases.clone()).unwrap_or_default())
-        .collect();
-    let (fleet, cut) = fleet_of(&target.to_string(), &known, &leases);
-    if cut > 0 {
-        tracing::warn!(
-            %target,
-            left_out = cut,
-            limit = forge_catalog::health::MAX_FLEET_ADDRESSES,
-            "the fleet list of a health policy was cut: the node will not refuse the addresses left out"
+    /// Signs and queues the policy for `server`; the node's answer is logged.
+    fn send(self: &Arc<Self>, server: ServerId, app: &str, spec: &ApplySpec) {
+        let Ok(spec_json) = serde_json::to_string(spec) else { return };
+        let command = Command::AppAction(AppAction {
+            action: forge_catalog::health::APPLY_ACTION.into(),
+            spec_json,
+            tail: 0,
+            cursor: String::new(),
+            registry_auth: String::new(),
+        });
+        let (body, signed) = self.p.signer.issue(
+            &server.to_string(),
+            SYSTEM_PRINCIPAL,
+            command,
+            self.p.clock.now(),
+            Duration::from_secs(120),
         );
+
+        if let Err(e) = self.p.commands.enqueue(server, &body.operation_id, signed.into()) {
+            tracing::debug!(%server, %app, error = %e, "queueing the health policy failed");
+            return;
+        }
+
+        let (state, app) = (self.clone(), app.to_owned());
+        tokio::spawn(async move {
+            match state.p.commands.wait(&body.operation_id, Duration::from_secs(90)).await {
+                Some(r) if r.ok => tracing::debug!(%server, %app, "health policy applied on the node"),
+                Some(r) => tracing::debug!(%server, %app, error = %r.error, "the node refused the health policy"),
+                None => tracing::debug!(%server, %app, "the node did not answer the health policy"),
+            }
+        });
     }
 
-    Ok(fleet)
+    /// The addresses of every node except `target`, as Forge knows them now:
+    /// where each agent connects from, the addresses in its facts (its own and
+    /// its interfaces') and its fabric address. A node refuses to probe them
+    /// (D-111). An address `target` itself has is left out: nodes behind one
+    /// NAT share the address their agents connect from. Sorted, at most
+    /// [`MAX_FLEET_ADDRESSES`](forge_catalog::health::MAX_FLEET_ADDRESSES).
+    ///
+    /// Only the nodes of the service's `workspace` are listed. A store
+    /// error is an error: the caller sends nothing rather than a policy whose
+    /// list is missing a source. A list cut at the limit is logged.
+    pub async fn fleet_addresses(
+        &self,
+        target: ServerId,
+        workspace: forge_core::WorkspaceId,
+    ) -> forge_core::DomainResult<Vec<std::net::IpAddr>> {
+        let servers = self.p.servers.list_servers(Some(workspace)).await?;
+        let facts = self.p.facts.all_facts().await?;
+        let fabrics = self.p.fabrics.list_fabrics(Some(workspace)).await?;
+        let known: Vec<NodeAddresses> = servers
+            .iter()
+            .map(|s| NodeAddresses {
+                node: s.id.to_string(),
+                live: (self.p.live_address)(s.id),
+                facts: facts.get(&s.id).map(|(f, _)| f.clone()),
+            })
+            .collect();
+        let leases: Vec<forge_catalog::fabric::Lease> = fabrics
+            .iter()
+            // A fabric whose stored leases don't parse contributes nothing; its
+            // own page reports that.
+            .flat_map(|f| {
+                serde_json::from_value::<Vec<forge_catalog::fabric::Lease>>(f.leases.clone()).unwrap_or_default()
+            })
+            .collect();
+        let (fleet, cut) = fleet_of(&target.to_string(), &known, &leases);
+        if cut > 0 {
+            tracing::warn!(
+                %target,
+                left_out = cut,
+                limit = forge_catalog::health::MAX_FLEET_ADDRESSES,
+                "the fleet list of a health policy was cut: the node will not refuse the addresses left out"
+            );
+        }
+
+        Ok(fleet)
+    }
 }
 
 /// What Forge knows about where one node is.
@@ -355,70 +385,76 @@ pub fn observation(server: ServerId, service_id: &str, r: &HealthReport) -> Opti
     })
 }
 
-/// Records the reports of one heartbeat (in the background: never fails it).
-pub fn ingest(state: &AppState, server: ServerId, reports: Vec<HealthReport>) {
-    if reports.is_empty() {
-        return;
-    }
-
-    let state = state.clone();
-    tokio::spawn(async move {
-        // Apps placed on this node, by their slugs.
-        let mut by_slug: HashMap<(String, String), Service> = HashMap::new();
-
-        let instances = match state.store.list_all_instances(None).await {
-            Ok(i) => i,
-            Err(e) => {
-                tracing::warn!(%server, error = %e, "cannot read the instances; dropping these health reports");
-
-                return;
-            }
-        };
-
-        for i in instances.iter().filter(|i| i.server_id == server) {
-            if let Ok(Some(app)) = state.store.get_service(i.service_id).await {
-                let ns = app.spec.get("environment").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
-                by_slug.insert((ns, app.name.clone()), app);
-            }
-        }
-
-        let obs: Vec<Observation> = reports
-            .iter()
-            .take(MAX_HEALTH_REPORTS)
-            .filter_map(|r| {
-                let app = by_slug.get(&(r.environment.clone(), r.app.clone()))?;
-                observation(server, &app.id.to_string(), r)
-            })
-            .collect();
-
-        // A node that checks under another policy revision gets the stored
-        // one. A policy with command checks or a remote target is sent
-        // again every [`PUSH_RETRY`] while the node reports: the helper
-        // runs command checks only from a policy it heard of recently, and
-        // the fleet list is refreshed with it (D-111).
-        for ((ns, name), app) in &by_slug {
-            let Some(spec) = apply_spec(app) else { continue };
-            let reporting = || reports.iter().filter(|r| r.environment == *ns && r.app == *name);
-            let refresh = spec.policy.runs_code() || spec.policy.checks().any(|(_, c)| c.probe.remote_host().is_some());
-            if reporting().any(|r| r.policy_revision != spec.revision) || (refresh && reporting().next().is_some()) {
-                push(&state.platform, app, server, false);
-            }
-        }
-
-        // Reports for apps not placed here, malformed ones, or beyond the cap.
-        let dropped = reports.len().saturating_sub(obs.len());
-        if dropped > 0 {
-            tracing::warn!(%server, dropped, "dropped health reports (unknown app, not placed on this node, or malformed)");
-        }
-
-        if obs.is_empty() {
+impl HealthIngest {
+    /// Records the reports of one heartbeat (in the background: never fails it).
+    pub fn ingest(self: &Arc<Self>, server: ServerId, reports: Vec<HealthReport>) {
+        if reports.is_empty() {
             return;
         }
 
-        if let Err(e) = state.health.record_from_agent(server, obs).await {
-            tracing::warn!(%server, error = %e, "recording health check results failed");
-        }
-    });
+        let state = self.clone();
+        tokio::spawn(async move {
+            // Apps placed on this node, by their slugs.
+            let mut by_slug: HashMap<(String, String), Service> = HashMap::new();
+
+            let instances = match state.p.services.list_all_instances(None).await {
+                Ok(i) => i,
+                Err(e) => {
+                    tracing::warn!(%server, error = %e, "cannot read the instances; dropping these health reports");
+
+                    return;
+                }
+            };
+
+            for i in instances.iter().filter(|i| i.server_id == server) {
+                if let Ok(Some(app)) = state.p.services.get_service(i.service_id).await {
+                    let ns =
+                        app.spec.get("environment").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+                    by_slug.insert((ns, app.name.clone()), app);
+                }
+            }
+
+            let obs: Vec<Observation> = reports
+                .iter()
+                .take(MAX_HEALTH_REPORTS)
+                .filter_map(|r| {
+                    let app = by_slug.get(&(r.environment.clone(), r.app.clone()))?;
+                    observation(server, &app.id.to_string(), r)
+                })
+                .collect();
+
+            // A node that checks under another policy revision gets the stored
+            // one. A policy with command checks or a remote target is sent
+            // again every [`PUSH_RETRY`] while the node reports: the helper
+            // runs command checks only from a policy it heard of recently, and
+            // the fleet list is refreshed with it (D-111).
+            for ((ns, name), app) in &by_slug {
+                let Some(spec) = apply_spec(app) else { continue };
+                let reporting = || reports.iter().filter(|r| r.environment == *ns && r.app == *name);
+                let refresh =
+                    spec.policy.runs_code() || spec.policy.checks().any(|(_, c)| c.probe.remote_host().is_some());
+
+                if reporting().any(|r| r.policy_revision != spec.revision) || (refresh && reporting().next().is_some())
+                {
+                    state.push(app, server, false);
+                }
+            }
+
+            // Reports for apps not placed here, malformed ones, or beyond the cap.
+            let dropped = reports.len().saturating_sub(obs.len());
+            if dropped > 0 {
+                tracing::warn!(%server, dropped, "dropped health reports (unknown app, not placed on this node, or malformed)");
+            }
+
+            if obs.is_empty() {
+                return;
+            }
+
+            if let Err(e) = state.p.recorder.record_from_agent(server, obs).await {
+                tracing::warn!(%server, error = %e, "recording health check results failed");
+            }
+        });
+    }
 }
 
 #[cfg(test)]

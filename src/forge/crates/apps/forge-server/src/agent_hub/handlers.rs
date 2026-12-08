@@ -304,7 +304,7 @@ pub(super) async fn heartbeat(
     let container_logs_ack = if hb.spool.is_some() { 0 } else { forward_telemetry(&state, server.id, now, &hb).await };
 
     // Health check results of the apps on this node (D-085).
-    crate::health_ingest::ingest(&state, server.id, hb.health);
+    state.health_area.ingest.ingest(server.id, hb.health);
 
     for p in &hb.progress {
         state.hub.append_progress(server.id, &p.operation_id, &p.text);

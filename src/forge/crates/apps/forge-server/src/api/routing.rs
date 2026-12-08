@@ -180,8 +180,12 @@ impl Resolver {
 
                     for c in copies.into_iter().filter(|c| c.weight > 0) {
                         // The unslotted copy listens on the service port itself.
-                        let p =
-                            if c.slot.is_empty() { Some(*port) } else { crate::deploy::port_map(c).get(port).copied() };
+                        let p = if c.slot.is_empty() {
+                            Some(*port)
+                        } else {
+                            forge_core::deploy::port_map(c).get(port).copied()
+                        };
+
                         let Some(p) = p else { continue };
                         out.push(Upstream {
                             address: host_port(&host, p),

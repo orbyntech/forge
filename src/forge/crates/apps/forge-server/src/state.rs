@@ -805,6 +805,18 @@ impl Services {
         let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
             platform: platform.clone(),
             notifier: notifier.clone(),
+            ingest: Arc::new(crate::health_ingest::HealthIngest::new(crate::health_ingest::Ports {
+                services: Arc::new(platform.store.clone()),
+                deployments: Arc::new(platform.store.clone()),
+                servers: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+                fabrics: Arc::new(platform.store.clone()),
+                live_address: crate::facts::live_address,
+                commands: platform.hub.clone(),
+                signer: platform.signer.clone(),
+                clock: platform.clock.clone(),
+                recorder: health.clone(),
+            })),
             health_secrets: health_secrets.clone(),
         });
         let downloads = Arc::new(tokio::sync::Semaphore::new(16));

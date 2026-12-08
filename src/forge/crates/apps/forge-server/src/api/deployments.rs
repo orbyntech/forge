@@ -499,7 +499,7 @@ impl RolloutEffects for ApiEffects {
     async fn push_health(&self, app: ServiceId, server: ServerId) {
         let Ok(state) = self.state() else { return };
         match state.store.get_service(app).await {
-            Ok(Some(a)) => crate::health_ingest::push(&state.platform, &a, server, true),
+            Ok(Some(a)) => state.health_area.ingest.push(&a, server, true),
             Ok(None) => {}
             Err(e) => tracing::warn!(%app, error = %e, "reading the service for its health policy failed"),
         }
@@ -518,7 +518,7 @@ impl RolloutEffects for ApiEffects {
             let name = cat::Slot::name(c.slot);
             let Some(row) = slots.iter().find(|s| s.server_id == server && s.slot == name) else { continue };
 
-            for port in crate::deploy::port_map(row).values() {
+            for port in forge_core::deploy::port_map(row).values() {
                 for host in resolver.addresses_of(&c.server_id) {
                     wanted.insert(if host.contains(':') {
                         format!("[{host}]:{port}")

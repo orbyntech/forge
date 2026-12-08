@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::extract::FromRef;
 use forge_alerts::notify::Notifier;
 
+use crate::health_ingest::HealthIngest;
 use crate::health_secrets::HealthSecrets;
 use crate::platform::Platform;
 use crate::state::AppState;
@@ -25,6 +26,8 @@ pub struct HealthArea {
     /// Alarm notifications: channels, policies and delivery (D-110), and
     /// silences (`notifier.silences`, D-112).
     pub notifier: Notifier,
+    /// Health check reports in, health policies out to the nodes (D-085).
+    pub ingest: Arc<HealthIngest>,
     /// Vault-backed header values for health checks, handed to nodes (D-111).
     pub health_secrets: Arc<HealthSecrets>,
 }

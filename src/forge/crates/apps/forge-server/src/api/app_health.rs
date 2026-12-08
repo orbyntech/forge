@@ -9,7 +9,7 @@
 //!   plus `health.command` (MFA) when a check runs code. Optimistic: send
 //!   `expected_updated_at` to refuse a stale write. Audited as
 //!   `service.health.update`. The saved policy is sent to every node
-//!   the service is placed on (`health_ingest::push`); a node that was
+//!   the service is placed on (`HealthIngest::push`); a node that was
 //!   offline gets it when it reports under the old revision.
 //!
 //! Probe targets are checked here as well as in the catalog: besides the
@@ -487,7 +487,7 @@ pub async fn update(
 
     // The nodes run the new policy without a redeploy.
     for inst in state.store.list_instances(app.id).await? {
-        crate::health_ingest::push(&state.platform, &app, inst.server_id, true);
+        state.ingest.push(&app, inst.server_id, true);
     }
 
     let policy = input.policy;

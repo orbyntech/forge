@@ -305,8 +305,7 @@ async fn node_reports_become_instance_status_and_go_unknown_when_offline() {
         fresh_for_ms: 90_000,
         policy_revision: 0,
     };
-    forge_server::health_ingest::ingest(
-        &h.app.state,
+    h.app.state.health_area.ingest.ingest(
         node_id,
         vec![
             report("api", "liveness", "passing"),
@@ -477,8 +476,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
     // The node reports under that revision: nothing is sent again, the
     // status follows the configured checks, and a result of a check the
     // policy no longer has is left out.
-    forge_server::health_ingest::ingest(
-        &h.app.state,
+    h.app.state.health_area.ingest.ingest(
         node,
         vec![
             report("liveness", "tcp", "passing", revision),
@@ -499,7 +497,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
     assert_eq!(names.len(), 3, "{v}");
     assert!(!names.contains(&("liveness", "removed-check")), "{v}");
     assert!(!names.contains(&("readiness", "default")), "readiness is configured: {v}");
-    forge_server::health_ingest::ingest(&h.app.state, node, vec![report("readiness", "api", "passing", revision)]);
+    h.app.state.health_area.ingest.ingest(node, vec![report("readiness", "api", "passing", revision)]);
     let v = status("healthy").await;
     assert_eq!(v["instances"][0]["status"], "healthy", "{v}");
     assert!(pushed_policies(&h, node).is_empty(), "the node is up to date");
@@ -509,7 +507,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
     let mut stored = h.app.state.store.get_service(id.parse().unwrap()).await.unwrap().unwrap();
     stored.spec["health"]["liveness"][0]["period_secs"] = json!(30);
     h.app.state.store.put_service(&stored).await.unwrap();
-    forge_server::health_ingest::ingest(&h.app.state, node, vec![report("liveness", "tcp", "passing", revision)]);
+    h.app.state.health_area.ingest.ingest(node, vec![report("liveness", "tcp", "passing", revision)]);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
 
     let again = loop {

@@ -18,7 +18,7 @@ use forge_catalog::deploy::{self as cat, DeploymentDoc, Plan, PlanInput, PlanNod
 use forge_catalog::ingress::Target;
 use forge_catalog::placement::{Candidate, Count, PlaceError, Rules, select};
 use forge_core::deploy::{
-    Deployment, DeploymentKind, DeploymentRepository, DeploymentState, Release, ReleaseRepository, SlotRecord,
+    Deployment, DeploymentKind, DeploymentRepository, DeploymentState, Release, ReleaseRepository, serving,
 };
 use forge_core::model::{AgentStatus, EnvVar, NewJob, Service, ServiceInstance};
 use forge_core::ports::{ServerRepository, ServiceRepository, SiteRepository, TenancyRepository};
@@ -74,26 +74,6 @@ pub fn parse_yaml(text: &str) -> Result<Value, String> {
 pub fn read_document(yaml: &str, environment: Option<&str>) -> DomainResult<DeploymentDoc> {
     let v = parse_yaml(yaml).map_err(DomainError::Invalid)?;
     cat::parse(v, environment).map_err(|e| DomainError::Invalid(e.to_string()))
-}
-
-/// The copy that serves on `server`: the highest weight, then a ready one.
-#[must_use]
-pub fn serving(slots: &[SlotRecord], server: ServerId) -> Option<&SlotRecord> {
-    slots
-        .iter()
-        .filter(|s| s.server_id == server)
-        .max_by_key(|s| (s.weight, s.state == forge_core::model::SlotState::Ready, s.release_number, s.slot.clone()))
-}
-
-/// A copy's service port → its own port.
-#[must_use]
-pub fn port_map(s: &SlotRecord) -> BTreeMap<u16, u16> {
-    s.ports
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(k, v)| Some((k.parse().ok()?, u16::try_from(v.as_u64()?).ok()?)))
-        .collect()
 }
 
 /// Whether a site's typed targets include `app`.
@@ -780,26 +760,6 @@ fn release_env(doc: &DeploymentDoc, existing: Option<&Service>) -> DomainResult<
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_serving_copy_has_the_most_traffic() {
-        let app = forge_core::ServiceId::new();
-        let n = ServerId::new();
-        let row = |slot: &str, weight: u32, state: &str| SlotRecord {
-            service_id: app,
-            server_id: n,
-            slot: slot.into(),
-            release_number: 1,
-            weight,
-            state: forge_core::model::SlotState::from_name(state),
-            ports: json!({ "8080": 21000 }),
-            updated_at: Timestamp(0),
-        };
-        let slots = vec![row("a", 0, "ready"), row("b", 100, "ready")];
-        assert_eq!(serving(&slots, n).unwrap().slot, "b");
-        assert!(serving(&slots, ServerId::new()).is_none());
-        assert_eq!(port_map(&slots[0]), BTreeMap::from([(8080, 21000)]));
-    }
 
     #[test]
     fn yaml_documents_are_bounded() {
