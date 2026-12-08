@@ -659,3 +659,48 @@ fn refused_uploads_leave_no_partial_file_and_stale_ones_are_swept() {
     assert!(!stale.exists());
     assert!(e.p(".forge-upload-live.part").exists());
 }
+
+/// The messages a file operation reports, byte for byte, and which refused
+/// commits keep their partial file (R1 pins them before the error type
+/// changes).
+#[test]
+fn error_messages_and_partial_files_are_pinned() {
+    let e = Env::new();
+    std::fs::create_dir(e.p("d")).unwrap();
+    std::fs::write(e.p("d/f.txt"), b"x").unwrap();
+
+    let err = |json: &str| e.run(json).unwrap_err();
+    assert_eq!(err(r#"{"op":"list","root":ROOT,"path":"/missing"}"#), "`missing` was not found");
+    assert_eq!(err(r#"{"op":"mkdir","root":ROOT,"path":"/d"}"#), "`/d` already exists");
+    assert_eq!(err(r#"{"op":"list","root":ROOT,"path":"/d/f.txt"}"#), "`/d/f.txt` is not a directory");
+    assert_eq!(
+        err(r#"{"op":"mkdir","root":ROOT,"path":"/x/y"}"#),
+        "parent folder /x does not exist; create it first or use `parents`"
+    );
+    assert_eq!(err(r#"{"op":"trash_purge","root":ROOT,"id":"nope"}"#), "that trash entry does not exist for this root");
+
+    // A commit that cannot finish yet keeps the partial file.
+    let b64 = base64::engine::general_purpose::STANDARD.encode(b"abc");
+    e.run(&format!(
+        r#"{{"op":"upload_chunk","root":ROOT,"path":"/d/n.txt","upload":"u2","offset":0,"data_b64":"{b64}"}}"#
+    ))
+    .unwrap();
+    let commit = |size: u64, sha: &str, mode: &str| {
+        e.run(&format!(
+            r#"{{"op":"upload_commit","root":ROOT,"path":"/d/n.txt","upload":"u2","size":{size},"sha256":"{sha}","overwrite":{{"mode":"{mode}"}}}}"#
+        ))
+        .unwrap_err()
+    };
+    let zero = "0".repeat(64);
+    assert_eq!(commit(5, &zero, "never"), "upload incomplete: 3 of 5 bytes received");
+    assert_eq!(commit(3, &zero, "never"), "checksum mismatch: the uploaded bytes differ from the source");
+    assert_eq!(parts(&e.p("d")).len(), 1, "kept for a retry");
+    assert_eq!(commit(1, &zero, "never"), "upload incomplete: 3 of 1 bytes received", "size is checked first");
+
+    // A refusal that cannot be retried removes it.
+    std::fs::write(e.p("d/n.txt"), b"taken").unwrap();
+    let sha = super::hex(ring::digest::digest(&ring::digest::SHA256, b"abc").as_ref());
+    assert_eq!(commit(3, &sha, "never"), "the destination already exists");
+    assert!(parts(&e.p("d")).is_empty(), "removed after a final refusal");
+    assert_eq!(commit(3, &sha, "never"), "the upload was not started or has expired");
+}
