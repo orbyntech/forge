@@ -311,7 +311,6 @@ src/components/containers/owner.ts COMPOSE_SERVICE
 src/components/containers/owner.ts resolveOwner
 src/components/fabric/FabricForm.tsx FabricMode
 src/components/fabric/FabricForm.tsx Layout
-src/components/fabric/FabricForm.tsx Suggestion
 src/components/fabric/FabricForm.tsx layoutOf
 src/components/files/GrantList.tsx EXPIRY
 src/components/files/GrantList.tsx GrantEditor

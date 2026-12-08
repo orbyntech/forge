@@ -1,7 +1,7 @@
 import { Lock, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { post } from "../../api/client";
+import { type FabricSuggestion, useFabricSuggest } from "../../api/fabric";
 import { errorText } from "../../app/toast";
 import { Input } from "../ui";
 
@@ -58,13 +58,6 @@ export interface NodeSync {
 export function meshNetworkName(clusterId: string): string {
   return `forge-forge${clusterId.replace(/[^a-z0-9]/gi, "").slice(0, 6).toLowerCase()}`;
 }
-export interface Suggestion {
-  subnet: string;
-  pool: string;
-  domain: string;
-  taken: { subnet: string; by: string }[];
-}
-
 const CIDR = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
 export const validSubnet = (s: string) => {
   const m = CIDR.exec(s.trim());
@@ -102,27 +95,26 @@ export function layoutOf(subnet: string) {
 
 /** Subnet size, subnet (with a suggestion), mesh mode and internal domain. */
 export function FabricForm({ value, onChange, clusterId, clusterName }: { value: FabricSpec; onChange: (v: FabricSpec) => void; clusterId?: string; clusterName: string }) {
-  const [hint, setHint] = useState<Suggestion>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [hint, setHint] = useState<FabricSuggestion>();
+  const request = useFabricSuggest(clusterId);
+  const busy = request.isPending;
+  const error = request.error ? errorText(request.error) : "";
   const prefix = Number(value.subnet.split("/")[1]) || 16;
 
-  const suggest = async (p = prefix, fill = true) => {
-    setBusy(true);
-    setError("");
-    try {
-      const s = await post<Suggestion>(clusterId ? `/api/v1/clusters/${clusterId}/fabric/suggest` : "/api/v1/fabric/suggest", { prefix: p, name: clusterName || "cluster" });
-      setHint(s);
-      if (fill) onChange({ ...value, subnet: s.subnet, domain: value.domain || s.domain });
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  // The result is applied only while the form is mounted.
+  const suggest = (p = prefix, fill = true) =>
+    request.mutate(
+      { prefix: p, name: clusterName || "cluster" },
+      {
+        onSuccess: (s) => {
+          setHint(s);
+          if (fill) onChange({ ...value, subnet: s.subnet, domain: value.domain || s.domain });
+        },
+      },
+    );
   useEffect(() => {
-    void suggest(prefix, !value.subnet);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- suggest once on mount (U7 moves this to a query)
+    suggest(prefix, !value.subnet);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the first suggestion, once on mount
   }, []);
 
   const ok = validSubnet(value.subnet);
@@ -145,7 +137,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
                   role="radio"
                   aria-checked={on}
                   key={o.p}
-                  onClick={() => void suggest(o.p)}
+                  onClick={() => suggest(o.p)}
                   className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${on ? "border-accent bg-accent-soft ring-1 ring-accent/30" : "border-line bg-panel hover:border-accent/50"}`}
                 >
                   <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${on ? "border-accent" : "border-line"}`}>{on && <span className="size-2 rounded-full bg-accent" />}</span>
@@ -162,7 +154,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
         <Step n={2} title="Subnet" note={hint ? `From the pool ${hint.pool}` : undefined}>
           <div className="flex gap-2">
             <Input aria-label="Subnet" className="min-w-0 flex-1 font-mono" value={value.subnet} onChange={(e) => onChange({ ...value, subnet: e.target.value.trim() })} placeholder="10.64.0.0/16" />
-            <button type="button" onClick={() => void suggest()} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-3 text-[13px] hover:border-accent" disabled={busy} title="Pick the next free range from the pool">
+            <button type="button" onClick={() => suggest()} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-3 text-[13px] hover:border-accent" disabled={busy} title="Pick the next free range from the pool">
               <RefreshCw className={`size-3.5 ${busy ? "animate-spin" : ""}`} /> Next free
             </button>
           </div>
