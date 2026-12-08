@@ -2,9 +2,6 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
-  Fingerprint,
-  KeyRound,
-  Lock,
   ShieldCheck,
   Terminal,
   Wand2,
@@ -26,6 +23,7 @@ import { errorText, useToast } from "../app/toast";
 import { useForm } from "../lib/useForm";
 import { TokenConsole } from "../components/Console";
 import { JobDetail } from "../components/JobsDrawer";
+import { type AssistedForm, CredentialHandling, HostKeyStep, HostStep, LoginStep, MfaRequired } from "../components/onboarding/AssistedSteps";
 import { DEFAULT_ACCOUNT, Placement, StepHeading, type TerminalAccount, TerminalAccountFields, accountName } from "../components/onboarding/parts";
 import {
   Button,
@@ -34,26 +32,9 @@ import {
   Input,
   PageHeader,
   Panel,
-  Select,
-  TextArea,
 } from "../components/ui";
 
 /** Assisted onboarding: probe → confirm host key → credential → live job. */
-/** The assisted form's fields; the host key, its confirmation and the job are steps, not fields. */
-interface AssistedForm {
-  host: string;
-  port: number;
-  username: string;
-  method: "password" | "private_key";
-  secret: string;
-  passphrase: string;
-  sudoPassword: string;
-  cluster: string;
-  env: string;
-  keep: boolean;
-  account: TerminalAccount;
-}
-
 function Assisted({ initialCluster }: { initialCluster: string }) {
   const me = useMe();
   const probe = useProbeNode();
@@ -78,105 +59,32 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
   const [jobId, setJobId] = useState<string>();
 
   if (me.data && !me.data.mfa) {
-    return (
-      <div className="rounded-lg border border-warn/40 bg-warn-soft p-4 text-warn">
-        <div className="flex items-center gap-2 font-medium">
-          <Lock className="size-4" /> MFA required
-        </div>
-        <p className="mt-1">
-          Handing Forge a server login is a sensitive action, so it needs an
-          MFA-verified session.{" "}
-          <Link
-            to="/profile/$section"
-            params={{ section: "security" }}
-            className="underline"
-          >
-            Enable MFA
-          </Link>
-          , sign out and sign in again with your code. The manual installer
-          works without it.
-        </p>
-      </div>
-    );
+    return <MfaRequired />;
   }
 
   if (jobId) return <OnboardingRun jobId={jobId} />;
 
   return (
     <div className="space-y-6">
-      <section>
-        <StepHeading n={1} title="Where is the machine?" done={!!key} />
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setKey(undefined);
-            setConfirmed(false);
-            probe.mutate(
-              { host, port },
-              {
-                onSuccess: (r) => setKey(r.host_key),
-                onError: (err) => toast(errorText(err), "error"),
-              },
-            );
-          }}
-        >
-          <div className="min-w-56 flex-1">
-            <Field label="Host or IP">
-              <Input
-                required
-                value={host}
-                onChange={(e) => set({ host: e.target.value })}
-                placeholder="203.0.113.10 or vm1.example.com"
-              />
-            </Field>
-          </div>
-          <div className="w-24">
-            <Field label="SSH port">
-              <Input
-                type="number"
-                min={1}
-                max={65535}
-                value={port}
-                onChange={(e) => set({ port: Number(e.target.value) })}
-              />
-            </Field>
-          </div>
-          <Button type="submit" disabled={probe.isPending}>
-            <Fingerprint className="size-4" />{" "}
-            {probe.isPending ? "Connecting…" : "Check host"}
-          </Button>
-        </form>
-        <p className="mt-2 text-xs text-faint">
-          Forge connects without logging in and shows you the server's SSH host
-          key, so you can confirm it is the right machine.
-        </p>
-      </section>
+      <HostStep
+        f={f}
+        set={set}
+        done={!!key}
+        pending={probe.isPending}
+        onCheck={() => {
+          setKey(undefined);
+          setConfirmed(false);
+          probe.mutate(
+            { host, port },
+            {
+              onSuccess: (r) => setKey(r.host_key),
+              onError: (err) => toast(errorText(err), "error"),
+            },
+          );
+        }}
+      />
 
-      {key && (
-        <section>
-          <StepHeading n={2} title="Confirm the host key" done={confirmed} />
-          <div className="rounded-md border border-line bg-panel-2 p-3">
-            <div className="text-xs text-muted">{key.algorithm}</div>
-            <div className="font-mono text-sm break-all">{key.fingerprint}</div>
-          </div>
-          <label className="mt-3 flex items-start gap-2">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={confirmed}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            <span>
-              This fingerprint matches my server (check with{" "}
-              <code className="font-mono text-xs">
-                ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-              </code>
-              ). Forge will refuse any other key.
-            </span>
-          </label>
-        </section>
-      )}
+      {key && <HostKeyStep hostKey={key} confirmed={confirmed} onConfirmed={setConfirmed} />}
 
       {key && confirmed && (
         <form
@@ -214,83 +122,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
             );
           }}
         >
-          <section>
-            <StepHeading n={3} title="Login for a sudo-capable account" />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field
-                label="Username"
-                hint="A normal user that can run sudo. Root login is not needed."
-              >
-                <Input
-                  required
-                  value={username}
-                  onChange={(e) => set({ username: e.target.value })}
-                  placeholder="ubuntu"
-                  autoComplete="off"
-                />
-              </Field>
-              <Field label="Authentication">
-                <Select
-                  value={method}
-                  onChange={(e) =>
-                    set({ method: e.target.value as "password" | "private_key" })
-                  }
-                >
-                  <option value="password">Password</option>
-                  <option value="private_key">SSH private key</option>
-                </Select>
-              </Field>
-            </div>
-            <div className="mt-3 space-y-3">
-              {method === "password" ? (
-                <Field label="Password">
-                  <Input
-                    required
-                    type="password"
-                    value={secret}
-                    onChange={(e) => set({ secret: e.target.value })}
-                    autoComplete="new-password"
-                  />
-                </Field>
-              ) : (
-                <>
-                  <Field label="Private key (OpenSSH format)">
-                    <TextArea
-                      required
-                      rows={5}
-                      value={secret}
-                      onChange={(e) => set({ secret: e.target.value })}
-                      placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                      spellCheck={false}
-                    />
-                  </Field>
-                  <Field label="Key passphrase (if any)">
-                    <Input
-                      type="password"
-                      value={passphrase}
-                      onChange={(e) => set({ passphrase: e.target.value })}
-                      autoComplete="new-password"
-                    />
-                  </Field>
-                </>
-              )}
-              <Field
-                label="Sudo password"
-                hint={
-                  method === "password"
-                    ? "Leave empty if it is the same as the login password, or sudo needs none."
-                    : "Needed unless the user has passwordless sudo."
-                }
-              >
-                <Input
-                  type="password"
-                  value={sudoPassword}
-                  onChange={(e) => set({ sudoPassword: e.target.value })}
-                  autoComplete="new-password"
-                />
-              </Field>
-            </div>
-          </section>
+          <LoginStep f={f} set={set} />
 
           <section>
             <StepHeading n={4} title="Placement" />
@@ -311,42 +143,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
             </p>
           </section>
 
-          <section className="rounded-lg border border-line bg-panel-2/60 p-4">
-            <div className="flex items-center gap-2 font-medium">
-              <KeyRound className="size-4 text-accent" /> How the credential is
-              handled
-            </div>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
-              <li>
-                Sealed with envelope encryption in the vault; never shown again
-                or sent to the browser.
-              </li>
-              <li>
-                Used once by the onboarding job to install the agent, then{" "}
-                <strong>deleted automatically</strong> (or after 1 hour at
-                most).
-              </li>
-              <li>
-                After that, the node is managed only through its agent's mTLS
-                certificate — not SSH.
-              </li>
-            </ul>
-            <label className="mt-3 flex items-start gap-2">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={keep}
-                onChange={(e) => set({ keep: e.target.checked })}
-              />
-              <span>
-                Keep the credential for repairs{" "}
-                <span className="text-warn">(less secure)</span>
-                <span className="block text-xs text-faint">
-                  You can delete it later from the credential vault.
-                </span>
-              </span>
-            </label>
-          </section>
+          <CredentialHandling f={f} set={set} />
 
           <div className="flex justify-end">
             <Button type="submit" variant="primary" disabled={onboard.isPending}>
