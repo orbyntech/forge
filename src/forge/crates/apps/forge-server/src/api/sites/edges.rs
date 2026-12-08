@@ -35,7 +35,7 @@ pub(crate) async fn on_edges(
             e,
             NodeCommand::Site { action, spec: Box::new(spec) },
             Duration::from_secs(150),
-            Some(EndpointFlow { site: &site_id, attach_certificate: attach }),
+            Some(EndpointFlow { site: site_id.clone(), attach_certificate: attach }),
         )
         .await?;
 
@@ -140,7 +140,7 @@ pub(crate) async fn reapply_for_app(
                 e,
                 NodeCommand::Site { action: SiteCommand::Apply, spec: Box::new(spec) },
                 Duration::from_secs(150),
-                Some(EndpointFlow { site: &site_id, attach_certificate: attach }),
+                Some(EndpointFlow { site: site_id.clone(), attach_certificate: attach }),
             )
             .await
             .map_err(|e| DomainError::Invalid(e.message))?;

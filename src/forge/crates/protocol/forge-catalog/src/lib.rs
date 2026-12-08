@@ -36,6 +36,7 @@ pub mod health;
 pub mod ingress;
 pub mod integration;
 pub mod names;
+pub mod node_command;
 mod package;
 pub mod placement;
 mod recipe;

@@ -4,8 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_core::model::{AgentStatus, JobStatus, NewJob};
+use forge_core::node_jobs::{NodeJob, NodeJobError, NodeJobOutcome, NodeJobs};
 use forge_core::ports::{JobRepository, ServerRepository};
-use forge_core::{EntityRef, ServerId};
+use forge_core::{DomainError, EntityRef, ServerId};
 use forge_jobs::JobEngine;
 use serde_json::{Value, json};
 
@@ -43,14 +44,7 @@ pub async fn run_as(
 /// holds no link to this server.
 pub(crate) const OFFLINE_GRACE: Duration = Duration::from_secs(1);
 
-/// Marks a command sent by the endpoint flow (after its own checks): the
-/// site's id, and whether the job adds the uploaded certificate's key to a
-/// site `apply` (only after authorizing the certificate's use).
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct EndpointFlow<'a> {
-    pub(crate) site: &'a str,
-    pub(crate) attach_certificate: bool,
-}
+pub(crate) use forge_core::node_jobs::EndpointFlow;
 
 /// Runs `command`, optionally marked as sent by the endpoint flow.
 pub(crate) async fn submit_and_wait(
@@ -60,7 +54,7 @@ pub(crate) async fn submit_and_wait(
     server: ServerId,
     command: NodeCommand,
     wait: Duration,
-    endpoint: Option<EndpointFlow<'_>>,
+    endpoint: Option<EndpointFlow>,
 ) -> ApiResult<Value> {
     NodeJobRunner::from_platform(state).submit_and_wait(principal, context, server, command, wait, endpoint).await
 }
@@ -109,11 +103,30 @@ impl NodeJobRunner {
         server: ServerId,
         command: NodeCommand,
         wait: Duration,
-        endpoint: Option<EndpointFlow<'_>>,
+        endpoint: Option<EndpointFlow>,
     ) -> ApiResult<Value> {
-        let command = command.to_value()?;
-        crate::jobs::agent_command::parse_command(&command).map_err(ApiError::bad_request)?;
-        let node = self.servers.get_server(server).await.map_err(|_| ApiError::not_found("server not found"))?;
+        let job = NodeJob { principal, context, server, command: command.to_value()?, wait, endpoint };
+        let outcome = NodeJobs::run(self, job).await.map_err(node_job_error)?;
+
+        Ok(outcome.to_value())
+    }
+}
+
+/// The API error for a node job that could not start.
+pub(crate) fn node_job_error(e: NodeJobError) -> ApiError {
+    match e {
+        NodeJobError::BadCommand(m) => ApiError::bad_request(m),
+        NodeJobError::Domain(e) => e.into(),
+    }
+}
+
+#[async_trait::async_trait]
+impl NodeJobs for NodeJobRunner {
+    async fn run(&self, job: NodeJob) -> Result<NodeJobOutcome, NodeJobError> {
+        let NodeJob { principal, context, server, command, wait, endpoint } = job;
+        crate::jobs::agent_command::parse_command(&command).map_err(NodeJobError::BadCommand)?;
+        let node =
+            self.servers.get_server(server).await.map_err(|_| DomainError::NotFound("server not found".into()))?;
         let job = self
             .jobs
             .submit(NewJob {
@@ -153,14 +166,12 @@ impl NodeJobRunner {
 
             match j.status {
                 JobStatus::Succeeded => {
-                    return Ok(json!({ "job_id": j.id, "status": "succeeded", "result": j.state.get("output") }));
+                    return Ok(NodeJobOutcome::Succeeded { job_id: j.id, result: j.state.get("output").cloned() });
                 }
                 JobStatus::Failed | JobStatus::Cancelled => {
-                    return Ok(json!({ "job_id": j.id, "status": "failed", "error": j.last_error }));
+                    return Ok(NodeJobOutcome::Failed { job_id: j.id, error: j.last_error });
                 }
-                _ if tokio::time::Instant::now() >= deadline => {
-                    return Ok(json!({ "job_id": j.id, "status": "running" }));
-                }
+                _ if tokio::time::Instant::now() >= deadline => return Ok(NodeJobOutcome::Running { job_id: j.id }),
                 _ => tokio::time::sleep(Duration::from_millis(250)).await,
             }
         }

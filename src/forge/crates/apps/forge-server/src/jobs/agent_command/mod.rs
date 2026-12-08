@@ -198,11 +198,7 @@ fn has_static(spec: Option<&Value>) -> bool {
 /// certificate is never attached; with it the job checks the site again.
 pub const ATTACH_CERTIFICATE: &str = "attach_certificate";
 
-/// AAD binding a sealed certificate key to its certificate.
-#[must_use]
-pub fn certificate_aad(id: forge_core::CertificateId) -> String {
-    format!("tls-certificate:{id}")
-}
+pub use forge_core::ingress::certificate_aad;
 
 impl AgentCommandJob {
     /// For an uploaded certificate, adds the chain and the unsealed key to the

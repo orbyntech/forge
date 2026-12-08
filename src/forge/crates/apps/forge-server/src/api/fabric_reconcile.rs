@@ -31,7 +31,7 @@ use forge_catalog::fabric::{
 use forge_core::model::{AgentStatus, FabricRecord, Server};
 use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, TenancyRepository};
 use forge_core::tags::FactsRepository;
-use forge_core::{AuthzContext, ClusterId, Principal, ServiceId, Timestamp};
+use forge_core::{ClusterId, ServiceId};
 use forge_proto::messages::RefusalCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -47,12 +47,7 @@ const RECHECK_MS: i64 = 10 * 60 * 1000;
 const MAX_BACKOFF_MS: i64 = 15 * 60 * 1000;
 
 /// Who the reconciler acts as (set by `POST …/fabric/apply`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AppliedBy {
-    pub principal: Principal,
-    pub context: AuthzContext,
-    pub at: Timestamp,
-}
+pub use forge_core::node_jobs::AppliedBy;
 
 /// Reconcile state of one node (inside `status.nodes`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -709,7 +704,7 @@ mod tests {
                 "a": { "state": "failed", "attempts": 8, "next_at": 9_999_999, "public_key": "K" },
                 "b": { "state": "ok", "attempts": 0, "next_at": 5_000 }
             }}),
-            updated_at: Timestamp(0),
+            updated_at: forge_core::Timestamp(0),
         };
         reset(&mut rec, Some("a"));
         let s = node_states(&rec.status);

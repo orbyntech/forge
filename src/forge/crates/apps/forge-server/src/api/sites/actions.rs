@@ -106,7 +106,7 @@ pub async fn clear_cache(
             e,
             NodeCommand::Site { action: SiteCommand::ClearCache, spec: Box::new(spec.clone()) },
             Duration::from_secs(60),
-            Some(EndpointFlow { site: &site.id, attach_certificate: false }),
+            Some(EndpointFlow { site: site.id.clone(), attach_certificate: false }),
         )
         .await?;
         results.push(json!({ "server_id": e, "result": r }));
