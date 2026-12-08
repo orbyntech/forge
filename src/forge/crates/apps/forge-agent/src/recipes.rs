@@ -17,6 +17,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 
+use crate::error::AgentResult;
 use crate::helper::HelperResponse;
 
 const TIMEOUT: Duration = Duration::from_secs(45 * 60);
@@ -127,7 +128,7 @@ pub async fn run(
 type Launch = (tokio::process::Command, Option<Vec<u8>>, Option<std::path::PathBuf>);
 
 #[cfg(not(windows))]
-fn launch(v: &forge_catalog::Validated) -> Result<Launch, String> {
+fn launch(v: &forge_catalog::Validated) -> AgentResult<Launch> {
     let mut cmd = tokio::process::Command::new("/bin/sh");
     cmd.arg("-s").arg("--").arg(v.action);
     cmd.env_clear().env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").env("LANG", "C.UTF-8");
@@ -141,9 +142,13 @@ fn launch(v: &forge_catalog::Validated) -> Result<Launch, String> {
 }
 
 #[cfg(windows)]
-fn launch(v: &forge_catalog::Validated) -> Result<Launch, String> {
+fn launch(v: &forge_catalog::Validated) -> AgentResult<Launch> {
     use std::io::Write;
-    let env = forge_catalog::winget_env(v).ok_or_else(|| format!("{} is not available on Windows", v.package.name))?;
+
+    use crate::error::AgentError;
+
+    let env = forge_catalog::winget_env(v)
+        .ok_or_else(|| AgentError::unsupported(format!("{} is not available on Windows", v.package.name)))?;
 
     // A new, uniquely named file in the service's temp directory (LocalSystem:
     // %SystemRoot%\Temp); `create_new` refuses a file planted in advance.
@@ -154,12 +159,12 @@ fn launch(v: &forge_catalog::Validated) -> Result<Launch, String> {
         .write(true)
         .create_new(true)
         .open(&file)
-        .map_err(|e| format!("cannot write the recipe to {}: {e}", file.display()))?;
+        .map_err(|e| AgentError::failed(format!("cannot write the recipe to {}: {e}", file.display())))?;
 
     // UTF-8 with BOM: Windows PowerShell 5.1 reads BOM-less files as ANSI.
     f.write_all(b"\xEF\xBB\xBF")
         .and_then(|()| f.write_all(forge_catalog::WINGET_RUNNER.as_bytes()))
-        .map_err(|e| e.to_string())?;
+        .map_err(AgentError::from)?;
     drop(f);
     let shell = if which("pwsh.exe") { "pwsh.exe" } else { "powershell.exe" };
     let mut cmd = tokio::process::Command::new(shell);

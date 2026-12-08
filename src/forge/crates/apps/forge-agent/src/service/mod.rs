@@ -4,6 +4,8 @@
 use async_trait::async_trait;
 use serde::Serialize;
 
+use crate::error::{AgentError, AgentResult};
+
 #[cfg(target_os = "linux")]
 mod systemd;
 #[cfg(windows)]
@@ -24,8 +26,8 @@ pub enum ServiceState {
 
 #[async_trait]
 pub trait ServiceManager: Send + Sync + std::fmt::Debug {
-    async fn status(&self, name: &str) -> Result<ServiceState, String>;
-    async fn restart(&self, name: &str) -> Result<(), String>;
+    async fn status(&self, name: &str) -> AgentResult<ServiceState>;
+    async fn restart(&self, name: &str) -> AgentResult<()>;
 }
 
 /// Unit/service names: letters, digits and `@._:-`, at most 256 characters.
@@ -39,7 +41,7 @@ pub fn valid_service_name(name: &str) -> bool {
 
 /// A systemd unit's `ActiveState` (`active`, `failed`, …) and `InvocationID`
 /// (hex), or `None` when the unit doesn't exist. Linux only.
-pub async fn unit_active_state(name: &str) -> Result<Option<(String, String)>, String> {
+pub async fn unit_active_state(name: &str) -> AgentResult<Option<(String, String)>> {
     #[cfg(target_os = "linux")]
     {
         systemd::active_state(name).await
@@ -47,7 +49,7 @@ pub async fn unit_active_state(name: &str) -> Result<Option<(String, String)>, S
     #[cfg(not(target_os = "linux"))]
     {
         let _ = name;
-        Err("systemd units exist on Linux only".into())
+        Err(AgentError::unsupported("systemd units exist on Linux only"))
     }
 }
 
@@ -74,11 +76,11 @@ struct Unsupported;
 
 #[async_trait]
 impl ServiceManager for Unsupported {
-    async fn status(&self, _name: &str) -> Result<ServiceState, String> {
-        Err("service management is not supported on this platform".into())
+    async fn status(&self, _name: &str) -> AgentResult<ServiceState> {
+        Err(AgentError::unsupported("service management is not supported on this platform"))
     }
-    async fn restart(&self, _name: &str) -> Result<(), String> {
-        Err("service management is not supported on this platform".into())
+    async fn restart(&self, _name: &str) -> AgentResult<()> {
+        Err(AgentError::unsupported("service management is not supported on this platform"))
     }
 }
 

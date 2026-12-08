@@ -129,7 +129,7 @@ pub(crate) async fn check_service(d: &Descriptor, ambiguous: bool) -> Attempt {
         match crate::service::unit_active_state(&d.unit()).await {
             Ok(Some(s)) => s,
             Ok(None) => return fail("app_failure", "the systemd unit doesn't exist".into(), String::new()),
-            Err(e) => return fail("unsupported_executor", e, String::new()),
+            Err(e) => return fail("unsupported_executor", e.to_string(), String::new()),
         }
     } else {
         // No systemd (containers): Forge's supervisor runs the copy and

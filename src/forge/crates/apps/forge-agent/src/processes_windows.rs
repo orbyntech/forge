@@ -18,7 +18,8 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::processes::PriorityClass;
+use super::processes::{ActError, PriorityClass};
+use crate::error::AgentError;
 
 /// `CREATE_NO_WINDOW`: no console window flashes on the node.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -107,7 +108,7 @@ fn start_time_now(pid: u32) -> Option<u64> {
 /// Ends the process: with `force` through `taskkill /F`
 /// (`TerminateProcess`), otherwise by asking it to close. `Ok(false)` when
 /// it is gone. The start time is checked again right before.
-pub fn terminate(pid: u32, started: u64, force: bool) -> Result<bool, String> {
+pub(crate) fn terminate(pid: u32, started: u64, force: bool) -> Result<bool, ActError> {
     match start_time_now(pid) {
         None => return Ok(false),
         Some(t) if t != started => return Err(super::processes::stale_message(pid)),
@@ -124,7 +125,7 @@ pub fn terminate(pid: u32, started: u64, force: bool) -> Result<bool, String> {
         .args(&args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("could not run taskkill: {e}"))?;
+        .map_err(|e| AgentError::unsupported(format!("could not run taskkill: {e}")))?;
 
     if out.status.success() {
         return Ok(true);
@@ -134,7 +135,7 @@ pub fn terminate(pid: u32, started: u64, force: bool) -> Result<bool, String> {
         return Ok(false);
     }
 
-    Err(format!("could not end process {pid}: {}", tool_message(&out)))
+    Err(AgentError::tool(format!("could not end process {pid}: {}", tool_message(&out))).into())
 }
 
 /// The PowerShell name of a class.
@@ -165,20 +166,23 @@ pub fn priority_script(pid: u32, started: u64, class: PriorityClass) -> String {
 }
 
 /// Sets the priority class. `Ok(false)` when the process is gone.
-pub fn set_priority_class(pid: u32, started: u64, class: PriorityClass) -> Result<bool, String> {
+pub(crate) fn set_priority_class(pid: u32, started: u64, class: PriorityClass) -> Result<bool, ActError> {
     let out = Command::new(system_root().join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
         .env_remove("PSModulePath")
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"])
         .arg(priority_script(pid, started, class))
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("could not run PowerShell: {e}"))?;
+        .map_err(|e| AgentError::unsupported(format!("could not run PowerShell: {e}")))?;
 
     match out.status.code() {
         Some(0) => Ok(true),
         Some(4) => Ok(false),
         Some(3) => Err(super::processes::stale_message(pid)),
-        _ => Err(format!("could not change the priority of process {pid}: {}", tool_message(&out))),
+        _ => {
+            Err(AgentError::tool(format!("could not change the priority of process {pid}: {}", tool_message(&out)))
+                .into())
+        }
     }
 }
 
@@ -252,7 +256,7 @@ mod tests {
     #[test]
     fn a_stale_start_time_is_refused_without_running_anything() {
         let me = std::process::id();
-        assert!(terminate(me, 1, true).is_err_and(|e| e.contains("no longer the one listed")));
-        assert_eq!(terminate(u32::MAX - 7, 1, false), Ok(false));
+        assert!(terminate(me, 1, true).is_err_and(|e| e.to_string().contains("no longer the one listed")));
+        assert!(matches!(terminate(u32::MAX - 7, 1, false), Ok(false)));
     }
 }

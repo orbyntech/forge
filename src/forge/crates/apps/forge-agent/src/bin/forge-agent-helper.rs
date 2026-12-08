@@ -273,7 +273,7 @@ async fn handle(
         HelperRequest::Process { process } => data(
             tokio::task::spawn_blocking(move || forge_agent::processes::run(&process))
                 .await
-                .unwrap_or_else(|e| Err(e.to_string())),
+                .unwrap_or_else(|e| Err(e.into())),
         ),
         HelperRequest::Package { package, version, action, params } => {
             package_request(&package, &version, &action, &params, progress.as_ref()).await

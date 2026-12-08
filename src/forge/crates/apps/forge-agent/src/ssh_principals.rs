@@ -19,6 +19,8 @@
 //! * the agent reports the setup in its facts, and Forge then signs
 //!   certificates with that principal for this node.
 
+use crate::error::{AgentError, AgentResult};
+
 /// This node's server id, for the principals command (root, 0644).
 pub const NODE_FILE: &str = "/etc/ssh/forge_node_id";
 /// Forge's drop-in, written by the installer.
@@ -215,7 +217,7 @@ pub fn with_principals(config: &str) -> Option<String> {
 /// this node (Forge's CA is trusted). Root only (the helper). Returns whether
 /// sshd was changed.
 #[cfg(unix)]
-pub async fn ensure(server_id: &str) -> Result<bool, String> {
+pub async fn ensure(server_id: &str) -> AgentResult<bool> {
     use std::os::unix::fs::PermissionsExt;
 
     if !std::path::Path::new(CA_FILE).exists() {
@@ -223,14 +225,14 @@ pub async fn ensure(server_id: &str) -> Result<bool, String> {
     }
 
     if !valid_id(server_id) {
-        return Err(format!("invalid server id `{server_id}`"));
+        return Err(AgentError::invalid(format!("invalid server id `{server_id}`")));
     }
 
     let current = std::fs::read_to_string(NODE_FILE).unwrap_or_default();
     if current.trim() != server_id {
-        std::fs::write(NODE_FILE, format!("{server_id}\n")).map_err(|e| format!("{NODE_FILE}: {e}"))?;
+        std::fs::write(NODE_FILE, format!("{server_id}\n")).map_err(|e| AgentError::io(NODE_FILE, e))?;
         std::fs::set_permissions(NODE_FILE, std::fs::Permissions::from_mode(0o644))
-            .map_err(|e| format!("{NODE_FILE}: {e}"))?;
+            .map_err(|e| AgentError::io(NODE_FILE, e))?;
     }
 
     ensure_tunnel_user().await?;
@@ -240,8 +242,8 @@ pub async fn ensure(server_id: &str) -> Result<bool, String> {
     // facts (`configured`), so it must be world-readable like sshd_config;
     // the installer used to create the drop-in 0600. It holds no secrets.
     let readable =
-        || std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).map_err(|e| format!("{path}: {e}"));
-    let before = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        || std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).map_err(|e| AgentError::io(path, e));
+    let before = std::fs::read_to_string(path).map_err(|e| AgentError::io(path, e))?;
     let mut after = with_principals(&before).unwrap_or_else(|| before.clone());
 
     // The tunnel account is confined only in Forge's own drop-in, where the
@@ -258,7 +260,7 @@ pub async fn ensure(server_id: &str) -> Result<bool, String> {
         return Ok(false);
     }
 
-    std::fs::write(path, &after).map_err(|e| format!("{path}: {e}"))?;
+    std::fs::write(path, &after).map_err(|e| AgentError::io(path, e))?;
     readable()?;
     let sshd = ["/usr/sbin/sshd", "/usr/bin/sshd", "/sbin/sshd"].into_iter().find(|p| std::path::Path::new(p).exists());
     let ok = match sshd {
@@ -269,7 +271,7 @@ pub async fn ensure(server_id: &str) -> Result<bool, String> {
     if !ok {
         // Never leave sshd unable to start.
         let _ = std::fs::write(path, &before);
-        return Err("sshd rejected the node-bound certificate settings; left unchanged".into());
+        return Err(AgentError::tool("sshd rejected the node-bound certificate settings; left unchanged"));
     }
 
     for unit in ["ssh", "sshd"] {
@@ -299,9 +301,9 @@ fn nologin() -> &'static str {
 }
 
 #[cfg(unix)]
-async fn ensure_tunnel_user() -> Result<(), String> {
+async fn ensure_tunnel_user() -> AgentResult<()> {
     let exists = std::fs::read_to_string("/etc/passwd")
-        .map_err(|e| format!("/etc/passwd: {e}"))?
+        .map_err(|e| AgentError::io("/etc/passwd", e))?
         .lines()
         .any(|l| l.split(':').next() == Some(TUNNEL_USER));
 
@@ -314,10 +316,13 @@ async fn ensure_tunnel_user() -> Result<(), String> {
         .args(["--system", "--no-create-home", "--home-dir", "/nonexistent", "--shell", shell, "-p", "*", TUNNEL_USER])
         .output()
         .await
-        .map_err(|e| format!("useradd: {e}"))?;
+        .map_err(|e| AgentError::failed(format!("useradd: {e}")))?;
 
     if !out.status.success() {
-        return Err(format!("useradd {TUNNEL_USER}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(AgentError::failed(format!(
+            "useradd {TUNNEL_USER}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
     }
 
     Ok(())
