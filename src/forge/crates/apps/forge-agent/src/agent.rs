@@ -506,7 +506,7 @@ impl Agent {
 
                 running.lock().unwrap_or_else(PoisonError::into_inner).remove(&op);
 
-                // Only agent updates report refusal codes (`execute_coded`).
+                // Only agent updates use `execute_coded` here.
                 let result = to_result(r.map_err(|e| e.message), op);
 
                 // Nobody waits any more (timed out, or not a quick one).
