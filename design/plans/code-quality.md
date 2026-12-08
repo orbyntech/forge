@@ -776,6 +776,12 @@ The files in the review's table that dropped out are still large:
 `filescmd.rs` 1,355, `agent/files/mod.rs` 1,380,
 `forge-catalog/src/lib.rs` 1,259, `tunnelcmd.rs` 1,279, `api/mcp.rs` 1,190. `api/storage.rs` is gone (D-180).
 
+Done in C2 (track 2, Dec 2026): `forge-cli`, `forge-catalog` and
+`forge-file-gateway` have no file over 500 production lines; each oversized
+file is a folder with one file per concern. `filescmd::run` now dispatches the
+`roots`, `trash` and `sftp` arms to their own files, and `integration` is one
+match per group file. `forge-agent`'s files are split in S14.
+
 Longest functions (approximate):
 
 | Lines | Location | Verdict |
