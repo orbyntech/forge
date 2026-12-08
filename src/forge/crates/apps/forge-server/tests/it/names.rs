@@ -49,7 +49,12 @@ fn node_row<'a>(v: &'a Value, id: &str) -> &'a Value {
 
 #[tokio::test]
 async fn names_follow_renames_and_reach_every_node() {
-    let h = start_with(|c| c.names.enabled = true).await;
+    // MFA not required, so the hostname alone confirms the revoke below.
+    let h = start_with(|c| {
+        c.names.enabled = true;
+        c.security.require_mfa = false;
+    })
+    .await;
     let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     let a = node(&h, &admin, "web-01.example.com").await;
     let b = node(&h, &admin, "WEB-01").await;

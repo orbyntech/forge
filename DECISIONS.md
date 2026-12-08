@@ -1934,4 +1934,4 @@ many of them read:
 **Status.** In force (2026-12-07, maintainer).
 **Decision.** `POST /servers/{id}/revoke` and `DELETE /servers/{id}` take the hostname and, from a caller with an authenticator, a fresh `totp_code` in the body, whatever the credential: console session, bearer token or API key. The code shares the person's step-up throttle. `POST /auth/step-up` refuses API keys: it upgrades a session, and a key cannot hold a session's MFA; keys get it only by being elevated (D-097). A service account has no authenticator, so where MFA is required its token must be elevated (#231).
 **Why.** The inline code confirms the one destructive action without a session upgrade, so automation run by a person can still revoke.
-**Notes.** A person with no authenticator is not asked for a code; raised with the maintainer.
+**Notes.** Amended 2026-12-08 (maintainer): where MFA is required, a person with no authenticator is refused (`step_up_required`, audited) unless the session verified a passkey, as for the other MFA-guarded actions. Where MFA is not required, the hostname is the whole confirmation.

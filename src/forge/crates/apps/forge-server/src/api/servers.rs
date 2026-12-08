@@ -289,9 +289,10 @@ pub async fn remove(
 }
 
 /// Checks a revoke or remove confirmation: the exact hostname, an
-/// authenticator code when MFA is required and the person has one, and an
-/// elevated token when the caller is a service account. Failures are
-/// audited as `action`.
+/// authenticator code when MFA is required and the person has one, an
+/// elevated token when the caller is a service account, and, when MFA is
+/// required, an authenticator (or a session that verified a passkey) for a
+/// person who has none. Failures are audited as `action`.
 async fn confirm(
     state: &NodesArea,
     caller: &Caller,
@@ -346,6 +347,19 @@ async fn confirm(
             .await;
 
         return Err(ApiError::step_up_required("a service account needs an elevated token to revoke or remove a node"));
+    }
+
+    // A person with no authenticator has no code to give. Where MFA is
+    // required they are refused, as by the other MFA-guarded actions, unless
+    // the session already verified a factor (a passkey).
+    if state.config.mfa_required() && !caller.session.user.mfa_enabled() && !caller.ctx().mfa {
+        caller
+            .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "an authenticator is required")
+            .await;
+
+        return Err(ApiError::step_up_required(
+            "set up an authenticator app in Profile → Password & security (/profile/security) before revoking or removing a node",
+        ));
     }
 
     Ok(())

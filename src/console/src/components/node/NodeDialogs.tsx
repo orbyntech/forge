@@ -1,4 +1,5 @@
 import { AlertTriangle, ShieldCheck } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { ApiError } from "../../api/client";
@@ -9,7 +10,8 @@ import { Button, Field, Input, Modal } from "../ui";
 
 /**
  * Revoking and removing are permanent, so both ask for the node's hostname
- * and, when the user has an authenticator, a fresh code. The server enforces
+ * and, when the user has an authenticator, a fresh code (where MFA is
+ * required, a user without one is told to set one up). The server enforces
  * both. `remove` also deletes the node and its data; `onRemoved` runs after.
  */
 export function RevokeNodeDialog({
@@ -93,6 +95,15 @@ export function RevokeNodeDialog({
         <Field label={`Type the node's hostname to confirm`} hint={<span className="font-mono">{node.hostname}</span>}>
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} placeholder={node.hostname} autoFocus />
         </Field>
+        {!devNoMfa && me && !me.mfa_enrolled && (
+          <p className="text-[13px] text-muted">
+            MFA is required here: set up an authenticator app in{" "}
+            <Link to="/profile/$section" params={{ section: "security" }} className="text-accent hover:underline">
+              Profile → Password &amp; security
+            </Link>{" "}
+            before you {remove ? "remove" : "revoke"} a node. With a passkey, you are asked to verify it.
+          </p>
+        )}
         {needsCode && (
           <Field label="Authenticator code" hint={`${remove ? "Removing" : "Revoking"} a node needs a fresh code even in a verified session.`}>
             <div className="relative">
