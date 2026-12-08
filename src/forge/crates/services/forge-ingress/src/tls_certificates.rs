@@ -15,11 +15,17 @@ use crate::certificates::parse;
 use crate::error::{IngressError, IngressResult};
 
 /// What an upload carries.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Upload<'a> {
     pub name: &'a str,
     pub chain_pem: &'a str,
     pub key_pem: &'a str,
+}
+
+impl std::fmt::Debug for Upload<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Upload").field("name", &self.name).field("key_pem", &"<redacted>").finish()
+    }
 }
 
 /// Uploaded TLS certificates over their ports.
