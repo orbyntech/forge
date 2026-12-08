@@ -119,8 +119,9 @@ fn load(args: &StackDocArgs) -> Result<Loaded> {
     Ok(Loaded { doc, document, compose, env })
 }
 
-fn body(l: &Loaded, args: &StackDocArgs) -> Value {
-    json!({ "document": l.document, "compose": l.compose, "env": l.env, "environment": args.environment })
+/// The body of `POST /api/v1/stacks/plan` and `/stacks/apply`.
+fn body(l: &Loaded, args: &StackDocArgs) -> Result<Value> {
+    Ok(json!({ "document": l.document, "compose": l.compose, "env": l.env, "environment": args.environment }))
 }
 
 /// A refused request (400) exits 1; other errors keep their class.
@@ -288,7 +289,7 @@ pub async fn run(g: &Global, cmd: StackDocCmd) -> Result<()> {
         StackDocCmd::Plan(args) => {
             let l = load(&args)?;
             let mut api = connect(g, &target(g)?).await?;
-            let plan = api.post("/api/v1/stacks/plan", &body(&l, &args)).await.map_err(plan_error)?;
+            let plan = api.post("/api/v1/stacks/plan", &body(&l, &args)?).await.map_err(plan_error)?;
             print_plan(g.output, &plan);
 
             if plan["blocked"] == true {
@@ -300,7 +301,7 @@ pub async fn run(g: &Global, cmd: StackDocCmd) -> Result<()> {
         StackDocCmd::Apply { doc: args, wait, timeout, yes } => {
             let l = load(&args)?;
             let mut api = connect(g, &target(g)?).await?;
-            let b = body(&l, &args);
+            let b = body(&l, &args)?;
             let plan = api.post("/api/v1/stacks/plan", &b).await.map_err(plan_error)?;
             print_plan(g.output, &plan);
 

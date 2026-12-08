@@ -6,7 +6,7 @@ use std::time::Duration;
 use clap::{Subcommand, ValueEnum};
 use reqwest::Method;
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::Global;
 use crate::admincmd::{cluster_id, enc, node_id};
@@ -111,10 +111,7 @@ pub async fn cluster_swarm(g: &Global, cmd: ClusterSwarmCmd) -> Result<()> {
         ClusterSwarmCmd::Join { cluster, node, role, advertise_addr, addr_pools, autolock, wait } => {
             let id = cluster_id(&mut api, &cluster).await?;
             let server = node_id(&mut api, &node).await?;
-            let body = json!({
-                "server_id": server, "role": role, "advertise_addr": advertise_addr,
-                "default_addr_pool": addr_pools, "autolock": autolock,
-            });
+            let body = join_body(server, role, advertise_addr, addr_pools, autolock)?;
             let v = api.post(&format!("{}/members", base(&id)), &body).await?;
 
             // The join job, plus Docker installs it waits for.
@@ -171,4 +168,18 @@ pub async fn cluster_swarm(g: &Global, cmd: ClusterSwarmCmd) -> Result<()> {
             show(g, &v, None)
         }
     }
+}
+
+/// The body of `POST /api/v1/clusters/{id}/swarm/members`.
+pub(super) fn join_body(
+    server_id: String,
+    role: Role,
+    advertise_addr: Option<String>,
+    default_addr_pool: Vec<String>,
+    autolock: bool,
+) -> Result<Value> {
+    Ok(json!({
+        "server_id": server_id, "role": role, "advertise_addr": advertise_addr,
+        "default_addr_pool": default_addr_pool, "autolock": autolock,
+    }))
 }

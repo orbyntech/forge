@@ -46,7 +46,7 @@ pub(super) async fn stacks(g: &Global, api: &mut Api, cmd: StackCmd) -> Result<(
             let (id, s) = stack_id(api, &stack).await?;
             let rev = revision.unwrap_or_else(|| s["revision"].as_i64().unwrap_or(1));
             confirm(g, yes, &format!("Deploy revision {rev} of stack {} to the swarm?", s["name"]))?;
-            let v = api.post(&format!("/api/v1/stacks/{id}/swarm/deploy"), &json!({ "revision": revision })).await?;
+            let v = api.post(&format!("/api/v1/stacks/{id}/swarm/deploy"), &deploy_body(revision)?).await?;
             job_or_wait(g, api, v, wait).await
         }
         StackCmd::Rm { stack, yes, wait } => {
@@ -159,6 +159,11 @@ pub(super) fn ps_rows(status: &Value, all: bool) -> Vec<Value> {
     }
 
     rows
+}
+
+/// The body of `POST /api/v1/stacks/{id}/swarm/deploy`.
+pub(super) fn deploy_body(revision: Option<i64>) -> Result<Value> {
+    Ok(json!({ "revision": revision }))
 }
 
 /// A plain line diff (longest common subsequence).

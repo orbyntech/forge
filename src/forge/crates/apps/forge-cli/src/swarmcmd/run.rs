@@ -14,7 +14,7 @@ use crate::error::{CliError, Result};
 use crate::out::Col;
 use crate::{connect, target};
 
-use super::commands::{NetworkCmd, SwarmCmd};
+use super::commands::{Mode, NetworkCmd, SwarmCmd};
 use super::common::show;
 use super::objects::objects;
 use super::stacks::stacks;
@@ -144,7 +144,7 @@ async fn run_rest(g: &Global, cmd: SwarmCmd) -> Result<()> {
             }
 
             confirm(g, yes, &format!("Switch cluster {cluster} to {} mode?", to_s.as_str().unwrap_or_default()))?;
-            let v = api.post(&path, &json!({ "to": to_s })).await?;
+            let v = api.post(&path, &convert_body(to)?).await?;
             show(g, &v["checks"], Some(cols))
         }
         SwarmCmd::Stacks(s) => stacks(g, api, s).await,
@@ -163,6 +163,11 @@ async fn run_rest(g: &Global, cmd: SwarmCmd) -> Result<()> {
         SwarmCmd::Stats { stack } => stats(g, api, &stack).await,
         _ => Ok(()),
     }
+}
+
+/// The body of `POST /api/v1/clusters/{id}/convert`.
+pub(super) fn convert_body(to: Mode) -> Result<Value> {
+    Ok(json!({ "to": to }))
 }
 
 fn pairs(items: &[String]) -> Result<BTreeMap<String, String>> {

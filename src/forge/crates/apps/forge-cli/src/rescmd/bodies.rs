@@ -1,7 +1,7 @@
 //! Request bodies of the services and stacks endpoints the CLI calls.
 
 use forge_api_types::service::{ConvertInput, WatchInput};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::response_id;
 use crate::error::Result;
@@ -17,4 +17,14 @@ pub(super) fn convert_body(name: Option<String>, server_id: Option<String>, dry_
     let server_id = server_id.as_deref().map(response_id).transpose()?;
 
     Ok(serde_json::to_value(ConvertInput { name, server_id, dry_run })?)
+}
+
+/// The body of `POST /api/v1/stacks/{id}/down`.
+pub(super) fn down_body(volumes: bool, server_id: Option<String>) -> Result<Value> {
+    Ok(json!({ "volumes": volumes, "server_id": server_id }))
+}
+
+/// The body of `POST /api/v1/stacks/{id}/services`.
+pub(super) fn stack_service_body(server_id: String, action: String, services: Vec<String>) -> Result<Value> {
+    Ok(json!({ "server_id": server_id, "action": action, "services": services }))
 }

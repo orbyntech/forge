@@ -239,9 +239,7 @@ pub async fn stacks(g: &Global, cmd: StacksCmd) -> Result<()> {
                 t.server
             );
             confirm(g, yes, &what)?;
-            let started = api
-                .post(&format!("/api/v1/stacks/{id}/down"), &json!({ "volumes": volumes, "server_id": server }))
-                .await?;
+            let started = api.post(&format!("/api/v1/stacks/{id}/down"), &down_body(volumes, server)?).await?;
             jobs_result(g, &mut api, started, wait, wait_timeout_secs).await
         }
         StacksCmd::Service { stack, action, node, services, environment, wait } => {
@@ -252,7 +250,7 @@ pub async fn stacks(g: &Global, cmd: StacksCmd) -> Result<()> {
             let s = resolve_stack(&mut api, &stack, environment.as_deref()).await?;
             let id = s["stack"]["id"].as_str().unwrap_or_default().to_owned();
             let server = resolve_node(&mut api, &node).await?["id"].as_str().unwrap_or_default().to_owned();
-            let body = json!({ "server_id": server, "action": action, "services": services });
+            let body = stack_service_body(server, action, services)?;
             let started = api.post(&format!("/api/v1/stacks/{id}/services"), &body).await?;
             jobs_result(g, &mut api, started, wait, 600).await
         }
