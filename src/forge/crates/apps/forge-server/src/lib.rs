@@ -13,11 +13,7 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
-pub mod agent_dist;
 pub mod agent_hub;
-pub mod agent_keys;
-pub mod agent_update_overview;
-pub mod agent_update_policy;
 pub mod allowed_hosts;
 pub mod api;
 pub mod app_roots;
@@ -32,14 +28,9 @@ pub use forge_ingress::endpoints;
 pub mod error;
 pub mod error_codes;
 pub mod events;
-pub mod facts;
-pub mod install;
 pub mod jobs;
 pub mod names;
 pub mod net_access;
-pub mod node_addresses;
-pub mod node_logins;
-pub mod node_rpc;
 pub mod perms;
 pub mod pins;
 pub mod platform;
@@ -63,7 +54,6 @@ pub mod stack_tag_watch;
 pub mod stacks;
 pub mod state;
 pub mod store_upgrade;
-pub mod swarm;
 pub mod swarm_stacks;
 pub mod system_audit;
 pub mod tag_watch;
@@ -79,6 +69,10 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub use config::ServerConfig;
+pub use forge_nodes::{
+    agent_dist, agent_keys, agent_update_overview, agent_update_policy, facts, install, node_addresses, node_logins,
+    node_rpc, swarm,
+};
 pub use forge_remote::{
     container_exec, docker_engine, file_transport, remote_nodes, remote_sessions, tunnel_links, tunnel_service,
     tunnel_targets, tunnels,

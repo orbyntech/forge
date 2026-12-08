@@ -30,6 +30,7 @@ forge-audit.workspace = true
 forge-pki.workspace = true
 forge-proto.workspace = true
 forge-telemetry.workspace = true
+forge-nodes.workspace = true
 forge-catalog = { workspace = true, features = ["yaml", "schema"] }
 forge-alerts.workspace = true
 forge-rules.workspace = true

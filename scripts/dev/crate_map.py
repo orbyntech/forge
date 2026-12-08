@@ -80,6 +80,7 @@ OWN: dict[str, set[str]] = {
     "telemetry": {"forge_telemetry"},
     "health": {"forge_health", "forge_alerts"},
     "ingress": {"forge_ingress"},
+    "nodes": {"forge_nodes"},
 }
 
 # Crates a service crate depends on only through `forge-core` ports. The

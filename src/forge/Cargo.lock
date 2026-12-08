@@ -2557,6 +2557,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-nodes"
+version = "0.0.3"
+dependencies = [
+ "async-trait",
+ "forge-analytics-proto",
+ "forge-catalog",
+ "forge-core",
+ "forge-jobs",
+ "forge-pki",
+ "forge-proto",
+ "forge-remote",
+ "forge-sdk",
+ "forge-secrets",
+ "forge-telemetry",
+ "rustls",
+ "rustls-pki-types",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-pki"
 version = "0.0.3"
 dependencies = [
@@ -2700,6 +2726,7 @@ dependencies = [
  "forge-identity",
  "forge-ingress",
  "forge-jobs",
+ "forge-nodes",
  "forge-pki",
  "forge-plugin-host",
  "forge-proto",

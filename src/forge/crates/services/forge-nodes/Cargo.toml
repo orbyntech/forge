@@ -1,0 +1,36 @@
+[package]
+name = "forge-nodes"
+description = "Orbyn Forge nodes: enrolment and the installer, node facts and addresses, agent keys, packages and updates, Swarm cluster membership and the node jobs (D-208)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+forge-core.workspace = true
+forge-analytics-proto.workspace = true
+forge-catalog.workspace = true
+forge-jobs.workspace = true
+forge-pki.workspace = true
+forge-proto.workspace = true
+forge-sdk.workspace = true
+forge-secrets.workspace = true
+forge-telemetry.workspace = true
+forge-remote.workspace = true
+async-trait.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+schemars = { workspace = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

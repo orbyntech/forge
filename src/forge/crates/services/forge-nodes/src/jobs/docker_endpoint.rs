@@ -36,7 +36,7 @@ use forge_proto::messages::DockerTlsAction;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::docker_engine::{DAEMON_CERT_VALIDITY, DockerEngines};
+use forge_remote::docker_engine::{DAEMON_CERT_VALIDITY, DockerEngines};
 
 pub const ENABLE_KIND: &str = "docker.endpoint.enable";
 pub const DISABLE_KIND: &str = "docker.endpoint.disable";
