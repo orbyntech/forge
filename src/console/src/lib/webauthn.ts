@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, get } from "../api/client";
+import { errorText } from "./errors";
 
 // ------------------------------------------------------------------ base64url
 
@@ -46,7 +47,7 @@ export function passkeyErrorText(e: unknown): string {
     if (e.name === "SecurityError") return "The browser refused: the console address does not match the passkey domain.";
     if (e.name === "NotSupportedError") return "This authenticator does not support the required key types.";
   }
-  return e instanceof Error ? e.message : String(e);
+  return errorText(e);
 }
 
 // ------------------------------------------------------------------ ceremonies
@@ -185,7 +186,7 @@ export const usePasskeys = (enabled = true) =>
         return { available: true, items };
       } catch (e) {
         if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return { available: false, items: [] };
-        return { available: true, items: [], error: e instanceof Error ? e.message : String(e) };
+        return { available: true, items: [], error: errorText(e) };
       }
     },
   });

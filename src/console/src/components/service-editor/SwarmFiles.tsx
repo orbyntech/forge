@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useAllEnvironments } from "../../api/hooks";
 import { type FileRef, type SecretEnvMode, type SwarmObjectKind, type SwarmSettings, defaultFileRef, useSwarmObjects } from "../../api/swarm";
 import { IconButton, Input, Select } from "../ui";
+import { errorText } from "../../lib/errors";
 
 const OCTAL_RE = /^[0-7]{3,4}$/;
 const ID_RE = /^\d+$/;
@@ -90,7 +91,7 @@ function Refs({ kind, clusterId, refs, onChange }: { kind: SwarmObjectKind; clus
           <Plus className="size-3" /> Add
         </button>
       </div>
-      {q.error && <div className="text-[11px] text-bad">Could not list {kind}s: {q.error instanceof Error ? q.error.message : String(q.error)}</div>}
+      {q.error && <div className="text-[11px] text-bad">Could not list {kind}s: {errorText(q.error)}</div>}
       {refs.length === 0 ? (
         <div className="text-[11px] text-faint">None mounted.</div>
       ) : (

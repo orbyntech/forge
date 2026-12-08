@@ -90,7 +90,8 @@ const INTERVALS: { label: string; ms: number }[] = [
 
 const KEY = "forge-proc-interval";
 
-function bytes(n: number): string {
+/** htop's compact size, `12.4K`; the panel mimics htop, so it keeps htop's units. */
+function htopBytes(n: number): string {
   const u = ["B", "K", "M", "G", "T"];
   let i = 0;
   let v = n;
@@ -108,7 +109,8 @@ function clock(secs: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function uptime(secs: number): string {
+/** htop's uptime, `3 days, 04:12:33`. */
+function htopUptime(secs: number): string {
   const d = Math.floor(secs / 86400);
   return `${d > 0 ? `${d} day${d === 1 ? "" : "s"}, ` : ""}${clock(secs % 86400)}`;
 }
@@ -330,8 +332,8 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
         <div>
           {s && (
             <>
-              <Meter label="Mem" pct={s.mem_total ? (s.mem_used * 100) / s.mem_total : 0} text={`${bytes(s.mem_used)}/${bytes(s.mem_total)}`} />
-              <Meter label="Swp" pct={s.swap_total ? (s.swap_used * 100) / s.swap_total : 0} text={`${bytes(s.swap_used)}/${bytes(s.swap_total)}`} />
+              <Meter label="Mem" pct={s.mem_total ? (s.mem_used * 100) / s.mem_total : 0} text={`${htopBytes(s.mem_used)}/${htopBytes(s.mem_total)}`} />
+              <Meter label="Swp" pct={s.swap_total ? (s.swap_used * 100) / s.swap_total : 0} text={`${htopBytes(s.swap_used)}/${htopBytes(s.swap_total)}`} />
               <div className="mt-1 space-y-0.5 pl-9 font-mono text-[11.5px] leading-5">
                 <div>
                   <span className="text-accent">Tasks:</span> <b>{s.tasks}</b>; <span className="text-ok">{s.running}</span> running
@@ -346,7 +348,7 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
                   </div>
                 )}
                 <div>
-                  <span className="text-accent">Uptime:</span> {uptime(s.uptime)}
+                  <span className="text-accent">Uptime:</span> {htopUptime(s.uptime)}
                 </div>
               </div>
             </>
@@ -419,8 +421,8 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
                 {has("state") && <td className={`px-1.5 py-0.5 text-center ${p.state === "R" ? "text-ok" : p.state === "D" || p.state === "Z" ? "text-bad" : "text-muted"}`}>{p.state ?? ""}</td>}
                 <td className={`px-1.5 py-0.5 text-right tabular-nums ${p.cpu >= 50 ? "text-bad" : p.cpu >= 10 ? "text-warn" : ""}`}>{p.cpu.toFixed(1)}</td>
                 <td className="px-1.5 py-0.5 text-right tabular-nums">{p.mem_pct.toFixed(1)}</td>
-                <td className="px-1.5 py-0.5 text-right tabular-nums text-muted">{bytes(p.virt)}</td>
-                <td className="px-1.5 py-0.5 text-right tabular-nums">{bytes(p.mem)}</td>
+                <td className="px-1.5 py-0.5 text-right tabular-nums text-muted">{htopBytes(p.virt)}</td>
+                <td className="px-1.5 py-0.5 text-right tabular-nums">{htopBytes(p.mem)}</td>
                 <td className="px-1.5 py-0.5 text-right tabular-nums text-muted">{clock(p.time)}</td>
                 <td className="max-w-0 truncate px-1.5 py-0.5" title={p.cmd}>
                   <span className="font-semibold">{p.name}</span>

@@ -1,3 +1,5 @@
+import { errorText } from "../lib/errors";
+
 /**
  * After the console is rebuilt, an open tab still references the previous
  * build's chunk files, which no longer exist ("Failed to fetch dynamically
@@ -8,7 +10,7 @@ const KEY = "forge.stale-reload";
 
 export const isChunkError = (e: unknown) =>
   /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i.test(
-    e instanceof Error ? e.message : String(e),
+    errorText(e),
   );
 
 /** Reloads unless one already happened in the last 30 s. Returns whether it reloads. */

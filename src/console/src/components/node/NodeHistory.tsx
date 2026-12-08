@@ -3,7 +3,8 @@ import { type ReactNode, useState } from "react";
 
 import { analyticsUnavailable, useNodeReport, type Peak, type ProcessUsage } from "../../api/analytics";
 import type { Server } from "../../api/types";
-import { TimeSeries, fmtBytes, fmtPct, fmtRate } from "../charts/TimeSeries";
+import { TimeSeries, fmtPct } from "../charts/TimeSeries";
+import { bytes, bytesRate } from "../../lib/format";
 import { Empty, ErrorNote, Panel, Select, Table, Td } from "../ui";
 
 const WINDOWS = [
@@ -40,8 +41,8 @@ function Processes({ rows, by }: { rows: ProcessUsage[]; by: "cpu" | "mem" }) {
             </div>
           </Td>
           <Td className="text-xs text-muted">{p.user || "—"}</Td>
-          <Td className="tabular-nums">{by === "cpu" ? fmtPct(p.cpu_avg) : fmtBytes(p.mem_avg)}</Td>
-          <Td className="tabular-nums">{by === "cpu" ? fmtPct(p.cpu_max) : fmtBytes(p.mem_max)}</Td>
+          <Td className="tabular-nums">{by === "cpu" ? fmtPct(p.cpu_avg) : bytes(p.mem_avg)}</Td>
+          <Td className="tabular-nums">{by === "cpu" ? fmtPct(p.cpu_max) : bytes(p.mem_max)}</Td>
           <Td className="tabular-nums text-muted">{p.minutes}</Td>
         </tr>
       ))}
@@ -122,7 +123,7 @@ export function NodeHistory({ node, lead }: { node: Server; lead?: ReactNode }) 
                   from={from}
                   to={to}
                   max={Math.max(0, ...pts.map((p) => p.mem_total)) || undefined}
-                  format={fmtBytes}
+                  format={bytes}
                   series={[{ label: "Used", color: accent, values: pts.map((p) => p.mem_used) }]}
                 />
               </div>
@@ -145,7 +146,7 @@ export function NodeHistory({ node, lead }: { node: Server; lead?: ReactNode }) 
                   times={times}
                   from={from}
                   to={to}
-                  format={fmtRate}
+                  format={bytesRate}
                   series={[
                     { label: "In", color: accent, values: pts.map((p) => p.rx) },
                     { label: "Out", color: accent2, values: pts.map((p) => p.tx) },

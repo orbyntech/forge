@@ -2,6 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
 
 import { get } from "../api/client";
+import { bytesRate } from "../lib/format";
+
+export { bytesRate };
 
 export interface Flow {
   requests: number;
@@ -44,16 +47,6 @@ export const useTraffic = (clusterId?: string | null) =>
     staleTime: 10_000,
   });
 
-/** Bytes per second: 812 B/s, 12.4 KB/s, 3.1 MB/s, 1.2 GB/s. */
-export function bytesRate(bps: number): string {
-  if (!bps || bps < 1) return "0 B/s";
-  if (bps < 1024) return `${Math.round(bps)} B/s`;
-  const kb = bps / 1024;
-  if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB/s`;
-  const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(mb < 10 ? 1 : 0)} MB/s`;
-  return `${(mb / 1024).toFixed(1)} GB/s`;
-}
 
 /** Compact "↓ to · ↑ from" cell for a node (what edges send it / get back). */
 export function NodeTrafficCell({ flow }: { flow?: NodeFlow }) {

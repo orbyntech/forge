@@ -7,6 +7,7 @@ import { useQuery, type QueryKey } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
+import { errorText } from "../lib/errors";
 
 const enc = encodeURIComponent;
 const BASE = "/api/v1/access";
@@ -405,7 +406,7 @@ export function accessErrorText(e: unknown): string {
     if (e.status === 409) return `Changed by someone else meanwhile; reload and try again. ${e.message}`;
     return e.message || `${e.status} ${e.code}`;
   }
-  return e instanceof Error ? e.message : String(e);
+  return errorText(e);
 }
 
 async function runChange(c: AccessChange): Promise<void> {

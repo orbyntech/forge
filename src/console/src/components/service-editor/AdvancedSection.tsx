@@ -6,6 +6,7 @@ import { Mono } from "../ui";
 import { FormField, Grid, NumberInput } from "./parts";
 import { fromComposeYaml, toComposeYaml } from "./yaml";
 import { CodeField } from "../CodeField";
+import { errorText } from "../../lib/errors";
 
 /** Form or YAML view of the container's Advanced card; lives in the card header. */
 export function YamlToggle({ yaml, onChange }: { yaml: boolean; onChange: (y: boolean) => void }) {
@@ -93,7 +94,7 @@ function YamlEditor({ value, onChange }: { value: ServiceInput; onChange: (v: Se
             onChange(fromComposeYaml(t, value));
             setError("");
           } catch (err) {
-            setError(err instanceof Error ? err.message : String(err));
+            setError(errorText(err));
           }
         }}
       />

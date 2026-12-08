@@ -14,7 +14,7 @@ import { ConvertDialog } from "../components/swarm/ConvertDialog";
 import { errorText, useToast } from "../app/toast";
 import { emptyNodeFilter, NodeList, type NodeFilter } from "../components/NodeList";
 import { useLatestMetrics } from "../components/NodeTable";
-import { fmtBytes } from "../components/charts/TimeSeries";
+import { bytes } from "../lib/format";
 import { PinToggle } from "../components/Pins";
 import { Button, Empty, ErrorNote, Modal, PageHeader, Select, Skeleton, Stat, tabTrigger } from "../components/ui";
 import { TagEditor } from "../components/TagEditor";
@@ -185,7 +185,7 @@ export function ClusterDetail() {
           value={memTotal ? `${((memUsed / memTotal) * 100).toFixed(0)}%` : "—"}
           hint={
             memTotal
-              ? `${fmtBytes(memUsed)} of ${fmtBytes(memTotal)}`
+              ? `${bytes(memUsed)} of ${bytes(memTotal)}`
               : undefined
           }
         />
