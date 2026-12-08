@@ -14,6 +14,7 @@ use crate::api::remote_sessions::RemoteSessions;
 use crate::container_exec::{ContainerShells, ExecStreams};
 use crate::docker_engine::DockerEngines;
 use crate::platform::Platform;
+use crate::remote_nodes::RemoteNodes;
 use crate::state::AppState;
 use crate::tunnels::Tunnels;
 
@@ -30,6 +31,8 @@ pub struct Remote {
     /// that tunnel targets are chosen from.
     pub envelope: Envelope,
     pub ssh: Arc<dyn RemoteConnector>,
+    /// The nodes the area reads, and their SSH endpoints.
+    pub nodes: Arc<RemoteNodes>,
     /// Signs short-lived user certificates for browser terminal sessions.
     pub ssh_ca: Arc<SshUserCa>,
     /// Open tunnels and connections waiting for their node.

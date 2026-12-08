@@ -188,7 +188,7 @@ impl Session {
 
         // A node that reports node-bound certificates gets one only it
         // accepts (D-069); older nodes still take the bare login, never root.
-        let bound = node_bound(&self.state, self.server_id).await;
+        let bound = self.state.nodes.node_bound(self.server_id).await;
         if privileged_login(&self.login) && !bound {
             return Err(forge_core::DomainError::Denied("root needs node-bound certificates: update the agent".into()));
         }

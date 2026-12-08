@@ -55,6 +55,7 @@ pub mod public_address;
 pub mod rate_limit;
 pub mod reconcile;
 pub mod registries;
+pub mod remote_nodes;
 pub mod request_origin;
 pub mod service_adopt;
 pub mod service_console;
