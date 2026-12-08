@@ -151,6 +151,7 @@ export interface ClientsResult {
 }
 
 export const OAUTH_CLIENTS_KEY = ["oauth-clients"] as const;
+const OAUTH_CONSENT_KEY = (id: string) => ["oauth-consent", id] as const;
 
 /** Registered connectors (`user.manage`). `forbidden` doubles as "not an administrator". */
 export const useOAuthClients = () =>
@@ -202,7 +203,7 @@ export interface ConsentResult {
 /** The pending sign-in request a connector started. Never refetched: it is answered once. */
 export const useConsentRequest = (id: string) =>
   useQuery({
-    queryKey: ["oauth-consent", id],
+    queryKey: OAUTH_CONSENT_KEY(id),
     enabled: !!id,
     retry: false,
     staleTime: Infinity,

@@ -188,6 +188,10 @@ export interface StackTemplate {
 /** Query keys for stack data that is not under `keys.stacks`. */
 export const stackKeys = {
   templates: () => ["stack-templates"] as const,
+  list: (environment: string | undefined, server: string | undefined) => ["stacks", environment ?? "", server ?? ""] as const,
+  one: (id: string | undefined) => ["stack", id] as const,
+  revisions: (id: string | undefined) => ["stack", id, "revisions"] as const,
+  revision: (id: string | undefined, rev: number | undefined) => ["stack", id, "revision", rev] as const,
 };
 
 // ------------------------------------------------------------------ normalizers
@@ -414,7 +418,7 @@ export const useStacks = (
   enabled = true,
 ) =>
   useQuery({
-    queryKey: ["stacks", filter.environment ?? "", filter.server ?? ""],
+    queryKey: stackKeys.list(filter.environment, filter.server),
     enabled,
     queryFn: async (): Promise<StackEntry[]> => {
       const q = new URLSearchParams();
@@ -480,7 +484,7 @@ export const useStackTemplates = () =>
 
 export const useStack = (id?: string) =>
   useQuery({
-    queryKey: ["stack", id],
+    queryKey: stackKeys.one(id),
     enabled: !!id,
     queryFn: async (): Promise<StackDetail> => {
       const r = await get<unknown>(`/api/v1/stacks/${enc(id ?? "")}`);
@@ -506,7 +510,7 @@ export const useStack = (id?: string) =>
 
 export const useRevisions = (id?: string, enabled = true) =>
   useQuery({
-    queryKey: ["stack", id, "revisions"],
+    queryKey: stackKeys.revisions(id),
     enabled: !!id && enabled,
     queryFn: async () =>
       arr(await get<unknown>(`/api/v1/stacks/${enc(id ?? "")}/revisions`))
@@ -516,7 +520,7 @@ export const useRevisions = (id?: string, enabled = true) =>
 
 export const useRevision = (id?: string, rev?: number) =>
   useQuery({
-    queryKey: ["stack", id, "revision", rev],
+    queryKey: stackKeys.revision(id, rev),
     enabled: !!id && !!rev,
     staleTime: Infinity,
     queryFn: async () =>
@@ -735,7 +739,7 @@ export const useExposeStack = () =>
       const o = isObj(r) ? r : {};
       return { site: o.site, next: s(o.next) };
     },
-    [keys.stacks, keys.stack, ["sites"], ["ingress"]],
+    [keys.stacks, keys.stack, keys.sites, keys.ingress],
     SUCCESS_ONLY,
   );
 

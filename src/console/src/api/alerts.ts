@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, get, post } from "./client";
+import { keys } from "./keys";
 import { type SilenceMark, normMark } from "./silences";
 
 /** Alerts (#11, D-087). */
@@ -81,7 +82,7 @@ export type RuleInput = Omit<AlertRule, "id" | "workspace_id" | "revision" | "cr
 
 export const useAlarms = (active: boolean, enabled = true) =>
   useQuery({
-    queryKey: ["alarms", active],
+    queryKey: keys.alarms(active),
     enabled,
     queryFn: () => get<Alarm[]>(`/api/v1/alarms?limit=200${active ? "&active=true" : ""}`).then((l) => (Array.isArray(l) ? l.map(withMark) : [])),
     refetchInterval: 15_000,
@@ -89,19 +90,19 @@ export const useAlarms = (active: boolean, enabled = true) =>
 
 export const useAlarm = (id: string | null) =>
   useQuery({
-    queryKey: ["alarm", id],
+    queryKey: keys.alarm(id),
     queryFn: () => get<Alarm & { events: AlarmEvent[] }>(`/api/v1/alarms/${id}`).then(withMark),
     enabled: !!id,
   });
 
-export const useAlertRules = () => useQuery({ queryKey: ["alert-rules"], queryFn: () => get<AlertRule[]>(`/api/v1/alert-rules`) });
+export const useAlertRules = () => useQuery({ queryKey: keys.alertRules, queryFn: () => get<AlertRule[]>(`/api/v1/alert-rules`) });
 
 function useInvalidating<A, R>(fn: (a: A) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSuccess: async () => {
-      await Promise.all(["alarms", "alarm", "alert-rules"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+      await Promise.all([keys.alarmsAll, keys.alarmAll, keys.alertRules].map((k) => qc.invalidateQueries({ queryKey: k })));
     },
   });
 }

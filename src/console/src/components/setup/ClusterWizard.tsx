@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { api, post } from "../../api/client";
 import { useInstallations, useServers } from "../../api/hooks";
+import { keys } from "../../api/keys";
 import { type Cluster, nodeName } from "../../api/types";
 import { errorText } from "../../app/toast";
 import { type ClusterProfile, defaultNginx, type IngressMode, MODES } from "../ingress/types";
@@ -109,7 +110,7 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
         mark(i + 1, "fail", errorText(e));
       }
     }
-    for (const k of ["clusters", "servers", "installations", "jobs"]) void qc.invalidateQueries({ queryKey: [k] });
+    for (const k of [keys.clusters, keys.servers, keys.installationsAll, keys.jobs]) void qc.invalidateQueries({ queryKey: k });
     setRunning(false);
     onDone?.(id);
   };

@@ -158,7 +158,7 @@ export const useFileRoots = (serverId: string) =>
 
 export const useDirectory = (serverId: string, root: string, path: string, hidden: boolean, enabled = true) =>
   useInfiniteQuery({
-    queryKey: ["files", serverId, root, path, hidden],
+    queryKey: fileKeys.dir(serverId, root, path, hidden),
     queryFn: async ({ pageParam }) => {
       const p = await get<DirPage>(
         `${base(serverId)}/list?root=${enc(root)}&path=${enc(path)}&offset=${pageParam}&limit=${PAGE}&hidden=${hidden}`,
@@ -479,6 +479,13 @@ const listAllGrants = (f: { server?: string; status?: string; q?: string } = {})
   return get<{ grants: FileGrant[] }>(`/api/v1/files/grants${s ? `?${s}` : ""}`).then((r) => (Array.isArray(r.grants) ? r.grants : []));
 };
 
+/** Query keys of the file browser. Everything of a node sits under `["files", serverId]`. */
+export const fileKeys = {
+  node: (serverId: string) => ["files", serverId] as const,
+  dir: (serverId: string, root: string, path: string, hidden: boolean) => ["files", serverId, root, path, hidden] as const,
+  trash: (serverId: string, root: string) => ["file-trash", serverId, root] as const,
+};
+
 /** Query keys of SFTP access. Grants of one node sit under `["file-grants"]`, the fleet list under `["all-file-grants"]`. */
 export const grantKeys = {
   sftpInfo: (serverId: string) => ["sftp-info", serverId] as const,
@@ -501,7 +508,7 @@ export const useFleetGrants = (status: string) =>
 
 /** A root's trash. */
 export const useTrash = (serverId: string, root: string) =>
-  useQuery({ queryKey: ["file-trash", serverId, root], queryFn: () => listTrash(serverId, root), retry: false });
+  useQuery({ queryKey: fileKeys.trash(serverId, root), queryFn: () => listTrash(serverId, root), retry: false });
 
 // ---- permissions, archives and bulk actions -------------------------------------
 

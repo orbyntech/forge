@@ -588,7 +588,7 @@ export interface RouteEndpoint {
 }
 
 export const ingressKeys = {
-  sites: ["sites"] as const,
+  sites: keys.sites,
   preview: (body: unknown) => ["sites", "preview", body] as const,
   logs: (id: string, server: string, log: "access" | "error") =>
     ["sites", id, "logs", server, log] as const,

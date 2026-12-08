@@ -3,6 +3,7 @@ import { Fingerprint, Hexagon, KeyRound, Loader2, RefreshCw, ShieldCheck } from 
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { ApiError, get, post } from "../api/client";
+import { keys } from "../api/keys";
 import { Button, Field, Input } from "../components/ui";
 import { solveLoginChallenge } from "../lib/pow";
 import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
@@ -82,7 +83,7 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
     const next = new URLSearchParams(location.search).get("next");
     // Only same-site OAuth authorize paths are followed (no open redirect).
     if (next?.startsWith("/oauth/")) location.assign(next);
-    else await qc.invalidateQueries({ queryKey: ["me"] });
+    else await qc.invalidateQueries({ queryKey: keys.me });
   };
 
   const withPasskey = async () => {

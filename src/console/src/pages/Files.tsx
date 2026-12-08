@@ -5,6 +5,7 @@ import {
   type FileEntry,
   type FileRoot,
   downloadUrl,
+  fileKeys,
   joinPath,
   mkdir,
   parentPath,
@@ -52,7 +53,7 @@ export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: st
   const dirRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   const toast = useToast();
-  const queue = useUploadQueue(serverId, () => void qc.invalidateQueries({ queryKey: ["files", serverId] }));
+  const queue = useUploadQueue(serverId, () => void qc.invalidateQueries({ queryKey: fileKeys.node(serverId) }));
 
   // Another root starts at its top; a new path replaces the address bar text.
   const [shownRoot, setShownRoot] = useState(root?.id);
@@ -75,7 +76,7 @@ export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: st
   const windows = roots.data?.os === "windows";
   const canWrite = !!root && !root.read_only && root.permissions.write;
   const canDelete = !!root && !root.read_only && root.permissions.delete;
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["files", serverId] });
+  const refresh = () => void qc.invalidateQueries({ queryKey: fileKeys.node(serverId) });
 
   const go = (p: string) => {
     setPath(p || "/");

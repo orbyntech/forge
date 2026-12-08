@@ -4,6 +4,7 @@ import { Container, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { type ContainerResult, type ContainerSummary, type DockerInfo, containerCall, useServers } from "../../api/hooks";
+import { keys } from "../../api/keys";
 import { nodeName, type Server } from "../../api/types";
 import { useOwnerResolver } from "../containers/owner";
 import { OwnerLink } from "../containers/OwnerLink";
@@ -30,7 +31,7 @@ export function ClusterContainersTab({ clusterId }: { clusterId: string }) {
 
   const infos = useQueries({
     queries: online.map((n) => ({
-      queryKey: ["containers", n.id, "info"],
+      queryKey: keys.containerQuery(n.id, "info"),
       queryFn: () => containerCall<DockerInfo>(n.id, { op: "info" }),
       retry: false,
       staleTime: 60_000,
@@ -39,7 +40,7 @@ export function ClusterContainersTab({ clusterId }: { clusterId: string }) {
   const docker = online.filter((_, i) => infos[i]?.data?.status === "succeeded");
   const lists = useQueries({
     queries: docker.map((n) => ({
-      queryKey: ["containers", n.id, "list"],
+      queryKey: keys.containerQuery(n.id, "list"),
       queryFn: () => containerCall<ContainerSummary[]>(n.id, { op: "list" }),
       retry: false,
       staleTime: 10_000,

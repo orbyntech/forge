@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { containerCall } from "../../../../api/hooks";
+import { keys } from "../../../../api/keys";
 
 /** Most containers one `runtime` call reads (the server's limit). */
 export const MAX_RUNTIME_IDS = 100;
@@ -59,7 +60,7 @@ export function useNodeRuntime(
     .sort()
     .slice(0, MAX_RUNTIME_IDS);
   const q = useQuery({
-    queryKey: ["containers", server, "runtime", ids],
+    queryKey: keys.containerRuntime(server, ids),
     queryFn: async () => {
       const r = await containerCall<unknown>(server, { op: "runtime", ids });
       return r.status === "succeeded"

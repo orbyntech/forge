@@ -3,7 +3,7 @@ import { Copy, Eye, EyeOff, KeyRound, Link2, Pencil, Plus, RefreshCw, Trash2, Wa
 import { useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, post } from "../../api/client";
-import { type VaultItem, useVaultItems } from "../../api/vault";
+import { type VaultItem, useVaultItems, vaultKeys } from "../../api/vault";
 import { useAllEnvironments,useServices, useClusters, useServers } from "../../api/hooks";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
@@ -205,7 +205,7 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
           onClose={() => setEditing(undefined)}
           onSaved={() => {
             setEditing(undefined);
-            void qc.invalidateQueries({ queryKey: ["vault-items"] });
+            void qc.invalidateQueries({ queryKey: vaultKeys.items });
           }}
         />
       )}
@@ -221,7 +221,7 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
             await api("DELETE", `/api/v1/vault/items/${deleting.id}`);
             toast("Credential deleted");
             setDeleting(undefined);
-            void qc.invalidateQueries({ queryKey: ["vault-items"] });
+            void qc.invalidateQueries({ queryKey: vaultKeys.items });
           } catch (e) {
             toast(errorText(e), "error");
           }

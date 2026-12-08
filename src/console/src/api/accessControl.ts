@@ -7,6 +7,7 @@ import { useQuery, type QueryKey } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
+import { keys } from "./keys";
 import { errorText } from "../lib/errors";
 
 const enc = encodeURIComponent;
@@ -272,7 +273,7 @@ export const acKeys = {
 };
 
 /** Every access change can change what the signed-in user may do too. */
-const AFTER_CHANGE: QueryKey[] = [acKeys.all, ["me"]];
+const AFTER_CHANGE: QueryKey[] = [acKeys.all, keys.me];
 
 // ------------------------------------------------------------------ queries
 
@@ -522,7 +523,7 @@ export const useCreateApiKey = (accountId?: string) =>
       }),
     );
     return { secret: optStr(o?.secret) };
-  }, accountId ? [serviceAccountTokensKey(accountId), ["service-accounts"]] : [acKeys.apiKeys]);
+  }, accountId ? [serviceAccountTokensKey(accountId), keys.serviceAccounts] : [acKeys.apiKeys]);
 
 export const useRevokeApiKey = () => useAction((id: string) => api<void>("DELETE", `/api/v1/api-keys/${enc(id)}`), [acKeys.apiKeys]);
 

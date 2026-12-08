@@ -211,7 +211,6 @@ src/api/types.ts ShellTarget
 src/api/types.ts SuffixSource
 src/api/types.ts TmpfsMount
 src/api/types.ts Ulimit
-src/api/vault.ts vaultKeys
 src/api/webhooks.ts WebhookBody
 src/api/webhooks.ts WebhookDelivery
 src/api/webhooks.ts WebhookTargetKind

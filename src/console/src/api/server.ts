@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
+import { keys } from "./keys";
 import type { SmtpTls } from "./notifications";
 
 /** Where the address links use comes from: pinned (setting or forge.toml), or the last administrator sign-in. */
@@ -87,6 +88,7 @@ export interface ServerSettings {
 export const serverKeys = {
   all: ["server"] as const,
   settings: () => [...serverKeys.all, "settings"] as const,
+  passwordReset: (token: string) => ["password-reset", token] as const,
 };
 
 export const useServerSettings = () =>
@@ -126,13 +128,13 @@ export const useResetAllowedHosts = () =>
 export const useSetSystemEmail = () =>
   useAction(
     (body: SystemEmailBody) => api<SystemEmailView>("PUT", "/api/v1/server/system-email", body),
-    [serverKeys.all, ["caps"]],
+    [serverKeys.all, keys.caps],
   );
 
 export const useClearSystemEmail = () =>
   useAction(
     () => api<SystemEmailView>("DELETE", "/api/v1/server/system-email"),
-    [serverKeys.all, ["caps"]],
+    [serverKeys.all, keys.caps],
   );
 
 export const useTestSystemEmail = () =>
@@ -157,7 +159,7 @@ export const requestPasswordReset = (body: { login: string; challenge_id?: strin
 
 export const useResetLink = (token: string) =>
   useQuery({
-    queryKey: ["password-reset", token],
+    queryKey: serverKeys.passwordReset(token),
     queryFn: () => post<ResetLinkInfo>("/api/v1/auth/password-reset/check", { token }),
     enabled: !!token,
     retry: false,

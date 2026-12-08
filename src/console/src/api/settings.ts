@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { apiKeyList, serviceAccountTokensKey } from "./accessControl";
 import { ApiError, api, get, post } from "./client";
+import { keys } from "./keys";
 import type { MutationCallbacks } from "./mutation";
 
 const enc = encodeURIComponent;
@@ -40,7 +41,7 @@ interface SettingsDoc {
 /** Query keys of settings and service accounts. */
 export const settingsKeys = {
   doc: ["settings"] as const,
-  serviceAccounts: ["service-accounts"] as const,
+  serviceAccounts: keys.serviceAccounts,
 };
 
 /** The settings document; the server answers 403 to non-administrators. */

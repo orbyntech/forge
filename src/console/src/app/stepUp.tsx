@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 
 import { ApiError, api, setStepUpHandler } from "../api/client";
 import { useMe } from "../api/hooks";
+import { keys as queryKeys } from "../api/keys";
 import { usePasskeys } from "../api/passkeys";
 import { Button, Input, Modal } from "../components/ui";
 import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
@@ -69,7 +70,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
       const options = await api<unknown>("POST", "/api/v1/auth/step-up/passkey/begin", {});
       const assertion = await getPasskey(options);
       await api("POST", "/api/v1/auth/step-up/passkey/finish", assertion);
-      await qc.invalidateQueries({ queryKey: ["me"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.me });
       finish(true);
     } catch (err) {
       if (!isPasskeyCancel(err)) setError(passkeyErrorText(err));
@@ -122,7 +123,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               setError(undefined);
               try {
                 await api("POST", "/api/v1/auth/step-up", { code: code.replace(/\s/g, "") });
-                await qc.invalidateQueries({ queryKey: ["me"] });
+                await qc.invalidateQueries({ queryKey: queryKeys.me });
                 finish(true);
               } catch (err) {
                 setError(err instanceof ApiError ? err.message : "Verification failed");

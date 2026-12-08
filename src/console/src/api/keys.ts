@@ -1,6 +1,7 @@
 // Query keys shared across areas: the ones the live-events socket
-// invalidates and many mutations refresh. Area-only keys stay in their
-// module's `…Keys` object (`fleetKeys`, `ingressKeys`, `swarmKeys`, …).
+// invalidates and many mutations refresh, and those of the general hooks in
+// `hooks.ts`. Area-only keys stay in their module's `…Keys` object
+// (`fleetKeys`, `ingressKeys`, `fileKeys`, `stackKeys`, …).
 // Invalidation matches by prefix, so `jobs` also refreshes every `["jobs", …]`.
 
 /** Shared query keys. A function builds a key for one item; a constant is the prefix of all of them. */
@@ -26,4 +27,42 @@ export const keys = {
   onboardingNodes: ["onboarding-nodes"] as const,
   onboardingConsoleAll: ["onboarding-console"] as const,
   onboardingConsole: (q: string) => ["onboarding-console", q] as const,
+  me: ["me"] as const,
+  users: ["users"] as const,
+  bindings: ["bindings"] as const,
+  caps: ["caps"] as const,
+  version: ["version"] as const,
+  workspace: ["workspace"] as const,
+  tenants: ["tenants"] as const,
+  tagCounts: (kind: string) => ["tags", kind, "counts"] as const,
+  plugins: ["plugins"] as const,
+  secrets: ["secrets"] as const,
+  onboarding: ["onboarding"] as const,
+  names: ["names"] as const,
+  namesSuffix: ["names-suffix"] as const,
+  sshAll: ["ssh"] as const,
+  ssh: (serverId: string | undefined) => ["ssh", serverId] as const,
+  catalog: ["catalog"] as const,
+  packageReleases: ["package-releases"] as const,
+  containers: (server: string) => ["containers", server] as const,
+  containerQuery: (server: string, op: "info" | "list" | "images") => ["containers", server, op] as const,
+  containerInspect: (server: string, id: string, reveal: boolean) => ["containers", server, "inspect", id, reveal ? "env" : "keys"] as const,
+  containerStats: (server: string, id: string) => ["containers", server, "stats", id] as const,
+  containerRuntime: (server: string, ids: string[]) => ["containers", server, "runtime", ids] as const,
+  serviceHealthValidate: (id: string | undefined, json: string | undefined) => ["service-health-validate", id, json] as const,
+  connectivity: (server: string) => ["connectivity", server] as const,
+  tunnelsAll: ["tunnels"] as const,
+  tunnels: (all: boolean) => ["tunnels", all ? "all" : "mine"] as const,
+  tunnelHistory: ["tunnels", "history"] as const,
+  tunnelGrants: ["tunnel-grants"] as const,
+  servicePorts: (kind: string, service: string | undefined) => ["service-ports", kind, service ?? ""] as const,
+  jobLive: (jobId: string) => ["job-live", jobId] as const,
+  sites: ["sites"] as const,
+  ingress: ["ingress"] as const,
+  alarmsAll: ["alarms"] as const,
+  alarms: (active: boolean) => ["alarms", active] as const,
+  alarmAll: ["alarm"] as const,
+  alarm: (id: string | null) => ["alarm", id] as const,
+  alertRules: ["alert-rules"] as const,
+  serviceAccounts: ["service-accounts"] as const,
 };
