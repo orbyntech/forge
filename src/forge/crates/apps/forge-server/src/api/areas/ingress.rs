@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use axum::extract::FromRef;
 use forge_audit::AuditLog;
+use forge_core::ports::{ResourceResolver, RoleBindingRepository};
+use forge_ingress::tls_certificates::Certificates;
 use forge_secrets::Envelope;
 
 use crate::platform::Platform;
@@ -27,6 +29,12 @@ pub struct IngressArea {
     pub envelope: Envelope,
     /// Ingress endpoint checks: static roots and basic-auth users (D-169).
     pub endpoints: Arc<crate::endpoints::EndpointService>,
+    /// Uploaded TLS certificates.
+    pub certificates: Arc<Certificates>,
+    /// Role bindings and the resource resolver, for the workspace-member
+    /// check of the certificate list.
+    pub bindings: Arc<dyn RoleBindingRepository>,
+    pub resolver: Arc<dyn ResourceResolver>,
     /// Edge traffic samples, for site traffic.
     pub telemetry: Arc<Telemetry>,
     /// Cross-area: Swarm membership, for routing to a Swarm cluster.

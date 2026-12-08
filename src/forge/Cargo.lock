@@ -2527,12 +2527,14 @@ dependencies = [
  "base64 0.22.1",
  "forge-catalog",
  "forge-core",
+ "forge-secrets",
  "hex",
  "rcgen",
  "ring",
  "rustls",
  "rustls-pki-types",
  "serde_json",
+ "thiserror 2.0.21",
  "x509-parser",
 ]
 

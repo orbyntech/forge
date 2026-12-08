@@ -4,3 +4,7 @@
 
 pub mod certificates;
 pub mod endpoints;
+pub mod error;
+pub mod tls_certificates;
+
+pub use error::{IngressError, IngressResult};

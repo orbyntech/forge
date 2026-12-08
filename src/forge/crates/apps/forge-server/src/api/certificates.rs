@@ -13,16 +13,15 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_core::model::TlsCertificate;
-use forge_core::ports::{CertificateRepository, SiteRepository};
-use forge_core::{Action, CertificateId, DomainError, EntityRef, Timestamp, WorkspaceId};
+use forge_core::{Action, EntityRef, Timestamp, WorkspaceId};
+use forge_ingress::tls_certificates::{Certificates, Upload as UploadParts};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
-use crate::error::{ApiError, ApiResult};
-use crate::jobs::agent_command::certificate_aad;
-pub use forge_ingress::certificates::{covers, parse};
+use crate::error::ApiResult;
+pub use forge_ingress::certificates::covers;
 
 #[derive(Deserialize, schemars::JsonSchema)]
 pub struct Upload {
@@ -53,7 +52,6 @@ fn view(c: &TlsCertificate, used_by: &[String], now: Timestamp) -> Value {
     })
 }
 
-/// Endpoint names using each certificate.
 /// Per uploaded certificate, the endpoints that serve it: every endpoint
 /// with `whole`, else only those the caller may view.
 async fn usage(
@@ -61,19 +59,10 @@ async fn usage(
     caller: &Caller,
     whole: bool,
 ) -> ApiResult<std::collections::HashMap<String, Vec<String>>> {
-    let mut out: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    let sites = state.store.list_sites().await?;
+    let sites = state.certificates.sites().await?;
     let visible = if whole { vec![true; sites.len()] } else { super::sites::visible_sites(caller, &sites).await };
 
-    for (s, _) in sites.into_iter().zip(visible).filter(|(_, ok)| *ok) {
-        if s.config["spec"]["tls"] == "uploaded"
-            && let Some(id) = s.config["spec"]["cert_id"].as_str()
-        {
-            out.entry(id.to_owned()).or_default().push(s.name.clone());
-        }
-    }
-
-    Ok(out)
+    Ok(Certificates::usage(sites.into_iter().zip(visible).filter(|(_, ok)| *ok).map(|(s, _)| s)))
 }
 
 pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
@@ -83,18 +72,24 @@ pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws)
     // request is refused (and recorded).
     let whole = caller.can(Action::View, EntityRef::workspace(ws)).await;
     if !whole
-        && !forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await?
+        && !forge_identity::console_access::is_member(
+            state.bindings.as_ref(),
+            state.resolver.as_ref(),
+            caller.session.user.id,
+            ws,
+        )
+        .await?
     {
         caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 
     let used = usage(&state, &caller, whole).await?;
-    let now = state.clock.now();
+    let now = state.certificates.now();
 
     Ok(Json(
         state
-            .store
-            .list_certificates(Some(ws))
+            .certificates
+            .list(ws)
             .await?
             .iter()
             .filter(|c| whole || used.contains_key(&c.id.to_string()))
@@ -105,11 +100,7 @@ pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws)
 
 /// Loads a certificate of this workspace (for endpoint validation).
 pub async fn load(state: &IngressArea, ws: WorkspaceId, id: &str) -> ApiResult<TlsCertificate> {
-    let id: CertificateId = id.parse().map_err(|_| ApiError::bad_request("invalid certificate id"))?;
-    match state.store.get_certificate(id).await? {
-        Some(c) if c.workspace_id == ws => Ok(c),
-        _ => Err(ApiError::bad_request("certificate not found")),
-    }
+    Ok(state.certificates.load(ws, id).await?)
 }
 
 pub async fn create(
@@ -119,32 +110,9 @@ pub async fn create(
     Json(req): Json<Upload>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
-    let name = req.name.trim().to_owned();
-    if name.is_empty() || name.len() > 100 {
-        return Err(ApiError::bad_request("name: 1 to 100 characters"));
-    }
-
-    let now = state.clock.now();
-    let p = parse(&req.chain_pem, &req.key_pem, now.0).map_err(ApiError::bad_request)?;
-    let id = CertificateId::new();
-    let sealed_key =
-        state.envelope.seal(req.key_pem.as_bytes(), &certificate_aad(id)).map_err(DomainError::internal)?;
-    let cert = TlsCertificate {
-        id,
-        workspace_id: ws,
-        name,
-        domains: p.domains,
-        issuer: p.issuer,
-        not_before: Timestamp(p.not_before),
-        not_after: Timestamp(p.not_after),
-        fingerprint: p.fingerprint,
-        chain_pem: p.chain_pem,
-        sealed_key,
-        created_by: caller.principal(),
-        created_at: now,
-        updated_at: now,
-    };
-    state.store.put_certificate(&cert).await?;
+    let upload = UploadParts { name: &req.name, chain_pem: &req.chain_pem, key_pem: &req.key_pem };
+    let cert = state.certificates.upload(ws, upload, caller.principal()).await?;
+    let id = cert.id;
     caller
         .audit(
             forge_core::audit_actions::CERTIFICATE_UPLOAD,
@@ -154,7 +122,7 @@ pub async fn create(
         )
         .await;
 
-    Ok((StatusCode::CREATED, Json(view(&cert, &[], now))))
+    Ok((StatusCode::CREATED, Json(view(&cert, &[], cert.created_at))))
 }
 
 pub async fn delete(
@@ -164,12 +132,7 @@ pub async fn delete(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
-    let cert = load(&state, ws, &id).await.map_err(|_| ApiError::not_found("certificate not found"))?;
-    if let Some(users) = usage(&state, &caller, true).await?.get(&cert.id.to_string()) {
-        return Err(ApiError::conflict(format!("used by {}; switch those endpoints first", users.join(", "))));
-    }
-
-    state.store.delete_certificate(cert.id).await?;
+    let cert = state.certificates.delete(ws, &id).await?;
     caller
         .audit(
             forge_core::audit_actions::CERTIFICATE_DELETE,

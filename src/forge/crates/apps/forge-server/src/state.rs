@@ -878,6 +878,14 @@ impl Services {
             audit: audit.clone(),
             envelope: envelope.clone(),
             endpoints,
+            certificates: Arc::new(forge_ingress::tls_certificates::Certificates::new(
+                Arc::new(platform.store.clone()),
+                Arc::new(platform.store.clone()),
+                platform.clock.clone(),
+                envelope.clone(),
+            )),
+            bindings: Arc::new(platform.store.clone()),
+            resolver: Arc::new(platform.store.clone()),
             telemetry: telemetry.clone(),
             swarm: swarm.clone(),
         });
