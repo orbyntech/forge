@@ -10,6 +10,7 @@ import {
 
 import { ApiError, api, get, post } from "./client";
 import type { Job } from "./types";
+import { keys } from "./keys";
 
 const enc = encodeURIComponent;
 
@@ -188,7 +189,7 @@ export interface StackTemplate {
   variables: TemplateVariable[];
 }
 
-/** Query keys for stack data that is not under `["stacks"]`. */
+/** Query keys for stack data that is not under `keys.stacks`. */
 export const stackKeys = {
   templates: () => ["stack-templates"] as const,
 };
@@ -576,13 +577,13 @@ export async function stackLogs(
 
 function useAction<A, R>(
   fn: (a: A) => Promise<R>,
-  keys: QueryKey[] = [["stacks"], ["stack"], ["jobs"], ["services"]],
+  invalidate: QueryKey[] = [keys.stacks, keys.stack, keys.jobs, keys.services],
 ) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSuccess: async () => {
-      await Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: k })));
+      await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: k })));
     },
   });
 }
@@ -726,7 +727,7 @@ export const useExposeStack = () =>
       const o = isObj(r) ? r : {};
       return { site: o.site, next: s(o.next) };
     },
-    [["stacks"], ["stack"], ["sites"], ["ingress"]],
+    [keys.stacks, keys.stack, ["sites"], ["ingress"]],
   );
 
 // ------------------------------------------------------------------ helpers

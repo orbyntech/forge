@@ -12,6 +12,7 @@ import { type LiveState, liveState } from "../InstanceState";
 import { Badge, CopyIcon, Empty, ErrorNote, SearchInput, Select, Skeleton } from "../ui";
 import { bytesRate as rate } from "../Traffic";
 import type { LiveResponse, SiteTraffic } from "./types";
+import { keys } from "../../api/keys";
 
 
 interface Hop {
@@ -758,7 +759,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
   const navigate = useNavigate();
   const patch = (p: Partial<IngressSearch>) => void navigate({ from: "/ingress", to: "/ingress", search: (s) => ({ ...s, ...p }), replace: true });
   const q = useQuery({
-    queryKey: ["cluster-routing", clusterId],
+    queryKey: keys.clusterRouting(clusterId),
     queryFn: () => get<{ endpoints: RouteEndpoint[] }>(`/api/v1/clusters/${clusterId}/routing`),
     refetchInterval: 30_000,
   });

@@ -7,6 +7,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, get, post } from "./client";
 import { useAction } from "./hooks";
 import type { ServiceInstance } from "./types";
+import { keys } from "./keys";
 
 /** Mirrors `forge_catalog::ingress`. */
 export type IngressMode = "standalone" | "active_standby" | "active_active";
@@ -561,7 +562,7 @@ export const ingressKeys = {
   certificates: ["certificates"] as const,
   profile: (clusterId: string) => ["cluster-profile", clusterId] as const,
   live: (clusterId: string) => ["cluster-live", clusterId] as const,
-  routing: (clusterId: string) => ["cluster-routing", clusterId] as const,
+  routing: keys.clusterRouting,
 };
 
 /** Every endpoint, normalised. A failed request surfaces as `error` (never as an empty list). */
@@ -651,7 +652,7 @@ export const useSiteLog = (
 
 // ------------------------------------------------------------------ mutations
 
-const SITE_KEYS = [ingressKeys.sites, ["cluster-routing"]];
+const SITE_KEYS = [ingressKeys.sites, keys.clusterRoutingAll];
 
 export const useCreateSite = () =>
   useAction(
