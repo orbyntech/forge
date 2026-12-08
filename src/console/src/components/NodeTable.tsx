@@ -7,7 +7,8 @@ import { type MetricSample, useLatestMetrics } from "../api/hooks";
 import { nodeFacts, nodeTags, type Cluster, type OnboardingNode, type Server } from "../api/types";
 import { CancelJobButton } from "./CancelJob";
 import { onboardingName, onboardingStatus } from "./OnboardingDrawer";
-import { NodeTrafficCell, useTraffic } from "./Traffic";
+import { useTraffic } from "../api/traffic";
+import { NodeTrafficCell } from "./Traffic";
 import { Badge, Status, Table, Td, ago, bytes, time, rowOpen, Meter as Bar } from "./ui";
 
 type SortKey = "hostname" | "status" | "last_seen_at" | "role";

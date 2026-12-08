@@ -1,7 +1,8 @@
 import { Activity, Globe } from "lucide-react";
 
 import { IpTag } from "../IpTag";
-import { bytesRate, useTraffic } from "../Traffic";
+import { useTraffic } from "../../api/traffic";
+import { bytesRate } from "../Traffic";
 import { Badge, Empty, Status, ago, Meter } from "../ui";
 import type { LiveResponse, ProfileResponse } from "./types";
 

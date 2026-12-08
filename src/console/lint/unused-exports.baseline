@@ -189,6 +189,8 @@ src/api/swarm.ts normServiceSwarm
 src/api/swarm.ts normStackSwarm
 src/api/swarm.ts normSwarmView
 src/api/swarm.ts swarmKeys
+src/api/traffic.ts Flow
+src/api/traffic.ts TrafficReport
 src/api/types.ts CheckedFacts
 src/api/types.ts ConsoleUrl
 src/api/types.ts DeviceMount
@@ -277,9 +279,6 @@ src/components/Pins.tsx usePinToggle
 src/components/PlacementDialog.tsx PlacementRole
 src/components/SettingsLayout.tsx SettingsSection
 src/components/TagEditor.tsx TagChips
-src/components/Traffic.tsx Flow
-src/components/Traffic.tsx NodeFlow
-src/components/Traffic.tsx TrafficReport
 src/components/TreeMultiSelect.tsx TreeLeaf
 src/components/TreeMultiSelect.tsx TreeSection
 src/components/TreeMultiSelect.tsx emptyTreeSelection

@@ -8,7 +8,8 @@ import type { Cluster, Server as Node } from "../api/types";
 import { useTerminals } from "../app/terminals";
 import { errorText, useToast } from "../app/toast";
 import { ClusterWizard } from "../components/setup/ClusterWizard";
-import { NodeTrafficCell, bytesRate, useTraffic } from "../components/Traffic";
+import { useTraffic } from "../api/traffic";
+import { NodeTrafficCell, bytesRate } from "../components/Traffic";
 import { Button, RowMenu, type RowAction, Empty, Mono, PageHeader, Panel, Stat, Status, Table, Td, ago, useRowMenu } from "../components/ui";
 
 const DAY = 86_400_000;
