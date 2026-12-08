@@ -6,6 +6,7 @@ use std::path::Path;
 use forge_catalog::AppSpec;
 
 use super::*;
+use crate::error::{AgentError, AgentResult};
 
 //
 // Every native app runs as its own system account, named after it
@@ -88,7 +89,7 @@ pub(crate) fn nologin_shell() -> &'static str {
 /// An app's account if it exists: the candidate name that carries Forge's
 /// mark for this app and has the shape Forge gives it. Two such accounts
 /// mean someone imitated one: refused.
-pub(crate) async fn find_account(environment: &str, app: &str) -> Result<Option<(String, Account)>, String> {
+pub(crate) async fn find_account(environment: &str, app: &str) -> AgentResult<Option<(String, Account)>> {
     let mark = forge_catalog::apps::app_user_mark(environment, app);
     let home = forge_catalog::apps::app_home(environment, app);
     let mut found = Vec::new();
@@ -105,31 +106,33 @@ pub(crate) async fn find_account(environment: &str, app: &str) -> Result<Option<
     match found.len() {
         0 => Ok(None),
         1 => Ok(found.pop()),
-        _ => Err(format!(
+        _ => Err(AgentError::exists(format!(
             "more than one account claims to be {environment}-{app}'s ({}); remove the one Forge did not create",
             found.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ")
-        )),
+        ))),
     }
 }
 
-pub(crate) async fn find_user(spec: &AppSpec) -> Result<Option<String>, String> {
+pub(crate) async fn find_user(spec: &AppSpec) -> AgentResult<Option<String>> {
     Ok(find_account(&spec.environment, &spec.name).await?.map(|(n, _)| n))
 }
 
 /// The account a native app runs as on this node, for running file
 /// operations on its folder as it (D-083): name, uid and gid. Never taken
 /// from a request; resolved here from the environment and app name.
-pub async fn app_account(environment: &str, app: &str) -> Result<(String, u32, u32), String> {
+pub async fn app_account(environment: &str, app: &str) -> AgentResult<(String, u32, u32)> {
     use std::os::unix::fs::MetadataExt;
 
     let Some((name, a)) = find_account(environment, app).await? else {
-        return Err(format!("{environment}/{app} has no account on this node yet; deploy the app first"));
+        return Err(AgentError::not_found(format!(
+            "{environment}/{app} has no account on this node yet; deploy the app first"
+        )));
     };
 
     // Fail closed: the folder must exist as a real directory of that account.
     match std::fs::symlink_metadata(&a.home) {
         Ok(m) if m.is_dir() && m.uid() == a.uid => Ok((name, a.uid, a.gid)),
-        _ => Err(format!("{} is missing or not {name}'s folder; deploy the app again", a.home)),
+        _ => Err(AgentError::not_found(format!("{} is missing or not {name}'s folder; deploy the app again", a.home))),
     }
 }
 
@@ -146,30 +149,30 @@ pub(crate) const APP_STORES: &str = "/var/lib/forge-app-store";
 
 /// Creates the app's store (0700, owned by the app) under root-owned,
 /// traversable parents. An existing one must be a real folder owned by it.
-pub fn ensure_app_store(environment: &str, app: &str, uid: u32, gid: u32) -> Result<String, String> {
+pub fn ensure_app_store(environment: &str, app: &str, uid: u32, gid: u32) -> AgentResult<String> {
     use std::os::unix::fs::MetadataExt;
     mkdir(APP_STORES, 0o711)?;
     mkdir(&format!("{APP_STORES}/{environment}"), 0o711)?;
     let dir = app_store(environment, app);
     match std::fs::symlink_metadata(&dir) {
         Ok(m) if m.is_dir() && m.uid() == uid => return Ok(dir),
-        Ok(_) => return Err(format!("{dir} is not the app's own folder; remove it and try again")),
+        Ok(_) => return Err(AgentError::busy(format!("{dir} is not the app's own folder; remove it and try again"))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("{dir}: {e}")),
+        Err(e) => return Err(AgentError::io(&dir, e)),
     }
 
-    std::fs::create_dir(&dir).map_err(|e| format!("{dir}: {e}"))?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{dir}: {e}"))?;
+    std::fs::create_dir(&dir).map_err(|e| AgentError::io(&dir, e))?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| AgentError::io(&dir, e))?;
 
     // Just created by root in a root-owned parent: no link can stand in its place.
-    std::os::unix::fs::lchown(&dir, Some(uid), Some(gid)).map_err(|e| format!("{dir}: {e}"))?;
+    std::os::unix::fs::lchown(&dir, Some(uid), Some(gid)).map_err(|e| AgentError::io(&dir, e))?;
 
     Ok(dir)
 }
 
 /// Renames the account an older Forge created (`fa-<app>-<hash>`) to the
 /// readable name. The uid stays, so every file the app owns stays its own.
-pub(crate) async fn rename_legacy(spec: &AppSpec, legacy: &str, new: &str) -> Result<(), String> {
+pub(crate) async fn rename_legacy(spec: &AppSpec, legacy: &str, new: &str) -> AgentResult<()> {
     // `usermod -l` refuses while the account runs processes.
     if has_systemd() {
         let unit = spec.unit();
@@ -191,7 +194,7 @@ pub(crate) async fn rename_legacy(spec: &AppSpec, legacy: &str, new: &str) -> Re
 
 /// Creates, adopts or renames the app's account and prepares its home.
 /// Returns the account name.
-pub(crate) async fn ensure_user(spec: &AppSpec) -> Result<String, String> {
+pub(crate) async fn ensure_user(spec: &AppSpec) -> AgentResult<String> {
     let user = match find_user(spec).await? {
         Some(u) => u,
         None => {
@@ -205,11 +208,11 @@ pub(crate) async fn ensure_user(spec: &AppSpec) -> Result<String, String> {
             }
 
             let Some(name) = free else {
-                return Err(format!(
+                return Err(AgentError::exists(format!(
                     "the account names for {} ({}) belong to accounts Orbyn Forge did not create; rename or remove them",
                     spec.key(),
                     spec.user_candidates().join(", ")
-                ));
+                )));
             };
 
             let legacy = spec.legacy_user();
@@ -271,9 +274,9 @@ pub(crate) async fn remove_app_store(spec: &AppSpec) {
 }
 
 /// The env file of a native app: root and the app's own group may read it.
-pub(crate) async fn write_app_env(spec: &AppSpec, user: &str) -> Result<(), String> {
+pub(crate) async fn write_app_env(spec: &AppSpec, user: &str) -> AgentResult<()> {
     write(&spec.env_path(), &spec.env_file(), 0o600)?;
     sh("chown", &[&format!("root:{user}"), &spec.env_path()]).await?;
 
-    std::fs::set_permissions(spec.env_path(), std::fs::Permissions::from_mode(0o640)).map_err(|e| e.to_string())
+    std::fs::set_permissions(spec.env_path(), std::fs::Permissions::from_mode(0o640)).map_err(AgentError::from)
 }

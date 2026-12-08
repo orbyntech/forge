@@ -190,13 +190,13 @@ async fn a_refused_pull_fails_at_once_and_names_the_host() {
         fake_docker(dir.path(), "500 Internal Server Error", "{\"message\":\"error from registry: unauthorized\"}");
     let auth = RegistryAuth("c2VjcmV0LXRva2Vu".into());
 
-    let e = pull(&socket, "ghcr.io/acme/app", "1", Some(&auth)).await.unwrap_err();
+    let e = pull(&socket, "ghcr.io/acme/app", "1", Some(&auth)).await.unwrap_err().to_string();
     assert_eq!(seen.lock().unwrap().len(), 1, "no retry");
     assert!(e.contains("ghcr.io") && e.contains("refused the credentials"), "{e}");
     assert!(e.contains("unauthorized"), "Docker's own words stay: {e}");
     assert!(!e.contains("c2VjcmV0LXRva2Vu"), "{e}");
 
-    let e = pull(&socket, "ghcr.io/acme/app", "1", None).await.unwrap_err();
+    let e = pull(&socket, "ghcr.io/acme/app", "1", None).await.unwrap_err().to_string();
     assert!(e.contains("add a registry for ghcr.io"), "{e}");
 }
 
@@ -265,7 +265,7 @@ fn launcher_folder_refuses_a_symlink_planted_by_the_app_user() {
     let target = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(target.path(), home.path().join(".forge")).unwrap();
     let h = home.path().to_str().unwrap();
-    let err = open_forge_dir(h, true, me()).unwrap_err();
+    let err = open_forge_dir(h, true, me()).unwrap_err().to_string();
     assert!(err.contains("symlink"), "{err}");
     assert!(open_forge_dir(h, false, me()).is_err());
 
@@ -277,7 +277,7 @@ fn launcher_folder_refuses_a_symlink_planted_by_the_app_user() {
 fn launcher_folder_refuses_a_folder_owned_by_someone_else() {
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir(home.path().join(".forge")).unwrap();
-    let err = open_forge_dir(home.path().to_str().unwrap(), true, me().wrapping_add(1)).unwrap_err();
+    let err = open_forge_dir(home.path().to_str().unwrap(), true, me().wrapping_add(1)).unwrap_err().to_string();
     assert!(err.contains("not owned by root"), "{err}");
 }
 

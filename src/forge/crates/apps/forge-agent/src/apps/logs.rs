@@ -4,6 +4,7 @@ use forge_catalog::{AppSpec, Runtime};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::error::{AgentError, AgentResult};
 
 /// How long one `follow` segment runs; the console chains segments.
 pub(crate) const FOLLOW_SEGMENT: std::time::Duration = std::time::Duration::from_secs(50);
@@ -19,8 +20,8 @@ pub(crate) const FOLLOW_KEEP: usize = 64 * 1024;
 ///
 /// Returns `{cursor, lines, state}`: where to continue, and this segment's
 /// lines (capped) so none are lost between segments.
-pub async fn follow(spec: &AppSpec, cursor: &str, emit: &(dyn Fn(&str) + Sync)) -> Result<Value, String> {
-    spec.validate()?;
+pub async fn follow(spec: &AppSpec, cursor: &str, emit: &(dyn Fn(&str) + Sync)) -> AgentResult<Value> {
+    spec.validate().map_err(AgentError::Invalid)?;
     let deadline = tokio::time::Instant::now() + FOLLOW_SEGMENT;
     let mut cursor = cursor.to_owned();
     let mut kept = String::new();
@@ -60,7 +61,7 @@ pub async fn follow(spec: &AppSpec, cursor: &str, emit: &(dyn Fn(&str) + Sync)) 
 }
 
 /// systemd journal of the unit, after the cursor (first poll: last 200 lines).
-pub(crate) async fn follow_journal(spec: &AppSpec, cursor: &mut String) -> Result<String, String> {
+pub(crate) async fn follow_journal(spec: &AppSpec, cursor: &mut String) -> AgentResult<String> {
     let unit = format!("{}.service", spec.unit());
     let mut args = vec!["-u", unit.as_str(), "--no-pager", "-o", "short-iso", "--show-cursor"];
     let after;
@@ -107,7 +108,7 @@ pub(crate) fn follow_file(spec: &AppSpec, cursor: &mut String) -> String {
 /// Docker logs in the window since the last poll. The cursor is the end of
 /// the previous window (Unix seconds); a missing container yields nothing
 /// and the window waits for it to come back.
-pub(crate) async fn follow_container(spec: &AppSpec, cursor: &mut String) -> Result<String, String> {
+pub(crate) async fn follow_container(spec: &AppSpec, cursor: &mut String) -> AgentResult<String> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let since = cursor.parse::<f64>().unwrap_or(now - 3600.0);
     let first = cursor.is_empty();
@@ -136,7 +137,7 @@ pub(crate) async fn native_logs(spec: &AppSpec, tail: u32) -> String {
             &["-u", &format!("{}.service", spec.systemd_unit()), "-n", &n, "--no-pager", "-o", "short-iso"],
         )
         .await
-        .unwrap_or_else(|e| e)
+        .unwrap_or_else(|e| e.to_string())
     } else {
         let text = std::fs::read_to_string(log_path(spec)).unwrap_or_default();
         let lines: Vec<&str> = text.lines().collect();
