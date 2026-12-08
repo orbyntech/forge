@@ -457,6 +457,12 @@ mod tests {
     }
 
     #[test]
+    fn note_bodies_keep_their_wire_form() {
+        assert_eq!(note_body("on it".into()).ok(), Some(json!({ "note": "on it" })));
+        assert_eq!(note_body(String::new()).ok(), Some(json!({ "note": "" })));
+    }
+
+    #[test]
     fn specs_read_as_conditions() {
         let spec = json!({
             "trigger": { "kind": "threshold", "cmp": "gt", "value": 90.0 },
