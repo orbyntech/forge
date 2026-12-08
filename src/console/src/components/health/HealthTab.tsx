@@ -194,21 +194,25 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
   const dirty = !!base && !!draft && json !== base.json;
 
   // Load the stored policy; follow server changes only while there is no draft.
-  useEffect(() => {
+  // Adjusted during render when new server data arrives, so it reads the
+  // current draft and mode.
+  const [seenData, setSeenData] = useState<typeof q.data>();
+  if (q.data && q.data !== seenData) {
     const d = q.data;
-    if (!d) return;
+    setSeenData(d);
+
     if (!base || (!dirty && d.updated_at !== base.updated_at)) {
       const next = toDraft(d.policy);
       setDraft(next);
       setBase({ json: JSON.stringify(toPolicy(next)), updated_at: d.updated_at });
+
       if (mode === "yaml") {
         setYamlText(toYaml(next));
         setYamlKey((k) => k + 1);
         setYamlErrors([]);
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- adopt new server data only; local edits must not re-run it (U7)
-  }, [q.data]);
+  }
 
   useEffect(() => onDirtyChange?.(dirty || yamlErrors.length > 0), [dirty, yamlErrors.length, onDirtyChange]);
 
@@ -220,13 +224,17 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
   const checking = dirty && v.pending;
 
   // Open the editor of every check that has an error, so nothing is hidden.
-  useEffect(() => {
-    if (!draft || errors.length === 0) return;
-    const keys: string[] = [];
-    for (const p of PURPOSES) draft[p].forEach((c, i) => errors.some((e) => e.field === `${p}[${i}]` || e.field.startsWith(`${p}[${i}].`)) && keys.push(c.key));
-    if (keys.some((k) => !editing.has(k))) setEditing((s) => new Set([...s, ...keys]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- expand on new errors only; `draft` and `editing` are read, not watched (U7)
-  }, [errors]);
+  // Adjusted during render when a new validation result arrives.
+  const [seenErrors, setSeenErrors] = useState<HealthFieldError[]>();
+  if (live?.errors !== seenErrors) {
+    setSeenErrors(live?.errors);
+
+    if (draft && errors.length > 0) {
+      const keys: string[] = [];
+      for (const p of PURPOSES) draft[p].forEach((c, i) => errors.some((e) => e.field === `${p}[${i}]` || e.field.startsWith(`${p}[${i}].`)) && keys.push(c.key));
+      if (keys.some((k) => !editing.has(k))) setEditing((s) => new Set([...s, ...keys]));
+    }
+  }
 
   if (q.isLoading || (!draft && !q.error)) return <Skeleton rows={6} />;
   if (q.error || !draft || !policy) {
