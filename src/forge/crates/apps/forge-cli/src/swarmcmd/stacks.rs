@@ -1,5 +1,6 @@
 //! `forge swarm stacks`: stacks deployed to a swarm, their tasks and revisions.
 
+use forge_api_types::swarm::SwarmDeployInput;
 use serde_json::{Value, json};
 
 use crate::Global;
@@ -163,7 +164,7 @@ pub(super) fn ps_rows(status: &Value, all: bool) -> Vec<Value> {
 
 /// The body of `POST /api/v1/stacks/{id}/swarm/deploy`.
 pub(super) fn deploy_body(revision: Option<i64>) -> Result<Value> {
-    Ok(json!({ "revision": revision }))
+    Ok(serde_json::to_value(SwarmDeployInput { revision })?)
 }
 
 /// A plain line diff (longest common subsequence).

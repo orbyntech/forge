@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
+use forge_api_types::stack::PlanInput;
 use forge_catalog::stack_doc::{self, StackDoc};
 use serde_json::{Value, json};
 
@@ -121,7 +122,12 @@ fn load(args: &StackDocArgs) -> Result<Loaded> {
 
 /// The body of `POST /api/v1/stacks/plan` and `/stacks/apply`.
 fn body(l: &Loaded, args: &StackDocArgs) -> Result<Value> {
-    Ok(json!({ "document": l.document, "compose": l.compose, "env": l.env, "environment": args.environment }))
+    Ok(serde_json::to_value(PlanInput {
+        document: l.document.clone(),
+        compose: Some(l.compose.clone()),
+        env: l.env.clone(),
+        environment: args.environment.clone(),
+    })?)
 }
 
 /// A refused request (400) exits 1; other errors keep their class.

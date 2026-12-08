@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use clap::{Subcommand, ValueEnum};
+use forge_api_types::swarm::JoinInput;
+use forge_core::swarm::MemberRole;
 use reqwest::Method;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -12,6 +14,7 @@ use crate::Global;
 use crate::admincmd::{cluster_id, enc, node_id};
 use crate::cmds::{confirm, wait_jobs};
 use crate::error::{CliError, Result};
+use crate::rescmd::response_id;
 use crate::{connect, target};
 
 use super::common::{WaitFlags, job_or_wait, pairs, show};
@@ -178,8 +181,12 @@ pub(super) fn join_body(
     default_addr_pool: Vec<String>,
     autolock: bool,
 ) -> Result<Value> {
-    Ok(json!({
-        "server_id": server_id, "role": role, "advertise_addr": advertise_addr,
-        "default_addr_pool": default_addr_pool, "autolock": autolock,
-    }))
+    let server_id = response_id(&server_id)?;
+
+    let role = match role {
+        Role::Manager => MemberRole::Manager,
+        Role::Worker => MemberRole::Worker,
+    };
+
+    Ok(serde_json::to_value(JoinInput { server_id, role, advertise_addr, default_addr_pool, autolock })?)
 }

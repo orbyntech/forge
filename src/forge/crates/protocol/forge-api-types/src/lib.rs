@@ -12,3 +12,5 @@ pub mod log;
 pub mod project;
 pub mod service;
 pub mod silence;
+pub mod stack;
+pub mod swarm;

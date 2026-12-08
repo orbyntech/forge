@@ -406,14 +406,6 @@ pub async fn stack_get(
     }))
 }
 
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SwarmDeployInput {
-    /// Revision to deploy (default: the latest). An older one rolls back.
-    #[serde(default)]
-    pub revision: Option<i64>,
-}
-
 /// Starts a `swarm.stack` job (also used by `POST /stacks/{id}/deploy` and
 /// `/down` for stacks in a Swarm cluster).
 pub(super) async fn start(state: &StacksArea, caller: &Caller, stack: &Stack, action: StackAction) -> ApiResult<Job> {
@@ -465,7 +457,7 @@ pub async fn stack_deploy(
     State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
-    Json(req): Json<SwarmDeployInput>,
+    Json(req): Json<forge_api_types::swarm::SwarmDeployInput>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let (stack, _) = swarm_stack(&state, id).await?;
     let revision = req.revision.unwrap_or(stack.revision);

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+pub use forge_api_types::swarm::JoinInput;
 use forge_catalog::swarm::{Availability, SwarmNode};
 use forge_core::model::{Job, NewJob};
 use forge_core::swarm::MemberRole;
@@ -36,24 +37,6 @@ pub async fn get(
 ) -> ApiResult<Json<SwarmView>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     Ok(Json(state.swarm.view(id, &caller.principal().to_string()).await?))
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct JoinInput {
-    #[schemars(with = "String")]
-    pub server_id: ServerId,
-    /// `manager` or `worker`; the first node is always a manager.
-    #[schemars(with = "String")]
-    pub role: MemberRole,
-    /// IP address or interface other nodes reach this one on.
-    #[serde(default)]
-    pub advertise_addr: Option<String>,
-    /// Overlay address pools (CIDR), first node only.
-    #[serde(default)]
-    pub default_addr_pool: Vec<String>,
-    /// Lock manager keys at rest, first node only.
-    #[serde(default)]
-    pub autolock: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -84,7 +67,7 @@ pub async fn join(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
-    Json(req): Json<JoinInput>,
+    Json(req): Json<forge_api_types::swarm::JoinInput>,
 ) -> ApiResult<(StatusCode, Json<JoinStarted>)> {
     Ok((StatusCode::ACCEPTED, Json(start_join(&state, &caller, id, req).await?)))
 }

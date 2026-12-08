@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use forge_api_types::stack::PlanInput;
 use forge_catalog::stack_doc::{self, MAX_HEALTH_TIMEOUT, MIN_HEALTH_TIMEOUT, RolloutOrder, StackDoc};
 use forge_catalog::stacks as cat;
 use forge_core::model::{Environment, NewJob};
@@ -38,24 +39,6 @@ use crate::stacks::{Plan, open_env, preview};
 const AUDIT_PLAN: &str = "stack.plan";
 /// Audit action of the rollout start (the existing deploy action).
 const AUDIT_DEPLOY: &str = forge_core::audit_actions::STACK_DEPLOY;
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlanInput {
-    /// The `forge.stack.yaml` text.
-    pub document: String,
-    /// The compose file's text (`spec.compose.file`); omitted with
-    /// `spec.compose.inline`.
-    #[serde(default)]
-    pub compose: Option<String>,
-    /// The `.env` file's text (`spec.compose.envFile`); omitted keeps the
-    /// stored variables of an existing stack.
-    #[serde(default)]
-    pub env: Option<String>,
-    /// Apply to this environment instead of `metadata.environment`.
-    #[serde(default)]
-    pub environment: Option<String>,
-}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -276,7 +259,7 @@ pub async fn plan(
     State(state): State<StacksState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(input): Json<PlanInput>,
+    Json(input): Json<forge_api_types::stack::PlanInput>,
 ) -> ApiResult<Json<PlanView>> {
     let p = prepare(&state, &caller, ws, input).await?;
     let next = ports(&state).revision_next(&state.envelope, p.existing.as_ref(), &p.compose, &p.env).await?;

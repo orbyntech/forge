@@ -162,22 +162,11 @@ pub async fn deploy(
     Ok((StatusCode::ACCEPTED, Json(jobs)))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ServiceInput {
-    #[schemars(with = "String")]
-    pub server_id: ServerId,
-    /// `start`, `stop`, `restart` or `pull`.
-    pub action: String,
-    #[serde(default)]
-    pub services: Vec<String>,
-}
-
 pub async fn services(
     State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
-    Json(input): Json<ServiceInput>,
+    Json(input): Json<forge_api_types::stack::ServiceInput>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let stack = load(&state, id).await?;
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
@@ -283,23 +272,11 @@ pub async fn logs(
     }
 }
 
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct DownInput {
-    /// Also remove the stack's named volumes (their data is lost).
-    #[serde(default)]
-    pub volumes: bool,
-    /// Only this node; default all.
-    #[serde(default)]
-    #[schemars(with = "Option<String>")]
-    pub server_id: Option<ServerId>,
-}
-
 pub async fn down(
     State(state): State<StacksState>,
     caller: Caller,
     Path(id): Path<StackId>,
-    Json(input): Json<DownInput>,
+    Json(input): Json<forge_api_types::stack::DownInput>,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
     let stack = load(&state, id).await?;
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
