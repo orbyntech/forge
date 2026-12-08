@@ -5,30 +5,33 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::error::{AgentError, AgentResult};
+
 pub const MAX_TARGETS: usize = 32;
 const TCP_DEFAULT_PORT: u16 = 22;
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Splits `host`, `host:port` or `[v6]:port` and validates the host.
-pub fn parse_target(t: &str) -> Result<(String, Option<u16>), String> {
+pub fn parse_target(t: &str) -> AgentResult<(String, Option<u16>)> {
     let (host, port) = if let Some(rest) = t.strip_prefix('[') {
-        let (h, p) = rest.split_once(']').ok_or("bad IPv6 target")?;
+        let (h, p) = rest.split_once(']').ok_or_else(|| AgentError::invalid("bad IPv6 target"))?;
         (h, p.strip_prefix(':'))
     } else if t.matches(':').count() == 1 {
-        let (h, p) = t.split_once(':').ok_or("bad target")?;
+        let (h, p) = t.split_once(':').ok_or_else(|| AgentError::invalid("bad target"))?;
         (h, Some(p))
     } else {
         (t, None)
     };
 
-    let port = port.map(|p| p.parse::<u16>().map_err(|_| format!("bad port in `{t}`"))).transpose()?;
+    let port =
+        port.map(|p| p.parse::<u16>().map_err(|_| AgentError::invalid(format!("bad port in `{t}`")))).transpose()?;
 
     if host.is_empty()
         || host.len() > 253
         || host.starts_with('-')
         || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'_'))
     {
-        return Err(format!("invalid target `{t}`"));
+        return Err(AgentError::invalid(format!("invalid target `{t}`")));
     }
 
     Ok((host.to_owned(), port))
@@ -111,7 +114,7 @@ async fn tcp(host: &str, port: u16, count: u32) -> PingStats {
 async fn one(target: String, count: u32) -> Value {
     let (host, port) = match parse_target(&target) {
         Ok(v) => v,
-        Err(e) => return json!({ "target": target, "reachable": false, "error": e }),
+        Err(e) => return json!({ "target": target, "reachable": false, "error": e.to_string() }),
     };
 
     let t0 = Instant::now();
@@ -138,9 +141,9 @@ async fn one(target: String, count: u32) -> Value {
 }
 
 /// Probes every target concurrently.
-pub async fn run(targets: &[String], count: u32) -> Result<Value, String> {
+pub async fn run(targets: &[String], count: u32) -> AgentResult<Value> {
     if targets.is_empty() || targets.len() > MAX_TARGETS {
-        return Err(format!("between 1 and {MAX_TARGETS} targets"));
+        return Err(AgentError::invalid(format!("between 1 and {MAX_TARGETS} targets")));
     }
 
     let count = count.clamp(1, 10);
@@ -183,5 +186,14 @@ mod tests {
         tokio::spawn(async move { while l.accept().await.is_ok() {} });
         let st = tcp("127.0.0.1", port, 2).await;
         assert_eq!((st.sent, st.received), (2, 2));
+    }
+
+    /// The refusals of a probe target, as the control plane shows them.
+    #[test]
+    fn target_refusals_are_pinned() {
+        let e = |t: &str| parse_target(t).unwrap_err().to_string();
+        assert_eq!(e("[::1"), "bad IPv6 target");
+        assert_eq!(e("host:http"), "bad port in `host:http`");
+        assert_eq!(e("-x"), "invalid target `-x`");
     }
 }

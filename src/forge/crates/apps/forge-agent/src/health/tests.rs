@@ -408,14 +408,14 @@ fn a_pushed_policy_replaces_the_descriptor_of_a_deployed_app() {
     };
 
     // Not deployed here: refused.
-    assert!(apply_in(dir.path(), &spec("api", 9)).unwrap_err().contains("not deployed"));
+    assert!(apply_in(dir.path(), &spec("api", 9)).unwrap_err().to_string().contains("not deployed"));
     save(dir.path(), &svc("api", Some(8080))).unwrap();
     assert_eq!(apply_in(dir.path(), &spec("api", 9)).unwrap()["revision"], 42);
     let d = load_all(dir.path()).pop().unwrap();
     assert_eq!((d.revision, d.policy.liveness.len(), d.default_checks), (42, 1, true));
 
     // An invalid policy and a bad name are refused.
-    assert!(apply_in(dir.path(), &spec("api", 0)).unwrap_err().contains("invalid health policy"));
+    assert!(apply_in(dir.path(), &spec("api", 0)).unwrap_err().to_string().contains("invalid health policy"));
     assert!(apply_in(dir.path(), &spec("../x", 9)).is_err());
 }
 
@@ -546,4 +546,17 @@ fn reports_carry_changes_and_keepalives_only() {
 
     let changed = r.drain();
     assert!(changed.iter().all(|h| h.state == "failing" && h.check == "default"), "{changed:?}");
+}
+
+/// The refusals of a health policy, as the control plane shows them.
+#[test]
+fn health_policy_refusals_are_pinned() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = |spec: &str| apply_in(dir.path(), spec).unwrap_err().to_string();
+    assert!(e("{").starts_with("invalid health spec: "));
+    let api = serde_json::json!({
+        "environment": "uat", "name": "api", "runtime": "systemd", "listen_port": 8080, "revision": 42,
+        "policy": { "liveness": [{ "name": "live", "probe": { "type": "tcp", "port": 9 } }] }
+    });
+    assert_eq!(e(&api.to_string()), "uat/api is not deployed on this node");
 }

@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::container_exec::{ExecPipe, Slot};
+use crate::error::{AgentError, AgentResult};
 use crate::link::Endpoint;
 use crate::tunnel::{ControlStream, dial_control, guard, now_ms};
 
@@ -33,11 +34,11 @@ const DRAIN: Duration = Duration::from_secs(5);
 /// `pipe` is the helper's answer: on error the reason goes to the console.
 pub async fn run(
     x: ContainerExecOpen,
-    pipe: Result<ExecPipe, String>,
+    pipe: AgentResult<ExecPipe>,
     slot: Slot,
     endpoint: Endpoint,
     tls: Arc<ClientConfig>,
-) -> Result<Value, String> {
+) -> AgentResult<Value> {
     let path = format!("{}{}", forge_proto::paths::EXEC, x.session_id);
     let ControlStream { up, mut down, sender, conn_task } =
         dial_control(&endpoint, tls, &path, TOKEN_HEADER, &x.stream_token).await?;
@@ -45,7 +46,7 @@ pub async fn run(
     let pipe = match pipe {
         Ok(p) => p,
         Err(e) => {
-            let _ = up.send(Bytes::from(Frame::Error(e.clone()).encode())).await;
+            let _ = up.send(Bytes::from(Frame::Error(e.to_string()).encode())).await;
             drop(up);
 
             // Let the control plane read it; it ends the stream then.
@@ -58,7 +59,7 @@ pub async fn run(
 
     if up.send(Bytes::from(Frame::Ready.encode())).await.is_err() {
         conn_task.abort();
-        return Err("the control plane closed the stream".into());
+        return Err(AgentError::failed("the control plane closed the stream"));
     }
 
     let idle = Duration::from_secs(u64::from(x.idle_secs));

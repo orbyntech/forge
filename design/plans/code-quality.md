@@ -589,6 +589,14 @@ returns a specific error code for at least not-found and denied.
 
 Count with: `grep -rn "Result<[^>]*, String>" src --include=*.rs --exclude-dir=target | wc -l`.
 
+**Status (track 2, 2026-12-08):** agent part done in code: `forge-agent`
+has `AgentError` (`error.rs`) with the kinds of step 1, and every module
+uses it (#260, #267, #274, #279, #283, #286 and the follow-up). What is left
+keeps `String` on purpose: the `CommandExecutor` trait (`forge-server`'s
+tests implement it) and the wire text. Open: step 2 (a not-found and denied
+`RefusalCode` in `forge-proto`, mapped by the server), which is track 1's,
+and the `forge-catalog` validators, whose callers are in `forge-server`.
+
 ---
 
 ## R2. Actions, ops, statuses and OS names as strings

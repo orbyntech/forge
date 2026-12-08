@@ -7,6 +7,7 @@ use forge_proto::Command;
 use forge_proto::messages::{RefusalCode, SignedCommand};
 use serde_json::{Value, json};
 
+use crate::error::AgentError;
 use crate::helper::{HelperRequest, HelperResponse};
 use crate::service::ServiceManager;
 
@@ -204,14 +205,14 @@ impl CommandExecutor for LocalExecutor {
                 let state = self.services.status(&s.name).await?;
                 Ok(json!({ "name": s.name, "state": state }))
             }
-            Command::NetProbe(p) => crate::probe::run(&p.targets, p.count).await,
+            Command::NetProbe(p) => Ok(crate::probe::run(&p.targets, p.count).await?),
             // Handled by the agent loop, which owns the running operations.
             Command::CancelAction(_) => Err("cancel is handled by the agent, not the executor".into()),
             Command::ProcessList(p) => {
                 let (sort, limit, filter) = (p.sort.clone(), p.limit, p.filter.chars().take(100).collect::<String>());
-                tokio::task::spawn_blocking(move || crate::processes::snapshot(&sort, limit, &filter))
+                Ok(tokio::task::spawn_blocking(move || crate::processes::snapshot(&sort, limit, &filter))
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(AgentError::from)?)
             }
             // A new health policy for a deployed app (D-085). The agent keeps
             // it for its own HTTP and TCP checks; the helper gets the signed
@@ -232,7 +233,7 @@ impl CommandExecutor for LocalExecutor {
                     }
                 }
 
-                crate::health::apply(&a.spec_json)
+                Ok(crate::health::apply(&a.spec_json)?)
             }
             _ => {
                 // Never forward anything the helper would refuse.
