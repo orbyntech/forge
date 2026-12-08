@@ -1008,7 +1008,7 @@ mod tests {
         forge_core::model::ServiceInstance {
             service_id: ServiceId::new(),
             server_id: ServerId::new(),
-            role: "active".into(),
+            role: forge_core::model::InstanceRole::Active,
             status: status.into(),
             state: state.map(str::to_owned),
             last_job_id: None,

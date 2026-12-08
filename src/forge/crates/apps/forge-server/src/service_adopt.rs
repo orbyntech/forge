@@ -485,7 +485,7 @@ impl AdoptService {
         let instance = ServiceInstance {
             service_id: service.id,
             server_id: server,
-            role: "active".into(),
+            role: forge_core::model::InstanceRole::Active,
             status: "deployed".into(),
             state: Some(runtime.instance_state(status)),
             last_job_id: None,

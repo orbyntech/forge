@@ -206,7 +206,7 @@ async fn seeded() -> (Store, tempfile::TempDir, ServerId, ServiceId) {
     s.put_instance(&ServiceInstance {
         service_id: app.id,
         server_id: server.id,
-        role: "active".into(),
+        role: forge_core::model::InstanceRole::Active,
         status: "deployed".into(),
         state: None,
         last_job_id: None,

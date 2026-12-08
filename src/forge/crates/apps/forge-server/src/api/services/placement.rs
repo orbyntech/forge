@@ -65,9 +65,8 @@ pub async fn place(
     let mut new_nodes = Vec::new();
 
     for p in placements {
-        if !matches!(p.role.as_str(), "active" | "standby") {
-            return Err(ApiError::bad_request("role must be active or standby"));
-        }
+        let role: forge_core::model::InstanceRole =
+            p.role.parse().map_err(|_| ApiError::bad_request("role must be active or standby"))?;
 
         caller.authorize(Action::ServerManage, EntityRef::new(EntityKind::Server, p.server_id)).await?;
         let server = state.store.get_server(p.server_id).await.map_err(|_| ApiError::not_found("server not found"))?;
@@ -78,7 +77,7 @@ pub async fn place(
         let mut inst = existing.iter().find(|i| i.server_id == p.server_id).cloned().unwrap_or(ServiceInstance {
             service_id: id,
             server_id: p.server_id,
-            role: p.role.clone(),
+            role,
             status: "pending".into(),
             state: None,
             last_job_id: None,
@@ -88,7 +87,7 @@ pub async fn place(
             deployed_release: None,
             exit_code: None,
         });
-        inst.role = p.role;
+        inst.role = role;
         state.store.put_instance(&inst).await?;
     }
 

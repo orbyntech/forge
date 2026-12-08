@@ -60,7 +60,7 @@ fn instance_row(r: &AnyRow) -> DomainResult<ServiceInstance> {
     Ok(ServiceInstance {
         service_id: parsed(r, "service_id")?,
         server_id: parsed(r, "server_id")?,
-        role: text(r, "role")?,
+        role: text(r, "role")?.parse()?,
         status: text(r, "status")?,
         state: opt_text(r, "state")?,
         last_job_id: opt_parsed(r, "last_job_id")?,
@@ -224,7 +224,7 @@ impl ServiceRepository for Store {
         )
         .bind(i.service_id.to_string())
         .bind(i.server_id.to_string())
-        .bind(&i.role)
+        .bind(i.role.as_str())
         .bind(&i.status)
         .bind(i.state.clone())
         .bind(i.last_job_id.map(|j| j.to_string()))

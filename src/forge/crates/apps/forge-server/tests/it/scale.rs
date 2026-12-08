@@ -166,7 +166,11 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
             s.put_instance(&ServiceInstance {
                 service_id: app.id,
                 server_id: server_ids[(i * 2 + k) % server_ids.len()],
-                role: if k == 0 { "active".into() } else { "standby".into() },
+                role: if k == 0 {
+                    forge_core::model::InstanceRole::Active
+                } else {
+                    forge_core::model::InstanceRole::Standby
+                },
                 status: "deployed".into(),
                 state: Some("running".into()),
                 last_job_id: None,

@@ -634,7 +634,7 @@ fn pending_instance(service: ServiceId, server: ServerId, now: forge_core::Times
     ServiceInstance {
         service_id: service,
         server_id: server,
-        role: "active".into(),
+        role: forge_core::model::InstanceRole::Active,
         status: "pending".into(),
         state: None,
         last_job_id: None,
