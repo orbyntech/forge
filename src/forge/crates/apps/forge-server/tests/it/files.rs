@@ -98,8 +98,12 @@ async fn file_api_enforces_roles_roots_paths_and_protection() {
     // Customers may see the server but not its files.
     let customer =
         user_with_role(&h, &admin, "customer@example.com", "customer", &format!("workspace:{}", h.default_org)).await;
-    let (s, _) = customer.get(&format!("{base}/roots")).await;
-    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, e) = customer.get(&format!("{base}/roots")).await;
+    assert_eq!(
+        (s, e["title"].as_str()),
+        (StatusCode::FORBIDDEN, Some("forbidden")),
+        "a plain denial, not an MFA prompt: {e}"
+    );
 
     // Operators may read files, but not the whole-node root (`file.node`).
     let operator =

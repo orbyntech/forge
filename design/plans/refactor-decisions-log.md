@@ -69,3 +69,4 @@ a `DECISIONS.md` entry.
 | 2026-12-08 | C4 R3 | Types shared with the CLI | Asked the maintainer: a new crate is needed (D-077 keeps schemars out of forge-core); approved the same day as `forge-api-types` | |
 | 2026-12-08 | C4 R1 | New `RefusalCode` values | Parked | A wire format change. |
 | 2026-12-08 | U1 | Console lint and tests in CI (parked by track 3) | Track 1 adds `npm run lint` and `npm test` to CI's UI step and to the command lists in `CLAUDE.md`, `CONTRIBUTING.md` and `src/console/CLAUDE.md` | Done in track 1 because these files are outside track 3's area. |
+| 2026-12-08 | C4 A4 | forge-files' text search for "mfa" (#284) | `require` matches `DomainError::StepUpRequired`; the test authorizer returns that variant like the real one | Same answers for every denial the authorizer gives today (its plain denials name a file action and a UUID, never "mfa"); pinned by `only_a_step_up_denial_asks_for_mfa` and the integration test. |

@@ -8,7 +8,7 @@ use forge_core::files::{
 };
 use forge_core::model::{AgentStatus, AuditEvent, AuditOutcome, Server};
 use forge_core::ports::{AuditRecorder, Authorizer, ServerRepository};
-use forge_core::{Action, Clock, EntityKind, EntityRef, ServerId};
+use forge_core::{Action, Clock, DomainError, EntityKind, EntityRef, ServerId};
 use serde_json::{Value, json};
 
 mod read;
@@ -231,10 +231,10 @@ impl FileService {
         match self.authz.authorize(&actor.request(action, server.id)).await {
             Ok(()) => Ok(()),
             Err(e) => {
-                let msg = e.to_string();
-                self.denied(actor, action.as_str(), server, &msg).await;
+                self.denied(actor, action.as_str(), server, &e.to_string()).await;
 
-                if msg.to_lowercase().contains("mfa") || msg.to_lowercase().contains("step-up") {
+                // The authorizer names a missing MFA check with its own variant (#284).
+                if matches!(e, DomainError::StepUpRequired(_)) {
                     Err(FileError::StepUp(format!("`{action}` needs a recent MFA check")))
                 } else {
                     Err(FileError::Denied(format!("not allowed: `{action}` on this server")))
