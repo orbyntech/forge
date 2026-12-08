@@ -73,6 +73,8 @@ remote-access code (port tunnels and SSH endpoints). The moves neither cause
 nor change them. Needed from the maintainer: ask track 1 for the details
 privately and decide whether to fix them before or after S7.
 
+Three low, pre-existing findings from the S7 review (report privately).
+
 ## Track 2: R3 CLI bodies with typed ids
 
 R3 moves each request body the CLI sends into `forge-api-types` (D-216), so
