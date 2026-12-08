@@ -181,11 +181,13 @@ impl Root {
 
             match std::fs::symlink_metadata(&p) {
                 Ok(md) if is_reparse(&md) && !(last && last_may_be_link) => {
-                    return Err(AgentError::failed(format!(
+                    return Err(AgentError::invalid(format!(
                         "`{c}` is a link, junction or mount point; Forge does not follow them"
                     )));
                 }
-                Ok(md) if !last && !md.is_dir() => return Err(AgentError::failed(format!("`{c}` is not a directory"))),
+                Ok(md) if !last && !md.is_dir() => {
+                    return Err(AgentError::invalid(format!("`{c}` is not a directory")));
+                }
                 Ok(_) => {}
                 // A missing final component is fine (create, rename target).
                 Err(e) if last && e.kind() == std::io::ErrorKind::NotFound => {}
@@ -229,7 +231,7 @@ impl FileIo for File {
     fn meta(&self) -> AgentResult<Meta> {
         let md = self.f.metadata()?;
         if is_reparse(&md) {
-            return Err(AgentError::failed("the file is a link; Forge does not follow links"));
+            return Err(AgentError::invalid("the file is a link; Forge does not follow links"));
         }
 
         Ok(meta(&md, ""))
