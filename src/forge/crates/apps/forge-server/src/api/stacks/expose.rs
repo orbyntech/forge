@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use forge_catalog::stacks::{self as cat};
 use forge_core::stacks::{StackNode, StackRepository};
 use forge_core::{Action, ServerId, StackId};
 use serde::Deserialize;
@@ -64,7 +63,7 @@ pub async fn expose(
         .await?
         .into_iter()
         .find(|a| {
-            a.runtime == cat::STACK_RUNTIME
+            a.runtime == forge_core::model::ServiceRuntime::ComposeService
                 && a.spec["stack_id"] == json!(stack.id)
                 && a.spec["service"] == json!(input.service)
         })

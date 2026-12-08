@@ -11,7 +11,7 @@ pub const MAX_ENV_BYTES: usize = 64 * 1024;
 /// Where stacks live on a node: `<STACKS_DIR>/<environment>/<stack>/`.
 pub const STACKS_DIR: &str = "/opt/forge/stacks";
 /// Runtime of the services Forge registers for stack services.
-pub const STACK_RUNTIME: &str = "compose-service";
+pub const STACK_RUNTIME: &str = forge_core::model::COMPOSE_SERVICE_RUNTIME;
 /// Label set on every service Forge deploys: `<environment>/<stack>`.
 pub const STACK_LABEL: &str = "forge.stack";
 

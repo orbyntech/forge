@@ -113,14 +113,11 @@ pub(crate) async fn load(state: &crate::platform::Platform, id: ServiceId) -> Ap
     state.store.get_service(id).await?.ok_or_else(|| ApiError::not_found("service not found"))
 }
 
-/// Runtime of services registered by a compose stack (issue #7).
-pub use forge_catalog::stacks::STACK_RUNTIME;
-
 /// Like [`load`], for changes: services that belong to a compose stack are
 /// managed through the stack, never directly.
 pub(crate) async fn load_own(state: &crate::platform::Platform, id: ServiceId) -> ApiResult<Service> {
     let app = load(state, id).await?;
-    if app.runtime == STACK_RUNTIME {
+    if app.runtime == forge_core::model::ServiceRuntime::ComposeService {
         let stack = app.spec.get("stack").and_then(Value::as_str).unwrap_or_default();
         return Err(ApiError::conflict(format!(
             "`{}` belongs to the compose stack `{stack}`; change it from the stack",

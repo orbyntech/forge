@@ -147,7 +147,7 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
             workspace_id: ws,
             environment_id: ns,
             name: format!("app-{i:05}"),
-            runtime: "service".into(),
+            runtime: forge_core::model::ServiceRuntime::from_name("service"),
             spec: json!({ "environment": "ns", "command": "python3 -m http.server", "working_dir": "", "image": "",
                           "ports": [], "volumes": [], "env_files": [], "restart": true }),
             env: vec![],

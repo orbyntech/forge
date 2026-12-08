@@ -60,7 +60,7 @@ pub async fn create(
         workspace_id: ns.workspace_id,
         environment_id: ns_id,
         name,
-        runtime: String::new(),
+        runtime: forge_core::model::ServiceRuntime::from_name(""),
         spec: Value::Null,
         env: vec![],
         created_by: caller.principal(),
@@ -75,7 +75,7 @@ pub async fn create(
     let items = crate::service_spec::new_vault_items(None, &input.secret_files);
     super::vault::authorize_item_names(&state, &caller, ns.workspace_id, &items, "service.create").await?;
     apply(&state, &mut app, &crate::names::environment_slug(&ns.name), input)?;
-    state.swarm.check_runtime(ns.id, &app.runtime).await?;
+    state.swarm.check_runtime(ns.id, app.runtime.as_str()).await?;
 
     if state.swarm.swarm_of_environment(app.environment_id).await?.is_some() {
         // The whole Swarm definition is checked now, not first at deploy.
@@ -119,7 +119,7 @@ pub async fn update(
     let items = crate::service_spec::new_vault_items(Some(&app.spec), &input.secret_files);
     super::vault::authorize_item_names(&state, &caller, app.workspace_id, &items, AUDIT_UPDATE).await?;
     apply(&state, &mut app, &ns_slug, input)?;
-    state.swarm.check_runtime(app.environment_id, &app.runtime).await?;
+    state.swarm.check_runtime(app.environment_id, app.runtime.as_str()).await?;
 
     if state.swarm.swarm_of_environment(app.environment_id).await?.is_some() {
         // The whole Swarm definition is checked now, not first at deploy.

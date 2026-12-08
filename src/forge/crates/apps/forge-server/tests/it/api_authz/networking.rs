@@ -84,7 +84,7 @@ async fn cluster_profiles_validate_scope_and_feed_ingress_endpoints() {
         workspace_id: wsid,
         environment_id: ns.id,
         name: "api".into(),
-        runtime: "service".into(),
+        runtime: forge_core::model::ServiceRuntime::from_name("service"),
         spec: json!({}),
         env: vec![],
         created_by: forge_core::Principal::User(forge_core::UserId::new()),

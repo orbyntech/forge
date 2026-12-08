@@ -38,7 +38,8 @@ pub fn stack_of(app: &Service, envelope: &Envelope, stack: &str) -> DomainResult
 
     // Every variable by reference: the values live only in the sealed `.env`.
     let refs: Vec<(String, String)> = env.keys().map(|k| (k.clone(), format!("${{{k}}}"))).collect();
-    let entry = compose_native::from_stored(stack, &app.runtime, &app.spec, refs).map_err(DomainError::Invalid)?;
+    let entry =
+        compose_native::from_stored(stack, app.runtime.as_str(), &app.spec, refs).map_err(DomainError::Invalid)?;
     let service = compose_native::compose_service(&entry).map_err(DomainError::Invalid)?;
     let doc = json!({ "services": { stack: service } });
 
@@ -76,7 +77,7 @@ mod tests {
             workspace_id: WorkspaceId::new(),
             environment_id: EnvironmentId::new(),
             name: "api".into(),
-            runtime: "container".into(),
+            runtime: forge_core::model::Runtime::Container.into(),
             spec: json!({ "image": "ghcr.io/acme/api:1.2", "ports": ["8080:8080"], "restart": true }),
             env: vec![
                 EnvVar { key: "MODE".into(), value: Some("prod".into()), secret: false, sealed: None },

@@ -6,7 +6,10 @@ use serde_json::Value;
 use crate::access::{AuthzContext, EntityRef, Principal, Role};
 use crate::clock::Timestamp;
 use crate::ids::*;
-pub use crate::model_enums::{ApprovalStatus, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus};
+pub use crate::model_enums::{
+    ApprovalStatus, COMPOSE_SERVICE_RUNTIME, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus, Runtime,
+    ServiceRuntime,
+};
 
 // ---------------------------------------------------------------- tenancy
 
@@ -994,8 +997,8 @@ pub struct Service {
     pub workspace_id: WorkspaceId,
     pub environment_id: EnvironmentId,
     pub name: String,
-    /// `service`, `job` or `container`.
-    pub runtime: String,
+    /// `systemd` or `container`.
+    pub runtime: ServiceRuntime,
     /// Runtime fields of `forge_catalog::AppSpec` without the environment.
     pub spec: serde_json::Value,
     pub env: Vec<EnvVar>,

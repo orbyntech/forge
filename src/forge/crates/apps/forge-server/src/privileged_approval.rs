@@ -266,7 +266,7 @@ mod tests {
             workspace_id: forge_core::WorkspaceId::new(),
             environment_id: forge_core::EnvironmentId::new(),
             name: "api".into(),
-            runtime: "container".into(),
+            runtime: forge_core::model::Runtime::Container.into(),
             spec: json!({ "image": image, "ports": [port], "volumes": ["/home/app/data:/data"] }),
             env: vec![],
             created_by: Principal::User(UserId::new()),

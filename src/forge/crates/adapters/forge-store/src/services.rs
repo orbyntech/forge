@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use forge_core::model::{EnvVar, InstanceDesired, Service, ServiceInstance};
+use forge_core::model::{EnvVar, InstanceDesired, Service, ServiceInstance, ServiceRuntime};
 use forge_core::ports::{
     HealthAuthority, HealthAuthorityRepository, InstanceObservation, ServiceRepository, StatusSwap,
 };
@@ -42,7 +42,7 @@ fn app_row(r: &AnyRow) -> DomainResult<Service> {
         workspace_id: parsed(r, "workspace_id")?,
         environment_id: parsed(r, "environment_id")?,
         name: text(r, "name")?,
-        runtime: text(r, "runtime")?,
+        runtime: ServiceRuntime::from_name(&text(r, "runtime")?),
         spec: json(r, "spec")?,
         env: env_from_db(&json(r, "env")?),
         created_by: parsed(r, "created_by")?,
@@ -86,7 +86,7 @@ impl ServiceRepository for Store {
         .bind(a.workspace_id.to_string())
         .bind(a.environment_id.to_string())
         .bind(&a.name)
-        .bind(&a.runtime)
+        .bind(a.runtime.as_str())
         .bind(a.spec.to_string())
         .bind(env_to_db(&a.env))
         .bind(a.created_by.to_string())
@@ -127,7 +127,7 @@ impl ServiceRepository for Store {
              WHERE id = $1 AND version = $6",
         )
         .bind(a.id.to_string())
-        .bind(&a.runtime)
+        .bind(a.runtime.as_str())
         .bind(a.spec.to_string())
         .bind(env_to_db(&a.env))
         .bind(a.updated_at.0)
@@ -397,7 +397,7 @@ impl HealthAuthorityRepository for Store {
             "UPDATE services SET runtime = $2, spec = $3, env = $4, updated_at = $5, version = version + 1 WHERE id = $1",
         )
             .bind(a.id.to_string())
-            .bind(&a.runtime)
+            .bind(a.runtime.as_str())
             .bind(a.spec.to_string())
             .bind(env_to_db(&a.env))
             .bind(a.updated_at.0)
