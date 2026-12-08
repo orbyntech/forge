@@ -47,7 +47,8 @@ function Lifecycle({ r }: { r: UpdateRow }) {
 export function Updates() {
   const rows = usePackageUpdates();
   const nodes = useServers().data ?? [];
-  const apps = useServices().data ?? [];
+  const appsQ = useServices();
+  const apps = useMemo(() => appsQ.data ?? [], [appsQ.data]);
   const check = useCheckUpdates();
   const apply = useApplyUpdate();
   const policy = useUpdatePolicy();

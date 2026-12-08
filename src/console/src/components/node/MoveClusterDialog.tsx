@@ -33,7 +33,7 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
     setTo("");
     setBlocker(undefined);
     assign.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the dialog opens (U4 mounts it on open instead)
   }, [open]);
 
   const target = to === "none" ? null : to || undefined;

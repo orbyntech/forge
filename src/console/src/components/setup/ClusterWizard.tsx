@@ -44,7 +44,6 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
     setEdges([]);
     setLog([]);
     setRunning(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // The control node takes part in every cluster.
@@ -103,7 +102,7 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
       entries[i] = { ...entries[i]!, state, error };
       setLog([...entries]);
     };
-    let id = "";
+    let id: string;
     try {
       const c = await post<Cluster>("/api/v1/clusters", { name: name.trim(), description, mode: "default" });
       id = c.id;

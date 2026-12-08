@@ -243,6 +243,7 @@ many of them read:
 | D-212 | Releases keep fat LTO (thin LTO measured) | Decided: keep fat LTO |
 | D-213 | The enrollment limit per address is a config-file setting | In force |
 | D-214 | An idle heartbeat is held for a random 80–100 % of `heartbeat_hold_secs` | In force |
+| D-280 | The console's linter runs from its own package, `src/console/lint` | In force |
 
 ## Entries
 
@@ -1935,3 +1936,10 @@ many of them read:
 **Decision.** `POST /servers/{id}/revoke` and `DELETE /servers/{id}` take the hostname and, from a caller with an authenticator, a fresh `totp_code` in the body, whatever the credential: console session, bearer token or API key. The code shares the person's step-up throttle. `POST /auth/step-up` refuses API keys: it upgrades a session, and a key cannot hold a session's MFA; keys get it only by being elevated (D-097). A service account has no authenticator, so where MFA is required its token must be elevated (#231).
 **Why.** The inline code confirms the one destructive action without a session upgrade, so automation run by a person can still revoke.
 **Notes.** Amended 2026-12-08 (maintainer): where MFA is required, a person with no authenticator is refused (`step_up_required`, audited) unless the session verified a passkey, as for the other MFA-guarded actions. Where MFA is not required, the hostname is the whole confirmation. A passkey-verified session passes without a fresh code: the rule every MFA-guarded action uses (maintainer, 2026-12-08). Turning MFA on leaves elevated keys made while it was off working; administrators review them (MFA guide). Both are product follow-ups in `design/plans/code-quality.md`.
+
+## D-280 The console's linter runs from its own package, `src/console/lint`
+
+**Status.** In force.
+**Decision.** `npm run lint` runs ESLint 10 with typescript-eslint, `eslint-plugin-react-hooks` and `globals` (all MIT) from `src/console/lint/`, which has its own `package.json`, lock file and TypeScript 6. It also runs `lint/unused-exports.mjs`, which fails on a new export no module imports, against a baseline that only shrinks.
+**Why.** typescript-eslint needs TypeScript 6 or older, and the console builds with TypeScript 7, which has no JavaScript API. oxlint and knip were tried first; their prebuilt binaries need AVX2, so they cannot run on every developer machine.
+**Notes.** React Compiler rules of the hooks plugin are off for now; they flag the effects U4 and U7 remove.

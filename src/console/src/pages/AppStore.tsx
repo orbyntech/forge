@@ -62,7 +62,7 @@ export function AppStore() {
       /* private mode: keep it for this visit */
     }
   };
-  const packages = catalog.data?.packages ?? [];
+  const packages = useMemo(() => catalog.data?.packages ?? [], [catalog.data]);
 
   const shown = useMemo(
     () =>

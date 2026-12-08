@@ -59,7 +59,7 @@ export function Console({
   /** Short state text in the header (e.g. "failed"). */
   status?: ReactNode;
 }) {
-  const safe = Array.isArray(lines) ? lines : [];
+  const safe = useMemo(() => (Array.isArray(lines) ? lines : []), [lines]);
   const box = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
   const [copied, setCopied] = useState(false);

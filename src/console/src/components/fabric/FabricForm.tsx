@@ -122,7 +122,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
   };
   useEffect(() => {
     void suggest(prefix, !value.subnet);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- suggest once on mount (U7 moves this to a query)
   }, []);
 
   const ok = validSubnet(value.subnet);

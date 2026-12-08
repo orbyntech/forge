@@ -233,10 +233,14 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
 
 function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; preset?: { kind: string; id: string }; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const nodes = useServers().data ?? [];
-  const clusters = useClusters().data ?? [];
-  const apps = useServices().data ?? [];
-  const environments = useAllEnvironments().data ?? [];
+  const nodesQ = useServers();
+  const nodes = useMemo(() => nodesQ.data ?? [], [nodesQ.data]);
+  const clustersQ = useClusters();
+  const clusters = useMemo(() => clustersQ.data ?? [], [clustersQ.data]);
+  const appsQ = useServices();
+  const apps = useMemo(() => appsQ.data ?? [], [appsQ.data]);
+  const environmentsQ = useAllEnvironments();
+  const environments = useMemo(() => environmentsQ.data ?? [], [environmentsQ.data]);
   const [f, setF] = useState({
     name: item?.name ?? "",
     username: item?.username ?? "",

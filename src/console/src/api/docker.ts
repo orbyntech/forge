@@ -118,6 +118,7 @@ export function useDockerEndpointJob(server: string, jobId: string | undefined, 
     if (!finished) return;
     void qc.invalidateQueries({ queryKey: dockerKeys.endpoint(server) });
     cb.current(finished);
-  }, [finished?.id, server, qc]); // once per finished job
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per finished job; `finished` is a new object on every poll
+  }, [finished?.id, server, qc]);
   return job;
 }

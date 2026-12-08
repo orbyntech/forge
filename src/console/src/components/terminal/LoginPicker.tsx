@@ -100,8 +100,8 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
             value={q}
             onChange={(e) => (setQ(e.target.value), setActive(0))}
             onKeyDown={(e) => {
-              if (e.key === "ArrowDown") (e.preventDefault(), setActive((a) => Math.min(a + 1, Math.max(total - 1, 0))));
-              else if (e.key === "ArrowUp") (e.preventDefault(), setActive((a) => Math.max(a - 1, 0)));
+              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, Math.max(total - 1, 0))); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
               else if (e.key === "Enter") {
                 e.preventDefault();
                 if (active < options.length) void choose(options[active]!.login, false);

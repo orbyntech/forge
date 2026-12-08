@@ -320,7 +320,7 @@ function Panel({
         return;
       case "ArrowUp":
         e.preventDefault();
-        if (cur <= 0) (setActive(-1), input.current?.focus());
+        if (cur <= 0) { setActive(-1); input.current?.focus(); }
         else focusRow(cur - 1);
         return;
       case "Home":
@@ -373,8 +373,8 @@ function Panel({
           value={q}
           onChange={(e) => (setQ(e.target.value), setActive(-1))}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown" && rows.length) (e.preventDefault(), focusRow(0));
-            else if (e.key === "Enter" && rows.length) (e.preventDefault(), focusRow(0));
+            if (e.key === "ArrowDown" && rows.length) { e.preventDefault(); focusRow(0); }
+            else if (e.key === "Enter" && rows.length) { e.preventDefault(); focusRow(0); }
           }}
           placeholder={searchPlaceholder}
           aria-label={`Search ${label.toLowerCase()}`}

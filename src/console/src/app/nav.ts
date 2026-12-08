@@ -1,5 +1,4 @@
 import {
-  Activity,
   AppWindow,
   BellRing,
   Cable,
@@ -223,4 +222,3 @@ const UNLISTED_ITEMS: NavItem[] = [
 ];
 
 export const ALL_ITEMS: NavItem[] = [...flatItems(), ...UNLISTED_ITEMS];
-export const ActivityIcon = Activity;

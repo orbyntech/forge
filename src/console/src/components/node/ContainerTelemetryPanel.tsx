@@ -6,6 +6,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Button, ErrorNote, IconButton, Input, Mono, Panel, Skeleton, Switch, UnsavedBar } from "../ui";
 
 const MAX = 64;
+// eslint-disable-next-line no-control-regex -- control characters are what it rejects
 const validEntry = (x: string) => x.length > 0 && x.length <= 256 && !/[\x00-\x1f]/.test(x);
 
 /**

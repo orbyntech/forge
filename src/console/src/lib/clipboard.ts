@@ -32,7 +32,7 @@ export async function copyText(text: string): Promise<boolean> {
   host.appendChild(ta);
   ta.focus();
   ta.select();
-  let ok = false;
+  let ok: boolean;
   try {
     ok = document.execCommand("copy");
   } catch {
