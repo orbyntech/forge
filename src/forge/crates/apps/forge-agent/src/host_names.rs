@@ -346,6 +346,34 @@ mod tests {
         NameEntry { name: name.into(), ip: "10.0.0.1".parse().unwrap() }
     }
 
+    /// The messages the helper reports for refused lists, byte for byte.
+    #[test]
+    fn refusal_messages_are_pinned() {
+        let err = check_list("local", &[e("a.lab.example")]).unwrap_err().to_string();
+        assert_eq!(err, "`a.lab.example` does not end in `.local`");
+
+        let records = forge_catalog::names::Records {
+            version: 1,
+            generated_at_ms: 0,
+            zones: vec!["example.com".into()],
+            ttl: 5,
+            records: Vec::new(),
+        };
+        let err = check_records("local", &records).unwrap_err().to_string();
+        assert_eq!(err, "zone example.com is outside .local");
+
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("hosts");
+        std::fs::write(&p, "x".repeat(20)).unwrap();
+        let err = rewrite_in_place(&p, BLOCK_TAG, &[e("a.local")], 10).unwrap_err().to_string();
+        assert_eq!(err, format!("{} is 20 bytes, over the 10-byte limit; not touching it", p.display()));
+
+        let missing = d.path().join("none");
+        let err = rewrite_in_place(&missing, BLOCK_TAG, &[e("a.local")], 10).unwrap_err().to_string();
+        let io = std::fs::symlink_metadata(&missing).unwrap_err();
+        assert_eq!(err, format!("{}: {io}", missing.display()));
+    }
+
     #[test]
     fn files_are_rewritten_in_place_and_keep_everything_else() {
         let d = tempfile::tempdir().unwrap();

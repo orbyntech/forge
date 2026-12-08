@@ -594,6 +594,46 @@ mod tests {
         assert_eq!(super::parse_expiry("No certificates found."), None);
     }
 
+    /// The messages the helper reports for refused DNS operations, byte for byte.
+    #[test]
+    fn dns_refusal_messages_are_pinned() {
+        let zone = |z: &str| DnsOp::Records { zone: z.into() };
+        assert_eq!(
+            zone("example.com").validate().unwrap_err().to_string(),
+            "invalid zone `example.com` (use example.com.)"
+        );
+
+        let set = |name: &str, t: &str, ttl: u32| DnsOp::SetRecords {
+            zone: "example.com.".into(),
+            name: name.into(),
+            rtype: t.into(),
+            ttl,
+            contents: vec!["x".into()],
+        };
+        let msg = |op: DnsOp| op.validate().unwrap_err().to_string();
+        assert_eq!(
+            msg(set("a.other.com.", "A", 300)),
+            "`a.other.com.` must be a fully qualified name inside example.com."
+        );
+        assert_eq!(msg(set("a.example.com.", "PTR", 300)), "record type PTR is not supported");
+        assert_eq!(msg(set("a.example.com.", "A", 1)), "ttl 30–604800 and 1–50 values");
+        let ns = DnsOp::CreateZone { zone: "example.com.".into(), nameservers: vec!["ns1".into()] };
+        assert_eq!(msg(ns), "name servers must be fully qualified (ns1.example.com.)");
+        let del =
+            DnsOp::DeleteRecords { zone: "example.com.".into(), name: "a.example.com.".into(), rtype: "PTR".into() };
+        assert_eq!(msg(del), "invalid record");
+    }
+
+    /// A tail of an unreadable path reports `"{path}: {error}"`.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn io_messages_name_the_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().display().to_string();
+        let err = super::tail(&dir).await.unwrap_err().to_string();
+        assert!(err.starts_with(&format!("{dir}: ")), "{err}");
+    }
+
     #[test]
     fn dns_ops_are_validated() {
         let set = |name: &str, t: &str, c: &str| DnsOp::SetRecords {
