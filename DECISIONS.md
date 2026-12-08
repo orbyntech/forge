@@ -1945,6 +1945,7 @@ many of them read:
 **Decision.** `crates/protocol/forge-api-types` holds the REST API's request and response structs: serde, plus `schemars::JsonSchema` behind a `schema` feature that only `forge-server` enables. No logic, no I/O, no dependency on `forge-store`, `axum` or `forge-server`. The CLI uses the same structs instead of its own copies; each type moves with a test that pins its JSON first.
 **Why.** R3 asks for one definition per body. D-077 keeps schemars out of `forge-core`, so the shared types needed a crate of their own.
 **Notes.** Handlers name a shared type as `forge_api_types::<module>::T`, so `build_routes.rs` gives it a schema.
+Amended in the refactor: forge-api-types may use forge-core's id and value types; schemars stays behind the `schema` feature.
 
 ## D-280 The console's linter runs from its own package, `src/console/lint`
 
