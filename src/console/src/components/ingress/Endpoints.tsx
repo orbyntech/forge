@@ -35,13 +35,13 @@ import {
   RowMenu,
   type RowAction,
   Select,
-  Skeleton,
   Table,
   Td,
   ago,
   time,
   useRowMenu,
 } from "../ui";
+import { QueryState } from "../QueryState";
 import { EndpointDialog } from "./EndpointDialog";
 import { CertChip, placementLabel } from "./EndpointParts";
 
@@ -186,237 +186,235 @@ export function Endpoints({
         }
       >
         {!sites.error && <ErrorNote error={lookupError} />}
-        {sites.error ? (
-          <ErrorNote error={sites.error} />
-        ) : sites.isLoading ? (
-          <Skeleton />
-        ) : !list.length ? (
-          <Empty
-            icon={<Globe className="size-5" />}
-            title={
-              sites.data?.length ? "No endpoints here" : "No endpoints yet"
-            }
-            action={
-              <Button onClick={() => patch({ creating: true })}>
-                New endpoint
-              </Button>
-            }
-          >
-            {sites.data?.length ? (
-              "No endpoint matches this filter."
-            ) : (
-              <>
-                Route a domain to a service, a node port or any address. You
-                need Nginx on a node (
-                <Link
-                  to="/app-store/$packageId"
-                  params={{ packageId: "nginx" }}
-                  className="text-accent hover:underline"
-                >
-                  App Store
-                </Link>
-                ) or a cluster with an ingress profile.
-              </>
-            )}
-          </Empty>
-        ) : (
-          <Table head={["Domain", "Service", "Rules", "Served by", "SSL", "Edges", ""]}>
-            {list.map((s) => {
-              const spec = s.config.spec;
-              const busy = ui.busy === s.id;
-              const why = busy
-                ? "An action on this endpoint is running"
-                : undefined;
-              const applied = Object.values(s.edge_status).some(
-                (e) => e.status === "applied",
-              );
-              const actions: RowAction[] = [
-                {
-                  label: "Edit",
-                  icon: Pencil,
-                  onSelect: () => edit(s.id),
-                },
-                {
-                  label: busy ? "Working…" : "Apply to edges",
-                  icon: Rocket,
-                  tone: "ok",
-                  disabled: busy || !s.config.edges.length,
-                  hint:
-                    why ??
-                    (s.config.edges.length
-                      ? undefined
-                      : "No edges: choose where it's served (Edit → Placement)"),
-                  onSelect: () => edgeRun(s, "apply"),
-                },
-                {
-                  label: "Renew certificate now",
-                  icon: RefreshCw,
-                  hidden: spec.tls !== "acme",
-                  disabled: busy || renew.isPending,
-                  hint: why,
-                  onSelect: () =>
-                    renew.mutate(s.id, {
-                      onSuccess: (r) => {
-                        const bad = Object.entries(r.certificates ?? {}).find(
-                          ([, c]) => c?.renew_error,
-                        );
-                        toast(
-                          bad
-                            ? `Renewal failed on ${host(bad[0])}: ${bad[1]?.renew_error}`
-                            : "Certificate renewed on every edge",
-                          bad ? "error" : "ok",
-                        );
-                      },
-                      onError: (e) => toast(errorText(e), "error"),
-                    }),
-                },
-                {
-                  label: "Clear cache",
-                  icon: Eraser,
-                  hidden: !spec.cache,
-                  disabled: busy,
-                  hint: why,
-                  onSelect: () => edgeRun(s, "cache/clear"),
-                },
-                {
-                  label: "Remove from edges",
-                  icon: Undo2,
-                  danger: true,
-                  disabled: busy || !applied,
-                  hint: why ?? (applied ? undefined : "Not applied anywhere"),
-                  onSelect: () =>
-                    patch({ pending: { site: s, what: "remove" } }),
-                },
-                {
-                  label: "Delete",
-                  icon: Trash2,
-                  danger: true,
-                  disabled: busy || applied,
-                  hint: applied ? "Remove it from its edges first" : why,
-                  onSelect: () =>
-                    patch({ pending: { site: s, what: "delete" } }),
-                },
-              ];
-              const scheme = spec.tls === "off" ? "http" : "https";
-              const last = Math.max(
-                0,
-                ...Object.values(s.edge_status).map((e) => e.updated_at ?? 0),
-              );
-              return (
-                <tr
-                  key={s.id}
-                  className="hover:bg-panel-2/60"
-                  {...rm.rowProps(actions, `Actions for ${s.name}`)}
-                >
-                  <Td className="max-w-[280px]">
-                    {spec.domains.length ? (
-                      <div className="flex min-w-0 flex-col">
-                        {spec.domains.map((d) => {
-                          const href = domainHref(d, scheme);
-                          return href ? (
-                            <a
-                              key={d}
-                              href={href}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="truncate font-medium hover:text-accent"
-                              title={href}
-                            >
-                              {d}
-                            </a>
-                          ) : (
+        <QueryState q={sites}>
+          {!list.length ? (
+            <Empty
+              icon={<Globe className="size-5" />}
+              title={
+                sites.data?.length ? "No endpoints here" : "No endpoints yet"
+              }
+              action={
+                <Button onClick={() => patch({ creating: true })}>
+                  New endpoint
+                </Button>
+              }
+            >
+              {sites.data?.length ? (
+                "No endpoint matches this filter."
+              ) : (
+                <>
+                  Route a domain to a service, a node port or any address. You
+                  need Nginx on a node (
+                  <Link
+                    to="/app-store/$packageId"
+                    params={{ packageId: "nginx" }}
+                    className="text-accent hover:underline"
+                  >
+                    App Store
+                  </Link>
+                  ) or a cluster with an ingress profile.
+                </>
+              )}
+            </Empty>
+          ) : (
+            <Table head={["Domain", "Service", "Rules", "Served by", "SSL", "Edges", ""]}>
+              {list.map((s) => {
+                const spec = s.config.spec;
+                const busy = ui.busy === s.id;
+                const why = busy
+                  ? "An action on this endpoint is running"
+                  : undefined;
+                const applied = Object.values(s.edge_status).some(
+                  (e) => e.status === "applied",
+                );
+                const actions: RowAction[] = [
+                  {
+                    label: "Edit",
+                    icon: Pencil,
+                    onSelect: () => edit(s.id),
+                  },
+                  {
+                    label: busy ? "Working…" : "Apply to edges",
+                    icon: Rocket,
+                    tone: "ok",
+                    disabled: busy || !s.config.edges.length,
+                    hint:
+                      why ??
+                      (s.config.edges.length
+                        ? undefined
+                        : "No edges: choose where it's served (Edit → Placement)"),
+                    onSelect: () => edgeRun(s, "apply"),
+                  },
+                  {
+                    label: "Renew certificate now",
+                    icon: RefreshCw,
+                    hidden: spec.tls !== "acme",
+                    disabled: busy || renew.isPending,
+                    hint: why,
+                    onSelect: () =>
+                      renew.mutate(s.id, {
+                        onSuccess: (r) => {
+                          const bad = Object.entries(r.certificates ?? {}).find(
+                            ([, c]) => c?.renew_error,
+                          );
+                          toast(
+                            bad
+                              ? `Renewal failed on ${host(bad[0])}: ${bad[1]?.renew_error}`
+                              : "Certificate renewed on every edge",
+                            bad ? "error" : "ok",
+                          );
+                        },
+                        onError: (e) => toast(errorText(e), "error"),
+                      }),
+                  },
+                  {
+                    label: "Clear cache",
+                    icon: Eraser,
+                    hidden: !spec.cache,
+                    disabled: busy,
+                    hint: why,
+                    onSelect: () => edgeRun(s, "cache/clear"),
+                  },
+                  {
+                    label: "Remove from edges",
+                    icon: Undo2,
+                    danger: true,
+                    disabled: busy || !applied,
+                    hint: why ?? (applied ? undefined : "Not applied anywhere"),
+                    onSelect: () =>
+                      patch({ pending: { site: s, what: "remove" } }),
+                  },
+                  {
+                    label: "Delete",
+                    icon: Trash2,
+                    danger: true,
+                    disabled: busy || applied,
+                    hint: applied ? "Remove it from its edges first" : why,
+                    onSelect: () =>
+                      patch({ pending: { site: s, what: "delete" } }),
+                  },
+                ];
+                const scheme = spec.tls === "off" ? "http" : "https";
+                const last = Math.max(
+                  0,
+                  ...Object.values(s.edge_status).map((e) => e.updated_at ?? 0),
+                );
+                return (
+                  <tr
+                    key={s.id}
+                    className="hover:bg-panel-2/60"
+                    {...rm.rowProps(actions, `Actions for ${s.name}`)}
+                  >
+                    <Td className="max-w-[280px]">
+                      {spec.domains.length ? (
+                        <div className="flex min-w-0 flex-col">
+                          {spec.domains.map((d) => {
+                            const href = domainHref(d, scheme);
+                            return href ? (
+                              <a
+                                key={d}
+                                href={href}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="truncate font-medium hover:text-accent"
+                                title={href}
+                              >
+                                {d}
+                              </a>
+                            ) : (
+                              <span
+                                key={d}
+                                className="truncate font-medium"
+                                title={`Wildcard: matches any name under ${d.slice(2)}`}
+                              >
+                                {d}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <span className="text-faint">—</span>
+                      )}
+                    </Td>
+                    <Td className="max-w-[220px]">
+                      <button
+                        type="button"
+                        className="block max-w-full truncate text-left font-mono text-xs hover:text-accent"
+                        onClick={() => edit(s.id)}
+                        title={`Edit endpoint ${s.name}`}
+                      >
+                        {backends(s).join(", ") || s.name}
+                      </button>
+                    </Td>
+                    <Td>
+                      <div className="flex flex-wrap gap-1">
+                        {siteKinds(spec).map((k) => (
+                          <Badge
+                            key={k}
+                            tone={k === "balancer" ? "accent" : "muted"}
+                          >
+                            {ruleKindLabel(k)}
+                          </Badge>
+                        ))}
+                        {spec.custom.trim() && <Badge>custom</Badge>}
+                      </div>
+                    </Td>
+                    <Td className="max-w-[220px] text-xs">
+                      <span
+                        className="block truncate"
+                        title={placementLabel(s, host, clusterName)}
+                      >
+                        {placementLabel(s, host, clusterName)}
+                      </span>
+                    </Td>
+                    <Td>
+                      <CertChip site={s} certs={certs} />
+                    </Td>
+                    <Td>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {s.config.edges.length === 0 && (
+                          <span className="text-xs text-faint">—</span>
+                        )}
+                        {s.config.edges.map((e) => {
+                          const st = s.edge_status[e];
+                          const tone =
+                            st?.status === "applied"
+                              ? "bg-ok"
+                              : st?.status === "failed"
+                                ? "bg-bad"
+                                : "bg-faint";
+                          return (
                             <span
-                              key={d}
-                              className="truncate font-medium"
-                              title={`Wildcard: matches any name under ${d.slice(2)}`}
-                            >
-                              {d}
-                            </span>
+                              key={e}
+                              role="img"
+                              aria-label={`${host(e)}: ${st?.status ?? "not applied"}`}
+                              title={`${host(e)}: ${st?.status ?? "not applied"}${st?.error ? ` · ${st.error}` : ""}`}
+                              className={`size-2 rounded-full ${tone}`}
+                            />
                           );
                         })}
-                      </div>
-                    ) : (
-                      <span className="text-faint">—</span>
-                    )}
-                  </Td>
-                  <Td className="max-w-[220px]">
-                    <button
-                      type="button"
-                      className="block max-w-full truncate text-left font-mono text-xs hover:text-accent"
-                      onClick={() => edit(s.id)}
-                      title={`Edit endpoint ${s.name}`}
-                    >
-                      {backends(s).join(", ") || s.name}
-                    </button>
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-1">
-                      {siteKinds(spec).map((k) => (
-                        <Badge
-                          key={k}
-                          tone={k === "balancer" ? "accent" : "muted"}
-                        >
-                          {ruleKindLabel(k)}
-                        </Badge>
-                      ))}
-                      {spec.custom.trim() && <Badge>custom</Badge>}
-                    </div>
-                  </Td>
-                  <Td className="max-w-[220px] text-xs">
-                    <span
-                      className="block truncate"
-                      title={placementLabel(s, host, clusterName)}
-                    >
-                      {placementLabel(s, host, clusterName)}
-                    </span>
-                  </Td>
-                  <Td>
-                    <CertChip site={s} certs={certs} />
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {s.config.edges.length === 0 && (
-                        <span className="text-xs text-faint">—</span>
-                      )}
-                      {s.config.edges.map((e) => {
-                        const st = s.edge_status[e];
-                        const tone =
-                          st?.status === "applied"
-                            ? "bg-ok"
-                            : st?.status === "failed"
-                              ? "bg-bad"
-                              : "bg-faint";
-                        return (
+                        {last > 0 && (
                           <span
-                            key={e}
-                            role="img"
-                            aria-label={`${host(e)}: ${st?.status ?? "not applied"}`}
-                            title={`${host(e)}: ${st?.status ?? "not applied"}${st?.error ? ` · ${st.error}` : ""}`}
-                            className={`size-2 rounded-full ${tone}`}
-                          />
-                        );
-                      })}
-                      {last > 0 && (
-                        <span
-                          className="text-2xs text-faint"
-                          title={time(last)}
-                        >
-                          {ago(last)}
-                        </span>
-                      )}
-                    </div>
-                  </Td>
-                  <Td className="text-right">
-                    <RowMenu
-                      actions={actions}
-                      label={`Actions for ${s.name}`}
-                    />
-                  </Td>
-                </tr>
-              );
-            })}
-          </Table>
-        )}
+                            className="text-2xs text-faint"
+                            title={time(last)}
+                          >
+                            {ago(last)}
+                          </span>
+                        )}
+                      </div>
+                    </Td>
+                    <Td className="text-right">
+                      <RowMenu
+                        actions={actions}
+                        label={`Actions for ${s.name}`}
+                      />
+                    </Td>
+                  </tr>
+                );
+              })}
+            </Table>
+          )}
+        </QueryState>
       </Panel>
       {rm.menu}
       {ui.creating && (
