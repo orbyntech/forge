@@ -8,7 +8,7 @@ import { loginOf } from "../api/users";
 import type { Role, RoleBinding } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { Pager, usePaged } from "../components/Pager";
-import { Badge, Button, Confirm, Empty, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, SearchInput, Select, Skeleton, Table, Td, ago, short, useRowMenu } from "../components/ui";
+import { Badge, Button, Confirm, Empty, ErrorNote, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, SearchInput, Select, Skeleton, Table, Td, ago, short, useRowMenu } from "../components/ui";
 
 const ROLES: { id: Role; label: string; help: string }[] = [
   { id: "platform_admin", label: "Platform admin", help: "Everything, including plugins and other workspaces." },
@@ -189,7 +189,9 @@ export function Members() {
       {tab === "access" && (
         <Panel className="view-enter">
           {filters}
-          {bindings.isLoading || users.isLoading ? (
+          {bindings.isError || users.isError ? (
+            <ErrorNote error={bindings.error ?? users.error} />
+          ) : bindings.isLoading || users.isLoading ? (
             <Skeleton />
           ) : shown.length === 0 ? (
             <Empty icon={<Users className="size-5" />} title="No members match" />
@@ -246,7 +248,9 @@ export function Members() {
         (canManageUsers ? (
           <Panel className="view-enter">
             {filters}
-            {users.isLoading ? (
+            {users.isError ? (
+              <ErrorNote error={users.error} />
+            ) : users.isLoading ? (
               <Skeleton />
             ) : (
               <Table head={["Email", "Name", "Sign-in method", "Roles", "Created"]}>

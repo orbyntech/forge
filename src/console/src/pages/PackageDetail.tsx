@@ -6,7 +6,7 @@ import { useCatalog, useInstallations } from "../api/hooks";
 import { InstallWizard } from "../components/InstallWizard";
 import { PackageList } from "../components/PackageList";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
-import { Badge, Button, Empty, Mono, PageHeader, Panel, Skeleton, Table, Td } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, Mono, PageHeader, Panel, Skeleton, Table, Td } from "../components/ui";
 
 const KIND: Record<string, string> = { native: "Native package", container: "Container", plugin: "Plugin" };
 
@@ -31,6 +31,7 @@ export function PackageDetail() {
   const packages = catalog.data?.packages ?? [];
   const p = packages.find((x) => x.id === packageId);
   if (catalog.isLoading) return <Skeleton />;
+  if (catalog.isError) return <ErrorNote error={catalog.error} />;
   if (!p)
     return (
       <Empty icon={<Plug className="size-5" />} title="Unknown package">
