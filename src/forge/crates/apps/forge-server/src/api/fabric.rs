@@ -24,7 +24,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::fabric_reconcile::{AppliedBy, reconcile_cluster, reset};
-use super::ingress::node_address;
 use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
@@ -78,7 +77,7 @@ async fn taken(state: &NodesArea, ws: WorkspaceId, except: Option<ClusterId>) ->
     }
 
     for s in state.store.list_servers(Some(ws)).await? {
-        if let Ok(ip) = node_address(state, &s).await.parse::<Ipv4Addr>()
+        if let Ok(ip) = state.node_addresses().of(&s).await.parse::<Ipv4Addr>()
             && let Ok(c) = Cidr::new(ip, 24)
         {
             out.push((c, format!("network of {}", s.display_name.clone().unwrap_or_else(|| s.hostname.clone()))));
@@ -116,7 +115,7 @@ pub async fn get(State(state): State<NodesState>, caller: Caller, Path(id): Path
         members.push(json!({
             "id": n.id,
             "name": n.display_name.clone().unwrap_or_else(|| n.hostname.clone()),
-            "address": node_address(&state, n).await,
+            "address": state.node_addresses().of(n).await,
             "status": n.status,
             "os": n.os,
         }));

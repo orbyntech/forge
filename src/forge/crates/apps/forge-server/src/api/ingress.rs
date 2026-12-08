@@ -18,7 +18,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use forge_catalog::ingress::{ClusterProfile, IngressOp, KeepalivedNode};
 use forge_core::model::{ClusterProfileRecord, NodeRole, Server};
-use forge_core::ports::{ClusterProfileRepository, ClusterRepository, ServerRepository, SshEndpointRepository};
+use forge_core::ports::{ClusterProfileRepository, ClusterRepository, ServerRepository};
 use forge_core::{Action, ClusterId, EntityRef, ServerId};
 use serde_json::{Value, json};
 
@@ -36,32 +36,6 @@ async fn members(state: &IngressArea, cluster: ClusterId) -> ApiResult<Vec<Serve
         .into_iter()
         .filter(|s| s.cluster_id == Some(cluster) || s.role == NodeRole::Control)
         .collect())
-}
-
-/// Best known address of a node: its SSH endpoint host, else its hostname.
-/// How to reach a node: its configured SSH endpoint, else the address its
-/// agent connects from (live, then the last saved facts), else its hostname
-/// (which only works where the control plane can resolve it).
-pub async fn node_address(state: &crate::platform::Platform, s: &Server) -> String {
-    use forge_core::tags::FactsRepository;
-
-    if let Ok(Some(e)) = state.store.get_ssh_endpoint(s.id).await
-        && !e.host.is_empty()
-    {
-        return e.host;
-    }
-
-    if let Some(ip) = crate::facts::live_address(s.id) {
-        return ip;
-    }
-
-    if let Ok(all) = state.store.all_facts().await
-        && let Some(ip) = all.get(&s.id).and_then(|(f, _)| f["address"].as_str())
-    {
-        return ip.to_owned();
-    }
-
-    s.hostname.clone()
 }
 
 pub async fn load_profile(state: &IngressArea, cluster: ClusterId) -> ApiResult<Option<(ClusterProfile, Value)>> {
@@ -110,7 +84,7 @@ pub async fn get(
             "role": s.role,
             "status": s.status,
             "os": s.os,
-            "address": node_address(&state, &s).await,
+            "address": state.node_addresses().of(&s).await,
         }));
     }
 

@@ -23,7 +23,7 @@ impl NodeReach for PlatformReach {
     }
 
     async fn node_address(&self, server: &Server) -> String {
-        super::ingress::node_address(&self.0, server).await
+        self.0.node_addresses().of(server).await
     }
 
     async fn reported_host_keys(

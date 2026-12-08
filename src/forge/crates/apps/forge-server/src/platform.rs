@@ -56,6 +56,16 @@ impl Platform {
         }
     }
 
+    /// Picks the address a node is reached at.
+    #[must_use]
+    pub fn node_addresses(&self) -> forge_ingress::node_addresses::NodeAddresses {
+        forge_ingress::node_addresses::NodeAddresses {
+            endpoints: std::sync::Arc::new(self.store.clone()),
+            facts: std::sync::Arc::new(self.store.clone()),
+            live_address: crate::facts::live_address,
+        }
+    }
+
     /// Resolves a resource's ancestry; fails if any part does not exist.
     pub async fn authz_resolve(
         &self,

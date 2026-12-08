@@ -115,7 +115,7 @@ impl Resolver {
         let mut lan = HashMap::new();
 
         for s in state.store.list_servers(None).await? {
-            lan.insert(s.id.to_string(), super::ingress::node_address(state, &s).await);
+            lan.insert(s.id.to_string(), state.node_addresses().of(&s).await);
         }
 
         Ok(Self { lan, mesh, edges: None, domains })

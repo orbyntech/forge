@@ -37,7 +37,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use super::ingress::node_address;
 use super::sites::run_as;
 use crate::api::areas::NodesState;
 
@@ -394,7 +393,7 @@ async fn converge(
             if mid == id { ns.public_key.clone() } else { states.get(&mid).and_then(|s| s.public_key.clone()) };
         mesh.push(MeshNode {
             id: mid.clone(),
-            address: node_address(state, m).await,
+            address: state.node_addresses().of(m).await,
             endpoint: spec.endpoints.get(&mid).cloned(),
             public_key,
             mesh_ip: ip,
