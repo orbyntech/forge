@@ -1,8 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Loader2, Pencil, ShieldOff, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
-import { type FileGrant, type GrantChanges, type IssuedGrant, type SftpInfo, resetGrantPassword, revokeGrant, sftpInfo, updateGrant, useFileRoots } from "../../api/files";
+import { type FileGrant, type GrantChanges, type IssuedGrant, type SftpInfo, grantKeys, resetGrantPassword, revokeGrant, updateGrant, useFileRoots, useSftpInfo } from "../../api/files";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Confirm, CopyValue, Field, Input, Modal, RowMenu, Select, Skeleton, Table, Td, bytes, time } from "../ui";
 
@@ -245,7 +245,7 @@ const splitIps = (s: string) =>
 /** Changes folders, permissions, restrictions, name and expiry; the password stays. */
 export function GrantEditor({ grant, onClose, onSaved }: { grant: FileGrant; onClose: () => void; onSaved: () => void }) {
   const roots = useFileRoots(grant.server_id);
-  const info = useQuery({ queryKey: ["sftp-info", grant.server_id], queryFn: () => sftpInfo(grant.server_id), retry: false });
+  const info = useSftpInfo(grant.server_id);
   const qc = useQueryClient();
   const toast = useToast();
   const [name, setName] = useState(grant.name);
@@ -304,8 +304,8 @@ export function GrantEditor({ grant, onClose, onSaved }: { grant: FileGrant; onC
     try {
       await updateGrant(grant.server_id, grant.id, c);
       toast("Access updated; the password is unchanged", "ok");
-      void qc.invalidateQueries({ queryKey: ["file-grants"] });
-      void qc.invalidateQueries({ queryKey: ["all-file-grants"] });
+      void qc.invalidateQueries({ queryKey: grantKeys.nodeAll });
+      void qc.invalidateQueries({ queryKey: grantKeys.fleetAll });
       onSaved();
       onClose();
     } catch (e) {

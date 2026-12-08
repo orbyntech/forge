@@ -7,14 +7,23 @@
  * `step_up_required`) is handled by the API client, which retries once.
  */
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CircleArrowUp, Clock, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { ApiError, api, get, post } from "../api/client";
-import { ISSUE_TEXT, agentUpdateKeys, useAgentVersions, type AgentVersionRow, type UpdateIssue } from "../api/agentUpdates";
+import { ApiError } from "../api/client";
+import {
+  DAYS,
+  ISSUE_TEXT,
+  useAgentVersions,
+  useAutoUpdate,
+  useSaveAutoUpdate,
+  useStartAgentRollout,
+  useUpdateAgents,
+  type AgentVersionRow,
+  type AutoUpdate,
+  type UpdateIssue,
+} from "../api/agentUpdates";
 import { useJob, useJobs, useMe } from "../api/hooks";
-import type { Job } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { JobDetail } from "./JobsDrawer";
 import { isActive } from "./jobMeta";
@@ -29,60 +38,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const optStr = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-export interface AutoUpdate {
-  enabled: boolean;
-  days: string[];
-  start: string;
-  end: string;
-  batch: number;
-  timezone: string;
-  enabled_by: string | null;
-  last_target: string | null;
-  last_job: string | null;
-  last_error: string | null;
-}
-
-const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 const DAY_LABEL: Record<string, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
-
-function normAuto(raw: unknown): AutoUpdate {
-  const r = rec(raw);
-  return {
-    enabled: r.enabled === true,
-    days: (Array.isArray(r.days) ? r.days : []).filter((d): d is string => typeof d === "string" && (DAYS as readonly string[]).includes(d)),
-    start: str(r.start) || "02:00",
-    end: str(r.end) || "05:00",
-    batch: num(r.batch) ?? 1,
-    timezone: str(r.timezone) || "UTC",
-    enabled_by: optStr(r.enabled_by),
-    last_target: optStr(r.last_target),
-    last_job: optStr(r.last_job),
-    last_error: optStr(r.last_error),
-  };
-}
-
-/** Automatic-update settings; `null` data when the server has no such endpoint (older server). */
-function useAutoUpdate() {
-  return useQuery({
-    queryKey: agentUpdateKeys.autoUpdate,
-    queryFn: () =>
-      get<unknown>("/api/v1/agents/auto-update")
-        .then(normAuto)
-        .catch((e: unknown) => {
-          if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return null;
-          throw e;
-        }),
-    staleTime: 15_000,
-    refetchInterval: 60_000,
-  });
-}
-
-interface RolloutStarted {
-  job?: Job;
-  target?: string;
-  nodes?: number;
-  batches?: number;
-}
 
 const clampBatch = (n: number) => (Number.isFinite(n) ? Math.min(100, Math.max(1, Math.round(n))) : 1);
 const nodeLabel = (n: Pick<AgentVersionRow, "display_name" | "hostname">) => n.display_name || n.hostname;
@@ -106,7 +62,6 @@ function Problem({ error, warn }: { error: unknown; warn?: boolean }) {
 // ------------------------------------------------------------------ panel
 
 export function AgentUpdates() {
-  const qc = useQueryClient();
   const toast = useToast();
   const q = useAgentVersions();
   const jobs = useJobs().data;
@@ -115,15 +70,11 @@ export function AgentUpdates() {
   const [detail, setDetail] = useState<string>();
   const [search, setSearch] = useState("");
 
-  const update = useMutation({
-    mutationFn: (ids: string[]) =>
-      post<{ jobs?: { server_id: string; job_id: string }[]; refused?: { server_id: string; error: string }[] }>("/api/v1/agents/update", { server_ids: ids }),
+  const update = useUpdateAgents({
     onSuccess: (r) => {
       const ok = Array.isArray(r?.jobs) ? r.jobs.length : 0;
       const refused = Array.isArray(r?.refused) ? r.refused : [];
       toast(`${ok} agent update${ok === 1 ? "" : "s"} started${refused.length ? ` · ${refused.length} refused: ${refused[0]?.error ?? ""}` : ""}`, refused.length ? "error" : undefined);
-      void qc.invalidateQueries({ queryKey: ["jobs"] });
-      void qc.invalidateQueries({ queryKey: agentUpdateKeys.versions });
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -281,7 +232,6 @@ function RolloutDialog({
   names: Map<string, string>;
   onDetails: (jobId: string) => void;
 }) {
-  const qc = useQueryClient();
   const toast = useToast();
   // Unticked ids; every other node that will update is selected (so new
   // outdated nodes start ticked).
@@ -295,14 +245,12 @@ function RolloutDialog({
   const picked = willUpdate.filter((n) => !off.has(n.id));
   const batches = picked.length ? Math.ceil(picked.length / batch) : 0;
 
-  const start = useMutation({
-    mutationFn: () => post<RolloutStarted>("/api/v1/agents/rollouts", { server_ids: picked.map((n) => n.id), batch }),
+  const start = useStartAgentRollout({
     onSuccess: (r) => {
       const id = r?.job?.id;
       const n = num(r?.nodes) ?? picked.length;
       const b = num(r?.batches) ?? batches;
       toast(`Rollout started: ${n} node${n === 1 ? "" : "s"} in ${b} batch${b === 1 ? "" : "es"}`);
-      void qc.invalidateQueries({ queryKey: ["jobs"] });
       if (id) {
         setStarted(id);
         onStarted(id);
@@ -465,7 +413,7 @@ function RolloutDialog({
 
           <div className="flex justify-end gap-2">
             <Button onClick={() => close(false)}>Cancel</Button>
-            <Button variant="primary" disabled={!picked.length || start.isPending} onClick={() => start.mutate()} title={picked.length ? undefined : "Tick at least one node"}>
+            <Button variant="primary" disabled={!picked.length || start.isPending} onClick={() => start.mutate({ server_ids: picked.map((n) => n.id), batch })} title={picked.length ? undefined : "Tick at least one node"}>
               {start.isPending && <Loader2 className="size-4 animate-spin" />}
               Start rollout
             </Button>
@@ -574,7 +522,6 @@ export function RolloutProgress({ jobId, names, onDetails, onDismiss }: { jobId:
 const MANAGERS = ["platform_admin"];
 
 function AutoUpdatePanel({ onJob }: { onJob: (id: string) => void }) {
-  const qc = useQueryClient();
   const toast = useToast();
   const q = useAutoUpdate();
   const bindings = useMe().data?.bindings;
@@ -584,11 +531,8 @@ function AutoUpdatePanel({ onJob }: { onJob: (id: string) => void }) {
   const server = q.data ?? undefined;
   const form = draft ?? server;
 
-  const save = useMutation({
-    mutationFn: (a: AutoUpdate) =>
-      api<unknown>("PUT", "/api/v1/agents/auto-update", { enabled: a.enabled, days: a.days, start: a.start, end: a.end, batch: a.batch }).then(normAuto),
+  const save = useSaveAutoUpdate({
     onSuccess: (a) => {
-      qc.setQueryData(agentUpdateKeys.autoUpdate, a);
       setDraft(undefined);
       setBatchText(undefined);
       toast(a.enabled ? "Automatic agent updates are on" : "Automatic agent updates are off");

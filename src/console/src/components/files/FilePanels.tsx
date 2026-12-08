@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Loader2, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 
@@ -8,7 +7,7 @@ import {
   addRoot,
   deleteRoot,
   uniqueRoots,
-  listTrash,
+  useTrash,
   purgeTrash,
   restoreTrash,
   searchFiles,
@@ -18,7 +17,7 @@ import { Badge, Button, Confirm, Drawer, Empty, ErrorNote, Field, Input, Modal, 
 
 /** Trash entries of one root: restore or delete for good. */
 export function TrashDrawer({ serverId, root, onClose, onChanged }: { serverId: string; root: FileRoot; onClose: () => void; onChanged: () => void }) {
-  const trash = useQuery({ queryKey: ["file-trash", serverId, root.id], queryFn: () => listTrash(serverId, root.id), retry: false });
+  const trash = useTrash(serverId, root.id);
   const [purge, setPurge] = useState<string | "all" | null>(null);
   const toast = useToast();
   const canDelete = !root.read_only && root.permissions.delete;

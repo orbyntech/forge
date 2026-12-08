@@ -1719,7 +1719,7 @@ Update this table in the pull request that finishes an item.
 | R13 | Low-impact Rust items | Low | Done (C3) |
 | U1 | ESLint | High | Done (CI step parked: `refactor-parked.md`) |
 | U2 | UI tests | High | In progress: 64 tests (pure logic, live socket, DNS wire helpers, formats); fabric maths and browser smoke tests open; CI step parked |
-| U3 | Data layer | High | In progress: certificates, tags, users, node metrics, fabric suggestions and DNS through queries; settings, agent updates, process panel, login picker and grants open; key factory open |
+| U3 | Data layer | High | In progress: certificates, tags, users, node metrics, fabric suggestions, DNS, settings, service accounts, agent updates, processes, terminal logins, SFTP grants and trash through `src/api` hooks; key factory and the stacks `useAction` open |
 | U4 | Oversized components | High | In progress: DNS split (690 to 371 lines), dialogs mount only while open; FileExplorer, AddNode, NewContainer, RenameNodeDialog open |
 | U5 | Generated types | High | Parked (`refactor-parked.md`); clashing type names renamed |
 | U6 | Loading and error states | Medium | In progress: list error notes and Endpoints lookup errors added; the retry default and a shared list-state helper open |
