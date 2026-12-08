@@ -44,6 +44,15 @@ function collect(children: ReactNode, group?: string, out: Opt[] = []): Opt[] {
   return out;
 }
 
+/** What `onChange` gets: the chosen value and the field name, where a native change event has them. */
+interface SelectChange {
+  target: { value: string; name?: string };
+  currentTarget: { value: string; name?: string };
+}
+
+/** `<select>` props, with an `onChange` that receives the chosen value. */
+type SearchSelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange"> & { onChange?: (e: SelectChange) => void };
+
 /**
  * Drop-in for `<select>`: same props (`value`, `onChange(e)` with
  * `e.target.value`, `<option>`/`<optgroup>` children, `disabled`,
@@ -56,7 +65,7 @@ function collect(children: ReactNode, group?: string, out: Opt[] = []): Opt[] {
  * modals block pointer events and trap focus outside their content, which a
  * hand-made portal cannot get through (options could not be clicked).
  */
-export function SearchSelect({ className = "", children, value, onChange, disabled, required, name, id, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+export function SearchSelect({ className = "", children, value, onChange, disabled, required, name, id, ...rest }: SearchSelectProps) {
   const opts = useMemo(() => collect(children), [children]);
   const current = String(value ?? "");
   const selected = opts.find((o) => o.value === current);
@@ -84,7 +93,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
   const pick = (o: Opt) => {
     if (o.disabled) return;
     setOpen(false);
-    if (o.value !== current) onChange?.({ target: { value: o.value, name }, currentTarget: { value: o.value, name } } as unknown as React.ChangeEvent<HTMLSelectElement>);
+    if (o.value !== current) onChange?.({ target: { value: o.value, name }, currentTarget: { value: o.value, name } });
   };
   const move = (d: number) => {
     if (!shown.length) return;
