@@ -26,10 +26,15 @@ export interface TrafficReport {
   unmatched: Record<string, NodeFlow>;
 }
 
+/** Query keys of edge traffic. */
+const trafficKeys = {
+  cluster: (clusterId: string | null | undefined) => ["traffic", clusterId ?? "all"] as const,
+};
+
 /** Route throughput through the edges (last minute), refreshed every 15 s. */
 export const useTraffic = (clusterId?: string | null) =>
   useQuery({
-    queryKey: ["traffic", clusterId ?? "all"],
+    queryKey: trafficKeys.cluster(clusterId),
     // Always a complete report: an older control plane (no /traffic yet) or a
     // failed request shows "no traffic" instead of breaking the page.
     queryFn: async (): Promise<TrafficReport> => {

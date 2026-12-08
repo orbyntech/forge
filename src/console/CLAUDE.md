@@ -17,6 +17,9 @@ npm test         # Vitest unit tests (D-281); must pass before a PR
   - Queries and mutations are defined there, with query keys from one key factory.
   - Components call hooks. They never build URLs or key arrays.
   - Mutations invalidate through `useAction`.
+  - A hook returns a complete, normalized object even when the endpoint is
+    missing or the request fails. `useTraffic` in `src/api/traffic.ts` is the
+    model: it catches the request and defaults every field.
 - **Server data is never held in `useState` + `useEffect`.** Use a query, so
   switching the subject cannot show stale data.
 - **No derived state in effects.** Compute it during render, or key the
@@ -28,7 +31,7 @@ npm test         # Vitest unit tests (D-281); must pass before a PR
   a page or component.
 - **Use the shared pieces.**
   - Use `Confirm`, never native `confirm()`.
-  - Use the formatters, `errorText`, `usePrefs` and the components in `ui.tsx`.
+  - Use the formatters, `errorText`, `usePrefs` and the components in `components/ui/`.
 - **Stable keys** on editable lists, and **keyboard-reachable** row actions.
 - Clean up timers, sockets and subscriptions on unmount.
 - **No `any`, `as never` or `@ts-ignore`** without a comment that says why.
