@@ -1,0 +1,188 @@
+//! `forge service-accounts`.
+
+use clap::Subcommand;
+use reqwest::Method;
+use serde_json::json;
+
+use super::show;
+use crate::Global;
+use crate::admincmd::enc;
+use crate::api::Api;
+use crate::cmds::confirm;
+use crate::error::Result;
+use crate::out;
+
+#[derive(Subcommand, Debug)]
+pub enum ServiceAccountsCmd {
+    /// Service accounts, with owner, token count and last use.
+    List,
+    /// Create a service account (`svc-<name>`); give it access with `forge access assignments add`.
+    Create {
+        /// 3–40 of a-z, 0-9 and -.
+        name: String,
+        #[arg(long, default_value = "")]
+        description: String,
+        /// The accountable person (username or email); default you.
+        #[arg(long)]
+        owner: Option<String>,
+    },
+    /// Stop the account: its tokens fail at once and open sessions end.
+    Disable {
+        /// Service account id or `svc-<name>`.
+        account: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Allow a disabled account again.
+    Enable {
+        /// Service account id or `svc-<name>`.
+        account: String,
+    },
+    /// The account's tokens (no secrets).
+    Tokens {
+        /// Service account id or `svc-<name>`.
+        account: String,
+    },
+    /// Issue a token; the secret is printed once.
+    TokenCreate {
+        /// Service account id or `svc-<name>`.
+        account: String,
+        /// A label for the token, 1–80 characters.
+        name: String,
+        /// Days until it expires (1–3650; default 90).
+        #[arg(long, conflicts_with = "never_expires")]
+        expires_days: Option<u32>,
+        /// A token that never expires (flagged in lists).
+        #[arg(long)]
+        never_expires: bool,
+        /// May run MFA-guarded actions without a prompt (CI). Needs an
+        /// MFA-verified session and `[security] allow_elevated_tokens`.
+        #[arg(long)]
+        elevated: bool,
+        /// Restrict the token to these actions at a scope:
+        /// `<kind>:<id>=<action>[,<action>…]`, for example
+        /// `service:<id>=view,deploy`. Repeat for more scopes. Without it
+        /// the token acts with all of the account's access; with it, only
+        /// with what is listed and never more than the account holds.
+        #[arg(long = "allow", value_name = "SCOPE=ACTIONS")]
+        allow: Vec<String>,
+    },
+    /// Revoke a token (no MFA needed).
+    TokenRevoke {
+        /// Service account id or `svc-<name>`.
+        account: String,
+        /// Token id from `forge service-accounts tokens`.
+        token: String,
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+async fn account_id(api: &mut Api, a: &str) -> Result<String> {
+    let list = api.get("/api/v1/service-accounts").await?;
+    let want =
+        if a.starts_with("svc-") || crate::admincmd::looks_like_id(a) { a.to_owned() } else { format!("svc-{a}") };
+    let found = list.as_array().into_iter().flatten().find(|x| x["id"] == want.as_str() || x["name"] == want.as_str());
+    match found.and_then(|x| x["id"].as_str()) {
+        Some(id) => Ok(id.to_owned()),
+        None => Err(crate::error::CliError::new(crate::error::Exit::NotFound, format!("no service account `{a}`"))),
+    }
+}
+
+pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()> {
+    let t = crate::target(g)?;
+    let mut api = crate::connect(g, &t).await?;
+    let api = &mut api;
+
+    match cmd {
+        ServiceAccountsCmd::List => {
+            let v = api.get("/api/v1/service-accounts").await?;
+            show(
+                g,
+                &v,
+                Some(&[
+                    ("ID", "/id"),
+                    ("NAME", "/name"),
+                    ("OWNER", "/owner"),
+                    ("DISABLED", "/disabled"),
+                    ("TOKENS", "/tokens"),
+                    ("USED", "/last_used_at"),
+                ]),
+            )
+        }
+        ServiceAccountsCmd::Create { name, description, owner } => {
+            let v = api
+                .post("/api/v1/service-accounts", &json!({ "name": name, "description": description, "owner": owner }))
+                .await?;
+            show(g, &v, None)
+        }
+        ServiceAccountsCmd::Disable { account, yes } => {
+            let id = account_id(api, &account).await?;
+            confirm(g, yes, &format!("Disable {account}? Its tokens stop working at once."))?;
+            let v = api
+                .call(
+                    Method::PATCH,
+                    &format!("/api/v1/service-accounts/{}", enc(&id)),
+                    Some(&json!({ "disabled": true })),
+                )
+                .await?;
+            show(g, &v, None)
+        }
+        ServiceAccountsCmd::Enable { account } => {
+            let id = account_id(api, &account).await?;
+            let v = api
+                .call(
+                    Method::PATCH,
+                    &format!("/api/v1/service-accounts/{}", enc(&id)),
+                    Some(&json!({ "disabled": false })),
+                )
+                .await?;
+            show(g, &v, None)
+        }
+        ServiceAccountsCmd::Tokens { account } => {
+            let id = account_id(api, &account).await?;
+            let v = api.get(&format!("/api/v1/service-accounts/{}/tokens", enc(&id))).await?;
+            show(
+                g,
+                &v,
+                Some(&[
+                    ("ID", "/id"),
+                    ("NAME", "/name"),
+                    ("PREFIX", "/prefix"),
+                    ("ELEVATED", "/elevated"),
+                    ("EXPIRES", "/expires_at"),
+                    ("USED", "/last_used_at"),
+                ]),
+            )
+        }
+        ServiceAccountsCmd::TokenCreate { account, name, expires_days, never_expires, elevated, allow } => {
+            let id = account_id(api, &account).await?;
+            let mut body = json!({ "name": name, "expires_days": expires_days, "never_expires": never_expires });
+
+            if elevated {
+                body["elevated"] = json!(true);
+            }
+
+            if let Some(r) = crate::admincmd::restrictions(api, &allow).await? {
+                body["restrictions"] = r;
+            }
+
+            let v = api.post(&format!("/api/v1/service-accounts/{}/tokens", enc(&id)), &body).await?;
+            crate::history::capture::sensitive();
+
+            if g.output == out::Format::Table {
+                crate::errln!("Store this secret now; Forge shows it only once.");
+            }
+
+            show(g, &v, None)
+        }
+        ServiceAccountsCmd::TokenRevoke { account, token, yes } => {
+            let id = account_id(api, &account).await?;
+            confirm(g, yes, &format!("Revoke token {token} of {account}? Anything using it stops working."))?;
+            let v = api
+                .call(Method::DELETE, &format!("/api/v1/service-accounts/{}/tokens/{}", enc(&id), enc(&token)), None)
+                .await?;
+            show(g, &v, None)
+        }
+    }
+}
