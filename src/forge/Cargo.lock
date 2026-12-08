@@ -2521,6 +2521,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-ingress"
+version = "0.0.3"
+dependencies = [
+ "forge-catalog",
+ "forge-core",
+ "ring",
+ "serde_json",
+]
+
+[[package]]
 name = "forge-jobs"
 version = "0.0.3"
 dependencies = [
@@ -2679,6 +2689,7 @@ dependencies = [
  "forge-files",
  "forge-health",
  "forge-identity",
+ "forge-ingress",
  "forge-jobs",
  "forge-pki",
  "forge-plugin-host",

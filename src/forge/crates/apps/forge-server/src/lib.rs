@@ -28,7 +28,7 @@ pub mod config;
 pub mod container_runtime;
 pub mod deploy;
 pub mod docker_resources;
-pub mod endpoints;
+pub use forge_ingress::endpoints;
 pub mod error;
 pub mod error_codes;
 pub mod events;

@@ -101,6 +101,9 @@
     "too_many_arguments": 1,
     "unwrap_or_default": 7
   },
+  "forge-ingress": {
+    "unwrap_or_default": 1
+  },
   "forge-jobs": {
     "allow_attributes": 1,
     "json_macro": 1
