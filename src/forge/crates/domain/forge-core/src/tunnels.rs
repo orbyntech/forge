@@ -7,12 +7,14 @@
 //! stack's service, an App Store package), a node's SSH port, or, for
 //! administrators only, a raw port of a node.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use crate::model::Server;
 use crate::{DomainResult, EnvironmentId, ServerId, Timestamp, TunnelGrantId, UserId, WorkspaceId};
 
 /// What a tunnel or grant points at.
@@ -237,6 +239,28 @@ pub fn role_for_target(target: u16) -> &'static str {
         22 => "ssh",
         _ => "tcp",
     }
+}
+
+/// The service-port catalogue of a workspace: every port tunnels and grants
+/// can point at.
+#[async_trait]
+pub trait ServiceCatalogue: Send + Sync + fmt::Debug {
+    /// The catalogue of `ws`.
+    async fn catalogue(&self, ws: WorkspaceId) -> DomainResult<Vec<ServicePort>>;
+}
+
+/// Node labels by node id.
+pub type NodeLabels = HashMap<ServerId, String>;
+
+/// Nodes' labels, as people type and read them.
+#[async_trait]
+pub trait NodeNames: Send + Sync + fmt::Debug {
+    /// The label of each of `servers`: its stored label, else one derived
+    /// that no other node of the workspace has. Without `ws`, derived only.
+    async fn labels(&self, ws: Option<WorkspaceId>, servers: &[Server]) -> DomainResult<NodeLabels>;
+
+    /// A node's stored label, else the label derived from its names.
+    async fn label(&self, ws: WorkspaceId, server: &Server) -> DomainResult<String>;
 }
 
 /// Explicit tunnel grants.

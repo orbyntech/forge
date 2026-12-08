@@ -928,7 +928,6 @@ impl Services {
         let exec_streams = crate::container_exec::ExecStreams::default();
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
             platform: platform.clone(),
-            envelope: envelope.clone(),
             ssh: ssh.clone(),
             nodes: Arc::new(crate::remote_nodes::RemoteNodes::new(crate::remote_nodes::RemoteNodePorts {
                 servers: Arc::new(platform.store.clone()),
@@ -949,6 +948,14 @@ impl Services {
                     clock: platform.clock.clone(),
                 },
             )),
+            targets: Arc::new(crate::tunnel_targets::TunnelTargets::new(crate::tunnel_targets::TargetPorts {
+                servers: Arc::new(platform.store.clone()),
+                catalogue: Arc::new(crate::remote_ports::PlatformCatalogue {
+                    platform: platform.clone(),
+                    envelope: envelope.clone(),
+                }),
+                names: Arc::new(crate::remote_ports::StoredNodeNames(platform.clone())),
+            })),
             tunnels,
             remote_sessions: remote_sessions.clone(),
             docker: docker.clone(),

@@ -4,7 +4,6 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use forge_core::ports::ServerRepository;
 use forge_core::tunnels::TunnelTargetKind;
 use serde::Deserialize;
 use serde_json::json;
@@ -49,9 +48,9 @@ pub async fn open(
     Json(req): Json<OpenRequest>,
 ) -> ApiResult<Response> {
     person(&caller, &origin, &headers, &state)?;
-    let hits = resolve(&state, ws, &req.target, true).await?;
+    let hits = state.targets.resolve(ws, &req.target, true).await?;
     let [entry] = hits.as_slice() else { return Ok(ambiguous(&hits)) };
-    let server = state.store.get_server(entry.server_id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let server = state.targets.node(entry.server_id).await?;
     let resource = EntityRef::server(server.id);
     let raw = entry.kind == TunnelTargetKind::Raw;
 

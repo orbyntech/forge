@@ -8,7 +8,7 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::api::areas::{Remote, RemoteState};
+use crate::api::areas::RemoteState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::tunnel_service::Revoked;
@@ -68,7 +68,7 @@ pub async fn list_grants(
 
     let now = state.clock.now();
     let grants = state.tunnel_service.grants(user).await?;
-    let (users, names) = (user_names(&state).await?, target_names(&state, ws).await);
+    let (users, names) = (user_names(&state).await?, state.targets.target_names(ws).await);
     let items: Vec<Value> = grants
         .iter()
         .filter(|g| q.all || g.is_active(now))
@@ -84,16 +84,6 @@ pub async fn list_grants(
         "can_never_expire": state.config.tunnels.allow_never_expiry && admin,
         "settings": settings_view(&state.config.tunnels),
     })))
-}
-
-/// Target reference → the name people know it by, from the catalogue.
-pub(crate) async fn target_names(state: &Remote, ws: WorkspaceId) -> std::collections::HashMap<String, String> {
-    crate::service_ports::catalogue(state, &state.envelope, ws)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|e| (e.id, e.name))
-        .collect()
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -133,7 +123,7 @@ pub async fn create_grant(
     }
 
     // Resolve the target by name; every node it runs on unless one is named.
-    let hits = resolve(&state, ws, &req.target, false).await?;
+    let hits = state.targets.resolve(ws, &req.target, false).await?;
     let first = &hits[0];
     if hits.iter().any(|h| h.id != first.id) {
         return Ok((

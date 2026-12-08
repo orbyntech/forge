@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use axum::extract::FromRef;
 use forge_core::remote::RemoteConnector;
-use forge_secrets::Envelope;
 use forge_ssh::SshUserCa;
 
 use crate::api::remote_sessions::RemoteSessions;
@@ -17,6 +16,7 @@ use crate::platform::Platform;
 use crate::remote_nodes::RemoteNodes;
 use crate::state::AppState;
 use crate::tunnel_service::TunnelService;
+use crate::tunnel_targets::TunnelTargets;
 use crate::tunnels::Tunnels;
 
 /// What the remote-access handlers reach. Cheap to clone.
@@ -28,9 +28,6 @@ pub struct RemoteState(Arc<Remote>);
 #[derive(Debug)]
 pub struct Remote {
     pub platform: Arc<Platform>,
-    /// Opens stacks' sealed environments for the service-port catalogue
-    /// that tunnel targets are chosen from.
-    pub envelope: Envelope,
     pub ssh: Arc<dyn RemoteConnector>,
     /// The nodes the area reads, and their SSH endpoints.
     pub nodes: Arc<RemoteNodes>,
@@ -40,6 +37,8 @@ pub struct Remote {
     pub tunnels: Tunnels,
     /// Tunnel rows, grants and the owner checks of running tunnels.
     pub tunnel_service: Arc<TunnelService>,
+    /// What tunnels and grants connect to.
+    pub targets: Arc<TunnelTargets>,
     /// Open browser terminals and container shells.
     pub remote_sessions: RemoteSessions,
     /// Docker endpoints on the nodes.

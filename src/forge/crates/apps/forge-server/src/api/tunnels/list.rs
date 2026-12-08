@@ -3,7 +3,6 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use forge_core::ports::ServerRepository;
 use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,18 +31,6 @@ pub(crate) async fn user_names(state: &Remote) -> forge_core::DomainResult<NameM
     state.tunnel_service.user_names().await
 }
 
-pub(crate) async fn node_names(state: &Remote) -> forge_core::DomainResult<NameMap<ServerId>> {
-    let servers = state.store.list_servers(None).await?;
-    let refs: Vec<&forge_core::model::Server> = servers.iter().collect();
-    let ws = servers.first().map(|s| s.workspace_id);
-    let stored = match ws {
-        Some(ws) => crate::names::stored_labels(state, ws).await.map_err(forge_core::DomainError::internal)?,
-        None => Default::default(),
-    };
-
-    Ok(crate::names::node_labels(&refs, &stored).into_iter().map(|(id, l)| (id, l.label)).collect())
-}
-
 /// `GET /api/v1/tunnels`.
 pub async fn list(
     State(state): State<RemoteState>,
@@ -68,7 +55,7 @@ pub async fn list(
 
     if which != "open" {
         let rows = state.tunnel_service.history((!q.all).then_some(me), HISTORY_LIMIT).await?;
-        let (users, nodes) = (user_names(&state).await?, node_names(&state).await?);
+        let (users, nodes) = (user_names(&state).await?, state.targets.node_names().await?);
 
         for r in rows {
             let user = users.get(&r.user_id).cloned().unwrap_or_else(|| r.user_id.to_string());
