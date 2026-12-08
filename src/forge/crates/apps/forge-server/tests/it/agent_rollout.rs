@@ -140,7 +140,11 @@ async fn a_failed_single_update_can_be_retried() {
     let (s, retry) = admin.post(&path, json!({})).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{retry}");
     assert_ne!(retry["id"], first_id.as_str(), "after a failure a new update starts");
-    assert_eq!(retry["status"], "queued");
+
+    // The job store reads the new job back after inserting it, and the
+    // runner may claim it in between (#264).
+    let status = retry["status"].as_str();
+    assert!(matches!(status, Some("queued" | "running")), "a new update is queued or already running: {retry}");
     let (_, again) = admin.post(&path, json!({})).await;
     assert_eq!(again["id"], retry["id"], "a double submit of the retry finds it");
 }
