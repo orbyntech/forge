@@ -77,6 +77,10 @@
   --motion-fast: 120ms;
   --motion-base: 160ms;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Dense text sizes: labels, ids and numbers (2xs) and table and list text (sm-dense). */
+  --text-2xs: 11px;
+  --text-sm-dense: 13px;
 }
 
 :root[data-theme="dark"] {
