@@ -247,7 +247,7 @@ export const useJobSteps = (id?: string) =>
     refetchInterval: (q) => (q.state.data?.some((s) => s.status === "running" || s.status === "retrying") || !q.state.data?.length ? 2_000 : false),
   });
 
-export const useUsers = () => useQuery({ queryKey: ["users"], queryFn: () => get<User[]>("/api/v1/users"), retry: false });
+export const useUsers = (enabled = true) => useQuery({ queryKey: ["users"], queryFn: () => get<User[]>("/api/v1/users"), retry: false, enabled });
 export const useBindings = () =>
   useQuery({ queryKey: ["bindings"], queryFn: () => get<RoleBinding[]>("/api/v1/role-bindings") });
 export const usePlugins = () =>

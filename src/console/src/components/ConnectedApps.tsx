@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Ban, Bot, Unplug } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -12,9 +11,7 @@ import {
   type Connection,
   type ConnectorClient,
 } from "../api/connectors";
-import { get } from "../api/client";
-import { useMe } from "../api/hooks";
-import type { User } from "../api/types";
+import { useMe, useUsers } from "../api/hooks";
 import { errorText, useToast } from "../app/toast";
 import { Badge, Confirm, CopyIcon, Empty, ErrorNote, Panel, RowMenu, type RowAction, Skeleton, Table, Td, ago, time, useRowMenu } from "./ui";
 
@@ -55,7 +52,7 @@ export function ConnectedAppsPanel() {
   const all = useConnectedApps(true, showAll);
   const q = showAll ? all : mine;
   // Names for the User column; only fetched for the everyone view (administrators).
-  const users = useQuery({ queryKey: ["users"], queryFn: () => get<User[]>("/api/v1/users"), retry: false, enabled: showAll });
+  const users = useUsers(showAll);
   const names = useMemo(() => {
     const m = new Map<string, string>();
     for (const u of Array.isArray(users.data) ? users.data : []) m.set(u.id, u.display_name || u.username || u.email || u.id);
