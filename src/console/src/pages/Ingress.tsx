@@ -187,7 +187,7 @@ export function Ingress() {
 
         </>
       )}
-      <ClusterWizard open={wizard} onOpenChange={setWizard} onDone={(id) => setClusterId(id)} />
+      {wizard && <ClusterWizard open onOpenChange={setWizard} onDone={(id) => setClusterId(id)} />}
     </>
   );
 }

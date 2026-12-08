@@ -318,7 +318,7 @@ export function Clusters() {
           });
         }}
       />
-      <ClusterWizard open={wizard} onOpenChange={setWizard} />
+      {wizard && <ClusterWizard open onOpenChange={setWizard} />}
     </>
   );
 }

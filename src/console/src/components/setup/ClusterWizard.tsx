@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { blankFabric, FabricForm, type FabricSpec, validSubnet } from "../fabric/FabricForm";
 import { Check, CheckCircle2, CircleDashed, Loader2, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { api, post } from "../../api/client";
 import { useInstallations, useServers } from "../../api/hooks";
@@ -32,19 +32,6 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
   const [log, setLog] = useState<Log[]>([]);
   const [running, setRunning] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    setStep(0);
-    setName("");
-    setDescription("");
-    setMemberIds([]);
-    setWithNetwork(true);
-    setFabric(blankFabric());
-    setMode("standalone");
-    setEdges([]);
-    setLog([]);
-    setRunning(false);
-  }, [open]);
 
   // The control node takes part in every cluster.
   const scope = nodes.filter((n) => memberIds.includes(n.id) || n.role === "control");
