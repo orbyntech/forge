@@ -3,7 +3,7 @@ import { Globe, Loader2, Network, Pin, PinOff, RefreshCw, Rocket, Save, Trash2 }
 import { useEffect, useState } from "react";
 
 import { api, ApiError, post } from "../../api/client";
-import { useClusterFabric } from "../../api/fabric";
+import { fabricKeys, useClusterFabric } from "../../api/fabric";
 import { useClusters } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
 import { blankFabric, FabricForm, type FabricResponse, type FabricSpec, type Lease, meshNetworkName, type NodeSync, validSubnet } from "../fabric/FabricForm";
@@ -34,7 +34,7 @@ export function ClusterNetworkTab({ clusterId }: { clusterId: string }) {
     try {
       const r = await post<{ nodes: number }>(`/api/v1/clusters/${clusterId}/fabric/apply`, {});
       toast(`Applying the network to ${r.nodes} node${r.nodes === 1 ? "" : "s"}`);
-      await qc.invalidateQueries({ queryKey: ["fabric", clusterId] });
+      await qc.invalidateQueries({ queryKey: fabricKeys.one(clusterId) });
     } catch (e) {
       toast(errorText(e), "error");
     } finally {
@@ -45,7 +45,7 @@ export function ClusterNetworkTab({ clusterId }: { clusterId: string }) {
     try {
       await post(`/api/v1/clusters/${clusterId}/fabric/nodes/${node}/resync`, {});
       toast("Re-syncing the node");
-      await qc.invalidateQueries({ queryKey: ["fabric", clusterId] });
+      await qc.invalidateQueries({ queryKey: fabricKeys.one(clusterId) });
     } catch (e) {
       toast(errorText(e), "error");
     }
@@ -67,7 +67,7 @@ export function ClusterNetworkTab({ clusterId }: { clusterId: string }) {
       toast("Network saved");
       setEditing(false);
       setPinning(undefined);
-      await qc.invalidateQueries({ queryKey: ["fabric", clusterId] });
+      await qc.invalidateQueries({ queryKey: fabricKeys.one(clusterId) });
     } catch (e) {
       toast(errorText(e), "error");
     } finally {
@@ -461,7 +461,7 @@ function RemoveNetworkDialog({ clusterId, clusterName, data, onClose, onRemoved 
       const r = await api<{ not_cleaned?: string[] } | undefined>("DELETE", `/api/v1/clusters/${clusterId}/fabric`);
       const left = Array.isArray(r?.not_cleaned) ? r.not_cleaned : [];
       toast(left.length ? `Network removed; remove the interface by hand on ${left.join(", ")}` : "Network removed", left.length ? "error" : undefined);
-      await qc.invalidateQueries({ queryKey: ["fabric", clusterId] });
+      await qc.invalidateQueries({ queryKey: fabricKeys.one(clusterId) });
       onRemoved();
     } catch (e) {
       const msg = e instanceof ApiError && e.code === "step_up_required" ? `Not verified: ${e.message}` : errorText(e);
