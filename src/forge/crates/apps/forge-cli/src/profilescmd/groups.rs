@@ -1,8 +1,9 @@
 //! `forge access groups|effective`.
 
 use clap::Subcommand;
+use forge_api_types::access::NewGroup;
 use reqwest::Method;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{group_id, scope, show};
 use crate::Global;
@@ -83,7 +84,7 @@ pub async fn groups(g: &Global, api: &mut Api, cmd: GroupsCmd) -> Result<()> {
 
 /// The body of `POST /api/v1/access/groups`.
 pub(super) fn group_body(name: String, description: String) -> Result<Value> {
-    Ok(json!({ "name": name, "description": description }))
+    Ok(serde_json::to_value(NewGroup { name, description })?)
 }
 
 pub async fn effective(g: &Global, api: &mut Api, user: &str, s: String, allowed: bool) -> Result<()> {

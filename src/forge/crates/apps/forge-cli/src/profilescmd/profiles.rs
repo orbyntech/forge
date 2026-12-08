@@ -1,6 +1,7 @@
 //! `forge access catalog|profiles|assignments`.
 
 use clap::Subcommand;
+use forge_api_types::access::{Duplicate, NewProfile, Publish};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -9,7 +10,7 @@ use crate::Global;
 use crate::admincmd::enc;
 use crate::api::Api;
 use crate::cmds::confirm;
-use crate::error::Result;
+use crate::error::{CliError, Exit, Result};
 
 #[derive(Subcommand, Debug)]
 pub enum ProfilesCmd {
@@ -153,18 +154,23 @@ pub async fn profiles(g: &Global, api: &mut Api, cmd: ProfilesCmd) -> Result<()>
 
 /// The body of `POST /api/v1/access/profiles`.
 pub(super) fn profile_body(name: String, description: String, actions: Vec<String>) -> Result<Value> {
-    Ok(json!({ "name": name, "description": description, "actions": actions }))
+    Ok(serde_json::to_value(NewProfile { name, description, actions })?)
 }
 
 /// The body of `PUT /api/v1/access/profiles/{id}`: the new actions, based on
 /// the revision in `current` (the profile as the server returned it).
 pub(super) fn publish_body(actions: Vec<String>, current: &Value) -> Result<Value> {
-    Ok(json!({ "actions": actions, "expected_revision": current["revision"] }))
+    let expected_revision = current["revision"]
+        .as_u64()
+        .and_then(|r| u32::try_from(r).ok())
+        .ok_or_else(|| CliError::new(Exit::General, "the server returned no profile revision"))?;
+
+    Ok(serde_json::to_value(Publish { actions, expected_revision })?)
 }
 
 /// The body of `POST /api/v1/access/profiles/{id}/duplicate`.
 pub(super) fn duplicate_body(name: String) -> Result<Value> {
-    Ok(json!({ "name": name }))
+    Ok(serde_json::to_value(Duplicate { name })?)
 }
 
 pub async fn assignments(g: &Global, api: &mut Api, cmd: AssignmentsCmd) -> Result<()> {

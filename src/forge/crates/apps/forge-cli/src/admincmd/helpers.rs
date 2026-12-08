@@ -2,6 +2,7 @@
 
 use std::io::{IsTerminal, Read as _};
 
+use forge_api_types::api_key::{NewKey, NewTokenGrant};
 use serde_json::{Value, json};
 
 use crate::Global;
@@ -169,7 +170,7 @@ pub(crate) fn secret_from_stdin(what: &str) -> Result<String> {
 
 /// A token's `restrictions` from `--allow <kind>:<id>=<action>[,…]` flags
 /// (personal and service-account tokens alike); `None` without any.
-pub(crate) async fn restrictions(api: &mut Api, allow: &[String]) -> Result<Option<Value>> {
+pub(crate) async fn restrictions(api: &mut Api, allow: &[String]) -> Result<Option<Vec<NewTokenGrant>>> {
     if allow.is_empty() {
         return Ok(None);
     }
@@ -192,15 +193,15 @@ pub(crate) async fn restrictions(api: &mut Api, allow: &[String]) -> Result<Opti
         grants.push(grant(scope, actions));
     }
 
-    Ok(Some(json!(grants)))
+    Ok(Some(grants))
 }
 
 /// One entry of a token's `restrictions`: `actions` is the comma-separated
 /// list after the `=` of an `--allow` flag.
-pub(crate) fn grant(scope: String, actions: &str) -> Value {
-    let actions: Vec<&str> = actions.split(',').map(str::trim).filter(|x| !x.is_empty()).collect();
+pub(crate) fn grant(scope: String, actions: &str) -> NewTokenGrant {
+    let actions = actions.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned).collect();
 
-    json!({ "scope": scope, "actions": actions })
+    NewTokenGrant { scope, actions }
 }
 
 /// The yes/no flags of a new token.
@@ -218,17 +219,9 @@ pub(crate) fn token_body(
     name: String,
     expires_days: Option<u32>,
     flags: TokenFlags,
-    restrictions: Option<Value>,
+    restrictions: Option<Vec<NewTokenGrant>>,
 ) -> Result<Value> {
-    let mut body = json!({ "name": name, "expires_days": expires_days, "never_expires": flags.never_expires });
+    let TokenFlags { never_expires, elevated } = flags;
 
-    if flags.elevated {
-        body["elevated"] = json!(true);
-    }
-
-    if let Some(r) = restrictions {
-        body["restrictions"] = r;
-    }
-
-    Ok(body)
+    Ok(serde_json::to_value(NewKey { name, expires_days, never_expires, elevated, restrictions })?)
 }

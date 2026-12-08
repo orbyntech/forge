@@ -17,7 +17,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use forge_core::{Action, EntityRef};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -103,20 +103,6 @@ pub async fn releases(State(state): State<AdminState>, caller: Caller) -> ApiRes
     Ok(Json(json!({ "current": crate::VERSION, "releases": release_views(list) })))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ApplyRequest {
-    /// The version to install: any listed release strictly newer than this one.
-    pub version: String,
-    /// `rollout` (default): after the new server serves, update outdated
-    /// Linux agents to it in canary batches; `none`: leave the agents.
-    #[serde(default)]
-    pub agents: Option<String>,
-    /// Nodes per batch for the agent rollout (1-100, default 1).
-    #[serde(default)]
-    pub batch: Option<usize>,
-}
-
 /// Whether `version` may be installed over `current`: upgrades only
 /// ([`update::compare_release`]: `1.0.0` is newer than `1.0.0-rc-01`).
 fn upgrade_allowed(version: &str, current: &str) -> Result<(), String> {
@@ -151,7 +137,7 @@ async fn refuse<T>(caller: &Caller, msg: String) -> ApiResult<T> {
 pub async fn apply(
     State(state): State<AdminState>,
     caller: Caller,
-    Json(req): Json<ApplyRequest>,
+    Json(req): Json<forge_api_types::system::ApplyRequest>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let platform = EntityRef::platform();
     caller.authorize(Action::SystemUpdate, platform.clone()).await?;

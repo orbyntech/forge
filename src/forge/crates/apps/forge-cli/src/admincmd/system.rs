@@ -1,6 +1,7 @@
 //! `forge system`: updates.
 
 use clap::Subcommand;
+use forge_api_types::system::ApplyRequest;
 use serde_json::{Value, json};
 
 use crate::cmds::confirm;
@@ -77,5 +78,5 @@ pub async fn system(g: &Global, cmd: SystemCmd) -> Result<()> {
 
 /// The body of `POST /api/v1/system/update/apply`.
 pub(super) fn apply_body(version: String, agents: String, batch: usize) -> Result<Value> {
-    Ok(json!({ "version": version, "agents": agents, "batch": batch }))
+    Ok(serde_json::to_value(ApplyRequest { version, agents: Some(agents), batch: Some(batch) })?)
 }

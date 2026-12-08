@@ -142,16 +142,6 @@ pub async fn get(
     Ok(Json(v))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewProfile {
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-    /// Action names from `GET /access/catalog`.
-    pub actions: Vec<String>,
-}
-
 fn check_description(d: &str) -> ApiResult<String> {
     let d = d.trim();
     if d.chars().count() > forge_core::permissions::MAX_DESCRIPTION || d.chars().any(|c| c.is_control() && c != '\n') {
@@ -212,7 +202,7 @@ pub async fn create(
     State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<NewProfile>,
+    Json(req): Json<forge_api_types::access::NewProfile>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let actions = parse_actions(&req.actions)?;
@@ -221,19 +211,13 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(view(&state, &p).await?)))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Duplicate {
-    pub name: String,
-}
-
 /// `POST /access/profiles/{id}/duplicate`.
 pub async fn duplicate(
     State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<PermissionProfileId>,
-    Json(req): Json<Duplicate>,
+    Json(req): Json<forge_api_types::access::Duplicate>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let src = load(&state, id).await?;
@@ -241,15 +225,6 @@ pub async fn duplicate(
     let p = create_profile(&state, &caller, &req.name, &src.description, actions, Some((src.id, src.revision))).await?;
 
     Ok((StatusCode::CREATED, Json(view(&state, &p).await?)))
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Publish {
-    pub actions: Vec<String>,
-    /// The revision the change is based on; another publish meanwhile gives
-    /// `409`.
-    pub expected_revision: u32,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -267,7 +242,7 @@ pub async fn publish(
     Ws(ws): Ws,
     Path(id): Path<PermissionProfileId>,
     Query(q): Query<DryRun>,
-    Json(req): Json<Publish>,
+    Json(req): Json<forge_api_types::access::Publish>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
@@ -592,21 +567,13 @@ pub async fn list_groups(
     Ok(Json(state.store.list_groups().await?.into_iter().map(|g| group_view(g, &memberships)).collect()))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewGroup {
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-}
-
 /// `POST /access/groups` (`access.manage`). A new group has no members and
 /// grants nothing.
 pub async fn create_group(
     State(state): State<AccessState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<NewGroup>,
+    Json(req): Json<forge_api_types::access::NewGroup>,
 ) -> ApiResult<(StatusCode, Json<GroupView>)> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let g = Group {

@@ -21,7 +21,6 @@ use forge_core::model::User;
 use forge_core::permissions::{PermissionRepository, ServiceAccount};
 use forge_core::ports::{ApiKeyRepository, UserRepository};
 use forge_core::{Action, EntityKind, EntityRef, UserId};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::views::CreatedToken;
@@ -94,24 +93,12 @@ pub async fn list(State(state): State<TenancyState>, caller: Caller, Ws(ws): Ws)
     Ok(Json(out))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewServiceAccount {
-    /// `[a-z0-9-]`, 3–40 characters; the account's username is `svc-<name>`.
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-    /// The accountable person (username or email); default: the caller.
-    #[serde(default)]
-    pub owner: Option<String>,
-}
-
 /// `POST /service-accounts`.
 pub async fn create(
     State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<NewServiceAccount>,
+    Json(req): Json<forge_api_types::service_account::NewServiceAccount>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
@@ -186,13 +173,6 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(view(&state, &sa, &user).await?)))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Change {
-    #[serde(default)]
-    pub disabled: Option<bool>,
-}
-
 /// `PATCH /service-accounts/{id}`: disable or enable. Disabling revokes
 /// every token (enabling does not bring them back: issue new ones), ends its
 /// sessions, and closes its terminals and event streams at once.
@@ -201,7 +181,7 @@ pub async fn update(
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,
-    Json(req): Json<Change>,
+    Json(req): Json<forge_api_types::service_account::Change>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let (sa, _) = load(&state, id).await?;
@@ -257,7 +237,7 @@ pub async fn issue_token(
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,
-    Json(req): Json<super::settings::NewKey>,
+    Json(req): Json<forge_api_types::api_key::NewKey>,
 ) -> ApiResult<(StatusCode, Json<CreatedToken>)> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 

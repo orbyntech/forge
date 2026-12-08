@@ -165,13 +165,6 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
     }))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PublicAddressRequest {
-    /// `https://forge.example.com`: scheme, host and optional port; no path.
-    pub value: String,
-}
-
 /// Whether the caller holds the platform administrator role on the platform.
 async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<bool> {
     use forge_core::ports::RoleBindingRepository;
@@ -208,7 +201,7 @@ async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
 pub async fn put_public_address(
     State(state): State<AdminState>,
     caller: Caller,
-    Json(req): Json<PublicAddressRequest>,
+    Json(req): Json<forge_api_types::server_setting::PublicAddressRequest>,
 ) -> ApiResult<Json<PublicAddressView>> {
     let platform = guard(&caller, AUDIT_PUBLIC_ADDRESS_UPDATE).await?;
 
@@ -321,14 +314,6 @@ pub async fn delete_system_email(State(state): State<AdminState>, caller: Caller
     Ok(Json(view))
 }
 
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SystemEmailTest {
-    /// Where to send it; default: your own email address.
-    #[serde(default)]
-    pub to: Option<String>,
-}
-
 /// The result of a test message.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SystemEmailTestResult {
@@ -363,7 +348,7 @@ impl SystemEmailTestResult {
 pub async fn test_system_email(
     State(state): State<AdminState>,
     caller: Caller,
-    body: Option<Json<SystemEmailTest>>,
+    body: Option<Json<forge_api_types::server_setting::SystemEmailTest>>,
 ) -> ApiResult<Json<SystemEmailTestResult>> {
     let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_TEST).await?;
     let req = body.map(|Json(b)| b).unwrap_or_default();

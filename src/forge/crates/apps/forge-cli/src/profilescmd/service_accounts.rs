@@ -1,8 +1,9 @@
 //! `forge service-accounts`.
 
 use clap::Subcommand;
+use forge_api_types::service_account::{Change, NewServiceAccount};
 use reqwest::Method;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::show;
 use crate::Global;
@@ -80,12 +81,12 @@ pub enum ServiceAccountsCmd {
 
 /// The body of `POST /api/v1/service-accounts`.
 pub(super) fn account_body(name: String, description: String, owner: Option<String>) -> Result<Value> {
-    Ok(json!({ "name": name, "description": description, "owner": owner }))
+    Ok(serde_json::to_value(NewServiceAccount { name, description, owner })?)
 }
 
 /// The body of `PATCH /api/v1/service-accounts/{id}`.
 pub(super) fn change_body(disabled: bool) -> Result<Value> {
-    Ok(json!({ "disabled": disabled }))
+    Ok(serde_json::to_value(Change { disabled: Some(disabled) })?)
 }
 
 async fn account_id(api: &mut Api, a: &str) -> Result<String> {

@@ -1,6 +1,7 @@
 //! `forge users` and `forge access`.
 
 use clap::Subcommand;
+use forge_api_types::tenancy::CreateUser;
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -85,7 +86,7 @@ pub(super) fn user_body(
     display_name: String,
     password: String,
 ) -> Result<Value> {
-    Ok(json!({ "username": username, "email": email, "display_name": display_name, "password": password }))
+    Ok(serde_json::to_value(CreateUser { username: Some(username), email, display_name, password })?)
 }
 
 #[derive(Subcommand, Debug)]

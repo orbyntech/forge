@@ -64,16 +64,11 @@ pub async fn list_tenants(
     Ok(Json(state.store.list_tenants(org).await?))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct CreateNamed {
-    pub name: String,
-}
-
 pub async fn create_tenant(
     State(state): State<TenancyState>,
     caller: Caller,
     Ws(org): Ws,
-    Json(req): Json<CreateNamed>,
+    Json(req): Json<forge_api_types::tenancy::CreateNamed>,
 ) -> ApiResult<(StatusCode, Json<Tenant>)> {
     caller.authorize(Action::WorkspaceManage, workspace_ref(org)).await?;
     let t = Tenant {
@@ -360,21 +355,10 @@ pub async fn list_users(
     Ok(Json(state.store.list_users().await?))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct CreateUser {
-    #[serde(default)]
-    pub username: Option<String>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub display_name: String,
-    pub password: String,
-}
-
 pub async fn create_user(
     State(state): State<TenancyState>,
     caller: Caller,
-    Json(req): Json<CreateUser>,
+    Json(req): Json<forge_api_types::tenancy::CreateUser>,
 ) -> ApiResult<(StatusCode, Json<forge_core::model::User>)> {
     caller.authorize(Action::UserManage, EntityRef::platform()).await?;
     caller.require_mfa(forge_core::audit_actions::USER_CREATE, &EntityRef::platform()).await?;

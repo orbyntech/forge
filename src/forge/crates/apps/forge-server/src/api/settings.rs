@@ -10,10 +10,11 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use forge_api_types::api_key::{NewKey, NewTokenGrant};
 use forge_core::model::ApiKey;
 use forge_core::ports::{ApiKeyRepository, SettingsRepository, UserRepository};
 use forge_core::{Action, EntityKind, EntityRef};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::api::areas::AdminState;
@@ -120,17 +121,12 @@ fn mfa_actions_sorted() -> Vec<&'static String> {
     v
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct SettingValue {
-    pub value: String,
-}
-
 pub async fn put(
     State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(key): Path<String>,
-    Json(req): Json<SettingValue>,
+    Json(req): Json<forge_api_types::setting::SettingValue>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
 
@@ -174,42 +170,6 @@ pub async fn list_keys(State(state): State<AdminState>, caller: Caller) -> ApiRe
 
 /// Days a new key lives unless the request says otherwise.
 pub const DEFAULT_KEY_DAYS: u32 = 90;
-
-/// A personal access token, for oneself or for a service account. Unknown
-/// fields are refused: a misspelt `restrictions` must not make a key with
-/// all of its owner's access.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewKey {
-    pub name: String,
-    /// Days until expiry (1-3650); default 90.
-    #[serde(default)]
-    pub expires_days: Option<u32>,
-    /// A key that never expires. Only when asked for explicitly; such keys
-    /// are flagged in the lists.
-    #[serde(default)]
-    pub never_expires: bool,
-    /// May run MFA-guarded actions without a prompt (D-097). Needs an
-    /// MFA-verified session to create (unless MFA is off for the server)
-    /// and `[security] allow_elevated_tokens`.
-    #[serde(default)]
-    pub elevated: bool,
-    /// Restrict the token (#13): it may do only these actions at these
-    /// scopes, and never more than its owner holds at the time. Omitted:
-    /// the token acts with all of its owner's access.
-    #[serde(default)]
-    pub restrictions: Option<Vec<NewTokenGrant>>,
-}
-
-/// One entry of a restricted token.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewTokenGrant {
-    /// `<kind>:<id>`: workspace, cluster, project, environment, server or service.
-    pub scope: String,
-    /// Action names from `GET /access/catalog`.
-    pub actions: Vec<String>,
-}
 
 /// Parses a restricted token's entries: known actions, assignable scopes
 /// that exist, at most [`forge_core::permissions::MAX_TOKEN_GRANTS`], and
@@ -310,7 +270,7 @@ pub(crate) async fn mint_key(
 pub async fn create_key(
     State(state): State<AdminState>,
     caller: Caller,
-    Json(req): Json<NewKey>,
+    Json(req): Json<forge_api_types::api_key::NewKey>,
 ) -> ApiResult<(StatusCode, Json<CreatedKey>)> {
     // A leaked key must not be able to mint more keys.
     if caller.via_api_key() {
