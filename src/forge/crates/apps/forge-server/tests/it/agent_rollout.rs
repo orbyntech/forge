@@ -305,7 +305,7 @@ async fn the_agent_folder_manifest_is_the_target_version() {
     std::fs::write(dist.path().join("forge-agent-linux-x86_64"), b"agent 99").unwrap();
     std::fs::write(dist.path().join("forge-agent-helper-linux-x86_64"), b"replaced by hand").unwrap();
     let sha = |b: &[u8]| forge_secrets::crypto::sha256_hex(b);
-    forge_server::install::DistManifest {
+    forge_server::agent_dist::DistManifest {
         version: "99.0.0".into(),
         files: [
             ("forge-agent-linux-x86_64".to_owned(), sha(b"agent 99")),
@@ -350,7 +350,7 @@ async fn rollouts_skip_offline_and_unsupported_nodes_and_stop_at_a_real_failure(
         files.insert(name.to_owned(), sha(body));
     }
 
-    forge_server::install::DistManifest { version: "99.0.0".into(), files }.write(dist.path()).unwrap();
+    forge_server::agent_dist::DistManifest { version: "99.0.0".into(), files }.write(dist.path()).unwrap();
     let dir = dist.path().to_path_buf();
     let h = start_configured(move |c| {
         c.agent_dist_dir = Some(dir);
@@ -425,7 +425,7 @@ async fn a_node_that_cannot_self_update_needs_a_reinstall_but_can_be_named() {
         files.insert(name.to_owned(), sha(body));
     }
 
-    forge_server::install::DistManifest { version: "99.0.0".into(), files }.write(dist.path()).unwrap();
+    forge_server::agent_dist::DistManifest { version: "99.0.0".into(), files }.write(dist.path()).unwrap();
     let dir = dist.path().to_path_buf();
     let h = start_configured(move |c| c.agent_dist_dir = Some(dir)).await;
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;

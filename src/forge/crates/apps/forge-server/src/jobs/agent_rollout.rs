@@ -53,7 +53,7 @@ pub struct AgentRolloutJob {
     pub jobs: Arc<dyn JobRepository>,
     pub poll: Duration,
     /// The agents on offer: the target of a rollout queued without one.
-    pub dist: Arc<crate::install::AgentDist>,
+    pub dist: Arc<crate::agent_dist::AgentDist>,
     /// Node status: offline nodes are waited for by the rollout itself.
     pub servers: Arc<dyn forge_core::ports::ServerRepository>,
     pub clock: Arc<dyn forge_core::Clock>,

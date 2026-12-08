@@ -22,7 +22,8 @@ use forge_secrets::Envelope;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::install::{AgentDist, InstallParams, render_script};
+use crate::agent_dist::AgentDist;
+use crate::install::{InstallParams, render_script};
 
 /// Job kind of an SSH node bootstrap.
 pub const KIND: &str = "node.bootstrap";

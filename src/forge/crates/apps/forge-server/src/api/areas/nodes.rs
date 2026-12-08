@@ -14,10 +14,10 @@ use forge_secrets::Envelope;
 use forge_ssh::SshUserCa;
 use tokio::sync::broadcast;
 
+use crate::agent_dist::AgentDist;
 use crate::agent_keys::AgentKeys;
 use crate::agent_update_overview::AgentUpdateOverview;
 use crate::events::ServerEvent;
-use crate::install::AgentDist;
 use crate::platform::Platform;
 use crate::reconcile::ServiceReconciler;
 use crate::state::AppState;

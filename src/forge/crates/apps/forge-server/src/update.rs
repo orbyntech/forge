@@ -404,7 +404,7 @@ fn swap_in(src: &Path, dest: &Path) -> Result<(), String> {
 fn dist_file_allowed(name: &str) -> bool {
     !name.contains(['/', '\\'])
         && !name.contains("..")
-        && (name.starts_with("forge-agent-") || name == crate::install::MANIFEST || name == "SHA256SUMS")
+        && (name.starts_with("forge-agent-") || name == crate::agent_dist::MANIFEST || name == "SHA256SUMS")
 }
 
 /// Puts back what an update replaced: the server binaries' `*.prev`, and
@@ -559,7 +559,7 @@ pub async fn apply(
     let dist_meta = if agent_sums.is_empty() {
         None
     } else {
-        let manifest = crate::install::DistManifest { version: rel.version.clone(), files: agent_sums };
+        let manifest = crate::agent_dist::DistManifest { version: rel.version.clone(), files: agent_sums };
         let meta = stage.join("dist-meta");
         std::fs::create_dir_all(&meta).map_err(|e| e.to_string())?;
         manifest.write(&meta)?;
@@ -586,7 +586,7 @@ pub async fn apply(
     }
 
     if let Some(meta) = &dist_meta {
-        for name in [crate::install::MANIFEST, "SHA256SUMS"] {
+        for name in [crate::agent_dist::MANIFEST, "SHA256SUMS"] {
             swap_in(&meta.join(name), &dist.join(name))?;
             dist_files.push(name.to_owned());
         }
@@ -875,7 +875,7 @@ mod tests {
 
         swap_in(&staged.join("server"), &exe).unwrap();
         swap_in(&staged.join("agent"), &agent).unwrap();
-        let manifest = dist.join(crate::install::MANIFEST);
+        let manifest = dist.join(crate::agent_dist::MANIFEST);
         swap_in(&staged.join("manifest"), &manifest).unwrap();
         assert_eq!(std::fs::read_to_string(&agent).unwrap(), "new agent");
         let a = Applied {
@@ -885,7 +885,7 @@ mod tests {
             attempts: 4,
             backup: None,
             agents: None,
-            dist_files: vec!["forge-agent-linux-x86_64".into(), crate::install::MANIFEST.into()],
+            dist_files: vec!["forge-agent-linux-x86_64".into(), crate::agent_dist::MANIFEST.into()],
         };
         assert!(restore_previous(&a, &exe, &dist).is_empty());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "old server");

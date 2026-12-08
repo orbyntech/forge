@@ -13,6 +13,7 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
+pub mod agent_dist;
 pub mod agent_hub;
 pub mod agent_keys;
 pub mod agent_update_overview;

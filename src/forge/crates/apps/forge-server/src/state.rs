@@ -20,10 +20,10 @@ use forge_secrets::{Envelope, LocalKeyProvider};
 use forge_store::Store;
 use tokio::sync::broadcast;
 
+use crate::agent_dist::AgentDist;
 use crate::agent_hub::CommandQueue;
 use crate::config::ServerConfig;
 use crate::events::ServerEvent;
-use crate::install::AgentDist;
 use crate::jobs::{AgentCommandJob, DiagnosticsJob, NodeBootstrapJob};
 
 pub type AppState = Arc<Services>;

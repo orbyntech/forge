@@ -35,8 +35,8 @@ use forge_proto::messages::{AgentUpdate, RefusalCode};
 use forge_proto::{Command, CommandSigner};
 use serde_json::{Value, json};
 
+use crate::agent_dist::AgentDist;
 use crate::agent_update_policy::has_reached;
-use crate::install::AgentDist;
 
 /// Job kind of one node's agent update.
 pub const KIND: &str = "agent.update";
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn the_target_is_the_offered_version_and_must_match_the_payload() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        crate::install::DistManifest { version: "2.0.0".into(), files: std::collections::BTreeMap::new() }
+        crate::agent_dist::DistManifest { version: "2.0.0".into(), files: std::collections::BTreeMap::new() }
             .write(dir.path())
             .unwrap_or_else(|e| panic!("{e}"));
         let dist = AgentDist::scan(dir.path());

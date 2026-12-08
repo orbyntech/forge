@@ -10,8 +10,8 @@ use forge_core::ports::ServerRepository;
 use forge_core::tags::FactsRepository;
 use forge_core::{DomainResult, ServerId};
 
+use crate::agent_dist::AgentDist;
 use crate::agent_update_policy::{NodeVerdict, SelfUpdateCapability, update_verdict};
-use crate::install::AgentDist;
 
 /// One node and what an update would do on it.
 #[derive(Debug, Clone)]
