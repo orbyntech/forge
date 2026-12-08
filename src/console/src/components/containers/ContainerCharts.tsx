@@ -4,7 +4,8 @@ import { useState } from "react";
 
 import { analyticsUnavailable } from "../../api/analytics";
 import { useContainerMetrics, type ContainerSeries } from "../../api/containerTelemetry";
-import { TimeSeries, fmtBytes, fmtPct, fmtRate, type Series } from "../charts/TimeSeries";
+import { TimeSeries, fmtPct, type Series } from "../charts/TimeSeries";
+import { bytes, bytesRate } from "../../lib/format";
 import { Empty, ErrorNote, Segmented, Skeleton } from "../ui";
 
 const WINDOWS = [
@@ -111,15 +112,15 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
         <Chart title="CPU" legend={legend((c) => fmtPct(last(c)?.cpu_avg ?? 0))}>
           <TimeSeries times={times} from={from} to={to} height={140} format={fmtPct} series={series((p) => p.cpu_avg)} />
         </Chart>
-        <Chart title="Memory" legend={legend((c) => fmtBytes(last(c)?.mem_used ?? 0))}>
-          <TimeSeries times={times} from={from} to={to} height={140} max={memLimit || undefined} format={fmtBytes} series={series((p) => p.mem_used)} />
+        <Chart title="Memory" legend={legend((c) => bytes(last(c)?.mem_used ?? 0))}>
+          <TimeSeries times={times} from={from} to={to} height={140} max={memLimit || undefined} format={bytes} series={series((p) => p.mem_used)} />
         </Chart>
         {single ? (
           <Chart
             title="Network"
             legend={[
-              { label: "↓ in", color: color(0), value: fmtRate(last(single)?.rx ?? 0) },
-              { label: "↑ out", color: color(1), value: fmtRate(last(single)?.tx ?? 0) },
+              { label: "↓ in", color: color(0), value: bytesRate(last(single)?.rx ?? 0) },
+              { label: "↑ out", color: color(1), value: bytesRate(last(single)?.tx ?? 0) },
             ]}
           >
             <TimeSeries
@@ -127,7 +128,7 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
               from={from}
               to={to}
               height={140}
-              format={fmtRate}
+              format={bytesRate}
               series={[
                 { label: "In", color: color(0), values: times.map((t) => at[0]?.get(t)?.rx ?? null) },
                 { label: "Out", color: color(1), values: times.map((t) => at[0]?.get(t)?.tx ?? null) },
@@ -135,8 +136,8 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
             />
           </Chart>
         ) : (
-          <Chart title="Network (↓ in + ↑ out)" legend={legend((c) => fmtRate((last(c)?.rx ?? 0) + (last(c)?.tx ?? 0)))}>
-            <TimeSeries times={times} from={from} to={to} height={140} format={fmtRate} series={series((p) => p.rx + p.tx)} />
+          <Chart title="Network (↓ in + ↑ out)" legend={legend((c) => bytesRate((last(c)?.rx ?? 0) + (last(c)?.tx ?? 0)))}>
+            <TimeSeries times={times} from={from} to={to} height={140} format={bytesRate} series={series((p) => p.rx + p.tx)} />
           </Chart>
         )}
       </div>

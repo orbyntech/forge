@@ -4,7 +4,8 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useNodeMetrics, type MetricSample, type Volume } from "../../api/hooks";
 import type { Server } from "../../api/types";
 import { ContainerCharts } from "../containers/ContainerCharts";
-import { TimeSeries, fmtBytes, fmtPct, fmtRate } from "../charts/TimeSeries";
+import { TimeSeries, fmtPct } from "../charts/TimeSeries";
+import { bytes, bytesRate } from "../../lib/format";
 import { ErrorNote, FadeSwitch, Panel, Segmented, Select, Table, Td } from "../ui";
 import { Connectivity } from "./Connectivity";
 import { NodeHistory } from "./NodeHistory";
@@ -153,20 +154,20 @@ function LiveOverview({ node, lead }: { node: Server; lead?: ReactNode }) {
           label="Memory"
           value={latest ? fmtPct(pct(latest.mem_used, latest.mem_total)) : "—"}
           ratio={latest ? pct(latest.mem_used, latest.mem_total) : undefined}
-          sub={latest ? `${fmtBytes(latest.mem_used)} of ${fmtBytes(latest.mem_total)} · ${fmtBytes(latest.mem_total - latest.mem_used)} free` : undefined}
+          sub={latest ? `${bytes(latest.mem_used)} of ${bytes(latest.mem_total)} · ${bytes(latest.mem_total - latest.mem_used)} free` : undefined}
         />
         <Tile
           icon={<HardDrive className="size-4" />}
           label="Disk"
           value={latest?.disk_total ? fmtPct(pct(latest.disk_used, latest.disk_total)) : "—"}
           ratio={latest?.disk_total ? pct(latest.disk_used, latest.disk_total) : undefined}
-          sub={latest?.disk_total ? `${fmtBytes(latest.disk_used)} of ${fmtBytes(latest.disk_total)}` : undefined}
+          sub={latest?.disk_total ? `${bytes(latest.disk_used)} of ${bytes(latest.disk_total)}` : undefined}
         />
         <Tile
           icon={<Network className="size-4" />}
           label="Network"
-          value={latest ? `↓ ${fmtRate(latest.rx)}` : "—"}
-          sub={latest ? `↑ ${fmtRate(latest.tx)} · up ${uptime(latest.uptime)}` : undefined}
+          value={latest ? `↓ ${bytesRate(latest.rx)}` : "—"}
+          sub={latest ? `↑ ${bytesRate(latest.tx)} · up ${uptime(latest.uptime)}` : undefined}
         />
       </div>
 
@@ -177,8 +178,8 @@ function LiveOverview({ node, lead }: { node: Server; lead?: ReactNode }) {
         <ChartPanel
           title="Memory"
           legend={[
-            { label: "used", color: accent, value: latest ? fmtBytes(latest.mem_used) : undefined },
-            { label: "swap", color: warn, value: latest?.swap_total ? fmtBytes(latest.swap_used) : undefined },
+            { label: "used", color: accent, value: latest ? bytes(latest.mem_used) : undefined },
+            { label: "swap", color: warn, value: latest?.swap_total ? bytes(latest.swap_used) : undefined },
           ]}
         >
           <TimeSeries
@@ -186,7 +187,7 @@ function LiveOverview({ node, lead }: { node: Server; lead?: ReactNode }) {
             from={from}
             to={now}
             max={latest?.mem_total || undefined}
-            format={fmtBytes}
+            format={bytes}
             series={[
               { label: "Used", color: accent, values: shown.map((s) => s.mem_used) },
               { label: "Swap", color: warn, values: shown.map((s) => (s.swap_total ? s.swap_used : null)) },
@@ -196,15 +197,15 @@ function LiveOverview({ node, lead }: { node: Server; lead?: ReactNode }) {
         <ChartPanel
           title="Network throughput"
           legend={[
-            { label: "in", color: accent, value: latest ? fmtRate(latest.rx) : undefined },
-            { label: "out", color: accent2, value: latest ? fmtRate(latest.tx) : undefined },
+            { label: "in", color: accent, value: latest ? bytesRate(latest.rx) : undefined },
+            { label: "out", color: accent2, value: latest ? bytesRate(latest.tx) : undefined },
           ]}
         >
           <TimeSeries
             times={times}
             from={from}
             to={now}
-            format={fmtRate}
+            format={bytesRate}
             series={[
               { label: "In", color: accent, values: shown.map((s) => s.rx) },
               { label: "Out", color: accent2, values: shown.map((s) => s.tx) },
@@ -260,9 +261,9 @@ function Volumes({ volumes }: { volumes: Volume[] }) {
               {v.file_system}
               {v.removable && " · removable"}
             </Td>
-            <Td className="tabular-nums">{fmtBytes(v.total)}</Td>
-            <Td className="tabular-nums">{fmtBytes(v.used)}</Td>
-            <Td className="tabular-nums">{fmtBytes(v.available)}</Td>
+            <Td className="tabular-nums">{bytes(v.total)}</Td>
+            <Td className="tabular-nums">{bytes(v.used)}</Td>
+            <Td className="tabular-nums">{bytes(v.available)}</Td>
             <Td>
               <div className="flex min-w-[140px] items-center gap-2">
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-2">
@@ -277,9 +278,9 @@ function Volumes({ volumes }: { volumes: Volume[] }) {
       {volumes.length > 1 && (
         <tr className="bg-panel-2/40 text-[13px] font-medium">
           <Td colSpan={3}>All volumes</Td>
-          <Td className="tabular-nums">{fmtBytes(total)}</Td>
-          <Td className="tabular-nums">{fmtBytes(used)}</Td>
-          <Td className="tabular-nums">{fmtBytes(total - used)}</Td>
+          <Td className="tabular-nums">{bytes(total)}</Td>
+          <Td className="tabular-nums">{bytes(used)}</Td>
+          <Td className="tabular-nums">{bytes(total - used)}</Td>
           <Td className="text-xs text-muted tabular-nums">{fmtPct(pct(used, total))}</Td>
         </tr>
       )}

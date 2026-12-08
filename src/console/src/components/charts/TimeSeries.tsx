@@ -187,15 +187,4 @@ export function Sparkline({ values, color = "var(--color-accent)", width = 96, h
   );
 }
 
-export const fmtBytes = (b: number) => {
-  const u = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0;
-  let v = b;
-  while (v >= 1024 && i < u.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${u[i]}`;
-};
-export const fmtRate = (b: number) => `${fmtBytes(b)}/s`;
 export const fmtPct = (v: number) => `${v.toFixed(v < 10 && v > 0 ? 1 : 0)}%`;
