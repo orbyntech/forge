@@ -1,19 +1,4 @@
 // DNS records: the editable types and the wire format of each.
-export interface Rec {
-  name: string;
-  type: string;
-  ttl: number;
-  contents: string[];
-}
-export interface Zone {
-  name: string;
-  serial: number;
-}
-export interface NodeResult<T> {
-  status: "succeeded" | "failed" | "running";
-  result?: T;
-  error?: string;
-}
 
 /** Per-type help so the form says what a value looks like. */
 export const TYPES: Record<string, { hint: string; placeholder: string; target?: boolean; priority?: boolean; tone: string }> = {
