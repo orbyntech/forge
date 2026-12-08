@@ -588,13 +588,14 @@ export const useCertificates = (enabled = true) =>
     staleTime: 30_000,
   });
 
-/** A cluster's ingress profile, edges and members. */
-export const useClusterProfile = (clusterId: string | undefined) =>
+/** A cluster's ingress profile, edges and members; `retry: false` fails at once (the service page). */
+export const useClusterProfile = (clusterId: string | undefined, opts?: { retry?: false }) =>
   useQuery({
     queryKey: ingressKeys.profile(clusterId ?? ""),
     queryFn: () =>
       get<ProfileResponse>(`/api/v1/clusters/${enc(clusterId ?? "")}/profile`),
     enabled: !!clusterId,
+    ...(opts?.retry === false ? { retry: false } : {}),
   });
 
 /** Several clusters' profiles at once (placement pickers). Failed ones are `undefined`. */

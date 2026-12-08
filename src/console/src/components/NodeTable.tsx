@@ -1,11 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { nodeName } from "../api/types";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpDown, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { get } from "../api/client";
-import type { MetricSample } from "../api/hooks";
+import { type MetricSample, useLatestMetrics } from "../api/hooks";
 import { nodeFacts, nodeTags, type Cluster, type OnboardingNode, type Server } from "../api/types";
 import { CancelJobButton } from "./CancelJob";
 import { onboardingName, onboardingStatus } from "./OnboardingDrawer";
@@ -14,9 +12,6 @@ import { Badge, Status, Table, Td, ago, bytes, time, rowOpen, Meter as Bar } fro
 
 type SortKey = "hostname" | "status" | "last_seen_at" | "role";
 
-/** Latest resource sample per node (refreshes with the list). */
-export const useLatestMetrics = () =>
-  useQuery({ queryKey: ["metrics-latest"], queryFn: () => get<Record<string, MetricSample>>("/api/v1/metrics/latest"), refetchInterval: 15_000 });
 
 function Meter({ value, label }: { value?: number; label?: string }) {
   if (value === undefined || Number.isNaN(value)) return <span className="text-faint">—</span>;

@@ -1,10 +1,9 @@
-import { useMutation } from "@tanstack/react-query";
 import { Check, Fingerprint, KeyRound, Loader2, Lock, Plus, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 
-import { ApiError, api } from "../api/client";
+import { ApiError } from "../api/client";
 import { useAllEnvironments, useProjects, useBindings, useClusters, useCreateUser, useGrant, useRevokeBinding, useTenants, useUsers, useWorkspace } from "../api/hooks";
-import { loginOf } from "../api/users";
+import { loginOf, useClearPasskeys } from "../api/users";
 import type { Role, RoleBinding } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { Pager, usePaged } from "../components/Pager";
@@ -90,9 +89,7 @@ export function Members() {
   const rm = useRowMenu();
   // Recovery for a lost device. Needs an MFA session: a 403 step_up_required
   // opens the step-up dialog (api client) and the request is retried.
-  const clearKeys = useMutation({
-    mutationFn: (id: string) => api<{ removed?: number }>("DELETE", `/api/v1/users/${encodeURIComponent(id)}/passkeys`),
-  });
+  const clearKeys = useClearPasskeys();
   const [u, setU] = useState({ username: "", email: "", display_name: "", password: "", method: "password" as "password" | "sso" });
   const [g, setG] = useState({ email: "", role: "operator" as Role, scope: "" });
   const [q, setQ] = useState("");

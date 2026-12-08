@@ -1,9 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { ChevronRight, Container, History, FileCode, Globe, HeartPulse, LayoutDashboard, Loader2, RefreshCw, Rocket, Settings2, TriangleAlert, Trash2, Waypoints, Webhook } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { ApiError, get } from "../api/client";
+import { ApiError } from "../api/client";
 
 import {
   useAllEnvironments,
@@ -37,7 +36,7 @@ import { JobDetail } from "../components/JobsDrawer";
 import { InstanceStateChip, liveState } from "../components/InstanceState";
 import { EndpointDialog, type EndpointInitial } from "../components/ingress/EndpointDialog";
 import { ServiceRoutes } from "../components/ingress/ServiceRoutes";
-import type { ProfileResponse } from "../components/ingress/types";
+import { useClusterProfile } from "../api/ingress";
 import { PlacementDialog } from "../components/PlacementDialog";
 import { PinToggle } from "../components/Pins";
 import { Button, Confirm, Drawer, Empty, ErrorNote, RowMenu, Modal, PageCrumb, PageHeader, Panel, Skeleton, Status, Table, Td, UnsavedBar, ago, short } from "../components/ui";
@@ -140,12 +139,7 @@ function ServicePage({ appId }: { appId: string }) {
   const healthOn = !!health.data;
   // The environment's cluster ingress profile: its members feed the endpoint
   // editor, and without an ingress profile the server refuses new endpoints.
-  const profile = useQuery({
-    queryKey: ["cluster-profile", ns0?.cluster_id],
-    queryFn: () => get<ProfileResponse>(`/api/v1/clusters/${ns0?.cluster_id}/profile`),
-    enabled: !!ns0?.cluster_id,
-    retry: false,
-  });
+  const profile = useClusterProfile(ns0?.cluster_id ?? undefined, { retry: false });
 
   // Services in a Swarm cluster: the swarm places the tasks, so no node instances.
   const swarm = clusters.find((c) => c.id === ns0?.cluster_id)?.mode === "swarm";

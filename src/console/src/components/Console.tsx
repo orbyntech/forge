@@ -1,9 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, Check, Copy, Loader2, Terminal } from "lucide-react";
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { get } from "../api/client";
-import { normalizeLines, useJob, useOnboardingConsole } from "../api/hooks";
+import { normalizeLines, useJob, useJobLive, useOnboardingConsole } from "../api/hooks";
 import type { ConsoleLine, Job } from "../api/types";
 import { useToast } from "../app/toast";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
@@ -216,15 +214,7 @@ function BootstrapConsole({ job, height }: { job: Job; height?: string }) {
 /** Package / agent jobs: live agent output while running, then `state.output`. */
 function OutputConsole({ job, height }: { job: Job; height?: string }) {
   const active = isActive(job);
-  const live = useQuery({
-    queryKey: ["job-live", job.id],
-    queryFn: () =>
-      get<{ output?: string | null; status?: string }>(`/api/v1/jobs/${job.id}/live`)
-        .then((r) => ({ output: typeof r?.output === "string" ? r.output : null }))
-        .catch(() => ({ output: null })),
-    refetchInterval: active ? 1_500 : false,
-    enabled: active,
-  });
+  const live = useJobLive(job.id, active);
   const text = (active ? live.data?.output : null) ?? storedOutput(job) ?? live.data?.output ?? "";
   return (
     <Console

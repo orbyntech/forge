@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { Activity, ArrowDownToLine, ArrowRightLeft, Boxes, Container, Cpu, FolderOpen, Gauge, Info, KeyRound, Layers, Package, Pencil, Radio, ShieldX, SquareTerminal, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { useAllEnvironments, useAssignServer, useClusters, useDrainServer, useJobs, useMe, useServer, useServerCommand } from "../api/hooks";
+import { useAllEnvironments, useAssignServer, useClusters, useDrainServer, useJobs, useLatestMetrics, useMe, useServer, useServerCommand } from "../api/hooks";
 import { nodeFacts, nodeName, type Role, type Server } from "../api/types";
 import { isShell, sessionLabel, useTerminals } from "../app/terminals";
 import { errorText, useToast } from "../app/toast";
@@ -20,7 +20,7 @@ import { RenameNodeDialog, RevokeNodeDialog } from "../components/node/NodeDialo
 import { ContainerTelemetryPanel } from "../components/node/ContainerTelemetryPanel";
 import { NodeOverview } from "../components/node/NodeOverview";
 import { NodeServices } from "../components/node/services/NodeServices";
-import { nodeSpecs, useLatestMetrics } from "../components/NodeTable";
+import { nodeSpecs } from "../components/NodeTable";
 import { TagEditor } from "../components/TagEditor";
 import { FileExplorer } from "./Files";
 import { PinToggle } from "../components/Pins";

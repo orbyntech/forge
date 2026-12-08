@@ -1488,6 +1488,22 @@ export const useServicePorts = (service: string | undefined, kind: "app" | "stac
     retry: false,
   });
 
+/** Latest resource sample per node (refreshes with the list). */
+export const useLatestMetrics = () =>
+  useQuery({ queryKey: ["metrics-latest"], queryFn: () => get<Record<string, MetricSample>>("/api/v1/metrics/latest"), refetchInterval: 15_000 });
+
+/** A running job's live agent output, polled every 1.5 s while `active`; `null` output when there is none or the request fails. */
+export const useJobLive = (jobId: string, active: boolean) =>
+  useQuery({
+    queryKey: ["job-live", jobId],
+    queryFn: () =>
+      get<{ output?: string | null; status?: string }>(`/api/v1/jobs/${jobId}/live`)
+        .then((r) => ({ output: typeof r?.output === "string" ? r.output : null }))
+        .catch(() => ({ output: null })),
+    refetchInterval: active ? 1_500 : false,
+    enabled: active,
+  });
+
 /** Query key of a node's terminal logins. */
 export const serverLoginsKey = (server: string | undefined) => ["server-logins", server] as const;
 
