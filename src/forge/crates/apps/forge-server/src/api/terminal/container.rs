@@ -141,7 +141,7 @@ pub async fn container_shell(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> ApiResult<Response> {
-    if !crate::request_origin::origin_header_ok(&state, &origin, &headers) {
+    if !state.origins.ok(&origin, &headers) {
         return Err(ApiError::forbidden("origin not allowed"));
     }
 
@@ -237,7 +237,7 @@ pub async fn exec(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> ApiResult<Response> {
-    if !crate::request_origin::origin_header_ok(&state, &origin, &headers) {
+    if !state.origins.ok(&origin, &headers) {
         return Err(ApiError::forbidden("origin not allowed"));
     }
 

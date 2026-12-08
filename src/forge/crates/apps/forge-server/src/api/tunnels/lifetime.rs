@@ -20,7 +20,7 @@ pub(crate) async fn expiry(
     never: bool,
     cap: Option<Timestamp>,
 ) -> ApiResult<Timestamp> {
-    let t = &state.config.tunnels;
+    let t = &state.tunnel_settings;
     let now = state.clock.now();
 
     let wanted = if never {

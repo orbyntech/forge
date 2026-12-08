@@ -64,7 +64,7 @@ pub async fn list(
         }
     }
 
-    Ok(Json(json!({ "tunnels": items, "settings": settings_view(&state.config.tunnels) })))
+    Ok(Json(json!({ "tunnels": items, "settings": settings_view(&state.tunnel_settings) })))
 }
 
 /// `DELETE /api/v1/tunnels/{id}`: closes a tunnel and its connections.

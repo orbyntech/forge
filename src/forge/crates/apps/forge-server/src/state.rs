@@ -958,7 +958,13 @@ impl Services {
             clock: platform.clock.clone(),
         }));
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
-            platform: platform.clone(),
+            clock: platform.clock.clone(),
+            tunnel_settings: platform.config.tunnels.clone(),
+            origins: crate::request_origin::OriginCheck {
+                allowed_hosts: platform.allowed_hosts.clone(),
+                public_address: platform.public_address.clone(),
+            },
+            jobs: platform.jobs.clone(),
             ssh: ssh.clone(),
             sign_ins: Arc::new(crate::auth::PlatformSignIns(platform.clone())),
             nodes: remote_nodes.clone(),

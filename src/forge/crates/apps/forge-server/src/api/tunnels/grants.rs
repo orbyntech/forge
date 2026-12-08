@@ -80,9 +80,9 @@ pub async fn list_grants(
 
     Ok(Json(json!({
         "grants": items,
-        "allow_never_expiry": state.config.tunnels.allow_never_expiry,
-        "can_never_expire": state.config.tunnels.allow_never_expiry && admin,
-        "settings": settings_view(&state.config.tunnels),
+        "allow_never_expiry": state.tunnel_settings.allow_never_expiry,
+        "can_never_expire": state.tunnel_settings.allow_never_expiry && admin,
+        "settings": settings_view(&state.tunnel_settings),
     })))
 }
 

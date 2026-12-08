@@ -144,7 +144,7 @@ pub async fn control(
     let mut revoked = state.tunnels.claim(&id).ok_or_else(|| ApiError::conflict("this tunnel is already held"))?;
 
     Ok(ws.max_message_size(MAX_FRAME).on_upgrade(move |mut socket| async move {
-        let idle_ms = i64::from(state.config.tunnels.idle_timeout_secs) * 1000;
+        let idle_ms = i64::from(state.tunnel_settings.idle_timeout_secs) * 1000;
         let mut session = caller.sign_in().clone();
         let mut recheck = tokio::time::interval(RECHECK);
         recheck.tick().await;
@@ -238,7 +238,7 @@ pub async fn connect(
         let _slot = slot;
         let (mut tx, mut rx) = socket.split();
         let principal = caller.principal().to_string();
-        let idle_secs = state.config.tunnels.idle_timeout_secs;
+        let idle_secs = state.tunnel_settings.idle_timeout_secs;
 
         let node = match state.links.dial(&t, &principal, idle_secs).await {
             Ok(node) => node,

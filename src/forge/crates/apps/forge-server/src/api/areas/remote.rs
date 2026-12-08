@@ -6,15 +6,18 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
+use forge_core::Clock;
 use forge_core::remote::RemoteConnector;
 use forge_core::sign_in::SignInLiveness;
+use forge_jobs::JobEngine;
 use forge_ssh::SshUserCa;
 
+use crate::config::TunnelSettings;
 use crate::container_exec::{ContainerShells, ExecStreams};
 use crate::docker_engine::DockerEngines;
-use crate::platform::Platform;
 use crate::remote_nodes::RemoteNodes;
 use crate::remote_sessions::RemoteSessions;
+use crate::request_origin::OriginCheck;
 use crate::state::AppState;
 use crate::tunnel_links::TunnelLinks;
 use crate::tunnel_service::TunnelService;
@@ -25,11 +28,17 @@ use crate::tunnels::Tunnels;
 #[derive(Debug, Clone)]
 pub struct RemoteState(Arc<Remote>);
 
-/// The remote-access area. Dereferences to the shared [`Platform`], whose
-/// store access ends when the area moves into `forge-remote` (S7).
+/// The remote-access area: the `forge-remote` services and the handles its
+/// handlers need. It holds no store.
 #[derive(Debug)]
 pub struct Remote {
-    pub platform: Arc<Platform>,
+    pub clock: Arc<dyn Clock>,
+    /// `[tunnels]` from `forge.toml`, read once at start-up.
+    pub tunnel_settings: TunnelSettings,
+    /// The same-origin guard for the area's WebSockets and tunnels.
+    pub origins: OriginCheck,
+    /// Runs the Docker endpoint's enable and disable jobs.
+    pub jobs: Arc<JobEngine>,
     pub ssh: Arc<dyn RemoteConnector>,
     /// Whether a terminal's sign-in still holds.
     pub sign_ins: Arc<dyn SignInLiveness>,
@@ -67,14 +76,6 @@ impl Deref for RemoteState {
 
     fn deref(&self) -> &Remote {
         &self.0
-    }
-}
-
-impl Deref for Remote {
-    type Target = Platform;
-
-    fn deref(&self) -> &Platform {
-        &self.platform
     }
 }
 

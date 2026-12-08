@@ -23,7 +23,7 @@ pub(crate) const HISTORY_LIMIT: u32 = 200;
 pub(crate) const MAX_SLEEP: Duration = Duration::from_secs(24 * 3600);
 
 pub(crate) fn limits(state: &Remote) -> Limits {
-    let t = &state.config.tunnels;
+    let t = &state.tunnel_settings;
     Limits {
         per_user: t.max_per_user as usize,
         per_node: t.max_connections_per_node as usize,
@@ -61,7 +61,7 @@ pub(crate) fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMa
         return Err(ApiError::forbidden("AI connectors cannot open port tunnels"));
     }
 
-    if !crate::request_origin::origin_header_ok(state, origin, headers) {
+    if !state.origins.ok(origin, headers) {
         return Err(ApiError::forbidden("origin not allowed"));
     }
 

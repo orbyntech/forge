@@ -89,7 +89,7 @@ pub async fn open(
     ws: WebSocketUpgrade,
 ) -> ApiResult<Response> {
     // Cross-site WebSocket hijacking guard.
-    if !crate::request_origin::origin_header_ok(&state, &origin, &headers) {
+    if !state.origins.ok(&origin, &headers) {
         return Err(ApiError::forbidden("origin not allowed; open the console on the address you use"));
     }
 
