@@ -17,7 +17,7 @@ import {
 import { useStepUp } from "../app/stepUp";
 import { errorText, useToast } from "../app/toast";
 import { useAgentVersions } from "../api/agentUpdates";
-import { AgentUpdates } from "../components/AgentUpdates";
+import { AgentUpdates } from "../components/updates/AgentUpdates";
 import { Badge, Button, Field, Input, Modal, PageHeader, Panel, Select, Skeleton, Status, Switch, ago, time } from "../components/ui";
 
 /** Release notes are Markdown; show them as plain text (no HTML from the feed). */

@@ -244,7 +244,6 @@ src/app/terminals.tsx logSpecKey
 src/app/terminals.tsx popoutUrl
 src/app/toast.tsx ToastAction
 src/components/AdoptContainer.tsx serviceNameFrom
-src/components/AgentUpdates.tsx RolloutProgress
 src/components/ClusterModePicker.tsx DEFAULT_MODE
 src/components/ClusterModePicker.tsx MODES
 src/components/Console.tsx Console
@@ -356,6 +355,7 @@ src/components/terminal/TerminalPane.tsx ConnState
 src/components/terminal/themes.ts TermTheme
 src/components/tunnels/parts.tsx Bytes
 src/components/tunnels/parts.tsx tunnelCommand
+src/components/updates/AgentUpdates.tsx RolloutProgress
 src/components/vault/Credentials.tsx VaultItem
 src/components/vault/Credentials.tsx generatePassword
 src/lib/explorerTree.ts EMPTY_FILTER

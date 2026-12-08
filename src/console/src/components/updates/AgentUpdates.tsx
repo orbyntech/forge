@@ -10,7 +10,7 @@ import { Link } from "@tanstack/react-router";
 import { CheckCircle2, CircleArrowUp, Clock, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { ApiError } from "../api/client";
+import { ApiError } from "../../api/client";
 import {
   DAYS,
   ISSUE_TEXT,
@@ -22,13 +22,13 @@ import {
   type AgentVersionRow,
   type AutoUpdate,
   type UpdateIssue,
-} from "../api/agentUpdates";
-import { useJob, useJobs, useMe } from "../api/hooks";
-import { errorText, useToast } from "../app/toast";
-import { JobDetail } from "./JobsDrawer";
-import { isActive } from "./jobMeta";
-import { Pager, usePaged } from "./Pager";
-import { Badge, Button, Field, Input, Modal, Panel, SearchInput, Status, Switch, Table, Td, UnsavedBar, ago, short, time, Meter } from "./ui";
+} from "../../api/agentUpdates";
+import { useJob, useJobs, useMe } from "../../api/hooks";
+import { errorText, useToast } from "../../app/toast";
+import { JobDetail } from "../JobsDrawer";
+import { isActive } from "../jobMeta";
+import { Pager, usePaged } from "../Pager";
+import { Badge, Button, Field, Input, Modal, Panel, SearchInput, Status, Switch, Table, Td, UnsavedBar, ago, short, time, Meter } from "../ui";
 
 // ------------------------------------------------------------------ data
 

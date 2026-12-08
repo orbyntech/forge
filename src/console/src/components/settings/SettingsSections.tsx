@@ -16,8 +16,8 @@ import {
   useCreateApiKey,
   useRevokeApiKey,
   type ApiKey,
-} from "../api/accessControl";
-import { ApiError } from "../api/client";
+} from "../../api/accessControl";
+import { ApiError } from "../../api/client";
 import {
   settingsKeys,
   useCreateServiceAccount,
@@ -28,9 +28,9 @@ import {
   useServiceAccounts,
   useSettings,
   type ServiceAccount,
-} from "../api/settings";
-import { errorText, useToast } from "../app/toast";
-import { TokenAccess, type ScopeGrant } from "./access/TokenAccess";
+} from "../../api/settings";
+import { errorText, useToast } from "../../app/toast";
+import { TokenAccess, type ScopeGrant } from "../access/TokenAccess";
 import {
   Badge,
   Button,
@@ -52,7 +52,7 @@ import {
   ago,
   time,
   useRowMenu,
-} from "./ui";
+} from "../ui";
 import { useQueryClient } from "@tanstack/react-query";
 
 /** Workspace settings are for administrators: the server answers 403 to everyone else. */

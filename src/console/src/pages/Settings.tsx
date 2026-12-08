@@ -1,4 +1,4 @@
-import { ApiKeysPanel, BusinessSettingsPanel, InstancePanel, ServiceAccountsPanel, SignInPanel, useIsWorkspaceAdmin } from "../components/SettingsSections";
+import { ApiKeysPanel, BusinessSettingsPanel, InstancePanel, ServiceAccountsPanel, SignInPanel, useIsWorkspaceAdmin } from "../components/settings/SettingsSections";
 import { SettingsLayout, type SettingsGroup } from "../components/SettingsLayout";
 import { MyTunnels } from "../components/tunnels/MyTunnels";
 import { ConnectedAppsPanel, RegisteredConnectorsPanel } from "../components/ConnectedApps";

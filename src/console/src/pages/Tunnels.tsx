@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRevokeTunnelGrant, useTunnelGrants, useTunnelHistory, useTunnels } from "../api/hooks";
 import type { TunnelGrant } from "../api/types";
 import { errorText, useToast } from "../app/toast";
-import { useIsWorkspaceAdmin } from "../components/SettingsSections";
+import { useIsWorkspaceAdmin } from "../components/settings/SettingsSections";
 import { CreateGrantDialog } from "../components/tunnels/CreateGrant";
 import { CannotOpenNote, Expires, KindChip, TunnelTable, useTargetLinks } from "../components/tunnels/parts";
 import { Badge, Button, Confirm, Empty, ErrorNote, IconButton, Mono, PageHeader, Panel, Skeleton, Table, Td, ago, time } from "../components/ui";
