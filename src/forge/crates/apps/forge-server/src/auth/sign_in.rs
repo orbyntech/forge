@@ -1,6 +1,6 @@
 //! Whether a sign-in still holds, and whether an API key counts as MFA.
 
-use super::Caller;
+use super::{Caller, SignIn};
 
 /// Whether an API key counts as MFA-verified: always where MFA is off for
 /// the server, otherwise only an elevated key while the policy allows them.
@@ -24,8 +24,8 @@ pub async fn still_signed_in(state: &crate::platform::Platform, caller: &Caller)
         return false;
     }
 
-    if let Some(key_id) = s.id_hash.strip_prefix("apikey:") {
-        return matches!(state.store.list_api_keys(s.user_id).await, Ok(keys) if keys.iter().any(|k| k.id == key_id));
+    if let SignIn::ApiKey(key_id) = caller.sign_in() {
+        return matches!(state.store.list_api_keys(s.user_id).await, Ok(keys) if keys.iter().any(|k| &k.id == key_id));
     }
 
     matches!(state.store.get_session(&s.id_hash).await, Ok(Some(row)) if row.expires_at > now)
