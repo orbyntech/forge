@@ -156,7 +156,7 @@ pub fn ensure_app_store(environment: &str, app: &str, uid: u32, gid: u32) -> Age
     let dir = app_store(environment, app);
     match std::fs::symlink_metadata(&dir) {
         Ok(m) if m.is_dir() && m.uid() == uid => return Ok(dir),
-        Ok(_) => return Err(AgentError::busy(format!("{dir} is not the app's own folder; remove it and try again"))),
+        Ok(_) => return Err(AgentError::denied(format!("{dir} is not the app's own folder; remove it and try again"))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(AgentError::io(&dir, e)),
     }

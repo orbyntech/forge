@@ -70,7 +70,7 @@ pub(crate) async fn adopted_native(action: &str, spec: &AppSpec, tail: u32) -> A
             sh("systemctl", &[action, &unit]).await?;
         }
         "deploy" | "prepare" => {
-            return Err(AgentError::failed(format!(
+            return Err(AgentError::invalid(format!(
                 "this service adopts {unit}, which Forge does not manage; start, stop or restart it instead"
             )));
         }
