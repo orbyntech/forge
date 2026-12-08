@@ -7,6 +7,7 @@ import type { CatalogPackage, PackageCategory } from "../api/types";
 import { InstallWizard } from "../components/InstallWizard";
 import { CATEGORIES, categoryIcon } from "../components/packageCategories";
 import { Badge, Button, Empty, ErrorNote, PageHeader, SearchInput, Skeleton } from "../components/ui";
+import { usePref } from "../app/prefs";
 
 const VIEW_KEY = "forge.appstore.view";
 
@@ -34,21 +35,7 @@ export function AppStore() {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<PackageCategory | "all">("all");
   const [chosen, setChosen] = useState<CatalogPackage | null>(null);
-  const [view, setViewState] = useState<"list" | "cards">(() => {
-    try {
-      return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "list";
-    } catch {
-      return "list";
-    }
-  });
-  const setView = (v: "list" | "cards") => {
-    setViewState(v);
-    try {
-      localStorage.setItem(VIEW_KEY, v);
-    } catch {
-      /* private mode: keep it for this visit */
-    }
-  };
+  const [view, setView] = usePref<"list" | "cards">(VIEW_KEY, (v) => (v === "cards" ? "cards" : "list"));
   const packages = useMemo(() => catalog.data?.packages ?? [], [catalog.data]);
 
   const shown = useMemo(

@@ -35,25 +35,18 @@ import {
   type TreeService,
   type VisibleRow,
 } from "../../lib/explorerTree";
+import { readJsonPref, writeJsonPref } from "../../app/prefs";
 
 const EXPANDED_KEY = "forge.explorer.expanded";
 const TAGS_SHOWN = 3;
 
 function readExpanded(): Set<string> {
-  try {
-    const v = JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? "[]");
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
+  const v = readJsonPref<unknown>(EXPANDED_KEY, []);
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 }
 
 function writeExpanded(s: Set<string>) {
-  try {
-    localStorage.setItem(EXPANDED_KEY, JSON.stringify([...s]));
-  } catch {
-    /* storage unavailable: expansion just isn't remembered */
-  }
+  writeJsonPref(EXPANDED_KEY, [...s]);
 }
 
 /** Debounce a fast-changing value (search box). */

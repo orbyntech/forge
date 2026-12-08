@@ -9,6 +9,7 @@ import { JobConsole, jobHasConsole } from "./Console";
 import { JobStatusPill, JsonView, KindIcon, ResultCard, StatusIcon, jobTone, resultFields, statusLabel, toneBand, toneBorder, toneText } from "./JobVisuals";
 import { type JobNames, type JobTarget, elapsed, isActive, isBackground, jobAction, jobTarget, jobTitle, startedAt, useJobNames, useNow } from "./jobMeta";
 import { CopyIcon, Drawer, Empty, ErrorNote, SearchInput, Skeleton, ago, duration, short, time } from "./ui";
+import { readPref, writePref } from "../app/prefs";
 
 // ------------------------------------------------------------------ shared bits
 
@@ -284,20 +285,8 @@ const FILTERS: { id: Filter; label: string; tone: string; match: (s: JobStatus) 
 ];
 
 const BG_KEY = "forge.jobs.background";
-function readBg(): boolean {
-  try {
-    return localStorage.getItem(BG_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-function writeBg(v: boolean) {
-  try {
-    localStorage.setItem(BG_KEY, v ? "1" : "0");
-  } catch {
-    /* storage unavailable: the choice just isn't remembered */
-  }
-}
+const readBg = () => readPref(BG_KEY) === "1";
+const writeBg = (v: boolean) => writePref(BG_KEY, v ? "1" : "0");
 
 /** A row: one job, or a run of identical background checks folded together. */
 interface Item {

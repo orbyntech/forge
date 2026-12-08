@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { ErrorNote, time } from "../ui";
+import { readPref, writePref } from "../../app/prefs";
 
 const nf = new Intl.NumberFormat();
 
@@ -19,20 +20,10 @@ export interface HistogramBucket {
 
 /** Whether a chart is shown; remembered per browser (a convenience, so storage errors fall back to shown). */
 function useChartShown(storageKey: string): [boolean, (v: boolean) => void] {
-  const [shown, setShown] = useState(() => {
-    try {
-      return localStorage.getItem(storageKey) !== "hidden";
-    } catch {
-      return true;
-    }
-  });
+  const [shown, setShown] = useState(() => readPref(storageKey) !== "hidden");
   const set = (v: boolean) => {
     setShown(v);
-    try {
-      localStorage.setItem(storageKey, v ? "shown" : "hidden");
-    } catch {
-      /* storage blocked: keep the choice for this visit only */
-    }
+    writePref(storageKey, v ? "shown" : "hidden");
   };
   return [shown, set];
 }

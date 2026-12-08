@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from "react";
 import { get, post } from "../api/client";
 import { errorText, useToast } from "../app/toast";
 import { Button, Confirm, Field, Input, Modal, RowMenu, Select, Switch, type RowAction } from "./ui";
+import { readPref, writePref } from "../app/prefs";
 
 type SortKey = "cpu" | "mem" | "pid" | "time" | "name";
 
@@ -238,7 +239,7 @@ function PriorityDialog({ proc, windows, classes, onClose, onDone, serverId }: {
 export function ProcessPanel({ serverId, online, canManage = false }: { serverId: string; online: boolean; canManage?: boolean }) {
   const [sort, setSort] = useState<SortKey>("cpu");
   const [interval, setIntervalMs] = useState<number>(() => {
-    const v = Number(typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : NaN);
+    const v = Number(readPref(KEY) ?? NaN);
     return INTERVALS.some((i) => i.ms === v) ? v : 5000;
   });
   const [filter, setFilter] = useState("");
@@ -257,11 +258,7 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
     return () => clearTimeout(t);
   }, [filter]);
   useEffect(() => {
-    try {
-      localStorage.setItem(KEY, String(interval));
-    } catch {
-      /* not persisted */
-    }
+    writePref(KEY, String(interval));
   }, [interval]);
 
   const q = useQuery({

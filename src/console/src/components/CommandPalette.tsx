@@ -27,6 +27,7 @@ import { pinTarget, usePins } from "../api/pins";
 import { PIN_ICON } from "./Pins";
 import { usePrefs } from "../app/prefs";
 import { useTerminals } from "../app/terminals";
+import { readJsonPref, writeJsonPref } from "../app/prefs";
 
 interface Item {
   id: string;
@@ -43,13 +44,7 @@ interface Item {
 }
 
 const RECENT_KEY = "forge.palette.recent";
-const loadRecent = (): string[] => {
-  try {
-    return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[];
-  } catch {
-    return [];
-  }
-};
+const loadRecent = (): string[] => readJsonPref<string[]>(RECENT_KEY, []);
 
 const statusDot: Record<string, string> = { online: "bg-ok", offline: "bg-warn", pending: "bg-faint", revoked: "bg-bad" };
 
@@ -233,11 +228,7 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
     if (!i) return;
     const next = [i.id, ...recent.filter((x) => x !== i.id)].slice(0, 5);
     setRecent(next);
-    try {
-      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-    } catch {
-      /* not remembered */
-    }
+    writeJsonPref(RECENT_KEY, next);
     onOpenChange(false);
     (alt && i.alt ? i.alt.run : i.run)();
   };

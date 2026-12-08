@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { LoginPicker, type PickNode, rememberLogin } from "../components/terminal/LoginPicker";
 import type { RelayMsg } from "../components/terminal/TerminalPane";
 import { useStepUp } from "./stepUp";
+import { readJsonPref, writeJsonPref } from "./prefs";
 
 /**
  * Terminal sessions live at the application-shell level, so they survive
@@ -96,20 +97,8 @@ const PREFS_KEY = "forge.terminal";
 const DOCK_KEY = "forge.terminal.dock";
 const DEFAULT_PREFS: TermPrefs = { themeId: "ocean", fontSize: 14, copyOnSelect: true, lastLogin: "" };
 
-function load<T>(key: string, fallback: T): T {
-  try {
-    return { ...fallback, ...(JSON.parse(localStorage.getItem(key) ?? "{}") as Partial<T>) };
-  } catch {
-    return fallback;
-  }
-}
-function save(key: string, v: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(v));
-  } catch {
-    /* not remembered */
-  }
-}
+const load = <T,>(key: string, fallback: T): T => ({ ...fallback, ...readJsonPref<Partial<T>>(key, {}) });
+const save = writeJsonPref;
 
 export const loadTermPrefs = () => load(PREFS_KEY, DEFAULT_PREFS);
 
