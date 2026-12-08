@@ -44,7 +44,7 @@ export function connectLiveEvents(url: string, onEvent: (ev: LiveEvent) => void)
 }
 
 /** The queries a live event makes stale. */
-export function invalidateFor(qc: QueryClient, ev: LiveEvent) {
+function invalidateFor(qc: QueryClient, ev: LiveEvent) {
   if (ev.type === "job") {
     void qc.invalidateQueries({ queryKey: ["jobs"] });
     void qc.invalidateQueries({ queryKey: ["job", ev.job_id] });
