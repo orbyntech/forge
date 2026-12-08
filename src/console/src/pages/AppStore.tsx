@@ -1,25 +1,12 @@
 import { Link, useSearch } from "@tanstack/react-router";
-import { Activity, Box, Boxes, Code2, Database, GitBranch, Globe, HardDrive, LayoutGrid, List, MessagesSquare, Network, Sparkles, Wrench, type LucideIcon } from "lucide-react";
+import { Box, LayoutGrid, List, Sparkles, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useCatalog, useInstallations } from "../api/hooks";
 import type { CatalogPackage, PackageCategory } from "../api/types";
 import { InstallWizard } from "../components/InstallWizard";
+import { CATEGORIES, categoryIcon } from "../components/packageCategories";
 import { Badge, Button, Empty, ErrorNote, PageHeader, SearchInput, Skeleton } from "../components/ui";
-
-export const CATEGORIES: { id: PackageCategory; label: string; icon: LucideIcon }[] = [
-  { id: "runtimes", label: "Runtimes", icon: Code2 },
-  { id: "web", label: "Web servers", icon: Globe },
-  { id: "databases", label: "Databases", icon: Database },
-  { id: "storage", label: "Object storage", icon: HardDrive },
-  { id: "containers", label: "Containers", icon: Boxes },
-  { id: "messaging", label: "Messaging", icon: MessagesSquare },
-  { id: "monitoring", label: "Monitoring", icon: Activity },
-  { id: "devops", label: "DevOps", icon: GitBranch },
-  { id: "dns", label: "DNS", icon: Network },
-  { id: "tools", label: "Tools", icon: Wrench },
-];
-export const categoryIcon = (c: PackageCategory) => CATEGORIES.find((x) => x.id === c)?.icon ?? Box;
 
 const VIEW_KEY = "forge.appstore.view";
 
