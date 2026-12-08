@@ -72,3 +72,44 @@ The security reviews of S7's moves noted two existing weaknesses in the
 remote-access code (port tunnels and SSH endpoints). The moves neither cause
 nor change them. Needed from the maintainer: ask track 1 for the details
 privately and decide whether to fix them before or after S7.
+
+## Track 2: R3 CLI bodies with typed ids
+
+R3 moves each request body the CLI sends into `forge-api-types` (D-216), so
+the server and the CLI share one struct. These bodies hold typed UUID ids
+(`ServerId`, `WorkspaceId`, `StackId`, ...) that the CLI fills from a string
+the user typed. Today the CLI sends that string and the server refuses a bad
+one with a 400. They are not moved, and their CLI copies stay as they are:
+
+| Body | Endpoint | Server file | CLI |
+| --- | --- | --- | --- |
+| `SilenceBody` | `POST /silences` | `api/silences.rs` | `silencecmd/bodies.rs` (own copy) |
+| `RuleInput` | `POST /alert-rules` (from a template) | `api/alerts.rs` | `alerttemplates.rs` `rule_body` (also copies `description`, `severity`, `spec` from the template JSON as they are) |
+| `NewAssignment` | `POST /access/assignments` | `api/access.rs` | `profilescmd/profiles.rs` (`user_id` from a raw id) |
+| `WebhookBody` | `POST /webhooks`, `PUT /webhooks/{id}` | `api/webhooks.rs` | `containercmd/webhooks.rs` (`--stack` into `StackId`) |
+| `ObjectInput` | `POST /clusters/{id}/swarm/objects` | `api/swarm_stacks.rs` | `swarmcmd/objects.rs` (`--from-vault` into `vault_item_id`; also holds a forge-catalog type) |
+
+Options:
+
+- **(a) Parse in the CLI.** The CLI builds the shared struct, so a bad id
+  fails before the request with the CLI's own message instead of the
+  server's 400. The pinned CLI tests that use ids like `"id1"` change to
+  UUIDs. Cost: a changed error text for a mistyped id and about ten test
+  lines; no server change.
+- **(b) `String` ids in the shared types.** The CLI's behaviour stays, but
+  each server handler must parse the ids itself, which edits server code
+  beyond the type move, in five handlers, and the OpenAPI schema loses the
+  `uuid` format hint where it had one.
+
+**Recommended: (a).** The id is wrong either way; the CLI says so sooner, and
+the types stay as the server's. Needed from the maintainer: choose (a) or (b).
+
+Also not moved, for other reasons (no decision needed now): bodies that hold
+or flatten forge-catalog, forge-files or forge-identity types (`ApplyInput`,
+`ServiceActionInput`, `AppInput`, `NodeInput`, `PruneInput`,
+`StackServiceInput`, `DockerOpInput`, `SystemEmailRequest`, `NewGrant`,
+`GrantChanges`, `FabricInput`, `SiteInput`, `ClusterProfile`), bodies that are
+not plain data (`NewGrantRequest` and `OpenRequest` with a custom port
+deserializer, `ChannelBody` and `Upload` with a redacting `Debug`, stacks
+`UpdateInput` with a server-only field), and bodies the CLI sends from the
+user's file as they are.
