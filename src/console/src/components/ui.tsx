@@ -17,6 +17,7 @@ export { ago, bytes, duration, short, stamp, time, toMs } from "../lib/format";
 
 type Variant = "default" | "primary" | "danger" | "ghost";
 
+/** A button; `type` defaults to `"button"`, so a form's submit button says `type="submit"`. */
 export function Button({
   variant = "default",
   className = "",
@@ -30,15 +31,18 @@ export function Button({
   };
   return (
     <button
+      type="button"
       className={`press inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`}
       {...props}
     />
   );
 }
 
+/** An icon-only button labelled by `label`; `type` defaults to `"button"`. */
 export function IconButton({ label, className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
     <button
+      type="button"
       aria-label={label}
       title={label}
       className={`press grid size-8 place-items-center rounded-md text-muted hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-accent hover:text-fg ${className}`}
@@ -695,7 +699,7 @@ export function TypedConfirm({
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={!ready || busy}>
+          <Button type="submit" variant="danger" disabled={!ready || busy}>
             {busy ? busyLabel : confirmLabel}
           </Button>
         </div>
