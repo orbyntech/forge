@@ -123,6 +123,12 @@
     "json_macro": 11,
     "unwrap_or_default": 2
   },
+  "forge-remote": {
+    "map_err_to_string": 1,
+    "result_string": 2,
+    "system_clock": 1,
+    "unwrap_or_default": 5
+  },
   "forge-rules": {
     "allow_attributes": 2,
     "files_over_limit": 1,
@@ -139,13 +145,13 @@
     "files_over_limit": 33,
     "json_macro": 728,
     "json_value": 155,
-    "map_err_to_string": 55,
-    "result_string": 63,
+    "map_err_to_string": 54,
+    "result_string": 61,
     "services_pub_fields": 42,
     "state_store_in_api": 423,
-    "system_clock": 67,
+    "system_clock": 66,
     "too_many_arguments": 6,
-    "unwrap_or_default": 204
+    "unwrap_or_default": 199
   },
   "forge-ssh": {
     "allow_attributes": 1,

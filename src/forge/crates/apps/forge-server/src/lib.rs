@@ -24,17 +24,14 @@ pub mod auth;
 pub mod bootstrap;
 mod client_addr;
 pub mod config;
-pub mod container_exec;
 pub mod container_runtime;
 pub mod deploy;
-pub mod docker_engine;
 pub mod docker_resources;
 pub mod endpoints;
 pub mod error;
 pub mod error_codes;
 pub mod events;
 pub mod facts;
-pub mod file_transport;
 pub mod install;
 pub mod jobs;
 pub mod names;
@@ -48,9 +45,7 @@ pub mod public_address;
 pub mod rate_limit;
 pub mod reconcile;
 pub mod registries;
-pub mod remote_nodes;
 pub mod remote_ports;
-pub mod remote_sessions;
 pub mod request_origin;
 pub mod service_adopt;
 pub mod service_console;
@@ -70,10 +65,6 @@ pub mod swarm_stacks;
 pub mod system_audit;
 pub mod tag_watch;
 mod tasks;
-pub mod tunnel_links;
-pub mod tunnel_service;
-pub mod tunnel_targets;
-pub mod tunnels;
 pub mod ui_embed;
 pub mod update;
 pub mod webhooks;
@@ -85,6 +76,10 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub use config::ServerConfig;
+pub use forge_remote::{
+    container_exec, docker_engine, file_transport, remote_nodes, remote_sessions, tunnel_links, tunnel_service,
+    tunnel_targets, tunnels,
+};
 pub use state::{AppState, Services};
 
 /// Version of this build: `FORGE_BUILD_VERSION` at compile time (local test
