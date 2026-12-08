@@ -794,7 +794,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
     let mut changed = original.clone();
     changed.spec["listen_port"] = json!(8081);
     h.app.state.store.put_service(&changed).await.unwrap();
-    let other_revision = forge_server::health_ingest::apply_spec(&changed).unwrap().revision;
+    let other_revision = forge_health::health_ingest::apply_spec(&changed).unwrap().revision;
     assert_ne!(other_revision, revision);
     let r = secrets.resolve(node, &ask("readiness", "api", other_revision)).await;
     assert_eq!((r.granted, r.denial.as_str(), r.headers.len()), (false, "no_authority", 0), "{r:?}");

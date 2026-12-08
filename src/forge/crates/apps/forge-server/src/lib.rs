@@ -13,8 +13,6 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
-pub use forge_alerts::{alerting, notify_mail, notifying};
-pub use forge_health::{app_health_status, health_checks, health_ingest, health_secrets, measures};
 pub mod agent_hub;
 pub mod agent_keys;
 pub mod agent_update_overview;
@@ -164,11 +162,11 @@ impl App {
         tasks.push(tokio::spawn(api::fabric_reconcile::run(state.nodes.clone(), rx.clone())));
         tasks.push(tokio::spawn(names::run(state.clone(), rx.clone())));
         let store = std::sync::Arc::new(state.store.clone());
-        let alerts = alerting::AlertLoop {
+        let alerts = forge_alerts::alerting::AlertLoop {
             evaluator: forge_alerts::Evaluator {
                 alerts: store.clone(),
                 state: store.clone(),
-                source: std::sync::Arc::new(alerting::ControlPlaneSource {
+                source: std::sync::Arc::new(forge_alerts::alerting::ControlPlaneSource {
                     servers: store.clone(),
                     services: store.clone(),
                     installations: store.clone(),
@@ -183,9 +181,9 @@ impl App {
             clock: state.clock.clone(),
             interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
         };
-        tasks.push(tokio::spawn(alerting::run(alerts, rx.clone())));
+        tasks.push(tokio::spawn(forge_alerts::alerting::run(alerts, rx.clone())));
         let deliver = std::time::Duration::from_millis(state.config.alerts.deliver_interval_ms);
-        tasks.push(tokio::spawn(notifying::run(state.health_area.notifier.clone(), deliver, rx.clone())));
+        tasks.push(tokio::spawn(forge_alerts::notifying::run(state.health_area.notifier.clone(), deliver, rx.clone())));
         let sweeper = forge_identity::access::Sweeper {
             store: std::sync::Arc::new(state.store.clone()),
             policy: state.policy.clone(),

@@ -26,10 +26,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::api::areas::{HealthArea, HealthState};
-use crate::app_health_status::InstanceHealth;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::health_checks::HealthWarning;
+use forge_health::app_health_status::InstanceHealth;
+use forge_health::health_checks::HealthWarning;
 
 fn app_ref(id: ServiceId) -> EntityRef {
     EntityRef::new(EntityKind::Service, id)
@@ -134,7 +134,7 @@ pub async fn get(
 ) -> ApiResult<Json<HealthView>> {
     let app = super::services::load_own_from(state.services.as_ref(), id).await?;
     caller.authorize(Action::HealthView, app_ref(id)).await?;
-    let policy = crate::app_health_status::policy_of(&app);
+    let policy = forge_health::app_health_status::policy_of(&app);
 
     Ok(Json(view(&state, &caller, &app, policy).await?))
 }
@@ -184,7 +184,7 @@ pub async fn summary_list(
     let mut items = Vec::with_capacity(visible.len().min(SUMMARY_MAX_APPS));
 
     for app in visible.into_iter().take(SUMMARY_MAX_APPS) {
-        let policy = crate::app_health_status::policy_of(app);
+        let policy = forge_health::app_health_status::policy_of(app);
         let instances = state
             .checks
             .instances(app, &policy)
@@ -336,7 +336,7 @@ pub async fn update(
         ));
     }
 
-    let before = crate::app_health_status::policy_of(&app);
+    let before = forge_health::app_health_status::policy_of(&app);
 
     let value = if input.policy.is_empty() {
         Value::Null

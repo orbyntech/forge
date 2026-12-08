@@ -286,9 +286,9 @@ pub(super) async fn heartbeat(
         // CPU, memory and root disk as observations for alert rules (#11, D-085
         // amendment). In the background: a heartbeat stays cheap, and a
         // recorder error never fails it.
-        if crate::measures::due(server.id, now) {
+        if forge_health::measures::due(server.id, now) {
             let fresh_ms = (u64::from(state.config.heartbeat_hold_secs) * 3_000).clamp(1_000, 3_600_000);
-            let obs = crate::measures::from_metrics(server.id, m, now, fresh_ms);
+            let obs = forge_health::measures::from_metrics(server.id, m, now, fresh_ms);
             let (health, id) = (state.health.clone(), server.id);
             tokio::spawn(async move {
                 if let Err(e) = health.record_from_agent(id, obs).await {

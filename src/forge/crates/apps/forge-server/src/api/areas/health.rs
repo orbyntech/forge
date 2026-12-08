@@ -14,10 +14,10 @@ use forge_core::observation::ObservationQuery;
 use forge_core::ports::ServiceRepository;
 
 use crate::api::vault::VaultUse;
-use crate::health_checks::HealthChecks;
-use crate::health_ingest::HealthIngest;
-use crate::health_secrets::HealthSecrets;
 use crate::state::AppState;
+use forge_health::health_checks::HealthChecks;
+use forge_health::health_ingest::HealthIngest;
+use forge_health::health_secrets::HealthSecrets;
 
 /// What the health and alerting handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]

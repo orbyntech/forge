@@ -685,17 +685,18 @@ impl Services {
             files
         });
 
-        let health_secrets = Arc::new(crate::health_secrets::HealthSecrets::new(crate::health_secrets::Ports {
-            apps: Arc::new(store.clone()),
-            authority: Arc::new(store.clone()),
-            vault: Arc::new(store.clone()),
-            users: Arc::new(store.clone()),
-            bindings: Arc::new(store.clone()),
-            authz: authz.clone(),
-            audit: audit.clone(),
-            envelope: envelope.clone(),
-            clock: clock.clone(),
-        }));
+        let health_secrets =
+            Arc::new(forge_health::health_secrets::HealthSecrets::new(forge_health::health_secrets::Ports {
+                apps: Arc::new(store.clone()),
+                authority: Arc::new(store.clone()),
+                vault: Arc::new(store.clone()),
+                users: Arc::new(store.clone()),
+                bindings: Arc::new(store.clone()),
+                authz: authz.clone(),
+                audit: audit.clone(),
+                envelope: envelope.clone(),
+                clock: clock.clone(),
+            }));
         let health = forge_health::ObservationRecorder::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -706,20 +707,23 @@ impl Services {
             store: Arc::new(store.clone()),
             alerts: Arc::new(store.clone()),
             transport: Arc::new(
-                crate::notifying::HttpTransport::new(config.alerts.target_rules())
+                forge_alerts::notifying::HttpTransport::new(config.alerts.target_rules())
                     .context("creating the notification HTTP client")?,
             ),
-            mail: Arc::new(crate::notify_mail::SmtpMailer::new(config.alerts.target_rules(), &public_address.get())),
-            secrets: Arc::new(crate::notifying::VaultSecrets {
+            mail: Arc::new(forge_alerts::notify_mail::SmtpMailer::new(
+                config.alerts.target_rules(),
+                &public_address.get(),
+            )),
+            secrets: Arc::new(forge_alerts::notifying::VaultSecrets {
                 vault: Arc::new(store.clone()),
                 envelope: envelope.clone(),
             }),
-            names: Arc::new(crate::notifying::StoreNames {
+            names: Arc::new(forge_alerts::notifying::StoreNames {
                 servers: Arc::new(store.clone()),
                 apps: Arc::new(store.clone()),
             }),
             clock: clock.clone(),
-            config: config.alerts.notify_config(public_address.clone(), crate::notifying::LEASE),
+            config: config.alerts.notify_config(public_address.clone(), forge_alerts::notifying::LEASE),
             pauses: forge_alerts::notify::ChannelPauses::default(),
             silences: forge_alerts::silence::Silences {
                 store: Arc::new(store.clone()),
@@ -805,7 +809,7 @@ impl Services {
         let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
             clock: platform.clock.clone(),
             services: Arc::new(platform.store.clone()),
-            checks: Arc::new(crate::health_checks::HealthChecks {
+            checks: Arc::new(forge_health::health_checks::HealthChecks {
                 services: Arc::new(platform.store.clone()),
                 observations: Arc::new(platform.store.clone()),
                 servers: Arc::new(platform.store.clone()),
@@ -833,7 +837,7 @@ impl Services {
                 clock: platform.clock.clone(),
             }),
             observations: Arc::new(platform.store.clone()),
-            ingest: Arc::new(crate::health_ingest::HealthIngest::new(crate::health_ingest::Ports {
+            ingest: Arc::new(forge_health::health_ingest::HealthIngest::new(forge_health::health_ingest::Ports {
                 services: Arc::new(platform.store.clone()),
                 deployments: Arc::new(platform.store.clone()),
                 servers: Arc::new(platform.store.clone()),
