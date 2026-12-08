@@ -13,7 +13,25 @@ cd src/console
 npm ci
 npm run dev        # http://localhost:55132, proxies /api and /oauth to :55130 (FORGE_API and FORGE_UI_PORT override)
 npm run build      # dist/ — serve with ui_dir in forge.toml
+npm run lint       # ESLint, then the unused-exports check
 ```
+
+`npm run lint` runs ESLint from `src/console/lint/`, a separate package with
+its own `package.json`: typescript-eslint needs TypeScript 6, while the
+console builds with TypeScript 7. The first run installs it. The rules are
+the recommended JavaScript and typescript-eslint sets plus React's
+`rules-of-hooks` and `exhaustive-deps`, all as errors. A suppression names
+its reason after `--`:
+
+```ts
+// eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the dialog opens
+```
+
+The unused-exports check (`lint/unused-exports.mjs`) fails on an export that
+no other module imports. `lint/unused-exports.baseline` lists the ones that
+were there when the check came in; it only shrinks. When your change makes
+one of them used or removes it, delete its line (or run
+`node lint/unused-exports.mjs --update`).
 
 ## Structure
 

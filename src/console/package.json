@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
+    "lint": "node lint/run.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

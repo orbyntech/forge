@@ -1709,7 +1709,7 @@ Update this table in the pull request that finishes an item.
 | R11 | Idempotency test on a non-existent route | Medium | Done (C3) |
 | R12 | Per-row queries | Medium | Open |
 | R13 | Low-impact Rust items | Low | Done (C3) |
-| U1 | ESLint | High | Open |
+| U1 | ESLint | High | Done (CI step parked: `refactor-parked.md`) |
 | U2 | UI tests | High | Open |
 | U3 | Data layer | High | Open |
 | U4 | Oversized components | High | Open |

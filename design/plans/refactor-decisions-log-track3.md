@@ -1,0 +1,16 @@
+# Refactor decisions log: track 3 (web console)
+
+One line per decision taken on the console items U1 to U10 without asking
+first: the question, the choice, and why. Same format as
+`refactor-decisions-log.md`. Significant, lasting choices also get a
+`DECISIONS.md` entry (D-280 to D-299).
+
+| Date | Step | Question | Choice | Why |
+| --- | --- | --- | --- | --- |
+| 2026-12-08 | U1 | Which linter, when typescript-eslint needs TypeScript ≤ 6.0 and the console builds with TypeScript 7? | ESLint 10 + typescript-eslint 8 + `eslint-plugin-react-hooks` 7 + `globals` (all MIT) in a separate package, `src/console/lint/`, with its own TypeScript 6.0 (D-280) | Keeps the build on TypeScript 7; oxlint and knip need AVX2 and crash on some developer machines |
+| 2026-12-08 | U1 | Which rules? | `@eslint/js` and typescript-eslint recommended, plus `rules-of-hooks` and `exhaustive-deps`, all errors, `--max-warnings 0`, unused disable directives are errors | The plan asks for the hooks checks; the recommended sets found only a few real findings |
+| 2026-12-08 | U1 | The hooks plugin's React Compiler rules (`set-state-in-effect` 41, `refs` 19, `purity` 18, `preserve-manual-memoization` 10, `immutability` 1)? | Off for now | They flag the reset-on-open and derived-state effects that U4 and U7 remove; turning them on is a later step |
+| 2026-12-08 | U1 | How to fix `x ?? []` feeding a `useMemo` or `useEffect` dependency (17 sites)? | `useMemo(() => q.data ?? [], [q.data])` | Standard React; a stable empty array changes no output, only skips needless recomputation |
+| 2026-12-08 | U1 | `(e.preventDefault(), move(1))` comma statements flagged by `no-unused-expressions` | Rewritten as `{ e.preventDefault(); move(1); }`; ternary and `&&` statements allowed by option | Same behaviour; the comma form was the only pattern the rule found |
+| 2026-12-08 | U1 | Unused-exports check: knip (needs AVX2) or a script? | A 100-line script on the TypeScript parser, with a baseline of the 392 existing unused exports that may only shrink | Runs everywhere; deleting 392 exports in one PR would be a large unrelated change |
+| 2026-12-08 | U1 | `npm run lint` needs a CI step, and the root `CLAUDE.md` and `CONTRIBUTING.md` command lists; track 3 changes only `src/console` and `docs/` | Parked in `refactor-parked.md`; the docs contributing page lists the command | The workflow and root files belong to the maintainer |
