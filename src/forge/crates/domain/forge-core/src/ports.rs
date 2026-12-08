@@ -16,7 +16,8 @@ use crate::model::*;
 /// Decides whether a principal may perform an action on a resource.
 #[async_trait]
 pub trait Authorizer: Send + Sync + std::fmt::Debug {
-    /// Returns `Ok(())` when allowed and `DomainError::Denied` otherwise.
+    /// Returns `Ok(())` when allowed, `DomainError::StepUpRequired` when only
+    /// the MFA step-up is missing, and `DomainError::Denied` otherwise.
     async fn authorize(&self, request: &AccessRequest) -> DomainResult<()>;
 
     /// Convenience boolean form.
