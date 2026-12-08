@@ -97,6 +97,11 @@ account with only the roles the pipeline needs over a key of an
 administrator.
 :::
 
+Turning MFA on for the server does not change elevated keys that already
+exist, including keys created while MFA was off. Review them when you turn
+MFA on: see
+[Which actions need MFA](/docs/guides/mfa/#which-actions-need-mfa).
+
 ## Restrict an API key
 
 A restricted key may run only the actions you pick, at the scopes you pick

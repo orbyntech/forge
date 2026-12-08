@@ -1813,3 +1813,19 @@ Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
   UDP and TCP) and the log listener (5341). Only the first can bind, so a
   500-agent run logs about 500 "address already in use" warnings per port.
   Give simulated agents no fixed ports, as #177 did for the process list.
+
+## Product follow-ups, after the refactor
+
+These are features, not refactor debt. They wait until the refactor is
+finished (decided by the maintainer, 2026-12-08, D-215).
+
+- **Show elevated keys when MFA is turned on.** Turning `require_mfa` on
+  leaves existing elevated API keys and service-account tokens working
+  without a second factor, including ones made while MFA was off. When an
+  administrator turns MFA on, show them the elevated keys and tokens that
+  exist, and audit that they were shown.
+- **Recent step-up for every MFA-guarded action.** An MFA-verified session
+  (an authenticator code or a passkey at sign-in or step-up) passes
+  MFA-guarded actions for its whole lifetime; only node revoke and remove ask
+  an authenticator-app user for a fresh code. Require a recent step-up for
+  all MFA-guarded actions, for passkeys and authenticator apps alike.
