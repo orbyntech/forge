@@ -371,6 +371,17 @@ pub fn required_action(payload: &Value) -> Action {
     }
 }
 
+/// How long the job waits for the node's answer. Image pulls and site
+/// applies can take a while; everything else gets the command's validity.
+/// Read from the raw payload on purpose: any command type with `op: pull`
+/// or `action: apply` gets the long wait.
+fn wait_budget(payload: &Value, ttl: Duration) -> Duration {
+    let pulling = payload.pointer("/command/op").and_then(Value::as_str) == Some("pull")
+        || payload.pointer("/command/action").and_then(Value::as_str) == Some("apply");
+
+    if pulling { Duration::from_secs(20 * 60) } else { ttl }
+}
+
 /// Whether a custom nginx block is present (non-blank).
 fn has_custom(v: Option<&Value>) -> bool {
     v.and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
@@ -406,10 +417,7 @@ impl JobHandler for AgentCommandJob {
                     }
                 };
 
-                // Image pulls can take a while; everything else is quick.
-                let pulling = ctx.job.payload.pointer("/command/op").and_then(Value::as_str) == Some("pull")
-                    || ctx.job.payload.pointer("/command/action").and_then(Value::as_str) == Some("apply");
-                let wait = if pulling { Duration::from_secs(20 * 60) } else { self.ttl };
+                let wait = wait_budget(&ctx.job.payload, self.ttl);
                 let result = self
                     .hub
                     .wait(&op, wait)
