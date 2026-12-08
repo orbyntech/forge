@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use forge_core::model::{Environment, Project};
 use forge_core::ports::{ProjectRepository, ServiceRepository, TenancyRepository};
 use forge_core::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 
 use crate::api::areas::TenancyState;
@@ -115,20 +115,12 @@ pub async fn list(State(state): State<TenancyState>, caller: Caller, Ws(ws): Ws)
     Ok(Json(out))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct CreateProject {
-    /// Lower-case letters, digits and dashes, 1-63 characters; unique per workspace.
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-}
-
 /// `POST /projects`: a new project in the workspace.
 pub async fn create(
     State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<CreateProject>,
+    Json(req): Json<forge_api_types::project::CreateProject>,
 ) -> ApiResult<(StatusCode, Json<ProjectView>)> {
     caller.authorize(Action::WorkspaceManage, EntityRef::new(EntityKind::Workspace, ws)).await?;
     let g = Project {
@@ -158,20 +150,12 @@ pub async fn get(
     Ok(Json(view(&state, &caller, g).await?))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct UpdateProject {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-}
-
 /// `PUT /projects/{id}`: rename or describe a project.
 pub async fn update(
     State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<ProjectId>,
-    Json(req): Json<UpdateProject>,
+    Json(req): Json<forge_api_types::project::UpdateProject>,
 ) -> ApiResult<Json<ProjectView>> {
     caller.authorize(Action::WorkspaceManage, group_ref(id)).await?;
     let mut g = state.store.get_project(id).await?;
