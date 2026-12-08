@@ -571,7 +571,7 @@ fn empty_plan(scene: &Scene, source: &str) -> ServicesPlan {
 
 /// Refuses a service another file, a stack or Swarm manages.
 fn owned_by(existing: &Service, source: &str) -> DomainResult<()> {
-    if existing.runtime == forge_catalog::stacks::STACK_RUNTIME {
+    if existing.runtime == forge_core::model::ServiceRuntime::ComposeService {
         return Err(DomainError::Conflict(format!(
             "`{}` belongs to a compose stack; change it from the stack",
             existing.name
@@ -616,7 +616,7 @@ fn new_service(env: &Environment, name: &str, by: &Principal, now: forge_core::T
         workspace_id: env.workspace_id,
         environment_id: env.id,
         name: name.to_owned(),
-        runtime: String::new(),
+        runtime: forge_core::model::ServiceRuntime::from_name(""),
         spec: Value::Null,
         env: Vec::new(),
         created_by: by.clone(),
@@ -806,7 +806,7 @@ fn file_entry(app: &Service) -> DomainResult<FileService> {
     let env: Vec<(String, String)> =
         app.env.iter().filter(|e| !e.secret).map(|e| (e.key.clone(), e.value.clone().unwrap_or_default())).collect();
 
-    compose_native::from_stored(&app.name, &app.runtime, &app.spec, env).map_err(DomainError::Invalid)
+    compose_native::from_stored(&app.name, app.runtime.as_str(), &app.spec, env).map_err(DomainError::Invalid)
 }
 
 /// Deletes removed services whose instances are gone (the reconciler's

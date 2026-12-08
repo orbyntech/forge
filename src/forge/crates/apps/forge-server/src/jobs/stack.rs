@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_catalog::stacks::{STACK_RUNTIME, StackOp, interpolate, project_name, with_dependencies};
+use forge_catalog::stacks::{StackOp, interpolate, project_name, with_dependencies};
 use forge_catalog::swarm::RegistryAuth;
 use forge_core::files::FileRepository;
 use forge_core::model::{AgentStatus, Service, ServiceInstance};
@@ -516,7 +516,9 @@ impl StackJob {
             .await
             .map_err(retry)?
             .into_iter()
-            .filter(|a| a.runtime == STACK_RUNTIME && a.spec["stack_id"] == json!(stack.id))
+            .filter(|a| {
+                a.runtime == forge_core::model::ServiceRuntime::ComposeService && a.spec["stack_id"] == json!(stack.id)
+            })
             .collect())
     }
 
@@ -555,7 +557,7 @@ impl StackJob {
                     workspace_id: stack.workspace_id,
                     environment_id: stack.environment_id,
                     name: format!("{}-{svc}", stack.name),
-                    runtime: STACK_RUNTIME.into(),
+                    runtime: forge_core::model::ServiceRuntime::ComposeService,
                     spec,
                     env: Vec::new(),
                     created_by: ctx.job.principal.clone(),

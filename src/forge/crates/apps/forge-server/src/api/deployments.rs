@@ -145,7 +145,7 @@ async fn prepare(
 ) -> ApiResult<Prepared> {
     let doc = crate::deploy::read_document(&input.yaml, input.environment.as_deref())?;
     let p = state.deploy.prepare(ws, &doc, &input.yaml, &caller.principal()).await?;
-    state.swarm.check_runtime(p.app.environment_id, &p.app.runtime).await?;
+    state.swarm.check_runtime(p.app.environment_id, p.app.runtime.as_str()).await?;
 
     Ok(p)
 }

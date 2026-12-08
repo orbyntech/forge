@@ -190,7 +190,7 @@ async fn seeded() -> (Store, tempfile::TempDir, ServerId, ServiceId) {
         workspace_id: org.id,
         environment_id: ns.id,
         name: "api".into(),
-        runtime: "systemd".into(),
+        runtime: forge_core::model::Runtime::Systemd.into(),
         spec: serde_json::json!({}),
         env: vec![],
         created_by: Principal::User(UserId::new()),

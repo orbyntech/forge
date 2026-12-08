@@ -457,7 +457,7 @@ impl AdoptService {
             workspace_id: ns.workspace_id,
             environment_id: ns.id,
             name: name.to_owned(),
-            runtime: String::new(),
+            runtime: forge_core::model::ServiceRuntime::from_name(""),
             spec: Value::Null,
             env: Vec::new(),
             created_by: principal.clone(),

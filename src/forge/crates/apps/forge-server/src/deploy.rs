@@ -126,7 +126,7 @@ pub fn release_app(app: &Service, release: &Release) -> Service {
     a.env = release.env.clone();
 
     if let Some(r) = release.spec.get("runtime").and_then(Value::as_str) {
-        r.clone_into(&mut a.runtime);
+        a.runtime = forge_core::model::ServiceRuntime::from_name(r);
     }
 
     a
@@ -253,7 +253,7 @@ impl DeployService {
         let runtime = runtime_name(doc.spec.runtime);
 
         if let Some(a) = &existing
-            && a.runtime != runtime
+            && a.runtime.as_str() != runtime
         {
             return Err(DomainError::Invalid(format!(
                 "`{}` runs as a {}; a release cannot change it to a {runtime}",
@@ -267,7 +267,7 @@ impl DeployService {
             workspace_id: ws,
             environment_id: ns.id,
             name: doc.metadata.name.clone(),
-            runtime: runtime.to_owned(),
+            runtime: forge_core::model::ServiceRuntime::from_name(runtime),
             spec: Value::Null,
             env: Vec::new(),
             created_by: principal.clone(),

@@ -101,7 +101,8 @@ pub fn build_spec(app: &Service, envelope: Option<&Envelope>) -> Result<AppSpec,
     // An adopted container runs the service until the first deploy replaces
     // it (D-180); an adopted unit always does (D-186).
     if let Some(c) = app.adopted_from.as_deref().filter(|c| !c.is_empty()) {
-        let field = if app.runtime == "systemd" { "adopted_unit" } else { "adopted_container" };
+        let field =
+            if app.runtime == forge_core::model::Runtime::Systemd { "adopted_unit" } else { "adopted_container" };
         v[field] = json!(c);
     }
 
@@ -295,7 +296,7 @@ pub const ADOPTED_UNITS_FACT: &str = "adopted_units";
 /// deploys it. `None` for every other service.
 #[must_use]
 pub fn adopted_unit(app: &Service) -> Option<&str> {
-    app.adopted_from.as_deref().filter(|u| app.runtime == "systemd" && !u.is_empty())
+    app.adopted_from.as_deref().filter(|u| app.runtime == forge_core::model::Runtime::Systemd && !u.is_empty())
 }
 
 /// The refusal when a deploy targets an adopted unit.
@@ -306,7 +307,7 @@ pub const ADOPTED_UNIT_NO_DEPLOY: &str =
 /// unless its spec sets `"mesh": false`.
 #[must_use]
 pub fn mesh_wanted(app: &Service) -> bool {
-    app.runtime == "container" && app.spec.get("mesh") != Some(&Value::Bool(false))
+    app.runtime == forge_core::model::Runtime::Container && app.spec.get("mesh") != Some(&Value::Bool(false))
 }
 
 /// Instance status while an action runs.
@@ -799,7 +800,7 @@ impl AppJob {
         let Some(reported) = out.get("state").and_then(Value::as_str) else { return Ok(None) };
         let app = self.apps.get_service(service).await.map_err(retry)?;
 
-        let state = match app.as_ref().and_then(|a| Runtime::parse(&a.runtime)) {
+        let state = match app.as_ref().and_then(|a| a.runtime.known()) {
             Some(runtime) => runtime.instance_state(reported),
             None => reported.to_owned(),
         };

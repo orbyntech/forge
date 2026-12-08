@@ -217,7 +217,7 @@ impl MapsPublisher {
 
             // Built before the maps are cut to the worker's limit.
             if let (Some(svc), Some(Some(app))) = (marked.get(&i.service_id), apps.get(&i.service_id)) {
-                let adopted = svc.adopted_from.clone().filter(|_| svc.runtime == "container");
+                let adopted = svc.adopted_from.clone().filter(|_| svc.runtime == forge_core::model::Runtime::Container);
                 log_targets.push(LogTarget { server_id: i.server_id, app: app.clone(), adopted });
             }
 

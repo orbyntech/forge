@@ -128,7 +128,7 @@ pub struct HealthView {
 async fn warnings(state: &HealthArea, app: &Service) -> ApiResult<Vec<HealthWarning>> {
     let Some(port) = app.spec.get("listen_port").and_then(Value::as_u64) else { return Ok(Vec::new()) };
 
-    if app.runtime != "systemd" {
+    if app.runtime != forge_core::model::Runtime::Systemd {
         return Ok(Vec::new());
     }
 
@@ -142,7 +142,7 @@ async fn warnings(state: &HealthArea, app: &Service) -> ApiResult<Vec<HealthWarn
 
         for i in all.iter().filter(|i| i.server_id == server && i.service_id != app.id) {
             if let Some(o) = state.store.get_service(i.service_id).await?
-                && o.runtime == "systemd"
+                && o.runtime == forge_core::model::Runtime::Systemd
                 && o.spec.get("listen_port").and_then(Value::as_u64) == Some(port)
             {
                 others.push(o.name);

@@ -294,9 +294,9 @@ pub fn policy(app: &Service) -> NodeFailurePolicy {
     let chosen = app.spec.get("on_node_failure").and_then(|v| serde_json::from_value(v.clone()).ok());
 
     match chosen {
-        _ if app.runtime != "container" => NodeFailurePolicy::Alert,
+        _ if app.runtime != forge_core::model::Runtime::Container => NodeFailurePolicy::Alert,
         Some(p) => p,
-        None if movable(&app.spec, &app.runtime) => NodeFailurePolicy::Move,
+        None if movable(&app.spec, app.runtime.as_str()) => NodeFailurePolicy::Move,
         None => NodeFailurePolicy::Alert,
     }
 }
@@ -420,7 +420,7 @@ impl ServiceReconciler {
         let now = self.clock.now();
 
         for app in self.services.list_server_services(server).await? {
-            if app.runtime != "container" || swarm_managed(&app) {
+            if app.runtime != forge_core::model::Runtime::Container || swarm_managed(&app) {
                 continue;
             }
 
@@ -561,7 +561,7 @@ impl ServiceReconciler {
         let situation = Situation {
             instance: i,
             node,
-            container: app.runtime == "container",
+            container: app.runtime == forge_core::model::Runtime::Container,
             reports_states: fleet.reports.contains(&i.server_id),
             policy: policy(app),
             other_active,
@@ -1057,7 +1057,7 @@ mod tests {
             workspace_id: forge_core::WorkspaceId::new(),
             environment_id: forge_core::EnvironmentId::new(),
             name: "web".into(),
-            runtime: "container".into(),
+            runtime: forge_core::model::Runtime::Container.into(),
             spec: json!({ "image": "nginx" }),
             env: Vec::new(),
             created_by: Principal::User(forge_core::UserId::new()),
@@ -1079,7 +1079,7 @@ mod tests {
         app.spec["on_node_failure"] = json!("move");
         assert_eq!(policy(&app), NodeFailurePolicy::Move, "an explicit choice wins");
 
-        app.runtime = "systemd".into();
+        app.runtime = forge_core::model::Runtime::Systemd.into();
         assert_eq!(policy(&app), NodeFailurePolicy::Alert);
     }
 

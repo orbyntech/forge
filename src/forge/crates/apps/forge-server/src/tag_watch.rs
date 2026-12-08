@@ -226,7 +226,7 @@ pub async fn remove(settings: &dyn SettingsRepository, id: ServiceId) -> DomainR
 /// Checks a new watch for `app`: a container (not Swarm) whose image names
 /// a tag, on a registry the server may ask.
 pub fn check(app: &Service, interval: u32, registry_known: bool) -> Result<(), String> {
-    if app.runtime != "container" || app.spec.get("swarm").is_some_and(|v| !v.is_null()) {
+    if app.runtime != forge_core::model::Runtime::Container || app.spec.get("swarm").is_some_and(|v| !v.is_null()) {
         return Err("only a single-container service (not a Swarm service) can watch its tag".into());
     }
 

@@ -119,3 +119,31 @@ fn job_step_status_names_are_kept() {
     assert_eq!(old, JobStepStatus::Other("paused".into()));
     assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
 }
+
+/// Runtimes keep their stored and serialised names, a stored service
+/// runtime reads back as the same runtime, and a name this version does not
+/// know survives a read and a write unchanged.
+#[test]
+fn runtime_names_are_kept() {
+    for (runtime, name) in [(Runtime::Systemd, "systemd"), (Runtime::Container, "container")] {
+        assert_eq!(runtime.as_str(), name);
+        assert_eq!(serde_json::to_value(runtime).unwrap(), serde_json::json!(name));
+        assert_eq!(Runtime::parse(name), Some(runtime));
+
+        let stored = ServiceRuntime::from_name(name);
+        assert_eq!(stored, ServiceRuntime::Known(runtime));
+        assert_eq!(stored, runtime);
+        assert_eq!(serde_json::to_value(&stored).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<ServiceRuntime>(serde_json::json!(name)).unwrap(), stored);
+    }
+
+    let part = ServiceRuntime::from_name("compose-service");
+    assert_eq!(part, ServiceRuntime::ComposeService);
+    assert_eq!(part.known(), None);
+    assert_eq!(serde_json::to_value(&part).unwrap(), serde_json::json!("compose-service"));
+
+    let old = ServiceRuntime::from_name("service");
+    assert_eq!(old, ServiceRuntime::Other("service".into()));
+    assert_eq!(old.known(), None);
+    assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("service"));
+}

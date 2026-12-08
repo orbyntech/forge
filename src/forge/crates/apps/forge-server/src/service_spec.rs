@@ -275,7 +275,7 @@ pub fn apply_input(
         }
     }
 
-    app.runtime = input.runtime;
+    app.runtime = forge_core::model::ServiceRuntime::from_name(&input.runtime);
     app.env = env;
 
     // The health policy has its own endpoint (`PUT /services/{id}/health`)
@@ -288,7 +288,7 @@ pub fn apply_input(
         None => app.spec.get(SPEC_KEY).cloned().filter(|v| !v.is_null()),
     };
 
-    let mesh = (input.mesh == Some(false) && app.runtime == "container").then_some(false);
+    let mesh = (input.mesh == Some(false) && app.runtime == forge_core::model::Runtime::Container).then_some(false);
     let stored = StoredSpec {
         environment: ns_slug,
         command: input.command.trim(),
