@@ -333,7 +333,7 @@ export function NewContainer() {
           </Button>
         </Link>
         <span title={why} className="inline-flex">
-          <Button variant="primary" disabled={!ready || create.isPending}>
+          <Button type="submit" variant="primary" disabled={!ready || create.isPending}>
             {create.isPending ? <Loader2 className="size-4 animate-spin" /> : start ? <Rocket className="size-4" /> : <Save className="size-4" />}
             {start ? "Create and start" : "Create"}
           </Button>

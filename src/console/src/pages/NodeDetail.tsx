@@ -431,7 +431,7 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
               <Field label="Service">
                 <Input value={service} onChange={(e) => setService(e.target.value)} placeholder={n.os === "windows" ? "W3SVC" : "sshd"} pattern="[A-Za-z0-9@._:\-]+" required />
               </Field>
-              <Button disabled={!online} title={online ? undefined : "The agent must be online"}>
+              <Button type="submit" disabled={!online} title={online ? undefined : "The agent must be online"}>
                 <Activity className="size-4" /> Check status
               </Button>
             </form>

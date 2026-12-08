@@ -274,7 +274,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
               />
             </Field>
           </div>
-          <Button disabled={probe.isPending}>
+          <Button type="submit" disabled={probe.isPending}>
             <Fingerprint className="size-4" />{" "}
             {probe.isPending ? "Connecting…" : "Check host"}
           </Button>
@@ -481,7 +481,7 @@ function Assisted({ initialCluster }: { initialCluster: string }) {
           </section>
 
           <div className="flex justify-end">
-            <Button variant="primary" disabled={onboard.isPending}>
+            <Button type="submit" variant="primary" disabled={onboard.isPending}>
               <Wand2 className="size-4" />{" "}
               {onboard.isPending ? "Starting…" : "Install agent and join"}
             </Button>
@@ -628,7 +628,7 @@ function Manual({ initialCluster }: { initialCluster: string }) {
                 />
               </Field>
             </div>
-            <Button variant="primary" disabled={create.isPending}>
+            <Button type="submit" variant="primary" disabled={create.isPending}>
               Generate token
             </Button>
           </div>

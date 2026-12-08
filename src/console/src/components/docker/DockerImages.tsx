@@ -229,7 +229,7 @@ function PullDialog({ runner, onClose }: { runner: DockerRunner; onClose: () => 
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !image.trim()}>
+          <Button type="submit" variant="primary" disabled={busy || !image.trim()}>
             <Spin on={busy}>
               <Download className="size-4" />
             </Spin>{" "}
@@ -280,7 +280,7 @@ function PushDialog({ image, runner, onClose }: { image: DockerImage; runner: Do
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !ref}>
+          <Button type="submit" variant="primary" disabled={busy || !ref}>
             <Spin on={busy}>
               <Upload className="size-4" />
             </Spin>{" "}
@@ -326,7 +326,7 @@ function TagDialog({ image, runner, onClose }: { image: DockerImage; runner: Doc
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !form.repo.trim()}>
+          <Button type="submit" variant="primary" disabled={busy || !form.repo.trim()}>
             <Spin on={busy}>
               <Tag className="size-4" />
             </Spin>{" "}

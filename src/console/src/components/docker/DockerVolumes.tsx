@@ -208,7 +208,7 @@ function CreateVolume({ runner, onClose }: { runner: DockerRunner; onClose: () =
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={runner.pending || !form.name.trim() || !!parsed.error}>
+          <Button type="submit" variant="primary" disabled={runner.pending || !form.name.trim() || !!parsed.error}>
             <Spin on={runner.pending}>
               <Plus className="size-4" />
             </Spin>{" "}

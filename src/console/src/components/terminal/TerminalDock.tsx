@@ -523,7 +523,7 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button variant="primary" disabled={!ready}>
+        <Button type="submit" variant="primary" disabled={!ready}>
           <SquareTerminal className="size-4" /> Connect
         </Button>
       </div>

@@ -117,7 +117,7 @@ export function RevokeNodeDialog({
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={!ready || revoke.isPending}>
+          <Button type="submit" variant="danger" disabled={!ready || revoke.isPending}>
             {revoke.isPending ? (remove ? "Removing…" : "Revoking…") : `${verb} node`}
           </Button>
         </div>
@@ -191,7 +191,7 @@ export function RenameNodeDialog({ node, open, onOpenChange }: { node: Server; o
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !labelOk}>
+          <Button type="submit" variant="primary" disabled={busy || !labelOk}>
             Save
           </Button>
         </div>

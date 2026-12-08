@@ -228,7 +228,7 @@ export function ClusterDetail() {
                   </option>
                 ))}
               </Select>
-              <Button disabled={!adding || assign.isPending}>Add</Button>
+              <Button type="submit" disabled={!adding || assign.isPending}>Add</Button>
             </form>
           )
         }

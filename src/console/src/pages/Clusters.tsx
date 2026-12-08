@@ -102,7 +102,7 @@ export function ClusterForm({ initial, mode = "default", onDone }: { initial?: C
         </Select>
       </Field>
       <div className="flex justify-end">
-        <Button variant="primary" disabled={save.isPending}>
+        <Button type="submit" variant="primary" disabled={save.isPending}>
           {initial ? "Save changes" : "Create cluster"}
         </Button>
       </div>

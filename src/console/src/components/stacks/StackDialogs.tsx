@@ -399,7 +399,7 @@ export function ExposeDialog({ d, onClose }: { d: StackDetail; onClose: () => vo
             <Button type="button" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={!ready || expose.isPending}>
+            <Button type="submit" variant="primary" disabled={!ready || expose.isPending}>
               {expose.isPending ? <Loader2 className="size-4 animate-spin" /> : <Globe className="size-4" />} Create Site
             </Button>
           </div>

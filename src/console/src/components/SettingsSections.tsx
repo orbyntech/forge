@@ -314,7 +314,7 @@ export function BusinessSettingsPanel() {
             />
           </Field>
         </div>
-        <Button disabled={put.isPending}>
+        <Button type="submit" disabled={put.isPending}>
           {put.isPending ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (
@@ -710,7 +710,7 @@ function NewKeyDialog({
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button
+          <Button type="submit"
             variant="primary"
             disabled={create.isPending || !f.name.trim() || incomplete}
           >
@@ -881,7 +881,7 @@ export function ServiceAccountsPanel() {
             >
               Cancel
             </Button>
-            <Button
+            <Button type="submit"
               variant="primary"
               disabled={create.isPending || !f.name.trim()}
             >

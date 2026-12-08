@@ -236,7 +236,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
           <PemField label="Certificate chain" hint="Your certificate first, then the intermediates." value={form.chain_pem} onChange={(v) => setForm({ ...form, chain_pem: v })} placeholder="-----BEGIN CERTIFICATE-----" />
           <PemField label="Private key" hint="Unencrypted PEM. Stored encrypted; never shown again." value={form.key_pem} onChange={(v) => setForm({ ...form, key_pem: v })} placeholder="-----BEGIN PRIVATE KEY-----" />
           <div className="flex justify-end">
-            <Button variant="primary" disabled={upload.isPending || !form.chain_pem || !form.key_pem}>
+            <Button type="submit" variant="primary" disabled={upload.isPending || !form.chain_pem || !form.key_pem}>
               {upload.isPending ? "Checking…" : "Upload"}
             </Button>
           </div>

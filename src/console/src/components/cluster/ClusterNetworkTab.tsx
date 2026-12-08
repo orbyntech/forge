@@ -361,7 +361,7 @@ function PinDialog({ lease, title, saving, onClose, onSave }: { lease: Lease; ti
           <Input className="font-mono" autoFocus value={v} onChange={(e) => setV(e.target.value)} />
         </Field>
         <div className="flex justify-end">
-          <Button variant="primary" disabled={saving}>
+          <Button type="submit" variant="primary" disabled={saving}>
             Fix address
           </Button>
         </div>
@@ -428,7 +428,7 @@ function EndpointDialog({ name, value, saving, onClose, onSave }: { name: string
               Clear
             </Button>
           )}
-          <Button variant="primary" disabled={saving || !ok}>
+          <Button type="submit" variant="primary" disabled={saving || !ok}>
             Save
           </Button>
         </div>

@@ -394,7 +394,7 @@ function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; pres
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             {item ? (f.password ? <><RefreshCw className="size-4" /> Save and rotate</> : "Save") : "Save credential"}
           </Button>
         </div>

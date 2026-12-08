@@ -478,7 +478,7 @@ function ApplyDialog({
             <Button type="button" variant="ghost" onClick={() => close(false)} disabled={preparing}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={typed.trim() !== release.version || preparing || FORGE_BUSY_STATES.includes(state)}>
+            <Button type="submit" variant="primary" disabled={typed.trim() !== release.version || preparing || FORGE_BUSY_STATES.includes(state)}>
               {preparing ? <Loader2 className="size-4 animate-spin" /> : <CircleArrowUp className="size-4" />} Update now
             </Button>
           </div>

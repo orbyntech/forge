@@ -385,7 +385,7 @@ export function Members() {
             </p>
           )}
           <div className="flex justify-end">
-            <Button variant="primary" disabled={createUser.isPending}>
+            <Button type="submit" variant="primary" disabled={createUser.isPending}>
               {createUser.isPending && <Loader2 className="size-4 animate-spin" />}
               Create user
             </Button>
@@ -439,7 +439,7 @@ export function Members() {
             </Field>
           )}
           <div className="flex justify-end">
-            <Button variant="primary" disabled={grant.isPending || (g.role !== "platform_admin" && !(g.scope || defaultScope))}>
+            <Button type="submit" variant="primary" disabled={grant.isPending || (g.role !== "platform_admin" && !(g.scope || defaultScope))}>
               Grant
             </Button>
           </div>

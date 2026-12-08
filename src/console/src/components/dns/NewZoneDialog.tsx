@@ -66,7 +66,7 @@ export function NewZoneDialog({ open, onOpenChange, onCreate }: { open: boolean;
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !name.trim() || filled.some((x) => !host.test(x))}>
+          <Button type="submit" variant="primary" disabled={busy || !name.trim() || filled.some((x) => !host.test(x))}>
             {busy ? "Creating…" : "Create zone"}
           </Button>
         </div>

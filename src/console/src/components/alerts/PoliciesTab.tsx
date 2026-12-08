@@ -551,7 +551,7 @@ function PolicyDialog({ policy, onClose, onOpenChannels }: { policy: Policy | nu
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={save.isPending || typeof body === "string"}>
+          <Button type="submit" variant="primary" disabled={save.isPending || typeof body === "string"}>
             {save.isPending && <Loader2 className="size-4 animate-spin" />}
             Save
           </Button>

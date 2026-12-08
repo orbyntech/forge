@@ -73,7 +73,7 @@ export function ProjectForm({ initial, onDone, onCancel, submitLabel }: { initia
             Cancel
           </Button>
         )}
-        <Button variant="primary" disabled={save.isPending || !nameOk}>
+        <Button type="submit" variant="primary" disabled={save.isPending || !nameOk}>
           {save.isPending && <Loader2 className="size-4 animate-spin" />}
           {submitLabel ?? (initial?.id ? "Save" : "Create")}
         </Button>

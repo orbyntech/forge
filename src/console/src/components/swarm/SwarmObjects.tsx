@@ -228,7 +228,7 @@ function ObjectDialog({ clusterId, kind, name, onClose }: { clusterId: string; k
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!ok || create.isPending}>
+          <Button type="submit" variant="primary" disabled={!ok || create.isPending}>
             {create.isPending && <Loader2 className="size-4 animate-spin" />} {rotating ? "Rotate" : "Create"}
           </Button>
         </div>

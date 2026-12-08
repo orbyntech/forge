@@ -36,7 +36,7 @@ function Actions({ onCancel, busy, disabled, label }: { onCancel: () => void; bu
       <Button type="button" onClick={onCancel}>
         Cancel
       </Button>
-      <Button variant="primary" disabled={busy || disabled}>
+      <Button type="submit" variant="primary" disabled={busy || disabled}>
         {busy && <Loader2 className="size-4 animate-spin" />}
         {label}
       </Button>

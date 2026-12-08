@@ -220,7 +220,7 @@ function RegistryDialog({ existing, onClose }: { existing?: Registry; onClose: (
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !valid}>
+          <Button type="submit" variant="primary" disabled={busy || !valid}>
             {busy && <Loader2 className="size-4 animate-spin" />}
             {existing ? "Save" : "Add registry"}
           </Button>

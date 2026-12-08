@@ -576,7 +576,7 @@ function ChannelDialog({
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={save.isPending || !!problem}>
+          <Button type="submit" variant="primary" disabled={save.isPending || !!problem}>
             {save.isPending && <Loader2 className="size-4 animate-spin" />}
             Save
           </Button>

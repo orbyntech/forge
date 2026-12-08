@@ -203,7 +203,7 @@ function CreateVolume({ server, serverName, onClose }: { server: string; serverN
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!ok || op.isPending}>
+          <Button type="submit" variant="primary" disabled={!ok || op.isPending}>
             {op.isPending && <Loader2 className="size-4 animate-spin" />} Create
           </Button>
         </div>

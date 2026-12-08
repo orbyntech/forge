@@ -111,7 +111,7 @@ export function SshAccess({ node }: { node: Server }) {
               <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
                 Cancel
               </Button>
-              <Button variant="primary" disabled={probe.isPending || save.isPending}>
+              <Button type="submit" variant="primary" disabled={probe.isPending || save.isPending}>
                 {seen ? "Fingerprint matches — save" : probe.isPending ? "Reading host key…" : "Read host key"}
               </Button>
             </div>

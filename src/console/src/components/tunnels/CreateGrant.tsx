@@ -230,7 +230,7 @@ export function CreateGrantDialog({ open, onOpenChange, grants, admin }: { open:
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!valid || create.isPending} title={valid ? undefined : "Pick a user and a complete target"}>
+          <Button type="submit" variant="primary" disabled={!valid || create.isPending} title={valid ? undefined : "Pick a user and a complete target"}>
             {create.isPending && <Loader2 className="size-4 animate-spin" />}
             Create grant
           </Button>

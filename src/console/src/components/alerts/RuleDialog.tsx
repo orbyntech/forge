@@ -750,7 +750,7 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={save.isPending || !!err} title={err}>
+          <Button type="submit" variant="primary" disabled={save.isPending || !!err} title={err}>
             {save.isPending && <Loader2 className="size-4 animate-spin" />}
             Save
           </Button>

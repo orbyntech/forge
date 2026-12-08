@@ -293,7 +293,7 @@ function ScaleDialog({ id, svc, onClose }: { id: string; svc: SwarmStackService;
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!ok || act.isPending}>
+          <Button type="submit" variant="primary" disabled={!ok || act.isPending}>
             {act.isPending && <Loader2 className="size-4 animate-spin" />} Scale
           </Button>
         </div>

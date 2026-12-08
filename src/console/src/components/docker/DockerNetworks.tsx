@@ -276,7 +276,7 @@ function CreateNetwork({ runner, onClose }: { runner: DockerRunner; onClose: () 
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={runner.pending || !f.name.trim() || !!parsed.error || gatewayWithoutSubnet}>
+          <Button type="submit" variant="primary" disabled={runner.pending || !f.name.trim() || !!parsed.error || gatewayWithoutSubnet}>
             <Spin on={runner.pending}>
               <Plus className="size-4" />
             </Spin>{" "}
@@ -330,7 +330,7 @@ function WireDialog({ server, n, mode, runner, onClose }: { server: string; n: D
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant={connect ? "primary" : "danger"} disabled={runner.pending || !f.container}>
+          <Button type="submit" variant={connect ? "primary" : "danger"} disabled={runner.pending || !f.container}>
             <Spin on={runner.pending}>{connect ? <Link2 className="size-4" /> : <Unlink className="size-4" />}</Spin> {connect ? "Connect" : "Disconnect"}
           </Button>
         </div>

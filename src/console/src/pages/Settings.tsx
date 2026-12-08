@@ -161,7 +161,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
             <Button type="button" variant="ghost" onClick={() => setAdding(false)} disabled={add.isPending}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={add.isPending || !name.trim() || (needPassword && !password)}>
+            <Button type="submit" variant="primary" disabled={add.isPending || !name.trim() || (needPassword && !password)}>
               {add.isPending && <Loader2 className="size-4 animate-spin" />}
               {add.isPending ? "Waiting for your device…" : "Continue"}
             </Button>
@@ -184,7 +184,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
             <Button type="button" variant="ghost" onClick={() => setRenaming(undefined)}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={rename.isPending || !newName.trim() || newName.trim() === renaming?.name}>
+            <Button type="submit" variant="primary" disabled={rename.isPending || !newName.trim() || newName.trim() === renaming?.name}>
               {rename.isPending && <Loader2 className="size-4 animate-spin" />}
               Save
             </Button>
@@ -271,7 +271,7 @@ function MfaSetup() {
                 <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
               </Field>
             )}
-            <Button variant="primary" disabled={confirm.isPending}>
+            <Button type="submit" variant="primary" disabled={confirm.isPending}>
               Verify and enable
             </Button>
           </div>
@@ -375,7 +375,7 @@ function PasswordForm({ sso }: { sso: boolean }) {
         <Input type="password" required minLength={12} autoComplete="new-password" value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value })} />
       </Field>
       <div className="flex justify-end">
-        <Button variant="primary" disabled={mismatch || change.isPending}>
+        <Button type="submit" variant="primary" disabled={mismatch || change.isPending}>
           {change.isPending ? "Changing…" : "Change password"}
         </Button>
       </div>

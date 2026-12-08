@@ -156,7 +156,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               <Button type="button" variant="ghost" onClick={() => finish(false)}>
                 Cancel
               </Button>
-              <Button variant={preferKey ? "default" : "primary"} disabled={busy || keyBusy}>
+              <Button type="submit" variant={preferKey ? "default" : "primary"} disabled={busy || keyBusy}>
                 {busy && <Loader2 className="size-4 animate-spin" />}
                 Verify and continue
               </Button>

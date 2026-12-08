@@ -129,7 +129,7 @@ export function RecordDialog({
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || filled.length === 0 || cnameConflict || (type === "CNAME" && filled.length > 1)}>
+          <Button type="submit" variant="primary" disabled={busy || filled.length === 0 || cnameConflict || (type === "CNAME" && filled.length > 1)}>
             {busy ? "Saving…" : editing ? "Save changes" : "Add record"}
           </Button>
         </div>

@@ -510,7 +510,7 @@ function LabelsDialog({ clusterId, m, name, initial, onClose }: { clusterId: str
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={dup || update.isPending}>
+          <Button type="submit" variant="primary" disabled={dup || update.isPending}>
             {update.isPending && <Loader2 className="size-4 animate-spin" />} Save labels
           </Button>
         </div>
@@ -631,7 +631,7 @@ function AddNodeDialog({ v, clusterId, nodes, role, onClose }: { v: SwarmView; c
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!ok || join.isPending}>
+          <Button type="submit" variant="primary" disabled={!ok || join.isPending}>
             {join.isPending && <Loader2 className="size-4 animate-spin" />}
             {first ? "Create swarm" : "Join"}
           </Button>

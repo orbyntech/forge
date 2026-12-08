@@ -425,7 +425,7 @@ function ExtendDialog({ silence: s, onClose }: { silence: Silence; onClose: () =
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!!problem || ext.isPending}>
+          <Button type="submit" variant="primary" disabled={!!problem || ext.isPending}>
             {ext.isPending && <Loader2 className="size-4 animate-spin" />}
             Extend
           </Button>
@@ -732,7 +732,7 @@ export function SilenceDialog({ prefill, onClose, onCreated }: { prefill?: Silen
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={typeof out === "string" || create.isPending}>
+          <Button type="submit" variant="primary" disabled={typeof out === "string" || create.isPending}>
             {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <BellOff className="size-4" />}
             {form.later ? "Plan window" : "Silence"}
           </Button>
