@@ -228,12 +228,12 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
               <Mono>{value(a)}</Mono>
             </dd>
             <dt className="text-muted">Fired</dt>
-            <dd>{new Date(a.fired_at).toLocaleString()}</dd>
+            <dd><span title={time(a.fired_at)}>{ago(a.fired_at)}</span></dd>
             {a.resolved_at && (
               <>
                 <dt className="text-muted">{a.state === "ended" ? "Ended" : "Resolved"}</dt>
                 <dd>
-                  {new Date(a.resolved_at).toLocaleString()}
+                  <span title={time(a.resolved_at)}>{ago(a.resolved_at)}</span>
                   {a.end_reason && ` (${a.end_reason})`}
                 </dd>
               </>
@@ -270,7 +270,7 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
             <ol className="space-y-2 text-[13px]">
               {(a.events ?? []).map((e, i) => (
                 <li key={i} className="border-l-2 border-line pl-3">
-                  <span className="font-medium">{e.kind}</span> <span className="text-xs text-muted">{new Date(e.at).toLocaleString()}</span>
+                  <span className="font-medium">{e.kind}</span> <span className="text-xs text-muted"><span title={time(e.at)}>{ago(e.at)}</span></span>
                   {e.actor && <span className="text-xs text-muted"> · {e.actor}</span>}
                   {e.detail?.note && <p className="whitespace-pre-wrap">{e.detail.note}</p>}
                   {e.detail?.reason && <p className="text-muted">{e.detail.reason}</p>}
