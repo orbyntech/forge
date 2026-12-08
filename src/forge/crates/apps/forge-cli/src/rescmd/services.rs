@@ -367,7 +367,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 yes,
                 &format!("Check {image} every {every} minutes and redeploy {app} when the tag moves ({})?", t.server),
             )?;
-            let body = json!({ "interval_minutes": every, "window": window });
+            let body = watch_body(every, window)?;
             show(g, &api.call(reqwest::Method::PUT, &path, Some(&body)).await?, None)
         }
         ServicesCmd::ConvertToStack { app, name, node, environment, dry_run, yes } => {
@@ -382,7 +382,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             let stack = name.clone().unwrap_or_else(|| app.clone());
 
             if dry_run {
-                let body = json!({ "name": name, "server_id": server, "dry_run": true });
+                let body = convert_body(name.clone(), server.clone(), true)?;
                 let v = api.post(&format!("/api/v1/services/{id}/convert-to-stack"), &body).await?;
 
                 if g.output.is_machine() {
@@ -414,7 +414,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                     t.server
                 ),
             )?;
-            let body = json!({ "name": name, "server_id": server });
+            let body = convert_body(name, server, false)?;
             let v = api.post(&format!("/api/v1/services/{id}/convert-to-stack"), &body).await?;
 
             if !g.output.is_machine() {

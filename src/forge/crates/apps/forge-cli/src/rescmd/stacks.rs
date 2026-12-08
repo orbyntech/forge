@@ -194,7 +194,7 @@ pub async fn stacks(g: &Global, cmd: StacksCmd) -> Result<()> {
                     t.server
                 ),
             )?;
-            let body = json!({ "interval_minutes": every, "window": window });
+            let body = watch_body(every, window)?;
             show(g, &api.call(reqwest::Method::PUT, &path, Some(&body)).await?, None)
         }
         StacksCmd::Rollback { stack, environment, to, wait, wait_timeout_secs, yes } => {

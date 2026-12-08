@@ -97,6 +97,16 @@ fn before_ms(s: &str) -> Result<i64> {
     crate::cmds::parse_time_back("--before", s).or_else(|_| crate::silencecmd::parse_time("before", s))
 }
 
+/// The body of `POST /api/v1/logs/purge`.
+fn purge_body(service_id: Option<String>, before: Option<i64>, all: bool) -> Result<Value> {
+    Ok(json!({ "service_id": service_id, "before": before, "all": all }))
+}
+
+/// The body of `POST /api/v1/services/{id}/log-keys`.
+fn log_key_body(name: String) -> Result<Value> {
+    Ok(json!({ "name": name }))
+}
+
 async fn purge(g: &Global, a: PurgeArgs) -> Result<()> {
     let PurgeArgs { service, all, environment, before, yes } = a;
     let t = target(g)?;
@@ -118,7 +128,7 @@ async fn purge(g: &Global, a: PurgeArgs) -> Result<()> {
     let when = before.map_or_else(String::new, |b| format!(" before {}", out::local_datetime(b)));
     crate::cmds::confirm(g, yes, &format!("Delete {scope}{when} ({})? This cannot be undone.", t.server))?;
 
-    let v = api.post("/api/v1/logs/purge", &json!({ "service_id": id, "before": before, "all": all })).await?;
+    let v = api.post("/api/v1/logs/purge", &purge_body(id, before, all)?).await?;
 
     if !g.output.is_machine() {
         crate::errln!("Deleted {} log events.", v["deleted"]);
@@ -281,7 +291,7 @@ pub async fn log_keys(g: &Global, cmd: LogKeysCmd) -> Result<()> {
         }
         LogKeysCmd::Create { app, name, environment } => {
             let id = service_id(&mut api, &app, environment.as_deref()).await?;
-            let v = api.post(&format!("/api/v1/services/{}/log-keys", enc(&id)), &json!({ "name": name })).await?;
+            let v = api.post(&format!("/api/v1/services/{}/log-keys", enc(&id)), &log_key_body(name)?).await?;
             token_out(g, &v, "/token");
         }
         LogKeysCmd::Revoke { key, yes } => {

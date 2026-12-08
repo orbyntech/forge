@@ -187,7 +187,17 @@ fn read_doc(file: &str) -> Result<String> {
 }
 
 fn body(doc: &DocArgs) -> Result<Value> {
-    Ok(json!({ "yaml": read_doc(&doc.file)?, "environment": doc.environment }))
+    doc_body(read_doc(&doc.file)?, doc.environment.clone())
+}
+
+/// The body of `POST /api/v1/deployments/validate`, `/plan` and `/deployments`.
+fn doc_body(yaml: String, environment: Option<String>) -> Result<Value> {
+    Ok(json!({ "yaml": yaml, "environment": environment }))
+}
+
+/// The body of `POST /api/v1/services/{id}/deployments` and `/rollback`.
+fn release_body(release: Option<i64>) -> Result<Value> {
+    Ok(json!({ "release": release }))
 }
 
 async fn service_id(api: &mut crate::api::Api, svc: &ServiceArg) -> Result<String> {
@@ -423,12 +433,12 @@ pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
         DeployCmd::Redeploy { svc, number, wait } => {
             let id = service_id(&mut api, &svc).await?;
             let v =
-                api.post(&format!("/api/v1/services/{}/deployments", enc(&id)), &json!({ "release": number })).await?;
+                api.post(&format!("/api/v1/services/{}/deployments", enc(&id)), &release_body(Some(number))?).await?;
             started(g, &mut api, &v, &wait).await
         }
         DeployCmd::Rollback { svc, to, wait } => {
             let id = service_id(&mut api, &svc).await?;
-            let v = api.post(&format!("/api/v1/services/{}/rollback", enc(&id)), &json!({ "release": to })).await?;
+            let v = api.post(&format!("/api/v1/services/{}/rollback", enc(&id)), &release_body(to)?).await?;
             started(g, &mut api, &v, &wait).await
         }
         DeployCmd::Pause { deployment } => request(g, &mut api, &deployment, "pause").await,

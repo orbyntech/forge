@@ -2,6 +2,7 @@
 //! through the same API as the console.
 
 mod app_files;
+mod bodies;
 mod logs;
 mod resolve;
 mod services;
@@ -14,6 +15,7 @@ mod view;
 mod tests;
 
 pub(crate) use app_files::*;
+use bodies::*;
 pub(crate) use logs::*;
 pub(crate) use resolve::*;
 pub use services::*;

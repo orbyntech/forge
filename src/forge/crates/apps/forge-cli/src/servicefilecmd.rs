@@ -146,6 +146,11 @@ async fn body(api: &mut Api, a: &FileArgs<'_>) -> Result<Value> {
     Ok(json!({ "environment_id": env, "file": text, "prune": a.prune }))
 }
 
+/// The body of `POST /api/v1/services/{id}/scale`.
+fn scale_body(replicas: u32) -> Result<Value> {
+    Ok(json!({ "replicas": replicas }))
+}
+
 /// `forge services plan`.
 pub async fn plan(g: &Global, api: &mut Api, a: &FileArgs<'_>) -> Result<()> {
     let b = body(api, a).await?;
@@ -194,10 +199,8 @@ pub async fn scale(
     let app = resolve_app(api, service, environment).await?;
     let id = app["id"].as_str().or_else(|| app["app"]["id"].as_str()).unwrap_or_default().to_owned();
     confirm(g, w.yes || g.non_interactive, &format!("Run {service} on {replicas} node(s)?"))?;
-    let applied = api
-        .post(&format!("/api/v1/services/{id}/scale"), &json!({ "replicas": replicas }))
-        .await
-        .map_err(plan_error)?;
+    let applied =
+        api.post(&format!("/api/v1/services/{id}/scale"), &scale_body(replicas)?).await.map_err(plan_error)?;
     print_plan(g.output, &applied);
 
     finish(g, api, &applied, w).await
