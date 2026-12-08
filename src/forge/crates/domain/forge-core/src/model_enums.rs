@@ -349,5 +349,42 @@ impl std::fmt::Display for JobStepStatus {
     }
 }
 
+/// How a service runs on its node. Stored and sent as `systemd` or
+/// `container`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Runtime {
+    /// A native service: a systemd unit (or Forge's supervisor / a Windows service where there is no systemd).
+    Systemd,
+    Container,
+}
+
+impl Runtime {
+    /// Parses the runtime name a service row stores (`systemd`, `container`).
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "systemd" => Some(Self::Systemd),
+            "container" => Some(Self::Container),
+            _ => None,
+        }
+    }
+
+    /// A service instance's reported state in this runtime's own words:
+    /// Docker's (`running`, `exited`, ...) for a container, systemd's
+    /// (`active`, `inactive`, ...) for a native service. Older agents report a
+    /// running container as `active`; every writer of an instance state goes
+    /// through this so one service never shows both words.
+    pub fn instance_state(self, reported: &str) -> String {
+        let word = match (self, reported) {
+            (Self::Container, "active") => "running",
+            (Self::Container, "inactive") => "exited",
+            (Self::Systemd, "running") => "active",
+            _ => reported,
+        };
+
+        word.to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -6,7 +6,9 @@ use serde_json::Value;
 use crate::access::{AuthzContext, EntityRef, Principal, Role};
 use crate::clock::Timestamp;
 use crate::ids::*;
-pub use crate::model_enums::{ApprovalStatus, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus};
+pub use crate::model_enums::{
+    ApprovalStatus, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus, Runtime,
+};
 
 // ---------------------------------------------------------------- tenancy
 
