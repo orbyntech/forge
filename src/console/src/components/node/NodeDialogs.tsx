@@ -1,6 +1,6 @@
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { useCapabilities, useMe, useRemoveServer, useRenameServer, useRevokeServer, useServer, useSetDnsName } from "../../api/hooks";
@@ -141,12 +141,18 @@ export function RenameNodeDialog({ node, open, onOpenChange }: { node: Server; o
   const toast = useToast();
   const [name, setName] = useState("");
   const [label, setLabel] = useState("");
-  useEffect(() => {
+
+  // Opening the dialog, or the node or its DNS name changing while it is
+  // open, starts the fields from the node again (adjusted during render).
+  const deps = [open, node, dns?.label_set, dns?.label];
+  const [seen, setSeen] = useState<unknown[]>();
+  if (!seen || deps.some((d, i) => d !== seen[i])) {
+    setSeen(deps);
     if (open) {
       setName(nodeName(node));
       setLabel(dns?.label_set ? (dns.label ?? "") : "");
     }
-  }, [open, node, dns?.label_set, dns?.label]);
+  }
   const labelOk = label === "" || (LABEL_RE.test(label) && label !== "localhost" && label !== "local");
   const suffix = dns?.name && dns.label ? dns.name.slice(dns.label.length) : ".local";
   const busy = rename.isPending || setDns.isPending;
