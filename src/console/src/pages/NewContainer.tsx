@@ -9,7 +9,7 @@ import { errorText, useToast } from "../app/toast";
 import { NodeJobTabs } from "../components/JobLog";
 import { useEnvironmentChoices } from "../components/stacks/CreateStack";
 import { YamlEditor, useMfaRetry } from "../components/stacks/parts";
-import { ActionBar, Badge, Button, CopyButton, ErrorNote, Field, Input, PageCrumb, PageHeader, Select, Skeleton } from "../components/ui";
+import { ActionBar, Badge, Button, CopyButton, ErrorNote, Field, Input, PageCrumb, PageHeader, Select, Skeleton, useRowKeys } from "../components/ui";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -45,6 +45,7 @@ function Section({ title, note, children }: { title: string; note?: ReactNode; c
 
 /** A labelled list of rows with add/remove buttons; the hint sits with the label, and an empty list says what that means. */
 function Rows<T>({ label, hint, empty, rows, onChange, blank, render }: { label: string; hint?: ReactNode; empty: string; rows: T[]; onChange: (r: T[]) => void; blank: T; render: (r: T, set: (p: Partial<T>) => void, i: number) => ReactNode }) {
+  const rowKeys = useRowKeys(rows.length);
   return (
     <div className="space-y-1">
       <div className="flex min-w-0 items-start justify-between gap-2">
@@ -58,9 +59,12 @@ function Rows<T>({ label, hint, empty, rows, onChange, blank, render }: { label:
       </div>
       {rows.length === 0 && <p className="rounded-md border border-dashed border-line px-2.5 py-1.5 text-xs text-faint">{empty}</p>}
       {rows.map((r, i) => (
-        <div key={i} className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
+        <div key={rowKeys.keys[i]} className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
           {render(r, (p) => onChange(rows.map((x, j) => (j === i ? { ...x, ...p } : x))), i)}
-          <button type="button" aria-label={`Remove ${label.toLowerCase()} row ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))} className="grid size-7 shrink-0 place-items-center rounded text-faint hover:bg-panel-2 hover:text-bad">
+          <button type="button" aria-label={`Remove ${label.toLowerCase()} row ${i + 1}`} onClick={() => {
+              rowKeys.removed(i);
+              onChange(rows.filter((_, j) => j !== i));
+            }} className="grid size-7 shrink-0 place-items-center rounded text-faint hover:bg-panel-2 hover:text-bad">
             <X className="size-3.5" />
           </button>
         </div>
