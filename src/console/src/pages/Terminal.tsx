@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useClusters, useMe, useServers } from "../api/hooks";
 import { isShell, useTerminals } from "../app/terminals";
 import { Pager, usePaged } from "../components/Pager";
-import { Badge, Button, Empty, Input, PageHeader, Panel, SearchInput, Status, Table, Td } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, Input, PageHeader, Panel, SearchInput, Skeleton, Status, Table, Td } from "../components/ui";
 
 /**
  * Terminal launcher. Sessions themselves live in the bottom panel (they keep
@@ -60,7 +60,11 @@ export function TerminalPage() {
               </div>
             }
           >
-            {rows.length === 0 ? (
+            {nodesQ.isError ? (
+              <ErrorNote error={nodesQ.error} />
+            ) : nodesQ.isLoading ? (
+              <Skeleton />
+            ) : rows.length === 0 ? (
               <Empty icon={<SquareTerminal className="size-5" />} title={usable.length ? "No node matches" : "No nodes"}>
                 {usable.length ? "Change the filter above." : "Add a node first."}
               </Empty>

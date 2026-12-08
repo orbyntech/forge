@@ -3,7 +3,7 @@ import { Pin, PinOff, PlugZap, Power, PowerOff } from "lucide-react";
 import { ApiError } from "../api/client";
 import { usePluginAction, usePlugins } from "../api/hooks";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, Empty, PageHeader, Panel, Status, Table, Td, ago } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, PageHeader, Panel, Skeleton, Status, Table, Td, ago } from "../components/ui";
 
 export function Plugins() {
   const plugins = usePlugins();
@@ -23,6 +23,10 @@ export function Plugins() {
       <Panel>
         {forbidden ? (
           <Empty icon={<PlugZap className="size-5" />} title="You can't view plugins" />
+        ) : plugins.isError ? (
+          <ErrorNote error={plugins.error} />
+        ) : plugins.isLoading ? (
+          <Skeleton />
         ) : (plugins.data ?? []).length === 0 ? (
           <Empty icon={<PlugZap className="size-5" />} title="No plugins installed">
             Install signed packages with <code className="font-mono text-xs">forge plugin install</code>. Managing plugins requires a platform admin with MFA.
