@@ -16,6 +16,10 @@ use forge_proto::messages::{
 use forge_proto::{Command, CommandSigner};
 use serde_json::{Value, json};
 
+mod command;
+
+pub use command::{NodeCommand, SiteCommand};
+
 /// Job kind of one agent command run on a node.
 pub const KIND: &str = "agent.command";
 
