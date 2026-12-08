@@ -19,17 +19,21 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use forge_core::model::{AuditEvent, AuditOutcome};
-use forge_core::{Action, EntityKind, EntityRef, UserId};
+use forge_core::{EntityKind, EntityRef};
 use forge_identity::passkeys::{AssertionResponse, PasskeyError, RegistrationResponse};
 use forge_identity::webauthn::RelyingParty;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::areas::{SignIn, SignInState};
-use crate::auth::{Caller, SESSION_COOKIE, Ws, cookie, session_cookies};
+use crate::auth::{Caller, SESSION_COOKIE, cookie, session_cookies};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
 use crate::state::AppState;
+
+mod remove_all;
+
+use remove_all::remove_all;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -416,49 +420,4 @@ pub async fn step_up_finish(
     let body = Json(json!({ "mfa": true, "csrf_token": tokens.csrf_token })).into_response();
 
     Ok(with_cookies(body, session_cookies(&tokens.session_token, &tokens.csrf_token, ttl, secure)))
-}
-
-/// Recovery: removes every passkey of a user and signs them out everywhere.
-/// Platform-wide `user.manage` (accounts are platform-wide: a workspace
-/// administrator must not strip a platform administrator's keys) and an
-/// MFA session.
-pub async fn remove_all(
-    State(state): State<SignInState>,
-    caller: Caller,
-    Ws(ws): Ws,
-    Path(id): Path<UserId>,
-) -> ApiResult<Json<Value>> {
-    let target = EntityRef::new(EntityKind::User, id);
-    caller.authorize(Action::UserManage, EntityRef::platform()).await?;
-
-    if !caller.ctx().mfa {
-        caller
-            .audit_denied(
-                forge_core::audit_actions::AUTH_PASSKEY_REMOVE_ALL,
-                &target,
-                Some(ws),
-                "an MFA session is required",
-            )
-            .await;
-        return Err(ApiError::step_up_required("removing someone's passkeys needs an MFA session"));
-    }
-
-    state.users.get_user(id).await.map_err(|_| ApiError::not_found("user not found"))?;
-    let n = state.passkeys.remove_all(id).await.map_err(err)?;
-
-    // Sessions created with a removed (perhaps stolen) passkey end too, and
-    // the API keys such a session may have made.
-    state.identity.revoke_all(id).await?;
-    let keys = state.api_keys.delete_user_api_keys(id).await?;
-    state.remote_sessions.end_user_api_keys(id);
-    caller
-        .audit(
-            forge_core::audit_actions::AUTH_PASSKEY_REMOVE_ALL,
-            &target,
-            Some(ws),
-            json!({ "removed": n, "sessions_revoked": true, "api_keys_revoked": keys }),
-        )
-        .await;
-
-    Ok(Json(json!({ "removed": n, "api_keys_revoked": keys })))
 }
