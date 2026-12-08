@@ -315,10 +315,10 @@ async fn enable(
     Ok((StatusCode::ACCEPTED, Json(JobStarted { job_id: job.id.to_string() })))
 }
 
-/// Where the node is reached by default (`crate::facts::node_address`):
-/// the address its agent connects from, else the one in its facts.
+/// Where the node is reached by default: the address its agent connects
+/// from, else the one in its facts.
 async fn default_host(state: &Remote, id: ServerId) -> ApiResult<String> {
-    crate::facts::node_address(state, id).await?.ok_or_else(|| {
+    state.nodes.known_address(id).await?.ok_or_else(|| {
         ApiError::bad_request("no address known for this node: pass `host` (the address the control plane dials)")
     })
 }

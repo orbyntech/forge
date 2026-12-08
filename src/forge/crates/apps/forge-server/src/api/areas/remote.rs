@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use axum::extract::FromRef;
 use forge_core::remote::RemoteConnector;
+use forge_core::sign_in::SignInLiveness;
 use forge_ssh::SshUserCa;
 
 use crate::api::remote_sessions::RemoteSessions;
@@ -30,6 +31,8 @@ pub struct RemoteState(Arc<Remote>);
 pub struct Remote {
     pub platform: Arc<Platform>,
     pub ssh: Arc<dyn RemoteConnector>,
+    /// Whether a terminal's sign-in still holds.
+    pub sign_ins: Arc<dyn SignInLiveness>,
     /// The nodes the area reads, and their SSH endpoints.
     pub nodes: Arc<RemoteNodes>,
     /// Signs short-lived user certificates for browser terminal sessions.

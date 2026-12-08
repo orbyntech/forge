@@ -92,7 +92,7 @@ impl Recheck<'_> {
     /// Whether the sign-in session still exists and still allows the
     /// session's action (`terminal.open` or `container.exec`).
     pub(crate) async fn still_allowed(&self) -> bool {
-        crate::auth::still_signed_in(self.state, self.caller).await
+        self.state.sign_ins.still_signed_in(&self.caller.session.session, self.caller.sign_in()).await
             && self.caller.can(self.action, EntityRef::server(self.server_id)).await
     }
 }

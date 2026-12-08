@@ -27,17 +27,7 @@ pub struct McpDispatch {
     pub connection_id: String,
 }
 
-/// What a request signed in with. Code that must tell API keys apart
-/// (auditing, revocation, long-lived connections) reads this, never the
-/// session hash.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SignIn {
-    /// A session row, by its hash: the console, a bearer sign-in, a
-    /// connector, or a webhook's stand-in session.
-    Session(String),
-    /// A personal API key or service-account token, by its id.
-    ApiKey(String),
-}
+pub use forge_core::sign_in::SignIn;
 
 /// The authenticated caller of an API request.
 #[derive(Debug, Clone)]
@@ -390,7 +380,7 @@ pub fn clear_cookies(secure: bool) -> [String; 2] {
 mod sign_in;
 mod webhook;
 
-pub use sign_in::{still_signed_in, token_mfa};
+pub use sign_in::{PlatformSignIns, still_signed_in, token_mfa};
 pub use webhook::WebhookCallers;
 
 #[cfg(test)]

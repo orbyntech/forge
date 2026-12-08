@@ -102,6 +102,18 @@ impl RemoteNodes {
             .is_some_and(|(v, _)| v.get("ssh_tunnel").and_then(serde_json::Value::as_bool) == Some(true)))
     }
 
+    /// Where the node is reached by default: the address its agent connects
+    /// from, else the one in its facts.
+    pub async fn known_address(&self, server: ServerId) -> DomainResult<Option<String>> {
+        if let Some(ip) = self.reach.live_address(server) {
+            return Ok(Some(ip));
+        }
+
+        let facts = self.facts.all_facts().await?;
+
+        Ok(facts.get(&server).and_then(|(f, _)| f["address"].as_str()).map(str::to_owned))
+    }
+
     /// Asks the node for fresh facts and stores them.
     pub async fn refresh_facts(&self, server: ServerId) -> DomainResult<()> {
         self.reach.refresh_facts(server).await

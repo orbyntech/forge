@@ -944,6 +944,7 @@ impl Services {
         let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
             platform: platform.clone(),
             ssh: ssh.clone(),
+            sign_ins: Arc::new(crate::auth::PlatformSignIns(platform.clone())),
             nodes: remote_nodes.clone(),
             ssh_ca: ssh_ca.clone(),
             tunnel_service: Arc::new(crate::tunnel_service::TunnelService::new(
