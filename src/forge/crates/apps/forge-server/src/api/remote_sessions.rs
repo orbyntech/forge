@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::api::areas::RemoteState;
-use crate::auth::Caller;
+use crate::auth::{Caller, SignIn};
 use crate::error::{ApiError, ApiResult};
 
 #[derive(Debug, Clone)]
@@ -31,8 +31,8 @@ struct Entry {
     kind: &'static str,
     client: &'static str,
     started_at: Timestamp,
-    /// The sign-in that opened it (session hash, or `apikey:<id>`).
-    credential: String,
+    /// The sign-in that opened it.
+    credential: SignIn,
     revoke: watch::Sender<bool>,
 }
 
@@ -111,8 +111,8 @@ pub struct NewSession {
     pub kind: &'static str,
     pub client: &'static str,
     pub started_at: Timestamp,
-    /// The sign-in that opened it (`Session::id_hash`; `apikey:<id>` for keys).
-    pub credential: String,
+    /// The sign-in that opened it.
+    pub credential: SignIn,
 }
 
 impl RemoteSessions {
@@ -145,7 +145,7 @@ impl RemoteSessions {
     /// Ends every open session whose sign-in matches `pred(credential, user)`;
     /// returns how many. Used when an API key is revoked: a terminal opened
     /// with it ends at once, not only at the next re-check.
-    pub fn end_matching(&self, pred: impl Fn(&str, UserId) -> bool) -> usize {
+    pub fn end_matching(&self, pred: impl Fn(&SignIn, UserId) -> bool) -> usize {
         let Ok(m) = self.inner.lock() else { return 0 };
         let mut n = 0;
 
@@ -211,13 +211,12 @@ impl RemoteSessions {
 
     /// Ends the sessions opened with API key `key_id`.
     pub fn end_api_key(&self, key_id: &str) -> usize {
-        let cred = format!("apikey:{key_id}");
-        self.end_matching(|c, _| c == cred)
+        self.end_matching(|c, _| matches!(c, SignIn::ApiKey(id) if id == key_id))
     }
 
     /// Ends every session `user` opened with any API key.
     pub fn end_user_api_keys(&self, user: UserId) -> usize {
-        self.end_matching(|c, u| u == user && c.starts_with("apikey:"))
+        self.end_matching(|c, u| u == user && matches!(c, SignIn::ApiKey(_)))
     }
 
     fn snapshot(&self) -> Vec<(String, Entry)> {
@@ -307,7 +306,7 @@ mod tests {
             kind: "terminal",
             client: "cli",
             started_at: Timestamp(1),
-            credential: "h".into(),
+            credential: SignIn::Session("h".into()),
         });
         assert_eq!(reg.snapshot().len(), 1);
         assert!(r.id.len() == 32 && r.id.bytes().all(|b| b.is_ascii_hexdigit()), "ids are hex: {}", r.id);
@@ -341,7 +340,7 @@ mod tests {
             kind: "container",
             client: "cli",
             started_at: Timestamp(1),
-            credential: "h".into(),
+            credential: SignIn::Session("h".into()),
         });
         drop(a1);
         assert_eq!(reg.count_open("container", alice, node), (2, 3));
@@ -356,7 +355,7 @@ mod tests {
     fn revoking_a_key_ends_its_sessions_only() {
         let reg = RemoteSessions::default();
         let (alice, bob) = (UserId::new(), UserId::new());
-        let open = |user, credential: &str| {
+        let open = |user, credential: SignIn| {
             reg.register(NewSession {
                 user_id: user,
                 user: "u".into(),
@@ -365,13 +364,13 @@ mod tests {
                 kind: "exec",
                 client: "cli",
                 started_at: Timestamp(1),
-                credential: credential.into(),
+                credential,
             })
         };
-        let k1 = open(alice, "apikey:k1");
-        let k2 = open(alice, "apikey:k2");
-        let web = open(alice, "sessionhash");
-        let other = open(bob, "apikey:k9");
+        let k1 = open(alice, SignIn::ApiKey("k1".into()));
+        let k2 = open(alice, SignIn::ApiKey("k2".into()));
+        let web = open(alice, SignIn::Session("sessionhash".into()));
+        let other = open(bob, SignIn::ApiKey("k9".into()));
         assert_eq!(reg.end_api_key("k1"), 1);
         assert!(*k1.revoked.borrow() && !*k2.revoked.borrow());
         assert_eq!(reg.end_user_api_keys(alice), 2, "k1 again and k2");

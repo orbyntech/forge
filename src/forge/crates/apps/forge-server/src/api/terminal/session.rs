@@ -76,7 +76,7 @@ pub(crate) fn register(state: &Remote, caller: &Caller, n: &NewRemote<'_>) -> su
         kind: n.kind,
         client: n.client,
         started_at: state.clock.now(),
-        credential: caller.session.session.id_hash.clone(),
+        credential: caller.sign_in().clone(),
     })
 }
 

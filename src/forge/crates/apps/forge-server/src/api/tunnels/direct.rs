@@ -14,7 +14,7 @@ use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 
 use crate::api::areas::{Remote, RemoteState};
-use crate::auth::Caller;
+use crate::auth::{Caller, SignIn};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
 use crate::service_ports::LOOPBACK;
@@ -100,7 +100,7 @@ pub async fn ssh_cert(
     }
 
     let resource = EntityRef::server(t.server_id);
-    let session = caller.session.session.id_hash.clone();
+    let session = caller.sign_in().clone();
     if state.clock.now() >= t.expires_at || !still_allowed(&state, &caller, &session, &t).await {
         caller
             .audit_denied(
@@ -172,7 +172,7 @@ pub async fn control(
 
     Ok(ws.max_message_size(MAX_FRAME).on_upgrade(move |mut socket| async move {
         let idle_ms = i64::from(state.config.tunnels.idle_timeout_secs) * 1000;
-        let mut session = caller.session.session.id_hash.clone();
+        let mut session = caller.sign_in().clone();
         let mut recheck = tokio::time::interval(RECHECK);
         recheck.tick().await;
         let _ = socket.send(Message::Text(json!({ "type": "open", "tunnel": view(&t) }).to_string().into())).await;
@@ -208,7 +208,7 @@ pub async fn control(
                     // sign-in still does.
                     Some(Ok(Message::Text(text))) => {
                         if let Some(next) = refreshed(&state, &caller, text.as_str()).await {
-                            session = next;
+                            session = SignIn::Session(next);
                         } else if t.direct
                             && serde_json::from_str::<Value>(text.as_str()).is_ok_and(|v| v["type"] == "active")
                         {

@@ -4,7 +4,7 @@ use forge_core::tunnels::{TunnelGrant, TunnelGrantRepository, TunnelTargetKind};
 use forge_core::*;
 
 use crate::api::areas::Remote;
-use crate::auth::Caller;
+use crate::auth::{Caller, SignIn};
 use crate::tunnels::Tunnel;
 
 use super::*;
@@ -71,7 +71,7 @@ pub async fn allowance(
 
 /// Whether a tunnel's owner may still use it (the 15 s re-check): the
 /// session lives and the role or grant that allowed it still holds.
-pub(crate) async fn still_allowed(state: &Remote, caller: &Caller, session: &str, t: &Tunnel) -> bool {
+pub(crate) async fn still_allowed(state: &Remote, caller: &Caller, session: &SignIn, t: &Tunnel) -> bool {
     if !session_alive(state, caller, session).await {
         return false;
     }

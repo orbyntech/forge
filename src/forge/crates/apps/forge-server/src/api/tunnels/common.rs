@@ -8,7 +8,7 @@ use forge_core::*;
 use serde_json::{Value, json};
 
 use crate::api::areas::Remote;
-use crate::auth::Caller;
+use crate::auth::{Caller, SignIn};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
 use crate::tunnels::{Limits, Refusal};
@@ -95,12 +95,12 @@ pub(crate) async fn refreshed(state: &Remote, caller: &Caller, text: &str) -> Op
 }
 
 /// The owner's session or API key still exists.
-pub(crate) async fn session_alive(state: &Remote, caller: &Caller, session: &str) -> bool {
+pub(crate) async fn session_alive(state: &Remote, caller: &Caller, session: &SignIn) -> bool {
     use forge_core::ports::{ApiKeyRepository, SessionRepository};
     let now = state.clock.now();
 
-    match session.strip_prefix("apikey:") {
-        Some(key) => {
+    match session {
+        SignIn::ApiKey(key) => {
             let user = caller.session.user.id;
             let enabled = state.store.get_user(user).await.is_ok_and(|u| !u.disabled);
             enabled
@@ -108,8 +108,8 @@ pub(crate) async fn session_alive(state: &Remote, caller: &Caller, session: &str
                     .store
                     .list_api_keys(user)
                     .await
-                    .is_ok_and(|keys| keys.iter().any(|k| k.id == key && k.expires_at.is_none_or(|e| e > now)))
+                    .is_ok_and(|keys| keys.iter().any(|k| &k.id == key && k.expires_at.is_none_or(|e| e > now)))
         }
-        None => matches!(state.store.get_session(session).await, Ok(Some(s)) if s.expires_at > now),
+        SignIn::Session(hash) => matches!(state.store.get_session(hash).await, Ok(Some(s)) if s.expires_at > now),
     }
 }

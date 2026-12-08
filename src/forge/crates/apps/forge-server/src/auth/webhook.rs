@@ -37,6 +37,7 @@ async fn webhook_caller(
     };
 
     Ok(Some(Caller {
+        sign_in: super::SignIn::Session(session.id_hash.clone()),
         session: AuthenticatedSession { user, session, connection: None },
         state: state.clone(),
         via: Some(serde_json::json!({ "webhook": webhook })),

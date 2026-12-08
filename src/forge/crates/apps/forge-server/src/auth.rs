@@ -27,10 +27,24 @@ pub struct McpDispatch {
     pub connection_id: String,
 }
 
+/// What a request signed in with. Code that must tell API keys apart
+/// (auditing, revocation, long-lived connections) reads this, never the
+/// session hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignIn {
+    /// A session row, by its hash: the console, a bearer sign-in, a
+    /// connector, or a webhook's stand-in session.
+    Session(String),
+    /// A personal API key or service-account token, by its id.
+    ApiKey(String),
+}
+
 /// The authenticated caller of an API request.
 #[derive(Debug, Clone)]
 pub struct Caller {
     pub session: AuthenticatedSession,
+    /// What this request signed in with.
+    sign_in: SignIn,
     state: AppState,
     /// `via` for the audit log when an approved request runs (D-073).
     via: Option<Value>,
@@ -57,7 +71,13 @@ impl Caller {
     /// Whether this request authenticated with a personal API key.
     #[must_use]
     pub fn via_api_key(&self) -> bool {
-        self.session.session.id_hash.starts_with("apikey:")
+        matches!(self.sign_in, SignIn::ApiKey(_))
+    }
+
+    /// What this request signed in with.
+    #[must_use]
+    pub fn sign_in(&self) -> &SignIn {
+        &self.sign_in
     }
 
     /// Whether this request is an approved connector request being replayed
@@ -238,8 +258,8 @@ impl Caller {
         }
 
         // Calls made with an API key or service-account token name it.
-        if let (Some(id), Value::Object(m)) = (self.session.session.id_hash.strip_prefix("apikey:"), &mut details) {
-            m.entry("token_id").or_insert_with(|| Value::from(id));
+        if let (SignIn::ApiKey(id), Value::Object(m)) = (&self.sign_in, &mut details) {
+            m.entry("token_id").or_insert_with(|| Value::from(id.as_str()));
             m.insert("elevated".into(), Value::from(self.elevated_token));
         }
 
@@ -305,6 +325,7 @@ impl FromRequestParts<AppState> for Caller {
             }
 
             return Ok(Self {
+                sign_in: SignIn::Session(session.session.id_hash.clone()),
                 session,
                 state: state.clone(),
                 via: None,
@@ -334,7 +355,15 @@ impl FromRequestParts<AppState> for Caller {
             .get::<ApprovalExec>()
             .map(|e| serde_json::json!({ "approval": e.approval_id, "connector": e.requester }));
 
-        Ok(Self { session, state: state.clone(), via, factor_verified, elevated_token: false, ceiling: None })
+        Ok(Self {
+            sign_in: SignIn::Session(session.session.id_hash.clone()),
+            session,
+            state: state.clone(),
+            via,
+            factor_verified,
+            elevated_token: false,
+            ceiling: None,
+        })
     }
 }
 
@@ -358,8 +387,10 @@ pub fn clear_cookies(secure: bool) -> [String; 2] {
     ]
 }
 
+mod sign_in;
 mod webhook;
 
+pub use sign_in::{still_signed_in, token_mfa};
 pub use webhook::WebhookCallers;
 
 #[cfg(test)]
@@ -442,7 +473,8 @@ async fn api_key_caller(state: &AppState, token: &str) -> Result<Caller, ApiErro
     let _ = state.store.touch_api_key(&key.id, now).await;
     let elevated = key.elevated && state.config.elevated_tokens_allowed();
     let session = forge_core::model::Session {
-        // Marks the caller as an API key (see `Caller::via_api_key`).
+        // A stand-in: no session row exists. Code tells API keys apart by
+        // `Caller::sign_in`, never by this value.
         id_hash: format!("apikey:{}", key.id),
         user_id: user.id,
         kind: SessionKind::Bearer,
@@ -455,6 +487,7 @@ async fn api_key_caller(state: &AppState, token: &str) -> Result<Caller, ApiErro
     };
 
     Ok(Caller {
+        sign_in: SignIn::ApiKey(key.id.clone()),
         session: AuthenticatedSession { user, session, connection: None },
         state: state.clone(),
         via: None,
@@ -463,35 +496,6 @@ async fn api_key_caller(state: &AppState, token: &str) -> Result<Caller, ApiErro
         elevated_token: elevated,
         ceiling: key.restrictions.map(std::sync::Arc::new),
     })
-}
-
-/// Whether an API key counts as MFA-verified: always where MFA is off for
-/// the server, otherwise only an elevated key while the policy allows them.
-#[must_use]
-pub fn token_mfa(mfa_required: bool, elevated: bool, allow_elevated: bool) -> bool {
-    !mfa_required || (elevated && allow_elevated)
-}
-
-/// Whether the sign-in behind `caller` still exists and has not expired:
-/// the session row (or the API key) is there, and the user is not
-/// disabled. Long-lived connections (events, terminals) re-check it.
-pub async fn still_signed_in(state: &crate::platform::Platform, caller: &Caller) -> bool {
-    use forge_core::ports::{ApiKeyRepository, SessionRepository, UserRepository};
-    let now = state.clock.now();
-    let s = &caller.session.session;
-    if s.expires_at <= now {
-        return false;
-    }
-
-    if !matches!(state.store.get_user(s.user_id).await, Ok(u) if !u.disabled) {
-        return false;
-    }
-
-    if let Some(key_id) = s.id_hash.strip_prefix("apikey:") {
-        return matches!(state.store.list_api_keys(s.user_id).await, Ok(keys) if keys.iter().any(|k| k.id == key_id));
-    }
-
-    matches!(state.store.get_session(&s.id_hash).await, Ok(Some(row)) if row.expires_at > now)
 }
 
 /// Whether this response's session cookies get `Secure`:
