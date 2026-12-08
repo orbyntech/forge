@@ -230,7 +230,7 @@ function Group({ title, summary, children }: { title: string; summary: string; c
         className={`card-head flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-accent ${open ? "rounded-t-md" : "rounded-md"}`}
       >
         <ChevronRight className={`size-3.5 shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
-        <span className="text-[13px] font-medium">{title}</span>
+        <span className="text-sm-dense font-medium">{title}</span>
         <span className="min-w-0 flex-1 truncate text-right text-xs text-faint" title={summary}>
           {summary}
         </span>
@@ -255,7 +255,7 @@ function Line({ label, empty, children, add }: { label: string; empty: string; c
 /** A removable chip; clicking its text edits it. */
 function Chip({ text, title, bad, onEdit, onRemove, removeLabel }: { text: ReactNode; title: string; bad?: boolean; onEdit?: () => void; onRemove: () => void; removeLabel: string }) {
   return (
-    <span className={`inline-flex h-6 max-w-full items-center rounded-md border bg-panel-2 font-mono text-[11px] ${bad ? "border-bad text-bad" : "border-line text-fg"}`} title={title}>
+    <span className={`inline-flex h-6 max-w-full items-center rounded-md border bg-panel-2 font-mono text-2xs ${bad ? "border-bad text-bad" : "border-line text-fg"}`} title={title}>
       {onEdit ? (
         <button type="button" onClick={onEdit} className="min-w-0 truncate rounded-l-md px-2 hover:text-accent focus-visible:outline-2 focus-visible:outline-accent">
           {text}
@@ -276,7 +276,7 @@ const AddButton = ({ label, onClick, disabled, title }: { label: string; onClick
     onClick={onClick}
     disabled={disabled}
     title={title}
-    className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-line px-2 text-[11px] text-muted hover:border-accent hover:text-accent disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent"
+    className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-line px-2 text-2xs text-muted hover:border-accent hover:text-accent disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent"
   >
     <Plus className="size-3" /> {label}
   </button>
@@ -403,7 +403,7 @@ function Spread({ value, onChange }: { value: string[]; onChange: (v: string[]) 
               <Input
                 aria-label="Spread label"
                 autoFocus
-                className="h-6 py-0 font-mono text-[11px]"
+                className="h-6 py-0 font-mono text-2xs"
                 placeholder="zone"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value.trim())}

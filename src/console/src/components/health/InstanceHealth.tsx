@@ -100,14 +100,14 @@ export function HealthChecksList({ checks }: { checks?: InstanceCheck[] | null }
         return (
           <li key={`${c.purpose}-${c.name}-${i}`} className="min-w-0 px-1 py-1">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="w-16 shrink-0 text-[11px] text-faint">{c.purpose}</span>
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px]" title={c.name}>
+              <span className="w-16 shrink-0 text-2xs text-faint">{c.purpose}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-2xs" title={c.name}>
                 {c.default ? "Default" : c.name || "—"}
               </span>
-              {c.stale && <span className="text-[11px] text-warn">stale</span>}
+              {c.stale && <span className="text-2xs text-warn">stale</span>}
               <Badge tone={STATE_TONE[c.state] ?? "muted"}>{c.state || "unknown"}</Badge>
             </div>
-            {why && <div className="mt-0.5 pl-[4.5rem] break-words text-[11px] text-muted select-text">{why}</div>}
+            {why && <div className="mt-0.5 pl-[4.5rem] break-words text-2xs text-muted select-text">{why}</div>}
             {c.received_at ? (
               <div className="pl-[4.5rem] font-mono text-[10.5px] text-faint tabular-nums" title={time(c.received_at)}>
                 {ago(c.received_at)}
@@ -159,11 +159,11 @@ export function CheckResultPill({ instances, purpose, name, hostOf, dot }: { ins
                 <li key={`${node}-${i}`} className="min-w-0 px-1 py-1">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="min-w-0 flex-1 truncate font-medium" title={node}>{node}</span>
-                    {c.stale && <span className="text-[11px] text-warn">stale</span>}
+                    {c.stale && <span className="text-2xs text-warn">stale</span>}
                     <span className="font-mono text-[10.5px] text-faint tabular-nums" title={c.received_at ? time(c.received_at) : undefined}>{c.received_at ? ago(c.received_at) : ""}</span>
                     <Badge tone={STATE_TONE[c.state] ?? "muted"}>{c.state || "unknown"}</Badge>
                   </div>
-                  {why && <div className="mt-0.5 break-words text-[11px] text-muted select-text">{why}</div>}
+                  {why && <div className="mt-0.5 break-words text-2xs text-muted select-text">{why}</div>}
                 </li>
               );
             })}
@@ -212,7 +212,7 @@ export function HealthSummary({ instances, hostOf }: { instances?: InstanceHealt
       <span className="min-w-0 text-muted">
         {list.length ? (
           <>
-            <span className="font-mono text-[11px] tabular-nums text-fg">{healthy}</span> of <span className="font-mono text-[11px] tabular-nums text-fg">{list.length}</span> node{list.length === 1 ? "" : "s"} healthy
+            <span className="font-mono text-2xs tabular-nums text-fg">{healthy}</span> of <span className="font-mono text-2xs tabular-nums text-fg">{list.length}</span> node{list.length === 1 ? "" : "s"} healthy
           </>
         ) : (
           "Not placed on any node"
@@ -249,7 +249,7 @@ function NodeChip({ health: h, name }: { health: InstanceHealth; name: string })
       >
         <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${DOT[s.tone]}`} />
         <span className="min-w-0 truncate">{name}</span>
-        {failing.length > 0 && <span className={`font-mono text-[11px] tabular-nums ${TEXT[s.tone === "ok" ? "warn" : s.tone]}`}>{failing.length}</span>}
+        {failing.length > 0 && <span className={`font-mono text-2xs tabular-nums ${TEXT[s.tone === "ok" ? "warn" : s.tone]}`}>{failing.length}</span>}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={4} collisionPadding={8} className="animate-in z-50 w-[min(26rem,calc(100vw-1rem))] rounded-lg border border-line bg-panel p-2 text-xs shadow-[var(--shadow-pop)]">
@@ -262,7 +262,7 @@ function NodeChip({ health: h, name }: { health: InstanceHealth; name: string })
               {last ? ago(last) : "—"}
             </span>
           </div>
-          {failing.length > 0 && <div className="px-1 pb-0.5 text-[11px] font-medium text-muted">Not passing</div>}
+          {failing.length > 0 && <div className="px-1 pb-0.5 text-2xs font-medium text-muted">Not passing</div>}
           <HealthChecksList checks={failing.length ? failing : checks} />
         </Popover.Content>
       </Popover.Portal>

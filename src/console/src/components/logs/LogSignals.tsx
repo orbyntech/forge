@@ -98,7 +98,7 @@ function SaveSignal({ filter, onClose }: { filter: LogFilter; onClose: () => voi
         <Field label="Name" hint="1 to 60 characters, unique among your signals.">
           <Input autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Rotation worker errors" />
         </Field>
-        <ul className="space-y-0.5 rounded-md border border-line bg-panel-2/50 p-2 font-mono text-[11px] text-muted">
+        <ul className="space-y-0.5 rounded-md border border-line bg-panel-2/50 p-2 font-mono text-2xs text-muted">
           {parts.map((p) => (
             <li key={p} className="break-all">
               {p}

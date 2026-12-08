@@ -302,7 +302,7 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter by name, command or user"
             aria-label="Filter processes"
-            data-bare className="h-8 w-full bg-transparent text-[13px] outline-none placeholder:text-faint"
+            data-bare className="h-8 w-full bg-transparent text-sm-dense outline-none placeholder:text-faint"
           />
         </div>
         <div className="w-32">

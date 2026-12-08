@@ -140,7 +140,7 @@ export function NodeContainers({ node }: { node: Server }) {
     return (
       <Panel title="Containers" actions={<CreateActions node={node} />}>
         <div className="flex items-center justify-between gap-3 px-4 py-5">
-          <p className="text-[13px] text-muted">The node is still answering the Docker check.</p>
+          <p className="text-sm-dense text-muted">The node is still answering the Docker check.</p>
           <Button onClick={() => void info.refetch()} disabled={info.isFetching}>
             <RefreshCw className={`size-4 ${info.isFetching ? "animate-spin" : ""}`} /> Check again
           </Button>
@@ -154,7 +154,7 @@ export function NodeContainers({ node }: { node: Server }) {
       <Panel title="Containers" actions={<CreateActions node={node} disabled="Install Docker Engine on this node first" />}>
         <div className="space-y-2 px-4 py-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[13px]">
+            <p className="text-sm-dense">
               Docker is not installed on this node; install Docker Engine from the{" "}
               <Link to="/app-store" search={{ node: node.id }} className="text-accent hover:underline">
                 App Store
@@ -168,7 +168,7 @@ export function NodeContainers({ node }: { node: Server }) {
             </Link>
           </div>
           {detail && (
-            <p className="truncate font-mono text-[11px] text-faint" title={detail}>
+            <p className="truncate font-mono text-2xs text-faint" title={detail}>
               {detail}
             </p>
           )}
@@ -239,7 +239,7 @@ export function NodeContainers({ node }: { node: Server }) {
         <>
           <div className="flex items-center gap-2 border-b border-line px-4 py-2">
             <Search className="size-4 text-faint" />
-            <input data-bare className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" placeholder="Filter containers" aria-label="Filter containers" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input data-bare className="min-w-0 flex-1 bg-transparent text-sm-dense outline-none" placeholder="Filter containers" aria-label="Filter containers" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           {list.data?.status === "failed" && <ErrorNote error={list.data.error ?? "Listing the containers failed"} />}
           <ErrorNote error={list.error} />
@@ -336,7 +336,7 @@ export function NodeContainers({ node }: { node: Server }) {
 /** Create container / Create from Compose for this node; disabled, with the reason, without Docker. */
 function CreateActions({ node, disabled }: { node: Server; disabled?: string }) {
   const navigate = useNavigate();
-  const item = "flex cursor-pointer items-start gap-2 rounded px-2.5 py-1.5 text-[13px] outline-none select-none data-[highlighted]:bg-panel-2";
+  const item = "flex cursor-pointer items-start gap-2 rounded px-2.5 py-1.5 text-sm-dense outline-none select-none data-[highlighted]:bg-panel-2";
   return (
     <>
       <DropdownMenu.Root modal={false}>
@@ -353,14 +353,14 @@ function CreateActions({ node, disabled }: { node: Server; disabled?: string }) 
               <Container className="mt-0.5 size-4 shrink-0 opacity-80" />
               <span>
                 Create container
-                <span className="block text-[11px] text-muted">One image with ports, env and volumes</span>
+                <span className="block text-2xs text-muted">One image with ports, env and volumes</span>
               </span>
             </DropdownMenu.Item>
             <DropdownMenu.Item onSelect={() => void navigate({ to: "/stacks/new", search: { node: node.id, environment: node.environment_id ?? undefined } })} className={item}>
               <FileCode2 className="mt-0.5 size-4 shrink-0 opacity-80" />
               <span>
                 Create from Compose
-                <span className="block text-[11px] text-muted">Paste or upload a compose file</span>
+                <span className="block text-2xs text-muted">Paste or upload a compose file</span>
               </span>
             </DropdownMenu.Item>
           </DropdownMenu.Content>

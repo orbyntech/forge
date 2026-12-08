@@ -164,9 +164,9 @@ function AlarmNotifications({ alarmId }: { alarmId: string }) {
       ) : q.isError ? (
         <ErrorNote error={q.error} />
       ) : list.length === 0 ? (
-        <p className="text-[13px] text-muted">No message was sent for this alarm. A policy that matches an alarm sends one to its channels.</p>
+        <p className="text-sm-dense text-muted">No message was sent for this alarm. A policy that matches an alarm sends one to its channels.</p>
       ) : (
-        <ul className="divide-y divide-line rounded-md border border-line text-[13px]">
+        <ul className="divide-y divide-line rounded-md border border-line text-sm-dense">
           {list.map((d) => (
             <li key={d.id} className="flex min-w-0 items-center gap-2 px-3 py-1.5">
               <DeliveryBadge status={d.status} />
@@ -218,7 +218,7 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
               Notifications are held back until {time(a.silence.until)}: <span className="text-fg">{a.silence.reason}</span>
             </p>
           )}
-          <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-[13px]">
+          <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-sm-dense">
             <dt className="text-muted">Subject</dt>
             <dd>
               <Mono>{a.subject}</Mono>
@@ -267,7 +267,7 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
           </Button>
           <div>
             <h3 className="mb-2 text-xs font-semibold text-muted uppercase">Timeline</h3>
-            <ol className="space-y-2 text-[13px]">
+            <ol className="space-y-2 text-sm-dense">
               {(a.events ?? []).map((e, i) => (
                 <li key={i} className="border-l-2 border-line pl-3">
                   <span className="font-medium">{e.kind}</span> <span className="text-xs text-muted"><span title={time(e.at)}>{ago(e.at)}</span></span>

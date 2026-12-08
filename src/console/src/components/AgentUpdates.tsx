@@ -130,7 +130,7 @@ export function AgentUpdates() {
                 <Status value={n.status} />
               </Td>
               <Td className="text-xs text-muted">{n.os || n.arch ? `${n.os || "—"}/${n.arch || "—"}` : "—"}</Td>
-              <Td className="font-mono text-[11px] tabular-nums">
+              <Td className="font-mono text-2xs tabular-nums">
                 {n.outdated ? (
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {n.agent_version || "unknown"} <Badge tone="warn">outdated</Badge>
@@ -300,14 +300,14 @@ function RolloutDialog({
                 />
                 Will update
               </label>
-              <span className="font-mono text-[11px] tabular-nums">
+              <span className="font-mono text-2xs tabular-nums">
                 {picked.length} of {willUpdate.length}
               </span>
             </div>
             <ul className="max-h-56 divide-y divide-line overflow-y-auto">
               {willUpdate.map((n) => (
                 <li key={n.id}>
-                  <label className="flex min-w-0 cursor-pointer items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-panel-2">
+                  <label className="flex min-w-0 cursor-pointer items-center gap-2 px-3 py-1.5 text-sm-dense hover:bg-panel-2">
                     <input
                       type="checkbox"
                       className="accent-accent"
@@ -334,7 +334,7 @@ function RolloutDialog({
                         <Badge tone="warn">until recreated</Badge>
                       </span>
                     )}
-                    <span className="shrink-0 font-mono text-[11px] text-muted tabular-nums">
+                    <span className="shrink-0 font-mono text-2xs text-muted tabular-nums">
                       {n.agent_version || "unknown"} → {target || "—"}
                     </span>
                   </label>
@@ -353,14 +353,14 @@ function RolloutDialog({
           {reinstall.length > 0 && (
             <NodeGroup title="Needs reinstall" count={reinstall.length}>
               {reinstall.map((n) => (
-                <li key={n.id} className="flex min-w-0 items-start gap-2 px-3 py-1.5 text-[13px]">
+                <li key={n.id} className="flex min-w-0 items-start gap-2 px-3 py-1.5 text-sm-dense">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate" title={nodeLabel(n)}>
                       {nodeLabel(n)}
                     </span>
                     <span className="block text-xs text-muted">{issueList(n.reasons)}</span>
                   </span>
-                  <span className="shrink-0 font-mono text-[11px] text-muted tabular-nums">{n.agent_version || "unknown"}</span>
+                  <span className="shrink-0 font-mono text-2xs text-muted tabular-nums">{n.agent_version || "unknown"}</span>
                 </li>
               ))}
               <li className="px-3 py-1.5 text-xs text-muted">
@@ -376,11 +376,11 @@ function RolloutDialog({
           {offline.length > 0 && (
             <NodeGroup title="Offline (skipped)" count={offline.length}>
               {offline.map((n) => (
-                <li key={n.id} className="flex min-w-0 items-center gap-2 px-3 py-1.5 text-[13px]">
+                <li key={n.id} className="flex min-w-0 items-center gap-2 px-3 py-1.5 text-sm-dense">
                   <span className="min-w-0 flex-1 truncate" title={nodeLabel(n)}>
                     {nodeLabel(n)}
                   </span>
-                  <span className="shrink-0 font-mono text-[11px] text-muted tabular-nums">{n.agent_version || "unknown"}</span>
+                  <span className="shrink-0 font-mono text-2xs text-muted tabular-nums">{n.agent_version || "unknown"}</span>
                 </li>
               ))}
               <li className="px-3 py-1.5 text-xs text-muted">Start another rollout once they are online.</li>
@@ -430,7 +430,7 @@ function NodeGroup({ title, count, children }: { title: string; count: number; c
     <div className="rounded-md border border-line">
       <div className="flex items-center justify-between gap-2 border-b border-line bg-panel-2 px-3 py-1.5 text-xs text-muted">
         <span>{title}</span>
-        <span className="font-mono text-[11px] tabular-nums">{count}</span>
+        <span className="font-mono text-2xs tabular-nums">{count}</span>
       </div>
       <ul className="max-h-40 divide-y divide-line overflow-y-auto">{children}</ul>
     </div>
@@ -451,11 +451,11 @@ export function RolloutProgress({ jobId, names, onDetails, onDismiss }: { jobId:
 
   return (
     <div className="space-y-1.5 border-b border-line px-4 py-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-        <span className="font-medium">Rollout{target ? <span className="font-mono text-[11px]"> {target}</span> : null}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm-dense">
+        <span className="font-medium">Rollout{target ? <span className="font-mono text-2xs"> {target}</span> : null}</span>
         {auto && <Badge>automatic</Badge>}
         {j ? <Status value={j.status} /> : job.isError ? <span className="text-xs text-faint">—</span> : <Loader2 className="size-3.5 animate-spin text-muted" />}
-        <span className="font-mono text-[11px] text-muted tabular-nums">
+        <span className="font-mono text-2xs text-muted tabular-nums">
           batch {total !== null ? `${Math.min(done + (isActive(j) ? 1 : 0), total)} of ${total}` : "—"}
         </span>
         <Meter
@@ -469,7 +469,7 @@ export function RolloutProgress({ jobId, names, onDetails, onDismiss }: { jobId:
           aria-label="Batches done"
         />
         {j && (
-          <span className="text-[11px] text-faint" title={time(j.updated_at)}>
+          <span className="text-2xs text-faint" title={time(j.updated_at)}>
             {ago(j.updated_at)}
           </span>
         )}
@@ -589,7 +589,7 @@ function AutoUpdatePanel({ onJob }: { onJob: (id: string) => void }) {
                   );
                 })}
               </div>
-              <div className="mt-0.5 text-[11px] text-faint">{form.days.length ? `${form.days.length} day${form.days.length === 1 ? "" : "s"} a week` : "None picked: every day"}</div>
+              <div className="mt-0.5 text-2xs text-faint">{form.days.length ? `${form.days.length} day${form.days.length === 1 ? "" : "s"} a week` : "None picked: every day"}</div>
             </div>
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-muted">Start <span className="text-faint">UTC</span></span>
@@ -616,7 +616,7 @@ function AutoUpdatePanel({ onJob }: { onJob: (id: string) => void }) {
               />
             </label>
           </div>
-          {form.start > form.end && timeOk(form.start) && timeOk(form.end) && <p className="text-[11px] text-faint">The window runs past midnight and belongs to the day it starts.</p>}
+          {form.start > form.end && timeOk(form.start) && timeOk(form.end) && <p className="text-2xs text-faint">The window runs past midnight and belongs to the day it starts.</p>}
           {canEdit && (
             <UnsavedBar
               dirty={dirty}
@@ -631,21 +631,21 @@ function AutoUpdatePanel({ onJob }: { onJob: (id: string) => void }) {
               }}
             />
           )}
-          {!canEdit && <p className="text-[11px] text-faint">Only platform admins change automatic updates.</p>}
+          {!canEdit && <p className="text-2xs text-faint">Only platform admins change automatic updates.</p>}
           <Problem error={save.error} />
 
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-2 text-xs text-muted">
             <span className="min-w-0 truncate">
               Turned on by{" "}
-              <span className="font-mono text-[11px] text-fg" title={server?.enabled_by ?? undefined}>
+              <span className="font-mono text-2xs text-fg" title={server?.enabled_by ?? undefined}>
                 {server?.enabled_by ?? "—"}
               </span>
             </span>
             <span className="inline-flex min-w-0 items-center gap-1.5">
               <Clock className="size-3.5 shrink-0" /> Last run
-              <span className="font-mono text-[11px] text-fg tabular-nums">{server?.last_target ?? "—"}</span>
+              <span className="font-mono text-2xs text-fg tabular-nums">{server?.last_target ?? "—"}</span>
               {server?.last_job && (
-                <button type="button" className="font-mono text-[11px] text-accent hover:underline" onClick={() => onJob(server.last_job!)} title="Open the rollout job">
+                <button type="button" className="font-mono text-2xs text-accent hover:underline" onClick={() => onJob(server.last_job!)} title="Open the rollout job">
                   job {short(server.last_job)}
                 </button>
               )}

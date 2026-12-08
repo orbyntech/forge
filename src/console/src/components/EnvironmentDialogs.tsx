@@ -18,7 +18,7 @@ import { Button, Confirm, Field, Input, Modal, Select } from "./ui";
 /** Old → new, as one line (cluster or project moves). */
 function FromTo({ from, to }: { from?: string; to?: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 text-[13px]">
+    <div className="flex min-w-0 items-center gap-2 text-sm-dense">
       <span className="truncate text-muted" title={from}>
         {from ?? "Unassigned"}
       </span>
@@ -107,7 +107,7 @@ function NewEnvironmentForm({ onClose, clusterId, fixedCluster, projectId, fixed
     >
       <Field label="Project" hint={fixedProject ? undefined : "The product this environment is a stage of."}>
         {fixedProject && project ? (
-          <div className="text-[13px] font-medium">{project.name}</div>
+          <div className="text-sm-dense font-medium">{project.name}</div>
         ) : (
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
@@ -131,7 +131,7 @@ function NewEnvironmentForm({ onClose, clusterId, fixedCluster, projectId, fixed
       </Field>
       <Field label="Cluster">
         {fixedCluster ? (
-          <div className="text-[13px] font-medium">{target?.name ?? "this cluster"}</div>
+          <div className="text-sm-dense font-medium">{target?.name ?? "this cluster"}</div>
         ) : (
           <Select required aria-label="Cluster" value={form.cluster} onChange={(e) => set({ cluster: e.target.value })}>
             <option value="">{clusters.length ? "Select a cluster" : "No clusters yet"}</option>
@@ -146,7 +146,7 @@ function NewEnvironmentForm({ onClose, clusterId, fixedCluster, projectId, fixed
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5" checked={form.protected} onChange={(e) => set({ protected: e.target.checked })} />
         <span>
-          <span className="text-[13px] font-medium">Protected</span>
+          <span className="text-sm-dense font-medium">Protected</span>
           <span className="block text-xs text-muted">For production: stricter guardrails on changes.</span>
         </span>
       </label>
@@ -354,7 +354,7 @@ export function DeleteEnvironmentConfirm({ env, serviceCount, onClose, onDeleted
         })
       }
       body={
-        <div className="space-y-2 text-[13px]">
+        <div className="space-y-2 text-sm-dense">
           {n > 0 ? (
             <p>
               It still has {n} service{n === 1 ? "" : "s"}. Delete or move them first; an environment can only be deleted when it is empty.

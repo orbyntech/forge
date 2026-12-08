@@ -50,8 +50,8 @@ const Section = ({ title, hint, actions, children }: { title: string; hint: stri
   <section className="overflow-hidden rounded-lg border border-line bg-panel">
     <div className="card-head flex items-center gap-2 border-b border-line px-3 py-2">
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-semibold">{title}</div>
-        <div className="truncate text-[11px] text-muted">{hint}</div>
+        <div className="text-sm-dense font-semibold">{title}</div>
+        <div className="truncate text-2xs text-muted">{hint}</div>
       </div>
       {actions}
     </div>
@@ -134,7 +134,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
             {acme.map((s) => {
               const min = acmeDays(s);
               return (
-                <div key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-[13px]">
+                <div key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm-dense">
                   <Lock className={`size-4 shrink-0 ${toneText[daysTone(min)]}`} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{s.config.spec.domains.join(", ")}</div>
@@ -143,7 +143,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
                         const c = s.edge_status[e]?.cert;
                         const t: Tone = c?.renew_error || c?.error ? "bad" : daysTone(c?.days_left);
                         return (
-                          <span key={e} title={c?.renew_error ?? c?.error ?? (c?.renewed_at ? `renewed ${ago(c.renewed_at)}` : c?.checked_at ? `checked ${ago(c.checked_at)}` : undefined)} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-px text-[11px]">
+                          <span key={e} title={c?.renew_error ?? c?.error ?? (c?.renewed_at ? `renewed ${ago(c.renewed_at)}` : c?.checked_at ? `checked ${ago(c.checked_at)}` : undefined)} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-px text-2xs">
                             <span className={`size-1.5 rounded-full ${toneBar[t]}`} />
                             {host(e)}
                             <span className="text-faint">{c?.renew_error ? "renewal failing" : c?.missing ? "not issued" : daysText(c?.days_left)}</span>
@@ -183,7 +183,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
             {certs.map((c) => {
               const t = daysTone(c.days_left);
               return (
-                <div key={c.id} className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-[13px] md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-center">
+                <div key={c.id} className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm-dense md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-center">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <ShieldCheck className={`size-4 shrink-0 ${toneText[t]}`} />
@@ -192,7 +192,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
                     <div className="truncate pl-5.5 text-xs text-muted" title={c.domains.join(", ")}>
                       {c.domains.join(", ")}
                     </div>
-                    <div className="truncate pl-5.5 text-[11px] text-faint">{c.issuer}</div>
+                    <div className="truncate pl-5.5 text-2xs text-faint">{c.issuer}</div>
                   </div>
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-baseline justify-between gap-2 text-xs">
@@ -200,7 +200,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
                       <span className="text-faint">until {new Date(c.not_after).toLocaleDateString()}</span>
                     </div>
                     <Validity from={c.not_before} to={c.not_after} tone={t} />
-                    <div className="truncate text-[11px] text-faint">{c.used_by.length ? `Used by ${c.used_by.join(", ")}` : "Not used by any endpoint"}</div>
+                    <div className="truncate text-2xs text-faint">{c.used_by.length ? `Used by ${c.used_by.join(", ")}` : "Not used by any endpoint"}</div>
                   </div>
                   <div className="flex items-center justify-end gap-1">
                     <AddAlertButton label="Alert" prefill={{ place: "certificate", templateId: "certificate-expires-14d", targets: { certificates: [c.id] } }} title={`Create an expiry alert for ${c.name}`} />
@@ -260,7 +260,7 @@ function Stat({ icon, label, value, hint, tone }: { icon: ReactNode; label: stri
     <div className="flex items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2">
       <span className={`grid size-8 shrink-0 place-items-center rounded-md ${tone === "warn" ? "bg-warn-soft text-warn" : tone === "ok" ? "bg-ok-soft text-ok" : "bg-accent-soft text-accent"}`}>{icon}</span>
       <div className="min-w-0">
-        <div className="text-[11px] text-faint">{label}</div>
+        <div className="text-2xs text-faint">{label}</div>
         <div className="text-sm font-semibold tabular-nums">{value}</div>
         <div className="truncate text-[10.5px] text-faint">{hint}</div>
       </div>

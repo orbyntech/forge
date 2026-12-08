@@ -70,9 +70,9 @@ export function RecordsBody({
         </Empty>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-[13px]">
+          <table className="w-full text-sm-dense">
             <thead>
-              <tr className="border-b border-line text-left text-[11px] tracking-wide text-faint uppercase">
+              <tr className="border-b border-line text-left text-2xs tracking-wide text-faint uppercase">
                 <th className="px-4 py-2 font-medium">Name</th>
                 <th className="px-2 py-2 font-medium">Type</th>
                 <th className="px-2 py-2 font-medium">Value</th>
@@ -87,7 +87,7 @@ export function RecordsBody({
                   <tr key={`${r.name}/${r.type}`} className="group align-top hover:bg-panel-2/60">
                     <td className="px-4 py-2.5">
                       <span className="font-mono text-xs font-medium">{relName(r.name, zone)}</span>
-                      {r.name !== zone && <div className="truncate font-mono text-[11px] text-faint">{r.name}</div>}
+                      {r.name !== zone && <div className="truncate font-mono text-2xs text-faint">{r.name}</div>}
                     </td>
                     <td className="px-2 py-2.5">
                       <span className={`font-mono text-xs font-semibold ${TYPES[r.type]?.tone ?? "text-faint"}`}>{r.type}</span>

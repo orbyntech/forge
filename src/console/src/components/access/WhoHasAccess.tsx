@@ -62,7 +62,7 @@ export function WhoHasAccess({
             <>
               <div className="mb-2 flex min-w-0 items-center gap-2">
                 <ScopeLabel idx={idx} scope={{ kind: scope.slice(0, scope.indexOf(":")), id: scope.slice(scope.indexOf(":") + 1) }} />
-                <span className="ml-auto shrink-0 font-mono text-[11px] text-faint tabular-nums">
+                <span className="ml-auto shrink-0 font-mono text-2xs text-faint tabular-nums">
                   {users} user{users === 1 ? "" : "s"} · {rows.length} grant{rows.length === 1 ? "" : "s"}
                 </span>
               </div>
@@ -71,7 +71,7 @@ export function WhoHasAccess({
               ) : (
                 <ul className="max-h-[380px] divide-y divide-line overflow-y-auto rounded-md border border-line">
                   {rows.map((r) => (
-                    <li key={r.key} className="flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-[13px]">
+                    <li key={r.key} className="flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-sm-dense">
                       {r.principal.kind === "user" ? <UserRound className="size-3.5 shrink-0 text-faint" /> : <UsersRound className="size-3.5 shrink-0 text-faint" />}
                       <button type="button" onClick={() => onOpen(r.principal)} className="min-w-0 truncate text-left hover:text-accent" title={`Open ${r.name} on the dashboard`}>
                         {r.name}
@@ -82,7 +82,7 @@ export function WhoHasAccess({
                         {r.via}
                       </span>
                       {r.expires && (
-                        <span className="shrink-0 text-[11px] text-warn" title={time(r.expires)}>
+                        <span className="shrink-0 text-2xs text-warn" title={time(r.expires)}>
                           expires {ago(r.expires)}
                         </span>
                       )}

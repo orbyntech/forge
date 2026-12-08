@@ -71,7 +71,7 @@ export default function LogPane({ spec, visible, onStatus }: { spec: LogSpec; vi
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
-        <span className="font-mono text-[11px] text-faint tabular-nums" title={`Keeps the newest ${MAX_LOG_LINES} lines`}>
+        <span className="font-mono text-2xs text-faint tabular-nums" title={`Keeps the newest ${MAX_LOG_LINES} lines`}>
           {needle ? `${shown.length}/${f.lines.length}` : f.lines.length || "—"}
         </span>
         <IconButton label="Clear" onClick={f.clear}>

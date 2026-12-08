@@ -130,7 +130,7 @@ export function flatScopes(idx: ScopeIndex): { node: ScopeNode; depth: number }[
 export function ScopeLabel({ idx, scope }: { idx: ScopeIndex; scope: ScopeRef }) {
   const path = scopePath(idx, scope);
   return (
-    <span className="flex min-w-0 items-center gap-1.5 text-[13px]" title={`${kindLabel(scope.kind)} · ${path} (${scopeKey(scope)})`}>
+    <span className="flex min-w-0 items-center gap-1.5 text-sm-dense" title={`${kindLabel(scope.kind)} · ${path} (${scopeKey(scope)})`}>
       <LevelChip kind={scope.kind} />
       <ScopeLink idx={idx} scope={scope} text={path} />
     </span>
@@ -227,7 +227,7 @@ export function ScopePicker({ idx, value, onChange, height = 260 }: { idx: Scope
       {idx.loading ? (
         <Skeleton rows={3} />
       ) : (
-        <ul role="tree" aria-label="Scope" className="overflow-y-auto py-1 text-[13px]" style={{ maxHeight: height }}>
+        <ul role="tree" aria-label="Scope" className="overflow-y-auto py-1 text-sm-dense" style={{ maxHeight: height }}>
           {rows.length === 0 && <li className="px-3 py-2 text-xs text-muted">No resource matches.</li>}
           {rows.map(({ node, depth, hasChildren }) => {
             const heading = node.kind === "heading";
@@ -245,7 +245,7 @@ export function ScopePicker({ idx, value, onChange, height = 260 }: { idx: Scope
                   {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                 </button>
                 {heading ? (
-                  <span className="py-1 text-[11px] font-medium tracking-wide text-muted uppercase">{node.name}</span>
+                  <span className="py-1 text-2xs font-medium tracking-wide text-muted uppercase">{node.name}</span>
                 ) : (
                   <button
                     type="button"

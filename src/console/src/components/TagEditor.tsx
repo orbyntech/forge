@@ -16,7 +16,7 @@ export function TagChips({ tags }: { tags: string[] | undefined }) {
   return (
     <span className="inline-flex flex-wrap gap-1">
       {tags.map((t) => (
-        <span key={t} className="rounded border border-line bg-panel-2 px-1.5 py-px text-[11px] text-muted">
+        <span key={t} className="rounded border border-line bg-panel-2 px-1.5 py-px text-2xs text-muted">
           {t}
         </span>
       ))}

@@ -499,7 +499,7 @@ function OnboardingRun({ jobId }: { jobId: string }) {
     typeof job?.state?.server_id === "string" ? job.state.server_id : undefined;
   return (
     <div className="space-y-4">
-      <p className="flex items-center gap-2 text-[13px] text-muted">
+      <p className="flex items-center gap-2 text-sm-dense text-muted">
         <ShieldCheck className="size-4 shrink-0 text-ok" /> The credential is
         sealed in the vault and used only by this job. You can leave this page;
         the install continues and stays under Nodes and Jobs.

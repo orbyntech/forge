@@ -42,7 +42,7 @@ export function SshAccess({ node }: { node: Server }) {
         ) : undefined
       }
     >
-      <div className="space-y-3 p-4 text-[13px]">
+      <div className="space-y-3 p-4 text-sm-dense">
         {ep && !editing && (
           <>
             <div className="flex items-center justify-between gap-3">

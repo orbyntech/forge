@@ -32,7 +32,7 @@ export function ServiceRoutes({ app, onExpose, className = "" }: { app: Service;
   const fan = `${replicas} replica${replicas === 1 ? "" : "s"}${standbys ? ` + ${standbys} standby` : ""}`;
   return (
     <section className={`rounded-md border border-line ${className}`} aria-label="Routes">
-      <header className="flex items-center gap-1.5 border-b border-line px-3 py-1.5 text-[11px] font-semibold tracking-wide text-faint uppercase">
+      <header className="flex items-center gap-1.5 border-b border-line px-3 py-1.5 text-2xs font-semibold tracking-wide text-faint uppercase">
         <Waypoints className="size-3.5" aria-hidden /> Routes
         {routes.length > 0 && <span className="font-normal normal-case tracking-normal">{routes.length} endpoint{routes.length === 1 ? "" : "s"} · Nginx fans out to {fan}</span>}
         {onExpose && routes.length > 0 && (
@@ -75,7 +75,7 @@ export function ServiceRoutes({ app, onExpose, className = "" }: { app: Service;
                   {domains.length > 1 && <span className="shrink-0 text-faint">+{domains.length - 1}</span>}
                 </IngressLink>
                 <ArrowRight className="size-3 shrink-0 text-faint" aria-hidden />
-                <span className="font-mono text-[11px] tabular-nums text-muted" title="Port Nginx forwards to on each node">
+                <span className="font-mono text-2xs tabular-nums text-muted" title="Port Nginx forwards to on each node">
                   :{port && port.kind === "app" && port.port ? port.port : "—"}
                 </span>
                 <span className="text-muted" title={asStandby ? "This service is a standby target: used only when every active target is down" : `Nginx spreads requests over the replicas: ${balanceLabel(spec.balance)}`}>

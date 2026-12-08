@@ -34,7 +34,7 @@ export function ServiceOpen({ app, nodes }: { app: Service; nodes: Server[] }) {
   return (
     <>
       {urls.length === 1 && urls[0] ? (
-        <a href={urls[0].url} target="_blank" rel="noopener noreferrer" title={urls[0].url} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 text-[13px] font-medium hover:border-accent/60 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent">
+        <a href={urls[0].url} target="_blank" rel="noopener noreferrer" title={urls[0].url} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 text-sm-dense font-medium hover:border-accent/60 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent">
           <ExternalLink className="size-4" /> Open console
         </a>
       ) : urls.length > 1 ? (

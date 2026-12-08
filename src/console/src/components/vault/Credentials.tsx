@@ -142,7 +142,7 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
                 <tr key={i.id} {...rm.rowProps(actions, `Actions for ${i.name}`)}>
                   <Td>
                     <div className="font-medium">{i.name}</div>
-                    {i.url && <div className="max-w-[240px] truncate font-mono text-[11px] text-faint">{i.url}</div>}
+                    {i.url && <div className="max-w-[240px] truncate font-mono text-2xs text-faint">{i.url}</div>}
                   </Td>
                   <Td>
                     {i.username ? (
@@ -388,7 +388,7 @@ function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; pres
           </div>
         </Field>
         <Field label="Notes" hint="Not encrypted: do not put secrets here.">
-          <TextArea rows={3} maxLength={4000} className="font-sans text-[13px]" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+          <TextArea rows={3} maxLength={4000} className="font-sans text-sm-dense" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
         </Field>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>

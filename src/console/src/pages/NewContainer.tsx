@@ -232,10 +232,10 @@ export function NewContainer() {
           </Section>
 
           <details open={advancedSet || undefined} className="group overflow-hidden rounded-lg border border-line bg-panel shadow-sm">
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 bg-panel-2 px-4 py-2 text-[13px] font-semibold select-none group-open:border-b group-open:border-line">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 bg-panel-2 px-4 py-2 text-sm-dense font-semibold select-none group-open:border-b group-open:border-line">
               <ChevronRight className="size-3.5 text-faint transition-transform group-open:rotate-90" />
               Advanced
-              <span className="text-[11px] font-normal text-faint">Labels, folder</span>
+              <span className="text-2xs font-normal text-faint">Labels, folder</span>
             </summary>
             <div className="space-y-3 p-4">
               <Rows
@@ -267,10 +267,10 @@ export function NewContainer() {
         </div>
 
         <aside aria-label="Summary" className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel shadow-sm lg:sticky lg:top-4">
-          <h2 className="border-b border-line bg-panel-2 px-4 py-2 text-[11px] font-semibold tracking-wider text-faint uppercase">Summary</h2>
+          <h2 className="border-b border-line bg-panel-2 px-4 py-2 text-2xs font-semibold tracking-wider text-faint uppercase">Summary</h2>
           <dl className="space-y-1 px-4 py-3 text-xs">
             <Line k="Stack">
-              <span className="font-mono text-[11px]" title={stackName || undefined}>
+              <span className="font-mono text-2xs" title={stackName || undefined}>
                 {stackName || "—"}
               </span>
             </Line>
@@ -281,12 +281,12 @@ export function NewContainer() {
               <span title={envName}>{envName ?? "—"}</span>
             </Line>
             <Line k="Image">
-              <span className="font-mono text-[11px]" title={image.trim() || undefined}>
+              <span className="font-mono text-2xs" title={image.trim() || undefined}>
                 {image.trim() || "—"}
               </span>
             </Line>
             <Line k="Folder">
-              <span className="font-mono text-[11px]" title={folder}>
+              <span className="font-mono text-2xs" title={folder}>
                 {folder}
               </span>
             </Line>
@@ -297,7 +297,7 @@ export function NewContainer() {
                 <span className="flex flex-wrap gap-1">
                   {ports.map((p, i) => (
                     <Badge key={i} tone={p.public ? "warn" : "muted"}>
-                      <span className="font-mono text-[11px] tabular-nums">
+                      <span className="font-mono text-2xs tabular-nums">
                         {p.host || p.container || "?"}→{p.container || "?"}/{p.protocol}
                       </span>
                     </Badge>
@@ -313,18 +313,18 @@ export function NewContainer() {
               <span className="tabular-nums">{volumes.length || "—"}</span>
             </Line>
             <Line k="Restart">
-              <span className="font-mono text-[11px]">{restart}</span>
+              <span className="font-mono text-2xs">{restart}</span>
             </Line>
             <Line k="Limits">
-              <span className="font-mono text-[11px] tabular-nums">{cpus || memory ? `${cpus ? `${cpus} CPU` : "—"} · ${memory ? `${memory} MiB` : "—"}` : "—"}</span>
+              <span className="font-mono text-2xs tabular-nums">{cpus || memory ? `${cpus ? `${cpus} CPU` : "—"} · ${memory ? `${memory} MiB` : "—"}` : "—"}</span>
             </Line>
           </dl>
-          {missing.length > 0 && <p className="mx-4 mb-3 text-[11px] text-warn">Still needed: {missing.join(", ")}.</p>}
+          {missing.length > 0 && <p className="mx-4 mb-3 text-2xs text-warn">Still needed: {missing.join(", ")}.</p>}
         </aside>
       </div>
 
       <ActionBar note={why ? <span className="text-warn">{why}</span> : "Forge saves it as a compose stack; edit it later like any other stack."}>
-        <label className="flex items-center gap-1.5 text-[13px]" title="Unticked: save the stack without deploying it.">
+        <label className="flex items-center gap-1.5 text-sm-dense" title="Unticked: save the stack without deploying it.">
           <input type="checkbox" checked={start} onChange={(e) => set({ start: e.target.checked })} /> Start now
         </label>
         <Link to="/stacks">

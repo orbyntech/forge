@@ -18,8 +18,8 @@ export function Section({ title, note, children }: { title: string; note?: React
   return (
     <section className="overflow-hidden rounded-lg border border-line bg-panel shadow-sm">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 border-b border-line bg-panel-2 px-4 py-2">
-        <h2 className="text-[13px] font-semibold">{title}</h2>
-        {note && <span className="min-w-0 text-[11px] text-faint">{note}</span>}
+        <h2 className="text-sm-dense font-semibold">{title}</h2>
+        {note && <span className="min-w-0 text-2xs text-faint">{note}</span>}
       </div>
       <div className="space-y-3 p-4">{children}</div>
     </section>
@@ -34,7 +34,7 @@ export function Rows<T>({ label, hint, empty, rows, onChange, blank, render }: {
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="text-xs font-medium text-muted">{label}</span>
-          {hint && <p className="text-[11px] text-faint">{hint}</p>}
+          {hint && <p className="text-2xs text-faint">{hint}</p>}
         </div>
         <button type="button" onClick={() => onChange([...rows, { ...blank }])} className="inline-flex shrink-0 items-center gap-1 rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:bg-panel-2 hover:text-accent">
           <Plus className="size-3.5" /> Add {label.toLowerCase().replace(/s$/, "")}

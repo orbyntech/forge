@@ -11,7 +11,7 @@ export function UploadIndicator({ queue, onOpen }: { queue: ReturnType<typeof us
       type="button"
       onClick={onOpen}
       title="Show uploads"
-      className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] tabular-nums transition hover:bg-panel-2 focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none ${failed && !pending ? "border-bad text-bad" : "border-line text-muted"}`}
+      className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 font-mono text-2xs tabular-nums transition hover:bg-panel-2 focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none ${failed && !pending ? "border-bad text-bad" : "border-line text-muted"}`}
     >
       {pending ? <Loader2 className="size-3.5 animate-spin text-accent" /> : <X className="size-3.5" />}
       {pending ? `${pending} uploading · ${pct}%` : ""}

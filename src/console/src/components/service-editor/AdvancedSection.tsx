@@ -41,7 +41,7 @@ const parseLabels = (t: string): [string, string][] =>
 export function AdvancedSection({ value, set, onReplace, yaml, facts }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void; onReplace: (v: ServiceInput) => void; yaml: boolean; facts: { unit: string; user: string } }) {
   if (value.runtime === "systemd") {
     return (
-      <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
+      <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm-dense">
         <dt className="text-muted">systemd unit</dt>
         <dd className="min-w-0 truncate select-all" title={facts.unit}>
           <Mono>{facts.unit}</Mono>

@@ -75,7 +75,7 @@ export function StatusTags({
       </Tag>
       {i.last_error && (
         <span
-          className="block max-w-[240px] truncate text-[11px] text-bad"
+          className="block max-w-[240px] truncate text-2xs text-bad"
           title={i.last_error}
         >
           {i.last_error}

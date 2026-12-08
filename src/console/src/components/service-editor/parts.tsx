@@ -13,7 +13,7 @@ export function SectionCard({ meta, status, messages, actions, children }: { met
     <section id={sectionDomId(meta.id)} aria-labelledby={`${sectionDomId(meta.id)}-title`} className="scroll-mt-4 rounded-lg border border-line bg-panel">
       <header className="card-head flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg border-b border-line px-4 py-2.5">
         <Icon className="size-4 shrink-0 text-accent" aria-hidden />
-        <h3 id={`${sectionDomId(meta.id)}-title`} className="text-[13px] font-semibold">
+        <h3 id={`${sectionDomId(meta.id)}-title`} className="text-sm-dense font-semibold">
           {meta.label}
         </h3>
         <StatusMark status={status} />
@@ -97,7 +97,7 @@ export function ListEditor({ label, values, onChange, placeholder, validate, add
             return (
               // Index keys: rows have no identity of their own, and order is the value.
               <li key={i} className="flex items-center gap-2 px-2 py-1">
-                <span className="w-5 shrink-0 text-right font-mono text-[11px] text-faint tabular-nums">{i + 1}</span>
+                <span className="w-5 shrink-0 text-right font-mono text-2xs text-faint tabular-nums">{i + 1}</span>
                 <Input
                   aria-label={`${label} ${i + 1}`}
                   aria-invalid={bad || undefined}
@@ -127,7 +127,7 @@ export function Check({ checked, onChange, label, hint }: { checked: boolean; on
     <label className="flex items-start gap-2">
       <input type="checkbox" className="mt-0.5" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span className="min-w-0">
-        <span className="text-[13px]">{label}</span>
+        <span className="text-sm-dense">{label}</span>
         {hint && <span className="block text-xs text-faint">{hint}</span>}
       </span>
     </label>
@@ -199,7 +199,7 @@ export function RowsEditor<T>({ label, rows, onChange, blank, addLabel, render, 
           {rows.map((r, i) => (
             // Index keys: rows have no identity of their own.
             <li key={i} className="flex min-w-0 items-center gap-2 px-2 py-1">
-              <span className="w-5 shrink-0 text-right font-mono text-[11px] text-faint tabular-nums">{i + 1}</span>
+              <span className="w-5 shrink-0 text-right font-mono text-2xs text-faint tabular-nums">{i + 1}</span>
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:flex-nowrap">{render(r, (n) => onChange(rows.map((x, j) => (j === i ? n : x))), i)}</div>
               <IconButton type="button" label={`Remove ${label.toLowerCase()} ${i + 1}`} className="size-7 hover:text-bad" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
                 <Trash2 className="size-3.5" />

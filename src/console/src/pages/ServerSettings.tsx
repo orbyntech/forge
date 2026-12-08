@@ -473,7 +473,7 @@ const SOURCE_LABEL: Record<PublicAddressView["source"], string> = {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[180px_1fr] gap-3 px-4 py-2 text-[13px]">
+    <div className="grid grid-cols-[180px_1fr] gap-3 px-4 py-2 text-sm-dense">
       <span className="text-muted">{label}</span>
       <span className="min-w-0 break-all">{children}</span>
     </div>
@@ -495,7 +495,7 @@ export function ServerSettings() {
       <SettingsTabs />
       {denied ? (
         <Panel title="Server settings">
-          <p className="p-4 text-[13px] text-muted">
+          <p className="p-4 text-sm-dense text-muted">
             Only platform administrators can see and change server settings.
           </p>
         </Panel>

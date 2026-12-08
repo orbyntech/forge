@@ -142,15 +142,15 @@ export function ForgeUpdates() {
             <Skeleton rows={3} />
           ) : (
             <>
-              <dl className="grid grid-cols-1 gap-x-6 px-4 py-2 text-[13px] sm:grid-cols-2">
+              <dl className="grid grid-cols-1 gap-x-6 px-4 py-2 text-sm-dense sm:grid-cols-2">
                 <Line k="Running">
-                  <span className="font-mono text-[11px] tabular-nums">{current || "—"}</span>
-                  {s?.target && <span className="ml-1.5 font-mono text-[11px] text-faint">{s.target}</span>}
+                  <span className="font-mono text-2xs tabular-nums">{current || "—"}</span>
+                  {s?.target && <span className="ml-1.5 font-mono text-2xs text-faint">{s.target}</span>}
                 </Line>
                 <Line k="Latest">
                   {s?.latest ? (
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="font-mono text-[11px] tabular-nums">{s.latest.version}</span>
+                      <span className="font-mono text-2xs tabular-nums">{s.latest.version}</span>
                       {s.available ? <Badge tone="accent">newer</Badge> : <Badge tone="ok">installed</Badge>}
                     </span>
                   ) : (
@@ -159,7 +159,7 @@ export function ForgeUpdates() {
                 </Line>
                 <Line k="Feed">
                   {s?.feed_url ? (
-                    <span className="block truncate font-mono text-[11px] select-all" title={s.feed_url}>
+                    <span className="block truncate font-mono text-2xs select-all" title={s.feed_url}>
                       {s.feed_url}
                     </span>
                   ) : (
@@ -194,7 +194,7 @@ export function ForgeUpdates() {
           {rel.isLoading && allowedToTry ? (
             <Skeleton rows={3} />
           ) : !releases.length ? (
-            <p className="px-4 py-3 text-[13px] text-muted">{allowedToTry ? "No newer release is available. Check now to ask the feed again." : "—"}</p>
+            <p className="px-4 py-3 text-sm-dense text-muted">{allowedToTry ? "No newer release is available. Check now to ask the feed again." : "—"}</p>
           ) : (
             <div className="space-y-3 p-4">
               <div className="flex flex-wrap items-end gap-3">
@@ -212,9 +212,9 @@ export function ForgeUpdates() {
                 </div>
                 {selected && (
                   <div className="flex min-w-0 items-center gap-2 pb-1.5 text-xs text-muted">
-                    <span className="font-mono text-[11px] tabular-nums">{current || "—"}</span>
+                    <span className="font-mono text-2xs tabular-nums">{current || "—"}</span>
                     <ArrowRight className="size-3.5 shrink-0" />
-                    <span className="font-mono text-[11px] text-fg tabular-nums">{selected.version}</span>
+                    <span className="font-mono text-2xs text-fg tabular-nums">{selected.version}</span>
                     {selected === newer[0] && <Badge tone="accent">latest</Badge>}
                     {published(selected) && <span title={time(published(selected))}>published {ago(published(selected))}</span>}
                     {webUrl(selected.url) && (
@@ -238,7 +238,7 @@ export function ForgeUpdates() {
                     <div className="mb-1 font-medium text-fg">What will be updated</div>
                     <ol className="list-decimal space-y-0.5 pl-4 text-muted">
                       <li>
-                        <span className="font-mono text-[11px]">forge-server</span> and <span className="font-mono text-[11px]">forge-plugin-runner</span> on this host
+                        <span className="font-mono text-2xs">forge-server</span> and <span className="font-mono text-2xs">forge-plugin-runner</span> on this host
                         {s?.target ? ` (${s.target})` : ""}; a few seconds offline.
                       </li>
                       <li>Agent binaries served to nodes you add or update afterwards.</li>
@@ -407,7 +407,7 @@ function ApplyDialog({
   return (
     <Modal open={open} onOpenChange={close} title={`Update Forge to ${release.version}?`} description={`You run ${current || "—"}. Upgrades only; you can't go back from the console.`} wide>
       {running || state === "failed" ? (
-        <div className="space-y-3 text-[13px]">
+        <div className="space-y-3 text-sm-dense">
           <ol className="space-y-1">
             {STAGES.map((st, i) => {
               const done = reconnected || (stageIdx >= 0 && i < stageIdx);
@@ -445,7 +445,7 @@ function ApplyDialog({
         </div>
       ) : (
         <form
-          className="space-y-3 text-[13px]"
+          className="space-y-3 text-sm-dense"
           onSubmit={(e) => {
             e.preventDefault();
             if (typed.trim() === release.version) void start();

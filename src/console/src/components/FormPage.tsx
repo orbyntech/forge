@@ -133,7 +133,7 @@ export function FormSection({ id, title, description, icon: Icon, tone, children
           <Icon className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 id={`${sectionDom(id)}-t`} className="text-[13px] font-semibold">
+          <h2 id={`${sectionDom(id)}-t`} className="text-sm-dense font-semibold">
             {title}
           </h2>
           {description && <p className="text-xs text-muted">{description}</p>}
@@ -175,7 +175,7 @@ export function ChoiceCards<T extends string>({ label, value, onChange, options,
               <o.icon className="size-4" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium">
+              <span className="flex flex-wrap items-center gap-1.5 text-sm-dense font-medium">
                 {o.title}
                 {o.badge}
               </span>
@@ -216,7 +216,7 @@ export function SummaryRow({ label, children, mono }: { label: string; children:
   return (
     <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2 text-xs">
       <span className="text-muted">{label}</span>
-      <span className={`min-w-0 break-all ${mono ? "font-mono text-[11px] tabular-nums" : ""}`}>{children ?? "—"}</span>
+      <span className={`min-w-0 break-all ${mono ? "font-mono text-2xs tabular-nums" : ""}`}>{children ?? "—"}</span>
     </div>
   );
 }

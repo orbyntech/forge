@@ -79,7 +79,7 @@ export function CheckDropdown({
           aria-label={`${label}: ${text}`}
           className={`press flex h-7 ${width} max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-panel px-2.5 text-left text-xs hover:border-faint/60 focus-visible:outline-2 focus-visible:outline-accent aria-expanded:border-accent ${value.length ? "border-accent/60" : "border-line"}`}
         >
-          <span className={`min-w-0 flex-1 truncate ${value.length ? "" : "text-muted"} ${value.length === 1 && first?.mono ? "font-mono text-[11px]" : ""}`} title={text}>
+          <span className={`min-w-0 flex-1 truncate ${value.length ? "" : "text-muted"} ${value.length === 1 && first?.mono ? "font-mono text-2xs" : ""}`} title={text}>
             {text}
           </span>
           {value.length > 0 && (
@@ -107,7 +107,7 @@ export function CheckDropdown({
               placeholder={`Search ${noun}`}
               aria-label={`Search ${noun}`}
               data-bare
-              className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+              className="min-w-0 flex-1 bg-transparent text-sm-dense outline-none placeholder:text-faint"
             />
           </div>
           <div role="listbox" aria-multiselectable={!single} aria-label={label} className="max-h-80 overflow-auto py-1">
@@ -120,7 +120,7 @@ export function CheckDropdown({
                     <div className="flex w-full items-center gap-2 px-2.5 pt-2 pb-1">
                       <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase ${groupClass?.(g) ?? "bg-panel-2 text-muted"}`}>{g}</span>
                       {!single && items.length > 1 && (
-                        <button type="button" onClick={() => toggleGroup(items)} className="ml-auto rounded px-1 text-[11px] text-faint hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
+                        <button type="button" onClick={() => toggleGroup(items)} className="ml-auto rounded px-1 text-2xs text-faint hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
                           {all ? "Clear group" : "Select group"}
                         </button>
                       )}
@@ -133,7 +133,7 @@ export function CheckDropdown({
                       role="option"
                       aria-selected={chosen.has(o.value)}
                       onClick={() => toggle(o.value)}
-                      className="flex w-full items-center gap-2 px-2.5 py-1 text-left text-[13px] hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none"
+                      className="flex w-full items-center gap-2 px-2.5 py-1 text-left text-sm-dense hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none"
                     >
                       <span className={`grid size-3.5 shrink-0 place-items-center border ${single ? "rounded-full" : "rounded-sm"} ${chosen.has(o.value) ? "border-accent bg-accent text-bg" : "border-line-strong"}`}>
                         {chosen.has(o.value) && <Check className="size-3" />}
@@ -142,7 +142,7 @@ export function CheckDropdown({
                       <span className={`min-w-0 flex-1 truncate ${o.mono ? "font-mono text-xs" : ""}`} title={o.label}>
                         {o.label}
                       </span>
-                      {o.count !== undefined && <span className="font-mono text-[11px] text-faint tabular-nums">{o.count.toLocaleString()}</span>}
+                      {o.count !== undefined && <span className="font-mono text-2xs text-faint tabular-nums">{o.count.toLocaleString()}</span>}
                     </button>
                   ))}
                 </div>

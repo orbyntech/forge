@@ -168,15 +168,15 @@ export function GrantList({ grants, showNode, rootLabel, onChanged }: { grants: 
           <tr key={g.id}>
             <Td>
               <div className="font-medium">{g.name}</div>
-              <div className="font-mono text-[11px] text-faint">{g.id}</div>
+              <div className="font-mono text-2xs text-faint">{g.id}</div>
             </Td>
             {showNode && <Td>{g.server_name ?? g.server_id}</Td>}
             <Td className="text-muted">{g.roots.map(label).join(", ")}</Td>
             <Td className="text-muted">{permissions(g)}</Td>
             <Td className="text-muted">
               <div>{time(g.created_at)}</div>
-              <div className="text-[11px] text-faint">by {g.created_by}</div>
-              {g.owner && g.owner !== g.created_by && <div className="text-[11px] text-faint">owner {g.owner}</div>}
+              <div className="text-2xs text-faint">by {g.created_by}</div>
+              {g.owner && g.owner !== g.created_by && <div className="text-2xs text-faint">owner {g.owner}</div>}
             </Td>
             <Td>
               {g.never_expires ? (

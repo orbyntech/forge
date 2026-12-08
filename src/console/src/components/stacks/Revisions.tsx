@@ -16,7 +16,7 @@ export function DiffView({ before, after, height = 380 }: { before: string; afte
   if (!counts.added && !counts.removed) return <p className="rounded-md border border-line px-3 py-4 text-center text-xs text-muted">No differences.</p>;
   return (
     <div className="space-y-1">
-      <div className="font-mono text-[11px] tabular-nums">
+      <div className="font-mono text-2xs tabular-nums">
         <span className="text-ok">+{counts.added}</span> <span className="text-bad">-{counts.removed}</span>
       </div>
       <CodeDiff before={before} after={after} lang="yaml" height={height} aria-label="Changes" />
@@ -49,11 +49,11 @@ export function RevisionsPanel({ d, onRollback }: { d: StackDetail; onRollback: 
                   <span className="font-mono text-xs font-medium tabular-nums">r{r.revision}</span>
                   {r.revision === d.stack.revision && <Badge tone="accent">latest</Badge>}
                   {r.revision === d.stack.deployed_revision && <Badge tone="ok">deployed</Badge>}
-                  <span className="ml-auto text-[11px] text-faint" title={time(r.created_at)}>
+                  <span className="ml-auto text-2xs text-faint" title={time(r.created_at)}>
                     {ago(r.created_at)}
                   </span>
                 </div>
-                <div className="truncate text-[11px] text-muted" title={r.note ?? undefined}>
+                <div className="truncate text-2xs text-muted" title={r.note ?? undefined}>
                   {r.note ?? <span className="text-faint">no note</span>}
                 </div>
                 <div className="truncate font-mono text-[10.5px] text-faint" title={`sha256 ${r.sha256}`}>

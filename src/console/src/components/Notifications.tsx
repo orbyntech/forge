@@ -157,12 +157,12 @@ export function Notifications() {
             align="end"
             sideOffset={6}
             collisionPadding={8}
-            className="z-50 flex w-[min(360px,calc(100vw-16px))] flex-col rounded-lg border border-line bg-panel text-[13px] shadow-[var(--shadow-pop)] outline-none"
+            className="z-50 flex w-[min(360px,calc(100vw-16px))] flex-col rounded-lg border border-line bg-panel text-sm-dense shadow-[var(--shadow-pop)] outline-none"
           >
             <div className="flex items-center gap-2 border-b border-line px-3 py-2">
               <span className="font-semibold">Notifications</span>
               {items.length > 0 && (
-                <span className="rounded bg-panel-2 px-1.5 font-mono text-[11px] text-muted tabular-nums" title={`${unread} unread of ${items.length}`}>
+                <span className="rounded bg-panel-2 px-1.5 font-mono text-2xs text-muted tabular-nums" title={`${unread} unread of ${items.length}`}>
                   {unread}/{items.length}
                 </span>
               )}
@@ -216,7 +216,7 @@ export function Notifications() {
                               {i.title}
                             </Link>
                           )}
-                          <span className="ml-auto shrink-0 font-mono text-[11px] text-faint tabular-nums" title={time(i.at)}>
+                          <span className="ml-auto shrink-0 font-mono text-2xs text-faint tabular-nums" title={time(i.at)}>
                             {i.at ? ago(i.at) : "—"}
                           </span>
                           <span aria-label={isRead ? undefined : "Unread"} className={`size-1.5 shrink-0 self-center rounded-full ${isRead ? "bg-transparent" : "bg-accent"}`} />

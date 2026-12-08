@@ -21,7 +21,7 @@ function ParamInput({ p, value, onChange }: { p: PackageParam; value: string; on
       );
     case "bool":
       return (
-        <label className="flex items-center gap-2 text-[13px]">
+        <label className="flex items-center gap-2 text-sm-dense">
           <input type="checkbox" checked={value === "true"} onChange={(e) => onChange(String(e.target.checked))} />
           {p.must_accept ? "Accept" : "Enabled"}
         </label>
@@ -140,7 +140,7 @@ export function InstallWizard({
         {STEPS.map((s, i) => (
           <li key={s} className="flex items-center gap-2">
             <span
-              className={`grid size-6 place-items-center rounded-full border text-[11px] font-semibold ${
+              className={`grid size-6 place-items-center rounded-full border text-2xs font-semibold ${
                 i < step ? "border-ok bg-ok-soft text-ok" : i === step ? "border-accent bg-accent-soft text-accent" : "border-line text-faint"
               }`}
             >
@@ -154,7 +154,7 @@ export function InstallWizard({
 
       {started ? (
         <div className="space-y-4">
-          <p className="text-[13px] text-muted">
+          <p className="text-sm-dense text-muted">
             Installing {pkg.name} {version}. Each node has its own tab with the job's steps and the recipe output as it runs. You can close this window; the installs continue, and the output stays in Jobs.
           </p>
           <NodeJobTabs jobs={started} />
@@ -197,7 +197,7 @@ export function InstallWizard({
 
       {step === 1 && (
         <div className="space-y-2">
-          <p className="text-[13px] text-muted">Pick every node that should run {pkg.name}. Each node gets its own durable job.</p>
+          <p className="text-sm-dense text-muted">Pick every node that should run {pkg.name}. Each node gets its own durable job.</p>
           <ul className="max-h-[50vh] divide-y divide-line overflow-y-auto rounded-lg border border-line">
             {rows.map(({ n, missing, existing, osOk, ok }) => (
               <li key={n.id}>
@@ -235,7 +235,7 @@ export function InstallWizard({
       )}
 
       {step === 2 && (
-        <div className="space-y-3 text-[13px]">
+        <div className="space-y-3 text-sm-dense">
           <dl className="grid grid-cols-[140px_1fr] gap-y-1.5">
             <dt className="text-muted">Package</dt>
             <dd>

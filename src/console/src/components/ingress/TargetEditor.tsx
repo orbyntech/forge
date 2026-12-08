@@ -161,7 +161,7 @@ export function TargetEditor({
       <div className="flex items-end justify-between gap-3">
         <div>
           <div className="text-xs font-medium text-muted">{label}</div>
-          {hint && <div className="text-[11px] text-faint">{hint}</div>}
+          {hint && <div className="text-2xs text-faint">{hint}</div>}
         </div>
         <div className="flex shrink-0 gap-1">
           {(Object.keys(KINDS) as Target["kind"][]).map((k) => {
@@ -200,7 +200,7 @@ export function TargetEditor({
             const warn = r === "unknown service" || r === "unknown node" || r === "unknown cluster" || r.startsWith("not placed") || r === "use host:port";
             return (
               <div key={rowKeys.keys[i]} className="flex flex-wrap items-center gap-2 px-2 py-1.5 sm:flex-nowrap">
-                <span className={`inline-flex w-[76px] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${K.tone}`}>
+                <span className={`inline-flex w-[76px] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium ${K.tone}`}>
                   <K.icon className="size-3" /> {K.label}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -249,7 +249,7 @@ export function TargetEditor({
                   </div>
                 )}
                 {r && (
-                  <span className={`inline-flex shrink-0 items-center gap-1 text-[11px] ${warn ? "text-warn" : "text-faint"}`}>
+                  <span className={`inline-flex shrink-0 items-center gap-1 text-2xs ${warn ? "text-warn" : "text-faint"}`}>
                     <ArrowRight className="size-3" /> {r}
                   </span>
                 )}

@@ -69,7 +69,7 @@ export function SwarmObjects({ clusterId }: { clusterId: string }) {
           Create a {noun} from a value or a vault item, then reference it from a stack's compose file as an external {noun}.
         </Empty>
       ) : (
-        <ul className="divide-y divide-line text-[13px]">
+        <ul className="divide-y divide-line text-sm-dense">
           {[...groups.entries()].map(([name, versions]) => (
             <li key={name} className="px-3 py-2">
               <div className="flex min-w-0 items-center gap-2">
@@ -84,9 +84,9 @@ export function SwarmObjects({ clusterId }: { clusterId: string }) {
               <ul className="mt-1 space-y-0.5">
                 {versions.map((o, i) => (
                   <li key={o.docker_name} className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
-                    <span className="w-10 font-mono text-[11px] text-muted tabular-nums">v{o.version || "—"}</span>
+                    <span className="w-10 font-mono text-2xs text-muted tabular-nums">v{o.version || "—"}</span>
                     {i === 0 && <Badge tone="accent">latest</Badge>}
-                    <span className="max-w-64 truncate font-mono text-[11px] text-faint select-all" title={o.docker_name}>
+                    <span className="max-w-64 truncate font-mono text-2xs text-faint select-all" title={o.docker_name}>
                       {o.docker_name}
                     </span>
                     <span className="text-faint" title={o.created_at ? time(o.created_at) : undefined}>
@@ -130,7 +130,7 @@ export function SwarmObjects({ clusterId }: { clusterId: string }) {
               onError: (e) => toast(errorText(e), "error"),
             })
           }
-          body={<p className="text-[13px]">Removes every older {noun} version that no service uses. The latest version of each name and anything in use stay.</p>}
+          body={<p className="text-sm-dense">Removes every older {noun} version that no service uses. The latest version of each name and anything in use stay.</p>}
         />
       )}
     </Panel>
@@ -159,7 +159,7 @@ function RemoveObject({ clusterId, o, onClose }: { clusterId: string; o: SwarmOb
           },
         )
       }
-      body={<p className="text-[13px]">Version {o.version} of {o.name} is deleted from the swarm. A stack that still names it fails its next deploy.</p>}
+      body={<p className="text-sm-dense">Version {o.version} of {o.name} is deleted from the swarm. A stack that still names it fails its next deploy.</p>}
     />
   );
 }

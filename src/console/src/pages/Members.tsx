@@ -179,9 +179,9 @@ export function Members() {
 
       <div className="mb-4 flex gap-1 border-b border-line">
         {tabs.map(([id, label, n]) => (
-          <button key={id} onClick={() => setTab(id)} className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
+          <button key={id} onClick={() => setTab(id)} className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm-dense ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
             {label}
-            {n !== null && <span className="rounded bg-panel-2 px-1 text-[11px] text-faint tabular-nums">{n}</span>}
+            {n !== null && <span className="rounded bg-panel-2 px-1 text-2xs text-faint tabular-nums">{n}</span>}
           </button>
         ))}
       </div>
@@ -292,7 +292,7 @@ export function Members() {
           </div>
           <Panel title="What each role can do" description="Enforced by the server's Cedar policies. Actions marked with a shield also need an MFA-verified session.">
             <div className="overflow-x-auto">
-              <table className="w-full text-[13px]">
+              <table className="w-full text-sm-dense">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-faint">
                     <th className="px-4 py-2 font-medium">Permission</th>
@@ -308,7 +308,7 @@ export function Members() {
                     <Fragment key={a.id}>
                       {a.group !== ACTIONS[i - 1]?.group && (
                         <tr key={`g-${a.group}`}>
-                          <td colSpan={ROLES.length + 1} className="bg-panel-2/50 px-4 py-1.5 text-[11px] font-medium tracking-wide text-faint uppercase">
+                          <td colSpan={ROLES.length + 1} className="bg-panel-2/50 px-4 py-1.5 text-2xs font-medium tracking-wide text-faint uppercase">
                             {a.group}
                           </td>
                         </tr>
@@ -319,7 +319,7 @@ export function Members() {
                             {a.label}
                             {a.mfa && <ShieldCheck className="size-3.5 text-accent" aria-label="Needs MFA" />}
                           </div>
-                          <div className="font-mono text-[11px] text-faint">{a.id}</div>
+                          <div className="font-mono text-2xs text-faint">{a.id}</div>
                         </td>
                         {ROLES.map((r) => (
                           <td key={r.id} className="px-2 py-2 text-center">

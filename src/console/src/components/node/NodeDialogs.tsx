@@ -65,7 +65,7 @@ export function RevokeNodeDialog({
           );
         }}
       >
-        <div className="flex gap-3 rounded-lg border border-bad/30 bg-bad-soft p-3 text-[13px] text-fg">
+        <div className="flex gap-3 rounded-lg border border-bad/30 bg-bad-soft p-3 text-sm-dense text-fg">
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-bad" />
           {remove ? (
             <ul className="list-disc space-y-1 pl-4">
@@ -89,7 +89,7 @@ export function RevokeNodeDialog({
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} placeholder={node.hostname} autoFocus />
         </Field>
         {!devNoMfa && me && !me.mfa_enrolled && (
-          <p className="text-[13px] text-muted">
+          <p className="text-sm-dense text-muted">
             MFA is required here: set up an authenticator app in{" "}
             <Link to="/profile/$section" params={{ section: "security" }} className="text-accent hover:underline">
               Profile → Password &amp; security
@@ -112,7 +112,7 @@ export function RevokeNodeDialog({
             </div>
           </Field>
         )}
-        {error && <p className="text-[13px] text-bad">{error}</p>}
+        {error && <p className="text-sm-dense text-bad">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel

@@ -61,7 +61,7 @@ export function ClusterForm({ initial, mode = "default", onDone }: { initial?: C
         <div className="flex flex-wrap items-center gap-3">
           <ClusterBadge c={{ name: f.name || "?", abbr: f.abbr, icon: f.icon || null }} size={44} />
           <Input className="!w-24 shrink-0 text-center font-semibold uppercase" maxLength={4} value={f.abbr} onChange={(e) => setF({ ...f, abbr: e.target.value.replace(/[^a-z0-9]/gi, "").toUpperCase() })} placeholder={initials({ name: f.name || "?" })} aria-label="Abbreviation" />
-          <label className="cursor-pointer rounded-md border border-line px-3 py-1.5 text-[13px] hover:border-accent">
+          <label className="cursor-pointer rounded-md border border-line px-3 py-1.5 text-sm-dense hover:border-accent">
             Upload image
             <input
               type="file"
@@ -89,7 +89,7 @@ export function ClusterForm({ initial, mode = "default", onDone }: { initial?: C
         </div>
       </Field>
       <Field label="Description">
-        <TextArea rows={2} maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} className="font-sans text-[13px]" />
+        <TextArea rows={2} maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} className="font-sans text-sm-dense" />
       </Field>
       <Field label="Environment" hint="Optional: the stage this cluster serves.">
         <Select value={f.environment_id} onChange={(e) => setF({ ...f, environment_id: e.target.value })}>
@@ -197,7 +197,7 @@ export function Clusters() {
                         </Link>
                       </Td>
                       <Td className="py-1.5">
-                        <Link to="/nodes" search={{ cluster: c.id }} className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums hover:text-accent" title="Open this cluster's nodes">
+                        <Link to="/nodes" search={{ cluster: c.id }} className="inline-flex items-center gap-1.5 font-mono text-2xs tabular-nums hover:text-accent" title="Open this cluster's nodes">
                           <span className={`size-1.5 rounded-full ${healthOf(c) === "healthy" ? "bg-ok" : healthOf(c) === "degraded" ? "bg-warn" : "bg-faint"}`} aria-hidden />
                           {total ? `${online}/${total}` : "—"}
                         </Link>
@@ -282,7 +282,7 @@ export function Clusters() {
                 <ul className="flex flex-wrap gap-1">
                   {blocking.map((n) => (
                     <li key={n.id} className="max-w-full min-w-0">
-                      <Link to="/projects" search={{ sel: `env:${n.id}` }} className="block truncate rounded border border-line px-1.5 py-px font-mono text-[11px] text-fg hover:border-accent hover:text-accent" title={`Open ${n.name} in Projects`}>
+                      <Link to="/projects" search={{ sel: `env:${n.id}` }} className="block truncate rounded border border-line px-1.5 py-px font-mono text-2xs text-fg hover:border-accent hover:text-accent" title={`Open ${n.name} in Projects`}>
                         {n.name}
                       </Link>
                     </li>
@@ -348,7 +348,7 @@ function NewClusterMenu({ label = "New cluster", onDefault, onSwarm, onEmpty }: 
                 <k.icon className="size-4" aria-hidden />
               </span>
               <span className="min-w-0">
-                <span className="block text-[13px] font-medium">{k.title}</span>
+                <span className="block text-sm-dense font-medium">{k.title}</span>
                 <span className="mt-0.5 block text-xs text-muted">{k.text}</span>
               </span>
             </DropdownMenu.Item>

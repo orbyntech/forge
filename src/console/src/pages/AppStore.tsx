@@ -17,7 +17,7 @@ function RailItem({ active, onClick, icon: Icon, label, n }: { active: boolean; 
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition lg:w-full ${active ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
+      className={`flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm-dense transition lg:w-full ${active ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
     >
       <Icon className="size-4 shrink-0" />
       <span className="flex-1 truncate">{label}</span>
@@ -115,11 +115,11 @@ export function AppStore() {
                       </div>
                       <div className="truncate text-xs text-muted">{p.summary}</div>
                     </div>
-                    <div className="hidden w-44 shrink-0 text-[11px] text-faint md:block">
+                    <div className="hidden w-44 shrink-0 text-2xs text-faint md:block">
                       <div className="truncate">{p.versions.length > 1 ? `Versions ${p.versions.join(", ")}` : `Version ${p.versions[0]}`}</div>
                       {p.ports.length > 0 && <div className="truncate">ports {p.ports.join(", ")}</div>}
                     </div>
-                    <span className="hidden w-28 shrink-0 truncate text-[11px] text-faint lg:block" title={p.license}>
+                    <span className="hidden w-28 shrink-0 truncate text-2xs text-faint lg:block" title={p.license}>
                       {p.license}
                     </span>
                     <div className="flex shrink-0 gap-1.5">
@@ -160,8 +160,8 @@ export function AppStore() {
                         </div>
                       </div>
                     </div>
-                    <p className="mt-3 flex-1 text-[13px] text-muted">{p.summary}</p>
-                    <div className="mt-3 flex flex-wrap gap-1 text-[11px] text-faint">
+                    <p className="mt-3 flex-1 text-sm-dense text-muted">{p.summary}</p>
+                    <div className="mt-3 flex flex-wrap gap-1 text-2xs text-faint">
                       <span>{p.versions.length > 1 ? `Versions ${p.versions.join(", ")}` : `Version ${p.versions[0]}`}</span>
                       {p.ports.length > 0 && <span>· ports {p.ports.join(", ")}</span>}
                       {p.requires.length > 0 && <span>· needs {p.requires.join(", ")}</span>}
@@ -195,7 +195,7 @@ export function AppStore() {
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {catalog.data?.roadmap.map((r) => (
               <div key={r.name} className="rounded-lg border border-dashed border-line p-3">
-                <p className="text-[13px] font-medium">{r.name}</p>
+                <p className="text-sm-dense font-medium">{r.name}</p>
                 <p className="mt-0.5 text-xs text-muted">{r.description}</p>
               </div>
             ))}

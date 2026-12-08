@@ -60,7 +60,7 @@ export function ServiceSummary({ a, environmentName, nodeName }: { a: Service; e
           {deps.length ? (
             <span className="flex flex-wrap gap-1">
               {deps.map((d) => (
-                <span key={d.package} className="rounded bg-accent-soft px-1 text-[11px] leading-4 text-accent">
+                <span key={d.package} className="rounded bg-accent-soft px-1 text-2xs leading-4 text-accent">
                   {catalog.find((c) => c.id === d.package)?.name ?? d.package} {d.version}
                   {d.params?.flavor ? ` · ${d.params.flavor}` : ""}
                 </span>
@@ -83,7 +83,7 @@ export function ServiceSummary({ a, environmentName, nodeName }: { a: Service; e
       {container ? (
         <Meta label="Container">
           <span className="flex min-w-0 flex-col">
-            <span className="font-mono text-[11px] break-all">{facts.container}</span>
+            <span className="font-mono text-2xs break-all">{facts.container}</span>
             {deployed.length > 0 && (
               <span className="flex flex-wrap gap-x-3">
                 {deployed.map((i) => (
@@ -105,7 +105,7 @@ export function ServiceSummary({ a, environmentName, nodeName }: { a: Service; e
         <>
           <Meta label="systemd unit" value={facts.unit} mono copy={facts.unit} wrap />
           <Meta label="Runs as" wrap>
-            <span className="font-mono text-[11px]">{facts.user}</span>
+            <span className="font-mono text-2xs">{facts.user}</span>
             <span className="text-faint"> · its own system user, never root</span>
           </Meta>
           <Meta label="File root">

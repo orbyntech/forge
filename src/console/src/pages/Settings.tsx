@@ -113,7 +113,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
       {keys.isLoading ? (
         <Skeleton rows={2} />
       ) : unavailable ? (
-        <p className="px-4 py-3 text-[13px] text-muted">{why}</p>
+        <p className="px-4 py-3 text-sm-dense text-muted">{why}</p>
       ) : data?.error ? (
         <ErrorNote error={data.error} />
       ) : items.length === 0 ? (
@@ -125,7 +125,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
           {items.map((k) => (
             <li key={k.id} className="flex items-center gap-3 px-4 py-2" {...rm.rowProps(keyActions(k), `Actions for ${k.name}`)}>
               <Fingerprint className="size-3.5 shrink-0 text-muted" />
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={k.name}>
+              <span className="min-w-0 flex-1 truncate text-sm-dense font-medium" title={k.name}>
                 {k.name}
               </span>
               <span className="hidden shrink-0 text-xs text-muted sm:inline" title={time(k.created_at)}>
@@ -419,8 +419,8 @@ function AboutPanel() {
   return (
     <Panel title="About this control plane">
       <div className="space-y-3 p-4">
-        <div className="text-[13px]">
-          Version <span className="font-mono text-[11px] tabular-nums">{version.data?.version ?? "—"}</span> · API{" "}
+        <div className="text-sm-dense">
+          Version <span className="font-mono text-2xs tabular-nums">{version.data?.version ?? "—"}</span> · API{" "}
           {version.data?.api_versions?.length ? version.data.api_versions.join(", ") : "—"}
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -463,7 +463,7 @@ export function Settings() {
           </Panel>
           <Panel title="Appearance">
             <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-[13px] text-muted">Theme</span>
+              <span className="text-sm-dense text-muted">Theme</span>
               <Button onClick={toggleTheme}>
                 {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
                 {theme === "light" ? "Switch to dark" : "Switch to light"}
@@ -501,7 +501,7 @@ export function Settings() {
     default:
       body = !admin ? (
         <Panel title={current.label}>
-          <p className="px-4 py-3 text-[13px] text-muted">Workspace settings are for administrators. Ask one to change them.</p>
+          <p className="px-4 py-3 text-sm-dense text-muted">Workspace settings are for administrators. Ask one to change them.</p>
         </Panel>
       ) : current.id === "instance" ? (
         <>

@@ -75,7 +75,7 @@ export function Jobs() {
                         <div className={`truncate ${isBackground(j) ? "text-muted" : "font-medium"}`} title={title}>
                           {jobAction(j, names)}
                         </div>
-                        <div className="truncate font-mono text-[11px] text-faint">
+                        <div className="truncate font-mono text-2xs text-faint">
                           {j.kind} · {short(j.id)}
                         </div>
                       </div>
@@ -87,8 +87,8 @@ export function Jobs() {
                   <Td>
                     <JobStatusPill job={j} />
                   </Td>
-                  <Td className="font-mono text-[11px] text-muted tabular-nums">{duration(elapsed(j, now))}</Td>
-                  <Td className="font-mono text-[11px] tabular-nums">
+                  <Td className="font-mono text-2xs text-muted tabular-nums">{duration(elapsed(j, now))}</Td>
+                  <Td className="font-mono text-2xs tabular-nums">
                     {Math.min((j.attempts || 0) + 1, Math.max(1, j.max_attempts || 1))}/{Math.max(1, j.max_attempts || 1)}
                   </Td>
                   <Td className="whitespace-nowrap text-muted">
@@ -96,7 +96,7 @@ export function Jobs() {
                   </Td>
                   <Td className="max-w-xs">
                     {j.last_error ? (
-                      <span className={`block truncate font-mono text-[11px] ${j.status === "failed" ? toneText[jobTone(j)] : "text-warn"}`} title={j.last_error}>
+                      <span className={`block truncate font-mono text-2xs ${j.status === "failed" ? toneText[jobTone(j)] : "text-warn"}`} title={j.last_error}>
                         {j.last_error}
                       </span>
                     ) : (

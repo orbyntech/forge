@@ -95,7 +95,7 @@ export function useTargetLinks() {
 /** `↑ up · ↓ down` in binary units. */
 export function Bytes({ up, down }: { up: number; down: number }) {
   return (
-    <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums whitespace-nowrap" title={`${bytes(up)} sent to the node · ${bytes(down)} received`}>
+    <span className="inline-flex items-center gap-1 font-mono text-2xs tabular-nums whitespace-nowrap" title={`${bytes(up)} sent to the node · ${bytes(down)} received`}>
       <ArrowUp className="size-3 text-faint" aria-hidden /> {bytes(up)}
       <span className="text-faint">·</span>
       <ArrowDown className="size-3 text-faint" aria-hidden /> {bytes(down)}
@@ -164,7 +164,7 @@ export function TunnelTable({
     <>
       <Table head={head}>
         {tunnels.map((t) => (
-          <tr key={t.id} className="text-[13px]">
+          <tr key={t.id} className="text-sm-dense">
             <Td className="max-w-[260px]">
               <span className="flex min-w-0 items-center gap-1.5">
                 <KindChip kind={t.target.kind} />
@@ -173,8 +173,8 @@ export function TunnelTable({
             </Td>
             <Td>{links.nodeLink(t.server_id, t.server)}</Td>
             <Td>
-              <span className="font-mono text-[11px] tabular-nums">{t.port ?? "—"}</span>
-              {t.role && <span className="ml-1.5 text-[11px] text-faint">{t.role}</span>}
+              <span className="font-mono text-2xs tabular-nums">{t.port ?? "—"}</span>
+              {t.role && <span className="ml-1.5 text-2xs text-faint">{t.role}</span>}
             </Td>
             {showUser && (
               <Td className="max-w-[160px] truncate" title={t.user}>
@@ -190,7 +190,7 @@ export function TunnelTable({
                   {t.closed_at ? ago(t.closed_at) : "—"}
                 </Td>
                 <Td>
-                  <span className="font-mono text-[11px]">{t.close_reason ?? "—"}</span>
+                  <span className="font-mono text-2xs">{t.close_reason ?? "—"}</span>
                 </Td>
               </>
             ) : (
@@ -229,7 +229,7 @@ export function TunnelTable({
         title="Close this tunnel?"
         body={
           closing && (
-            <p className="text-[13px]">
+            <p className="text-sm-dense">
               Ends the tunnel from <Mono>{closing.bind || "the CLI"}</Mono> to <b className="text-fg">{closing.target.label}</b> on <b className="text-fg">{links.nodeLabel(closing.server_id, closing.server)}</b>
               {closing.user ? <> for <b className="text-fg">{closing.user}</b></> : null}. Its {closing.connections || "open"} connection{closing.connections === 1 ? "" : "s"} drop at once; the CLI can open it again.
             </p>
@@ -254,5 +254,5 @@ export function TunnelTable({
 
 /** One line: the console lists tunnels but cannot open one. */
 export function CannotOpenNote() {
-  return <p className="px-4 py-2 text-[11px] text-faint">The console cannot open a tunnel: a browser cannot listen on a local port. Open tunnels with the CLI; close them here or there.</p>;
+  return <p className="px-4 py-2 text-2xs text-faint">The console cannot open a tunnel: a browser cannot listen on a local port. Open tunnels with the CLI; close them here or there.</p>;
 }

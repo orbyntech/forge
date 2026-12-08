@@ -89,7 +89,7 @@ export function SslSection({
                 {current.issuer || "—"}
               </dd>
               <dt className="text-muted">Domains</dt>
-              <dd className="min-w-0 font-mono text-[11px] break-all">
+              <dd className="min-w-0 font-mono text-2xs break-all">
                 {current.domains.join(", ") || "—"}
               </dd>
               <dt className="text-muted">Expires</dt>
@@ -376,7 +376,7 @@ export function SslSection({
             </Field>
           ))}
       </section>
-      <p className="text-[11px] text-faint">
+      <p className="text-2xs text-faint">
         Changes here take effect after <Mono>Save</Mono> and <Mono>Apply</Mono>.
       </p>
     </div>

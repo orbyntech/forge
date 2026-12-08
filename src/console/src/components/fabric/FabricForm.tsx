@@ -142,7 +142,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
                 >
                   <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${on ? "border-accent" : "border-line"}`}>{on && <span className="size-2 rounded-full bg-accent" />}</span>
                   <span className="min-w-0">
-                    <span className="block text-[13px] font-medium">{o.title}</span>
+                    <span className="block text-sm-dense font-medium">{o.title}</span>
                     <span className="block text-xs text-muted">{o.body}</span>
                   </span>
                 </button>
@@ -154,7 +154,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
         <Step n={2} title="Subnet" note={hint ? `From the pool ${hint.pool}` : undefined}>
           <div className="flex gap-2">
             <Input aria-label="Subnet" className="min-w-0 flex-1 font-mono" value={value.subnet} onChange={(e) => onChange({ ...value, subnet: e.target.value.trim() })} placeholder="10.64.0.0/16" />
-            <button type="button" onClick={() => suggest()} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-3 text-[13px] hover:border-accent" disabled={busy} title="Pick the next free range from the pool">
+            <button type="button" onClick={() => suggest()} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-3 text-sm-dense hover:border-accent" disabled={busy} title="Pick the next free range from the pool">
               <RefreshCw className={`size-3.5 ${busy ? "animate-spin" : ""}`} /> Next free
             </button>
           </div>
@@ -162,7 +162,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
           {clash && <p className="text-xs text-bad">Overlaps {clash.subnet} ({clash.by}).</p>}
           {error && <p className="text-xs text-bad">{error}</p>}
           {hint && hint.taken.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 text-2xs">
               <span className="text-faint">Already in use:</span>
               {hint.taken.map((t) => (
                 <span key={`${t.subnet}-${t.by}`} className="rounded-full border border-line bg-panel-2 px-2 py-0.5 text-muted">
@@ -184,7 +184,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
         <div className="flex items-start gap-3 rounded-lg border border-ok/30 bg-ok-soft p-3">
           <Lock className="mt-0.5 size-4 shrink-0 text-ok" />
           <div>
-            <div className="text-[13px] font-medium">Encrypted mesh (WireGuard)</div>
+            <div className="text-sm-dense font-medium">Encrypted mesh (WireGuard)</div>
             <div className="text-xs text-muted">Works across clouds, data centres and home labs behind NAT. Traffic between nodes is always encrypted.</div>
           </div>
         </div>
@@ -192,8 +192,8 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
 
       <aside className="min-w-0 self-start overflow-hidden rounded-lg border border-line bg-panel lg:sticky lg:top-4" aria-label="Address plan">
         <div className="border-b border-line bg-panel-2 px-4 py-2">
-          <div className="text-[11px] font-semibold tracking-wider text-faint uppercase">Address plan</div>
-          <div className="truncate font-mono text-[13px]">{ok ? value.subnet : "—"}</div>
+          <div className="text-2xs font-semibold tracking-wider text-faint uppercase">Address plan</div>
+          <div className="truncate font-mono text-sm-dense">{ok ? value.subnet : "—"}</div>
         </div>
         {plan ? (
           <div className="space-y-3 p-4">
@@ -213,11 +213,11 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
             <div className="grid grid-cols-2 gap-2 border-t border-line pt-3 text-center">
               <div className="rounded-md bg-panel-2 py-1.5">
                 <div className="font-mono text-sm font-semibold tabular-nums">{plan.maxNodes}</div>
-                <div className="text-[11px] text-faint">max nodes</div>
+                <div className="text-2xs text-faint">max nodes</div>
               </div>
               <div className="rounded-md bg-panel-2 py-1.5">
                 <div className="font-mono text-sm font-semibold tabular-nums">{plan.services}</div>
-                <div className="text-[11px] text-faint">service IPs</div>
+                <div className="text-2xs text-faint">service IPs</div>
               </div>
             </div>
           </div>
@@ -234,9 +234,9 @@ function Step({ n, title, note, children }: { n: number; title: string; note?: s
   return (
     <section className="space-y-2">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">{n}</span>
-        <h3 className="text-[13px] font-semibold">{title}</h3>
-        {note && <span className="truncate text-[11px] text-faint">{note}</span>}
+        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft text-2xs font-semibold text-accent">{n}</span>
+        <h3 className="text-sm-dense font-semibold">{title}</h3>
+        {note && <span className="truncate text-2xs text-faint">{note}</span>}
       </div>
       <div className="space-y-2 pl-7">{children}</div>
     </section>

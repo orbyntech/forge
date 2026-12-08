@@ -53,14 +53,14 @@ export function ZoneList({
               >
                 <Globe className="size-4 shrink-0 opacity-70" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium">{z.name.replace(/\.$/, "")}</span>
-                  <span className="block text-[11px] text-faint">serial {z.serial}</span>
+                  <span className="block truncate text-sm-dense font-medium">{z.name.replace(/\.$/, "")}</span>
+                  <span className="block text-2xs text-faint">serial {z.serial}</span>
                 </span>
               </button>
             </li>
           ))}
           {shownZones.length === 0 && (
-            <li className="px-3 py-6 text-center text-[13px] text-muted">
+            <li className="px-3 py-6 text-center text-sm-dense text-muted">
               {zones.length === 0 ? (
                 <>
                   No zones yet.{" "}

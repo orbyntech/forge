@@ -44,8 +44,8 @@ export function SwarmVolumes({ members, servers }: { members: SwarmMember[]; ser
         <Info className="mt-0.5 size-3.5 shrink-0 text-accent" />
         <p>
           Stateful services (databases, queues) with a local volume must stay on the node that holds the data: pin them with a placement constraint such as{" "}
-          <code className="font-mono text-[11px] select-all">node.hostname=={server ? name(server) : "<node-name>"}</code> or a node label such as{" "}
-          <code className="font-mono text-[11px] select-all">node.labels.db==true</code> (set labels in Nodes). Use one replica, or an NFS/CIFS volume when the service may move.
+          <code className="font-mono text-2xs select-all">node.hostname=={server ? name(server) : "<node-name>"}</code> or a node label such as{" "}
+          <code className="font-mono text-2xs select-all">node.labels.db==true</code> (set labels in Nodes). Use one replica, or an NFS/CIFS volume when the service may move.
         </p>
       </div>
       {!server ? (
@@ -75,7 +75,7 @@ export function SwarmVolumes({ members, servers }: { members: SwarmMember[]; ser
       ) : (
         <Table head={["Name", "Driver", "Used by", "Created"]}>
           {q.data.map((v) => (
-            <tr key={v.name} className="text-[13px]">
+            <tr key={v.name} className="text-sm-dense">
               <Td className="max-w-72">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate font-mono text-xs select-all" title={v.mountpoint ?? v.name}>
@@ -99,7 +99,7 @@ export function SwarmVolumes({ members, servers }: { members: SwarmMember[]; ser
           ))}
         </Table>
       )}
-      <div className="px-3 py-2 text-[11px] text-faint">
+      <div className="px-3 py-2 text-2xs text-faint">
         Full Docker view of this node:{" "}
         {server && (
           <Link to="/nodes/$nodeId" params={{ nodeId: server }} className="text-accent hover:underline">
@@ -194,7 +194,7 @@ function CreateVolume({ server, serverName, onClose }: { server: string; serverN
                 </div>
               </>
             )}
-            <label className="flex items-center gap-2 text-[13px]">
+            <label className="flex items-center gap-2 text-sm-dense">
               <input type="checkbox" checked={f.read_only} onChange={(e) => setF({ ...f, read_only: e.target.checked })} /> Read-only
             </label>
           </>

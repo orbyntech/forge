@@ -46,7 +46,7 @@ export function Registries() {
         }
       >
         {denied ? (
-          <p className="p-4 text-[13px] text-muted">You cannot see the registries of this workspace.</p>
+          <p className="p-4 text-sm-dense text-muted">You cannot see the registries of this workspace.</p>
         ) : missing ? (
           <ErrorNote error="This Forge server does not offer registries yet. Update Forge to use them." />
         ) : (
@@ -74,7 +74,7 @@ export function Registries() {
                 return (
                   <tr key={r.id} className="hover:bg-panel-2/60" {...rm.rowProps(actions, `Actions for ${r.name}`)}>
                     <Td className="max-w-[220px]">
-                      <span className="block truncate text-[13px] font-medium" title={r.name}>
+                      <span className="block truncate text-sm-dense font-medium" title={r.name}>
                         {r.name || "—"}
                       </span>
                     </Td>
@@ -92,7 +92,7 @@ export function Registries() {
                         {r.host && <CopyIcon text={r.host} label="Copy host" />}
                       </div>
                     </Td>
-                    <Td className="max-w-[180px] truncate font-mono text-[11px] text-muted" title={r.username}>
+                    <Td className="max-w-[180px] truncate font-mono text-2xs text-muted" title={r.username}>
                       {r.username || "—"}
                     </Td>
                     <Td className="text-xs whitespace-nowrap text-muted" title={r.updated_at ? time(r.updated_at) : undefined}>

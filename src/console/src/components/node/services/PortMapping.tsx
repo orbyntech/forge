@@ -26,18 +26,18 @@ export function PortCard({
         {mapping}
       </div>
       {!p.host && (
-        <div className="text-[11px] text-muted">
+        <div className="text-2xs text-muted">
           Internal only: exposed on the container network, not published on the
           node.
         </div>
       )}
       {p.host && isLoopback(p.ip) && (
-        <div className="text-[11px] text-muted">
+        <div className="text-2xs text-muted">
           Bound to {p.ip}: reachable only from the node itself.
         </div>
       )}
       {p.host && p.ip && !isLoopback(p.ip) && (
-        <div className="text-[11px] text-muted">
+        <div className="text-2xs text-muted">
           Bound to {p.ip} only, not every address of the node.
         </div>
       )}
@@ -54,14 +54,14 @@ export function PortCard({
                     href={d.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="font-mono text-[11px] text-accent hover:underline"
+                    className="font-mono text-2xs text-accent hover:underline"
                     title={d.url}
                   >
                     {d.url}
                   </a>
                 ) : (
                   <span
-                    className="font-mono text-[11px]"
+                    className="font-mono text-2xs"
                     title={`Wildcard: matches any name under ${d.name.slice(2)}`}
                   >
                     {d.name}
@@ -71,12 +71,12 @@ export function PortCard({
             ))}
           </ul>
         ) : (
-          <div className="text-[11px] text-faint">
+          <div className="text-2xs text-faint">
             No endpoint routes to this port
           </div>
         )}
       </div>
-      <div className="flex min-w-0 items-baseline gap-1.5 border-t border-line pt-1.5 text-[11px]">
+      <div className="flex min-w-0 items-baseline gap-1.5 border-t border-line pt-1.5 text-2xs">
         <span className="text-faint">Node</span>
         <span className="min-w-0 truncate font-medium">
           {ctx.node.display_name ?? ctx.node.hostname}
@@ -96,7 +96,7 @@ export function PortCard({
 }
 
 export const chip =
-  "inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-line px-1 font-mono text-[11px] leading-4 tabular-nums focus-visible:outline-2 focus-visible:outline-accent";
+  "inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-line px-1 font-mono text-2xs leading-4 tabular-nums focus-visible:outline-2 focus-visible:outline-accent";
 
 /** Port chips with a details popover; past `limit`, a "+N" chip lists the rest. Chips are not links. */
 export function Ports({
@@ -137,7 +137,7 @@ export function Ports({
                   {ports.map((p) => (
                     <li
                       key={`${p.proto}:${p.ip ?? ""}:${p.host ?? "i"}:${p.target}`}
-                      className="font-mono text-[11px] tabular-nums break-all"
+                      className="font-mono text-2xs tabular-nums break-all"
                     >
                       {mappingOf(p, ctx.host)}
                       {!p.host && (

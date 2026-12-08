@@ -54,7 +54,7 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
 
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={`Move ${name} to another cluster`} description="The node keeps its agent, packages and data; its cluster membership and network change.">
-      <div className="space-y-4 text-[13px]">
+      <div className="space-y-4 text-sm-dense">
         <Field label="Move to">
           <Select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Target cluster">
             <option value="">Choose a cluster…</option>
@@ -110,7 +110,7 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
 
         {blocker && (
           <div role="alert" className="rounded-md border border-bad/40 bg-bad-soft px-3 py-2 text-bad">
-            <div className="flex items-center gap-1.5 text-[13px] font-medium">
+            <div className="flex items-center gap-1.5 text-sm-dense font-medium">
               <TriangleAlert className="size-3.5" /> Can&apos;t move yet
             </div>
             <p className="mt-1 text-xs break-words">{blocker}</p>
@@ -127,7 +127,7 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
           </div>
         )}
 
-        <p className="text-[11px] text-faint">Moving a node is a sensitive action: you may be asked for an authenticator code.</p>
+        <p className="text-2xs text-faint">Moving a node is a sensitive action: you may be asked for an authenticator code.</p>
 
         <div className="flex justify-end gap-2">
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>

@@ -125,7 +125,7 @@ export function PortLine({ p }: { p: PreviewPort }) {
   const host = `${p.host_ip ? `${p.host_ip}:` : ""}${p.published || "auto"}`;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
-      <span className="truncate font-mono text-[11px] tabular-nums" title={`${host} → ${p.target}/${p.protocol}`}>
+      <span className="truncate font-mono text-2xs tabular-nums" title={`${host} → ${p.target}/${p.protocol}`}>
         {host} <ArrowRight className="inline size-3 text-faint" /> {p.target}/{p.protocol}
       </span>
       {p.public ? <Badge tone="warn">public</Badge> : <Badge>internal</Badge>}
@@ -142,7 +142,7 @@ export function Findings({ list }: { list: Finding[] }) {
         <li key={i} className={`flex items-start gap-1.5 text-xs ${f.severity === "blocked" ? "text-bad" : f.severity === "privileged" ? "text-warn" : "text-muted"}`}>
           {f.severity === "blocked" ? <CircleX className="mt-0.5 size-3.5 shrink-0" /> : f.severity === "privileged" ? <ShieldAlert className="mt-0.5 size-3.5 shrink-0" /> : <Info className="mt-0.5 size-3.5 shrink-0" />}
           <span className="min-w-0 break-words">
-            {f.service && <span className="font-mono text-[11px]">{f.service}: </span>}
+            {f.service && <span className="font-mono text-2xs">{f.service}: </span>}
             {f.message}
           </span>
         </li>
@@ -169,7 +169,7 @@ export function NodeLink({ id, fallback }: { id: string; fallback?: string }) {
 function Fact({ k, children, wide = false }: { k: string; children: ReactNode; wide?: boolean }) {
   return (
     <div className={`flex min-w-0 items-baseline gap-2 ${wide ? "col-span-full" : ""}`}>
-      <dt className="w-16 shrink-0 text-[11px] text-muted">{k}</dt>
+      <dt className="w-16 shrink-0 text-2xs text-muted">{k}</dt>
       <dd className="min-w-0 flex-1 text-xs">{children}</dd>
     </div>
   );
@@ -183,7 +183,7 @@ export function NameList({ names, noun = "variable", openAt = 12, empty }: { nam
   const chips = (
     <ul className="mt-1 flex flex-wrap gap-1">
       {list.map((n, i) => (
-        <li key={`${n}-${i}`} className="max-w-full truncate rounded border border-line bg-panel-2 px-1.5 py-px font-mono text-[11px]" title={n}>
+        <li key={`${n}-${i}`} className="max-w-full truncate rounded border border-line bg-panel-2 px-1.5 py-px font-mono text-2xs" title={n}>
           {n}
         </li>
       ))}
@@ -192,14 +192,14 @@ export function NameList({ names, noun = "variable", openAt = 12, empty }: { nam
   if (list.length <= openAt) {
     return (
       <div className="min-w-0">
-        <span className="text-[11px] text-muted tabular-nums">{label}</span>
+        <span className="text-2xs text-muted tabular-nums">{label}</span>
         {chips}
       </div>
     );
   }
   return (
     <details className="group min-w-0">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted tabular-nums hover:text-accent focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-2xs text-muted tabular-nums hover:text-accent focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
         {label}
       </summary>
@@ -214,13 +214,13 @@ function EnvList({ env }: { env: PreviewService["environment"] }) {
   if (!list.length) return <span className="text-faint">—</span>;
   return (
     <details className="group min-w-0">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted tabular-nums hover:text-accent focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-2xs text-muted tabular-nums hover:text-accent focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
         {list.length} variable{list.length === 1 ? "" : "s"}
       </summary>
       <ul className="mt-1 grid grid-cols-1 gap-x-4 gap-y-px sm:grid-cols-2">
         {list.map((e, i) => (
-          <li key={`${e.key}-${i}`} className="min-w-0 truncate font-mono text-[11px] select-text" title={`${e.key}=${e.value ?? ""}`}>
+          <li key={`${e.key}-${i}`} className="min-w-0 truncate font-mono text-2xs select-text" title={`${e.key}=${e.value ?? ""}`}>
             {e.key}
             <span className="text-faint">=</span>
             <span className="text-muted">{e.value ?? ""}</span>
@@ -289,7 +289,7 @@ function ServiceCard({ svc }: { svc: PreviewService }) {
   return (
     <div className="min-w-0 border-t border-line px-3 py-2 first:border-t-0">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 truncate font-mono text-[13px] font-medium" title={svc.name}>
+        <span className="min-w-0 truncate font-mono text-sm-dense font-medium" title={svc.name}>
           {svc.name}
         </span>
         {svc.expose && <Badge tone="accent">expose {svc.expose}</Badge>}
@@ -298,7 +298,7 @@ function ServiceCard({ svc }: { svc: PreviewService }) {
         </span>
       </div>
       <div className="mt-0.5 flex min-w-0 items-center gap-1">
-        <span className="min-w-0 truncate font-mono text-[11px] text-muted" title={svc.image || undefined}>
+        <span className="min-w-0 truncate font-mono text-2xs text-muted" title={svc.image || undefined}>
           {svc.image || "—"}
         </span>
         {svc.image && <CopyButton text={svc.image} />}
@@ -316,12 +316,12 @@ function ServiceCard({ svc }: { svc: PreviewService }) {
           )}
         </Fact>
         <Fact k="Restart">
-          <span className="font-mono text-[11px]">{svc.restart || "—"}</span>
+          <span className="font-mono text-2xs">{svc.restart || "—"}</span>
         </Fact>
         <Fact k="Mesh">{svc.mesh !== undefined ? <MeshValue mesh={svc.mesh} /> : <span className="text-faint">—</span>}</Fact>
         <Fact k="Health">
           {svc.healthcheck ? (
-            <span className="block truncate font-mono text-[11px]" title={`${svc.healthcheck.test}${svc.healthcheck.interval ? ` · every ${svc.healthcheck.interval}` : ""}`}>
+            <span className="block truncate font-mono text-2xs" title={`${svc.healthcheck.test}${svc.healthcheck.interval ? ` · every ${svc.healthcheck.interval}` : ""}`}>
               {svc.healthcheck.test}
               {svc.healthcheck.interval && <span className="text-muted"> · {svc.healthcheck.interval}</span>}
             </span>
@@ -331,14 +331,14 @@ function ServiceCard({ svc }: { svc: PreviewService }) {
         </Fact>
         {deps.length > 0 && (
           <Fact k="Depends on" wide>
-            <span className="block truncate font-mono text-[11px]" title={deps.join(", ")}>
+            <span className="block truncate font-mono text-2xs" title={deps.join(", ")}>
               {deps.join(", ")}
             </span>
           </Fact>
         )}
         {cmd && (
           <Fact k="Command" wide>
-            <span className="block truncate font-mono text-[11px]" title={cmd}>
+            <span className="block truncate font-mono text-2xs" title={cmd}>
               {cmd}
             </span>
           </Fact>
@@ -346,7 +346,7 @@ function ServiceCard({ svc }: { svc: PreviewService }) {
         {volumes.length > 0 && (
           <Fact k="Volumes" wide>
             {volumes.map((v, i) => (
-              <div key={i} className="truncate font-mono text-[11px]" title={v}>
+              <div key={i} className="truncate font-mono text-2xs" title={v}>
                 {v}
               </div>
             ))}
@@ -354,7 +354,7 @@ function ServiceCard({ svc }: { svc: PreviewService }) {
         )}
         {svc.env_file && (
           <Fact k="Env file" wide>
-            <span className="block truncate font-mono text-[11px]" title={svc.env_file}>
+            <span className="block truncate font-mono text-2xs" title={svc.env_file}>
               {svc.env_file}
             </span>
           </Fact>
@@ -390,10 +390,10 @@ export function Designer({ preview }: { preview: Preview }) {
         <section key={n.server_id || n.hostname} className="min-w-0 rounded-md border border-line">
           <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel-2/60 px-3 py-1.5">
             {n.server_id ? <NodeLink id={n.server_id} fallback={n.hostname} /> : <span className="font-medium">{n.hostname}</span>}
-            <span className="font-mono text-[11px] text-muted tabular-nums" title="Address unmarked ports bind to">
+            <span className="font-mono text-2xs text-muted tabular-nums" title="Address unmarked ports bind to">
               {n.internal_ip || "—"}
             </span>
-            <span className="text-[11px] text-faint">
+            <span className="text-2xs text-faint">
               {(n.services ?? []).length} service{(n.services ?? []).length === 1 ? "" : "s"}
             </span>
           </header>
@@ -467,7 +467,7 @@ export function ServicePicker({ services, ticked, onChange }: { services: Previe
           );
         })}
       </ul>
-      <p className="border-t border-line px-3 py-1 text-[11px] text-faint">
+      <p className="border-t border-line px-3 py-1 text-2xs text-faint">
         {ticked.size === 0 ? "None ticked: every service starts." : `${all.size} of ${list.length} start (ticked plus their dependencies).`}
       </p>
     </div>

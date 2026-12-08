@@ -101,7 +101,7 @@ export function InstancePanel() {
       title="Instance"
       description="From forge.toml (bootstrap values; change them there and restart)."
     >
-      <dl className="divide-y divide-line px-4 py-2 text-[13px]">
+      <dl className="divide-y divide-line px-4 py-2 text-sm-dense">
         <Row k="Version" v={<Mono>{s.instance.version}</Mono>} />
         <Row
           k="Console URL"
@@ -152,7 +152,7 @@ export function SignInPanel() {
       title="Sign-in & MFA policy"
       description="Local accounts with TOTP or passkeys, single sign-on (OIDC) and OAuth + PKCE for apps."
     >
-      <dl className="divide-y divide-line px-4 py-2 text-[13px]">
+      <dl className="divide-y divide-line px-4 py-2 text-sm-dense">
         <Row k="Local passwords" v={<Badge tone="ok">enabled</Badge>} />
         <Row
           k="Single sign-on (OIDC)"
@@ -340,7 +340,7 @@ function ElevatedOption({
   return (
     <div className="w-full space-y-1.5">
       <label
-        className={`inline-flex items-center gap-2 text-[13px] ${disabledWhy ? "cursor-not-allowed text-faint" : "cursor-pointer"}`}
+        className={`inline-flex items-center gap-2 text-sm-dense ${disabledWhy ? "cursor-not-allowed text-faint" : "cursor-pointer"}`}
         title={disabledWhy}
       >
         <input
@@ -375,7 +375,7 @@ function ElevatedOption({
 /** "Copy your new token now" box. */
 function NewSecret({ secret, onDone }: { secret: string; onDone: () => void }) {
   return (
-    <div className="m-4 rounded-lg border border-warn/40 bg-warn-soft p-3 text-[13px]">
+    <div className="m-4 rounded-lg border border-warn/40 bg-warn-soft p-3 text-sm-dense">
       <p className="font-medium">
         Copy your new token now. It is not shown again.
       </p>
@@ -433,13 +433,13 @@ function KeyRows({
               )}
             </span>
             {k.restrictions && (
-              <span className="block font-mono text-[11px] font-normal text-faint tabular-nums">
+              <span className="block font-mono text-2xs font-normal text-faint tabular-nums">
                 {restrictionSummary(k.restrictions)}
               </span>
             )}
           </Td>
           <Td>
-            <span className="font-mono text-[11px]">
+            <span className="font-mono text-2xs">
               {k.prefix ? `${k.prefix}_…` : "—"}
             </span>
           </Td>
@@ -812,7 +812,7 @@ export function ServiceAccountsPanel() {
                   {a.owner_inactive && " (inactive)"}
                 </span>
               </Td>
-              <Td className="font-mono text-[11px] tabular-nums">{a.tokens}</Td>
+              <Td className="font-mono text-2xs tabular-nums">{a.tokens}</Td>
               <Td
                 className="text-xs text-muted"
                 title={a.last_used_at ? time(a.last_used_at) : undefined}

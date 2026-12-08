@@ -612,7 +612,7 @@ function Row({ ep, site, live, ctx, clusterName }: { ep: RouteEndpoint; site?: S
             onClick={() => setMoreOpen((o) => !o)}
             aria-expanded={moreOpen}
             title={allDomains.join("\n")}
-            className="relative z-10 rounded-md border border-line bg-panel px-1.5 py-0.5 text-[11px] text-muted hover:border-accent/60 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            className="relative z-10 rounded-md border border-line bg-panel px-1.5 py-0.5 text-2xs text-muted hover:border-accent/60 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
           >
             {moreOpen ? "show fewer" : `+${hiddenDomains.length} more`}
           </button>
@@ -700,7 +700,7 @@ function TargetLine({ t, reg, rateOf }: { t: ViewTarget; reg: Reg; rateOf: (h: V
         const r = rateOf(h);
         const down = h.state && isDown(h.state) ? downLabel(h.state) : undefined;
         return (
-          <span key={h.key} className="inline-flex min-w-0 shrink items-center gap-1 text-[11px] text-muted" title={`${h.address ?? h.name}${h.weight !== undefined ? ` · weight ${h.weight}` : ""}${h.state ? ` · ${h.state.label}: ${h.state.why}` : ""}${r?.title ? ` · ${r.title}` : ""}`}>
+          <span key={h.key} className="inline-flex min-w-0 shrink items-center gap-1 text-2xs text-muted" title={`${h.address ?? h.name}${h.weight !== undefined ? ` · weight ${h.weight}` : ""}${h.state ? ` · ${h.state.label}: ${h.state.why}` : ""}${r?.title ? ` · ${r.title}` : ""}`}>
             <span className="text-faint">·</span>
             {h.serverId ? (
               <DestLink to={{ kind: "node", id: h.serverId }} className={`truncate hover:text-accent hover:underline ${down ? "line-through" : ""}`}>
@@ -855,7 +855,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
             <option value="degraded">Degraded</option>
             <option value="down">Down</option>
           </Select>
-          <span className="ml-auto font-mono text-[11px] text-faint tabular-nums">
+          <span className="ml-auto font-mono text-2xs text-faint tabular-nums">
             {shown.length} of {list.length} endpoints
           </span>
           {filtered && (
@@ -890,7 +890,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
           ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-faint">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-2xs text-faint">
         <span>Solid: active route · dashed: standby · w: weight · replica / standby: the node's placement role · dimmed: node offline or service not running · rates are the last minute of traffic (refreshed every 10 s; hover for details) · names open the app or node</span>
         <Link to="/clusters/$clusterId" params={{ clusterId }} search={{ tab: "network" }} className="inline-flex items-center gap-1.5 text-accent hover:underline">
           <Network className="size-3.5" /> Cluster network

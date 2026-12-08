@@ -37,7 +37,7 @@ type Dialog =
   | { kind: "group"; group?: Group }
   | { kind: "deleteGroup"; group: Group };
 
-const menuItem = "flex cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-[13px] outline-none select-none data-[highlighted]:bg-panel-2";
+const menuItem = "flex cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-sm-dense outline-none select-none data-[highlighted]:bg-panel-2";
 
 export function Access() {
   const search = useSearch({ from: "/access" });
@@ -179,7 +179,7 @@ export function Access() {
           </DropdownMenu.Root>
           <Button onClick={() => setDialog({ kind: "review" })} disabled={n === 0} title={n === 0 ? "Nothing staged yet" : undefined}>
             <ListChecks className="size-4" /> Review
-            <span className={`inline-grid h-5 min-w-5 place-items-center rounded-full px-1.5 font-mono text-[11px] font-bold tabular-nums ${n ? "bg-accent-soft text-accent" : "bg-panel-2 text-faint"}`}>{n}</span>
+            <span className={`inline-grid h-5 min-w-5 place-items-center rounded-full px-1.5 font-mono text-2xs font-bold tabular-nums ${n ? "bg-accent-soft text-accent" : "bg-panel-2 text-faint"}`}>{n}</span>
             {failed > 0 && <Badge tone="bad">{failed} refused</Badge>}
           </Button>
           <Button variant="primary" onClick={applyAll} disabled={n === 0 || apply.isPending} title={n === 0 ? "Nothing staged yet" : `Apply ${n} change(s) in order`}>
@@ -216,7 +216,7 @@ export function Access() {
         <Kpi label="users" value={users.isError ? undefined : users.data && userList.length} />
         <Kpi label="assignments" value={assignments.isError ? undefined : assignments.data?.length} />
         {n > 0 && (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-warn-soft px-2.5 py-0.5 text-[11px] font-semibold text-warn">
+          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-warn-soft px-2.5 py-0.5 text-2xs font-semibold text-warn">
             <span className="size-1.5 rounded-full bg-current" aria-hidden />
             {n} pending change{n === 1 ? "" : "s"}
           </span>
@@ -264,9 +264,9 @@ export function Access() {
                 <div className="flex min-w-0 items-center gap-2 border-b border-line px-3 py-2">
                   <Avatar kind={view} name={selUser ? userName(selUser.id) : (selGroup?.name ?? "")} />
                   <h2 className="truncate font-semibold">{selUser ? userName(selUser.id) : selGroup?.name}</h2>
-                  {selUser && <span className="truncate font-mono text-[11px] text-faint select-all">{loginOf(selUser)}</span>}
+                  {selUser && <span className="truncate font-mono text-2xs text-faint select-all">{loginOf(selUser)}</span>}
                   {selUser?.disabled && <Badge tone="warn">disabled</Badge>}
-                  <span className="ml-auto shrink-0 font-mono text-[11px] text-faint tabular-nums">
+                  <span className="ml-auto shrink-0 font-mono text-2xs text-faint tabular-nums">
                     {model.allOf(selUser ? { kind: "user", id: selUser.id } : { kind: "group", id: selGroup?.id ?? "" }).length} assignment(s)
                   </span>
                 </div>
@@ -501,14 +501,14 @@ function PrincipalPane({
                 >
                   <Avatar kind={view} name={i.name} active={active} />
                   <span className="min-w-0 flex-1">
-                    <span className={`flex min-w-0 items-center gap-1.5 text-[13px] ${active ? "font-semibold text-fg" : "font-medium"}`}>
+                    <span className={`flex min-w-0 items-center gap-1.5 text-sm-dense ${active ? "font-semibold text-fg" : "font-medium"}`}>
                       <span className="truncate" title={i.name}>
                         {i.name}
                       </span>
                       {i.badge}
                       {i.dirty && <span className="size-1.5 shrink-0 rounded-full bg-accent" title="Has staged changes" />}
                     </span>
-                    <span className="block truncate text-[11px] text-faint" title={i.sub}>
+                    <span className="block truncate text-2xs text-faint" title={i.sub}>
                       {i.sub}
                     </span>
                   </span>
@@ -566,7 +566,7 @@ function UserGroupsFooter({ user, groupList, staging }: { user: User; groupList:
     <div className="border-t border-line bg-panel-2 px-2.5 py-2">
       <div className="mb-1 text-[10px] font-semibold tracking-wide text-faint uppercase">Groups</div>
       <div className="flex flex-wrap items-center gap-1">
-        {pairs.length === 0 && <span className="text-[11px] text-muted">In no group.</span>}
+        {pairs.length === 0 && <span className="text-2xs text-muted">In no group.</span>}
         {memberTags(staging, pairs)}
         <AddPopover
           label="Add to group"
@@ -597,7 +597,7 @@ function GroupMembersFooter({ group, userList, staging, userName, onEdit, onDele
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        {pairs.length === 0 && <span className="text-[11px] text-muted">No members.</span>}
+        {pairs.length === 0 && <span className="text-2xs text-muted">No members.</span>}
         {memberTags(staging, pairs)}
         <AddPopover label="Add member" title={`Add a member to ${group.name}`} options={options} empty="Everyone is already a member." onPick={(u) => staging.stage({ type: "member", key: memberKey(group.id, u, true), group: group.id, user: u, add: true })} />
       </div>

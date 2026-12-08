@@ -251,7 +251,7 @@ function ItemRow({ it, depth, collapsed, active, badge, parent }: { it: NavItem;
 
 /* --------------------------------------------- collapsed sidebar flyouts */
 
-const menuContent = "animate-in z-50 min-w-[200px] rounded-lg border border-line bg-panel p-1 text-[13px] shadow-[var(--shadow-pop)]";
+const menuContent = "animate-in z-50 min-w-[200px] rounded-lg border border-line bg-panel p-1 text-sm-dense shadow-[var(--shadow-pop)]";
 const menuItem = "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-muted outline-none data-[highlighted]:bg-panel-2 data-[highlighted]:text-fg";
 
 function Flyout({ g, isActive, badges }: { g: NavGroup; isActive: (to: string) => boolean; badges: NavBadges }) {

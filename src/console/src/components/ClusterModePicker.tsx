@@ -14,7 +14,7 @@ export function ModePicker({ value, locked, onChange }: { value: ClusterMode; lo
   if (locked) {
     const m = MODES.find((x) => x.id === value) ?? DEFAULT_MODE;
     return (
-      <p className="flex items-center gap-2 text-[13px]">
+      <p className="flex items-center gap-2 text-sm-dense">
         <m.icon className="size-4 text-muted" aria-hidden="true" /> <span className="font-medium">{m.label}</span>
         <span className="text-muted">· set when the cluster was created</span>
       </p>
@@ -35,7 +35,7 @@ export function ModePicker({ value, locked, onChange }: { value: ClusterMode; lo
           >
             <m.icon className={`mt-0.5 size-4 shrink-0 ${on ? "text-accent" : "text-muted"}`} aria-hidden="true" />
             <span>
-              <span className="block text-[13px] font-medium">{m.label}</span>
+              <span className="block text-sm-dense font-medium">{m.label}</span>
               <span className="mt-0.5 block text-xs text-muted">{m.text}</span>
             </span>
           </button>

@@ -147,7 +147,7 @@ export function TimeSeries({
         const at = (x(ht) / W) * 100;
         const side = at > 50 ? { right: `calc(${100 - at}% + 8px)` } : { left: `calc(${at}% + 8px)` };
         return (
-          <div className="pointer-events-none absolute top-1 z-10 max-w-[min(320px,90%)] rounded-md border border-line bg-panel px-2 py-1 text-[11px] whitespace-nowrap shadow-md" style={side}>
+          <div className="pointer-events-none absolute top-1 z-10 max-w-[min(320px,90%)] rounded-md border border-line bg-panel px-2 py-1 text-2xs whitespace-nowrap shadow-md" style={side}>
             <div className="text-faint">{clock(ht)}</div>
             {series.map((s) => {
               const v = s.values[hover];

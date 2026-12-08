@@ -227,7 +227,7 @@ export function ClusterNetworkTab({ clusterId }: { clusterId: string }) {
           </Panel>
           {rm.menu}
           {data.spec.mode === "mesh" && !data.status?.applied_by && (
-            <p className="rounded-md border border-accent/40 bg-accent-soft px-3 py-2 text-[13px]">
+            <p className="rounded-md border border-accent/40 bg-accent-soft px-3 py-2 text-sm-dense">
               This plan is not on the nodes yet. <b>Apply network</b> installs WireGuard on each member, creates its key on the node (only the public key is sent to Forge) and connects the mesh. Forge then keeps every node in sync and retries failures.
             </p>
           )}
@@ -238,7 +238,7 @@ export function ClusterNetworkTab({ clusterId }: { clusterId: string }) {
       <Modal open={editing} onOpenChange={setEditing} title="Change network" description="Changing the subnet re-assigns every address that is not fixed." width={960}>
         <FabricForm value={spec} onChange={setSpec} clusterId={clusterId} clusterName={cluster?.name ?? ""} />
         {data?.status?.applied_by && data.spec && spec.subnet !== data.spec.subnet && (
-          <p className="mt-3 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-[13px]">
+          <p className="mt-3 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-sm-dense">
             Changing the subnet moves every node to a new instance block. The container network on each node is recreated, which restarts the containers attached to it. Stacks on those nodes must be redeployed to move to the new block; Forge lists them after you save.
           </p>
         )}
@@ -254,7 +254,7 @@ export function ClusterNetworkTab({ clusterId }: { clusterId: string }) {
 
       {redeploy.length > 0 && (
         <Modal open onOpenChange={(o) => !o && setRedeploy([])} title="Redeploy stacks" description="Stacks on these nodes must be redeployed to move to the new block.">
-          <ul className="space-y-0.5 text-[13px]">
+          <ul className="space-y-0.5 text-sm-dense">
             {redeploy.map((id) => (
               <li key={id} className="truncate font-mono text-xs" title={id}>
                 {memberName(id)}
@@ -320,17 +320,17 @@ function ContainerNet({ st, name }: { st?: NodeSync; name: string }) {
   return (
     <div className="min-w-0 text-xs">
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className="truncate font-mono text-[11px]" title={name}>
+        <span className="truncate font-mono text-2xs" title={name}>
           {name}
         </span>
         {net && <Badge tone={net === "ok" ? "ok" : net === "unsupported" || net === "failed" ? "bad" : "warn"}>{net}</Badge>}
       </div>
       {(net === "unsupported" || net === "failed") && st?.network_error && (
-        <div className="truncate text-[11px] text-bad" title={st.network_error}>
+        <div className="truncate text-2xs text-bad" title={st.network_error}>
           {st.network_error}
         </div>
       )}
-      <div className="font-mono text-[11px] text-muted tabular-nums">{docker ? `Docker ${docker}` : "Docker —"}</div>
+      <div className="font-mono text-2xs text-muted tabular-nums">{docker ? `Docker ${docker}` : "Docker —"}</div>
     </div>
   );
 }
@@ -338,8 +338,8 @@ function ContainerNet({ st, name }: { st?: NodeSync; name: string }) {
 function Info({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
-      <div className="text-[11px] tracking-wide text-faint uppercase">{label}</div>
-      <div className="mt-0.5 text-[13px]">{value}</div>
+      <div className="text-2xs tracking-wide text-faint uppercase">{label}</div>
+      <div className="mt-0.5 text-sm-dense">{value}</div>
     </div>
   );
 }
@@ -474,7 +474,7 @@ function RemoveNetworkDialog({ clusterId, clusterName, data, onClose, onRemoved 
 
   return (
     <Modal open onOpenChange={(o) => !o && !busy && onClose()} title={`Remove the network of ${clusterName || "this cluster"}?`} description="This deletes the address plan. Creating a network again assigns new addresses.">
-      <div className="space-y-3 text-[13px]">
+      <div className="space-y-3 text-sm-dense">
         <ul className="space-y-1 text-muted">
           {applied ? (
             <li>

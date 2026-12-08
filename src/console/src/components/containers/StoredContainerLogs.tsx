@@ -35,7 +35,7 @@ export function StoredContainerLogs({ server, name, containerId, height = "h-[55
             <Link to="/logs" search={{ node: server, container: name, source: "container" }} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
               <ExternalLink className="size-3.5" /> Open in Logs
             </Link>
-            <span className="ml-auto font-mono text-[11px] text-faint tabular-nums">{lines.length ? `${shown.length} lines` : "—"}</span>
+            <span className="ml-auto font-mono text-2xs text-faint tabular-nums">{lines.length ? `${shown.length} lines` : "—"}</span>
             {shown.length > 0 && <CopyButton text={shown.map((e) => `${new Date(e.ts).toISOString()} ${e.stream ?? ""} ${e.message}`).join("\n")} label="Copy" />}
           </>
         )}
@@ -61,11 +61,11 @@ export function StoredContainerLogs({ server, name, containerId, height = "h-[55
       ) : (
         <div className={`${height} overflow-auto rounded-lg bg-term p-2 font-mono text-[11.5px] leading-relaxed text-term-fg`}>
           {events.hasNextPage && (
-            <button type="button" className="mb-1 text-[11px] text-faint underline hover:text-term-fg" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
+            <button type="button" className="mb-1 text-2xs text-faint underline hover:text-term-fg" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
               {events.isFetchingNextPage ? <Loader2 className="inline size-3 animate-spin" /> : null} Load older lines
             </button>
           )}
-          {events.isFetchNextPageError && <p className="text-[11px] text-bad">Could not load older lines.</p>}
+          {events.isFetchNextPageError && <p className="text-2xs text-bad">Could not load older lines.</p>}
           {shown.map((e) => (
             <div key={e.id} className="flex min-w-0 gap-2 select-text">
               <time className="shrink-0 opacity-60" title={time(e.ts)}>

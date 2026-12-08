@@ -42,7 +42,7 @@ export function SwarmNetworks({ clusterId }: { clusterId: string }) {
       ) : (
         <Table head={["Name", "Driver", "Subnets", "Flags", "Services"]}>
           {sorted.map((n) => (
-            <tr key={n.id} className={`text-[13px] ${n.ingress || n.name === SHARED_NETWORK ? "bg-accent-soft/40" : ""}`}>
+            <tr key={n.id} className={`text-sm-dense ${n.ingress || n.name === SHARED_NETWORK ? "bg-accent-soft/40" : ""}`}>
               <Td className="max-w-56">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate font-mono text-xs select-all" title={n.id}>
@@ -57,7 +57,7 @@ export function SwarmNetworks({ clusterId }: { clusterId: string }) {
                 {n.driver || "—"}
                 {n.scope && n.scope !== "swarm" ? ` · ${n.scope}` : ""}
               </Td>
-              <Td className="font-mono text-[11px] select-all">{n.subnets.length ? n.subnets.join(", ") : "—"}</Td>
+              <Td className="font-mono text-2xs select-all">{n.subnets.length ? n.subnets.join(", ") : "—"}</Td>
               <Td>
                 <div className="flex flex-wrap gap-1">
                   {n.encrypted && (

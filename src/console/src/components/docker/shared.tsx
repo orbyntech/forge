@@ -39,7 +39,7 @@ export function DockerProblem({ error, server }: { error: unknown; server: strin
         }
       >
         <span className="block">Install it from the App Store, or start the Docker service on the node.</span>
-        <span className="mt-1 block truncate font-mono text-[11px] text-faint" title={errorText(error)}>
+        <span className="mt-1 block truncate font-mono text-2xs text-faint" title={errorText(error)}>
           {errorText(error)}
         </span>
       </Empty>
@@ -102,7 +102,7 @@ function KV({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(90px,140px)_minmax(0,1fr)] gap-3 border-b border-line px-3 py-1.5 last:border-b-0">
       <dt className="text-xs text-muted">{k}</dt>
-      <dd className="min-w-0 text-[13px] break-words">{children}</dd>
+      <dd className="min-w-0 text-sm-dense break-words">{children}</dd>
     </div>
   );
 }
@@ -112,7 +112,7 @@ function MonoCopy({ text, label }: { text?: string; label: string }) {
   if (!text) return dash;
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
-      <span className="truncate font-mono text-[11px] select-all" title={text}>
+      <span className="truncate font-mono text-2xs select-all" title={text}>
         {text}
       </span>
       <CopyIcon text={text} label={label} />
@@ -124,7 +124,7 @@ const List = ({ items }: { items: string[] }) =>
   items.length ? (
     <ul className="space-y-0.5">
       {items.map((x, i) => (
-        <li key={`${i}:${x}`} className="truncate font-mono text-[11px] select-text" title={x}>
+        <li key={`${i}:${x}`} className="truncate font-mono text-2xs select-text" title={x}>
           {x}
         </li>
       ))}
@@ -135,7 +135,7 @@ const List = ({ items }: { items: string[] }) =>
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section>
-    <h3 className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{title}</h3>
+    <h3 className="mb-1 text-2xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
     <dl className="rounded-md border border-line">{children}</dl>
   </section>
 );
@@ -146,7 +146,7 @@ const Labels = ({ labels: l }: { labels: Record<string, string> }) => {
     <Section title={`Labels (${e.length})`}>
       {e.map(([k, v]) => (
         <KV key={k} k={k}>
-          <span className="font-mono text-[11px] select-text">{v || "—"}</span>
+          <span className="font-mono text-2xs select-text">{v || "—"}</span>
         </KV>
       ))}
     </Section>
@@ -169,8 +169,8 @@ function ImageDetails({ d }: { d: DockerImageDetail }) {
           <List items={d.digests} />
         </KV>
         <KV k="Created">{d.created ? <span title={time(d.created)}>{ago(d.created)}</span> : dash}</KV>
-        <KV k="Size">{d.size !== undefined ? <span className="font-mono text-[11px] tabular-nums">{bytes(d.size)}</span> : dash}</KV>
-        <KV k="Platform">{d.os || d.architecture ? <span className="font-mono text-[11px]">{[d.os, d.architecture].filter(Boolean).join("/")}</span> : dash}</KV>
+        <KV k="Size">{d.size !== undefined ? <span className="font-mono text-2xs tabular-nums">{bytes(d.size)}</span> : dash}</KV>
+        <KV k="Platform">{d.os || d.architecture ? <span className="font-mono text-2xs">{[d.os, d.architecture].filter(Boolean).join("/")}</span> : dash}</KV>
         <KV k="Author">{d.author ? <span className="break-all">{d.author}</span> : dash}</KV>
       </Section>
       <Section title="Run">
@@ -179,7 +179,7 @@ function ImageDetails({ d }: { d: DockerImageDetail }) {
         <KV k="Working dir">
           <MonoCopy text={d.working_dir} label="Copy working directory" />
         </KV>
-        <KV k="User">{d.user ? <span className="font-mono text-[11px]">{d.user}</span> : dash}</KV>
+        <KV k="User">{d.user ? <span className="font-mono text-2xs">{d.user}</span> : dash}</KV>
         <KV k="Exposed ports">
           {d.exposed_ports.length ? (
             <span className="flex flex-wrap gap-1">
@@ -204,7 +204,7 @@ function ImageDetails({ d }: { d: DockerImageDetail }) {
                   <Badge tone="warn">hidden</Badge>
                 </span>
               ) : (
-                <span className="font-mono text-[11px] break-all select-text">{e.value || "—"}</span>
+                <span className="font-mono text-2xs break-all select-text">{e.value || "—"}</span>
               )}
             </KV>
           ))}
@@ -272,7 +272,7 @@ function NetworkDetails({ n }: { n: DockerNetwork }) {
         )}
       </KV>
       <KV k="Containers">
-        <span className="font-mono text-[11px] tabular-nums">{n.containers}</span>
+        <span className="font-mono text-2xs tabular-nums">{n.containers}</span>
       </KV>
     </Section>
   );

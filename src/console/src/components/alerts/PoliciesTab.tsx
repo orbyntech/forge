@@ -77,7 +77,7 @@ const chip = "inline-flex max-w-[200px] min-w-0 items-center gap-1 rounded borde
 
 function Pill({ children, title }: { children: ReactNode; title?: string }) {
   return (
-    <span title={title} className="inline-flex items-center rounded border border-line px-1.5 py-px text-[11px] whitespace-nowrap text-muted">
+    <span title={title} className="inline-flex items-center rounded border border-line px-1.5 py-px text-2xs whitespace-nowrap text-muted">
       {children}
     </span>
   );
@@ -114,7 +114,7 @@ function Destinations({ p, channels, users }: { p: Policy; channels: Channel[] |
           >
             <Icon aria-hidden className="size-3.5 shrink-0 text-muted" />
             <span className="truncate">{c?.name ?? short(id)}</span>
-            {c && !c.enabled && <span className="text-[11px]">(off)</span>}
+            {c && !c.enabled && <span className="text-2xs">(off)</span>}
           </span>
         );
       })}
@@ -182,7 +182,7 @@ export function PoliciesTab({ onOpenChannels }: { onOpenChannels: () => void }) 
             return (
               <tr key={p.id} {...(can ? rowOpen(() => setEdit(p), "cursor-pointer hover:bg-panel-2") : {})}>
                 <Td className="max-w-[240px] min-w-[140px]">
-                  <div className={`truncate text-[13px] font-medium ${p.enabled ? "" : "text-muted"}`} title={p.name}>
+                  <div className={`truncate text-sm-dense font-medium ${p.enabled ? "" : "text-muted"}`} title={p.name}>
                     {p.name}
                   </div>
                   <div className="truncate text-xs text-muted" title={matches}>
@@ -203,7 +203,7 @@ export function PoliciesTab({ onOpenChannels }: { onOpenChannels: () => void }) 
                     {remind ? (
                       <Pill title="Repeats the message while the alarm fires, until it is acknowledged or resolved">Reminder {remind}</Pill>
                     ) : (
-                      <span className="text-[11px] whitespace-nowrap text-faint">no reminder</span>
+                      <span className="text-2xs whitespace-nowrap text-faint">no reminder</span>
                     )}
                   </div>
                 </Td>

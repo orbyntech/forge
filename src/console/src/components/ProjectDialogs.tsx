@@ -130,7 +130,7 @@ export function DeleteProjectConfirm({ project, onClose, onDeleted }: { project:
         })
       }
       body={
-        <div className="space-y-2 text-[13px]">
+        <div className="space-y-2 text-sm-dense">
           {envs.length > 0 ? (
             <p>
               It still has {envs.length} environment{envs.length === 1 ? "" : "s"} ({envs.map((e) => e.name).join(", ")}). Delete or move them first; a project can only be deleted when it is empty.

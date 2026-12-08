@@ -195,7 +195,7 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
       <Button type="submit" variant="primary" disabled={busy || keyBusy} className="w-full py-2">
         {busy ? (checking ? "Checking your browser…" : "Signing in…") : "Sign in"}
       </Button>
-      <div className="flex items-center gap-3 text-[11px] tracking-wide text-faint uppercase" aria-hidden>
+      <div className="flex items-center gap-3 text-2xs tracking-wide text-faint uppercase" aria-hidden>
         <span className="h-px flex-1 bg-line" />
         or
         <span className="h-px flex-1 bg-line" />

@@ -25,7 +25,7 @@ export function MyTunnels() {
         <CannotOpenNote />
       </Panel>
       <Panel title="Open a tunnel" description="From your computer, signed in with the CLI. The local port is picked once and remembered per target.">
-        <dl className="grid grid-cols-[minmax(0,1fr)] gap-y-1.5 px-4 py-3 text-[13px] sm:grid-cols-[140px_minmax(0,1fr)]">
+        <dl className="grid grid-cols-[minmax(0,1fr)] gap-y-1.5 px-4 py-3 text-sm-dense sm:grid-cols-[140px_minmax(0,1fr)]">
           <dt className="text-muted">Service</dt>
           <dd>
             <CopyValue text="forge tunnel open --app <name>" label="command" />

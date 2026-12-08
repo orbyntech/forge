@@ -139,7 +139,7 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
       {log.length > 0 ? (
         <div className="space-y-2">
           {log.map((l, i) => (
-            <div key={i} className="flex items-start gap-2 text-[13px]">
+            <div key={i} className="flex items-start gap-2 text-sm-dense">
               {l.state === "ok" ? (
                 <CheckCircle2 className="mt-0.5 size-4 text-ok" />
               ) : l.state === "fail" ? (
@@ -197,10 +197,10 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
 
           {step === 1 && (
             <>
-              <label className="flex items-center gap-2 text-[13px]">
+              <label className="flex items-center gap-2 text-sm-dense">
                 <input type="checkbox" checked={withNetwork} onChange={(e) => setWithNetwork(e.target.checked)} /> Create the Forge cluster network now (addresses, internal DNS, encrypted mesh)
               </label>
-              {withNetwork ? <FabricForm value={fabric} onChange={setFabric} clusterName={name} /> : <p className="text-[13px] text-muted">Set it up later from the cluster's Network page.</p>}
+              {withNetwork ? <FabricForm value={fabric} onChange={setFabric} clusterName={name} /> : <p className="text-sm-dense text-muted">Set it up later from the cluster's Network page.</p>}
             </>
           )}
 
@@ -254,7 +254,7 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
           )}
 
           {step === 3 && (
-            <div className="space-y-3 text-[13px]">
+            <div className="space-y-3 text-sm-dense">
               <dl className="grid grid-cols-[140px_1fr] gap-y-1.5">
                 <dt className="text-muted">Cluster</dt>
                 <dd className="font-medium">{name}</dd>

@@ -124,7 +124,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
                 setOpen(true);
               }
             }}
-            className="flex h-8 w-full items-center gap-2 rounded-md border border-line bg-panel px-2.5 text-left text-[13px] transition-[border-color,box-shadow] hover:border-faint/60 focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_18%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 aria-expanded:border-accent"
+            className="flex h-8 w-full items-center gap-2 rounded-md border border-line bg-panel px-2.5 text-left text-sm-dense transition-[border-color,box-shadow] hover:border-faint/60 focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_18%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 aria-expanded:border-accent"
           >
             <span className={`min-w-0 flex-1 truncate ${selected ? "" : "text-faint"}`}>{selected?.label ?? (opts[0]?.value === "" ? opts[0].label : "Select…")}</span>
             <ChevronDown className={`size-3.5 shrink-0 text-faint transition ${open ? "rotate-180" : ""}`} />
@@ -143,7 +143,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
               btn.current?.focus();
             }}
             style={{ width: "max(var(--radix-popover-trigger-width), 180px)" }}
-            className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-[13px] shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
+            className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-sm-dense shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
           >
             <div className="flex items-center gap-1.5 border-b border-line px-2.5">
               <Search className="size-3.5 text-faint" />
@@ -154,7 +154,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
                 onChange={(e) => (setQ(e.target.value), setActive(e.target.value.trim() ? 0 : -1))}
                 placeholder="Search…"
                 aria-label="Search options"
-                className="h-8 w-full bg-transparent text-[13px] outline-none placeholder:text-faint"
+                className="h-8 w-full bg-transparent text-sm-dense outline-none placeholder:text-faint"
               />
             </div>
             <div ref={list} role="listbox" className="max-h-64 overflow-y-auto py-1">

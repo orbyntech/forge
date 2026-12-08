@@ -29,14 +29,14 @@ function PeakTile({ label, peak }: { label: string; peak: Peak | null }) {
 }
 
 function Processes({ rows, by }: { rows: ProcessUsage[]; by: "cpu" | "mem" }) {
-  if (rows.length === 0) return <p className="px-4 py-6 text-[13px] text-muted">No process data in this window yet.</p>;
+  if (rows.length === 0) return <p className="px-4 py-6 text-sm-dense text-muted">No process data in this window yet.</p>;
   return (
     <Table head={["Process", "User", by === "cpu" ? "Avg CPU" : "Avg memory", by === "cpu" ? "Max CPU" : "Max memory", "Minutes in top"]}>
       {rows.map((p) => (
         <tr key={`${p.name}\u0000${p.user}`} className="hover:bg-panel-2/60">
           <Td className="max-w-[320px]">
             <div className="truncate font-mono text-xs font-medium">{p.name}</div>
-            <div className="truncate font-mono text-[11px] text-faint" title={p.cmd}>
+            <div className="truncate font-mono text-2xs text-faint" title={p.cmd}>
               {p.cmd}
             </div>
           </Td>

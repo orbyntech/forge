@@ -63,7 +63,7 @@ export function ResourceTable(p: Props) {
         </select>
         <Switch checked={f.only} onChange={(only) => set({ only })} label={<span className="text-xs">Only with access</span>} />
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel-2 px-3 py-1.5 text-[11px] text-muted">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel-2 px-3 py-1.5 text-2xs text-muted">
         <span className="min-w-0 truncate">
           <b className="font-semibold text-fg">{p.name}</b> roles by resource
         </span>
@@ -91,7 +91,7 @@ export function ResourceTable(p: Props) {
             <Empty title="No resource matches these filters" action={<Button onClick={() => set({ q: "", level: "" })}>Clear filters</Button>} />
           )
         ) : (
-          <table className="w-full table-fixed text-left text-[13px]">
+          <table className="w-full table-fixed text-left text-sm-dense">
             <thead className="sticky top-0 z-10 bg-panel-2 text-[10px] tracking-wide text-muted uppercase shadow-[inset_0_-1px_var(--color-line)]">
               <tr>
                 <th className="w-[38%] px-3 py-2 font-semibold">Resource</th>
@@ -206,7 +206,7 @@ function ResourceRow({ principal, idx, model, staging, roles, catalog, node, dep
                 })
               }
               footer={
-                <label className="flex items-center gap-1.5 text-[11px] text-muted">
+                <label className="flex items-center gap-1.5 text-2xs text-muted">
                   Expiry
                   <select value={expiry} onChange={(e) => setExpiry(e.target.value)} className="h-6 flex-1 rounded border border-line bg-panel px-1 text-xs">
                     {EXPIRY_OPTIONS.map((o) => (
@@ -255,10 +255,10 @@ export function ActionTags({ ids, catalog, note }: { ids: string[]; catalog: Cat
   if (ids.length === 0) return <span className="text-xs text-muted">No actions allowed here.</span>;
   return (
     <div className="space-y-1">
-      {note && <p className="text-[11px] text-faint">{note}</p>}
+      {note && <p className="text-2xs text-faint">{note}</p>}
       {byArea(known).map(({ area, actions }) => (
         <div key={area} className="flex min-w-0 flex-wrap items-center gap-1">
-          <span className="w-28 shrink-0 truncate text-[11px] text-muted" title={area}>
+          <span className="w-28 shrink-0 truncate text-2xs text-muted" title={area}>
             {area}
           </span>
           {actions.map((a) => (

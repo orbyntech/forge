@@ -65,7 +65,7 @@ export function StackedHistogram({
   const total = totalOverride ?? totals.reduce((a, b) => a + b, 0);
   return (
     <div className={`mb-3 rounded-lg border border-line bg-panel px-3 ${shown ? "pt-2 pb-1.5" : "py-1.5"}`}>
-      <div className={`flex min-w-0 items-center gap-2 text-[11px] text-faint ${shown ? "mb-1" : ""}`}>
+      <div className={`flex min-w-0 items-center gap-2 text-2xs text-faint ${shown ? "mb-1" : ""}`}>
         <button
           type="button"
           aria-expanded={shown}

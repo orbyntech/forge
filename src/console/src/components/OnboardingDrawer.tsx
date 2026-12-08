@@ -20,19 +20,19 @@ export function OnboardingDrawer({ entry, clusters, onOpenChange }: { entry?: On
         <div className="space-y-4">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
             <div className="min-w-0">
-              <dt className="text-[11px] text-faint">Method</dt>
+              <dt className="text-2xs text-faint">Method</dt>
               <dd>
                 <Badge>{entry.kind === "manual" ? "Manual installer" : "Assisted (SSH)"}</Badge>
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] text-faint">Host</dt>
+              <dt className="text-2xs text-faint">Host</dt>
               <dd className="flex min-w-0 items-center gap-1">
-                <CopyValue text={entry.host ?? entry.hostname ?? ""} label="Host" className="text-[11px]" />
+                <CopyValue text={entry.host ?? entry.hostname ?? ""} label="Host" className="text-2xs" />
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] text-faint">Cluster</dt>
+              <dt className="text-2xs text-faint">Cluster</dt>
               <dd className="truncate">
                 {entry.cluster_id ? (
                   <Link to="/clusters/$clusterId" params={{ clusterId: entry.cluster_id }} className="hover:text-accent">
@@ -44,7 +44,7 @@ export function OnboardingDrawer({ entry, clusters, onOpenChange }: { entry?: On
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] text-faint">Status</dt>
+              <dt className="text-2xs text-faint">Status</dt>
               <dd className="flex items-center gap-1.5">
                 <Status value={onboardingStatus(entry)} />
                 <span className="text-faint" title={time(entry.updated_at)}>
@@ -56,7 +56,7 @@ export function OnboardingDrawer({ entry, clusters, onOpenChange }: { entry?: On
           {entry.server_id && (
             <p className="text-xs text-muted">
               Enrolled as{" "}
-              <Link to="/nodes/$nodeId" params={{ nodeId: entry.server_id }} className="font-mono text-[11px] hover:text-accent">
+              <Link to="/nodes/$nodeId" params={{ nodeId: entry.server_id }} className="font-mono text-2xs hover:text-accent">
                 {entry.server_id.slice(0, 8)}
               </Link>
               .
@@ -72,7 +72,7 @@ export function OnboardingDrawer({ entry, clusters, onOpenChange }: { entry?: On
                 </div>
               )}
               <TokenConsole tokenId={entry.token_id} height="h-96" />
-              <p className="text-[11px] text-faint">
+              <p className="text-2xs text-faint">
                 Manual installs run on the machine itself; stop them there. The enrollment token expires on its own.
               </p>
             </div>

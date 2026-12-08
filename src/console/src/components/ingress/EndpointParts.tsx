@@ -78,7 +78,7 @@ export function Check({
 }) {
   return (
     <label
-      className={`flex items-start gap-2 text-[13px] ${disabled ? "opacity-50" : ""}`}
+      className={`flex items-start gap-2 text-sm-dense ${disabled ? "opacity-50" : ""}`}
       title={hint}
     >
       <input
@@ -90,7 +90,7 @@ export function Check({
       />
       <span className="min-w-0">
         {children}
-        {hint && <span className="block text-[11px] text-faint">{hint}</span>}
+        {hint && <span className="block text-2xs text-faint">{hint}</span>}
       </span>
     </label>
   );
@@ -109,8 +109,8 @@ export function SectionHead({
   return (
     <div className="mb-2 flex items-end justify-between gap-3 border-b border-line pb-1.5">
       <div className="min-w-0">
-        <div className="text-[13px] font-semibold">{title}</div>
-        {hint && <div className="text-[11px] text-muted">{hint}</div>}
+        <div className="text-sm-dense font-semibold">{title}</div>
+        {hint && <div className="text-2xs text-muted">{hint}</div>}
       </div>
       {actions && <div className="flex shrink-0 gap-1.5">{actions}</div>}
     </div>
@@ -133,7 +133,7 @@ export function PlacementPicker({
   return (
     <div className="space-y-2" role="radiogroup" aria-label="Placement">
       <div className="rounded-md border border-line p-2">
-        <label className="flex items-center gap-2 text-[13px] font-medium">
+        <label className="flex items-center gap-2 text-sm-dense font-medium">
           <input
             type="radio"
             name="placement"
@@ -198,7 +198,7 @@ export function PlacementPicker({
               </p>
             )}
             {ids.length > 1 && (
-              <p className="mt-1 text-[11px] text-faint">
+              <p className="mt-1 text-2xs text-faint">
                 Each node gets the same config; use DNS or Keepalived for
                 failover between them.
               </p>
@@ -207,7 +207,7 @@ export function PlacementPicker({
         )}
       </div>
       <div className="rounded-md border border-line p-2">
-        <label className="flex items-center gap-2 text-[13px] font-medium">
+        <label className="flex items-center gap-2 text-sm-dense font-medium">
           <input
             type="radio"
             name="placement"
@@ -243,7 +243,7 @@ export function PlacementPicker({
                 );
               })}
             </Select>
-            <p className="mt-1 text-[11px] text-faint">
+            <p className="mt-1 text-2xs text-faint">
               The cluster's ingress profile decides the edges; changing the
               profile moves the endpoint with it.
             </p>

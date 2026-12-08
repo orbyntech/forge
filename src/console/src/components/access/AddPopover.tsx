@@ -47,7 +47,7 @@ export function AddPopover({
         <button
           type="button"
           aria-label={title}
-          className="inline-flex h-6 shrink-0 items-center gap-0.5 rounded-full border border-dashed border-line-strong bg-panel px-2 text-[11px] font-semibold text-muted transition hover:border-accent hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+          className="inline-flex h-6 shrink-0 items-center gap-0.5 rounded-full border border-dashed border-line-strong bg-panel px-2 text-2xs font-semibold text-muted transition hover:border-accent hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
         >
           <Plus className="size-3" /> {label}
         </button>
@@ -78,7 +78,7 @@ export function AddPopover({
                     setOpen(false);
                     setQ("");
                   }}
-                  className="flex w-full min-w-0 items-center gap-1.5 rounded px-2 py-1 text-left text-[13px] hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex w-full min-w-0 items-center gap-1.5 rounded px-2 py-1 text-left text-sm-dense hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="min-w-0 flex-1 truncate">{o.label}</span>
                   {o.badge}
@@ -124,7 +124,7 @@ export function Tag({
   const editable = state === "held" || state === "narrow";
   return (
     <span
-      className={`inline-flex h-6 max-w-[14rem] min-w-0 items-stretch overflow-hidden rounded-full border text-[11px] font-semibold transition hover:-translate-y-px hover:shadow-[var(--shadow-card)] motion-reduce:hover:translate-y-0 ${TAG_CLASS[state]} ${state === "inherited" ? "font-medium" : ""}`}
+      className={`inline-flex h-6 max-w-[14rem] min-w-0 items-stretch overflow-hidden rounded-full border text-2xs font-semibold transition hover:-translate-y-px hover:shadow-[var(--shadow-card)] motion-reduce:hover:translate-y-0 ${TAG_CLASS[state]} ${state === "inherited" ? "font-medium" : ""}`}
       title={title}
     >
       <span className={`flex min-w-0 items-center truncate pl-2.5 ${onRemove ? "pr-1.5" : "pr-2.5"} ${state === "removing" ? "line-through" : ""}`}>
@@ -136,7 +136,7 @@ export function Tag({
           aria-label={removeLabel}
           title={removeLabel}
           onClick={onRemove}
-          className="grid w-6 shrink-0 place-items-center border-l border-current/25 text-[13px] leading-none text-current opacity-75 hover:bg-current/10 hover:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          className="grid w-6 shrink-0 place-items-center border-l border-current/25 text-sm-dense leading-none text-current opacity-75 hover:bg-current/10 hover:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         >
           {editable ? "×" : "↺"}
         </button>
@@ -148,7 +148,7 @@ export function Tag({
 /** Colour key for the tag states, shown above tables of tags. */
 export function TagLegend({ states }: { states: { state: TagState; label: string }[] }) {
   return (
-    <span className="flex min-w-0 items-center gap-3 overflow-x-auto text-[11px] whitespace-nowrap text-muted" aria-label="Tag states">
+    <span className="flex min-w-0 items-center gap-3 overflow-x-auto text-2xs whitespace-nowrap text-muted" aria-label="Tag states">
       {states.map(({ state, label }) => (
         <span key={state} className="inline-flex items-center gap-1">
           <span className={`size-2 rounded-full border ${TAG_CLASS[state]}`} />

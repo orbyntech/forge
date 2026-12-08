@@ -79,13 +79,13 @@ export function ContainerLogs({ server, containerId, height = "h-[55vh]" }: { se
           <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow live
         </label>
         {follow && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-ok">
+          <span className="inline-flex items-center gap-1.5 text-2xs text-ok">
             <span className="size-1.5 animate-pulse rounded-full bg-current" /> following (keeps going across restarts)
           </span>
         )}
         <span className="flex-1" />
         {filter && (
-          <span className="font-mono text-[11px] text-faint tabular-nums">
+          <span className="font-mono text-2xs text-faint tabular-nums">
             {shown.length}/{lines.length}
           </span>
         )}

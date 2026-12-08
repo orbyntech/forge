@@ -54,7 +54,7 @@ export function DockerImages({ server, runner }: { server: string; runner: Docke
       <Toolbar>
         <label className="flex min-w-0 flex-1 items-center gap-2">
           <Search className="size-3.5 shrink-0 text-faint" />
-          <input data-bare className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" placeholder="Filter by tag, id or digest" aria-label="Filter images" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input data-bare className="min-w-0 flex-1 bg-transparent text-sm-dense outline-none" placeholder="Filter by tag, id or digest" aria-label="Filter images" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
         <Segmented
           label="Image filter"
@@ -149,16 +149,16 @@ export function DockerImages({ server, runner }: { server: string; runner: Docke
                     )}
                   </Td>
                   <Td className="whitespace-nowrap">
-                    <span className="font-mono text-[11px] text-muted tabular-nums select-all" title={i.full_id}>
+                    <span className="font-mono text-2xs text-muted tabular-nums select-all" title={i.full_id}>
                       {i.id}
                     </span>
                     <CopyIcon text={i.full_id} label="Copy image id" />
                   </Td>
-                  <Td className="font-mono text-[11px] whitespace-nowrap text-muted tabular-nums">{bytes(i.size)}</Td>
+                  <Td className="font-mono text-2xs whitespace-nowrap text-muted tabular-nums">{bytes(i.size)}</Td>
                   <Td className="text-xs whitespace-nowrap text-muted" title={time(i.created)}>
                     {i.created ? ago(i.created) : "—"}
                   </Td>
-                  <Td className="font-mono text-[11px] text-muted tabular-nums" title={i.used_by.length ? i.used_by.join("\n") : undefined}>{i.containers === undefined || i.containers < 0 ? "—" : i.containers}</Td>
+                  <Td className="font-mono text-2xs text-muted tabular-nums" title={i.used_by.length ? i.used_by.join("\n") : undefined}>{i.containers === undefined || i.containers < 0 ? "—" : i.containers}</Td>
                   <Td className="text-right">
                     {busyRm ? <Spin on>{null}</Spin> : <RowMenu actions={actions} label={`Actions for ${label(i)}`} />}
                   </Td>
@@ -166,7 +166,7 @@ export function DockerImages({ server, runner }: { server: string; runner: Docke
               );
             })}
           </Table>
-          <p className="border-t border-line px-4 py-1.5 font-mono text-[11px] text-faint tabular-nums">
+          <p className="border-t border-line px-4 py-1.5 font-mono text-2xs text-faint tabular-nums">
             {rows.length} of {all.length} images · {bytes(total)} total (shared layers counted once per image)
           </p>
         </>
@@ -187,7 +187,7 @@ export function DockerImages({ server, runner }: { server: string; runner: Docke
           body={
             <>
               <p>Docker deletes these images from the node. Tags shared with other images are untagged only. A container that needs one later pulls it again.</p>
-              <ul className="mt-2 max-h-40 overflow-auto font-mono text-[11px]">
+              <ul className="mt-2 max-h-40 overflow-auto font-mono text-2xs">
                 {sel.map((i) => (
                   <li key={i.full_id} className="truncate" title={label(i)}>
                     {label(i)}

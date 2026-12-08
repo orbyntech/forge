@@ -171,7 +171,7 @@ export function TreeMultiSelect({
                 setOpen(true);
               }
             }}
-            className={`flex h-8 w-full items-center gap-2 rounded-md border bg-panel pr-1.5 pl-2.5 text-left text-[13px] transition-[border-color,box-shadow] hover:border-faint/60 focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_18%,transparent)] focus-visible:outline-none aria-expanded:border-accent ${n ? "border-accent/60" : "border-line"} ${n ? "pr-7" : ""}`}
+            className={`flex h-8 w-full items-center gap-2 rounded-md border bg-panel pr-1.5 pl-2.5 text-left text-sm-dense transition-[border-color,box-shadow] hover:border-faint/60 focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_18%,transparent)] focus-visible:outline-none aria-expanded:border-accent ${n ? "border-accent/60" : "border-line"} ${n ? "pr-7" : ""}`}
           >
             <span className={`min-w-0 flex-1 truncate ${n ? "" : "text-faint"}`}>{summary}</span>
             {n > 1 && <span className="shrink-0 rounded bg-accent-soft px-1 font-mono text-[10.5px] text-accent tabular-nums">{n}</span>}
@@ -203,7 +203,7 @@ export function TreeMultiSelect({
               btn.current?.focus();
             }}
             style={{ width: "max(var(--radix-popover-trigger-width), 260px)" }}
-            className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-[13px] shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
+            className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-sm-dense shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
           >
             <Panel groups={groups} value={value} onChange={onChange} label={label} noun={noun} searchPlaceholder={searchPlaceholder} />
           </Popover.Content>
@@ -379,7 +379,7 @@ function Panel({
           placeholder={searchPlaceholder}
           aria-label={`Search ${label.toLowerCase()}`}
           aria-controls={`${uid}-tree`}
-          className="h-8 w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-faint"
+          className="h-8 w-full min-w-0 bg-transparent text-sm-dense outline-none placeholder:text-faint"
         />
       </div>
       <div
@@ -427,7 +427,7 @@ function Panel({
                 <span className={`min-w-0 flex-1 truncate text-xs ${r.depth === 0 ? "font-medium text-muted" : "text-muted"} ${sState !== "off" ? "text-fg" : ""}`} title={r.label}>
                   {r.label}
                 </span>
-                <span className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={`${r.groups.length} ${noun}`}>
+                <span className="shrink-0 font-mono text-2xs text-faint tabular-nums" title={`${r.groups.length} ${noun}`}>
                   {r.groups.length}
                 </span>
               </div>
@@ -484,7 +484,7 @@ function Panel({
               </span>
               {r.kind === "leaf" && r.leaf.badge && <span className="shrink-0 rounded bg-panel-2 px-1 text-[10.5px] text-faint">{r.leaf.badge}</span>}
               {r.kind === "group" && (
-                <span className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={`${count} node${count === 1 ? "" : "s"}`}>
+                <span className="shrink-0 font-mono text-2xs text-faint tabular-nums" title={`${count} node${count === 1 ? "" : "s"}`}>
                   {count}
                 </span>
               )}
@@ -505,7 +505,7 @@ function Panel({
         <button type="button" className="text-accent hover:underline disabled:cursor-not-allowed disabled:text-faint disabled:no-underline" disabled={!selected} onClick={() => onChange(emptyTreeSelection)}>
           Clear
         </button>
-        <span className="ml-auto font-mono text-[11px] text-faint tabular-nums">{selected ? `${selected} selected` : `all ${noun}`}</span>
+        <span className="ml-auto font-mono text-2xs text-faint tabular-nums">{selected ? `${selected} selected` : `all ${noun}`}</span>
       </div>
     </>
   );

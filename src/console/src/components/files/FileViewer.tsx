@@ -282,7 +282,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
           {dirty && " •"}
         </span>
         {data && (
-          <span className="text-[11px] text-faint">
+          <span className="text-2xs text-faint">
             {data.isNew ? "new file" : bytes(data.size)}
             {data.kind.kind === "text" ? ` · ${data.kind.encoding}${lineEnding(original) === "\r\n" ? " · CRLF" : ""}` : " · binary"}
           </span>
@@ -401,7 +401,7 @@ function PagedView({ serverId, root, path, data }: { serverId: string; root: str
   }
   return (
     <>
-      <div className="border-b border-line px-3 py-1.5 text-[11px] text-faint">
+      <div className="border-b border-line px-3 py-1.5 text-2xs text-faint">
         Larger than 2 MB: shown read-only{data.size > VIEW_LIMIT ? `; files over ${bytes(VIEW_LIMIT)} show their start only` : ""}.
       </div>
       <pre className="max-h-[65vh] min-h-48 overflow-auto p-3 font-mono text-xs leading-5 whitespace-pre">{kind ? decodeText(all, { ...kind, bom: kind.bom && loaded >= 3 }) : ""}</pre>

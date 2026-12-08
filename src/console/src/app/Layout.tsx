@@ -87,7 +87,7 @@ function Shell() {
             </Boundary>
           </Suspense>
         )}
-        <footer className="flex h-8 shrink-0 items-center gap-4 border-t border-line bg-panel px-4 text-[11px] text-faint md:px-6">
+        <footer className="flex h-8 shrink-0 items-center gap-4 border-t border-line bg-panel px-4 text-2xs text-faint md:px-6">
           <button
             className="flex items-center gap-1.5 hover:text-fg"
             onClick={() => {

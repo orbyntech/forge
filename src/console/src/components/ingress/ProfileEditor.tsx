@@ -28,9 +28,9 @@ function Section({ title, summary, open, children }: { title: string; summary?: 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="grid items-center gap-x-4 gap-y-1 sm:grid-cols-[180px_1fr]">
-      <span className="text-[13px]">
+      <span className="text-sm-dense">
         {label}
-        {hint && <span className="block text-[11px] text-faint">{hint}</span>}
+        {hint && <span className="block text-2xs text-faint">{hint}</span>}
       </span>
       {children}
     </label>
@@ -39,7 +39,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
   return (
-    <label className="inline-flex items-center gap-1.5 text-[13px]">
+    <label className="inline-flex items-center gap-1.5 text-sm-dense">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {children}
     </label>
   );
@@ -177,7 +177,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
               role="radio"
               aria-checked={ingress?.mode === m.id}
               onClick={() => setMode(m.id)}
-              className={`rounded-md px-3 py-1.5 text-[13px] transition ${ingress?.mode === m.id ? "bg-panel font-medium text-accent shadow-sm" : "text-muted hover:text-fg"}`}
+              className={`rounded-md px-3 py-1.5 text-sm-dense transition ${ingress?.mode === m.id ? "bg-panel font-medium text-accent shadow-sm" : "text-muted hover:text-fg"}`}
             >
               {m.title}
             </button>
@@ -200,7 +200,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
             {members.map((m) => {
               const edge = ingress.edges.find((e) => e.server_id === m.id);
               return (
-                <div key={m.id} className={`flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] ${edge ? "bg-accent-soft/40" : ""}`}>
+                <div key={m.id} className={`flex items-center gap-2.5 px-2.5 py-1.5 text-sm-dense ${edge ? "bg-accent-soft/40" : ""}`}>
                   <input type="checkbox" checked={!!edge} onChange={() => toggleEdge(m)} aria-label={`Use ${m.name} as an edge`} />
                   <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
                   {edge ? (
@@ -297,7 +297,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
                 </Toggle>
               )}
               {ingress.edges.some((e) => !e.public_ip) && <p className="text-xs text-warn">Set the public IP of every edge (Edge nodes above).</p>}
-              <p className="text-[11px] text-faint">Zones, nameservers and other records are yours to manage on the DNS page; Forge only writes the endpoint records.</p>
+              <p className="text-2xs text-faint">Zones, nameservers and other records are yours to manage on the DNS page; Forge only writes the endpoint records.</p>
             </>
           )}
           {needsVrrp && (
@@ -333,12 +333,12 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
                 ["Rate limit (req/s per IP, 0 = off)", "rate_limit", 0],
               ] as const
             ).map(([label, key, min]) => (
-              <label key={key} className="flex items-center justify-between gap-3 text-[13px]">
+              <label key={key} className="flex items-center justify-between gap-3 text-sm-dense">
                 <span className="text-muted">{label}</span>
                 <Input className="h-8 w-28" type="number" min={min} value={ingress.nginx[key]} onChange={(e) => setNginx({ [key]: Number(e.target.value) })} />
               </label>
             ))}
-            <label className="flex items-center justify-between gap-3 text-[13px]">
+            <label className="flex items-center justify-between gap-3 text-sm-dense">
               <span className="text-muted">Access log</span>
               <Select className="h-8 w-28" value={ingress.nginx.access_log} onChange={(e) => setNginx({ access_log: e.target.value as NginxSettings["access_log"] })}>
                 <option value="combined">Combined</option>
@@ -359,9 +359,9 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
                 <Input className="font-mono" value={ingress.nginx.real_ip_from.join(", ")} onChange={(e) => setNginx({ real_ip_from: csv(e.target.value) })} placeholder="10.0.0.0/8" />
               </Row>
               <div className="space-y-1">
-                <span className="text-[13px]">Custom http {"{}"} directives</span>
+                <span className="text-sm-dense">Custom http {"{}"} directives</span>
                 <CodeField lang="nginx" minLines={4} value={ingress.nginx.custom} onChange={(custom) => setNginx({ custom })} placeholder="proxy_buffers 16 16k;" />
-                <p className="text-[11px] text-faint">Checked with nginx -t on every edge; the previous config comes back if the check fails.</p>
+                <p className="text-2xs text-faint">Checked with nginx -t on every edge; the previous config comes back if the check fails.</p>
               </div>
             </div>
           </details>
@@ -369,7 +369,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
       )}
 
       {missing.length > 0 && (
-        <div className="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[13px]">
+        <div className="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm-dense">
           <AlertTriangle className="size-4 shrink-0 text-warn" />
           <span className="flex-1">Missing: {missing.map((m) => `${m.pkg} on ${nameOf(m.server)}`).join(", ")}</span>
           <Button disabled={install.isPending} onClick={installMissing}>

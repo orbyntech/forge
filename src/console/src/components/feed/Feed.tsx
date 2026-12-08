@@ -23,7 +23,7 @@ export function Meta({ label, value, children, mono, copy, wrap }: { label: stri
         {label}
       </dt>
       <dd className={`flex min-w-0 gap-1.5 ${wrap ? "items-start" : "items-center"}`}>
-        <span className={`min-w-0 select-text ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate"} ${mono ? "font-mono text-[11px]" : ""}`} title={wrap ? undefined : value}>
+        <span className={`min-w-0 select-text ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate"} ${mono ? "font-mono text-2xs" : ""}`} title={wrap ? undefined : value}>
           {children ?? value}
         </span>
         {copy && <CopyIcon text={copy} label={`Copy ${label.toLowerCase()}`} className="-my-1" />}
@@ -78,7 +78,7 @@ export function FeedTail({
           <LogsIcon className="size-3.5" /> {end}
         </span>
       )}
-      {children && <span className="font-mono text-[11px] tabular-nums">{children}</span>}
+      {children && <span className="font-mono text-2xs tabular-nums">{children}</span>}
     </div>
   );
 }

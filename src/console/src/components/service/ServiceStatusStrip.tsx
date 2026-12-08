@@ -19,7 +19,7 @@ function Cell({ label, children, title }: { label: string; children: ReactNode; 
   return (
     <div className="min-w-0 bg-panel px-3 py-1.5" title={title}>
       <div className="text-[10px] font-semibold tracking-wide text-faint uppercase">{label}</div>
-      <div className="flex min-w-0 items-center gap-1.5 text-[13px]">{children}</div>
+      <div className="flex min-w-0 items-center gap-1.5 text-sm-dense">{children}</div>
     </div>
   );
 }
@@ -86,7 +86,7 @@ export function ServiceStatusStrip({ a, nodes, health, onLogKeys }: { a: Service
           <span className="min-w-0 truncate text-xs text-muted">
             {ago(last.updated_at)}
             {by && ` · ${by}`}
-            {release > 0 && <span className="font-mono text-[11px]"> · #{release}</span>}
+            {release > 0 && <span className="font-mono text-2xs"> · #{release}</span>}
           </span>
         )}
       </Cell>

@@ -46,7 +46,7 @@ function ChartPanel({ title, legend, children }: { title: string; legend?: { lab
   return (
     <section className="rounded-lg border border-line bg-panel p-3.5 shadow-[var(--shadow-card)]">
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-        <h3 className="text-[13px] font-semibold">{title}</h3>
+        <h3 className="text-sm-dense font-semibold">{title}</h3>
         {legend?.map((l) => (
           <span key={l.label} className="flex items-center gap-1.5 text-xs text-muted">
             <span className="size-2 rounded-full" style={{ background: l.color }} />
@@ -233,7 +233,7 @@ function LiveOverview({ node, lead }: { node: Server; lead?: ReactNode }) {
 }
 
 function Volumes({ volumes }: { volumes: Volume[] }) {
-  if (volumes.length === 0) return <p className="px-4 py-6 text-[13px] text-muted">Waiting for the agent to report its volumes…</p>;
+  if (volumes.length === 0) return <p className="px-4 py-6 text-sm-dense text-muted">Waiting for the agent to report its volumes…</p>;
   const sorted = [...volumes].sort((a, b) => a.mount_point.localeCompare(b.mount_point));
   const total = volumes.reduce((a, v) => a + v.total, 0);
   const used = volumes.reduce((a, v) => a + v.used, 0);
@@ -265,7 +265,7 @@ function Volumes({ volumes }: { volumes: Volume[] }) {
         );
       })}
       {volumes.length > 1 && (
-        <tr className="bg-panel-2/40 text-[13px] font-medium">
+        <tr className="bg-panel-2/40 text-sm-dense font-medium">
           <Td colSpan={3}>All volumes</Td>
           <Td className="tabular-nums">{bytes(total)}</Td>
           <Td className="tabular-nums">{bytes(used)}</Td>

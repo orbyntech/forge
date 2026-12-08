@@ -354,15 +354,15 @@ function Step({ n, title, hint, icon: Icon, tone, done, children }: { n: number;
   return (
     <section aria-labelledby={`rule-step-${n}`} className="overflow-hidden rounded-lg border border-line">
       <header className="card-head flex min-w-0 items-center gap-2 border-b border-line px-3 py-1.5">
-        <span className="grid size-5 shrink-0 place-items-center rounded-full border border-line-strong bg-panel font-mono text-[11px] tabular-nums text-muted">{n}</span>
+        <span className="grid size-5 shrink-0 place-items-center rounded-full border border-line-strong bg-panel font-mono text-2xs tabular-nums text-muted">{n}</span>
         <span className={`grid size-6 shrink-0 place-items-center rounded-md ${TONE[tone].chip}`}>
           <Icon aria-hidden className="size-3.5" />
         </span>
-        <h3 id={`rule-step-${n}`} className="text-[13px] font-semibold">
+        <h3 id={`rule-step-${n}`} className="text-sm-dense font-semibold">
           {title}
         </h3>
         {hint && <span className="min-w-0 truncate text-xs text-faint" title={hint}>{hint}</span>}
-        <span className={`ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] ${done ? "bg-ok-soft text-ok" : "bg-panel-2 text-faint"}`}>
+        <span className={`ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-2xs ${done ? "bg-ok-soft text-ok" : "bg-panel-2 text-faint"}`}>
           {done ? <Check aria-hidden className="size-3" /> : <span aria-hidden className="size-1.5 rounded-full bg-faint" />}
           {done ? "Done" : "To do"}
         </span>
@@ -391,7 +391,7 @@ function TemplatePicker({ templates, loading, error, value, onChange }: { templa
         </span>
         <span className="min-w-0">
           <span className={`block truncate text-xs font-medium ${on ? "text-accent" : "text-fg"}`}>{name}</span>
-          <span className="block truncate text-[11px] text-muted">{desc || "—"}</span>
+          <span className="block truncate text-2xs text-muted">{desc || "—"}</span>
         </span>
       </button>
     );
@@ -456,7 +456,7 @@ function StateChips({ label, options, value, onChange }: { label: string; option
             type="button"
             aria-pressed={on}
             onClick={() => onChange(on ? value.filter((x) => x !== s) : [...value, s])}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] transition ${on ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:text-fg"}`}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-2xs transition ${on ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:text-fg"}`}
           >
             {on && <Check aria-hidden className="size-3" />}
             {s}
@@ -740,7 +740,7 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
         <div className={`flex min-w-0 items-start gap-2 rounded-md border-l-[3px] px-2.5 py-1.5 text-xs ${err ? "border-warn bg-warn-soft" : "border-accent bg-accent-soft"}`}>
           <Sparkles aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${err ? "text-warn" : "text-accent"}`} />
           <p className="min-w-0 break-words text-fg" aria-live="polite">
-            <span className={`mr-1.5 inline-block rounded px-1 text-[11px] font-medium capitalize ${TONE[sevTone(f.severity)].chip}`}>{f.severity}</span>
+            <span className={`mr-1.5 inline-block rounded px-1 text-2xs font-medium capitalize ${TONE[sevTone(f.severity)].chip}`}>{f.severity}</span>
             {summary(f, info?.unit)}
           </p>
         </div>

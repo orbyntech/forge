@@ -39,7 +39,7 @@ export function DockerWorkspace({ node, tab, onTab }: { node: Server; tab: Docke
   } else if (!online) {
     body = (
       <Panel title={current.label}>
-        <p className="px-4 py-6 text-[13px] text-muted">The agent must be online to read Docker {current.label.toLowerCase()}.</p>
+        <p className="px-4 py-6 text-sm-dense text-muted">The agent must be online to read Docker {current.label.toLowerCase()}.</p>
       </Panel>
     );
   } else {

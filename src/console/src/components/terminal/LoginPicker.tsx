@@ -98,7 +98,7 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
             }}
             placeholder="Search or type an account, e.g. deploy"
             aria-label="Account"
-            data-bare className="h-9 w-full bg-transparent text-[13px] outline-none placeholder:text-faint"
+            data-bare className="h-9 w-full bg-transparent text-sm-dense outline-none placeholder:text-faint"
           />
         </div>
         <div className="max-h-64 overflow-y-auto rounded-md border border-line py-1" role="listbox">
@@ -110,11 +110,11 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
               aria-selected={i === active}
               onMouseEnter={() => setActive(i)}
               onClick={() => void choose(o.login, false)}
-              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] ${i === active ? "bg-accent-soft" : ""}`}
+              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm-dense ${i === active ? "bg-accent-soft" : ""}`}
             >
               <UserRound className="size-3.5 text-muted" />
               <span className="flex-1 font-mono">{o.login}</span>
-              <span className="text-[11px] text-faint">{o.source}</span>
+              <span className="text-2xs text-faint">{o.source}</span>
             </button>
           ))}
           {typedIsNew && (
@@ -123,16 +123,16 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
               disabled={!typedValid}
               onMouseEnter={() => setActive(options.length)}
               onClick={() => void choose(typed, save)}
-              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] disabled:opacity-50 ${active === options.length ? "bg-accent-soft" : ""}`}
+              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm-dense disabled:opacity-50 ${active === options.length ? "bg-accent-soft" : ""}`}
             >
               <SquareTerminal className="size-3.5 text-muted" />
               <span className="flex-1">
                 Connect as <span className="font-mono">{typed}</span>
               </span>
-              {!typedValid && <span className="text-[11px] text-bad">invalid name</span>}
+              {!typedValid && <span className="text-2xs text-bad">invalid name</span>}
             </button>
           )}
-          {!total && <p className="px-3 py-2 text-[13px] text-muted">No saved accounts yet. Type the login you want to use.</p>}
+          {!total && <p className="px-3 py-2 text-sm-dense text-muted">No saved accounts yet. Type the login you want to use.</p>}
         </div>
         {typedIsNew && typedValid && (
           <label className="flex items-center gap-2 text-xs text-muted">

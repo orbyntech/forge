@@ -29,7 +29,7 @@ function Chart({ title, legend, children }: { title: string; legend: { label: st
         {/* Aligned columns under the title, so entries line up whatever their names' lengths. */}
         <ul className="mt-1 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-3 gap-y-0.5">
           {legend.map((l) => (
-            <li key={l.label} className="flex min-w-0 items-center gap-1 text-[11px] text-muted" title={l.value ? `${l.label}: ${l.value}` : l.label}>
+            <li key={l.label} className="flex min-w-0 items-center gap-1 text-2xs text-muted" title={l.value ? `${l.label}: ${l.value}` : l.label}>
               <span className="size-2 shrink-0 rounded-full" style={{ background: l.color }} aria-hidden />
               <span className="min-w-0 flex-1 truncate">{l.label}</span>
               {l.value && <span className="shrink-0 font-mono tabular-nums text-faint">{l.value}</span>}
@@ -62,8 +62,8 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
   const off = analyticsUnavailable(q.error);
   const header = (
     <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-      <h2 className="text-[13px] font-semibold">{name ? "Resource history" : "Containers"}</h2>
-      {q.data && <span className="text-[11px] text-faint">{q.data.resolution === "hour" ? "hourly" : "per minute"}</span>}
+      <h2 className="text-sm-dense font-semibold">{name ? "Resource history" : "Containers"}</h2>
+      {q.data && <span className="text-2xs text-faint">{q.data.resolution === "hour" ? "hourly" : "per minute"}</span>}
       <div className="ml-auto">
         <Segmented label="Window" value={win} options={WINDOWS} onChange={setWin} />
       </div>
@@ -141,8 +141,8 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
           </Chart>
         )}
       </div>
-      {all.length > shown.length && <p className="mt-1 text-[11px] text-faint">Showing the {shown.length} busiest of {all.length} containers.</p>}
-      {single && (last(single)?.restarts ?? 0) > 0 && <p className="mt-1 text-[11px] text-warn">Restarted {last(single)?.restarts} times (Docker restart count).</p>}
+      {all.length > shown.length && <p className="mt-1 text-2xs text-faint">Showing the {shown.length} busiest of {all.length} containers.</p>}
+      {single && (last(single)?.restarts ?? 0) > 0 && <p className="mt-1 text-2xs text-warn">Restarted {last(single)?.restarts} times (Docker restart count).</p>}
     </div>
   );
 }

@@ -32,7 +32,7 @@ export function Vault() {
             ["system", "System secrets"],
           ] as const
         ).map(([id, label]) => (
-          <button key={id} onClick={() => setTab(id)} className={`-mb-px border-b-2 px-3 py-2 text-[13px] ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
+          <button key={id} onClick={() => setTab(id)} className={`-mb-px border-b-2 px-3 py-2 text-sm-dense ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
             {label}
           </button>
         ))}

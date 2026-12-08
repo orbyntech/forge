@@ -173,7 +173,7 @@ function StackView({ d, tab, setTab, fetching }: { d: Detail; tab: Tab; setTab: 
         )}
         <Meta k="Folder">
           <span className="inline-flex min-w-0 items-center">
-            <span className="max-w-[320px] truncate font-mono text-[11px]" title={d.dir || undefined}>
+            <span className="max-w-[320px] truncate font-mono text-2xs" title={d.dir || undefined}>
               {d.dir || "—"}
             </span>
             {d.dir && <CopyIcon text={d.dir} label="Copy folder" />}
@@ -212,9 +212,9 @@ function StackView({ d, tab, setTab, fetching }: { d: Detail; tab: Tab; setTab: 
             ["webhooks", "Webhooks"],
           ] as const
         ).map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`press -mb-px border-b-2 px-3 py-2 text-[13px] focus-visible:outline-2 focus-visible:outline-accent ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`press -mb-px border-b-2 px-3 py-2 text-sm-dense focus-visible:outline-2 focus-visible:outline-accent ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
             {label}
-            {id === "revisions" && <span className="ml-1.5 font-mono text-[11px] text-faint">{s.revision}</span>}
+            {id === "revisions" && <span className="ml-1.5 font-mono text-2xs text-faint">{s.revision}</span>}
           </button>
         ))}
       </div>
@@ -246,9 +246,9 @@ function StackView({ d, tab, setTab, fetching }: { d: Detail; tab: Tab; setTab: 
                 <div className="mt-2 border-t border-line pt-2 text-xs">
                   <div className="mb-1 flex min-w-0 flex-wrap items-baseline gap-x-2">
                     <span className="font-medium">.env</span>
-                    <span className="text-[11px] text-faint">names only; values are sealed and never shown</span>
+                    <span className="text-2xs text-faint">names only; values are sealed and never shown</span>
                   </div>
-                  <NameList names={s.env_keys ?? []} empty={<span className="text-[11px] text-muted">no variables</span>} />
+                  <NameList names={s.env_keys ?? []} empty={<span className="text-2xs text-muted">no variables</span>} />
                 </div>
               </div>
             </Panel>
@@ -358,12 +358,12 @@ function NodePart({
       <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2">
         <NodeLink id={n.server_id} />
         <StateChip value={n.status} />
-        <span className="font-mono text-[11px] text-muted tabular-nums">r{n.revision || "—"}</span>
-        <span className="text-[11px] text-faint" title={time(n.updated_at)}>
+        <span className="font-mono text-2xs text-muted tabular-nums">r{n.revision || "—"}</span>
+        <span className="text-2xs text-faint" title={time(n.updated_at)}>
           {n.updated_at ? ago(n.updated_at) : ""}
         </span>
         {n.last_job_id && (
-          <Link to="/jobs" className="font-mono text-[11px] text-faint hover:text-accent" title={`Last job ${n.last_job_id}`}>
+          <Link to="/jobs" className="font-mono text-2xs text-faint hover:text-accent" title={`Last job ${n.last_job_id}`}>
             job {n.last_job_id.slice(0, 8)}
           </Link>
         )}
@@ -411,12 +411,12 @@ function NodePart({
               <tr key={name} className="hover:bg-panel-2/60" {...rm.rowProps(actions, `Actions for ${name}`)}>
                 <Td className="max-w-[220px]">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate font-mono text-[13px] font-medium" title={name}>
+                    <span className="truncate font-mono text-sm-dense font-medium" title={name}>
                       {name}
                     </span>
                     {working && <Loader2 className="size-3.5 shrink-0 animate-spin text-accent" />}
                   </div>
-                  <div className="flex min-w-0 flex-wrap gap-x-2 font-mono text-[11px] text-faint" title={st.map((x) => x.name).join(", ") || undefined}>
+                  <div className="flex min-w-0 flex-wrap gap-x-2 font-mono text-2xs text-faint" title={st.map((x) => x.name).join(", ") || undefined}>
                     {st.length === 0
                       ? selected
                         ? "no container"
@@ -440,7 +440,7 @@ function NodePart({
                   {first ? (
                     <>
                       <StateChip value={first.state} />
-                      <div className="max-w-[180px] truncate text-[11px] text-faint" title={first.status}>
+                      <div className="max-w-[180px] truncate text-2xs text-faint" title={first.status}>
                         {first.status}
                         {first.exit_code !== null && first.state !== "running" && ` · exit ${first.exit_code}`}
                       </div>
@@ -455,7 +455,7 @@ function NodePart({
                     <div className="space-y-0.5">
                       {svcPorts.map((p, i) => (
                         <div key={i} className="flex min-w-0 items-center gap-1.5">
-                          <span className="truncate font-mono text-[11px] tabular-nums" title={`${p.host_ip}:${p.published} → ${p.target}/${p.protocol}`}>
+                          <span className="truncate font-mono text-2xs tabular-nums" title={`${p.host_ip}:${p.published} → ${p.target}/${p.protocol}`}>
                             {p.host_ip ? `${p.host_ip}:` : ""}
                             {p.published || "auto"}→{p.target}/{p.protocol}
                           </span>
@@ -464,7 +464,7 @@ function NodePart({
                       ))}
                     </div>
                   ) : first?.ports ? (
-                    <span className="block truncate font-mono text-[11px]" title={first.ports}>
+                    <span className="block truncate font-mono text-2xs" title={first.ports}>
                       {first.ports}
                     </span>
                   ) : (
@@ -472,7 +472,7 @@ function NodePart({
                   )}
                 </Td>
                 <Td className="max-w-[220px]">
-                  <span className="block truncate font-mono text-[11px] text-muted" title={first?.image}>
+                  <span className="block truncate font-mono text-2xs text-muted" title={first?.image}>
                     {first?.image || d.preview?.services.find((x) => x.name === name)?.image || "—"}
                   </span>
                 </Td>

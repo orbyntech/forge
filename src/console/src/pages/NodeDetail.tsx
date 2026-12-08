@@ -38,7 +38,7 @@ const NODE_MANAGERS: Role[] = ["platform_admin", "workspace_admin", "operator"];
 function Fact({ k, v, hint }: { k: string; v?: string; hint?: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[11px] text-muted">{k}</dt>
+      <dt className="text-2xs text-muted">{k}</dt>
       <dd className={`truncate font-mono text-xs tabular-nums ${v ? "text-fg" : "text-faint"}`} title={v ? (hint ? `${v} (${hint})` : v) : undefined}>
         {v ?? "—"}
       </dd>
@@ -79,11 +79,11 @@ function SystemPanel({ node, canEdit }: { node: Server; canEdit: boolean }) {
         </p>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-line px-4 py-2">
-        <span className="text-[11px] text-muted">Tags</span>
+        <span className="text-2xs text-muted">Tags</span>
         <div className="min-w-0 flex-1">
           <TagEditor kind="server" id={node.id} canEdit={canEdit} />
         </div>
-        {!canEdit && <span className="text-[11px] text-faint">Changing tags needs server.manage</span>}
+        {!canEdit && <span className="text-2xs text-faint">Changing tags needs server.manage</span>}
       </div>
     </Panel>
   );
@@ -99,7 +99,7 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 }
 
 const trigger =
-  "flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-[13px] text-muted transition hover:text-fg data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-fg";
+  "flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-sm-dense text-muted transition hover:text-fg data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-fg";
 
 export function NodeDetail() {
   const { nodeId } = useParams({ from: "/nodes/$nodeId" });
@@ -283,7 +283,7 @@ export function NodeDetail() {
               >
                 <ul className="divide-y divide-line">
                   {sessions.map((s) => (
-                    <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-[13px]">
+                    <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-sm-dense">
                       <button
                         className="flex-1 text-left font-mono text-xs hover:text-accent"
                         onClick={() => {
@@ -377,7 +377,7 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
     <div className="grid gap-4 xl:grid-cols-12">
       <div className="space-y-4 xl:col-span-4">
         <Panel title="Identity">
-          <dl className="divide-y divide-line px-4 text-[13px]">
+          <dl className="divide-y divide-line px-4 text-sm-dense">
             <Row k="Node id" v={<Mono>{n.id}</Mono>} />
             <Row k="Role" v={n.role === "control" ? "Control plane (hosts Forge)" : "Worker"} />
             <Row k="Last heartbeat" v={ago(n.last_seen_at)} />
@@ -464,7 +464,7 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
 
         <Panel title="System facts" description={lastFacts ? `Collected ${ago(lastFacts.updated_at)}` : "Run “Collect facts” to populate."}>
           {facts ? (
-            <dl className="grid gap-x-8 px-4 py-2 text-[13px] sm:grid-cols-2">
+            <dl className="grid gap-x-8 px-4 py-2 text-sm-dense sm:grid-cols-2">
               {Object.entries(facts).map(([k, v]) => (
                 <Row key={k} k={k.replace(/_/g, " ")} v={String(v ?? "—")} />
               ))}
@@ -482,8 +482,8 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
                 <button className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left hover:bg-panel-2" onClick={() => setLastJob(j.id)}>
                   <span className="flex min-w-0 items-center gap-2">
                     <Boxes className="size-3.5 text-faint" />
-                    <span className="truncate text-[13px]">{jobTitle(j, names)}</span>
-                    <span className="font-mono text-[11px] whitespace-nowrap text-faint">{ago(j.created_at)}</span>
+                    <span className="truncate text-sm-dense">{jobTitle(j, names)}</span>
+                    <span className="font-mono text-2xs whitespace-nowrap text-faint">{ago(j.created_at)}</span>
                   </span>
                   <Status value={j.status} />
                 </button>

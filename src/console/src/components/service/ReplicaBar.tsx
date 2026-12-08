@@ -91,7 +91,7 @@ export function ReplicaBar({ v, serviceId, hostOf, canScale = true }: { v: Servi
           ))}
           {list.length > 24 && <span className="font-mono text-[10px] text-faint">+{list.length - 24}</span>}
         </span>
-        <span className={`font-mono text-[11px] tabular-nums ${overall === "ok" ? "text-ok" : overall === "bad" ? "text-bad" : "text-warn"}`}>
+        <span className={`font-mono text-2xs tabular-nums ${overall === "ok" ? "text-ok" : overall === "bad" ? "text-bad" : "text-warn"}`}>
           {ok}/{list.length}
         </span>
         <ChevronDown className={`size-3.5 text-faint transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />

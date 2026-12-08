@@ -32,7 +32,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`press inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`}
+      className={`press inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm-dense font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`}
       {...props}
     />
   );
@@ -202,7 +202,7 @@ export function Badge({ children, tone: t = "muted" }: { children: ReactNode; to
 /** Small "label value" tag (e.g. `deploy · deployed`); the value carries the tone. */
 export function Tag({ label, children, tone: t = "muted", title }: { label: string; children: ReactNode; tone?: Tone; title?: string }) {
   return (
-    <span title={title} className="inline-flex max-w-full min-w-0 items-stretch overflow-hidden rounded border border-line text-[11px] leading-4 whitespace-nowrap">
+    <span title={title} className="inline-flex max-w-full min-w-0 items-stretch overflow-hidden rounded border border-line text-2xs leading-4 whitespace-nowrap">
       <span className="bg-panel-2 px-1 text-faint">{label}</span>
       <span className={`min-w-0 truncate px-1.5 font-medium ${toneClass[t]}`}>{children}</span>
     </span>
@@ -294,7 +294,7 @@ export function PageCrumb({ back, current }: { back: ReactNode; current: string 
 export function ActionBar({ note, children }: { note?: ReactNode; children: ReactNode }) {
   return (
     <div className="sticky -bottom-5 z-10 -mx-4 mt-4 -mb-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-bg/95 px-4 py-2.5 backdrop-blur md:-mx-6 md:px-6">
-      {note && <span className="mr-auto min-w-0 text-[11px] text-faint">{note}</span>}
+      {note && <span className="mr-auto min-w-0 text-2xs text-faint">{note}</span>}
       {children}
     </div>
   );
@@ -373,7 +373,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 
 /** Class of an underlined tab trigger (Radix `Tabs.Trigger` or a button with `data-state`). */
 export const tabTrigger =
-  "press -mb-px flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-[13px] whitespace-nowrap text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-fg";
+  "press -mb-px flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm-dense whitespace-nowrap text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-fg";
 
 /** Fades its content in when `k` changes: wrap tab panels, view switches and loaded content. */
 export function FadeSwitch({ k, children, className = "" }: { k: string; children: ReactNode; className?: string }) {
@@ -451,7 +451,7 @@ export function Table({ head, children }: { head: ReactNode[]; children: ReactNo
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left">
-        <thead className="bg-panel-2 text-[11px] tracking-wide text-muted uppercase">
+        <thead className="bg-panel-2 text-2xs tracking-wide text-muted uppercase">
           <tr>
             {head.map((h, i) => (
               <th key={i} className="px-4 py-2 font-medium whitespace-nowrap">
@@ -499,7 +499,7 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   );
 }
 
-const control = "w-full rounded-md border border-line bg-panel px-2.5 py-1.5 text-[13px] transition-[border-color,box-shadow] hover:border-faint/60 placeholder:text-faint disabled:opacity-60";
+const control = "w-full rounded-md border border-line bg-panel px-2.5 py-1.5 text-sm-dense transition-[border-color,box-shadow] hover:border-faint/60 placeholder:text-faint disabled:opacity-60";
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={`${control} ${p.className ?? ""}`} />;
 /** Searchable, compact dropdown; same props as `<select>`. */
 export const Select = SearchSelect;
@@ -517,7 +517,7 @@ export function Switch({ checked, onChange, label, disabled, title }: { checked:
       disabled={disabled}
       title={title}
       onClick={() => onChange(!checked)}
-      className="inline-flex items-center gap-2 rounded text-[13px] disabled:cursor-not-allowed disabled:opacity-60"
+      className="inline-flex items-center gap-2 rounded text-sm-dense disabled:cursor-not-allowed disabled:opacity-60"
     >
       <span className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition ${checked ? "border-accent bg-accent" : "border-line-strong bg-panel-2"}`}>
         <span className={`size-3 rounded-full bg-panel shadow-sm transition-transform ${checked ? "translate-x-3.5" : "translate-x-0.5"}`} />
@@ -689,7 +689,7 @@ export function TypedConfirm({
           if (ok) onOpenChange(false);
         }}
       >
-        <p className="text-[13px] break-all text-muted">{body}</p>
+        <p className="text-sm-dense break-all text-muted">{body}</p>
         {word && (
           <Field label={wordLabel} hint={<span className="font-mono">{word}</span>}>
             <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} autoFocus />
@@ -849,14 +849,14 @@ function MenuItems({ actions }: { actions: RowAction[] }) {
       disabled={a.disabled}
       onSelect={a.onSelect}
       title={a.disabled ? a.hint : undefined}
-      className={`flex cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-[13px] outline-none transition-colors duration-[var(--motion-fast)] select-none data-[disabled]:cursor-default ${a.disabled && a.hint ? "data-[disabled]:opacity-60" : "data-[disabled]:opacity-40"} ${
+      className={`flex cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-sm-dense outline-none transition-colors duration-[var(--motion-fast)] select-none data-[disabled]:cursor-default ${a.disabled && a.hint ? "data-[disabled]:opacity-60" : "data-[disabled]:opacity-40"} ${
         a.danger ? "text-bad data-[highlighted]:bg-bad-soft" : a.tone && !a.disabled ? toneHighlight[a.tone] : "data-[highlighted]:bg-panel-2"
       }`}
     >
       {a.icon && <a.icon className="size-4 shrink-0 opacity-80" />}
       <span className="min-w-0 flex-1">
         {a.label}
-        {a.disabled && a.hint && <span className="block max-w-[220px] text-[11px] leading-tight text-muted">{a.hint}</span>}
+        {a.disabled && a.hint && <span className="block max-w-[220px] text-2xs leading-tight text-muted">{a.hint}</span>}
       </span>
     </DropdownMenu.Item>
   );
@@ -997,10 +997,10 @@ export function GroupedSections<T>({ sections, children, label = "Groups" }: { s
           return (
             <section key={s.id}>
               <div className="flex min-w-0 items-center gap-2 bg-panel-2/60 px-3 py-1.5">
-                <button type="button" onClick={() => flip(s.id)} aria-expanded={open} className="press flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-accent">
+                <button type="button" onClick={() => flip(s.id)} aria-expanded={open} className="press flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-sm-dense font-medium focus-visible:outline-2 focus-visible:outline-accent">
                   <ChevronRight className={`size-3.5 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ${open ? "rotate-90" : ""}`} aria-hidden />
                   <span className="min-w-0 truncate">{s.title}</span>
-                  <span className="shrink-0 font-mono text-[11px] font-normal text-faint tabular-nums">{s.meta ?? s.items.length}</span>
+                  <span className="shrink-0 font-mono text-2xs font-normal text-faint tabular-nums">{s.meta ?? s.items.length}</span>
                 </button>
                 {s.actions}
               </div>

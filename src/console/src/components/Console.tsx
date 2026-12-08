@@ -81,7 +81,7 @@ export function Console({
 
   return (
     <div className="log-console overflow-hidden rounded-md border border-line bg-term text-term-fg">
-      <div className="flex min-w-0 items-center gap-2 border-b border-term-line px-3 py-1.5 text-[11px] text-term-muted">
+      <div className="flex min-w-0 items-center gap-2 border-b border-term-line px-3 py-1.5 text-2xs text-term-muted">
         <Terminal className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
         {status}

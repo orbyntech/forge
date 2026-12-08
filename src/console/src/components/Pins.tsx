@@ -165,7 +165,7 @@ export function PinnedNav({ open, setGroup, isActive }: PinnedNavProps) {
       {isOpen && (
         <div id="nav-pins" className="space-y-0.5">
           {items.length === 0 ? (
-            <p className="px-2 py-1 text-[11px] leading-snug text-faint">Pin a project, service, node or cluster from its page.</p>
+            <p className="px-2 py-1 text-2xs leading-snug text-faint">Pin a project, service, node or cluster from its page.</p>
           ) : shouldGroup(items) ? (
             PIN_KINDS.map((k) => {
               const list = items.filter((p) => p.kind === k);
@@ -207,7 +207,7 @@ export function PinnedNav({ open, setGroup, isActive }: PinnedNavProps) {
   );
 }
 
-const menuContent = "animate-in z-50 min-w-[168px] rounded-lg border border-line bg-panel p-1 text-[13px] shadow-[var(--shadow-pop)]";
+const menuContent = "animate-in z-50 min-w-[168px] rounded-lg border border-line bg-panel p-1 text-sm-dense shadow-[var(--shadow-pop)]";
 const menuItem =
   "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-muted outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-panel-2 data-[highlighted]:text-fg";
 
@@ -256,7 +256,7 @@ function PinRow({ p, parent, active, dot, canUp, canDown, onMove, onUnpin }: Pin
           {dot && <span className={`absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-sidebar ${dot.cls}`} title={dot.status} aria-hidden />}
         </span>
         <span className="min-w-0 truncate">{p.label}</span>
-        {p.sublabel && <span className="min-w-0 shrink truncate text-[11px] text-faint">{p.sublabel}</span>}
+        {p.sublabel && <span className="min-w-0 shrink truncate text-2xs text-faint">{p.sublabel}</span>}
       </Link>
       <div className="absolute right-1 flex items-center opacity-0 transition group-focus-within/pin:opacity-100 group-hover/pin:opacity-100 has-[[data-state=open]]:opacity-100">
         <DropdownMenu.Root modal={false}>
@@ -308,7 +308,7 @@ export function PinnedFlyout({ isActive }: { isActive: (to: string) => boolean }
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="right" align="start" sideOffset={8} className={`${menuContent} max-w-[280px]`}>
           <DropdownMenu.Label className="px-2 pt-1 pb-1.5 text-[10px] font-semibold tracking-widest text-faint uppercase">Pinned</DropdownMenu.Label>
-          {items.length === 0 && <p className="px-2 pb-1.5 text-[11px] text-faint">Pin a project, service, node or cluster from its page.</p>}
+          {items.length === 0 && <p className="px-2 pb-1.5 text-2xs text-faint">Pin a project, service, node or cluster from its page.</p>}
           {items.map((p) => {
             const Icon = PIN_ICON[p.kind];
             const t = pinTarget(p);
@@ -317,7 +317,7 @@ export function PinnedFlyout({ isActive }: { isActive: (to: string) => boolean }
                 <Link to={t.to} search={t.search} className={`${menuItem} min-w-0`} title={p.sublabel ? `${p.label} · ${p.sublabel}` : p.label}>
                   <Icon className="size-3.5 shrink-0" />
                   <span className="min-w-0 truncate">{p.label}</span>
-                  {p.sublabel && <span className="min-w-0 truncate text-[11px] text-faint">{p.sublabel}</span>}
+                  {p.sublabel && <span className="min-w-0 truncate text-2xs text-faint">{p.sublabel}</span>}
                 </Link>
               </DropdownMenu.Item>
             );

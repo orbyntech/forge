@@ -398,7 +398,7 @@ export function Endpoints({
                       })}
                       {last > 0 && (
                         <span
-                          className="text-[11px] text-faint"
+                          className="text-2xs text-faint"
                           title={time(last)}
                         >
                           {ago(last)}

@@ -86,7 +86,7 @@ export function PermissionPicker({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput value={q} onChange={setQ} placeholder="Search permissions…" />
-        <span className="font-mono text-[11px] text-faint tabular-nums">
+        <span className="font-mono text-2xs text-faint tabular-nums">
           {selected.size} of {catalog.length} selected
         </span>
         {!readOnly && selected.size > 0 && (
@@ -101,7 +101,7 @@ export function PermissionPicker({
           {[...selected].sort().map((id) => {
             const a = byId.get(id);
             return (
-              <span key={id} className={`inline-flex h-5 items-center gap-1 rounded-full border px-2 font-mono text-[11px] ${a ? "border-grant-line bg-grant-soft text-grant" : "border-grant-narrow/50 bg-grant-narrow-soft text-grant-narrow"}`} title={a ? [`${a.area} · ${a.label}`, a.description, a.mfa ? "Needs an MFA-verified sign-in" : ""].filter(Boolean).join("\n") : "Not in the catalog of this server"}>
+              <span key={id} className={`inline-flex h-5 items-center gap-1 rounded-full border px-2 font-mono text-2xs ${a ? "border-grant-line bg-grant-soft text-grant" : "border-grant-narrow/50 bg-grant-narrow-soft text-grant-narrow"}`} title={a ? [`${a.area} · ${a.label}`, a.description, a.mfa ? "Needs an MFA-verified sign-in" : ""].filter(Boolean).join("\n") : "Not in the catalog of this server"}>
                 {id}
                 {!readOnly && (
                   <button type="button" aria-label={`Remove ${id}`} onClick={() => set([id], false)} className="opacity-60 hover:text-grant-remove hover:opacity-100">
@@ -137,10 +137,10 @@ export function PermissionPicker({
                   disabled={readOnly}
                   onChange={() => set(actions.map((a) => a.action), !all)}
                 />
-                <button type="button" onClick={() => toggleOpen(area)} aria-expanded={expanded} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-medium">
+                <button type="button" onClick={() => toggleOpen(area)} aria-expanded={expanded} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm-dense font-medium">
                   {expanded ? <ChevronDown className="size-3.5 shrink-0 text-faint" /> : <ChevronRight className="size-3.5 shrink-0 text-faint" />}
                   <span className="truncate" title={area}>{area}</span>
-                  <span className="font-mono text-[11px] font-normal text-faint tabular-nums">
+                  <span className="font-mono text-2xs font-normal text-faint tabular-nums">
                     {count}/{actions.length}
                   </span>
                   {actions.some((a) => a.mfa && selected.has(a.action)) && <ShieldAlert className="size-3.5 shrink-0 text-warn" aria-label="Includes MFA-protected permissions" />}
@@ -154,12 +154,12 @@ export function PermissionPicker({
                       aria-checked={lvl === l}
                       disabled={readOnly}
                       onClick={() => setLevel(actions, l)}
-                      className={`h-5 rounded px-1.5 text-[11px] transition disabled:cursor-not-allowed font-semibold ${lvl === l ? (l === "none" ? "bg-panel text-fg shadow-[var(--shadow-card)]" : "bg-panel text-accent shadow-[var(--shadow-card)]") : "text-muted enabled:hover:text-fg"}`}
+                      className={`h-5 rounded px-1.5 text-2xs transition disabled:cursor-not-allowed font-semibold ${lvl === l ? (l === "none" ? "bg-panel text-fg shadow-[var(--shadow-card)]" : "bg-panel text-accent shadow-[var(--shadow-card)]") : "text-muted enabled:hover:text-fg"}`}
                     >
                       {l === "none" ? "None" : LEVEL_NAME[l]}
                     </button>
                   ))}
-                  {lvl === "custom" && <span className="rounded bg-grant-narrow-soft px-1.5 text-[11px] leading-5 font-semibold text-grant-narrow">Custom</span>}
+                  {lvl === "custom" && <span className="rounded bg-grant-narrow-soft px-1.5 text-2xs leading-5 font-semibold text-grant-narrow">Custom</span>}
                 </div>
               </header>
               {expanded && (
@@ -170,8 +170,8 @@ export function PermissionPicker({
                         <input type="checkbox" className="mt-0.5 size-3.5 shrink-0 accent-[var(--color-accent)]" checked={selected.has(a.action)} disabled={readOnly} onChange={(e) => set([a.action], e.target.checked)} />
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <span className="text-[13px]">{a.label}</span>
-                            <span className="font-mono text-[11px] text-faint select-all">{a.action}</span>
+                            <span className="text-sm-dense">{a.label}</span>
+                            <span className="font-mono text-2xs text-faint select-all">{a.action}</span>
                             <ActionBadges a={a} />
                           </span>
                           {a.description && <span className="block text-xs text-muted">{a.description}</span>}

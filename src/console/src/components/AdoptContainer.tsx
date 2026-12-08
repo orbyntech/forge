@@ -58,7 +58,7 @@ export function AdoptContainerDialog({ serverId, container, onClose }: { serverI
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title="Adopt as service" description={`Container ${container}`}>
       <form
-        className="space-y-3 text-[13px]"
+        className="space-y-3 text-sm-dense"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -147,7 +147,7 @@ export function AdoptUnitDialog({ serverId, onClose }: { serverId: string; onClo
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title="Adopt a systemd unit" description="Show an existing unit in a project environment">
       <form
-        className="space-y-3 text-[13px]"
+        className="space-y-3 text-sm-dense"
         onSubmit={(e) => {
           e.preventDefault();
           submit();

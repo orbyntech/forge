@@ -211,7 +211,7 @@ export function SilencesTab({ openId, onOpen, onOpenAlarms }: { openId?: string;
                 <Td className="text-xs whitespace-nowrap text-muted" title={time(s.ends_at)}>
                   {ago(s.ends_at)}
                 </Td>
-                <Td className="max-w-[260px] truncate text-[13px]" title={s.reason}>
+                <Td className="max-w-[260px] truncate text-sm-dense" title={s.reason}>
                   {s.reason || "—"}
                 </Td>
                 <Td className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -282,7 +282,7 @@ function SilenceDrawer({
               <SilenceMenu silence={s} can={can} onAction={onAction} />
             </span>
           </div>
-          <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-y-1.5 text-[13px]">
+          <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-y-1.5 text-sm-dense">
             <dt className="text-muted">Scope</dt>
             <dd className="min-w-0">
               <ScopeLinks scope={s.scope} names={names} max={20} />
@@ -355,7 +355,7 @@ function EndConfirm({ silence: s, names, onClose }: { silence: Silence; names: N
         })
       }
       body={
-        <div className="space-y-2 text-[13px]">
+        <div className="space-y-2 text-sm-dense">
           <div className="flex min-w-0 items-center gap-1 text-fg">
             <ScopeLinks scope={s.scope} names={names} />
           </div>

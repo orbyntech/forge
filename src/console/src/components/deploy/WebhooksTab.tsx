@@ -73,7 +73,7 @@ export function WebhooksTab({ target, targetName }: { target: WebhookTarget; tar
       }
     >
       {denied ? (
-        <p className="p-4 text-[13px] text-muted">You cannot see the webhooks of this workspace.</p>
+        <p className="p-4 text-sm-dense text-muted">You cannot see the webhooks of this workspace.</p>
       ) : missing ? (
         <ErrorNote error="This Forge server does not offer deploy webhooks yet. Update Forge to use them." />
       ) : q.error ? (
@@ -105,17 +105,17 @@ export function WebhooksTab({ target, targetName }: { target: WebhookTarget; tar
             return (
               <tr key={w.id} className="hover:bg-panel-2/60" {...rm.rowProps(actions, `Actions for ${w.name}`)}>
                 <Td className="max-w-[220px]">
-                  <button type="button" className="block max-w-full truncate text-left text-[13px] font-medium hover:text-accent focus-visible:outline-2 focus-visible:outline-accent" title={w.name} onClick={() => setDialog({ k: "deliveries", w })}>
+                  <button type="button" className="block max-w-full truncate text-left text-sm-dense font-medium hover:text-accent focus-visible:outline-2 focus-visible:outline-accent" title={w.name} onClick={() => setDialog({ k: "deliveries", w })}>
                     {w.name || "—"}
                   </button>
                 </Td>
                 <Td className="whitespace-nowrap" title={sig.help}>
                   <Badge tone={sig.tone}>{sig.label}</Badge>
                 </Td>
-                <Td className="max-w-[220px] truncate font-mono text-[11px] text-muted" title="Only the end of the token is kept for display">
+                <Td className="max-w-[220px] truncate font-mono text-2xs text-muted" title="Only the end of the token is kept for display">
                   {w.token_hint ? `/hooks/…${w.token_hint}` : "—"}
                 </Td>
-                <Td className="max-w-[160px] truncate font-mono text-[11px]" title={w.tag_pattern ?? "No tag changes allowed"}>
+                <Td className="max-w-[160px] truncate font-mono text-2xs" title={w.tag_pattern ?? "No tag changes allowed"}>
                   {w.tag_pattern ?? <span className="text-faint">—</span>}
                 </Td>
                 <Td className="whitespace-nowrap">
@@ -356,7 +356,7 @@ function IssuedDialog({ issued, rotated, onClose }: { issued: WebhookIssued; rot
             <CopyIcon text={code} label="Copy snippet" />
           </div>
           <CodeView lang={kind === "curl" ? "shell" : "yaml"} aria-label="Snippet" minLines={4} maxLines={13} value={code} />
-          <p className="mt-1 text-[11px] text-faint">Store the values as {vars}.{w.tag_pattern ? ` The tag must match ${w.tag_pattern}.` : ""}</p>
+          <p className="mt-1 text-2xs text-faint">Store the values as {vars}.{w.tag_pattern ? ` The tag must match ${w.tag_pattern}.` : ""}</p>
         </div>
         <div className="flex justify-end">
           <Button variant="primary" onClick={onClose}>
@@ -410,14 +410,14 @@ function DeliveriesDrawer({ w, onClose }: { w: Webhook; onClose: () => void }) {
                 <Td className="max-w-[240px] truncate text-xs" title={d.reason}>
                   {d.reason || "—"}
                 </Td>
-                <Td className="max-w-[120px] truncate font-mono text-[11px]" title={d.tag ?? undefined}>
+                <Td className="max-w-[120px] truncate font-mono text-2xs" title={d.tag ?? undefined}>
                   {d.tag ?? "—"}
                 </Td>
-                <Td className="font-mono text-[11px] whitespace-nowrap text-muted select-all">{d.source_ip || "—"}</Td>
+                <Td className="font-mono text-2xs whitespace-nowrap text-muted select-all">{d.source_ip || "—"}</Td>
                 <Td className="whitespace-nowrap">
                   {d.job_id ? (
                     <span className="inline-flex items-center gap-1">
-                      <Link to="/jobs" className="font-mono text-[11px] text-accent hover:underline" title={`Job ${d.job_id}`}>
+                      <Link to="/jobs" className="font-mono text-2xs text-accent hover:underline" title={`Job ${d.job_id}`}>
                         {d.job_id.slice(0, 8)}
                       </Link>
                       <CopyIcon text={d.job_id} label="Copy job id" />

@@ -15,9 +15,9 @@ function Card({ icon: Icon, title, children }: { icon: typeof Plug; title: strin
     <section className="rounded-lg border border-line bg-panel shadow-[var(--shadow-card)]">
       <header className="card-head flex items-center gap-2 rounded-t-lg border-b border-line px-4 py-2.5">
         <Icon className="size-4 text-accent" />
-        <h2 className="text-[13px] font-semibold">{title}</h2>
+        <h2 className="text-sm-dense font-semibold">{title}</h2>
       </header>
-      <div className="p-4 text-[13px]">{children}</div>
+      <div className="p-4 text-sm-dense">{children}</div>
     </section>
   );
 }
@@ -93,7 +93,7 @@ export function PackageDetail() {
               <ol className="space-y-2">
                 {i.usage.map((u, n) => (
                   <li key={n} className="flex gap-3">
-                    <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">{n + 1}</span>
+                    <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft text-2xs font-semibold text-accent">{n + 1}</span>
                     <span>{u}</span>
                   </li>
                 ))}
@@ -179,7 +179,7 @@ export function PackageDetail() {
           <Card icon={FolderTree} title="On the node">
             {!!i?.services.length && (
               <>
-                <div className="mb-1 text-[11px] font-semibold tracking-wide text-faint uppercase">Services</div>
+                <div className="mb-1 text-2xs font-semibold tracking-wide text-faint uppercase">Services</div>
                 <div className="mb-3 flex flex-wrap gap-1">
                   {i.services.map((s) => (
                     <Badge key={s}>{s}</Badge>
@@ -187,7 +187,7 @@ export function PackageDetail() {
                 </div>
               </>
             )}
-            <div className="mb-1 text-[11px] font-semibold tracking-wide text-faint uppercase">Paths</div>
+            <div className="mb-1 text-2xs font-semibold tracking-wide text-faint uppercase">Paths</div>
             <ul className="space-y-1.5">
               <li>
                 <Mono>/etc/forge/pkgs/{p.id}.env</Mono>

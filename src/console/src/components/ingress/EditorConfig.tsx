@@ -108,7 +108,7 @@ export function ConfigSection({
               <Mono>server</Mono> block(s), for what the form doesn't cover
               (extra headers, locations, caching rules).
             </p>
-            <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+            <ul className="list-disc space-y-0.5 pl-4 text-2xs">
               <li>
                 Checked against an allowlist of directives: no file paths, no
                 process or code directives. <Mono>auth_basic_user_file</Mono>,{" "}
@@ -304,7 +304,7 @@ export function LogsSection({ site }: { site: Site }) {
         <Check checked={v.follow} onChange={(follow) => setV({ ...v, follow })}>
           Follow
         </Check>
-        <span className="ml-auto flex items-center gap-2 font-mono text-[11px] text-faint tabular-nums">
+        <span className="ml-auto flex items-center gap-2 font-mono text-2xs text-faint tabular-nums">
           {d?.result?.path && (
             <span className="max-w-[260px] truncate" title={d.result.path}>
               {d.result.path}
@@ -335,7 +335,7 @@ export function LogsSection({ site }: { site: Site }) {
           there or has had no requests.
         </p>
       ) : (
-        <pre className="log-console max-h-[55vh] min-h-[200px] overflow-auto rounded-md bg-term p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-term-fg select-text">
+        <pre className="log-console max-h-[55vh] min-h-[200px] overflow-auto rounded-md bg-term p-3 font-mono text-2xs leading-relaxed whitespace-pre-wrap text-term-fg select-text">
           {shown.trim() ? shown : "The log is empty."}
         </pre>
       )}

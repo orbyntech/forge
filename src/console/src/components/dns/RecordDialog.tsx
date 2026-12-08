@@ -62,7 +62,7 @@ export function RecordDialog({
         <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
           <Field label="Name" hint={<span className="font-mono">{fqdn}</span>}>
             <div className="flex items-center rounded-md border border-line focus-within:border-accent">
-              <input data-bare className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-[13px] outline-none" value={name} onChange={(e) => setName(e.target.value)} placeholder="@ or www" autoFocus />
+              <input data-bare className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm-dense outline-none" value={name} onChange={(e) => setName(e.target.value)} placeholder="@ or www" autoFocus />
               <span className="pr-2.5 font-mono text-xs text-faint">.{zone.replace(/\.$/, "")}</span>
             </div>
           </Field>
@@ -122,8 +122,8 @@ export function RecordDialog({
           </div>
         </Field>
 
-        {clash && <p className="rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn">A {type} record for this name exists; saving replaces its {clash.contents.length} value(s).</p>}
-        {cnameConflict && <p className="rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">A CNAME cannot share its name with other records.</p>}
+        {clash && <p className="rounded-md bg-warn-soft px-3 py-2 text-sm-dense text-warn">A {type} record for this name exists; saving replaces its {clash.contents.length} value(s).</p>}
+        {cnameConflict && <p className="rounded-md bg-bad-soft px-3 py-2 text-sm-dense text-bad">A CNAME cannot share its name with other records.</p>}
 
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>

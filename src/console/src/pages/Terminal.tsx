@@ -100,7 +100,7 @@ export function TerminalPage() {
           <Panel title={`Open sessions (${shells.length})`} description={me && !me.mfa ? "Sessions require an MFA-verified sign-in." : "Certificates are valid for five minutes; every session is audited."}>
             <ul className="divide-y divide-line">
               {shells.map((s) => (
-                <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-[13px]">
+                <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-sm-dense">
                   <button
                     className="min-w-0 flex-1 truncate text-left font-mono text-xs hover:text-accent"
                     onClick={() => {

@@ -44,7 +44,7 @@ export function TerminalPopout() {
 
   return (
     <div className="flex h-screen flex-col bg-panel">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-panel-2/60 px-3 text-[13px]">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-panel-2/60 px-3 text-sm-dense">
         <SquareTerminal className="size-4 text-accent" />
         <span className={`size-2 rounded-full ${stateDot[status.state]}`} />
         <span className="font-mono">{label}</span>
@@ -95,7 +95,7 @@ export function TerminalPopout() {
           onStatus={setStatus}
         />
       </div>
-      <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-panel-2/60 px-3 font-mono text-[11px] text-faint">
+      <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-panel-2/60 px-3 font-mono text-2xs text-faint">
         <span>{status.state}</span>
         {status.cols && (
           <span>

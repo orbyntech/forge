@@ -29,11 +29,11 @@ export function SwarmFiles({ value, onChange, environmentId }: { value: SwarmSet
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="text-xs font-medium">Secrets &amp; configs</div>
         {clusterId ? (
-          <Link to="/clusters/$clusterId" params={{ clusterId }} search={{ tab: "swarm", section: "objects" }} className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline">
+          <Link to="/clusters/$clusterId" params={{ clusterId }} search={{ tab: "swarm", section: "objects" }} className="inline-flex items-center gap-1 text-2xs text-accent hover:underline">
             Create or rotate in the cluster's Swarm <ExternalLink className="size-3" />
           </Link>
         ) : (
-          <span className="text-[11px] text-faint">Choose an environment to list its swarm's secrets and configs.</span>
+          <span className="text-2xs text-faint">Choose an environment to list its swarm's secrets and configs.</span>
         )}
       </div>
       <SecretEnv value={value.secret_env} onChange={(secret_env) => onChange({ secret_env })} />
@@ -46,12 +46,12 @@ export function SwarmFiles({ value, onChange, environmentId }: { value: SwarmSet
 function SecretEnv({ value, onChange }: { value: SecretEnvMode; onChange: (v: SecretEnvMode) => void }) {
   return (
     <fieldset className="space-y-1">
-      <legend className="mb-1 text-[11px] font-medium text-muted">Secret variables</legend>
+      <legend className="mb-1 text-2xs font-medium text-muted">Secret variables</legend>
       <label className="flex items-start gap-2 text-xs">
         <input type="radio" name="secret-env" className="mt-0.5" checked={value === "files"} onChange={() => onChange("files")} />
         <span>
           As files (Swarm secrets) <span className="text-ok">recommended</span>
-          <span className="block text-[11px] text-faint">
+          <span className="block text-2xs text-faint">
             Each secret variable <span className="font-mono">KEY</span> becomes a Swarm secret; the task gets <span className="font-mono">KEY_FILE=/run/secrets/KEY</span>. The app must read the file.
           </span>
         </span>
@@ -60,7 +60,7 @@ function SecretEnv({ value, onChange }: { value: SecretEnvMode; onChange: (v: Se
         <input type="radio" name="secret-env" className="mt-0.5" checked={value === "env"} onChange={() => onChange("env")} />
         <span>
           As environment variables
-          <span className="block text-[11px] text-warn">Visible to anyone who can run docker service inspect on a manager.</span>
+          <span className="block text-2xs text-warn">Visible to anyone who can run docker service inspect on a manager.</span>
         </span>
       </label>
     </fieldset>
@@ -77,10 +77,10 @@ function Refs({ kind, clusterId, refs, onChange }: { kind: SwarmObjectKind; clus
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-muted">{noun}</span>
+        <span className="text-2xs font-medium text-muted">{noun}</span>
         <button
           type="button"
-          className="inline-flex h-6 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-muted hover:text-accent disabled:opacity-40"
+          className="inline-flex h-6 items-center gap-1 rounded-md border border-line px-2 text-2xs text-muted hover:text-accent disabled:opacity-40"
           disabled={!names.length}
           title={names.length ? undefined : q.error ? "Could not list them" : `No ${kind}s in this swarm yet`}
           onClick={() => {
@@ -91,9 +91,9 @@ function Refs({ kind, clusterId, refs, onChange }: { kind: SwarmObjectKind; clus
           <Plus className="size-3" /> Add
         </button>
       </div>
-      {q.error && <div className="text-[11px] text-bad">Could not list {kind}s: {errorText(q.error)}</div>}
+      {q.error && <div className="text-2xs text-bad">Could not list {kind}s: {errorText(q.error)}</div>}
       {refs.length === 0 ? (
-        <div className="text-[11px] text-faint">None mounted.</div>
+        <div className="text-2xs text-faint">None mounted.</div>
       ) : (
         refs.map((r, i) => {
           const modeText = r.mode.toString(8).padStart(4, "0");

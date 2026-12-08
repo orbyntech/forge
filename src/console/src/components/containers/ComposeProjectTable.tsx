@@ -83,7 +83,7 @@ export function ComposeProjectTable({
               <Td className="max-w-[240px] truncate text-xs text-muted" title={p.services.join(", ")}>
                 {p.services.join(", ") || "—"}
               </Td>
-              <Td className="max-w-[260px] truncate font-mono text-[11px] text-muted" title={p.configFiles ?? p.workingDir}>
+              <Td className="max-w-[260px] truncate font-mono text-2xs text-muted" title={p.configFiles ?? p.workingDir}>
                 {p.workingDir ?? "—"}
               </Td>
               <Td className="text-right">
@@ -94,7 +94,7 @@ export function ComposeProjectTable({
               p.containers.map((c) => (
                 <tr key={c.id} className="bg-panel-2/30">
                   <Td className="max-w-[260px] pl-9">
-                    <span className="block truncate text-[13px]" title={c.name}>
+                    <span className="block truncate text-sm-dense" title={c.name}>
                       {c.name}
                     </span>
                   </Td>

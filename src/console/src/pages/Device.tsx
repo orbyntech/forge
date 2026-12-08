@@ -63,7 +63,7 @@ export function Device() {
   return (
     <main className="grid min-h-screen place-items-center bg-bg px-4 py-8">
       <div className="w-full max-w-md">
-        <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-muted">
+        <div className="mb-3 flex items-center gap-2 text-sm-dense font-semibold text-muted">
           <Hexagon className="size-4 text-accent" /> Orbyn Forge
         </div>
         <section className="space-y-4 rounded-lg border border-line bg-panel p-5 shadow-[var(--shadow-card)]">
@@ -72,13 +72,13 @@ export function Device() {
             <h1 className="text-base font-semibold">Sign in a device</h1>
           </div>
           {done ? (
-            <p role="status" className="flex items-start gap-2 text-[13px]">
+            <p role="status" className="flex items-start gap-2 text-sm-dense">
               {done === "approved" ? <CheckCircle2 className="mt-0.5 size-4 text-ok" /> : <XCircle className="mt-0.5 size-4 text-bad" />}
               {done === "approved" ? "Approved. The device signs in within a few seconds; you can close this page." : "Denied. The device was not signed in."}
             </p>
           ) : !req ? (
             <form onSubmit={(e) => void look(e)} className="space-y-3">
-              <p className="text-[13px] text-muted">Enter the code shown by <code>forge auth login --device</code>.</p>
+              <p className="text-sm-dense text-muted">Enter the code shown by <code>forge auth login --device</code>.</p>
               <Field label="Code">
                 <Input
                   autoFocus
@@ -96,7 +96,7 @@ export function Device() {
               </Button>
             </form>
           ) : (
-            <div className="space-y-3 text-[13px]">
+            <div className="space-y-3 text-sm-dense">
               <p>
                 <b>{req.client_name}</b> wants to sign in as <b>{req.user}</b>, from <b>{req.requested_from}</b> ({req.user_agent}).
                 Approve only if you started this sign-in yourself on that machine.
@@ -118,7 +118,7 @@ export function Device() {
             </div>
           )}
           {error && (
-            <p role="alert" className="rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">
+            <p role="alert" className="rounded-md bg-bad-soft px-3 py-2 text-sm-dense text-bad">
               {error}
             </p>
           )}
