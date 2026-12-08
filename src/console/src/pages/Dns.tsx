@@ -7,11 +7,10 @@ import { useInstallations, useServers } from "../api/hooks";
 import { nodeName } from "../api/types";
 import { LocalNamesPanel } from "../components/LocalNamesPanel";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, Empty, ErrorNote, IconButton, Input, PageHeader, Panel, Select, Skeleton } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, IconButton, Input, PageHeader, Panel, Select, Skeleton, TypedConfirm } from "../components/ui";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
 import { NewZoneDialog } from "../components/dns/NewZoneDialog";
 import { RecordDialog } from "../components/dns/RecordDialog";
-import { TypedConfirm } from "../components/dns/TypedConfirm";
 import { EDITABLE, TYPES, relName, ttlText } from "../components/dns/model";
 
 /** Zones and records on PowerDNS nodes (App Store → PowerDNS). */
@@ -327,6 +326,7 @@ export function Dns() {
         onOpenChange={setDropZone}
         title={`Delete zone ${zone.replace(/\.$/, "")}?`}
         word={zone.replace(/\.$/, "")}
+        wordLabel="Type the zone name to confirm"
         body="Every record in the zone is removed and the domain stops resolving from this server."
         onConfirm={async () => {
           if (await call({ op: "delete_zone", zone })) {
