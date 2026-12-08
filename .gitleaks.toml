@@ -6,6 +6,8 @@ useDefault = true
 
 [allowlist]
 description = "Reviewed false positives"
+# Match the regexes below against the whole finding, not only its secret part.
+regexTarget = "match"
 paths = [
   '''target/''',
   '''node_modules/''',
@@ -19,4 +21,6 @@ regexes = [
   # Package recipes: the password comes from the package environment.
   '''-u "elastic:\$\(pkg_env_get''',
   '''-u "admin:\$\(pkg_env_get''',
+  # forge-proto test fixture: base64 of {"password":"s3cret"}.
+  '''eyJwYXNzd29yZCI6InMzY3JldCJ9''',
 ]
