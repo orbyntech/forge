@@ -1,7 +1,7 @@
 //! Approvals of changes AI connectors asked for (migration 0014).
 
 use async_trait::async_trait;
-use forge_core::model::Approval;
+use forge_core::model::{Approval, ApprovalStatus};
 use forge_core::ports::ApprovalRepository;
 use forge_core::*;
 use sqlx::any::AnyRow;
@@ -23,7 +23,7 @@ fn approval_row(r: &AnyRow) -> DomainResult<Approval> {
         request: json("request")?.unwrap_or(serde_json::Value::Null),
         summary: text(r, "summary")?,
         mfa_required: flag(r, "mfa_required")?,
-        status: text(r, "status")?,
+        status: ApprovalStatus::from_name(&text(r, "status")?),
         created_at: ts(r, "created_at")?,
         expires_at: ts(r, "expires_at")?,
         decided_by: opt_text(r, "decided_by")?.and_then(|s| s.parse().ok()),
@@ -50,7 +50,7 @@ impl ApprovalRepository for Store {
         .bind(a.request.to_string())
         .bind(&a.summary)
         .bind(b(a.mfa_required))
-        .bind(&a.status)
+        .bind(a.status.as_str())
         .bind(a.created_at.0)
         .bind(a.expires_at.0)
         .bind(a.decided_by.map(|u| u.to_string()))
@@ -102,12 +102,12 @@ impl ApprovalRepository for Store {
         Ok(u64::try_from(int(&r, "n")?).unwrap_or(0))
     }
 
-    async fn decide_approval(&self, id: &str, status: &str, by: UserId, at: Timestamp) -> DomainResult<bool> {
+    async fn decide_approval(&self, id: &str, status: ApprovalStatus, by: UserId, at: Timestamp) -> DomainResult<bool> {
         let res = sqlx::query(
             "UPDATE approvals SET status = $1, decided_by = $2, decided_at = $3
              WHERE id = $4 AND status = 'pending' AND expires_at > $3",
         )
-        .bind(status)
+        .bind(status.as_str())
         .bind(by.to_string())
         .bind(at.0)
         .bind(id)
@@ -120,12 +120,12 @@ impl ApprovalRepository for Store {
     async fn finish_approval(
         &self,
         id: &str,
-        status: &str,
+        status: ApprovalStatus,
         result: Option<&serde_json::Value>,
         error: Option<&str>,
     ) -> DomainResult<()> {
         sqlx::query("UPDATE approvals SET status = $1, result = $2, error = $3 WHERE id = $4")
-            .bind(status)
+            .bind(status.as_str())
             .bind(result.map(ToString::to_string))
             .bind(error)
             .bind(id)

@@ -70,3 +70,29 @@ fn installation_statuses_keep_their_names() {
     assert_eq!(old, InstallationStatus::Other("paused".into()));
     assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
 }
+
+/// ApprovalStatus values keep their stored and serialised names, and a name this
+/// version does not know survives a read and a write unchanged.
+#[test]
+fn approval_status_names_are_kept() {
+    let known = [
+        (ApprovalStatus::Pending, "pending"),
+        (ApprovalStatus::Approved, "approved"),
+        (ApprovalStatus::Executed, "executed"),
+        (ApprovalStatus::Failed, "failed"),
+        (ApprovalStatus::Denied, "denied"),
+        (ApprovalStatus::Expired, "expired"),
+        (ApprovalStatus::Cancelled, "cancelled"),
+    ];
+
+    for (status, name) in known {
+        assert_eq!(status.as_str(), name);
+        assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<ApprovalStatus>(serde_json::json!(name)).unwrap(), status);
+        assert_eq!(ApprovalStatus::from_name(name), status);
+    }
+
+    let old = ApprovalStatus::from_name("paused");
+    assert_eq!(old, ApprovalStatus::Other("paused".into()));
+    assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
+}

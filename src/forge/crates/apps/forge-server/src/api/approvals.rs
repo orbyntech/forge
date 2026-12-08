@@ -10,7 +10,7 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Request, header};
 use axum::{Extension, Json};
-use forge_core::model::{Approval, SessionKind};
+use forge_core::model::{Approval, ApprovalStatus, SessionKind};
 use forge_core::ports::ApprovalRepository;
 use forge_core::{Action, EntityRef};
 use serde::Deserialize;
@@ -25,7 +25,8 @@ use crate::error::{ApiError, ApiResult};
 /// What the console and the agent see. The stored request is the tool's
 /// arguments: data from an AI agent, shown as data.
 fn view(a: &Approval, now: i64) -> Value {
-    let status = if a.status == "pending" && a.expires_at.0 <= now { "expired" } else { a.status.as_str() };
+    let status =
+        if a.status == ApprovalStatus::Pending && a.expires_at.0 <= now { "expired" } else { a.status.as_str() };
     json!({
         "id": a.id, "kind": a.kind, "status": status, "requester": a.requester, "connection_id": a.connection_id,
         "action": a.action, "request": a.request, "summary": a.summary, "mfa_required": a.mfa_required,
@@ -173,7 +174,7 @@ pub async fn deny(State(state): State<AdminState>, caller: Caller, Path(id): Pat
         return Err(refused(&caller, &a, e).await);
     }
 
-    if !state.store.decide_approval(&id, "denied", caller.session.user.id, state.clock.now()).await? {
+    if !state.store.decide_approval(&id, ApprovalStatus::Denied, caller.session.user.id, state.clock.now()).await? {
         return Err(refused(&caller, &a, ApiError::conflict("this request was already decided or expired")).await);
     }
 
@@ -213,7 +214,7 @@ pub async fn approve(
     }
 
     // Single use: only one approve wins, and only before it expires.
-    if !state.store.decide_approval(&id, "approved", caller.session.user.id, state.clock.now()).await? {
+    if !state.store.decide_approval(&id, ApprovalStatus::Approved, caller.session.user.id, state.clock.now()).await? {
         return Err(refused(&caller, &a, ApiError::conflict("this request was already decided or expired")).await);
     }
 
@@ -227,8 +228,8 @@ pub async fn approve(
         .await;
 
     let (status, result, error) = match run(&router, &headers, &a).await {
-        Ok(v) => ("executed", Some(v), None),
-        Err(e) => ("failed", None, Some(e)),
+        Ok(v) => (ApprovalStatus::Executed, Some(v), None),
+        Err(e) => (ApprovalStatus::Failed, None, Some(e)),
     };
 
     state.store.finish_approval(&id, status, result.as_ref(), error.as_deref()).await?;
