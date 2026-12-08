@@ -27,21 +27,17 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
-  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type FileEntry,
   type FileRoot,
-  copyEntry,
-  deleteEntry,
   deleteRoot,
   downloadUrl,
   hashFile,
   joinPath,
   mkdir,
-  moveEntry,
   parentPath,
   rootsKey,
   archiveUrl,
@@ -57,31 +53,13 @@ import { FileViewer } from "../components/files/FileViewer";
 import { AccessPanel } from "../components/files/AccessPanel";
 import { BulkDialog, BulkResults, CompressDialog, ExtractDialog, PermissionsDialog } from "../components/files/ManageDialogs";
 import { RootsDialog, SearchDrawer, TrashDrawer } from "../components/files/FilePanels";
-import { UploadDialog, filesFromDrop, queueSummary, useUploadQueue } from "../components/files/UploadDialog";
-import { Badge, Button, Confirm, Empty, ErrorNote, Field, IconButton, Input, Modal, PointerMenu, type PointerMenuState, RowMenu, type RowAction, Select, menuPoint, Skeleton, Table, Td, bytes, time } from "../components/ui";
+import { UploadDialog, filesFromDrop, useUploadQueue } from "../components/files/UploadDialog";
+import { EntryDialog, type Dialog } from "../components/files/EntryDialog";
+import { ROOT_GROUPS, mode, rootOption, rootTitle } from "../components/files/explorerFormat";
+import { UploadIndicator } from "../components/files/UploadIndicator";
+import { Badge, Button, Confirm, Empty, ErrorNote, IconButton, Input, Modal, PointerMenu, type PointerMenuState, RowMenu, type RowAction, Select, menuPoint, Skeleton, Table, Td, bytes, time } from "../components/ui";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
 
-const mode = (m?: number) =>
-  m === undefined ? "" : [6, 3, 0].map((s) => ((m >> s) & 4 ? "r" : "-") + ((m >> s) & 2 ? "w" : "-") + ((m >> s) & 1 ? "x" : "-")).join("");
-
-type Dialog =
-  | { kind: "mkdir" | "newfile" }
-  | { kind: "rename" | "copy" | "move"; entry: FileEntry }
-  | { kind: "delete"; entry: FileEntry; permanent: boolean };
-
-const ROOT_GROUPS: [FileRoot["kind"], string][] = [
-  ["node", "Node"],
-  ["service", "Services"],
-  ["container", "Containers"],
-];
-const rootTitle = (r: FileRoot) => `${r.label} — ${r.container ? `${r.container.slice(0, 12)}:` : ""}${r.base}${r.read_only ? " (read-only)" : ""}`;
-/** Option text: the label, plus the path's tail; same label and path twice gets the id too. */
-function rootOption(r: FileRoot, all: FileRoot[]): string {
-  if (r.kind === "node") return r.label;
-  const tail = r.base.length > 32 ? `…${r.base.slice(-31)}` : r.base;
-  const twin = all.some((o) => o.id !== r.id && o.label === r.label && o.base === r.base);
-  return `${r.label} · ${tail}${twin ? ` · ${r.id.slice(0, 7)}` : ""}`;
-}
 
 /** File explorer for one node: roots, browse, view, edit, upload and manage files. */
 export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: string; disabled?: boolean; initialRoot?: string }) {
@@ -650,128 +628,5 @@ export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: st
         <RootsDialog serverId={serverId} roots={roots.data?.roots ?? []} os={roots.data?.os ?? "linux"} onClose={() => setPanel(null)} onChanged={() => void qc.invalidateQueries({ queryKey: rootsKey(serverId) })} />
       )}
     </div>
-  );
-}
-
-/** New folder / new file / rename / copy / move / delete. */
-function EntryDialog({
-  dialog,
-  dir,
-  serverId,
-  root,
-  onClose,
-  onDone,
-}: {
-  dialog: Dialog;
-  dir: string;
-  serverId: string;
-  root: FileRoot;
-  onClose: () => void;
-  onDone: (msg: string, open?: string) => void;
-}) {
-  const entry = "entry" in dialog ? dialog.entry : undefined;
-  const from = entry ? joinPath(dir, entry.name) : "";
-  const initial = dialog.kind === "rename" ? entry?.name ?? "" : dialog.kind === "copy" || dialog.kind === "move" ? from : "";
-  const [value, setValue] = useState(initial);
-  const [overwrite, setOverwrite] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async (f: () => Promise<unknown>, msg: string, open?: string) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await f();
-      onDone(msg, open);
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(false);
-    }
-  };
-
-  if (dialog.kind === "delete") {
-    return (
-      <Confirm
-        open
-        onOpenChange={(o) => !o && onClose()}
-        title={dialog.permanent ? "Delete permanently?" : "Move to trash?"}
-        body={
-          <>
-            <span className="font-mono">{from}</span>{" "}
-            {dialog.permanent ? "and everything in it will be removed for good." : "can be restored from the trash."}
-            {error && <p className="mt-2 text-bad">{error}</p>}
-          </>
-        }
-        confirmLabel={dialog.permanent ? "Delete" : "Move to trash"}
-        busy={busy}
-        onConfirm={() => void run(() => deleteEntry(serverId, root.id, from, dialog.permanent), dialog.permanent ? "Deleted" : "Moved to trash")}
-      />
-    );
-  }
-
-  const titles = { mkdir: "New folder", newfile: "New file", rename: "Rename", copy: "Copy to", move: "Move to" } as const;
-  const submit = () => {
-    const v = value.trim();
-    if (!v) return;
-    switch (dialog.kind) {
-      case "mkdir":
-        return void run(() => mkdir(serverId, root.id, joinPath(dir, v)), "Folder created");
-      case "newfile":
-        // An empty new file opens in the editor; it is created on first save.
-        return onDone("Edit the new file and save it", joinPath(dir, v));
-      case "rename":
-        return void run(() => moveEntry(serverId, root.id, from, joinPath(dir, v), overwrite), "Renamed");
-      case "copy":
-        return void run(() => copyEntry(serverId, root.id, from, v, overwrite), "Copied");
-      case "move":
-        return void run(() => moveEntry(serverId, root.id, from, v, overwrite), "Moved");
-    }
-  };
-
-  return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title={titles[dialog.kind]} description={entry ? from : `In ${dir}`}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <Field label={dialog.kind === "copy" || dialog.kind === "move" ? "Destination path" : "Name"}>
-          <Input autoFocus className="font-mono" value={value} onChange={(e) => setValue(e.target.value)} />
-        </Field>
-        {(dialog.kind === "rename" || dialog.kind === "copy" || dialog.kind === "move") && (
-          <label className="mt-3 flex items-center gap-2 text-xs text-muted">
-            <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Replace the destination if it exists
-          </label>
-        )}
-        {error && <p className="mt-3 text-xs text-bad">{error}</p>}
-        <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" disabled={busy || !value.trim() || value === initial}>
-            {busy && <Loader2 className="size-4 animate-spin" />} {titles[dialog.kind]}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-/** Toolbar chip while uploads run or failed; reopens the upload dialog. */
-function UploadIndicator({ queue, onOpen }: { queue: ReturnType<typeof useUploadQueue>; onOpen: () => void }) {
-  const { pending, failed, pct } = queueSummary(queue.items);
-  if (!pending && !failed) return null;
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      title="Show uploads"
-      className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] tabular-nums transition hover:bg-panel-2 focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none ${failed && !pending ? "border-bad text-bad" : "border-line text-muted"}`}
-    >
-      {pending ? <Loader2 className="size-3.5 animate-spin text-accent" /> : <X className="size-3.5" />}
-      {pending ? `${pending} uploading · ${pct}%` : ""}
-      {failed ? `${pending ? " · " : ""}${failed} failed` : ""}
-    </button>
   );
 }
