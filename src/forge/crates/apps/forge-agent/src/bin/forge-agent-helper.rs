@@ -63,11 +63,16 @@ async fn listener_blocked() -> Option<String> {
     None
 }
 
-fn data(r: Result<serde_json::Value, String>) -> HelperResponse {
+fn data(r: Result<serde_json::Value, impl Into<String>>) -> HelperResponse {
     match r {
-        Ok(d) => HelperResponse { ok: true, state: None, error: None, output: None, details: None, data: Some(d) },
+        Ok(d) => ok_data(d),
         Err(e) => HelperResponse::failed(e),
     }
+}
+
+/// A successful answer carrying `d`.
+fn ok_data(d: serde_json::Value) -> HelperResponse {
+    HelperResponse { ok: true, state: None, error: None, output: None, details: None, data: Some(d) }
 }
 
 /// Applies a control-plane key announcement (D-167) to the root-owned pin
@@ -208,7 +213,7 @@ async fn handle(
         HelperRequest::Ingress { ingress } => data(forge_agent::ingress::run_op(&ingress).await),
         // A refusal code travels in `data` (`executor::refusal_code`).
         HelperRequest::Fabric { fabric } => match forge_agent::fabric::run_op(&fabric).await {
-            Ok(v) => data(Ok(v)),
+            Ok(v) => ok_data(v),
             Err(e) => e.into_response(),
         },
         HelperRequest::Names { suffix, entries, containers, records } => {
@@ -221,7 +226,7 @@ async fn handle(
                         forge_agent::fabric::dns::on_records_written().await;
 
                         v["records"] = serde_json::json!(rec.records.len());
-                        data(Ok(v))
+                        ok_data(v)
                     }
                     Err(e) => HelperResponse::failed(e),
                 },
@@ -232,7 +237,7 @@ async fn handle(
         HelperRequest::UpdateAgent { update } => {
             let dir = agent_dir();
             match tokio::task::spawn_blocking(move || forge_agent::self_update::apply(&update, &dir)).await {
-                Ok(Ok(v)) => data(Ok(v)),
+                Ok(Ok(v)) => ok_data(v),
                 // A refusal code travels in `data` (`executor::refusal_code`).
                 Ok(Err(e)) => e.into_response(),
                 Err(e) => HelperResponse::failed(e.to_string()),
@@ -256,7 +261,7 @@ async fn handle(
         #[cfg(not(unix))]
         HelperRequest::Swarm { .. } => HelperResponse::failed("Docker Swarm needs a Linux node"),
         #[cfg(unix)]
-        HelperRequest::LoginAccounts {} => data(Ok(serde_json::json!(forge_agent::terminal_accounts::gather().await))),
+        HelperRequest::LoginAccounts {} => ok_data(serde_json::json!(forge_agent::terminal_accounts::gather().await)),
         #[cfg(unix)]
         HelperRequest::TerminalAccount { name, sudo } => {
             data(forge_agent::terminal_accounts::ensure(&name, sudo).await)

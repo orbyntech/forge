@@ -30,6 +30,12 @@ impl From<String> for CommandError {
     }
 }
 
+impl From<crate::error::AgentError> for CommandError {
+    fn from(e: crate::error::AgentError) -> Self {
+        Self { message: e.to_string(), code: None }
+    }
+}
+
 impl From<&str> for CommandError {
     fn from(message: &str) -> Self {
         Self { message: message.to_owned(), code: None }

@@ -36,6 +36,7 @@ pub mod docker_ops;
 #[cfg(unix)]
 pub mod docker_tls;
 pub mod enroll;
+pub mod error;
 pub mod exec_stream;
 pub mod executor;
 pub mod fabric;

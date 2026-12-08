@@ -70,12 +70,10 @@ pub async fn configure(iface: &str, mesh_ip: Ipv4Addr) -> String {
     "running".into()
 }
 
-async fn write_env(text: &str) -> Result<(), String> {
+async fn write_env(text: &str) -> crate::error::AgentResult<()> {
     let text = text.to_owned();
 
-    tokio::task::spawn_blocking(move || super::write_private(Path::new(ENV_FILE), &text))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || super::write_private(Path::new(ENV_FILE), &text)).await?
 }
 
 /// Interface-scoped DNS for the cluster and reverse zones, when

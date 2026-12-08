@@ -21,6 +21,8 @@ use std::sync::Mutex;
 use forge_catalog::names::{BLOCK_TAG, NameEntry, check_suffix, render_block, validate_entries};
 use serde_json::{Value, json};
 
+use crate::error::{AgentError, AgentResult};
+
 /// Serializes every hosts-file write of this process (names and fabric).
 static HOSTS_LOCK: Mutex<()> = Mutex::new(());
 
@@ -46,18 +48,18 @@ pub fn hosts_path() -> PathBuf {
 
 /// Replaces the `tag` block of the node's hosts file with `entries`.
 /// Returns whether the file changed.
-pub fn write_block(tag: &str, entries: &[NameEntry]) -> Result<bool, String> {
-    let _guard = HOSTS_LOCK.lock().map_err(|_| "hosts file lock poisoned".to_owned())?;
+pub fn write_block(tag: &str, entries: &[NameEntry]) -> AgentResult<bool> {
+    let _guard = HOSTS_LOCK.lock().map_err(|_| AgentError::failed("hosts file lock poisoned"))?;
     rewrite_in_place(&hosts_path(), tag, entries, MAX_HOSTS)
 }
 
 /// Checks a `names` list: a valid suffix and every name inside it.
-pub fn check_list(suffix: &str, entries: &[NameEntry]) -> Result<(), String> {
-    check_suffix(suffix)?;
-    validate_entries(entries)?;
+pub fn check_list(suffix: &str, entries: &[NameEntry]) -> AgentResult<()> {
+    check_suffix(suffix).map_err(AgentError::Invalid)?;
+    validate_entries(entries).map_err(AgentError::Invalid)?;
     let tail = format!(".{suffix}");
     if let Some(e) = entries.iter().find(|e| !e.name.ends_with(&tail)) {
-        return Err(format!("`{}` does not end in `{tail}`", e.name));
+        return Err(AgentError::invalid(format!("`{}` does not end in `{tail}`", e.name)));
     }
 
     Ok(())
@@ -65,21 +67,21 @@ pub fn check_list(suffix: &str, entries: &[NameEntry]) -> Result<(), String> {
 
 /// Checks a record set before it is written: every record and zone under
 /// the suffix (or a reverse zone), and no more records than a names list.
-pub fn check_records(suffix: &str, r: &forge_catalog::names::Records) -> Result<(), String> {
-    check_suffix(suffix)?;
+pub fn check_records(suffix: &str, r: &forge_catalog::names::Records) -> AgentResult<()> {
+    check_suffix(suffix).map_err(AgentError::Invalid)?;
 
     let under = |n: &str| n == suffix || n.ends_with(&format!(".{suffix}")) || n.ends_with(".in-addr.arpa");
 
     if let Some(z) = r.zones.iter().find(|z| !under(z)) {
-        return Err(format!("zone {z} is outside .{suffix}"));
+        return Err(AgentError::invalid(format!("zone {z} is outside .{suffix}")));
     }
 
     if r.records.len() > forge_catalog::names::MAX_ENTRIES * 3 {
-        return Err("too many records".into());
+        return Err(AgentError::invalid("too many records"));
     }
 
     if let Some(rec) = r.records.iter().find(|x| !under(x.name())) {
-        return Err(format!("record {} is outside .{suffix}", rec.name()));
+        return Err(AgentError::invalid(format!("record {} is outside .{suffix}", rec.name())));
     }
 
     Ok(())
@@ -98,36 +100,35 @@ pub fn records_path() -> PathBuf {
 
 /// Writes `names.json` for forge-dns: a temporary file renamed over the
 /// old one, readable by everyone (it holds names and addresses only).
-pub async fn write_records(r: &forge_catalog::names::Records) -> Result<(), String> {
-    let text = serde_json::to_vec_pretty(r).map_err(|e| e.to_string())?;
+pub async fn write_records(r: &forge_catalog::names::Records) -> AgentResult<()> {
+    let text = serde_json::to_vec_pretty(r)?;
     let path = records_path();
     let tmp = path.with_extension("json.tmp");
 
     if let Some(dir) = path.parent() {
-        tokio::fs::create_dir_all(dir).await.map_err(|e| format!("{}: {e}", dir.display()))?;
+        tokio::fs::create_dir_all(dir).await.map_err(|e| AgentError::io(dir.display().to_string(), e))?;
     }
 
-    tokio::fs::write(&tmp, text).await.map_err(|e| format!("{}: {e}", tmp.display()))?;
+    tokio::fs::write(&tmp, text).await.map_err(|e| AgentError::io(tmp.display().to_string(), e))?;
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
 
         let mode = std::fs::Permissions::from_mode(0o644);
-        tokio::fs::set_permissions(&tmp, mode).await.map_err(|e| format!("{}: {e}", tmp.display()))?;
+        tokio::fs::set_permissions(&tmp, mode).await.map_err(|e| AgentError::io(tmp.display().to_string(), e))?;
     }
 
-    tokio::fs::rename(&tmp, &path).await.map_err(|e| format!("{}: {e}", path.display()))
+    tokio::fs::rename(&tmp, &path).await.map_err(|e| AgentError::io(path.display().to_string(), e))
 }
 
 /// Applies a `names` list: the node's hosts file and, with `containers`,
 /// those of its Forge containers.
-pub async fn apply(suffix: String, entries: Vec<NameEntry>, containers: bool) -> Result<Value, String> {
+pub async fn apply(suffix: String, entries: Vec<NameEntry>, containers: bool) -> AgentResult<Value> {
     check_list(&suffix, &entries)?;
     let list = entries.clone();
 
-    let changed =
-        tokio::task::spawn_blocking(move || write_block(BLOCK_TAG, &list)).await.map_err(|e| e.to_string())??;
+    let changed = tokio::task::spawn_blocking(move || write_block(BLOCK_TAG, &list)).await??;
 
     #[cfg_attr(not(unix), allow(unused_mut, reason = "only the Unix branch mutates it"))]
     let mut report = json!({ "names": entries.len(), "changed": changed });
@@ -150,23 +151,26 @@ enum OpenError {
     /// Another program holds it; worth trying again in a moment.
     Busy(String),
     /// Anything else (missing, not a file, access denied): retrying cannot help.
-    Final(String),
+    Final(AgentError),
 }
 
 impl OpenError {
-    fn from_io(path: &Path, e: &std::io::Error) -> Self {
+    fn from_io(path: &Path, e: std::io::Error) -> Self {
         // ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33).
         let busy = cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33));
-        let msg = format!("{}: {e}", path.display());
-        if busy { Self::Busy(msg) } else { Self::Final(msg) }
+        let shown = AgentError::io(path.display().to_string(), e);
+        if busy { Self::Busy(shown.to_string()) } else { Self::Final(shown) }
     }
 }
 
 /// Opens a regular file for reading and writing without following a link.
 fn open_nofollow(path: &Path) -> Result<std::fs::File, OpenError> {
-    let meta = std::fs::symlink_metadata(path).map_err(|e| OpenError::from_io(path, &e))?;
+    let meta = std::fs::symlink_metadata(path).map_err(|e| OpenError::from_io(path, e))?;
     if !meta.file_type().is_file() {
-        return Err(OpenError::Final(format!("{} is not a regular file (a link?); not touching it", path.display())));
+        return Err(OpenError::Final(AgentError::invalid(format!(
+            "{} is not a regular file (a link?); not touching it",
+            path.display()
+        ))));
     }
 
     let mut opts = std::fs::OpenOptions::new();
@@ -177,19 +181,22 @@ fn open_nofollow(path: &Path) -> Result<std::fs::File, OpenError> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or(0));
     }
-    opts.open(path).map_err(|e| OpenError::from_io(path, &e))
+    opts.open(path).map_err(|e| OpenError::from_io(path, e))
 }
 
 /// Replaces the `tag` block of the file at `path` in place: read, render,
 /// truncate and write on the same open file, then fsync. Refuses files
 /// over `max` bytes. Returns whether the file changed.
-fn rewrite_in_place(path: &Path, tag: &str, entries: &[NameEntry], max: u64) -> Result<bool, String> {
+fn rewrite_in_place(path: &Path, tag: &str, entries: &[NameEntry], max: u64) -> AgentResult<bool> {
     use std::io::{Read as _, Seek as _, Write as _};
-    let shown = |e: std::io::Error| format!("{}: {e}", path.display());
+    let shown = |e: std::io::Error| AgentError::io(path.display().to_string(), e);
     let mut f = open_with_retry(path)?;
     let len = f.metadata().map_err(shown)?.len();
     if len > max {
-        return Err(format!("{} is {len} bytes, over the {max}-byte limit; not touching it", path.display()));
+        return Err(AgentError::invalid(format!(
+            "{} is {len} bytes, over the {max}-byte limit; not touching it",
+            path.display()
+        )));
     }
 
     let mut raw = Vec::new();
@@ -198,12 +205,12 @@ fn rewrite_in_place(path: &Path, tag: &str, entries: &[NameEntry], max: u64) -> 
     std::io::Read::by_ref(&mut f).take(max + 1).read_to_end(&mut raw).map_err(shown)?;
 
     if raw.len() as u64 > max {
-        return Err(format!("{} is over the {max}-byte limit; not touching it", path.display()));
+        return Err(AgentError::invalid(format!("{} is over the {max}-byte limit; not touching it", path.display())));
     }
 
-    let current =
-        String::from_utf8(raw).map_err(|_| format!("{} is not UTF-8 text; not touching it", path.display()))?;
-    let next = render_block(&current, tag, entries)?;
+    let current = String::from_utf8(raw)
+        .map_err(|_| AgentError::invalid(format!("{} is not UTF-8 text; not touching it", path.display())))?;
+    let next = render_block(&current, tag, entries).map_err(AgentError::Invalid)?;
     if next == current {
         return Ok(false);
     }
@@ -219,7 +226,7 @@ fn rewrite_in_place(path: &Path, tag: &str, entries: &[NameEntry], max: u64) -> 
 /// Windows: antivirus or another program may hold the file for a moment, so
 /// a sharing violation is retried. Other errors (access denied, missing
 /// file) fail at once: waiting would only hold `HOSTS_LOCK` longer.
-fn open_with_retry(path: &Path) -> Result<std::fs::File, String> {
+fn open_with_retry(path: &Path) -> AgentResult<std::fs::File> {
     let tries = if cfg!(windows) { 5 } else { 1 };
     let mut last = String::new();
 
@@ -237,7 +244,7 @@ fn open_with_retry(path: &Path) -> Result<std::fs::File, String> {
 
     last.push_str(" (another program, such as antivirus, may hold the file)");
 
-    Err(last)
+    Err(AgentError::Busy(last))
 }
 
 #[cfg(unix)]
@@ -346,6 +353,34 @@ mod tests {
         NameEntry { name: name.into(), ip: "10.0.0.1".parse().unwrap() }
     }
 
+    /// The messages the helper reports for refused lists, byte for byte.
+    #[test]
+    fn refusal_messages_are_pinned() {
+        let err = check_list("local", &[e("a.lab.example")]).unwrap_err().to_string();
+        assert_eq!(err, "`a.lab.example` does not end in `.local`");
+
+        let records = forge_catalog::names::Records {
+            version: 1,
+            generated_at_ms: 0,
+            zones: vec!["example.com".into()],
+            ttl: 5,
+            records: Vec::new(),
+        };
+        let err = check_records("local", &records).unwrap_err().to_string();
+        assert_eq!(err, "zone example.com is outside .local");
+
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("hosts");
+        std::fs::write(&p, "x".repeat(20)).unwrap();
+        let err = rewrite_in_place(&p, BLOCK_TAG, &[e("a.local")], 10).unwrap_err().to_string();
+        assert_eq!(err, format!("{} is 20 bytes, over the 10-byte limit; not touching it", p.display()));
+
+        let missing = d.path().join("none");
+        let err = rewrite_in_place(&missing, BLOCK_TAG, &[e("a.local")], 10).unwrap_err().to_string();
+        let io = std::fs::symlink_metadata(&missing).unwrap_err();
+        assert_eq!(err, format!("{}: {io}", missing.display()));
+    }
+
     #[test]
     fn files_are_rewritten_in_place_and_keep_everything_else() {
         let d = tempfile::tempdir().unwrap();
@@ -378,7 +413,7 @@ mod tests {
         let p = d.path().join("hosts");
         let big = "10.9.9.9 filler\n".repeat(100);
         std::fs::write(&p, &big).unwrap();
-        let err = rewrite_in_place(&p, BLOCK_TAG, &[e("a.local")], 1000).unwrap_err();
+        let err = rewrite_in_place(&p, BLOCK_TAG, &[e("a.local")], 1000).unwrap_err().to_string();
         assert!(err.contains("limit"), "{err}");
         assert_eq!(std::fs::read_to_string(&p).unwrap(), big, "untouched");
     }
