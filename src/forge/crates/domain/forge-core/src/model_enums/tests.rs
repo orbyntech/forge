@@ -96,3 +96,26 @@ fn approval_status_names_are_kept() {
     assert_eq!(old, ApprovalStatus::Other("paused".into()));
     assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
 }
+
+/// JobStepStatus values keep their stored and serialised names, and a name this
+/// version does not know survives a read and a write unchanged.
+#[test]
+fn job_step_status_names_are_kept() {
+    let known = [
+        (JobStepStatus::Running, "running"),
+        (JobStepStatus::Succeeded, "succeeded"),
+        (JobStepStatus::Failed, "failed"),
+        (JobStepStatus::Retrying, "retrying"),
+    ];
+
+    for (status, name) in known {
+        assert_eq!(status.as_str(), name);
+        assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<JobStepStatus>(serde_json::json!(name)).unwrap(), status);
+        assert_eq!(JobStepStatus::from_name(name), status);
+    }
+
+    let old = JobStepStatus::from_name("paused");
+    assert_eq!(old, JobStepStatus::Other("paused".into()));
+    assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
+}

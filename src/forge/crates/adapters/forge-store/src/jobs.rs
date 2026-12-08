@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use forge_core::model::{Job, JobFilter, JobStatus, JobStepRecord, NewJob};
+use forge_core::model::{Job, JobFilter, JobStatus, JobStepRecord, JobStepStatus, NewJob};
 use forge_core::ports::JobRepository;
 use forge_core::*;
 use serde_json::Value;
@@ -141,7 +141,7 @@ impl JobRepository for Store {
                     job_id: parsed(r, "job_id")?,
                     index: u32_col(r, "step_index")?,
                     name: text(r, "name")?,
-                    status: text(r, "status")?,
+                    status: JobStepStatus::from_name(&text(r, "status")?),
                     started_at: ts(r, "started_at")?,
                     finished_at: opt_ts(r, "finished_at")?,
                     error: opt_text(r, "error")?,
