@@ -314,7 +314,7 @@ pub async fn connect(
         // the CLI ends the stream to the node; the end of the node's stream is
         // passed on as `eof`. The connection closes when both have ended.
         let mut to_node = Some(node.to_node);
-        let mut from_node = node.from_node.into_data_stream();
+        let mut from_node = node.from_node;
         let (up, down, last) = (t.bytes_up.clone(), t.bytes_down.clone(), t.last_activity.clone());
         let (mut client_done, mut node_done) = (false, false);
 

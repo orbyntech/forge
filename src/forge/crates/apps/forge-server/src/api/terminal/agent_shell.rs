@@ -109,29 +109,27 @@ impl AgentShell {
             server_id: self.server_id,
         };
 
-        let (bytes_in, bytes_out, reason, end) =
-            match crate::container_exec::open(&self.state, &self.state.exec_streams, &request).await {
-                Ok(shell) => {
-                    let ready =
-                        json!({"type": "ready", "container": self.container, "session": reg.id, "path": "agent"});
+        let (bytes_in, bytes_out, reason, end) = match self.state.container_shells.open(&request).await {
+            Ok(shell) => {
+                let ready = json!({"type": "ready", "container": self.container, "session": reg.id, "path": "agent"});
 
-                    if !send_status(&mut socket, ready).await {
-                        shell.writer.close().await;
-                        return;
-                    }
+                if !send_status(&mut socket, ready).await {
+                    shell.writer.close().await;
+                    return;
+                }
 
-                    let end = shell.end.clone();
-                    let (i, o, r) =
-                        relay(&mut socket, Box::new(shell.reader), Box::new(shell.writer), &recheck, &mut reg.revoked)
-                            .await;
-                    let end = end.lock().ok().and_then(|e| e.clone());
-                    (i, o, r, end)
-                }
-                Err(e) => {
-                    let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
-                    (0, 0, "connect_failed", Some(ShellEnd::Error(e.to_string())))
-                }
-            };
+                let end = shell.end.clone();
+                let (i, o, r) =
+                    relay(&mut socket, Box::new(shell.reader), Box::new(shell.writer), &recheck, &mut reg.revoked)
+                        .await;
+                let end = end.lock().ok().and_then(|e| e.clone());
+                (i, o, r, end)
+            }
+            Err(e) => {
+                let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
+                (0, 0, "connect_failed", Some(ShellEnd::Error(e.to_string())))
+            }
+        };
 
         let (exit_code, error) = match &end {
             Some(ShellEnd::Exit(c)) => (Some(*c), None),

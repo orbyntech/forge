@@ -909,6 +909,13 @@ impl Services {
             tunnels,
             remote_sessions: remote_sessions.clone(),
             docker: docker.clone(),
+            container_shells: Arc::new(crate::container_exec::ContainerShells::new(
+                platform.clock.clone(),
+                platform.signer.clone(),
+                platform.hub.clone(),
+                std::time::Duration::from_secs(u64::from(platform.config.container_shell_open_secs)),
+                exec_streams.clone(),
+            )),
             exec_streams,
         });
         let state = Arc::new(Self {

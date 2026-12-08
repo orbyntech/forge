@@ -13,6 +13,7 @@ mod hold;
 pub(crate) use handlers::authenticated_server;
 mod node_commands;
 pub mod queue;
+mod streams;
 mod tls;
 
 use std::net::SocketAddr;
@@ -61,9 +62,9 @@ fn router(state: AppState) -> Router {
         .route(forge_proto::paths::HEALTH_SECRETS, post(handlers::health_secrets))
         // Port tunnel data streams (D-091): unbounded, they stream for as long as
         // the connection lasts.
-        .route("/agent/v1/tunnel/{connection}", post(crate::tunnels::hub_stream).layer(DefaultBodyLimit::disable()))
+        .route("/agent/v1/tunnel/{connection}", post(streams::tunnel).layer(DefaultBodyLimit::disable()))
         // Container shell streams (D-114): unbounded like tunnels.
-        .route("/agent/v1/exec/{session}", post(crate::container_exec::hub_stream).layer(DefaultBodyLimit::disable()))
+        .route("/agent/v1/exec/{session}", post(streams::exec).layer(DefaultBodyLimit::disable()))
         // Heartbeats carry results: a batch of file reads is several 350 KB answers.
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
         .with_state(state)

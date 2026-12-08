@@ -11,21 +11,14 @@
 //! The server splices the two. Revoking a tunnel drops every leg at once.
 
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use axum::body::Body;
-use axum::extract::{Extension, Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use forge_core::tunnels::TunnelTargetKind;
 use forge_core::{EnvironmentId, ServerId, Timestamp, TunnelGrantId, UserId, WorkspaceId};
+use futures::stream::BoxStream;
 use tokio::sync::{mpsc, oneshot, watch};
-
-use crate::agent_hub::AgentPeer;
-use crate::state::AppState;
 
 /// The header the node presents its stream token in.
 pub const TOKEN_HEADER: &str = "x-forge-tunnel-token";
@@ -111,13 +104,21 @@ impl Tunnel {
     }
 }
 
+/// Bytes from a node's dial-back stream, as the HTTP layer hands them over.
+pub type NodeBytes = BoxStream<'static, Result<Bytes, Box<dyn std::error::Error + Send + Sync>>>;
+
 /// The node's half of a connection, handed to the CLI side.
-#[derive(Debug)]
 pub struct NodeStream {
     /// Bytes from the node.
-    pub from_node: Body,
+    pub from_node: NodeBytes,
     /// Bytes to the node; dropping it ends the stream.
     pub to_node: mpsc::Sender<Bytes>,
+}
+
+impl std::fmt::Debug for NodeStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NodeStream").finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -347,7 +348,12 @@ impl Tunnels {
 
     /// The node's dial-back: right node, right single-use token, a tunnel
     /// still open. Takes the pending entry either way it matches the id.
-    fn accept(&self, conn: &str, from: Option<ServerId>, token: &str) -> Option<(oneshot::Sender<NodeStream>, String)> {
+    pub fn accept(
+        &self,
+        conn: &str,
+        from: Option<ServerId>,
+        token: &str,
+    ) -> Option<(oneshot::Sender<NodeStream>, String)> {
         let mut m = self.inner.lock().ok()?;
         let p = m.pending.remove(conn)?;
         let hash = forge_secrets::crypto::sha256_hex(token.as_bytes());
@@ -357,39 +363,6 @@ impl Tunnels {
 
         ok.then_some((p.tx, p.tunnel_id))
     }
-}
-
-/// `POST /agent/v1/tunnel/{connection_id}`: the node's data stream. The
-/// request body carries bytes from the node; the response body carries
-/// bytes to it, for as long as the CLI side holds the connection.
-pub(crate) async fn hub_stream(
-    State(state): State<AppState>,
-    Extension(peer): Extension<AgentPeer>,
-    Path(conn): Path<String>,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
-    // The same certificate checks as every agent request (revoked
-    // certificates and nodes are refused).
-    let from = match crate::agent_hub::authenticated_server(&state, &peer).await {
-        Ok(s) => Some(s.id),
-        Err(r) => return *r,
-    };
-
-    let token = headers.get(TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
-
-    let Some((tx, _tunnel)) = state.remote.tunnels.accept(&conn, from, token) else {
-        return StatusCode::FORBIDDEN.into_response();
-    };
-
-    let (to_node, mut rx) = mpsc::channel::<Bytes>(QUEUE);
-    if tx.send(NodeStream { from_node: body, to_node }).is_err() {
-        return StatusCode::GONE.into_response();
-    }
-
-    let stream = futures::stream::poll_fn(move |cx| rx.poll_recv(cx).map(|o| o.map(Ok::<Bytes, Infallible>)));
-
-    Response::new(Body::from_stream(stream))
 }
 
 #[cfg(test)]

@@ -10,29 +10,25 @@
 //! `ShellWriter`. No terminal account and no credential is involved.
 
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::body::{Body, BodyDataStream};
-use axum::extract::{Extension, Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
+use forge_core::node_commands::NodeCommands;
 use forge_core::remote::{ShellReader, ShellWriter, TermSize};
-use forge_core::{DomainError, DomainResult, ServerId, Timestamp};
+use forge_core::{Clock, DomainError, DomainResult, ServerId, Timestamp};
+use forge_proto::CommandSigner;
 use forge_proto::exec_frame::{Decoder, Frame, encode_data};
 use forge_proto::messages::ContainerExecOpen;
 use futures::StreamExt;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::agent_hub::AgentPeer;
-use crate::state::AppState;
+use crate::tunnels::NodeBytes;
 
 /// The header the node presents its stream token in.
 pub const TOKEN_HEADER: &str = "x-forge-exec-token";
 /// Frames queued towards the node before the browser side pauses.
-const QUEUE: usize = 8;
+pub const QUEUE: usize = 8;
 /// A pending stream the node did not dial back within this long expires;
 /// also the `expires_at_ms` signed into the command.
 const PENDING_MS: i64 = 30_000;
@@ -44,10 +40,15 @@ pub const MAX_PER_USER: usize = 8;
 pub const MAX_PER_NODE: usize = 8;
 
 /// The node's half of a shell.
-#[derive(Debug)]
 pub struct NodeStream {
-    pub from_node: Body,
+    pub from_node: NodeBytes,
     pub to_node: mpsc::Sender<Bytes>,
+}
+
+impl std::fmt::Debug for NodeStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NodeStream").finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -97,7 +98,7 @@ impl ExecStreams {
 
     /// The node's dial-back: right node, right single-use token. The
     /// pending entry is taken whether or not it matches.
-    fn accept(&self, session: &str, from: Option<ServerId>, token: &str) -> Option<oneshot::Sender<NodeStream>> {
+    pub fn accept(&self, session: &str, from: Option<ServerId>, token: &str) -> Option<oneshot::Sender<NodeStream>> {
         let p = self.inner.lock().ok()?.remove(session)?;
         let hash = forge_secrets::crypto::sha256_hex(token.as_bytes());
         let ok = from == Some(p.server_id)
@@ -105,35 +106,6 @@ impl ExecStreams {
 
         ok.then_some(p.tx)
     }
-}
-
-/// `POST /agent/v1/exec/{session}`: the node's shell stream.
-pub(crate) async fn hub_stream(
-    State(state): State<AppState>,
-    Extension(peer): Extension<AgentPeer>,
-    Path(session): Path<String>,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
-    let from = match crate::agent_hub::authenticated_server(&state, &peer).await {
-        Ok(s) => Some(s.id),
-        Err(r) => return *r,
-    };
-
-    let token = headers.get(TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
-
-    let Some(tx) = state.remote.exec_streams.accept(&session, from, token) else {
-        return StatusCode::FORBIDDEN.into_response();
-    };
-
-    let (to_node, mut rx) = mpsc::channel::<Bytes>(QUEUE);
-    if tx.send(NodeStream { from_node: body, to_node }).is_err() {
-        return StatusCode::GONE.into_response();
-    }
-
-    let stream = futures::stream::poll_fn(move |cx| rx.poll_recv(cx).map(|o| o.map(Ok::<Bytes, Infallible>)));
-
-    Response::new(Body::from_stream(stream))
 }
 
 /// How a shell ended, as the node reported it.
@@ -145,7 +117,7 @@ pub enum ShellEnd {
 
 /// Output of a shell on a node.
 pub struct NodeShellReader {
-    body: BodyDataStream,
+    body: NodeBytes,
     dec: Decoder,
     end: Arc<Mutex<Option<ShellEnd>>>,
 }
@@ -285,71 +257,95 @@ pub struct OpenRequest {
     pub lifetime: Duration,
 }
 
-/// Signs a `ContainerExecOpen` for the node and waits (at most
-/// `container_shell_open_secs`) until its agent dialled back and the helper started the
-/// shell, or reported why not.
-pub async fn open(
-    state: &crate::platform::Platform,
-    streams: &ExecStreams,
-    r: &OpenRequest,
-) -> Result<NodeShell, OpenError> {
-    let now = state.clock.now();
-    let (session, token, node_rx) = streams.expect(r.server_id, now);
-    let size = r.size.clamped();
-    let cmd = forge_proto::Command::ContainerExecOpen(ContainerExecOpen {
-        session_id: session.clone(),
-        container: r.container.clone(),
-        cols: size.cols,
-        rows: size.rows,
-        stream_token: token,
-        idle_secs: NODE_IDLE_SECS,
-        expires_at_ms: now.0 + PENDING_MS,
-        lifetime_secs: u32::try_from(r.lifetime.as_secs()).unwrap_or(u32::MAX),
-    });
-    let (body, signed) = state.signer.issue(&r.server_id.to_string(), &r.principal, cmd, now, Duration::from_secs(60));
-    if state.hub.enqueue(r.server_id, &body.operation_id, signed).is_err() {
-        streams.forget(&session);
-        return Err(OpenError::Offline);
+/// Opens container shells on nodes: signs the command, queues it for the
+/// node and waits for the node's stream.
+#[derive(Debug)]
+pub struct ContainerShells {
+    clock: Arc<dyn Clock>,
+    signer: Arc<CommandSigner>,
+    nodes: Arc<dyn NodeCommands>,
+    /// How long a node has to dial back and start the shell.
+    open_wait: Duration,
+    streams: ExecStreams,
+}
+
+impl ContainerShells {
+    /// Shells opened through `nodes`, whose streams arrive in `streams`.
+    #[must_use]
+    pub fn new(
+        clock: Arc<dyn Clock>,
+        signer: Arc<CommandSigner>,
+        nodes: Arc<dyn NodeCommands>,
+        open_wait: Duration,
+        streams: ExecStreams,
+    ) -> Self {
+        Self { clock, signer, nodes, open_wait, streams }
     }
 
-    let open_wait = Duration::from_secs(u64::from(state.config.container_shell_open_secs));
-    let deadline = tokio::time::Instant::now() + open_wait;
-    let mut node_rx = node_rx;
+    /// Signs a `ContainerExecOpen` for the node and waits (at most
+    /// `open_wait`) until its agent dialled back and the helper started the
+    /// shell, or reported why not.
+    pub async fn open(&self, r: &OpenRequest) -> Result<NodeShell, OpenError> {
+        let now = self.clock.now();
+        let (session, token, node_rx) = self.streams.expect(r.server_id, now);
+        let size = r.size.clamped();
+        let cmd = forge_proto::Command::ContainerExecOpen(ContainerExecOpen {
+            session_id: session.clone(),
+            container: r.container.clone(),
+            cols: size.cols,
+            rows: size.rows,
+            stream_token: token,
+            idle_secs: NODE_IDLE_SECS,
+            expires_at_ms: now.0 + PENDING_MS,
+            lifetime_secs: u32::try_from(r.lifetime.as_secs()).unwrap_or(u32::MAX),
+        });
+        let (body, signed) =
+            self.signer.issue(&r.server_id.to_string(), &r.principal, cmd, now, Duration::from_secs(60));
 
-    // The node dials back (with `Ready` or the error), or reports why it
-    // could not (a refused command, a stream it could not open). An agent
-    // that does not know the command does neither.
-    let node = tokio::select! {
-        r = tokio::time::timeout_at(deadline, &mut node_rx) => r.ok().and_then(Result::ok),
-        res = state.hub.wait(&body.operation_id, open_wait) => match res {
-            Some(res) if !res.ok => {
-                streams.forget(&session);
-                return Err(OpenError::Node(res.error));
-            }
-            _ => tokio::time::timeout_at(deadline, node_rx).await.ok().and_then(Result::ok),
-        },
-    };
+        if self.nodes.enqueue(r.server_id, &body.operation_id, signed.into()).is_err() {
+            self.streams.forget(&session);
+            return Err(OpenError::Offline);
+        }
 
-    let Some(node) = node else {
-        streams.forget(&session);
-        return Err(OpenError::NoAnswer);
-    };
+        let open_wait = self.open_wait;
+        let deadline = tokio::time::Instant::now() + open_wait;
+        let mut node_rx = node_rx;
 
-    let end = Arc::new(Mutex::new(None));
-    let mut reader = NodeShellReader { body: node.from_node.into_data_stream(), dec: Decoder::new(), end: end.clone() };
-    let writer = NodeShellWriter { tx: Mutex::new(Some(node.to_node)) };
-
-    match tokio::time::timeout_at(deadline, reader.frame()).await {
-        Ok(Some(Frame::Ready)) => Ok(NodeShell { reader, writer, end }),
-        Ok(Some(Frame::Error(m))) => Err(OpenError::Node(m)),
-        Ok(_) => Err(OpenError::Node(end.lock().ok().and_then(|e| e.clone()).map_or_else(
-            || "the node closed the container shell".to_owned(),
-            |e| match e {
-                ShellEnd::Error(m) => m,
-                ShellEnd::Exit(c) => format!("the shell exited with {c}"),
+        // The node dials back (with `Ready` or the error), or reports why it
+        // could not (a refused command, a stream it could not open). An agent
+        // that does not know the command does neither.
+        let node = tokio::select! {
+            r = tokio::time::timeout_at(deadline, &mut node_rx) => r.ok().and_then(Result::ok),
+            res = self.nodes.wait(&body.operation_id, open_wait) => match res {
+                Some(res) if !res.ok => {
+                    self.streams.forget(&session);
+                    return Err(OpenError::Node(res.error));
+                }
+                _ => tokio::time::timeout_at(deadline, node_rx).await.ok().and_then(Result::ok),
             },
-        ))),
-        Err(_) => Err(OpenError::NoAnswer),
+        };
+
+        let Some(node) = node else {
+            self.streams.forget(&session);
+            return Err(OpenError::NoAnswer);
+        };
+
+        let end = Arc::new(Mutex::new(None));
+        let mut reader = NodeShellReader { body: node.from_node, dec: Decoder::new(), end: end.clone() };
+        let writer = NodeShellWriter { tx: Mutex::new(Some(node.to_node)) };
+
+        match tokio::time::timeout_at(deadline, reader.frame()).await {
+            Ok(Some(Frame::Ready)) => Ok(NodeShell { reader, writer, end }),
+            Ok(Some(Frame::Error(m))) => Err(OpenError::Node(m)),
+            Ok(_) => Err(OpenError::Node(end.lock().ok().and_then(|e| e.clone()).map_or_else(
+                || "the node closed the container shell".to_owned(),
+                |e| match e {
+                    ShellEnd::Error(m) => m,
+                    ShellEnd::Exit(c) => format!("the shell exited with {c}"),
+                },
+            ))),
+            Err(_) => Err(OpenError::NoAnswer),
+        }
     }
 }
 
@@ -386,14 +382,11 @@ mod tests {
         wire.extend(Frame::Exit(3).encode());
 
         // Split mid-frame.
-        let parts: Vec<Result<Bytes, Infallible>> =
+        let parts: Vec<Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> =
             vec![Ok(Bytes::copy_from_slice(&wire[..3])), Ok(Bytes::copy_from_slice(&wire[3..]))];
         let end = Arc::new(Mutex::new(None));
-        let mut r = NodeShellReader {
-            body: Body::from_stream(futures::stream::iter(parts)).into_data_stream(),
-            dec: Decoder::new(),
-            end: end.clone(),
-        };
+        let mut r =
+            NodeShellReader { body: futures::stream::iter(parts).boxed(), dec: Decoder::new(), end: end.clone() };
         assert_eq!(r.recv().await, Some(b"$ ".to_vec()));
         assert_eq!(r.recv().await, None);
         assert_eq!(*end.lock().unwrap(), Some(ShellEnd::Exit(3)));
