@@ -706,13 +706,10 @@ impl Services {
             store: Arc::new(store.clone()),
             alerts: Arc::new(store.clone()),
             transport: Arc::new(
-                crate::notifying::HttpTransport::new(crate::notifying::target_rules(&config.alerts))
+                crate::notifying::HttpTransport::new(config.alerts.target_rules())
                     .context("creating the notification HTTP client")?,
             ),
-            mail: Arc::new(crate::notify_mail::SmtpMailer::new(
-                crate::notifying::target_rules(&config.alerts),
-                &public_address.get(),
-            )),
+            mail: Arc::new(crate::notify_mail::SmtpMailer::new(config.alerts.target_rules(), &public_address.get())),
             secrets: Arc::new(crate::notifying::VaultSecrets {
                 vault: Arc::new(store.clone()),
                 envelope: envelope.clone(),
@@ -722,7 +719,7 @@ impl Services {
                 apps: Arc::new(store.clone()),
             }),
             clock: clock.clone(),
-            config: crate::notifying::notify_config(&config.alerts, public_address.clone()),
+            config: config.alerts.notify_config(public_address.clone(), crate::notifying::LEASE),
             pauses: forge_alerts::notify::ChannelPauses::default(),
             silences: forge_alerts::silence::Silences {
                 store: Arc::new(store.clone()),

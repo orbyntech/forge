@@ -164,8 +164,29 @@ impl App {
         tasks.push(tokio::spawn(state.store_upgrade.clone().run(rx.clone())));
         tasks.push(tokio::spawn(api::fabric_reconcile::run(state.nodes.clone(), rx.clone())));
         tasks.push(tokio::spawn(names::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(alerting::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(notifying::run(state.clone(), rx.clone())));
+        let store = std::sync::Arc::new(state.store.clone());
+        let alerts = alerting::AlertLoop {
+            evaluator: forge_alerts::Evaluator {
+                alerts: store.clone(),
+                state: store.clone(),
+                source: std::sync::Arc::new(alerting::ControlPlaneSource {
+                    servers: store.clone(),
+                    services: store.clone(),
+                    installations: store.clone(),
+                    certificates: store.clone(),
+                    observations: store.clone(),
+                    tag_watch: std::sync::Arc::new(tag_watch::TagWatchEvidence { settings: store.clone() }),
+                    clock: state.clock.clone(),
+                    interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
+                }),
+                resolver: store,
+            },
+            clock: state.clock.clone(),
+            interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
+        };
+        tasks.push(tokio::spawn(alerting::run(alerts, rx.clone())));
+        let deliver = std::time::Duration::from_millis(state.config.alerts.deliver_interval_ms);
+        tasks.push(tokio::spawn(notifying::run(state.health_area.notifier.clone(), deliver, rx.clone())));
         let sweeper = forge_identity::access::Sweeper {
             store: std::sync::Arc::new(state.store.clone()),
             policy: state.policy.clone(),

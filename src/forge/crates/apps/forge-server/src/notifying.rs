@@ -15,15 +15,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_alerts::notify::target::{TargetRules, address_allowed, check_address};
-use forge_alerts::notify::{ChannelSecrets, Notifier, NotifyConfig, Outbound, ResourceNames, SendOutcome, Transport};
+use forge_alerts::notify::{ChannelSecrets, Notifier, Outbound, ResourceNames, SendOutcome, Transport};
 use forge_core::notifications::FailureClass;
 use forge_core::ports::{ServerRepository, ServiceRepository, VaultRepository};
-use forge_core::{Backoff, ChannelId, DomainError, DomainResult, EntityKind, EntityRef, VaultItemId, WorkspaceId};
+use forge_core::{ChannelId, DomainError, DomainResult, EntityKind, EntityRef, VaultItemId, WorkspaceId};
 use forge_secrets::Envelope;
 use tokio::sync::watch;
-
-use crate::config::AlertSettings;
-use crate::state::AppState;
 
 /// Old deliveries are pruned this often.
 const PRUNE_EVERY: Duration = Duration::from_secs(3600);
@@ -32,7 +29,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Time for a whole request, answer headers included.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long one attempt holds a delivery; longer than [`REQUEST_TIMEOUT`].
-const LEASE: Duration = Duration::from_secs(60);
+pub const LEASE: Duration = Duration::from_secs(60);
 
 /// A name whose addresses the rules refuse. Carried through the HTTP
 /// client's error so the attempt is recorded as a blocked target, not as a
@@ -229,32 +226,6 @@ impl ResourceNames for StoreNames {
     }
 }
 
-/// The target rules the operator configured.
-#[must_use]
-pub const fn target_rules(alerts: &AlertSettings) -> TargetRules {
-    TargetRules {
-        allow_http: alerts.webhook_allow_http,
-        allow_private: alerts.webhook_allow_private,
-        allow_loopback: alerts.webhook_allow_loopback,
-    }
-}
-
-/// Delivery settings from the server's configuration.
-#[must_use]
-pub fn notify_config(alerts: &AlertSettings, public_url: forge_core::public_address::PublicAddress) -> NotifyConfig {
-    NotifyConfig {
-        rules: target_rules(alerts),
-        max_attempts: alerts.delivery_attempts,
-        retry: Backoff::new(
-            Duration::from_secs(alerts.delivery_retry_base_secs),
-            Duration::from_secs(alerts.delivery_retry_max_secs),
-        ),
-        lease: LEASE,
-        public_url,
-        ..NotifyConfig::default()
-    }
-}
-
 /// One pass: plan what the outbox holds, then send what is due.
 async fn pass(notifier: &Notifier) {
     match notifier.plan().await {
@@ -289,15 +260,16 @@ async fn pass(notifier: &Notifier) {
     }
 }
 
-/// Background loop.
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
-    let mut tick = tokio::time::interval(Duration::from_millis(state.config.alerts.deliver_interval_ms));
+/// Background loop: one pass every `interval` (`[alerts]
+/// deliver_interval_ms`), and old deliveries pruned every hour.
+pub async fn run(notifier: Notifier, interval: Duration, mut shutdown: watch::Receiver<bool>) {
+    let mut tick = tokio::time::interval(interval);
     let mut prune = tokio::time::interval(PRUNE_EVERY);
 
     loop {
         tokio::select! {
-            _ = tick.tick() => pass(&state.health_area.notifier).await,
-            _ = prune.tick() => match state.health_area.notifier.prune().await {
+            _ = tick.tick() => pass(&notifier).await,
+            _ = prune.tick() => match notifier.prune().await {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(deliveries = n, "old notification deliveries pruned"),
                 Err(e) => tracing::warn!(error = %e, "pruning notification deliveries failed"),

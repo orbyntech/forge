@@ -200,6 +200,19 @@ pub async fn all(settings: &dyn SettingsRepository) -> DomainResult<Vec<(Service
         .collect())
 }
 
+/// [`all`] as the alert evidence port: each watch's failure count.
+#[derive(Debug, Clone)]
+pub struct TagWatchEvidence {
+    pub settings: std::sync::Arc<dyn SettingsRepository>,
+}
+
+#[async_trait::async_trait]
+impl forge_core::alerts::TagWatchFailures for TagWatchEvidence {
+    async fn tag_watch_failures(&self) -> DomainResult<Vec<(ServiceId, u32)>> {
+        Ok(all(self.settings.as_ref()).await?.into_iter().map(|(id, w)| (id, w.failures)).collect())
+    }
+}
+
 /// Records the digest a deploy of `id` pulled, when the service is
 /// watched; called by the deploy job on success.
 pub async fn deployed(

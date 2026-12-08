@@ -10,7 +10,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::{AlarmId, AlertRuleId, DomainResult, EntityRef, Principal, ServerId, Timestamp, WorkspaceId};
+use crate::{AlarmId, AlertRuleId, DomainResult, EntityRef, Principal, ServerId, ServiceId, Timestamp, WorkspaceId};
 
 /// Longest rule name, in characters.
 pub const MAX_RULE_NAME: usize = 120;
@@ -285,6 +285,15 @@ pub trait AlertStateRepository: Send + Sync + std::fmt::Debug {
     async fn delete_trackers(&self, fingerprints: &[String]) -> DomainResult<()>;
     async fn cursor(&self, name: &str) -> DomainResult<i64>;
     async fn set_cursor(&self, name: &str, seq: i64) -> DomainResult<()>;
+}
+
+/// Evidence for the subject `app.tag_watch.failures`: each watched
+/// service's count of failed checks in a row. The workloads area keeps the
+/// watches.
+#[async_trait]
+pub trait TagWatchFailures: Send + Sync + std::fmt::Debug {
+    /// Every watched service and its current failure count.
+    async fn tag_watch_failures(&self) -> DomainResult<Vec<(ServiceId, u32)>>;
 }
 
 /// The fingerprint of a series: rule, resource, node and subject.

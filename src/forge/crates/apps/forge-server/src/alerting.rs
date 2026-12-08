@@ -19,20 +19,25 @@ use forge_alerts::catalog::{
     TAG_WATCH_FAILURES, TLS_CERT_EXPIRES,
 };
 use forge_alerts::{Evaluator, SeriesSample, SeriesSource};
+use forge_core::alerts::TagWatchFailures;
 use forge_core::model::{AgentStatus, Installation, Server, ServiceInstance, TlsCertificate};
+use forge_core::observation::ObservationQuery;
 use forge_core::ports::{CertificateRepository, InstallationRepository, ServerRepository, ServiceRepository};
 use forge_core::{Clock, DomainResult, EntityKind, EntityRef, Timestamp};
 use forge_rules::{Sample, Value};
 use tokio::sync::watch;
-
-use crate::state::AppState;
 
 const DAY_MS: f64 = 86_400_000.0;
 
 /// Evidence the control plane has without asking a node.
 #[derive(Debug, Clone)]
 pub struct ControlPlaneSource {
-    pub store: Arc<forge_store::Store>,
+    pub servers: Arc<dyn ServerRepository>,
+    pub services: Arc<dyn ServiceRepository>,
+    pub installations: Arc<dyn InstallationRepository>,
+    pub certificates: Arc<dyn CertificateRepository>,
+    pub observations: Arc<dyn ObservationQuery>,
+    pub tag_watch: Arc<dyn TagWatchFailures>,
     pub clock: Arc<dyn Clock>,
     /// Time between two evaluation passes.
     pub interval: Duration,
@@ -122,23 +127,25 @@ impl SeriesSource for ControlPlaneSource {
 
         match subject {
             NODE_AGENT_STATUS | NODE_CERT_EXPIRES => {
-                Ok(server_samples(&self.store.list_servers(None).await?, subject, p))
+                Ok(server_samples(&self.servers.list_servers(None).await?, subject, p))
             }
             SERVICE_INSTANCE_STATE | APP_DEPLOY_STATUS => {
-                Ok(instance_samples(&self.store.list_all_instances(None).await?, subject, p))
+                Ok(instance_samples(&self.services.list_all_instances(None).await?, subject, p))
             }
             PACKAGE_STATE | PACKAGE_STATUS => {
-                Ok(installation_samples(&self.store.list_installations(None).await?, subject, p))
+                Ok(installation_samples(&self.installations.list_installations(None).await?, subject, p))
             }
-            TLS_CERT_EXPIRES => Ok(certificate_samples(&self.store.list_certificates(None).await?, p)),
-            TAG_WATCH_FAILURES => Ok(crate::tag_watch::all(self.store.as_ref())
+            TLS_CERT_EXPIRES => Ok(certificate_samples(&self.certificates.list_certificates(None).await?, p)),
+            TAG_WATCH_FAILURES => Ok(self
+                .tag_watch
+                .tag_watch_failures()
                 .await?
                 .into_iter()
-                .map(|(id, w)| {
-                    p.sample(EntityRef::new(EntityKind::Service, id), None, Some(Value::Num(f64::from(w.failures))))
+                .map(|(id, failures)| {
+                    p.sample(EntityRef::new(EntityKind::Service, id), None, Some(Value::Num(f64::from(failures))))
                 })
                 .collect()),
-            _ => observed(&self.store, subject).await,
+            _ => observed(self.observations.as_ref(), subject).await,
         }
     }
 }
@@ -146,10 +153,10 @@ impl SeriesSource for ControlPlaneSource {
 /// Observations (D-085) of one subject: health states and measurements.
 /// Each value counts until its `fresh_until`; an unknown value is no
 /// evidence.
-async fn observed(store: &forge_store::Store, subject: &str) -> DomainResult<Vec<SeriesSample>> {
-    use forge_core::observation::{ObservationFilter, ObservationQuery, ObservedValue};
+async fn observed(observations: &dyn ObservationQuery, subject: &str) -> DomainResult<Vec<SeriesSample>> {
+    use forge_core::observation::{ObservationFilter, ObservedValue};
     let filter = ObservationFilter { subject_prefix: Some(subject.to_owned()), ..ObservationFilter::default() };
-    let rows = store.latest(&filter, 10_000).await?;
+    let rows = observations.latest(&filter, 10_000).await?;
 
     Ok(rows
         .into_iter()
@@ -173,29 +180,18 @@ async fn observed(store: &forge_store::Store, subject: &str) -> DomainResult<Vec
         .collect())
 }
 
-fn evaluator(state: &AppState) -> Evaluator {
-    let store = Arc::new(state.store.clone());
-    Evaluator {
-        alerts: store.clone(),
-        state: store.clone(),
-        source: Arc::new(ControlPlaneSource {
-            store: store.clone(),
-            clock: state.clock.clone(),
-            interval: interval(state),
-        }),
-        resolver: store,
-    }
-}
-
-/// Time between two evaluation passes.
-fn interval(state: &AppState) -> Duration {
-    Duration::from_millis(state.config.alerts.evaluate_interval_ms)
+/// The evaluation loop: the evaluator, the clock it reads and the time
+/// between two passes (`[alerts] evaluate_interval_ms`).
+#[derive(Debug, Clone)]
+pub struct AlertLoop {
+    pub evaluator: Evaluator,
+    pub clock: Arc<dyn Clock>,
+    pub interval: Duration,
 }
 
 /// Background loop.
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
-    let eval = evaluator(&state);
-    let mut tick = tokio::time::interval(interval(&state));
+pub async fn run(l: AlertLoop, mut shutdown: watch::Receiver<bool>) {
+    let mut tick = tokio::time::interval(l.interval);
 
     loop {
         tokio::select! {
@@ -203,7 +199,7 @@ pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
             _ = shutdown.changed() => break,
         }
 
-        match eval.pass(state.clock.now()).await {
+        match l.evaluator.pass(l.clock.now()).await {
             Ok(r) if r.fired + r.resolved + r.ended > 0 => {
                 tracing::info!(fired = r.fired, resolved = r.resolved, ended = r.ended, "alert pass");
             }
