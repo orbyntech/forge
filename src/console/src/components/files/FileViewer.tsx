@@ -22,7 +22,7 @@ import {
   saveFile,
 } from "../../api/files";
 import { errorText, useToast } from "../../app/toast";
-import { Badge, Button, ErrorNote, IconButton, Select, Skeleton, bytes, time } from "../ui";
+import { Badge, Button, Confirm, ErrorNote, IconButton, Select, Skeleton, bytes, time } from "../ui";
 import { LANGUAGES, type Language, detectLanguage } from "./lang";
 import { HexView, Markdown, prettyJson } from "./Preview";
 
@@ -72,6 +72,7 @@ async function readUpTo(serverId: string, root: string, path: string, limit: num
 /** Viewer and editor for one file. */
 export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverId: string; root: FileRoot; path: string; onClose: () => void; onSaved: () => void }) {
   const [data, setData] = useState<Loaded | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [original, setOriginal] = useState("");
@@ -320,7 +321,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
             <Download className="size-4" />
           </a>
         )}
-        <IconButton label="Close viewer" onClick={() => (!dirty || window.confirm("Discard unsaved changes?")) && onClose()}>
+        <IconButton label="Close viewer" onClick={() => (dirty ? setDiscarding(true) : onClose())}>
           <X className="size-4" />
         </IconButton>
       </div>
@@ -350,6 +351,18 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
         </div>
       )}
       {body}
+      <Confirm
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title="Discard changes"
+        body="Discard unsaved changes to this file?"
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          setDiscarding(false);
+          onClose();
+        }}
+      />
     </aside>
   );
 }
