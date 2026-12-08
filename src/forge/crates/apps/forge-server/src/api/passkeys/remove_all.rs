@@ -11,6 +11,12 @@ use crate::api::areas::SignInState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 
+/// The audit details of a removal: how many passkeys went, and how far the
+/// revocations got (`api_keys_revoked` is the count on success).
+fn steps(removed: u64, sessions_revoked: bool, api_keys_revoked: impl serde::Serialize) -> Value {
+    json!({ "removed": removed, "sessions_revoked": sessions_revoked, "api_keys_revoked": api_keys_revoked })
+}
+
 /// A missing user is a 404; any other lookup failure is reported as itself.
 fn user_lookup_error(e: forge_core::DomainError) -> ApiError {
     match e {
@@ -52,7 +58,7 @@ pub async fn remove_all(
 
     if let Err(e) = state.users.get_user(id).await.map_err(user_lookup_error) {
         if e.status != StatusCode::NOT_FOUND {
-            failed(json!({}), e.message.clone()).await;
+            failed(steps(0, false, false), e.message.clone()).await;
         }
 
         return Err(e);
@@ -62,7 +68,7 @@ pub async fn remove_all(
         Ok(n) => n,
         Err(e) => {
             let e = err(e);
-            failed(json!({ "removed": 0 }), e.message.clone()).await;
+            failed(steps(0, false, false), e.message.clone()).await;
 
             return Err(e);
         }
@@ -74,7 +80,7 @@ pub async fn remove_all(
     // may add a passkey; running the removal again removes it and repeats
     // both revocations.
     if let Err(e) = state.identity.revoke_all(id).await.map_err(ApiError::from) {
-        failed(json!({ "removed": n, "sessions_revoked": false }), e.message.clone()).await;
+        failed(steps(n, false, false), e.message.clone()).await;
 
         return Err(e);
     }
@@ -82,22 +88,14 @@ pub async fn remove_all(
     let keys = match state.api_keys.delete_user_api_keys(id).await.map_err(ApiError::from) {
         Ok(keys) => keys,
         Err(e) => {
-            let details = json!({ "removed": n, "sessions_revoked": true, "api_keys_revoked": false });
-            failed(details, e.message.clone()).await;
+            failed(steps(n, true, false), e.message.clone()).await;
 
             return Err(e);
         }
     };
 
     state.remote_sessions.end_user_api_keys(id);
-    caller
-        .audit(
-            forge_core::audit_actions::AUTH_PASSKEY_REMOVE_ALL,
-            &target,
-            Some(ws),
-            json!({ "removed": n, "sessions_revoked": true, "api_keys_revoked": keys }),
-        )
-        .await;
+    caller.audit(forge_core::audit_actions::AUTH_PASSKEY_REMOVE_ALL, &target, Some(ws), steps(n, true, keys)).await;
 
     Ok(Json(json!({ "removed": n, "api_keys_revoked": keys })))
 }
