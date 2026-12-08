@@ -4,6 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
+import { keys } from "./keys";
 import type { MutationCallbacks } from "./mutation";
 import type { Job } from "./types";
 
@@ -131,7 +132,7 @@ export function useUpdateAgents(cb?: MutationCallbacks<string[], AgentUpdateStar
     mutationFn: (ids: string[]) => post<AgentUpdateStarted>("/api/v1/agents/update", { server_ids: ids }),
     onSuccess: (r, ids) => {
       cb?.onSuccess?.(r, ids);
-      void qc.invalidateQueries({ queryKey: ["jobs"] });
+      void qc.invalidateQueries({ queryKey: keys.jobs });
       void qc.invalidateQueries({ queryKey: agentUpdateKeys.versions });
     },
     onError: (e, ids) => cb?.onError?.(e, ids),
@@ -153,7 +154,7 @@ export function useStartAgentRollout(cb?: MutationCallbacks<{ server_ids: string
     mutationFn: (b: { server_ids: string[]; batch: number }) => post<RolloutStarted>("/api/v1/agents/rollouts", b),
     onSuccess: (r, b) => {
       cb?.onSuccess?.(r, b);
-      void qc.invalidateQueries({ queryKey: ["jobs"] });
+      void qc.invalidateQueries({ queryKey: keys.jobs });
     },
     onError: (e, b) => cb?.onError?.(e, b),
   });
