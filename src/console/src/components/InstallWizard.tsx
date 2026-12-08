@@ -70,7 +70,8 @@ export function InstallWizard({
 }) {
   const nodes = (useServers().data ?? []).filter((n) => n.status !== "revoked");
   const clusters = useClusters().data ?? [];
-  const installations = useInstallations().data ?? [];
+  const installationsQ = useInstallations();
+  const installations = useMemo(() => installationsQ.data ?? [], [installationsQ.data]);
   const me = useMe().data;
   const install = useInstallPackage();
   const toast = useToast();

@@ -152,11 +152,11 @@ export function NewStack() {
     if (done || !canPreview) return;
     const t = setTimeout(() => void runPreview(), 900);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` stands for the inputs; `runPreview` is a fresh closure each render
   }, [sig, done]);
 
   const blocker = startBlocker(preview);
-  const services = preview?.services ?? [];
+  const services = useMemo(() => preview?.services ?? [], [preview]);
   const validTicked = useMemo(
     () =>
       new Set([...ticked].filter((t) => services.some((x) => x.name === t))),

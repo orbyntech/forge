@@ -125,7 +125,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the file changes; `load` is a fresh closure (U7 moves this to a query)
   }, [serverId, root.id, path]);
 
   const dirty = text !== original;

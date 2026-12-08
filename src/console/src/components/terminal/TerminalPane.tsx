@@ -382,8 +382,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       ws?.close();
       t.dispose();
     };
-    // Settings changes are applied below without recreating the session.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settings apply below without recreating the session
   }, [serverId, login, container, mirrorOf]);
 
   // Owner side of a pop-out.
@@ -415,7 +414,6 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       relayChan.current = null;
       bc.close();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [relay, mirrorOf, connect]);
 
   useEffect(() => {

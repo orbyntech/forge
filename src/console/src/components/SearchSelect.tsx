@@ -75,7 +75,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
     // Start on the chosen option; with nothing chosen, highlight nothing
     // (the placeholder row must not look selected).
     setActive(opts.findIndex((o) => o.value === current && o.value !== ""));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the list opens, not when the options or value change
   }, [open]);
   useEffect(() => {
     list.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
@@ -96,8 +96,8 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
     setActive(i);
   };
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") (e.preventDefault(), move(1));
-    else if (e.key === "ArrowUp") (e.preventDefault(), move(-1));
+    if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
     else if (e.key === "Enter") {
       e.preventDefault();
       const o = shown[active];

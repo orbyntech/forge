@@ -152,7 +152,7 @@ export async function filesFromDrop(dt: DataTransfer): Promise<{ file: File; rel
       out.push({ file, rel: prefix + entry.name });
     } else if (entry.isDirectory) {
       const reader = (entry as FileSystemDirectoryEntry).createReader();
-      let batch: FileSystemEntry[] = [];
+      let batch: FileSystemEntry[];
       do {
         batch = await new Promise<FileSystemEntry[]>((res, rej) => reader.readEntries(res, rej));
         for (const child of batch) await walk(child, `${prefix}${entry.name}/`);

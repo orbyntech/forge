@@ -50,7 +50,7 @@ export function Connectivity({ node }: { node: Server }) {
       if (!run.isPending) go();
     }, auto);
     return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the timer restarts only when the schedule changes; `go` and `run` are fresh each render
   }, [auto, online, peers.length]);
 
   const resultFor = (serverId: string): ProbeResult | undefined => lastRun?.results.find((r) => r.server_id === serverId);

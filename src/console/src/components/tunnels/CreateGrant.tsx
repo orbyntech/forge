@@ -29,8 +29,10 @@ export function CreateGrantDialog({ open, onOpenChange, grants, admin }: { open:
   const nodes = useServers().data ?? [];
   const apps = useServices(undefined, undefined, open).data ?? [];
   const stacks = useStacks({}, open).data ?? [];
-  const catalog = useCatalog().data?.packages ?? [];
-  const installs = useInstallations().data ?? [];
+  const catalogQ = useCatalog();
+  const catalog = useMemo(() => catalogQ.data?.packages ?? [], [catalogQ.data]);
+  const installsQ = useInstallations();
+  const installs = useMemo(() => installsQ.data ?? [], [installsQ.data]);
   const create = useCreateTunnelGrant();
   const toast = useToast();
 

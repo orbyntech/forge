@@ -47,8 +47,7 @@ export function CodeEditor({
       e.dispose();
       ed.current = null;
     };
-    // A new document (or read-only switch) builds a new editor.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new document or read-only switch builds a new editor; the rest sync below
   }, [docKey, readOnly, minimap]);
 
   useEffect(() => {
@@ -152,8 +151,7 @@ export function CodeField({ value, onChange, lang, id, placeholder, onBlur, inva
       e.dispose();
       ed.current = null;
     };
-    // Rebuilt only for options that shape the editor; `value` and `lang` sync below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only for options that shape the editor; `value` and `lang` sync below
   }, [readOnly, numbers, minLines, maxLines, placeholder, id, label]);
 
   useEffect(() => {
@@ -227,7 +225,7 @@ export function MergeEditor({ current, mine, lang, onChange }: { current: string
       original.dispose();
       modified.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the diff is rebuilt for new text; the callback is read through a ref
   }, [current, lang]);
   return <div ref={host} className="h-full min-h-0 overflow-hidden" />;
 }

@@ -207,7 +207,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
         setYamlErrors([]);
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- adopt new server data only; local edits must not re-run it (U7)
   }, [q.data]);
 
   useEffect(() => onDirtyChange?.(dirty || yamlErrors.length > 0), [dirty, yamlErrors.length, onDirtyChange]);
@@ -225,7 +225,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
     const keys: string[] = [];
     for (const p of PURPOSES) draft[p].forEach((c, i) => errors.some((e) => e.field === `${p}[${i}]` || e.field.startsWith(`${p}[${i}].`)) && keys.push(c.key));
     if (keys.some((k) => !editing.has(k))) setEditing((s) => new Set([...s, ...keys]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- expand on new errors only; `draft` and `editing` are read, not watched (U7)
   }, [errors]);
 
   if (q.isLoading || (!draft && !q.error)) return <Skeleton rows={6} />;

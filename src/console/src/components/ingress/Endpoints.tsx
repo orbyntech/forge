@@ -61,8 +61,10 @@ export function Endpoints({
   const toast = useToast();
   const sites = useSites();
   const certs = useCertificates().data ?? [];
-  const nodes = useServers().data ?? [];
-  const clusters = useClusters().data ?? [];
+  const nodesQ = useServers();
+  const nodes = useMemo(() => nodesQ.data ?? [], [nodesQ.data]);
+  const clustersQ = useClusters();
+  const clusters = useMemo(() => clustersQ.data ?? [], [clustersQ.data]);
   const run = useSiteRun();
   const renew = useRenewSite();
   const del = useDeleteSite();

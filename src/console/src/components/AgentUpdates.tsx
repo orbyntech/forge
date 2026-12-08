@@ -129,7 +129,7 @@ export function AgentUpdates() {
   });
 
   const v = q.data;
-  const nodes = v?.nodes ?? [];
+  const nodes = useMemo(() => v?.nodes ?? [], [v]);
   const names = useMemo(() => new Map(nodes.map((n) => [n.id, nodeLabel(n)])), [nodes]);
   const ready = nodes.filter(eligible);
   const outdated = nodes.filter((n) => n.outdated);

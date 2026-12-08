@@ -16,7 +16,8 @@ export function Stacks() {
   const q = search.q ?? "";
   const navigate = useNavigate();
   const environments = useAllEnvironments();
-  const clusters = useClusters().data ?? [];
+  const clustersQ = useClusters();
+  const clusters = useMemo(() => clustersQ.data ?? [], [clustersQ.data]);
   const all = useStacks();
   const patch = (p: Partial<typeof search>) => void navigate({ from: "/stacks", to: "/stacks", search: (s) => ({ ...s, ...p }), replace: true });
 

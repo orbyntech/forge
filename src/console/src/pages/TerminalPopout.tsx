@@ -37,7 +37,7 @@ export function TerminalPopout() {
     };
     window.addEventListener("beforeunload", bye);
     return () => window.removeEventListener("beforeunload", bye);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `send` is a fresh closure each render; the listener only needs `standalone`
   }, [standalone]);
 
   const ownerGone = !standalone && status.state === "closed" && !!status.message?.includes("main Forge window");

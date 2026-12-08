@@ -122,7 +122,7 @@ export function FileExplorer({ serverId, disabled, initialRoot }: { serverId: st
     setOpen(null);
   }, [root?.id]);
 
-  const pages = dir.data?.pages ?? [];
+  const pages = useMemo(() => dir.data?.pages ?? [], [dir.data]);
   const entries = useMemo(() => pages.flatMap((p) => p.entries), [pages]);
   const last = pages[pages.length - 1];
   const crumbs = path.split("/").filter(Boolean);

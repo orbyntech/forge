@@ -189,7 +189,7 @@ function nameProblem(base: string, file: string, existing: readonly string[] | u
   const b = base.trim();
   if (!b) return "Enter a name.";
   if (/[\\/]/.test(b)) return "The name can't contain / or \\.";
-  // eslint-disable-next-line no-control-regex
+  // eslint-disable-next-line no-control-regex -- control characters are what it rejects
   if (/[<>:"|?*\u0000-\u001f]/.test(b)) return 'The name can\'t contain < > : " | ? * or control characters.';
   if (b === "." || b === "..") return "Choose a different name.";
   if (existing?.includes(file)) return `${file} already exists here. Choose another name.`;

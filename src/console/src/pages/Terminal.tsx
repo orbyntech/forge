@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { nodeName } from "../api/types";
 import { ExternalLink, SquareTerminal, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useClusters, useMe, useServers } from "../api/hooks";
 import { isShell, useTerminals } from "../app/terminals";
@@ -15,7 +15,8 @@ import { Badge, Button, Empty, Input, PageHeader, Panel, SearchInput, Status, Ta
 export function TerminalPage() {
   const search = useSearch({ from: "/terminal" });
   const navigate = useNavigate();
-  const nodes = useServers().data ?? [];
+  const nodesQ = useServers();
+  const nodes = useMemo(() => nodesQ.data ?? [], [nodesQ.data]);
   const clusters = useClusters().data ?? [];
   const me = useMe().data;
   const t = useTerminals();
