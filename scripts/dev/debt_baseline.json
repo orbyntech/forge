@@ -52,7 +52,7 @@
   },
   "forge-cli": {
     "allow_attributes": 6,
-    "json_macro": 362,
+    "json_macro": 347,
     "result_string": 3,
     "system_clock": 20,
     "unwrap_or_default": 202
