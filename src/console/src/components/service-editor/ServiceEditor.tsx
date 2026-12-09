@@ -142,7 +142,7 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
               <span className="min-w-0">
                 <span className={`block text-sm font-semibold ${on ? "text-accent" : ""}`}>{k.label}</span>
                 <span className="block text-xs text-muted">{k.description}</span>
-                <span className="mt-1 block text-[11px] text-faint">{off ? "Not available: the cluster runs Docker Swarm, which runs containers only." : k.needs}</span>
+                <span className="mt-1 block text-2xs text-faint">{off ? "Not available: the cluster runs Docker Swarm, which runs containers only." : k.needs}</span>
               </span>
             </button>
           );
@@ -157,7 +157,7 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
                 <button
                   type="button"
                   onClick={() => jump(s.id)}
-                  className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-muted hover:bg-panel-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+                  className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm-dense text-muted hover:bg-panel-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <s.icon className="size-3.5 shrink-0" aria-hidden />
                   <span className="min-w-0 flex-1 truncate">{s.label}</span>
@@ -186,7 +186,7 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
           title={`Change to ${KINDS.find((k) => k.id === ui.pendingKind)?.label ?? ui.pendingKind}?`}
           confirmLabel="Change kind"
           body={
-            <div className="space-y-2 text-[13px]">
+            <div className="space-y-2 text-sm-dense">
               <p>This clears {CLEARED_ON_SWITCH[ui.pendingKind]}. Variables, resources and package variables stay.</p>
               <div className="rounded-md border border-line px-3 py-2 text-xs text-muted">
                 <div className="mb-1 font-medium text-fg">What happens</div>

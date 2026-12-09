@@ -81,12 +81,12 @@ export function ServicesFilePanel({ environmentId, initial, onApplied }: { envir
           </p>
         )}
         {state.error && (
-          <p role="alert" className="rounded-md border border-bad bg-bad-soft px-3 py-2 text-[13px] break-words text-bad">
+          <p role="alert" className="rounded-md border border-bad bg-bad-soft px-3 py-2 text-sm-dense break-words text-bad">
             {state.error}
           </p>
         )}
         {state.plan && (
-          <ul className="space-y-1 text-[13px]">
+          <ul className="space-y-1 text-sm-dense">
             {state.plan.changes.map((c) => (
               <li key={c.service} className="flex flex-wrap items-center gap-2">
                 <Badge tone={tone[c.action]}>{c.action}</Badge>

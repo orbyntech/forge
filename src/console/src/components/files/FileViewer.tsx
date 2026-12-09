@@ -1,12 +1,12 @@
 import { Check, Download, File as FileIcon, History, Loader2, Pencil, Save, WrapText, X } from "lucide-react";
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
 import {
   EDIT_LIMIT,
   type FileRoot,
   READ_CHUNK,
-  type Revision,
+  type FileRevision,
   type TextKind,
   VIEW_LIMIT,
   baseName,
@@ -22,7 +22,7 @@ import {
   saveFile,
 } from "../../api/files";
 import { errorText, useToast } from "../../app/toast";
-import { Badge, Button, ErrorNote, IconButton, Select, Skeleton, bytes, time } from "../ui";
+import { Badge, Button, Confirm, ErrorNote, IconButton, Select, Skeleton, bytes, time } from "../ui";
 import { LANGUAGES, type Language, detectLanguage } from "./lang";
 import { HexView, Markdown, prettyJson } from "./Preview";
 
@@ -72,6 +72,7 @@ async function readUpTo(serverId: string, root: string, path: string, limit: num
 /** Viewer and editor for one file. */
 export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverId: string; root: FileRoot; path: string; onClose: () => void; onSaved: () => void }) {
   const [data, setData] = useState<Loaded | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [original, setOriginal] = useState("");
@@ -80,7 +81,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
   const [docKey, setDocKey] = useState(0);
   const [state, setState] = useState<"clean" | "saving" | "saved" | "validated">("clean");
   const [conflict, setConflict] = useState<{ current: string; version: string } | null>(null);
-  const [revisions, setRevisions] = useState<Revision[] | null>(null);
+  const [revisions, setRevisions] = useState<FileRevision[] | null>(null);
   const [busy, setBusy] = useState(false);
   // Files open as a preview; Edit switches to the editor.
   const [editing, setEditing] = useState(false);
@@ -88,7 +89,11 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
   const name = baseName(path);
   const canWrite = !root.read_only && root.permissions.write;
 
+  // Each load takes a ticket; a slower, superseded load drops its result.
+  const loads = useRef(0);
   const load = async () => {
+    const ticket = ++loads.current;
+    const current = () => ticket === loads.current;
     setError(null);
     setData(null);
     setConflict(null);
@@ -100,6 +105,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
       const image = kind.kind === "binary" && IMAGE.test(name) && r.size <= 5 * 1024 * 1024;
       const full = editable || image ? await readUpTo(serverId, root.id, path, EDIT_LIMIT * 3) : { bytes: head, size: r.size, version: r.version, eof: r.eof, modified: r.modified_ms };
       const kind2 = IMAGE.test(name) && name.toLowerCase().endsWith(".svg") ? kind : detectText(full.bytes.subarray(0, 8192));
+      if (!current()) return;
       setData({ ...full, kind: kind2 });
       if (kind2.kind === "text") {
         const t = decodeText(full.bytes, kind2);
@@ -108,6 +114,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
         setLang(detectLanguage(name, t.slice(0, 200).split("\n")[0] ?? ""));
       }
     } catch (e) {
+      if (!current()) return;
       if (e instanceof ApiError && e.status === 404 && canWrite) {
         setEditing(true);
         // A new file: created on first save.
@@ -125,7 +132,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the file changes; `load` is a fresh closure and drops superseded results
   }, [serverId, root.id, path]);
 
   const dirty = text !== original;
@@ -184,7 +191,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
     }
   };
 
-  const loadRevision = async (rev: Revision) => {
+  const loadRevision = async (rev: FileRevision) => {
     if (!data || data.kind.kind !== "text") return;
     try {
       const r = await readRevision(serverId, root.id, path, rev.id);
@@ -275,7 +282,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
           {dirty && " •"}
         </span>
         {data && (
-          <span className="text-[11px] text-faint">
+          <span className="text-2xs text-faint">
             {data.isNew ? "new file" : bytes(data.size)}
             {data.kind.kind === "text" ? ` · ${data.kind.encoding}${lineEnding(original) === "\r\n" ? " · CRLF" : ""}` : " · binary"}
           </span>
@@ -320,7 +327,7 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
             <Download className="size-4" />
           </a>
         )}
-        <IconButton label="Close viewer" onClick={() => (!dirty || window.confirm("Discard unsaved changes?")) && onClose()}>
+        <IconButton label="Close viewer" onClick={() => (dirty ? setDiscarding(true) : onClose())}>
           <X className="size-4" />
         </IconButton>
       </div>
@@ -350,6 +357,18 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
         </div>
       )}
       {body}
+      <Confirm
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title="Discard changes"
+        body="Discard unsaved changes to this file?"
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          setDiscarding(false);
+          onClose();
+        }}
+      />
     </aside>
   );
 }
@@ -382,7 +401,7 @@ function PagedView({ serverId, root, path, data }: { serverId: string; root: str
   }
   return (
     <>
-      <div className="border-b border-line px-3 py-1.5 text-[11px] text-faint">
+      <div className="border-b border-line px-3 py-1.5 text-2xs text-faint">
         Larger than 2 MB: shown read-only{data.size > VIEW_LIMIT ? `; files over ${bytes(VIEW_LIMIT)} show their start only` : ""}.
       </div>
       <pre className="max-h-[65vh] min-h-48 overflow-auto p-3 font-mono text-xs leading-5 whitespace-pre">{kind ? decodeText(all, { ...kind, bom: kind.bom && loaded >= 3 }) : ""}</pre>

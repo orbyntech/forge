@@ -20,11 +20,16 @@ PowerDNS, guacd, databases) and never reimplements them.
   feature table.
 - **Read first:** `ARCHITECTURE.md`, then `DECISIONS.md`. The product plan is
   `design/plans/inital_plan.md`.
-- **Refactor in progress:** `design/plans/refactor-plan.md` is the ordered
-  plan for code quality, crate structure and build speed.
-  `design/plans/code-quality.md` is the detailed work list it draws on.
+- **Refactor paused:** `design/plans/refactor-plan.md` is the plan for code
+  quality, crate structure and build speed. It stopped on 2026-12-09 before it
+  was finished: its Status table says which steps are done and what each
+  unfinished one has left, and `design/plans/refactor-parked.md` lists the
+  open questions. `design/plans/code-quality.md` is the detailed work list.
+  `forge-server` still holds the areas that did not move (workloads and part
+  of nodes); new work must not add to them.
 - **Repository:** `github.com/orbyntech/forge` holds the source, releases and
-  issues. Contributors fork it and open PRs into `master` (see `CONTRIBUTING.md`).
+  issues. Contributors fork it and open PRs into `develop` (see Workflow and
+  `CONTRIBUTING.md`).
 
 ## Layout
 
@@ -44,9 +49,9 @@ anywhere else, and don't add new top-level folders for code.
 | Path | Contents |
 | --- | --- |
 | `src/forge/crates/domain/forge-core` | Types, typed ids, access vocabulary, **ports** (traits). No I/O. |
-| `src/forge/crates/services/*` | `forge-authz` (Cedar), `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules`. Feature logic belongs here, one crate per product area |
+| `src/forge/crates/services/*` | `forge-authz` (Cedar), `forge-audit`, `forge-identity`, `forge-telemetry`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules`, `forge-remote`, `forge-ingress`, `forge-nodes`, `forge-stacks`. Feature logic belongs here, one crate per product area |
 | `src/forge/crates/adapters/*` | `forge-store` (sqlx repositories and migrations; SQLite default, `postgres` feature), `forge-docker`, `forge-ssh`, `forge-analytics*` |
-| `src/forge/crates/protocol/*` | `forge-proto` (agent wire protocol), `forge-sdk` (WIT, manifest, signing, release feed), `forge-catalog` |
+| `src/forge/crates/protocol/*` | `forge-proto` (agent wire protocol), `forge-sdk` (WIT, manifest, signing, release feed), `forge-api-types` (REST bodies shared by the server and the CLI, D-216), `forge-catalog` |
 | `src/forge/crates/apps/*` | `forge-server` (HTTP API, agent hub, start-up and the composition root `src/state.rs`), `forge-agent` (+ helper), `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` |
 | `src/forge/tools/fleet-sim` | Fleet benchmark (never shipped) |
 | `src/forge/plugins/uptime-probe` | Sample signed plugin (component WAT) |
@@ -70,7 +75,7 @@ cargo test --workspace                                  # includes kill-and-resu
 cargo deny check && cargo audit
 cd ../..
 docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.21.2 dir /repo --no-banner   # secret scan (.gitleaks.toml)
-(cd src/console && npm ci && npm run build)
+(cd src/console && npm ci && npm run lint && npm run build && npm test)
 (cd docs && npm ci && npm run build)                    # must have no broken links
 
 # While iterating (in src/forge)
@@ -107,9 +112,9 @@ target/release/fleet-sim --agents 50 --agents 1000     # updates BENCHMARKS.md
      and wiring. `ARCHITECTURE.md` section 7 has the target crate map.
    - A new product area starts as a crate under `crates/services/`. A new
      use case in an existing area goes into that area's crate once it exists.
-   - Existing `forge-server` modules move in the order
-     `design/plans/refactor-plan.md` gives. Don't move them in passing, and
-     don't add new business logic to the ones still waiting.
+   - The refactor that moves existing `forge-server` modules out is paused
+     (`design/plans/refactor-plan.md`). Don't move them in passing, and don't
+     add new business logic to the ones still in `forge-server`.
 2. **Authorize where it takes effect:** in the API handler (`Caller::authorize`),
    the job runner (every step), the agent hub, the agent and the plugin host.
    Never rely on the UI.
@@ -145,8 +150,8 @@ target/release/fleet-sim --agents 50 --agents 1000     # updates BENCHMARKS.md
 
 These rules apply to new and changed code. Known debt is listed in
 `design/plans/code-quality.md`, and `design/plans/refactor-plan.md` sets the
-order it is paid down in. Do not add to the debt. Clean-up work follows the
-plan, one step per pull request; do not start a clean-up outside it unless
+order it is paid down in. The refactor is paused, so the plan's unfinished
+steps wait. Do not add to the debt, and do not start a clean-up unless
 asked.
 
 ### Shape of a feature
@@ -285,11 +290,16 @@ pub fn process_orders(orders: &[Order], limit: usize) -> Result<Summary, Error> 
 
 ## Workflow
 
-- There is one long-lived branch, `master` (the default). Fork
-  `orbyntech/forge`, clone your fork, and branch from `upstream/master`
-  (`feat/…`, `fix/…`, `docs/…`, `chore/…`). Open a PR into `master`; it is
-  squash-merged. CI runs on every PR into `master` and every push to it.
-  Releases are tags on `master`; a tag runs the release pipeline.
+- There are two long-lived branches:
+  - `develop` takes all work. Fork `orbyntech/forge`, clone your fork, and
+    branch from `upstream/develop` (`feat/…`, `fix/…`, `docs/…`, `chore/…`).
+    Open a PR into `develop`; it is squash-merged.
+  - `master` (the default) is the released line. It changes only when
+    `develop` is merged into it through one pull request; the maintainer
+    merges it.
+  - CI runs, in full, on every PR into either branch and every push to them.
+  - Releases are tags on `master`; a tag runs the release pipeline. Only
+    the maintainer cuts a release.
 - Work in that one clone. Don't create git worktrees or sibling copies.
 - Make small commits with imperative subjects.
 - Keep `DECISIONS.md` current for significant choices.

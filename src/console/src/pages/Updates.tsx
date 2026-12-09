@@ -38,7 +38,7 @@ function Lifecycle({ r }: { r: UpdateRow }) {
       {u.lts && <Badge tone="ok">LTS</Badge>}
       {!u.newest_line && <Badge tone="accent">latest</Badge>}
       {eol?.past ? <Badge tone="bad">EOL</Badge> : eol?.days !== undefined && eol.days < 180 ? <Badge tone="warn">EOL in {eol.days} d</Badge> : null}
-      {u.newest_line && <span className="text-[11px] text-faint">newest line {u.newest_line}</span>}
+      {u.newest_line && <span className="text-2xs text-faint">newest line {u.newest_line}</span>}
     </div>
   );
 }
@@ -47,7 +47,8 @@ function Lifecycle({ r }: { r: UpdateRow }) {
 export function Updates() {
   const rows = usePackageUpdates();
   const nodes = useServers().data ?? [];
-  const apps = useServices().data ?? [];
+  const appsQ = useServices();
+  const apps = useMemo(() => appsQ.data ?? [], [appsQ.data]);
   const check = useCheckUpdates();
   const apply = useApplyUpdate();
   const policy = useUpdatePolicy();
@@ -161,7 +162,7 @@ export function Updates() {
                 <tr key={r.installation_id} className="hover:bg-panel-2/60">
                   <Td>
                     <div className="font-medium">{r.name}</div>
-                    <div className="text-[11px] text-faint">
+                    <div className="text-2xs text-faint">
                       {r.manager || "—"} · <Mono>{r.os_package || r.package}</Mono>
                     </div>
                   </Td>
@@ -172,7 +173,7 @@ export function Updates() {
                   </Td>
                   <Td>
                     <Mono>{r.installed || "unknown"}</Mono>
-                    {r.running && <div className="text-[11px] text-faint">running {r.running}</div>}
+                    {r.running && <div className="text-2xs text-faint">running {r.running}</div>}
                   </Td>
                   <Td>{r.kind && <ArrowRight className="size-3.5 text-faint" />}</Td>
                   <Td>
@@ -189,7 +190,7 @@ export function Updates() {
                       <span className="text-xs text-ok">up to date</span>
                     )}
                     {r.upstream?.ahead_of_node && (
-                      <div className="mt-0.5 text-[11px] text-warn" title="The vendor has released a newer build that this node's repositories do not offer yet.">
+                      <div className="mt-0.5 text-2xs text-warn" title="The vendor has released a newer build that this node's repositories do not offer yet.">
                         {r.upstream.latest} released upstream · not on this node yet
                       </div>
                     )}
@@ -287,7 +288,7 @@ function Summary({ icon, label, value, tone }: { icon: React.ReactNode; label: s
     <div className="flex items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2.5">
       <span className={`grid size-8 place-items-center rounded-md ${tone === "warn" ? "bg-warn-soft text-warn" : tone === "ok" ? "bg-ok-soft text-ok" : "bg-accent-soft text-accent"}`}>{icon}</span>
       <div>
-        <div className="text-[11px] text-faint">{label}</div>
+        <div className="text-2xs text-faint">{label}</div>
         <div className="text-sm font-semibold tabular-nums">{value}</div>
       </div>
     </div>

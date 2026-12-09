@@ -35,7 +35,7 @@ export function PlacementDialog({ app, node, busy, onConfirm, onClose }: { app: 
             <label key={r.id} className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 transition ${on ? "border-accent bg-accent-soft/40" : "border-line hover:border-line-strong"}`}>
               <input type="radio" name="placement-role" className="mt-1" checked={on} onChange={() => setRole(r.id)} />
               <span className="min-w-0">
-                <span className="flex items-center gap-1.5 text-[13px] font-medium">
+                <span className="flex items-center gap-1.5 text-sm-dense font-medium">
                   <r.icon className="size-3.5 text-accent" aria-hidden /> {r.title}
                 </span>
                 <span className="block text-xs text-muted">{r.body}</span>

@@ -1,31 +1,25 @@
-import { useQuery } from "@tanstack/react-query";
 import { nodeName } from "../api/types";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpDown, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { get } from "../api/client";
-import type { MetricSample } from "../api/hooks";
+import { type MetricSample, useLatestMetrics } from "../api/hooks";
 import { nodeFacts, nodeTags, type Cluster, type OnboardingNode, type Server } from "../api/types";
 import { CancelJobButton } from "./CancelJob";
 import { onboardingName, onboardingStatus } from "./OnboardingDrawer";
-import { NodeTrafficCell, useTraffic } from "./Traffic";
-import { Badge, Status, Table, Td, ago, bytes, time } from "./ui";
+import { useTraffic } from "../api/traffic";
+import { NodeTrafficCell } from "./Traffic";
+import { Badge, Status, Table, Td, ago, bytes, time, rowOpen, Meter as Bar } from "./ui";
 
 type SortKey = "hostname" | "status" | "last_seen_at" | "role";
 
-/** Latest resource sample per node (refreshes with the list). */
-export const useLatestMetrics = () =>
-  useQuery({ queryKey: ["metrics-latest"], queryFn: () => get<Record<string, MetricSample>>("/api/v1/metrics/latest"), refetchInterval: 15_000 });
 
 function Meter({ value, label }: { value?: number; label?: string }) {
   if (value === undefined || Number.isNaN(value)) return <span className="text-faint">—</span>;
   const tone = value > 90 ? "bg-bad" : value > 75 ? "bg-warn" : "bg-accent";
   return (
     <div className="flex min-w-[88px] items-center gap-2" title={label}>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-2">
-        <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, value)}%` }} />
-      </div>
+      <Bar value={value} bar={tone} className="h-1.5 flex-1" />
       <span className="w-9 text-right text-xs text-muted tabular-nums">{value.toFixed(0)}%</span>
     </div>
   );
@@ -82,7 +76,7 @@ export function TagChip({ tag, onClick }: { tag: string; onClick?: (t: string) =
     ) : (
       <span className="truncate">{tag}</span>
     );
-  const cls = "inline-flex max-w-[140px] min-w-0 items-center rounded border border-line bg-panel-2 px-1.5 py-px font-mono text-[11px] text-fg";
+  const cls = "inline-flex max-w-[140px] min-w-0 items-center rounded border border-line bg-panel-2 px-1.5 py-px font-mono text-2xs text-fg";
   return onClick ? (
     <button type="button" className={`${cls} hover:border-line-strong focus-visible:outline-accent`} title={`Filter by ${tag}`} onClick={() => onClick(tag)}>
       {body}
@@ -104,7 +98,7 @@ export function TagChips({ tags, max = 3, onTag }: { tags: string[]; max?: numbe
         <TagChip key={t} tag={t} onClick={onTag} />
       ))}
       {rest.length > 0 && (
-        <span className="font-mono text-[11px] text-muted tabular-nums" title={rest.join(", ")}>
+        <span className="font-mono text-2xs text-muted tabular-nums" title={rest.join(", ")}>
           +{rest.length}
         </span>
       )}
@@ -179,7 +173,7 @@ export function NodeTable({
               <Link to="/nodes/$nodeId" params={{ nodeId: n.id }} className="font-medium hover:text-accent">
                 {nodeName(n)}
               </Link>
-              <div className="font-mono text-[11px] text-faint">
+              <div className="font-mono text-2xs text-faint">
                 {n.display_name ? `${n.hostname} · ` : ""}agent {n.agent_version}
               </div>
             </Td>
@@ -199,12 +193,12 @@ export function NodeTable({
               <NodeTrafficCell flow={traffic?.nodes?.[n.id]} />
             </Td>
             <Td className="max-w-[200px]">
-              <div className="truncate text-[13px]" title={f.kernel ? `${os} · kernel ${f.kernel}` : os}>
+              <div className="truncate text-sm-dense" title={f.kernel ? `${os} · kernel ${f.kernel}` : os}>
                 {os}
               </div>
-              {arch && <div className="truncate font-mono text-[11px] text-faint">{arch}</div>}
+              {arch && <div className="truncate font-mono text-2xs text-faint">{arch}</div>}
             </Td>
-            <Td className="font-mono text-[11px] leading-tight whitespace-nowrap text-muted tabular-nums">
+            <Td className="font-mono text-2xs leading-tight whitespace-nowrap text-muted tabular-nums">
               <SpecsCell s={specs} />
             </Td>
             <Td className="max-w-[260px]">
@@ -236,7 +230,7 @@ function OnboardingRow({ o, clusters, showCluster, onOpen }: { o: OnboardingNode
   const failed = o.status === "failed";
   const cluster = o.cluster_id ? clusters.find((c) => c.id === o.cluster_id) : undefined;
   return (
-    <tr className={`cursor-pointer hover:bg-panel-2/60 ${failed ? "bg-bad-soft/40" : ""}`} onClick={onOpen}>
+    <tr {...rowOpen(onOpen, `cursor-pointer hover:bg-panel-2/60 ${failed ? "bg-bad-soft/40" : ""}`)}>
       <Td className="max-w-[240px]">
         <button
           type="button"
@@ -249,7 +243,7 @@ function OnboardingRow({ o, clusters, showCluster, onOpen }: { o: OnboardingNode
         >
           {name}
         </button>
-        <div className="truncate font-mono text-[11px] text-faint" title={o.host ?? undefined}>
+        <div className="truncate font-mono text-2xs text-faint" title={o.host ?? undefined}>
           {o.host && o.host !== name ? `${o.host} · ` : ""}
           {o.kind === "manual" ? "manual installer" : "assisted (SSH)"}
         </div>
@@ -262,7 +256,7 @@ function OnboardingRow({ o, clusters, showCluster, onOpen }: { o: OnboardingNode
       </Td>
       <Td colSpan={6} className="max-w-[360px]">
         {failed ? (
-          <span className="block truncate font-mono text-[11px] text-bad" title={o.error ?? undefined}>
+          <span className="block truncate font-mono text-2xs text-bad" title={o.error ?? undefined}>
             {o.error ?? "Install failed: open for the console output."}
           </span>
         ) : (

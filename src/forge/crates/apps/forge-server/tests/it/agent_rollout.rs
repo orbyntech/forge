@@ -49,6 +49,7 @@ async fn step_up(c: &mut Client) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         format!("{:06}", totp::code_at(&secret, i64::try_from(now).unwrap() + offset))
     };
+    clear_of_step_boundary().await;
     let enroll = json!({"password": PASSWORD, "secret": t["secret"], "code": code(-30)});
     let (s, _) = c.post("/api/v1/auth/totp/confirm", enroll).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
@@ -139,7 +140,11 @@ async fn a_failed_single_update_can_be_retried() {
     let (s, retry) = admin.post(&path, json!({})).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{retry}");
     assert_ne!(retry["id"], first_id.as_str(), "after a failure a new update starts");
-    assert_eq!(retry["status"], "queued");
+
+    // The job store reads the new job back after inserting it, and the
+    // runner may claim it in between (#264).
+    let status = retry["status"].as_str();
+    assert!(matches!(status, Some("queued" | "running")), "a new update is queued or already running: {retry}");
     let (_, again) = admin.post(&path, json!({})).await;
     assert_eq!(again["id"], retry["id"], "a double submit of the retry finds it");
 }
@@ -300,7 +305,7 @@ async fn the_agent_folder_manifest_is_the_target_version() {
     std::fs::write(dist.path().join("forge-agent-linux-x86_64"), b"agent 99").unwrap();
     std::fs::write(dist.path().join("forge-agent-helper-linux-x86_64"), b"replaced by hand").unwrap();
     let sha = |b: &[u8]| forge_secrets::crypto::sha256_hex(b);
-    forge_server::install::DistManifest {
+    forge_nodes::agent_dist::DistManifest {
         version: "99.0.0".into(),
         files: [
             ("forge-agent-linux-x86_64".to_owned(), sha(b"agent 99")),
@@ -345,7 +350,7 @@ async fn rollouts_skip_offline_and_unsupported_nodes_and_stop_at_a_real_failure(
         files.insert(name.to_owned(), sha(body));
     }
 
-    forge_server::install::DistManifest { version: "99.0.0".into(), files }.write(dist.path()).unwrap();
+    forge_nodes::agent_dist::DistManifest { version: "99.0.0".into(), files }.write(dist.path()).unwrap();
     let dir = dist.path().to_path_buf();
     let h = start_configured(move |c| {
         c.agent_dist_dir = Some(dir);
@@ -420,7 +425,7 @@ async fn a_node_that_cannot_self_update_needs_a_reinstall_but_can_be_named() {
         files.insert(name.to_owned(), sha(body));
     }
 
-    forge_server::install::DistManifest { version: "99.0.0".into(), files }.write(dist.path()).unwrap();
+    forge_nodes::agent_dist::DistManifest { version: "99.0.0".into(), files }.write(dist.path()).unwrap();
     let dir = dist.path().to_path_buf();
     let h = start_configured(move |c| c.agent_dist_dir = Some(dir)).await;
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;

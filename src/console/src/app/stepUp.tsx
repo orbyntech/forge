@@ -5,8 +5,10 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 
 import { ApiError, api, setStepUpHandler } from "../api/client";
 import { useMe } from "../api/hooks";
+import { keys as queryKeys } from "../api/keys";
+import { usePasskeys } from "../api/passkeys";
 import { Button, Input, Modal } from "../components/ui";
-import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport, usePasskeys } from "../lib/webauthn";
+import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
 
 interface Ctx {
   /** Ensures the session is MFA-verified, asking for a code if needed. */
@@ -68,7 +70,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
       const options = await api<unknown>("POST", "/api/v1/auth/step-up/passkey/begin", {});
       const assertion = await getPasskey(options);
       await api("POST", "/api/v1/auth/step-up/passkey/finish", assertion);
-      await qc.invalidateQueries({ queryKey: ["me"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.me });
       finish(true);
     } catch (err) {
       if (!isPasskeyCancel(err)) setError(passkeyErrorText(err));
@@ -96,7 +98,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
   );
 
   const divider = (
-    <div className="flex items-center gap-3 text-[11px] tracking-wide text-faint uppercase" aria-hidden>
+    <div className="flex items-center gap-3 text-2xs tracking-wide text-faint uppercase" aria-hidden>
       <span className="h-px flex-1 bg-line" />
       or enter a code
       <span className="h-px flex-1 bg-line" />
@@ -121,7 +123,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               setError(undefined);
               try {
                 await api("POST", "/api/v1/auth/step-up", { code: code.replace(/\s/g, "") });
-                await qc.invalidateQueries({ queryKey: ["me"] });
+                await qc.invalidateQueries({ queryKey: queryKeys.me });
                 finish(true);
               } catch (err) {
                 setError(err instanceof ApiError ? err.message : "Verification failed");
@@ -130,7 +132,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               }
             }}
           >
-            <div className="flex items-start gap-3 rounded-lg bg-accent-soft p-3 text-[13px]">
+            <div className="flex items-start gap-3 rounded-lg bg-accent-soft p-3 text-sm-dense">
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-accent" />
               <span>
                 {hasPasskey ? "Use your passkey, or enter the 6-digit code from your authenticator app." : "Enter the 6-digit code from your authenticator app."} Your sign-in
@@ -151,19 +153,19 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               onChange={(e) => setCode(e.target.value)}
               required
             />
-            {error && <p className="text-[13px] text-bad">{error}</p>}
+            {error && <p className="text-sm-dense text-bad">{error}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={() => finish(false)}>
                 Cancel
               </Button>
-              <Button variant={preferKey ? "default" : "primary"} disabled={busy || keyBusy}>
+              <Button type="submit" variant={preferKey ? "default" : "primary"} disabled={busy || keyBusy}>
                 {busy && <Loader2 className="size-4 animate-spin" />}
                 Verify and continue
               </Button>
             </div>
           </form>
         ) : hasPasskey ? (
-          <div className="space-y-4 text-[13px]">
+          <div className="space-y-4 text-sm-dense">
             <div className="flex items-start gap-3 rounded-lg bg-accent-soft p-3">
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-accent" />
               <span>Confirm with your passkey. Your sign-in stays verified until it expires.</span>
@@ -177,11 +179,11 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
             </div>
           </div>
         ) : keys.isLoading ? (
-          <p className="flex items-center gap-2 text-[13px] text-muted">
+          <p className="flex items-center gap-2 text-sm-dense text-muted">
             <Loader2 className="size-4 animate-spin" /> Checking your sign-in methods…
           </p>
         ) : (
-          <div className="space-y-4 text-[13px]">
+          <div className="space-y-4 text-sm-dense">
             <p>
               Your account has no authenticator app or passkey yet. Set one up under <strong>Profile → Password &amp; security</strong>, then try again — you won't need to sign
               out.

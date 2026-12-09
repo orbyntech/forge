@@ -9,6 +9,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, get, post } from "./client";
+import { errorText } from "../lib/errors";
 
 const enc = encodeURIComponent;
 
@@ -109,7 +110,7 @@ async function list(query: string): Promise<ApprovalsResult> {
       approvals: (Array.isArray(items) ? items : []).map(toApproval).filter((a): a is Approval => a !== null),
     };
   } catch (e) {
-    return { status: availability(e), error: e instanceof Error ? e.message : String(e), approvals: [] };
+    return { status: availability(e), error: errorText(e), approvals: [] };
   }
 }
 
@@ -158,7 +159,7 @@ export const useApproval = (id: string | undefined) =>
         return a ? { status: "ok", approval: a } : { status: "error", error: "The server sent an unreadable approval.", approval: null };
       } catch (e) {
         const status = e instanceof ApiError && e.status === 404 ? "missing" : e instanceof ApiError && e.status === 403 ? "forbidden" : "error";
-        return { status, error: e instanceof Error ? e.message : String(e), approval: null };
+        return { status, error: errorText(e), approval: null };
       }
     },
   });

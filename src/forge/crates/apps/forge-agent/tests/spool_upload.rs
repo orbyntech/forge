@@ -14,8 +14,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_agent::spool::{Limits, Spool, SystemFreeDisk, app_log_row};
-use forge_agent::spool_upload::{self, MakeSink, Outcome, Sink, Target, WorkerSink};
+use forge_agent::telemetry::spool::{Limits, Spool, SystemFreeDisk, app_log_row};
+use forge_agent::telemetry::spool_upload::{self, MakeSink, Outcome, Sink, Target, WorkerSink};
 use forge_analytics_proto::config::{Endpoint, StoreSelection, WorkerConfig};
 use forge_analytics_proto::tuning::Tuning;
 use forge_analytics_proto::{Reply, Request};
@@ -51,7 +51,7 @@ fn tuning() -> Tuning {
 }
 
 fn now() -> Timestamp {
-    Timestamp(forge_agent::node_analytics::now_ms())
+    Timestamp(forge_agent::telemetry::node_analytics::now_ms())
 }
 
 /// Agent identities per node, issued once: `(TLS config, serial)`.
@@ -255,7 +255,7 @@ async fn unknown_revoked_and_foreign_nodes_are_refused() {
     let csr = AgentCsr::generate("n").unwrap();
     let cert =
         other_ca.issue_agent_certificate(&csr.csr_pem, &node.to_string(), now(), Duration::from_secs(60)).unwrap();
-    let mut forged = forge_agent::spool_upload::WorkerSink::new(
+    let mut forged = forge_agent::telemetry::spool_upload::WorkerSink::new(
         &fx.url(),
         forge_agent::tls::mutual(ca.cert_pem(), &cert.cert_pem, &csr.key_pem).unwrap(),
     )

@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
 import type { Job } from "./types";
+import { keys } from "./keys";
 
 const enc = encodeURIComponent;
 const base = (server: string) => `/api/v1/servers/${enc(server)}/docker`;
@@ -333,5 +334,5 @@ export const useDockerOp = (server: string) =>
         const j = obj(r);
         return JOB_OPS.has(op.op) && typeof j.id === "string" ? { kind: "job", job: r as Job } : { kind: "done", result: r };
       }),
-    [dockerResKeys.all(server), ["containers", server], ["jobs"]],
+    [dockerResKeys.all(server), ["containers", server], keys.jobs],
   );

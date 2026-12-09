@@ -137,13 +137,13 @@ export function NewService() {
           </div>
           {mode === "yaml" ? (
             <>
-              {!env && <p className="mb-3 text-[13px] text-muted">Choose the project and environment in the form first; the file is applied there.</p>}
+              {!env && <p className="mb-3 text-sm-dense text-muted">Choose the project and environment in the form first; the file is applied there.</p>}
               <ServicesFilePanel environmentId={env?.id} initial={STARTER} onApplied={() => void navigate({ to: "/services" })} />
             </>
           ) : (
           <>
           {invalid && (
-            <p role="alert" className="mb-3 rounded-md border border-bad bg-bad-soft px-3 py-2 text-[13px] break-words text-bad">
+            <p role="alert" className="mb-3 rounded-md border border-bad bg-bad-soft px-3 py-2 text-sm-dense break-words text-bad">
               <b className="font-semibold">Not created:</b> {invalid}
             </p>
           )}

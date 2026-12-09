@@ -3,7 +3,8 @@ import { type ReactNode, useState } from "react";
 
 import { analyticsUnavailable, useNodeReport, type Peak, type ProcessUsage } from "../../api/analytics";
 import type { Server } from "../../api/types";
-import { TimeSeries, fmtBytes, fmtPct, fmtRate } from "../charts/TimeSeries";
+import { TimeSeries, fmtPct } from "../charts/TimeSeries";
+import { bytes, bytesRate } from "../../lib/format";
 import { Empty, ErrorNote, Panel, Select, Table, Td } from "../ui";
 
 const WINDOWS = [
@@ -28,20 +29,20 @@ function PeakTile({ label, peak }: { label: string; peak: Peak | null }) {
 }
 
 function Processes({ rows, by }: { rows: ProcessUsage[]; by: "cpu" | "mem" }) {
-  if (rows.length === 0) return <p className="px-4 py-6 text-[13px] text-muted">No process data in this window yet.</p>;
+  if (rows.length === 0) return <p className="px-4 py-6 text-sm-dense text-muted">No process data in this window yet.</p>;
   return (
     <Table head={["Process", "User", by === "cpu" ? "Avg CPU" : "Avg memory", by === "cpu" ? "Max CPU" : "Max memory", "Minutes in top"]}>
       {rows.map((p) => (
         <tr key={`${p.name}\u0000${p.user}`} className="hover:bg-panel-2/60">
           <Td className="max-w-[320px]">
             <div className="truncate font-mono text-xs font-medium">{p.name}</div>
-            <div className="truncate font-mono text-[11px] text-faint" title={p.cmd}>
+            <div className="truncate font-mono text-2xs text-faint" title={p.cmd}>
               {p.cmd}
             </div>
           </Td>
           <Td className="text-xs text-muted">{p.user || "—"}</Td>
-          <Td className="tabular-nums">{by === "cpu" ? fmtPct(p.cpu_avg) : fmtBytes(p.mem_avg)}</Td>
-          <Td className="tabular-nums">{by === "cpu" ? fmtPct(p.cpu_max) : fmtBytes(p.mem_max)}</Td>
+          <Td className="tabular-nums">{by === "cpu" ? fmtPct(p.cpu_avg) : bytes(p.mem_avg)}</Td>
+          <Td className="tabular-nums">{by === "cpu" ? fmtPct(p.cpu_max) : bytes(p.mem_max)}</Td>
           <Td className="tabular-nums text-muted">{p.minutes}</Td>
         </tr>
       ))}
@@ -122,7 +123,7 @@ export function NodeHistory({ node, lead }: { node: Server; lead?: ReactNode }) 
                   from={from}
                   to={to}
                   max={Math.max(0, ...pts.map((p) => p.mem_total)) || undefined}
-                  format={fmtBytes}
+                  format={bytes}
                   series={[{ label: "Used", color: accent, values: pts.map((p) => p.mem_used) }]}
                 />
               </div>
@@ -145,7 +146,7 @@ export function NodeHistory({ node, lead }: { node: Server; lead?: ReactNode }) 
                   times={times}
                   from={from}
                   to={to}
-                  format={fmtRate}
+                  format={bytesRate}
                   series={[
                     { label: "In", color: accent, values: pts.map((p) => p.rx) },
                     { label: "Out", color: accent2, values: pts.map((p) => p.tx) },

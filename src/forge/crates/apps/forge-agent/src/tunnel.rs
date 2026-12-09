@@ -40,7 +40,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
+use crate::error::{AgentError, AgentResult};
 use crate::link::Endpoint;
+pub(crate) use crate::telemetry::node_analytics::now_ms;
 
 /// Open tunnel connections on this node at most.
 pub const MAX_CONNECTIONS: usize = 32;
@@ -61,10 +63,10 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 struct Slot;
 
 impl Slot {
-    fn take() -> Result<Self, String> {
+    fn take() -> AgentResult<Self> {
         if ACTIVE.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
             ACTIVE.fetch_sub(1, Ordering::SeqCst);
-            return Err(format!("this node already has {MAX_CONNECTIONS} tunnel connections"));
+            return Err(AgentError::busy(format!("this node already has {MAX_CONNECTIONS} tunnel connections")));
         }
 
         Ok(Self)
@@ -95,42 +97,45 @@ pub fn local_addresses() -> Vec<IpAddr> {
 
 /// Checks a tunnel command against this node's own addresses; returns the
 /// port and where to dial it.
-pub fn validate(t: &TunnelOpen, now_ms: i64, local: &[IpAddr]) -> Result<(u16, Dial), String> {
-    let port = u16::try_from(t.port).ok().filter(|p| *p > 0).ok_or("invalid port")?;
+pub fn validate(t: &TunnelOpen, now_ms: i64, local: &[IpAddr]) -> AgentResult<(u16, Dial)> {
+    let port = u16::try_from(t.port).ok().filter(|p| *p > 0).ok_or_else(|| AgentError::invalid("invalid port"))?;
 
     let dial = if t.dial_ip.is_empty() {
         Dial::Loopback
     } else {
-        let ip: IpAddr = t.dial_ip.parse().map_err(|_| format!("invalid dial address {:?}", t.dial_ip))?;
+        let ip: IpAddr =
+            t.dial_ip.parse().map_err(|_| AgentError::invalid(format!("invalid dial address {:?}", t.dial_ip)))?;
         let ip = ip.to_canonical();
         if ip.is_loopback() || ip.is_unspecified() {
             Dial::Loopback
         } else if local.iter().any(|l| l.to_canonical() == ip) {
             Dial::Addr(ip)
         } else {
-            return Err(format!("{ip} is not an address of this node; tunnels dial the node itself only"));
+            return Err(AgentError::denied(format!(
+                "{ip} is not an address of this node; tunnels dial the node itself only"
+            )));
         }
     };
 
     if !t.allowed_ports.contains(&t.port) {
-        return Err(format!("port {port} is not allowed for tunnels on this node"));
+        return Err(AgentError::denied(format!("port {port} is not allowed for tunnels on this node")));
     }
 
     let hex32 = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
     if !hex32(&t.connection_id, 32) {
-        return Err("invalid connection id".into());
+        return Err(AgentError::invalid("invalid connection id"));
     }
 
     if !hex32(&t.stream_token, 64) {
-        return Err("invalid stream token".into());
+        return Err(AgentError::invalid("invalid stream token"));
     }
 
     if !(1..=86_400).contains(&t.idle_secs) {
-        return Err("invalid idle timeout".into());
+        return Err(AgentError::invalid("invalid idle timeout"));
     }
 
     if t.expires_at_ms <= now_ms {
-        return Err("the tunnel connection has expired".into());
+        return Err(AgentError::invalid("the tunnel connection has expired"));
     }
 
     Ok((port, dial))
@@ -154,35 +159,30 @@ impl Body for ChannelBody {
 
 /// Dials the local port: the given address, or IPv4 loopback, then IPv6
 /// loopback.
-async fn dial(port: u16, where_: Dial) -> Result<TcpStream, String> {
+async fn dial(port: u16, where_: Dial) -> AgentResult<TcpStream> {
     let try_one = |addr: IpAddr| async move {
         tokio::time::timeout(DIAL_TIMEOUT, TcpStream::connect((addr, port)))
             .await
-            .map_err(|_| "timed out".to_owned())?
-            .map_err(|e| e.to_string())
+            .map_err(|_| AgentError::failed("timed out"))?
+            .map_err(AgentError::from)
     };
 
     match where_ {
-        Dial::Addr(ip) => try_one(ip).await.map_err(|e| format!("nothing answers on {ip}:{port} of this node ({e})")),
+        Dial::Addr(ip) => try_one(ip)
+            .await
+            .map_err(|e| AgentError::failed(format!("nothing answers on {ip}:{port} of this node ({e})"))),
         Dial::Loopback => match try_one(IpAddr::from([127, 0, 0, 1])).await {
             Ok(s) => Ok(s),
             Err(v4) => try_one(IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1]))
                 .await
-                .map_err(|_| format!("nothing answers on port {port} of this node ({v4})")),
+                .map_err(|_| AgentError::failed(format!("nothing answers on port {port} of this node ({v4})"))),
         },
     }
 }
 
-pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
-}
-
 /// Opens one tunnel connection and relays it in the background. Returns once
 /// the local port answered and the control plane accepted the stream.
-pub async fn open(t: TunnelOpen, endpoint: Endpoint, tls: Arc<ClientConfig>) -> Result<Value, String> {
+pub async fn open(t: TunnelOpen, endpoint: Endpoint, tls: Arc<ClientConfig>) -> AgentResult<Value> {
     let (port, where_) = validate(&t, now_ms(), &local_addresses())?;
     let slot = Slot::take()?;
     let sock = dial(port, where_).await?;
@@ -285,14 +285,14 @@ pub(crate) async fn dial_control(
     path: &str,
     header: &str,
     token: &str,
-) -> Result<ControlStream, String> {
+) -> AgentResult<ControlStream> {
     let tcp = tokio::time::timeout(STREAM_TIMEOUT, TcpStream::connect((endpoint.host.as_str(), endpoint.port)))
         .await
-        .map_err(|_| "the control plane did not answer".to_owned())?
-        .map_err(|e| format!("cannot reach the control plane: {e}"))?;
+        .map_err(|_| AgentError::failed("the control plane did not answer"))?
+        .map_err(|e| AgentError::failed(format!("cannot reach the control plane: {e}")))?;
     let _ = tcp.set_nodelay(true);
-    let name = ServerName::try_from(endpoint.host.clone()).map_err(|e| e.to_string())?;
-    let tls_stream = tokio_rustls::TlsConnector::from(tls).connect(name, tcp).await.map_err(|e| e.to_string())?;
+    let name = ServerName::try_from(endpoint.host.clone()).map_err(|e| AgentError::invalid(e.to_string()))?;
+    let tls_stream = tokio_rustls::TlsConnector::from(tls).connect(name, tcp).await?;
     let (mut sender, conn) = hyper::client::conn::http2::Builder::new(TokioExecutor::new())
         .timer(TokioTimer::new())
         .initial_stream_window_size(WINDOW)
@@ -301,7 +301,7 @@ pub(crate) async fn dial_control(
         .keep_alive_timeout(Duration::from_secs(10))
         .handshake(TokioIo::new(tls_stream))
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(AgentError::from)?;
     let conn_task = tokio::spawn(async move {
         let _ = conn.await;
     });
@@ -313,15 +313,15 @@ pub(crate) async fn dial_control(
         .uri(uri)
         .header(header, token)
         .body(ChannelBody(up_rx))
-        .map_err(|e| e.to_string())?;
+        .map_err(AgentError::from)?;
     let resp = tokio::time::timeout(STREAM_TIMEOUT, sender.send_request(req))
         .await
-        .map_err(|_| "the control plane did not accept the stream in time".to_owned())?
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| AgentError::failed("the control plane did not accept the stream in time"))?
+        .map_err(AgentError::from)?;
 
     if !resp.status().is_success() {
         conn_task.abort();
-        return Err(format!("the control plane refused the stream ({})", resp.status()));
+        return Err(AgentError::denied(format!("the control plane refused the stream ({})", resp.status())));
     }
 
     Ok(ControlStream { up: up_tx, down: resp.into_body(), sender, conn_task })
@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn commands_are_checked_before_anything_is_dialled() {
-        assert_eq!(validate(&cmd(), 1_000, &LOCAL), Ok((5432, Dial::Loopback)));
+        assert_eq!(validate(&cmd(), 1_000, &LOCAL).ok(), Some((5432, Dial::Loopback)));
 
         let bad = |f: fn(&mut TunnelOpen)| {
             let mut c = cmd();
@@ -357,13 +357,13 @@ mod tests {
             validate(&c, 1_000, &LOCAL)
         };
 
-        assert!(bad(|c| c.port = 8080).unwrap_err().contains("not allowed"), "only signed ports");
+        assert!(bad(|c| c.port = 8080).unwrap_err().to_string().contains("not allowed"), "only signed ports");
         assert!(bad(|c| c.port = 0).is_err());
         assert!(bad(|c| c.port = 70_000).is_err());
         assert!(bad(|c| c.connection_id = "../x".into()).is_err());
         assert!(bad(|c| c.stream_token = "B".repeat(64)).is_err());
         assert!(bad(|c| c.idle_secs = 0).is_err());
-        assert!(bad(|c| c.expires_at_ms = 1_000).unwrap_err().contains("expired"));
+        assert!(bad(|c| c.expires_at_ms = 1_000).unwrap_err().to_string().contains("expired"));
     }
 
     /// D-100: the dial address must be this node's own. Loopback and the
@@ -376,14 +376,14 @@ mod tests {
             c.dial_ip = ip.into();
             validate(&c, 1_000, &LOCAL).map(|(_, d)| d)
         };
-        assert_eq!(with("127.0.0.1"), Ok(Dial::Loopback));
-        assert_eq!(with("::1"), Ok(Dial::Loopback));
-        assert_eq!(with("0.0.0.0"), Ok(Dial::Loopback));
-        assert_eq!(with("10.64.0.17"), Ok(Dial::Addr("10.64.0.17".parse().unwrap())), "the mesh address");
-        assert_eq!(with("::ffff:10.64.0.17"), Ok(Dial::Addr("10.64.0.17".parse().unwrap())), "canonical form");
-        assert!(with("10.64.0.18").unwrap_err().contains("not an address of this node"));
+        assert_eq!(with("127.0.0.1").ok(), Some(Dial::Loopback));
+        assert_eq!(with("::1").ok(), Some(Dial::Loopback));
+        assert_eq!(with("0.0.0.0").ok(), Some(Dial::Loopback));
+        assert_eq!(with("10.64.0.17").ok(), Some(Dial::Addr("10.64.0.17".parse().unwrap())), "the mesh address");
+        assert_eq!(with("::ffff:10.64.0.17").ok(), Some(Dial::Addr("10.64.0.17".parse().unwrap())), "canonical form");
+        assert!(with("10.64.0.18").unwrap_err().to_string().contains("not an address of this node"));
         assert!(with("192.0.2.1").is_err());
-        assert!(with("db.example.com").unwrap_err().contains("invalid dial address"), "never a host name");
+        assert!(with("db.example.com").unwrap_err().to_string().contains("invalid dial address"), "never a host name");
         assert!(with("127.0.0.1:5432").is_err());
     }
 

@@ -22,11 +22,12 @@ use std::net::SocketAddr;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
-use forge_core::allowed_hosts::{HostError, MAX_HOST_LEN, normalize_host};
+use forge_core::allowed_hosts::{AllowedHosts, HostError, MAX_HOST_LEN, normalize_host};
+use forge_core::public_address::PublicAddress;
 
+use crate::client_addr::TrustedNet;
 use crate::error::ApiError;
 use crate::state::AppState;
-use crate::throttle::TrustedNet;
 
 /// `http` or `https`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,7 +263,7 @@ impl NodeUrls {
 
     /// [`Self::for_request`] with the server's pinned address.
     #[must_use]
-    pub fn from_state(state: &AppState, origin: &RequestOrigin) -> Self {
+    pub fn from_state(state: &crate::platform::Platform, origin: &RequestOrigin) -> Self {
         Self::for_request(&state.config, state.public_address.pinned().as_deref(), origin)
     }
 }
@@ -307,13 +308,30 @@ impl FromRequestParts<AppState> for RequestOrigin {
 /// host-only cookies and bearer authentication stop it there. Narrowing
 /// `allowed_hosts` restores rebinding protection.
 #[must_use]
-pub fn origin_header_ok(state: &AppState, request: &RequestOrigin, headers: &HeaderMap) -> bool {
-    let Some(v) = headers.get(header::ORIGIN) else { return true };
-    let Ok(o) = v.to_str() else { return false };
-    let o = o.trim().trim_end_matches('/');
+pub fn origin_header_ok(state: &crate::platform::Platform, request: &RequestOrigin, headers: &HeaderMap) -> bool {
+    OriginCheck { allowed_hosts: state.allowed_hosts.clone(), public_address: state.public_address.clone() }
+        .ok(request, headers)
+}
 
-    (o.eq_ignore_ascii_case(&request.origin()) && state.allowed_hosts.allows(request.host()))
-        || crate::public_address::origin_allowed(&state.public_address, o)
+/// [`origin_header_ok`] for state that holds the two settings it reads.
+/// Both are shared handles, so a change at run time applies here too.
+#[derive(Debug, Clone)]
+pub struct OriginCheck {
+    pub allowed_hosts: AllowedHosts,
+    pub public_address: PublicAddress,
+}
+
+impl OriginCheck {
+    /// See [`origin_header_ok`].
+    #[must_use]
+    pub fn ok(&self, request: &RequestOrigin, headers: &HeaderMap) -> bool {
+        let Some(v) = headers.get(header::ORIGIN) else { return true };
+        let Ok(o) = v.to_str() else { return false };
+        let o = o.trim().trim_end_matches('/');
+
+        (o.eq_ignore_ascii_case(&request.origin()) && self.allowed_hosts.allows(request.host()))
+            || crate::public_address::origin_allowed(&self.public_address, o)
+    }
 }
 
 /// Middleware for every route except `/api/health`: refuses a request
@@ -353,6 +371,12 @@ pub async fn guard(
 
 /// The liveness probe answers on any host.
 pub const HEALTH_PATH: &str = "/api/health";
+
+impl From<NodeUrls> for forge_nodes::jobs::node_bootstrap::BootstrapUrls {
+    fn from(u: NodeUrls) -> Self {
+        Self { forge_url: u.forge_url, agent_url: u.agent_url }
+    }
+}
 
 #[cfg(test)]
 mod tests {

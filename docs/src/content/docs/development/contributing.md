@@ -13,7 +13,9 @@ License 2.0.
 ## Send a change
 
 You can't push to `orbyntech/forge` directly. Work in your own fork and open
-a pull request into `master`.
+a pull request into `develop`. While the refactor runs, `develop` takes all
+work; `master` is the released line and receives `develop` through one pull
+request when the refactor is finished.
 
 1. Fork `orbyntech/forge` on GitHub (**Fork** on the repository page).
 2. Clone your fork and add the main repository as `upstream`:
@@ -24,11 +26,11 @@ a pull request into `master`.
    git remote add upstream https://github.com/orbyntech/forge.git
    ```
 
-3. Create a branch from the latest `upstream/master`:
+3. Create a branch from the latest `upstream/develop`:
 
    ```sh
    git fetch upstream
-   git switch -c <branch-name> upstream/master
+   git switch -c <branch-name> upstream/develop
    ```
 
 4. Make your change, with its docs (see `CLAUDE.md`, **Documentation**).
@@ -41,7 +43,7 @@ a pull request into `master`.
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
    cargo deny check
-   (cd src/console && npm ci && npm run build)
+   (cd src/console && npm ci && npm run lint && npm test && npm run build)
    (cd docs && npm ci && npm run build)
    ```
 
@@ -77,7 +79,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check && cargo audit
-(cd src/console && npm run build && npm audit --omit=dev)
+(cd src/console && npm run lint && npm test && npm run build && npm audit --omit=dev)
 (cd docs && npm run build && npm audit --omit=dev)
 ```
 

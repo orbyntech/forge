@@ -13,19 +13,14 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use forge_core::model::{AgentStatus, NodeRole, Server};
-use forge_core::ports::{ServerRepository, SshEndpointRepository};
-use forge_core::{Action, EntityKind, EntityRef, ServerId};
+use forge_core::{Action, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::metrics::{ProbeRun, Sample};
-use crate::state::AppState;
-
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
+use forge_telemetry::metrics::{ProbeRun, Sample};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MetricsQuery {
@@ -41,17 +36,17 @@ pub struct MetricsResponse {
     pub live_interval_secs: u64,
     pub samples: Vec<Sample>,
     /// Mounted volumes from the latest sample.
-    pub volumes: Vec<crate::metrics::Volume>,
+    pub volumes: Vec<forge_telemetry::metrics::Volume>,
 }
 
 pub async fn metrics(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<MetricsQuery>,
 ) -> ApiResult<Json<MetricsResponse>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
+    let node = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     state.telemetry.watch(id);
 
     // Wake a parked long-poll so the faster pace starts immediately.
@@ -60,7 +55,7 @@ pub async fn metrics(
     Ok(Json(MetricsResponse {
         server_id: id,
         online: node.status == AgentStatus::Online,
-        live_interval_secs: crate::metrics::LIVE_HOLD.as_secs(),
+        live_interval_secs: forge_telemetry::metrics::LIVE_HOLD.as_secs(),
         samples: state.telemetry.since(id, q.since),
         volumes: state.telemetry.volumes(id),
     }))
@@ -74,7 +69,7 @@ pub struct HistoryQuery {
     pub to: Option<i64>,
 }
 
-fn window(state: &AppState, q: &HistoryQuery) -> (i64, i64) {
+fn window(state: &TelemetryArea, q: &HistoryQuery) -> (i64, i64) {
     let to = q.to.unwrap_or_else(|| state.clock.now().0);
     (q.from.unwrap_or(to - 24 * 3_600_000), to)
 }
@@ -82,12 +77,12 @@ fn window(state: &AppState, q: &HistoryQuery) -> (i64, i64) {
 /// `GET /api/v1/servers/{id}/history?from=&to=`: per-minute (up to two days)
 /// or hourly points from the analytics database.
 pub async fn history(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<HistoryQuery>,
 ) -> ApiResult<Json<forge_core::analytics::NodeHistory>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     let (from, to) = window(&state, &q);
 
     Ok(Json(state.analytics.node_history(id, from, to).await?))
@@ -96,12 +91,12 @@ pub async fn history(
 /// `GET /api/v1/servers/{id}/report?from=&to=`: history, peaks and the top
 /// processes by CPU and memory.
 pub async fn report(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<HistoryQuery>,
 ) -> ApiResult<Json<forge_core::analytics::NodeReport>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     let (from, to) = window(&state, &q);
 
     Ok(Json(state.analytics.node_report(id, from, to).await?))
@@ -110,9 +105,9 @@ pub async fn report(
 /// `GET /api/v1/analytics/status`: engine, readiness, buffered rows and the
 /// analytics worker process.
 pub async fn analytics_status(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
-) -> ApiResult<Json<crate::analytics_control::AnalyticsStatus>> {
+) -> ApiResult<Json<forge_telemetry::analytics_control::AnalyticsStatus>> {
     caller.authorize(Action::View, EntityRef::platform()).await?;
     Ok(Json(state.analytics_control.status().await))
 }
@@ -120,12 +115,12 @@ pub async fn analytics_status(
 /// `GET /api/v1/metrics/latest`: the newest sample of every node the caller
 /// can see (for utilization columns in node lists). Does not mark anything as
 /// watched.
-pub async fn latest(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Value>> {
+pub async fn latest(State(state): State<TelemetryState>, caller: Caller) -> ApiResult<Json<Value>> {
     let mut out = serde_json::Map::new();
 
-    for s in state.store.list_servers(None).await? {
+    for s in state.nodes.nodes().await? {
         if let Some(sample) = state.telemetry.latest(s.id)
-            && caller.can(Action::View, server_ref(s.id)).await
+            && caller.can(Action::View, EntityRef::server(s.id)).await
         {
             out.insert(s.id.to_string(), serde_json::to_value(sample).unwrap_or(Value::Null));
         }
@@ -145,35 +140,17 @@ pub struct Peer {
     pub target: String,
 }
 
-/// Peers of `node`: the other members of its cluster plus the control node
-/// (which takes part in every cluster); for the control node, every other
-/// node. Limited to what the caller may see.
-async fn peers(state: &AppState, caller: &Caller, node: &Server) -> ApiResult<Vec<Peer>> {
+/// Peers of `node` (see `TelemetryNodes::candidates`), limited to what the
+/// caller may see.
+async fn peers(state: &TelemetryArea, caller: &Caller, node: &Server) -> ApiResult<Vec<Peer>> {
     let mut out = Vec::new();
 
-    for s in state.store.list_servers(None).await? {
-        let member = node.role == NodeRole::Control
-            || s.role == NodeRole::Control
-            || (node.cluster_id.is_some() && s.cluster_id == node.cluster_id);
-
-        if s.id == node.id || !member || s.status == AgentStatus::Revoked {
+    for s in state.nodes.candidates(node).await? {
+        if !caller.can(Action::View, EntityRef::server(s.id)).await {
             continue;
         }
 
-        if !caller.can(Action::View, server_ref(s.id)).await {
-            continue;
-        }
-
-        let target = match state.store.get_ssh_endpoint(s.id).await? {
-            Some(e) if e.host.contains(':') => format!("[{}]:{}", e.host, e.port),
-            Some(e) => format!("{}:{}", e.host, e.port),
-            // Workers already reach the control plane at its agent endpoint.
-            None if s.role == NodeRole::Control => {
-                agent_endpoint(state.config.node_agent_url()).unwrap_or_else(|| s.hostname.clone())
-            }
-            None => s.hostname.clone(),
-        };
-
+        let target = state.nodes.target(&s).await?;
         out.push(Peer { server_id: s.id, hostname: s.hostname, role: s.role, status: s.status, target });
     }
 
@@ -182,28 +159,13 @@ async fn peers(state: &AppState, caller: &Caller, node: &Server) -> ApiResult<Ve
     Ok(out)
 }
 
-/// `https://forge-cp:3843/…` → `forge-cp:3843`.
-fn agent_endpoint(url: &str) -> Option<String> {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split('/').next()?;
-    if authority.is_empty() || authority.contains('@') {
-        return None;
-    }
-
-    Some(if authority.contains(':') && !authority.ends_with(']') {
-        authority.to_owned()
-    } else {
-        format!("{authority}:443")
-    })
-}
-
 pub async fn connectivity(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
+    let node = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     let peers = peers(&state, &caller, &node).await?;
 
     Ok(Json(json!({ "peers": peers, "runs": state.telemetry.probes(id) })))
@@ -218,13 +180,13 @@ pub struct ProbeRequest {
 }
 
 pub async fn probe(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     body: Option<Json<ProbeRequest>>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
+    let node = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::bad_request("the node's agent must be online to run checks"));
     }
@@ -235,15 +197,16 @@ pub async fn probe(
     }
 
     let count = body.and_then(|b| b.0.count).unwrap_or(4).clamp(1, 10);
-    let targets: Vec<&str> = peers.iter().map(|p| p.target.as_str()).collect();
-    let r = super::sites::run_on_node(
-        &state,
-        &caller,
-        id,
-        json!({ "type": "probe", "targets": targets, "count": count }),
-        Duration::from_secs(40),
-    )
-    .await?;
+    let targets: Vec<String> = peers.iter().map(|p| p.target.clone()).collect();
+    let r = state
+        .node_jobs
+        .run(
+            &caller,
+            id,
+            forge_nodes::jobs::agent_command::NodeCommand::Probe { targets, count },
+            Duration::from_secs(40),
+        )
+        .await?;
 
     if r.get("status").and_then(Value::as_str) != Some("succeeded") {
         return Ok(Json(r));

@@ -217,8 +217,8 @@ pub struct SlotRecord {
     pub release_number: i64,
     /// Share of the node's traffic, 0–100 (0: out of traffic).
     pub weight: u32,
-    /// `starting`, `ready`, `failed`, `stopped`.
-    pub state: String,
+    /// `starting`, `started`, `ready`, `failed` or `stopped`.
+    pub state: crate::model::SlotState,
     /// Service port → the port this copy listens on, as JSON `{"8080": 21000}`.
     pub ports: serde_json::Value,
     pub updated_at: Timestamp,
@@ -278,4 +278,49 @@ pub trait DeploymentRepository: Send + Sync + std::fmt::Debug {
     async fn slot_ports(&self, app: ServiceId, slot: &str, count: u32, range: (u16, u16)) -> DomainResult<Vec<u16>>;
     /// The service's last succeeded release number (0: none).
     async fn current_release(&self, app: ServiceId) -> DomainResult<i64>;
+}
+
+/// The copy that serves on `server`: the highest weight, then a ready one.
+#[must_use]
+pub fn serving(slots: &[SlotRecord], server: ServerId) -> Option<&SlotRecord> {
+    slots
+        .iter()
+        .filter(|s| s.server_id == server)
+        .max_by_key(|s| (s.weight, s.state == crate::model::SlotState::Ready, s.release_number, s.slot.clone()))
+}
+
+/// A copy's service port → its own port.
+#[must_use]
+pub fn port_map(s: &SlotRecord) -> std::collections::BTreeMap<u16, u16> {
+    s.ports
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k.parse().ok()?, u16::try_from(v.as_u64()?).ok()?)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_serving_copy_has_the_most_traffic() {
+        let app = ServiceId::new();
+        let n = ServerId::new();
+        let row = |slot: &str, weight: u32, state: &str| SlotRecord {
+            service_id: app,
+            server_id: n,
+            slot: slot.into(),
+            release_number: 1,
+            weight,
+            state: crate::model::SlotState::from_name(state),
+            ports: serde_json::json!({ "8080": 21000 }),
+            updated_at: Timestamp(0),
+        };
+        let slots = vec![row("a", 0, "ready"), row("b", 100, "ready")];
+        assert_eq!(serving(&slots, n).unwrap().slot, "b");
+        assert!(serving(&slots, ServerId::new()).is_none());
+        assert_eq!(port_map(&slots[0]), std::collections::BTreeMap::from([(8080, 21000)]));
+    }
 }

@@ -125,7 +125,7 @@ impl PluginHost {
             updated_at: now,
         };
         self.repo.upsert_plugin(&record).await?;
-        self.audit_ok(principal, "plugin.install", &record).await;
+        self.audit_ok(principal, forge_core::audit_actions::PLUGIN_INSTALL, &record).await;
 
         Ok(record)
     }
@@ -212,7 +212,7 @@ impl PluginHost {
         current.updated_at = self.clock.now();
         self.repo.upsert_plugin(&current).await?;
         let _ = tokio::fs::remove_file(self.artifact_path(&id, &old_version)).await;
-        self.audit_ok(principal, "plugin.upgrade", &current).await;
+        self.audit_ok(principal, forge_core::audit_actions::PLUGIN_UPGRADE, &current).await;
 
         Ok(current)
     }
@@ -241,7 +241,7 @@ impl PluginHost {
 
         self.repo.delete_plugin(id).await?;
         let _ = tokio::fs::remove_dir_all(self.config.artifacts_dir.join(id)).await;
-        self.audit_ok(principal, "plugin.uninstall", &record).await;
+        self.audit_ok(principal, forge_core::audit_actions::PLUGIN_UNINSTALL, &record).await;
 
         Ok(())
     }
@@ -257,7 +257,8 @@ impl PluginHost {
         scope: EntityRef,
         input: u32,
     ) -> DomainResult<InvokeOutcome> {
-        self.authorize_audited(principal, Action::PluginInvoke, scope, ctx, "plugin.invoke").await?;
+        self.authorize_audited(principal, Action::PluginInvoke, scope, ctx, forge_core::audit_actions::PLUGIN_INVOKE)
+            .await?;
         let record = self.get(id).await?;
         if record.state != PluginState::Enabled {
             return Err(DomainError::Conflict(format!("plugin is {}", record.state.as_str())));
@@ -293,7 +294,7 @@ impl PluginHost {
 
         match self.runner.run(req, &host).await? {
             RunnerMessage::Done { output, fuel_used } => {
-                self.audit_ok(principal, "plugin.invoke", &record).await;
+                self.audit_ok(principal, forge_core::audit_actions::PLUGIN_INVOKE, &record).await;
                 Ok(InvokeOutcome { output, fuel_used })
             }
             RunnerMessage::Failed { kind, message } => {
@@ -358,7 +359,8 @@ impl PluginHost {
     }
 
     async fn require_manage(&self, principal: &Principal, resource: EntityRef, ctx: AuthzContext) -> DomainResult<()> {
-        self.authorize_audited(principal, Action::PluginManage, resource, ctx, "plugin.manage").await
+        self.authorize_audited(principal, Action::PluginManage, resource, ctx, forge_core::audit_actions::PLUGIN_MANAGE)
+            .await
     }
 
     /// Authorizes and records a denial in the audit log (CLAUDE.md rule 3).
@@ -438,8 +440,13 @@ impl PluginHost {
         r.updated_at = self.clock.now();
         self.repo.upsert_plugin(&r).await?;
         tracing::warn!(plugin = %r.plugin_id, reason, "plugin quarantined");
-        let ev = AuditEvent::new("system", "plugin.quarantine", plugin_ref(&r.plugin_id), AuditOutcome::Success)
-            .with_details(serde_json::json!({ "reason": r.quarantine_reason, "version": r.version }));
+        let ev = AuditEvent::new(
+            "system",
+            forge_core::audit_actions::PLUGIN_QUARANTINE,
+            plugin_ref(&r.plugin_id),
+            AuditOutcome::Success,
+        )
+        .with_details(serde_json::json!({ "reason": r.quarantine_reason, "version": r.version }));
 
         if let Err(e) = self.audit.record(ev).await {
             tracing::error!(error = %e, "audit write failed");

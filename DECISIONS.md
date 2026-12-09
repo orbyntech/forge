@@ -237,6 +237,15 @@ many of them read:
 | D-206 | One batched runtime read per node for the console | In force |
 | D-207 | The decision log holds short entries; the full text of D-001 to D-206 is archived | In force |
 | D-208 | Feature logic moves out of `forge-server` into service crates | In force |
+| D-209 | Dependency checks run daily on `master`, and on pull requests only when dependency files change | In force |
+| D-210 | The prebuilt DuckDB artifact also holds the CLI's dependencies | In force |
+| D-211 | DuckDB's C++ is cached with sccache outside releases | In force |
+| D-212 | Releases keep fat LTO (thin LTO measured) | Decided: keep fat LTO |
+| D-213 | The enrollment limit per address is a config-file setting | In force |
+| D-214 | An idle heartbeat is held for a random 80–100 % of `heartbeat_hold_secs` | In force |
+| D-216 | REST bodies shared by the server and the CLI live in `forge-api-types` | In force |
+| D-280 | The console's linter runs from its own package, `src/console/lint` | In force |
+| D-281 | Console unit tests run with Vitest in Node | In force |
 
 ## Entries
 
@@ -1876,10 +1885,10 @@ many of them read:
 
 ## D-208 Feature logic moves out of `forge-server` into service crates
 
-**Status.** In force. The work is planned in `design/plans/refactor-plan.md` and has not started.
+**Status.** In force. The move paused on 2026-12-09 before it was finished: `design/plans/refactor-plan.md` lists what moved and what is left; new work must not add feature logic to `forge-server`.
 **Decision.** `forge-server` keeps the HTTP API, the agent hub, configuration, start-up and the composition root `state.rs`. Feature logic moves into crates under `crates/services/`, one per product area: new `forge-workloads`, `forge-stacks`, `forge-ingress`, `forge-nodes`, `forge-remote` and `forge-telemetry`, while `forge-identity`, `forge-health` and `forge-alerts` take in the server modules of their areas. A service crate depends on `forge-core` ports only. Three enablers come first: a port for commands to nodes, job handlers registered from their feature crate, and per-feature state in place of the single `Services` struct. `ARCHITECTURE.md` section 7 has the map.
 **Why.** The crate layering of D-001 holds, but most feature logic sits in one 3.5 MB crate together with the concrete store, so the rule that handlers do not touch the store depends on review: handlers call it in 51 files. In a service crate the compiler enforces it, and an edit rebuilds one feature instead of the whole server.
-**Notes.** Processes, trust boundaries, the wire protocol, the REST API and the schema do not change. Whether `forge-workloads` and `forge-stacks` are one crate or two is settled in step S1 of the plan.
+**Notes.** Processes, trust boundaries, the wire protocol, the REST API and the schema do not change. S1 (2026-12-06, `crate_map.py` on `019d02d`): the groups reference each other in 63 places. `forge-workloads` and `forge-stacks` stay two crates as the working choice, with 24 references between them (13 and 11) once Swarm cluster membership (`swarm.rs`: join, leave, drain, tokens) moves to `forge-nodes`. They reach each other through four ports: image pinning, the port-conflict check, registry access and Swarm cluster access. S11 confirms the boundary.
 
 ## D-209 Dependency checks run daily on `master`, and on pull requests only when dependency files change
 
@@ -1902,3 +1911,59 @@ many of them read:
 **Why.** Linking the official libduckdb was possible, but its linux-amd64 build needs an x86-64-v3 CPU, and downloading it adds four build crates. With sccache, a clean `dev` build of `forge-analytics-duckdb` fell from 476 s to 83 s.
 **Notes.** The cache is per profile and checkout path. A machine compiles DuckDB once.
 
+## D-212 Releases keep fat LTO (thin LTO measured)
+
+**Status.** Decided: keep fat LTO (2026-12-04, maintainer).
+**Decision.** The release profile stays `lto = "fat"`. One clean build of each at `1f3c051` (no sccache, 16 threads): thin LTO builds the five release packages in 26 min 49 s against 31 min 20 s (−14 %). Binaries grow 0.7–7 %: `forge-server` 49.3 → 51.4 MB, `forge-agent` 10.6 → 11.0 MB. `fleet-sim` with 20 agents shows no slowdown (API p50 14.4 vs 14.3 ms).
+**Why.** Refactor step B6: with DuckDB prebuilt, LTO is the release critical path. The runtime evidence covers 20 agents only, too few to trade runtime for build time.
+**Notes.** `fleet-sim` cannot run 50 or 1,000 agents: enrollment allows 20 a minute per address. Revisit once `fleet-sim` can run 50 and 1,000 agents again. Full figures in `design/plans/refactor-plan.md`, B6. Since 2026-12-05 it can (D-213, #177, #180): 50, 500 and 1,000 agents complete on Linux, figures in `src/forge/BENCHMARKS.md`. The decision is unchanged until thin LTO is measured at those sizes.
+
+## D-213 The enrollment limit per address is a config-file setting
+
+**Status.** In force.
+**Decision.** `[security.rate_limit] enroll_per_minute` sets the enrollment attempts allowed per client address per minute. The default stays 20 and the floor is 5. It is read from the config file only: no environment variable, API, console or CLI changes it. The server logs a warning at start-up when it is above 20.
+**Why.** The limit slows guessing of enrollment tokens. `fleet-sim` enrolls every agent from 127.0.0.1, so it could not run 50 or 1,000 agents (D-212).
+**Notes.** `fleet-sim` sets it in the config file it writes for its own server.
+
+## D-214 An idle heartbeat is held for a random 80–100 % of `heartbeat_hold_secs`
+
+**Status.** In force.
+**Decision.** The hub draws each idle hold at random between four fifths of `heartbeat_hold_secs` and all of it, 20 to 25 s by default (`agent_hub/hold.rs`). The longest hold is unchanged, so the agent's 90 s request timeout, `offline_after_secs` (90 s), the hub's "linked" window and observation freshness, which all derive from the maximum, are unaffected. No wire or agent change.
+**Why.** A push to every node (the names sync, a server restart) ends all held polls together; with a fixed hold the fleet then polled in step, and at 1,000 agents the server took every heartbeat in the same second, peaking at 340 % CPU every 25 s.
+**Notes.** Agent-side spreading (a short random wait after a command, a wider first reconnect) needs an agent release; see `design/plans/code-quality.md`.
+
+## D-215 Node revoke and remove take an inline authenticator code from any credential; service accounts need an elevated token
+
+**Status.** In force (2026-12-07, maintainer).
+**Decision.** `POST /servers/{id}/revoke` and `DELETE /servers/{id}` take the hostname and, from a caller with an authenticator, a fresh `totp_code` in the body, whatever the credential: console session, bearer token or API key. The code shares the person's step-up throttle. `POST /auth/step-up` refuses API keys: it upgrades a session, and a key cannot hold a session's MFA; keys get it only by being elevated (D-097). A service account has no authenticator, so where MFA is required its token must be elevated (#231).
+**Why.** The inline code confirms the one destructive action without a session upgrade, so automation run by a person can still revoke.
+**Notes.** Amended 2026-12-08 (maintainer): where MFA is required, a person with no authenticator is refused (`step_up_required`, audited) unless the session verified a passkey, as for the other MFA-guarded actions. Where MFA is not required, the hostname is the whole confirmation. A passkey-verified session passes without a fresh code: the rule every MFA-guarded action uses (maintainer, 2026-12-08). Turning MFA on leaves elevated keys made while it was off working; administrators review them (MFA guide). Both are product follow-ups in `design/plans/code-quality.md`.
+
+## D-216 REST bodies shared by the server and the CLI live in `forge-api-types`
+
+**Status.** In force (2026-12-08, maintainer).
+**Decision.** `crates/protocol/forge-api-types` holds the REST API's request and response structs: serde, plus `schemars::JsonSchema` behind a `schema` feature that only `forge-server` enables. No logic, no I/O, no dependency on `forge-store`, `axum` or `forge-server`. The CLI uses the same structs instead of its own copies; each type moves with a test that pins its JSON first.
+**Why.** R3 asks for one definition per body. D-077 keeps schemars out of `forge-core`, so the shared types needed a crate of their own.
+**Notes.** Handlers name a shared type as `forge_api_types::<module>::T`, so `build_routes.rs` gives it a schema.
+Amended in the refactor: forge-api-types may use forge-core's id and value types; schemars stays behind the `schema` feature.
+
+## D-217 A service crate may depend on a lower service crate
+
+**Status.** In force (2026-12-09, refactor S9).
+**Decision.** Besides `forge-core` ports, a service crate may use a service crate below it in a fixed order: `forge-telemetry` and `forge-remote`, then `forge-nodes`, then `forge-workloads` and `forge-stacks`. Never upwards, never in a cycle, and never an adapter or `forge-server`.
+**Why.** The node command helpers (`NodeRpc`, `NodeOps`) need `forge-proto` and `forge-jobs`, which `forge-core` must not take. The workloads and stacks jobs use them too; a shared crate for two types would add a crate without removing a dependency.
+**Notes.** S6 and S9 already depend this way. Revisit if the order ever needs an exception.
+Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (neither depends on another service crate), so `forge-nodes` may use them.
+
+## D-280 The console's linter runs from its own package, `src/console/lint`
+
+**Status.** In force.
+**Decision.** `npm run lint` runs ESLint 10 with typescript-eslint, `eslint-plugin-react-hooks` and `globals` (all MIT) from `src/console/lint/`, which has its own `package.json`, lock file and TypeScript 6. It also runs `lint/unused-exports.mjs`, which fails on a new export no module imports, against a baseline that only shrinks.
+**Why.** typescript-eslint needs TypeScript 6 or older, and the console builds with TypeScript 7, which has no JavaScript API. oxlint and knip were tried first; their prebuilt binaries need AVX2, so they cannot run on every developer machine.
+**Notes.** React Compiler rules of the hooks plugin are off for now; they flag the effects U4 and U7 remove.
+
+## D-281 Console unit tests run with Vitest in Node
+
+**Status.** In force.
+**Decision.** `npm test` in `src/console` runs Vitest (MIT), a dev dependency that reuses the Vite config. Tests are `*.test.ts` files next to the code and run in Node, with no DOM library: they cover pure logic, and stub `fetch`, `document` or `WebSocket` where the code touches them.
+**Why.** Vitest shares the build's transform, so tests need no second toolchain. A DOM environment (jsdom) and browser smoke tests wait until a test needs them.

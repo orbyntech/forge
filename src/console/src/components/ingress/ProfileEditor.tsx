@@ -1,9 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronRight, Cpu, Loader2, Rocket, Shield } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
-import { api, post } from "../../api/client";
 import { useInstallations, useInstallPackage, useServers } from "../../api/hooks";
+import { useApplyClusterProfile, useSaveClusterProfile } from "../../api/ingress";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Input, Select, UnsavedBar } from "../ui";
@@ -28,9 +27,9 @@ function Section({ title, summary, open, children }: { title: string; summary?: 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="grid items-center gap-x-4 gap-y-1 sm:grid-cols-[180px_1fr]">
-      <span className="text-[13px]">
+      <span className="text-sm-dense">
         {label}
-        {hint && <span className="block text-[11px] text-faint">{hint}</span>}
+        {hint && <span className="block text-2xs text-faint">{hint}</span>}
       </span>
       {children}
     </label>
@@ -39,7 +38,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
   return (
-    <label className="inline-flex items-center gap-1.5 text-[13px]">
+    <label className="inline-flex items-center gap-1.5 text-sm-dense">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {children}
     </label>
   );
@@ -69,15 +68,26 @@ const csv = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean
 const blankIngress = (mode: IngressMode = "standalone"): IngressSpec => ({ mode, edges: [], failover: "dns", vrrp: null, nginx: defaultNginx() });
 
 export function ProfileEditor({ clusterId, data }: { clusterId: string; data: ProfileResponse; name?: string }) {
-  const qc = useQueryClient();
   const toast = useToast();
   const installs = useInstallations().data ?? [];
   const install = useInstallPackage();
   const servers = useServers().data ?? [];
   const dnsNodes = servers.filter((n) => installs.some((i) => i.server_id === n.id && i.package === "powerdns" && i.status === "installed"));
   const saved = useMemo<ClusterProfile>(() => ({ ingress: data.profile?.ingress ?? null }), [data.profile]);
-  const [p, setP] = useState<ClusterProfile>(saved);
-  useEffect(() => setP(saved), [saved]);
+  const [p, setDraft] = useState<ClusterProfile>(saved);
+  // A refetch with a changed profile replaces the form only when it has no
+  // unsaved edits, or right after this editor saved (to show the stored form).
+  const [base, setBase] = useState(saved);
+  const [adoptNext, setAdoptNext] = useState(false);
+  if (saved !== base) {
+    setBase(saved);
+    setAdoptNext(false);
+    if (adoptNext || JSON.stringify(p) === JSON.stringify(base)) setDraft(saved);
+  }
+  const setP: typeof setDraft = (v) => {
+    setAdoptNext(false);
+    setDraft(v);
+  };
   const dirty = JSON.stringify(p) !== JSON.stringify(saved);
 
   const members = data.members;
@@ -106,21 +116,14 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
     setIngress({ edges: [...edges, { server_id: m.id, role: edges.some((e) => e.role === "primary") ? "backup" : "primary" }] });
   };
 
-  const save = useMutation({
-    mutationFn: () => api("PUT", `/api/v1/clusters/${clusterId}/profile`, p),
+  const save = useSaveClusterProfile(clusterId, {
     onSuccess: () => {
       toast("Profile saved. Apply pushes it to the edge nodes.");
-      void qc.invalidateQueries({ queryKey: ["cluster-profile", clusterId] });
+      setAdoptNext(true);
     },
     onError: (e) => toast(errorText(e), "error"),
   });
-  const apply = useMutation({
-    mutationFn: async () => {
-      await api("PUT", `/api/v1/clusters/${clusterId}/profile`, p);
-      return post<{ edges: Record<string, { status: string; error: string | null }>; dns: { error?: string; records: { status: string; name: string; error: string | null }[] } | null }>(
-        `/api/v1/clusters/${clusterId}/profile/apply`,
-      );
-    },
+  const apply = useApplyClusterProfile(clusterId, {
     onSuccess: (r) => {
       const failed = Object.entries(r.edges).filter(([, v]) => v.status !== "applied");
       const n = Object.keys(r.edges).length;
@@ -128,8 +131,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
       else if (r.dns && (r.dns.error || r.dns.records.some((x) => x.status !== "succeeded")))
         toast(`Edges applied; DNS: ${r.dns.error ?? r.dns.records.find((x) => x.status !== "succeeded")?.error ?? "not finished"}`, "error");
       else toast(`Applied to ${n} edge node${n === 1 ? "" : "s"}${r.dns ? ` · ${r.dns.records.length} DNS record${r.dns.records.length === 1 ? "" : "s"} published` : ""}`);
-      void qc.invalidateQueries({ queryKey: ["cluster-profile", clusterId] });
-      void qc.invalidateQueries({ queryKey: ["cluster-live", clusterId] });
+      setAdoptNext(true);
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -163,7 +165,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
               role="radio"
               aria-checked={ingress?.mode === m.id}
               onClick={() => setMode(m.id)}
-              className={`rounded-md px-3 py-1.5 text-[13px] transition ${ingress?.mode === m.id ? "bg-panel font-medium text-accent shadow-sm" : "text-muted hover:text-fg"}`}
+              className={`rounded-md px-3 py-1.5 text-sm-dense transition ${ingress?.mode === m.id ? "bg-panel font-medium text-accent shadow-sm" : "text-muted hover:text-fg"}`}
             >
               {m.title}
             </button>
@@ -186,7 +188,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
             {members.map((m) => {
               const edge = ingress.edges.find((e) => e.server_id === m.id);
               return (
-                <div key={m.id} className={`flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] ${edge ? "bg-accent-soft/40" : ""}`}>
+                <div key={m.id} className={`flex items-center gap-2.5 px-2.5 py-1.5 text-sm-dense ${edge ? "bg-accent-soft/40" : ""}`}>
                   <input type="checkbox" checked={!!edge} onChange={() => toggleEdge(m)} aria-label={`Use ${m.name} as an edge`} />
                   <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
                   {edge ? (
@@ -283,7 +285,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
                 </Toggle>
               )}
               {ingress.edges.some((e) => !e.public_ip) && <p className="text-xs text-warn">Set the public IP of every edge (Edge nodes above).</p>}
-              <p className="text-[11px] text-faint">Zones, nameservers and other records are yours to manage on the DNS page; Forge only writes the endpoint records.</p>
+              <p className="text-2xs text-faint">Zones, nameservers and other records are yours to manage on the DNS page; Forge only writes the endpoint records.</p>
             </>
           )}
           {needsVrrp && (
@@ -319,12 +321,12 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
                 ["Rate limit (req/s per IP, 0 = off)", "rate_limit", 0],
               ] as const
             ).map(([label, key, min]) => (
-              <label key={key} className="flex items-center justify-between gap-3 text-[13px]">
+              <label key={key} className="flex items-center justify-between gap-3 text-sm-dense">
                 <span className="text-muted">{label}</span>
                 <Input className="h-8 w-28" type="number" min={min} value={ingress.nginx[key]} onChange={(e) => setNginx({ [key]: Number(e.target.value) })} />
               </label>
             ))}
-            <label className="flex items-center justify-between gap-3 text-[13px]">
+            <label className="flex items-center justify-between gap-3 text-sm-dense">
               <span className="text-muted">Access log</span>
               <Select className="h-8 w-28" value={ingress.nginx.access_log} onChange={(e) => setNginx({ access_log: e.target.value as NginxSettings["access_log"] })}>
                 <option value="combined">Combined</option>
@@ -345,9 +347,9 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
                 <Input className="font-mono" value={ingress.nginx.real_ip_from.join(", ")} onChange={(e) => setNginx({ real_ip_from: csv(e.target.value) })} placeholder="10.0.0.0/8" />
               </Row>
               <div className="space-y-1">
-                <span className="text-[13px]">Custom http {"{}"} directives</span>
+                <span className="text-sm-dense">Custom http {"{}"} directives</span>
                 <CodeField lang="nginx" minLines={4} value={ingress.nginx.custom} onChange={(custom) => setNginx({ custom })} placeholder="proxy_buffers 16 16k;" />
-                <p className="text-[11px] text-faint">Checked with nginx -t on every edge; the previous config comes back if the check fails.</p>
+                <p className="text-2xs text-faint">Checked with nginx -t on every edge; the previous config comes back if the check fails.</p>
               </div>
             </div>
           </details>
@@ -355,7 +357,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
       )}
 
       {missing.length > 0 && (
-        <div className="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[13px]">
+        <div className="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm-dense">
           <AlertTriangle className="size-4 shrink-0 text-warn" />
           <span className="flex-1">Missing: {missing.map((m) => `${m.pkg} on ${nameOf(m.server)}`).join(", ")}</span>
           <Button disabled={install.isPending} onClick={installMissing}>
@@ -369,7 +371,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
           <span className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted">
             <Shield className="size-3.5 shrink-0" /> Applying needs an MFA session; changes are audited.
           </span>
-          <Button variant="primary" disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate()}>
+          <Button variant="primary" disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate(p)}>
           {apply.isPending ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />} {apply.isPending ? "Applying…" : "Apply"}
         </Button>
         </div>
@@ -379,8 +381,8 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
         summary={<span className="text-muted">Applying needs an MFA session.</span>}
         onDiscard={() => setP(saved)}
         saving={save.isPending}
-        onSave={() => save.mutate()}
-        extra={<Button  disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate()}>
+        onSave={() => save.mutate(p)}
+        extra={<Button  disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate(p)}>
           {apply.isPending ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />} {apply.isPending ? "Applying…" : "Save & apply"}
         </Button>}
       />

@@ -1,8 +1,9 @@
 import { Activity, Globe } from "lucide-react";
 
 import { IpTag } from "../IpTag";
-import { bytesRate, useTraffic } from "../Traffic";
-import { Badge, Empty, Status, ago } from "../ui";
+import { useTraffic } from "../../api/traffic";
+import { bytesRate } from "../Traffic";
+import { Badge, Empty, Status, ago, Meter } from "../ui";
 import type { LiveResponse, ProfileResponse } from "./types";
 
 /**
@@ -33,7 +34,7 @@ export function Health({ data, live, clusterId }: { data: ProfileResponse; live?
           <span className="font-medium">Load</span>
           <span className="ml-auto text-xs text-muted">Through the edges, last minute · refreshed every 15 s</span>
         </div>
-        <div className="grid gap-4 p-3.5 text-[13px] md:grid-cols-2">
+        <div className="grid gap-4 p-3.5 text-sm-dense md:grid-cols-2">
           <div>
             <div className="mb-1.5 text-[10px] font-semibold tracking-widest text-faint uppercase">Edges (clients in / out)</div>
             {ingress.edges.map((e) => {
@@ -65,9 +66,7 @@ export function Health({ data, live, clusterId }: { data: ProfileResponse; live?
                     <span className="text-accent">→ {bytesRate(f.to_bps)}</span> · ← {bytesRate(f.from_bps)}
                   </span>
                 </div>
-                <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-panel-2">
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${((f.to_bps + f.from_bps) / peak) * 100}%` }} />
-                </div>
+                <Meter value={((f.to_bps + f.from_bps) / peak) * 100} className="mt-0.5 h-1" />
               </div>
             ))}
           </div>
@@ -84,7 +83,7 @@ export function Health({ data, live, clusterId }: { data: ProfileResponse; live?
             const nginx = live?.edges[e.server_id]?.state?.nginx;
             const inDns = !!e.public_ip && (dns?.addresses ?? []).includes(e.public_ip);
             return (
-              <div key={e.server_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 text-[13px]">
+              <div key={e.server_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 text-sm-dense">
                 <Status value={!h ? "pending" : h.healthy ? (h.streak ? "running" : "online") : "failed"} />
                 <span className="font-medium">{nameOf(e.server_id)}</span>
                 {ingress.mode === "active_standby" && <Badge tone={e.role === "primary" ? "accent" : "muted"}>{e.role}</Badge>}
@@ -112,7 +111,7 @@ export function Health({ data, live, clusterId }: { data: ProfileResponse; live?
           {dns?.error && <p className="px-3.5 py-2 text-xs text-bad">{dns.error}</p>}
           <div className="divide-y divide-line">
             {(dns?.records ?? []).map((r, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 text-[13px]">
+              <div key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 text-sm-dense">
                 <Status value={r.status === "succeeded" ? "online" : r.status === "failed" ? "failed" : "pending"} />
                 <span className="font-mono">{r.name}</span>
                 {r.type && <Badge>{r.type}</Badge>}

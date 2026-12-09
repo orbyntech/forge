@@ -7,10 +7,9 @@ use std::time::Duration;
 use anyhow::Context;
 use forge_audit::{AuditLog, AuditSigner};
 use forge_authz::{CedarAuthorizer, PolicyEngine};
-use forge_core::model::RoleBinding;
 use forge_core::ports::{Authorizer, RoleBindingRepository};
-use forge_core::{Backoff, Clock, DomainResult, RoleBindingId, SystemClock};
-use forge_identity::oidc::{OidcConfig, OidcProvider, OpenIdConnectProvider, PendingLogins};
+use forge_core::{Backoff, Clock, SystemClock};
+use forge_identity::oidc::{OidcConfig, OidcProvider, OpenIdConnectProvider};
 use forge_identity::{IdentityConfig, IdentityService};
 use forge_jobs::{EngineConfig, JobEngine, JobRegistry};
 use forge_pki::CertificateAuthority;
@@ -24,75 +23,44 @@ use tokio::sync::broadcast;
 use crate::agent_hub::CommandQueue;
 use crate::config::ServerConfig;
 use crate::events::ServerEvent;
-use crate::install::AgentDist;
-use crate::jobs::{AgentCommandJob, DiagnosticsJob, NodeBootstrapJob};
-use crate::throttle::LoginThrottle;
+use forge_nodes::agent_dist::AgentDist;
+use forge_nodes::jobs::agent_command::AgentCommandJob;
+use forge_nodes::jobs::diagnostics::DiagnosticsJob;
+use forge_nodes::jobs::node_bootstrap::NodeBootstrapJob;
 
 pub type AppState = Arc<Services>;
 
 /// All services, constructed once at start-up.
 #[derive(Debug)]
 pub struct Services {
-    pub config: ServerConfig,
-    pub store: Store,
+    /// Handles every area shares; `Services` dereferences to it.
+    pub platform: Arc<crate::platform::Platform>,
     pub policy: Arc<PolicyEngine>,
     pub authz: Arc<dyn Authorizer>,
     pub audit: Arc<AuditLog>,
     pub identity: IdentityService,
-    /// Passkeys (WebAuthn) for sign-in and step-up.
-    pub passkeys: forge_identity::passkeys::PasskeyService,
-    pub oidc: Option<Arc<dyn OidcProvider>>,
-    pub oidc_pending: PendingLogins,
-    /// Connector sign-ins waiting for consent (issue #6).
-    pub consents: crate::api::connectors::ConsentRequests,
-    /// Device sign-ins waiting for approval (RFC 8628).
-    pub device_requests: crate::api::device::DeviceRequests,
-    /// Per-connection limits on MCP tool calls.
-    pub mcp_limits: crate::api::mcp::McpLimits,
+    /// The sign-in area's state (S4): throttles, challenges, factors, OIDC.
+    pub sign_in: crate::api::areas::SignInState,
+    /// The connectors area's state (S4): OAuth, consent, device sign-in, MCP.
+    pub connectors: crate::api::areas::ConnectorsState,
     /// Open terminal and exec sessions (`forge sessions`, issue #5).
-    pub remote_sessions: crate::api::remote_sessions::RemoteSessions,
-    /// Serializes assigning, publishing and archiving access profiles, so an
-    /// assignment never stays linked to a revision or profile that changed
-    /// under it (D-086).
-    pub access_lock: tokio::sync::Mutex<()>,
-    /// Users whose every open stream (events) must end now, e.g. a disabled
-    /// service account.
-    pub signed_out: broadcast::Sender<forge_core::UserId>,
-    /// Open port tunnels (D-091).
-    pub tunnels: crate::tunnels::Tunnels,
+    pub remote_sessions: forge_remote::remote_sessions::RemoteSessions,
+    /// The access area's state (S4): profiles, assignments, groups.
+    pub access: crate::api::areas::AccessState,
     /// Nodes' Docker Engine API over mutual TLS (D-125).
-    pub docker: Arc<crate::docker_engine::DockerEngines>,
-    /// Releases and deployments of services (#73).
-    pub deploy: Arc<crate::deploy::DeployService>,
-    /// Container shells waiting for their node to dial back (D-114).
-    pub exec_streams: crate::container_exec::ExecStreams,
-    pub jobs: Arc<JobEngine>,
+    pub docker: Arc<forge_remote::docker_engine::DockerEngines>,
     /// Keeps services in their desired state (D-177).
     pub reconciler: Arc<crate::reconcile::ServiceReconciler>,
-    /// Plans and applies Compose-format services files (D-178).
-    pub service_files: Arc<crate::service_files::ServiceFiles>,
-    pub plugins: Arc<PluginHost>,
     pub ca: Arc<CertificateAuthority>,
     /// The control-plane key agents pin and its rotation (D-167).
-    pub agent_keys: Arc<crate::agent_keys::AgentKeys>,
-    pub signer: Arc<CommandSigner>,
-    pub hub: Arc<CommandQueue>,
-    pub clock: Arc<dyn Clock>,
+    pub agent_keys: Arc<forge_nodes::agent_keys::AgentKeys>,
     pub events: broadcast::Sender<ServerEvent>,
-    pub login_throttle: LoginThrottle,
-    /// Proof-of-work challenges for password sign-in (D-064).
-    pub login_challenges: crate::challenge::LoginChallenges,
-    /// Image CAPTCHA after failed sign-ins (T01).
-    pub captchas: crate::captcha::Captchas,
     pub envelope: Envelope,
     pub ssh: Arc<dyn forge_core::remote::RemoteConnector>,
     /// Signs short-lived user certificates for browser terminal sessions.
     pub ssh_ca: Arc<forge_ssh::SshUserCa>,
-    pub dist: Arc<AgentDist>,
-    /// What an agent update would do on each node.
-    pub agent_updates: Arc<crate::agent_update_overview::AgentUpdateOverview>,
     /// Live node metrics and connectivity results (in memory).
-    pub telemetry: Arc<crate::metrics::Telemetry>,
+    pub telemetry: Arc<forge_telemetry::metrics::Telemetry>,
     /// Reads from the analytics database, through the analytics worker
     /// (D-127, D-141).
     pub analytics: Arc<dyn forge_core::analytics::AnalyticsReader>,
@@ -101,70 +69,61 @@ pub struct Services {
     /// `[analytics] engine` is not `off`: a worker runs.
     pub analytics_enabled: bool,
     /// The analytics worker's control-socket client.
-    pub analytics_client: Arc<crate::analytics_worker::WorkerClient>,
+    pub analytics_client: Arc<forge_telemetry::analytics_worker::WorkerClient>,
     /// Runs and restarts the analytics worker.
-    pub analytics_worker: Arc<crate::analytics_worker::WorkerSupervisor>,
+    pub analytics_worker: Arc<forge_telemetry::analytics_worker::WorkerSupervisor>,
     /// Keeps the worker's node, service and key maps current.
-    pub analytics_maps: Arc<crate::analytics_worker::MapsPublisher>,
-    /// Service logs: ingest keys and the log console (D-128).
-    pub logs: Arc<crate::logs::Logs>,
-    /// Per-user saved log filters (signals).
-    pub log_signals: Arc<crate::log_signals::LogSignalService>,
-    /// Per-user pins in the console sidebar.
-    pub pins: Arc<crate::pins::PinService>,
+    pub analytics_maps: Arc<forge_telemetry::analytics_worker::MapsPublisher>,
+    /// The remote-access area's state (S4): tunnels, terminals, Docker.
+    pub remote: crate::api::areas::RemoteState,
+    /// The telemetry area's state (S4): logs, metrics, analytics settings.
+    pub telemetry_area: crate::api::areas::TelemetryState,
     /// Logs and metrics of every Docker container on the nodes.
-    pub container_telemetry: Arc<crate::container_telemetry::ContainerTelemetry>,
-    /// Analytics settings changed at runtime (D-136).
-    pub analytics_control: Arc<crate::analytics_control::AnalyticsControl>,
+    pub container_telemetry: Arc<forge_telemetry::container_telemetry::ContainerTelemetry>,
     /// Observations: validation, freshness and transitions (D-085).
     pub health: forge_health::ObservationRecorder,
-    /// File explorer: roots, authorization, uploads and audit (API and SFTP).
-    pub files: Arc<forge_files::FileService>,
+    /// The file explorer's state (S4): files on nodes and SFTP grants.
+    pub files_area: crate::api::areas::FilesState,
     /// Docker Swarm in Swarm clusters (D-154).
-    pub swarm: Arc<crate::swarm::SwarmService>,
-    /// Stacks, secrets, configs and networks of Swarm clusters (D-171).
-    pub swarm_stacks: Arc<crate::swarm_stacks::SwarmStacks>,
+    pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     /// `[security.access]`, parsed once (D-161).
     pub access_lists: crate::net_access::Lists,
-    /// API-wide rate limits per client address (D-161).
-    /// Agent downloads streaming at once (public, large).
-    pub downloads: Arc<tokio::sync::Semaphore>,
     /// Agent enrollment attempts per client address.
     pub enroll_attempts: crate::rate_limit::Windows<std::net::IpAddr>,
+    /// API-wide rate limits per client address (D-161).
     pub limiter: crate::net_access::Limiter,
-    /// Deploy webhooks (D-159).
-    pub webhooks: Arc<crate::webhooks::WebhookService>,
     /// Container registries and their sealed credentials (D-158).
     pub registries: Arc<crate::registries::RegistryService>,
-    /// Docker images, volumes and networks on nodes (D-157).
-    pub docker_resources: Arc<crate::docker_resources::DockerResources>,
-    /// Ingress endpoint checks: static roots and basic-auth users (D-169).
-    pub endpoints: Arc<crate::endpoints::EndpointService>,
     /// RustFS containers on nodes, settings after install, IAM (D-170).
-    /// Adopting a running container as a service (D-180).
-    pub service_adopt: Arc<crate::service_adopt::AdoptService>,
     /// Adopts the containers of removed object stores (D-180).
     pub store_upgrade: Arc<crate::store_upgrade::StoreUpgrade>,
-    /// Vault-backed header values for health checks, handed to nodes (D-111).
-    pub health_secrets: crate::health_secrets::HealthSecrets,
-    /// Alarm notifications: channels, policies and delivery (D-110), and
-    /// silences (`notifier.silences`, D-112).
-    pub notifier: forge_alerts::notify::Notifier,
-    /// The SMTP server Forge sends account mail through (#57).
-    pub system_email: crate::system_email::SystemEmail,
-    /// Forgot-password links by email (#57).
-    pub password_recovery: crate::password_recovery::PasswordRecovery,
-    /// Forgot-password requests per sign-in name and per client address.
-    pub password_reset_requests: crate::rate_limit::Windows<String>,
-    /// SFTP gateway host key (`None` when the gateway is disabled).
-    pub sftp_host_key: Option<Arc<forge_file_gateway::HostKey>>,
-    /// Address the SFTP gateway actually listens on (set at start).
-    pub sftp_bound: std::sync::OnceLock<std::net::SocketAddr>,
-    /// The console address used in links people follow: the runtime setting
-    /// `server.public_address`, else `public_url` (D-120).
-    pub public_address: forge_core::public_address::PublicAddress,
-    /// Hosts the console answers on (`server.allowed_hosts`, D-167).
-    pub allowed_hosts: forge_core::allowed_hosts::AllowedHosts,
+    /// The ingress area's state (S4): sites, routing, certificates.
+    pub ingress: crate::api::areas::IngressState,
+    /// The tenancy area's state (S4): users, workspaces, bindings, projects.
+    pub tenancy: crate::api::areas::TenancyState,
+    /// The stacks area's state (S4): Compose and Swarm stacks.
+    pub stacks: crate::api::areas::StacksState,
+    /// The workloads area's state (S4): services, releases, registries,
+    /// webhooks and Docker resources.
+    pub workloads: crate::api::areas::WorkloadsState,
+    /// The nodes area's state (S4): servers, facts, names, agents, fabric.
+    pub nodes: crate::api::areas::NodesState,
+    /// The health and alerting area's state (S4): alerts, notifications,
+    /// silences, observations, service health checks.
+    pub health_area: crate::api::areas::HealthState,
+    /// The administration area's state (S4): settings, plugins, the vault,
+    /// jobs, audit and the other modules that stay in `forge-server`.
+    pub admin: crate::api::areas::AdminState,
+}
+
+impl std::ops::Deref for Services {
+    type Target = crate::platform::Platform;
+
+    /// The shared handles, so `state.store` and helpers that take
+    /// `&Platform` work on the whole server state too.
+    fn deref(&self) -> &crate::platform::Platform {
+        &self.platform
+    }
 }
 
 impl Services {
@@ -208,15 +167,18 @@ impl Services {
             );
         }
 
-        let tuning_defaults = crate::analytics_tuning::from_config(&config);
-        let tuning_overrides = crate::analytics_tuning::load(&store).await?;
+        let tuning_defaults = config.analytics.tuning();
+        let tuning_overrides = forge_telemetry::analytics_tuning::load(&store).await?;
         let (tuning_tx, tuning_rx) = tokio::sync::watch::channel(tuning_defaults.with(&tuning_overrides));
         let worker_config = analytics_worker_config(&config, *tuning_rx.borrow()).context("analytics settings")?;
         let analytics_enabled = worker_config.is_some();
-        let analytics_client =
-            Arc::new(crate::analytics_worker::WorkerClient::new(analytics_enabled, tuning_rx.clone(), clock.clone()));
+        let analytics_client = Arc::new(forge_telemetry::analytics_worker::WorkerClient::new(
+            analytics_enabled,
+            tuning_rx.clone(),
+            clock.clone(),
+        ));
         let envelope = Envelope::new(Arc::new(LocalKeyProvider::load_or_create(&data.join("keys/master.key"))?));
-        let logs = Arc::new(crate::logs::Logs::new(crate::logs::LogsDeps {
+        let logs = Arc::new(forge_telemetry::logs::Logs::new(forge_telemetry::logs::LogsDeps {
             keys: Arc::new(store.clone()),
             apps: Arc::new(store.clone()),
             servers: Arc::new(store.clone()),
@@ -224,10 +186,11 @@ impl Services {
             clock: clock.clone(),
             envelope: envelope.clone(),
         }));
-        let log_signals = Arc::new(crate::log_signals::LogSignalService::new(crate::log_signals::SignalDeps {
-            signals: Arc::new(store.clone()),
-            clock: clock.clone(),
-        }));
+        let log_signals =
+            Arc::new(forge_telemetry::log_signals::LogSignalService::new(forge_telemetry::log_signals::SignalDeps {
+                signals: Arc::new(store.clone()),
+                clock: clock.clone(),
+            }));
         let pins = Arc::new(crate::pins::PinService::new(crate::pins::PinDeps {
             pins: Arc::new(store.clone()),
             projects: Arc::new(store.clone()),
@@ -237,17 +200,20 @@ impl Services {
             clusters: Arc::new(store.clone()),
             clock: clock.clone(),
         }));
-        let container_telemetry =
-            Arc::new(crate::container_telemetry::ContainerTelemetry::new(crate::container_telemetry::TelemetryDeps {
+        let container_telemetry = Arc::new(forge_telemetry::container_telemetry::ContainerTelemetry::new(
+            forge_telemetry::container_telemetry::TelemetryDeps {
                 settings: Arc::new(store.clone()),
                 clock: clock.clone(),
                 analytics_enabled,
-            }));
-        let analytics_maps = Arc::new(crate::analytics_worker::MapsPublisher::new(crate::analytics_worker::MapsDeps {
-            servers: Arc::new(store.clone()),
-            services: Arc::new(store.clone()),
-            keys: Arc::new(store.clone()),
-        }));
+            },
+        ));
+        let analytics_maps = Arc::new(forge_telemetry::analytics_worker::MapsPublisher::new(
+            forge_telemetry::analytics_worker::MapsDeps {
+                servers: Arc::new(store.clone()),
+                services: Arc::new(store.clone()),
+                keys: Arc::new(store.clone()),
+            },
+        ));
 
         // Tunnel sockets live in memory: rows still open are from before this
         // start and are closed as such (D-100).
@@ -270,7 +236,7 @@ impl Services {
 
         // Access profiles (D-086): built-ins equal to their roles, then every
         // active profile's latest revision and every unexpired assignment.
-        crate::access::load(&store, &policy, clock.now()).await?;
+        forge_identity::access::load(&store, policy.as_ref(), clock.now()).await?;
         let authz: Arc<dyn Authorizer> = Arc::new(CedarAuthorizer::new(policy.clone(), Arc::new(store.clone())));
 
         let audit = Arc::new(AuditLog::new(
@@ -284,8 +250,8 @@ impl Services {
 
         // The control-plane key agents pin (D-167): made by `init` or on the
         // first start after an upgrade.
-        let (agent_keys, keys_created) = crate::agent_keys::AgentKeys::load_or_create(
-            crate::agent_keys::AgentKeysDeps {
+        let (agent_keys, keys_created) = forge_nodes::agent_keys::AgentKeys::load_or_create(
+            forge_nodes::agent_keys::AgentKeysDeps {
                 settings: Arc::new(store.clone()),
                 envelope: envelope.clone(),
                 ca: ca.clone(),
@@ -302,7 +268,7 @@ impl Services {
         if keys_created {
             let ev = forge_core::model::AuditEvent::new(
                 "system:forge",
-                crate::agent_keys::AUDIT_KEY_CREATE,
+                forge_nodes::agent_keys::AUDIT_KEY_CREATE,
                 forge_core::EntityRef::platform(),
                 forge_core::model::AuditOutcome::Success,
             )
@@ -315,18 +281,23 @@ impl Services {
             attach_agent_listener(w, &config, &ca, &agent_keys);
         }
 
-        let analytics_worker =
-            Arc::new(crate::analytics_worker::WorkerSupervisor::new(crate::analytics_worker::SupervisorDeps {
+        let analytics_worker = Arc::new(forge_telemetry::analytics_worker::WorkerSupervisor::new(
+            forge_telemetry::analytics_worker::SupervisorDeps {
                 config: worker_config,
                 client: analytics_client.clone(),
                 maps: analytics_maps.clone(),
                 audit: audit.clone(),
                 clock: clock.clone(),
                 tuning: tuning_rx,
-            }));
-        let analytics_control =
-            Arc::new(crate::analytics_control::AnalyticsControl::new(crate::analytics_control::ControlDeps {
-                engine: if analytics_enabled { config.analytics.engine } else { crate::config::AnalyticsEngine::Off },
+            },
+        ));
+        let analytics_control = Arc::new(forge_telemetry::analytics_control::AnalyticsControl::new(
+            forge_telemetry::analytics_control::ControlDeps {
+                engine: if analytics_enabled {
+                    config.analytics.engine
+                } else {
+                    forge_telemetry::analytics_engine::AnalyticsEngine::Off
+                },
                 defaults: tuning_defaults,
                 overrides: tuning_overrides,
                 tx: tuning_tx,
@@ -334,7 +305,8 @@ impl Services {
                 clock: clock.clone(),
                 worker: analytics_client.clone(),
                 supervisor: analytics_worker.clone(),
-            }));
+            },
+        ));
 
         let identity_config = IdentityConfig {
             oidc_auto_provision: config.oidc.as_ref().is_some_and(|o| o.auto_provision),
@@ -372,7 +344,7 @@ impl Services {
         let ssh_ca = Arc::new(forge_ssh::SshUserCa::load_or_create(&data.join("keys/ssh_user_ca"))?);
         let hub = Arc::new(CommandQueue::new());
 
-        let dist = Arc::new(AgentDist::scan(&config.agent_dist_dir()));
+        let dist = Arc::new(AgentDist::scan(&config.agent_dist_dir(), crate::VERSION));
         let mut registry = JobRegistry::new();
         registry.register(Arc::new(AgentCommandJob {
             hub: hub.clone(),
@@ -387,7 +359,7 @@ impl Services {
         }));
         registry.register(Arc::new(DiagnosticsJob));
         let rollout_engine = Arc::new(std::sync::OnceLock::new());
-        registry.register(Arc::new(crate::jobs::agent_rollout::AgentRolloutJob {
+        registry.register(Arc::new(forge_nodes::jobs::agent_rollout::AgentRolloutJob {
             engine: rollout_engine.clone(),
             jobs: Arc::new(store.clone()),
             poll: Duration::from_millis(config.jobs.poll_ms.max(200) * 4),
@@ -396,13 +368,13 @@ impl Services {
             servers: Arc::new(store.clone()),
             batch_deadline: config.update.agent_batch_timeout(),
         }));
-        registry.register(Arc::new(crate::jobs::agent_update::AgentUpdateJob {
+        registry.register(Arc::new(forge_nodes::jobs::agent_update::AgentUpdateJob {
             hub: hub.clone(),
             signer: signer.clone(),
             servers: Arc::new(store.clone()),
             dist: dist.clone(),
             clock: clock.clone(),
-            download: crate::jobs::agent_update::DownloadBase {
+            download: forge_nodes::jobs::agent_update::DownloadBase {
                 node_public_url: config.node_public_url.clone(),
                 address: public_address.clone(),
             },
@@ -434,8 +406,9 @@ impl Services {
             logs: logs.clone(),
         });
         registry.register(app_job.clone());
-        let node_rpc = crate::node_rpc::NodeRpc { hub: hub.clone(), signer: signer.clone(), clock: clock.clone() };
-        let endpoints = Arc::new(crate::endpoints::EndpointService { files: Arc::new(store.clone()) });
+        let node_rpc =
+            forge_nodes::node_rpc::NodeRpc { hub: hub.clone(), signer: signer.clone(), clock: clock.clone() };
+        let endpoints = Arc::new(forge_ingress::endpoints::EndpointService { files: Arc::new(store.clone()) });
         let docker_resources = Arc::new(crate::docker_resources::DockerResources {
             rpc: node_rpc.clone(),
             servers: Arc::new(store.clone()),
@@ -468,7 +441,7 @@ impl Services {
             per_hook: crate::webhooks::Windows::default(),
             per_ip: crate::webhooks::Windows::default(),
         });
-        let swarm = Arc::new(crate::swarm::SwarmService {
+        let swarm = Arc::new(forge_nodes::swarm::SwarmService {
             swarms: Arc::new(store.clone()),
             servers: Arc::new(store.clone()),
             clusters: Arc::new(store.clone()),
@@ -481,7 +454,7 @@ impl Services {
             clock: clock.clone(),
             node_cache: std::sync::Mutex::default(),
         });
-        let node_ops = crate::jobs::node_op::NodeOps {
+        let node_ops = forge_nodes::jobs::node_op::NodeOps {
             hub: hub.clone(),
             signer: signer.clone(),
             servers: Arc::new(store.clone()),
@@ -516,7 +489,7 @@ impl Services {
             ops: node_ops.clone(),
             registries: registries.clone(),
         }));
-        let docker = Arc::new(crate::docker_engine::DockerEngines::new(
+        let docker = Arc::new(forge_remote::docker_engine::DockerEngines::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
             envelope.clone(),
@@ -531,7 +504,7 @@ impl Services {
             envelope: envelope.clone(),
             registries: registries.clone(),
         }));
-        let swarm_stacks = Arc::new(crate::swarm_stacks::SwarmStacks {
+        let swarm_stacks = Arc::new(forge_stacks::swarm_stacks::SwarmStacks {
             swarm: swarm.clone(),
             stacks: Arc::new(store.clone()),
             tenancy: Arc::new(store.clone()),
@@ -545,35 +518,32 @@ impl Services {
             envelope: envelope.clone(),
             stats_cache: std::sync::Mutex::default(),
         });
-        registry.register(Arc::new(crate::jobs::swarm_stack::SwarmStackJob {
-            ops: node_ops.clone(),
-            stacks: swarm_stacks.clone(),
-            store: Arc::new(store.clone()),
-            swarms: Arc::new(store.clone()),
-        }));
         registry.register(Arc::new(crate::jobs::docker_op::DockerOpJob {
             ops: node_ops.clone(),
             registries: registries.clone(),
         }));
-        registry.register(Arc::new(crate::jobs::swarm::SwarmMemberJob {
+        registry.register(Arc::new(forge_nodes::jobs::swarm::SwarmMemberJob {
             ops: node_ops.clone(),
             swarms: Arc::new(store.clone()),
             envelope: envelope.clone(),
         }));
 
         for enable in [true, false] {
-            let link = crate::jobs::docker_endpoint::NodeLink { ops: node_ops.clone(), engines: docker.clone() };
+            let link = forge_nodes::jobs::docker_endpoint::NodeLink { ops: node_ops.clone(), engines: docker.clone() };
 
             if enable {
-                registry.register(Arc::new(crate::jobs::docker_endpoint::DockerEndpointEnableJob { link }));
+                registry.register(Arc::new(forge_nodes::jobs::docker_endpoint::DockerEndpointEnableJob { link }));
             } else {
-                registry.register(Arc::new(crate::jobs::docker_endpoint::DockerEndpointDisableJob { link }));
+                registry.register(Arc::new(forge_nodes::jobs::docker_endpoint::DockerEndpointDisableJob { link }));
             }
         }
 
-        registry.register(Arc::new(crate::jobs::StackJob {
+        let stack_rollout_engine = Arc::new(std::sync::OnceLock::new());
+
+        for handler in forge_stacks::jobs::handlers(forge_stacks::jobs::JobPorts {
             hub: hub.clone(),
             signer: signer.clone(),
+            ops: node_ops.clone(),
             servers: Arc::new(store.clone()),
             clusters: Arc::new(store.clone()),
             fabrics: Arc::new(store.clone()),
@@ -582,19 +552,20 @@ impl Services {
             forge_dns: config.dns.second_tier(),
             tenancy: Arc::new(store.clone()),
             stacks: Arc::new(store.clone()),
-            apps: Arc::new(store.clone()),
+            services: Arc::new(store.clone()),
+            job_records: Arc::new(store.clone()),
+            swarms: Arc::new(store.clone()),
+            swarm_stacks: swarm_stacks.clone(),
             envelope: envelope.clone(),
             clock: clock.clone(),
             registries: registries.clone(),
-        }));
-        let stack_rollout_engine = Arc::new(std::sync::OnceLock::new());
-        registry.register(Arc::new(crate::jobs::stack_rollout::StackRolloutJob {
             engine: stack_rollout_engine.clone(),
-            jobs: Arc::new(store.clone()),
-            stacks: Arc::new(store.clone()),
-            poll: Duration::from_secs(1),
-        }));
-        registry.register(Arc::new(crate::jobs::PackageJob {
+            rollout_poll: Duration::from_secs(1),
+        }) {
+            registry.register(handler);
+        }
+
+        registry.register(Arc::new(forge_nodes::jobs::package::PackageJob {
             hub: hub.clone(),
             signer: signer.clone(),
             servers: Arc::new(store.clone()),
@@ -620,6 +591,7 @@ impl Services {
             node_agent_url: config.node_agent_url().to_owned(),
             clock: clock.clone(),
             online_timeout: Duration::from_secs(120),
+            console: crate::api::onboarding::push_job,
         }));
         let jobs = Arc::new(JobEngine::new(
             Arc::new(store.clone()),
@@ -650,7 +622,7 @@ impl Services {
             jobs: jobs.clone(),
         }));
         let _ = stack_rollout_engine.set(jobs.clone());
-        let telemetry = Arc::new(crate::metrics::Telemetry::default());
+        let telemetry = Arc::new(forge_telemetry::metrics::Telemetry::default());
         let service_files = Arc::new(crate::service_files::ServiceFiles {
             services: Arc::new(store.clone()),
             servers: Arc::new(store.clone()),
@@ -700,7 +672,7 @@ impl Services {
             Arc::new(store.clone()),
             authz.clone(),
             audit.clone(),
-            Arc::new(crate::file_transport::HubFileTransport {
+            Arc::new(forge_remote::file_transport::HubFileTransport {
                 signer: signer.clone(),
                 hub: hub.clone(),
                 clock: clock.clone(),
@@ -715,17 +687,18 @@ impl Services {
             files
         });
 
-        let health_secrets = crate::health_secrets::HealthSecrets::new(crate::health_secrets::Ports {
-            apps: Arc::new(store.clone()),
-            authority: Arc::new(store.clone()),
-            vault: Arc::new(store.clone()),
-            users: Arc::new(store.clone()),
-            bindings: Arc::new(store.clone()),
-            authz: authz.clone(),
-            audit: audit.clone(),
-            envelope: envelope.clone(),
-            clock: clock.clone(),
-        });
+        let health_secrets =
+            Arc::new(forge_health::health_secrets::HealthSecrets::new(forge_health::health_secrets::Ports {
+                apps: Arc::new(store.clone()),
+                authority: Arc::new(store.clone()),
+                vault: Arc::new(store.clone()),
+                users: Arc::new(store.clone()),
+                bindings: Arc::new(store.clone()),
+                authz: authz.clone(),
+                audit: audit.clone(),
+                envelope: envelope.clone(),
+                clock: clock.clone(),
+            }));
         let health = forge_health::ObservationRecorder::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -736,23 +709,23 @@ impl Services {
             store: Arc::new(store.clone()),
             alerts: Arc::new(store.clone()),
             transport: Arc::new(
-                crate::notifying::HttpTransport::new(crate::notifying::target_rules(&config.alerts))
+                forge_alerts::notifying::HttpTransport::new(config.alerts.target_rules())
                     .context("creating the notification HTTP client")?,
             ),
-            mail: Arc::new(crate::notify_mail::SmtpMailer::new(
-                crate::notifying::target_rules(&config.alerts),
+            mail: Arc::new(forge_alerts::notify_mail::SmtpMailer::new(
+                config.alerts.target_rules(),
                 &public_address.get(),
             )),
-            secrets: Arc::new(crate::notifying::VaultSecrets {
+            secrets: Arc::new(forge_alerts::notifying::VaultSecrets {
                 vault: Arc::new(store.clone()),
                 envelope: envelope.clone(),
             }),
-            names: Arc::new(crate::notifying::StoreNames {
+            names: Arc::new(forge_alerts::notifying::StoreNames {
                 servers: Arc::new(store.clone()),
                 apps: Arc::new(store.clone()),
             }),
             clock: clock.clone(),
-            config: crate::notifying::notify_config(&config.alerts, public_address.clone()),
+            config: config.alerts.notify_config(public_address.clone(), forge_alerts::notifying::LEASE),
             pauses: forge_alerts::notify::ChannelPauses::default(),
             silences: forge_alerts::silence::Silences {
                 store: Arc::new(store.clone()),
@@ -767,10 +740,13 @@ impl Services {
                 resolver: Arc::new(store.clone()),
             },
         };
-        let system_email =
-            crate::system_email::SystemEmail::new(Arc::new(store.clone()), envelope.clone(), notifier.clone());
+        let system_email = forge_identity::system_email::SystemEmail::new(
+            Arc::new(store.clone()),
+            envelope.clone(),
+            Arc::new(notifier.clone()),
+        );
         let signed_out = broadcast::channel(64).0;
-        let password_recovery = crate::password_recovery::PasswordRecovery::new(
+        let password_recovery = forge_identity::password_recovery::PasswordRecovery::new(
             identity.clone(),
             system_email.clone(),
             audit.clone(),
@@ -778,49 +754,507 @@ impl Services {
             signed_out.clone(),
         );
         let (events, _) = broadcast::channel(1024);
-        let agent_updates = Arc::new(crate::agent_update_overview::AgentUpdateOverview::new(
+        let agent_updates = Arc::new(forge_nodes::agent_update_overview::AgentUpdateOverview::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
             dist.clone(),
         ));
-        let state = Arc::new(Self {
+        let remote_sessions = forge_remote::remote_sessions::RemoteSessions::default();
+        let platform = Arc::new(crate::platform::Platform {
             config,
             store,
+            clock,
+            jobs,
+            hub,
+            signer,
+            public_address,
+            allowed_hosts,
+        });
+        let sign_in = crate::api::areas::SignInState::new(crate::api::areas::SignInHandles {
+            config: platform.config.clone(),
+            clock: platform.clock.clone(),
+            users: Arc::new(platform.store.clone()),
+            api_keys: Arc::new(platform.store.clone()),
+            bindings: Arc::new(platform.store.clone()),
+            accounts: Arc::new(platform.store.clone()),
+            settings: Arc::new(platform.store.clone()),
+            admin_address: crate::public_address::AdminAddressSources::from_platform(&platform),
+            audit: audit.clone(),
+            authz: authz.clone(),
+            identity: identity.clone(),
+            passkeys,
+            oidc,
+            password_recovery,
+            remote_sessions: remote_sessions.clone(),
+        });
+        let access = crate::api::areas::AccessState::new(crate::api::areas::AccessHandles {
+            platform: platform.clone(),
+            policy: policy.clone(),
+            authz: authz.clone(),
+        });
+        let telemetry_area = crate::api::areas::TelemetryState::new(crate::api::areas::TelemetryArea {
+            clock: platform.clock.clone(),
+            hub: platform.hub.clone(),
+            node_jobs: platform.node_job_runner(),
+            telemetry: telemetry.clone(),
+            analytics: analytics_client.clone(),
+            logs,
+            log_signals,
+            container_telemetry: container_telemetry.clone(),
+            analytics_control,
+            nodes: Arc::new(forge_telemetry::telemetry_nodes::TelemetryNodes::new(
+                Arc::new(platform.store.clone()),
+                Arc::new(platform.store.clone()),
+                platform.config.node_agent_url(),
+            )),
+        });
+        let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
+            clock: platform.clock.clone(),
+            services: Arc::new(platform.store.clone()),
+            checks: Arc::new(forge_health::health_checks::HealthChecks {
+                services: Arc::new(platform.store.clone()),
+                observations: Arc::new(platform.store.clone()),
+                servers: Arc::new(platform.store.clone()),
+                fabrics: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
+            vault_use: crate::api::vault::VaultUse {
+                bindings: Arc::new(platform.store.clone()),
+                vault: Arc::new(platform.store.clone()),
+            },
+            notifier: notifier.clone(),
+            rules: Arc::new(forge_alerts::rules::AlertRules {
+                alerts: Arc::new(platform.store.clone()),
+                tenancy: Arc::new(platform.store.clone()),
+                servers: Arc::new(platform.store.clone()),
+                installations: Arc::new(platform.store.clone()),
+                certificates: Arc::new(platform.store.clone()),
+                observations: Arc::new(platform.store.clone()),
+                resolver: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+                max_per_workspace: platform.config.alerts.max_rules_per_workspace as usize,
+            }),
+            alarms: Arc::new(forge_alerts::alarms::Alarms {
+                alerts: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
+            observations: Arc::new(platform.store.clone()),
+            ingest: Arc::new(forge_health::health_ingest::HealthIngest::new(forge_health::health_ingest::Ports {
+                services: Arc::new(platform.store.clone()),
+                deployments: Arc::new(platform.store.clone()),
+                servers: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+                fabrics: Arc::new(platform.store.clone()),
+                live_address: forge_nodes::facts::live_address,
+                commands: platform.hub.clone(),
+                signer: platform.signer.clone(),
+                clock: platform.clock.clone(),
+                recorder: health.clone(),
+            })),
+            health_secrets: health_secrets.clone(),
+        });
+        let downloads = Arc::new(tokio::sync::Semaphore::new(16));
+        let packages = Arc::new(forge_nodes::packages::Packages {
+            servers: Arc::new(platform.store.clone()),
+            installations: Arc::new(platform.store.clone()),
+            jobs: platform.jobs.clone(),
+            clock: platform.clock.clone(),
+        });
+        let node_jobs: Arc<dyn forge_core::node_jobs::NodeJobs> = Arc::new(platform.node_job_runner());
+        let fabric_reconciler =
+            Arc::new(forge_nodes::fabric::FabricReconciler::new(forge_nodes::fabric::ReconcilerPorts {
+                fabrics: Arc::new(platform.store.clone()),
+                servers: Arc::new(platform.store.clone()),
+                clusters: Arc::new(platform.store.clone()),
+                tenancy: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+                addresses: platform.node_addresses(),
+                jobs: node_jobs.clone(),
+                error_message: |e| crate::api::node_job_error(e).message,
+                clock: platform.clock.clone(),
+            }));
+        let fabric = Arc::new(forge_nodes::fabric::Fabrics {
+            fabrics: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            settings: Arc::new(platform.store.clone()),
+            addresses: platform.node_addresses(),
+            suffix: forge_nodes::names::NameSuffix {
+                settings: Arc::new(platform.store.clone()),
+                configured: platform.config.names.suffix.clone(),
+            },
+            jobs: node_jobs,
+            clock: platform.clock.clone(),
+        });
+        let names = Arc::new(forge_nodes::names::Names::new(
+            forge_nodes::names::NamesPorts {
+                servers: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+                stacks: Arc::new(platform.store.clone()),
+                clusters: Arc::new(platform.store.clone()),
+                tenancy: Arc::new(platform.store.clone()),
+                fabrics: Arc::new(platform.store.clone()),
+                compose: Arc::new(crate::names::StackCompose),
+                hub: platform.hub.clone(),
+                signer: platform.signer.clone(),
+                clock: platform.clock.clone(),
+                live_address: forge_nodes::facts::live_address,
+            },
+            forge_nodes::names::NamesConfig {
+                enabled: platform.config.names.enabled,
+                containers: platform.config.names.containers,
+                upstream_forge_dns: platform.config.dns.second_tier().iter().map(ToString::to_string).collect(),
+                records_path: (!platform.config.dns.listen.is_empty()).then(|| platform.config.dns.records_path()),
+            },
+            forge_nodes::names::NameSuffix {
+                settings: Arc::new(platform.store.clone()),
+                configured: platform.config.names.suffix.clone(),
+            },
+        ));
+        let nodes = crate::api::areas::NodesState::new(crate::api::areas::NodesArea {
+            platform: platform.clone(),
+            servers: Arc::new(platform.store.clone()),
+            logins: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            cluster_profiles: Arc::new(platform.store.clone()),
+            fabrics: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            installations: Arc::new(platform.store.clone()),
+            settings: Arc::new(platform.store.clone()),
+            secrets: Arc::new(platform.store.clone()),
+            enrollment: Arc::new(platform.store.clone()),
+            users: Arc::new(platform.store.clone()),
+            tags: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            stacks: Arc::new(platform.store.clone()),
+            job_records: Arc::new(platform.store.clone()),
+            swarm_members: Arc::new(platform.store.clone()),
+            bindings: Arc::new(platform.store.clone()),
+            resolver: Arc::new(platform.store.clone()),
+            cluster_service: Arc::new(forge_nodes::clusters::Clusters {
+                clusters: Arc::new(platform.store.clone()),
+                cluster_profiles: Arc::new(platform.store.clone()),
+                fabrics: Arc::new(platform.store.clone()),
+                tenancy: Arc::new(platform.store.clone()),
+                swarm_members: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
+            enrolment: Arc::new(forge_nodes::enrolment::Enrolment {
+                tenancy: Arc::new(platform.store.clone()),
+                clusters: Arc::new(platform.store.clone()),
+                enrollment: Arc::new(platform.store.clone()),
+                ca: ca.clone(),
+                agent_keys: agent_keys.clone(),
+                clock: platform.clock.clone(),
+            }),
+            revocation: Arc::new(forge_nodes::revocation::Revocation {
+                servers: Arc::new(platform.store.clone()),
+                enrollment: Arc::new(platform.store.clone()),
+                accounts: Arc::new(platform.store.clone()),
+                identity: identity.clone(),
+                throttle: sign_in.login_throttle.clone(),
+                mfa_required: platform.config.mfa_required(),
+                clock: platform.clock.clone(),
+            }),
+            onboarding: Arc::new(forge_nodes::onboarding::Onboarding {
+                tenancy: Arc::new(platform.store.clone()),
+                clusters: Arc::new(platform.store.clone()),
+                secrets: Arc::new(platform.store.clone()),
+                envelope: envelope.clone(),
+                ssh: ssh.clone(),
+                jobs: platform.jobs.clone(),
+                clock: platform.clock.clone(),
+            }),
+            packages: packages.clone(),
+            package_updates: Arc::new(forge_nodes::package_updates::PackageUpdates {
+                installations: Arc::new(platform.store.clone()),
+                settings: Arc::new(platform.store.clone()),
+                users: Arc::new(platform.store.clone()),
+                job_records: Arc::new(platform.store.clone()),
+                packages: packages.clone(),
+                audit: audit.clone(),
+                clock: platform.clock.clone(),
+                error_message: |e| crate::error::ApiError::from(e).message,
+            }),
+            commands: Arc::new(forge_nodes::commands::NodeCommands {
+                servers: Arc::new(platform.store.clone()),
+                jobs: platform.jobs.clone(),
+            }),
+            fabric,
+            fabric_reconciler,
+            names,
+            audit: audit.clone(),
+            authz: authz.clone(),
+            identity: identity.clone(),
+            envelope: envelope.clone(),
+            ca: ca.clone(),
+            agent_keys: agent_keys.clone(),
+            dist: dist.clone(),
+            downloads,
+            agent_updates: Arc::new(forge_nodes::agent_updates::AgentUpdates {
+                overview: agent_updates,
+                servers: Arc::new(platform.store.clone()),
+                settings: Arc::new(platform.store.clone()),
+                users: Arc::new(platform.store.clone()),
+                job_records: Arc::new(platform.store.clone()),
+                authz: authz.clone(),
+                jobs: platform.jobs.clone(),
+                audit: audit.clone(),
+                clock: platform.clock.clone(),
+                concurrency: platform.config.jobs.concurrency,
+                error_message: |e| crate::error::ApiError::from(e).message,
+            }),
+            ssh: ssh.clone(),
+            ssh_ca: ssh_ca.clone(),
+            telemetry: telemetry.clone(),
+            swarm: swarm.clone(),
+            events: events.clone(),
+            analytics_maps: analytics_maps.clone(),
+            reconciler: reconciler.clone(),
+            sign_in: sign_in.clone(),
+        });
+        let ingress_profiles = Arc::new(forge_ingress::profiles::Profiles {
+            servers: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            profiles: Arc::new(platform.store.clone()),
+            sites: Arc::new(platform.store.clone()),
+            node_jobs: Arc::new(platform.node_job_runner()),
+            addresses: platform.node_addresses(),
+            audit: audit.clone(),
+            clock: platform.clock.clone(),
+            error_message: |e| crate::error::ApiError::from(e).message,
+        });
+        let ingress_routing = Arc::new(forge_ingress::routing::Routing {
+            fabrics: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            addresses: platform.node_addresses(),
+            deployments: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            swarms: Arc::new(platform.store.clone()),
+            sites: Arc::new(platform.store.clone()),
+            profiles: Arc::new(platform.store.clone()),
+        });
+        let sites = Arc::new(forge_ingress::sites::Sites {
+            sites: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            routing: ingress_routing.clone(),
+            profiles: ingress_profiles.clone(),
+            endpoints: endpoints.clone(),
+            node_jobs: Arc::new(platform.node_job_runner()),
+            audit: audit.clone(),
+            clock: platform.clock.clone(),
+        });
+        let ingress = crate::api::areas::IngressState::new(crate::api::areas::IngressArea {
+            clock: platform.clock.clone(),
+            audit: audit.clone(),
+            envelope: envelope.clone(),
+            endpoints,
+            certificates: Arc::new(forge_ingress::tls_certificates::Certificates::new(
+                Arc::new(platform.store.clone()),
+                Arc::new(platform.store.clone()),
+                platform.clock.clone(),
+                envelope.clone(),
+            )),
+            bindings: Arc::new(platform.store.clone()),
+            resolver: Arc::new(platform.store.clone()),
+            telemetry: telemetry.clone(),
+            profiles: ingress_profiles,
+            routing: ingress_routing,
+            sites,
+        });
+        let stacks = crate::api::areas::StacksState::new(crate::api::areas::StacksArea {
+            clock: platform.clock.clone(),
+            jobs: platform.jobs.clone(),
+            stacks: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            fabrics: Arc::new(platform.store.clone()),
+            files: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
+            job_records: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            settings: Arc::new(platform.store.clone()),
+            forge_dns: platform.config.dns.second_tier(),
+            vault: crate::api::vault::VaultUse {
+                bindings: Arc::new(platform.store.clone()),
+                vault: Arc::new(platform.store.clone()),
+            },
+            envelope: envelope.clone(),
+            swarm_stacks,
+            swarm: swarm.clone(),
+            registries: registries.clone(),
+            ingress: ingress.clone(),
+        });
+        let stack_plans: Arc<dyn forge_core::stacks::StackPlans> = Arc::new(forge_stacks::stack_plans::StackPlanner {
+            stacks: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            fabrics: Arc::new(platform.store.clone()),
+            files: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
+            forge_dns: platform.config.dns.second_tier(),
+            envelope: envelope.clone(),
+            jobs: platform.jobs.clone(),
+        });
+        let workloads = crate::api::areas::WorkloadsState::new(crate::api::areas::WorkloadsArea {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            envelope: envelope.clone(),
+            deploy,
+            service_files,
+            service_adopt,
+            docker_resources,
+            webhooks,
+            registries: registries.clone(),
+            stack_plans: stack_plans.clone(),
+            tag_watch: crate::tag_watch::TagWatchPorts {
+                clock: platform.clock.clone(),
+                settings: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
+                stacks: Arc::new(platform.store.clone()),
+                job_records: Arc::new(platform.store.clone()),
+                files: Arc::new(platform.store.clone()),
+                audit: audit.clone(),
+                jobs: platform.jobs.clone(),
+                registries: registries.clone(),
+                swarm: swarm.clone(),
+                stack_plans: stack_plans.clone(),
+            },
+            swarm: swarm.clone(),
+            analytics_maps: analytics_maps.clone(),
+            nodes: nodes.clone(),
+            stacks: stacks.clone(),
+            health: health_area.clone(),
+        });
+        let files_area = crate::api::areas::FilesState::new(crate::api::areas::FilesArea {
+            platform: platform.clone(),
+            files,
+            sftp_host_key,
+            sftp_bound: std::sync::OnceLock::new(),
+        });
+        let connectors = crate::api::areas::ConnectorsState::new(crate::api::areas::ConnectorsArea {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            identity: identity.clone(),
+            consents: crate::api::connectors::ConsentRequests::default(),
+            device_requests: crate::api::device::DeviceRequests::default(),
+            mcp_limits: crate::api::mcp::McpLimits::default(),
+            sign_in: sign_in.clone(),
+        });
+        let tenancy = crate::api::areas::TenancyState::new(crate::api::areas::TenancyArea {
+            platform: platform.clone(),
+            identity: identity.clone(),
+            policy: policy.clone(),
+            signed_out: signed_out.clone(),
+            remote_sessions: remote_sessions.clone(),
+        });
+        let admin = crate::api::areas::AdminState::new(crate::api::areas::AdminArea {
+            platform: platform.clone(),
+            audit: audit.clone(),
+            identity: identity.clone(),
+            envelope: envelope.clone(),
+            events: events.clone(),
+            plugins,
+            pins,
+            system_email,
+            sign_in: sign_in.clone(),
+            tenancy: tenancy.clone(),
+            remote_sessions: remote_sessions.clone(),
+            nodes: nodes.clone(),
+        });
+        let tunnels = forge_remote::tunnels::Tunnels::default();
+        let exec_streams = forge_remote::container_exec::ExecStreams::default();
+        let remote_nodes =
+            Arc::new(forge_remote::remote_nodes::RemoteNodes::new(forge_remote::remote_nodes::RemoteNodePorts {
+                servers: Arc::new(platform.store.clone()),
+                ssh_endpoints: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+                reach: Arc::new(crate::api::PlatformReach(platform.clone())),
+                clock: platform.clock.clone(),
+            }));
+        let links = Arc::new(forge_remote::tunnel_links::TunnelLinks::new(forge_remote::tunnel_links::LinkPorts {
+            registry: tunnels.clone(),
+            nodes: remote_nodes.clone(),
+            ssh_ca: ssh_ca.clone(),
+            signer: platform.signer.clone(),
+            commands: platform.hub.clone(),
+            clock: platform.clock.clone(),
+        }));
+        let remote = crate::api::areas::RemoteState::new(crate::api::areas::Remote {
+            clock: platform.clock.clone(),
+            tunnel_settings: platform.config.tunnels.clone(),
+            origins: crate::request_origin::OriginCheck {
+                allowed_hosts: platform.allowed_hosts.clone(),
+                public_address: platform.public_address.clone(),
+            },
+            jobs: platform.jobs.clone(),
+            ssh: ssh.clone(),
+            sign_ins: Arc::new(crate::auth::PlatformSignIns(platform.clone())),
+            nodes: remote_nodes.clone(),
+            ssh_ca: ssh_ca.clone(),
+            tunnel_service: Arc::new(forge_remote::tunnel_service::TunnelService::new(
+                tunnels.clone(),
+                forge_remote::tunnel_service::TunnelPorts {
+                    rows: Arc::new(platform.store.clone()),
+                    grants: Arc::new(platform.store.clone()),
+                    users: Arc::new(platform.store.clone()),
+                    sessions: Arc::new(platform.store.clone()),
+                    api_keys: Arc::new(platform.store.clone()),
+                    clock: platform.clock.clone(),
+                },
+            )),
+            targets: Arc::new(forge_remote::tunnel_targets::TunnelTargets::new(
+                forge_remote::tunnel_targets::TargetPorts {
+                    servers: Arc::new(platform.store.clone()),
+                    catalogue: Arc::new(crate::remote_ports::PlatformCatalogue {
+                        platform: platform.clone(),
+                        plans: stack_plans.clone(),
+                    }),
+                    names: Arc::new(crate::remote_ports::StoredNodeNames(platform.clone())),
+                },
+            )),
+            links,
+            tunnels,
+            remote_sessions: remote_sessions.clone(),
+            docker: docker.clone(),
+            container_shells: Arc::new(forge_remote::container_exec::ContainerShells::new(
+                platform.clock.clone(),
+                platform.signer.clone(),
+                platform.hub.clone(),
+                std::time::Duration::from_secs(u64::from(platform.config.container_shell_open_secs)),
+                exec_streams.clone(),
+            )),
+            exec_streams,
+        });
+        let state = Arc::new(Self {
+            platform,
             policy,
             authz,
             audit,
             identity,
-            passkeys,
-            oidc,
-            oidc_pending: PendingLogins::default(),
-            consents: crate::api::connectors::ConsentRequests::default(),
-            device_requests: crate::api::device::DeviceRequests::default(),
-            mcp_limits: crate::api::mcp::McpLimits::default(),
-            remote_sessions: crate::api::remote_sessions::RemoteSessions::default(),
-            access_lock: tokio::sync::Mutex::new(()),
-            signed_out,
-            tunnels: crate::tunnels::Tunnels::default(),
+            sign_in,
+            connectors,
+            remote_sessions,
+            access,
             docker,
-            deploy,
-            exec_streams: crate::container_exec::ExecStreams::default(),
-            jobs,
             reconciler,
-            service_files,
-            plugins,
             ca,
             agent_keys,
-            signer,
-            hub,
-            clock,
             events,
-            login_throttle: LoginThrottle::default(),
-            login_challenges: crate::challenge::LoginChallenges::default(),
-            captchas: crate::captcha::Captchas::default(),
             envelope,
             ssh,
             ssh_ca,
-            agent_updates,
-            dist,
             telemetry,
             analytics: analytics_client.clone(),
             telemetry_sink: analytics_client.clone(),
@@ -828,34 +1262,24 @@ impl Services {
             analytics_client,
             analytics_worker,
             analytics_maps,
-            logs,
-            log_signals,
-            pins,
+            telemetry_area,
+            remote,
             container_telemetry,
-            analytics_control,
             health,
-            files,
+            files_area,
             swarm,
-            swarm_stacks,
-            docker_resources,
-            endpoints,
             store_upgrade,
-            service_adopt,
             registries,
-            webhooks,
             access_lists,
             limiter: crate::net_access::Limiter::default(),
-            downloads: Arc::new(tokio::sync::Semaphore::new(16)),
             enroll_attempts: crate::rate_limit::Windows::default(),
-            health_secrets,
-            notifier,
-            system_email,
-            password_recovery,
-            password_reset_requests: crate::rate_limit::Windows::default(),
-            sftp_host_key,
-            sftp_bound: std::sync::OnceLock::new(),
-            public_address,
-            allowed_hosts,
+            health_area,
+            stacks,
+            tenancy,
+            workloads,
+            ingress,
+            nodes,
+            admin,
         });
 
         // The rollout job reaches endpoints and health through the API (#73).
@@ -882,18 +1306,6 @@ impl Services {
         Ok(Arc::new(provider))
     }
 
-    /// Persists a role binding and links its Cedar template.
-    pub async fn grant(&self, binding: &RoleBinding) -> DomainResult<()> {
-        self.store.create_binding(binding).await?;
-        self.policy.link_binding(binding).map_err(forge_core::DomainError::internal)
-    }
-
-    /// Deletes a role binding and unlinks it.
-    pub async fn revoke(&self, id: RoleBindingId) -> DomainResult<()> {
-        self.store.delete_binding(id).await?;
-        self.policy.unlink_binding(&id.to_string()).map_err(forge_core::DomainError::internal)
-    }
-
     /// Audits something Forge did on its own (no user caller), e.g. an update.
     pub async fn audit_system(&self, action: &str, details: serde_json::Value) {
         self.audit_system_outcome(action, forge_core::model::AuditOutcome::Success, details).await;
@@ -906,24 +1318,11 @@ impl Services {
         outcome: forge_core::model::AuditOutcome,
         details: serde_json::Value,
     ) {
-        let ev = forge_core::model::AuditEvent::new("system:forge", action, forge_core::EntityRef::platform(), outcome)
-            .with_details(details);
-
-        if let Err(e) = self.audit.append(ev).await {
-            tracing::error!(error = %e, "audit write failed");
-        }
+        crate::system_audit::record(&self.audit, action, outcome, details).await;
     }
 
     pub fn publish(&self, event: ServerEvent) {
         let _ = self.events.send(event);
-    }
-}
-
-impl Services {
-    /// Resolves a resource's ancestry; fails if any part does not exist.
-    pub async fn authz_resolve(&self, entity: &forge_core::EntityRef) -> DomainResult<forge_core::ResourceRef> {
-        use forge_core::ports::ResourceResolver;
-        self.store.resolve(entity).await
     }
 }
 
@@ -932,10 +1331,10 @@ impl Services {
 /// issued at each worker start and renewed while it runs (D-145) or when
 /// the key switches, handed over over stdin and the control socket.
 fn attach_agent_listener(
-    w: &mut crate::analytics_worker::SupervisorConfig,
+    w: &mut forge_telemetry::analytics_worker::SupervisorConfig,
     config: &ServerConfig,
     ca: &Arc<CertificateAuthority>,
-    keys: &Arc<crate::agent_keys::AgentKeys>,
+    keys: &Arc<forge_nodes::agent_keys::AgentKeys>,
 ) {
     w.config.agent_listener = Some(forge_analytics_proto::config::AgentListener {
         listen: config.analytics.worker_agent_listen,
@@ -943,7 +1342,7 @@ fn attach_agent_listener(
         state_dir: config.data_dir.join("analytics-worker").join("spool-ids"),
         max_uploads: config.analytics.max_uploads(),
     });
-    w.listener_certs = Some(Arc::new(crate::agent_keys::WorkerListenerCerts(keys.clone())));
+    w.listener_certs = Some(Arc::new(forge_nodes::agent_keys::WorkerListenerCerts(keys.clone())));
 }
 
 /// Worker memory beyond DuckDB's own limit (its buffer manager does not
@@ -955,11 +1354,11 @@ const DUCKDB_HEADROOM_MB: u64 = 256;
 /// section stops start-up.
 fn analytics_worker_config(
     config: &ServerConfig,
-    tuning: crate::analytics_tuning::Tuning,
-) -> anyhow::Result<Option<crate::analytics_worker::SupervisorConfig>> {
+    tuning: forge_telemetry::analytics_tuning::Tuning,
+) -> anyhow::Result<Option<forge_telemetry::analytics_worker::SupervisorConfig>> {
     use forge_analytics_proto::config::{Endpoint, StoreSelection, WorkerConfig};
 
-    use crate::config::AnalyticsEngine;
+    use forge_telemetry::analytics_engine::AnalyticsEngine;
 
     if config.analytics.removed_memory_limit_mb.is_some() {
         tracing::warn!(
@@ -986,7 +1385,10 @@ fn analytics_worker_config(
             }
 
             StoreSelection::Embedded {
-                paths: Box::new(crate::analytics_install::paths(config)),
+                paths: Box::new(forge_telemetry::analytics_install::paths(
+                    &config.data_dir,
+                    config.analytics.embedded_binary.clone(),
+                )),
                 port: config.analytics.embedded_port,
                 database: config.analytics_name(),
             }
@@ -1009,7 +1411,7 @@ fn analytics_worker_config(
     let endpoint = if cfg!(unix) { Endpoint::Unix { path: dir.join("control.sock") } } else { Endpoint::Loopback };
     let limit = config.analytics.worker_memory_limit_mb;
 
-    Ok(Some(crate::analytics_worker::SupervisorConfig {
+    Ok(Some(forge_telemetry::analytics_worker::SupervisorConfig {
         binary: config.analytics_worker_path(),
         dir,
         config: WorkerConfig { store, endpoint, tuning, agent_listener: None },

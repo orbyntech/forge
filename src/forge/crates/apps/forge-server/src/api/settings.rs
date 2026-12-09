@@ -10,19 +10,16 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use forge_api_types::api_key::{NewKey, NewTokenGrant};
 use forge_core::model::ApiKey;
 use forge_core::ports::{ApiKeyRepository, SettingsRepository, UserRepository};
 use forge_core::{Action, EntityKind, EntityRef};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::AdminState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
-
-fn ws_ref(ws: forge_core::WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
 
 /// Setting keys: `[a-z][a-z0-9_.-]{0,63}`.
 #[must_use]
@@ -56,7 +53,7 @@ fn reserved(key: &str) -> ApiResult<()> {
         ));
     }
 
-    if key.starts_with(crate::agent_keys::SETTING_PREFIX) {
+    if key.starts_with(forge_nodes::agent_keys::SETTING_PREFIX) {
         return Err(ApiError::bad_request("the agent key is managed with forge-server agent-key"));
     }
 
@@ -75,8 +72,8 @@ fn reserved(key: &str) -> ApiResult<()> {
     Ok(())
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+pub async fn get(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Value>> {
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let users = state.store.list_users().await?;
     let mfa = users.iter().filter(|u| u.totp_secret_sealed.is_some()).count();
     let values: Vec<Value> = state
@@ -87,7 +84,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> A
         // Internal records (who enabled automatic package patches).
         .filter(|(k, _)| !k.starts_with("packages.auto_patch_by."))
         // The control-plane key state (sealed) and agents' pins (D-167).
-        .filter(|(k, _)| !k.starts_with(crate::agent_keys::SETTING_PREFIX))
+        .filter(|(k, _)| !k.starts_with(forge_nodes::agent_keys::SETTING_PREFIX))
         // The system email settings carry the sealed SMTP password.
         .filter(|(k, _)| !k.starts_with("email."))
         .map(|(k, v)| json!({ "key": k, "value": v }))
@@ -112,7 +109,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> A
             "mfa_required": state.config.mfa_required(),
             "allow_elevated_tokens": state.config.elevated_tokens_allowed(),
         },
-        "tunnels": crate::api::tunnels::settings_view(&state),
+        "tunnels": crate::api::tunnels::settings_view(&state.config.tunnels),
         "values": values,
     })))
 }
@@ -124,19 +121,14 @@ fn mfa_actions_sorted() -> Vec<&'static String> {
     v
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct SettingValue {
-    pub value: String,
-}
-
 pub async fn put(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(key): Path<String>,
-    Json(req): Json<SettingValue>,
+    Json(req): Json<forge_api_types::setting::SettingValue>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
 
     if !valid_setting_key(&key) {
         return Err(ApiError::bad_request("key: lowercase letters, digits, `_`, `.`, `-` (max 64)"));
@@ -149,73 +141,41 @@ pub async fn put(
     }
 
     state.store.put_setting(&key, &req.value, state.clock.now()).await?;
-    caller.audit("settings.update", &ws_ref(ws), Some(ws), json!({ "key": key })).await;
+    caller
+        .audit(forge_core::audit_actions::SETTINGS_UPDATE, &EntityRef::workspace(ws), Some(ws), json!({ "key": key }))
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn delete(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(key): Path<String>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::WorkspaceManage, ws_ref(ws)).await?;
+    caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     reserved(&key)?;
     state.store.delete_setting(&key).await?;
-    caller.audit("settings.delete", &ws_ref(ws), Some(ws), json!({ "key": key })).await;
+    caller
+        .audit(forge_core::audit_actions::SETTINGS_DELETE, &EntityRef::workspace(ws), Some(ws), json!({ "key": key }))
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn list_keys(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Vec<ApiKey>>> {
+pub async fn list_keys(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<Vec<ApiKey>>> {
     Ok(Json(state.store.list_api_keys(caller.session.user.id).await?))
 }
 
 /// Days a new key lives unless the request says otherwise.
 pub const DEFAULT_KEY_DAYS: u32 = 90;
 
-/// A personal access token, for oneself or for a service account. Unknown
-/// fields are refused: a misspelt `restrictions` must not make a key with
-/// all of its owner's access.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewKey {
-    pub name: String,
-    /// Days until expiry (1-3650); default 90.
-    #[serde(default)]
-    pub expires_days: Option<u32>,
-    /// A key that never expires. Only when asked for explicitly; such keys
-    /// are flagged in the lists.
-    #[serde(default)]
-    pub never_expires: bool,
-    /// May run MFA-guarded actions without a prompt (D-097). Needs an
-    /// MFA-verified session to create (unless MFA is off for the server)
-    /// and `[security] allow_elevated_tokens`.
-    #[serde(default)]
-    pub elevated: bool,
-    /// Restrict the token (#13): it may do only these actions at these
-    /// scopes, and never more than its owner holds at the time. Omitted:
-    /// the token acts with all of its owner's access.
-    #[serde(default)]
-    pub restrictions: Option<Vec<NewTokenGrant>>,
-}
-
-/// One entry of a restricted token.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewTokenGrant {
-    /// `<kind>:<id>`: workspace, cluster, project, environment, server or service.
-    pub scope: String,
-    /// Action names from `GET /access/catalog`.
-    pub actions: Vec<String>,
-}
-
 /// Parses a restricted token's entries: known actions, assignable scopes
 /// that exist, at most [`forge_core::permissions::MAX_TOKEN_GRANTS`], and
 /// at least one (an empty ceiling would be a token that can do nothing).
 async fn parse_restrictions(
-    state: &AppState,
+    state: &crate::platform::Platform,
     req: &[NewTokenGrant],
 ) -> ApiResult<Vec<forge_core::permissions::TokenGrant>> {
     use forge_core::permissions::{MAX_TOKEN_GRANTS, TokenGrant, parse_actions, parse_scope};
@@ -241,7 +201,7 @@ async fn parse_restrictions(
 /// session is MFA-verified (or MFA is off for the server). Denials are
 /// audited as `action`.
 pub(crate) async fn check_elevated(
-    state: &AppState,
+    state: &crate::platform::Platform,
     caller: &Caller,
     action: &str,
     resource: &EntityRef,
@@ -250,7 +210,7 @@ pub(crate) async fn check_elevated(
         caller.audit_denied(action, resource, None, "elevated tokens are turned off for this server").await;
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "elevated_tokens_disabled",
+            crate::error_codes::ELEVATED_TOKENS_DISABLED,
             "elevated tokens are turned off for this server ([security] allow_elevated_tokens = false)",
         ));
     }
@@ -269,7 +229,11 @@ pub struct CreatedKey {
 /// Creates a key for `user` from `req` (name, expiry): random secret, only
 /// its SHA-256 stored, 90 days unless `never_expires`. Shared by personal
 /// keys and service account tokens (D-086).
-pub(crate) async fn mint_key(state: &AppState, user: forge_core::UserId, req: &NewKey) -> ApiResult<(ApiKey, String)> {
+pub(crate) async fn mint_key(
+    state: &crate::platform::Platform,
+    user: forge_core::UserId,
+    req: &NewKey,
+) -> ApiResult<(ApiKey, String)> {
     let restrictions = match &req.restrictions {
         Some(r) => Some(parse_restrictions(state, r).await?),
         None => None,
@@ -304,9 +268,9 @@ pub(crate) async fn mint_key(state: &AppState, user: forge_core::UserId, req: &N
 }
 
 pub async fn create_key(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
-    Json(req): Json<NewKey>,
+    Json(req): Json<forge_api_types::api_key::NewKey>,
 ) -> ApiResult<(StatusCode, Json<CreatedKey>)> {
     // A leaked key must not be able to mint more keys.
     if caller.via_api_key() {
@@ -323,14 +287,19 @@ pub async fn create_key(
     // checked again, as the intersection, at every request.
     if let Some(r) = &req.restrictions {
         for g in parse_restrictions(&state, r).await? {
-            let missing = crate::access::missing(&caller, &g.actions, &g.scope).await;
+            let missing = super::access::missing(&caller, &g.actions, &g.scope).await;
             if !missing.is_empty() {
                 caller
-                    .audit_denied("apikey.create", &me, None, "the token lists actions its owner does not hold")
+                    .audit_denied(
+                        forge_core::audit_actions::APIKEY_CREATE,
+                        &me,
+                        None,
+                        "the token lists actions its owner does not hold",
+                    )
                     .await;
                 return Err(ApiError::new(
                     StatusCode::FORBIDDEN,
-                    "escalation",
+                    crate::error_codes::ESCALATION,
                     format!(
                         "you can only give a token what you hold; at {} you lack: {}",
                         g.scope,
@@ -344,7 +313,7 @@ pub async fn create_key(
     let (key, secret) = mint_key(&state, caller.session.user.id, &req).await?;
     caller
         .audit(
-            "apikey.create",
+            forge_core::audit_actions::APIKEY_CREATE,
             &me,
             None,
             json!({
@@ -359,7 +328,7 @@ pub async fn create_key(
 }
 
 pub async fn delete_key(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
@@ -370,7 +339,12 @@ pub async fn delete_key(
     // Terminals and exec sessions opened with the key end now.
     state.remote_sessions.end_api_key(&id);
     caller
-        .audit("apikey.revoke", &EntityRef::new(EntityKind::User, caller.session.user.id), None, json!({ "id": id }))
+        .audit(
+            forge_core::audit_actions::APIKEY_REVOKE,
+            &EntityRef::new(EntityKind::User, caller.session.user.id),
+            None,
+            json!({ "id": id }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)
@@ -381,7 +355,7 @@ pub async fn delete_key(
 /// `GET /users/{id}/api-keys`: a user's API keys (no secrets). Platform
 /// `user.manage`.
 pub async fn list_user_keys(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(user): Path<forge_core::UserId>,
 ) -> ApiResult<Json<Vec<ApiKey>>> {
@@ -392,7 +366,7 @@ pub async fn list_user_keys(
 /// `DELETE /users/{id}/api-keys/{key}`: revokes one of a user's keys.
 /// Platform `user.manage`; no MFA, so removing access is never held up.
 pub async fn delete_user_key(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path((user, id)): Path<(forge_core::UserId, String)>,
 ) -> ApiResult<StatusCode> {
@@ -400,19 +374,19 @@ pub async fn delete_user_key(
     caller.authorize(forge_core::Action::UserManage, EntityRef::platform()).await?;
 
     if !state.store.delete_api_key(user, &id).await? {
-        caller.audit_denied("apikey.revoke", &target, None, "not found").await;
+        caller.audit_denied(forge_core::audit_actions::APIKEY_REVOKE, &target, None, "not found").await;
         return Err(ApiError::not_found("API key not found"));
     }
 
     state.remote_sessions.end_api_key(&id);
-    caller.audit("apikey.revoke", &target, None, json!({ "id": id, "by_admin": true })).await;
+    caller.audit(forge_core::audit_actions::APIKEY_REVOKE, &target, None, json!({ "id": id, "by_admin": true })).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// `DELETE /users/{id}/api-keys`: revokes all of a user's keys.
 pub async fn delete_user_keys(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(user): Path<forge_core::UserId>,
 ) -> ApiResult<Json<serde_json::Value>> {
@@ -420,7 +394,7 @@ pub async fn delete_user_keys(
     caller.authorize(forge_core::Action::UserManage, EntityRef::platform()).await?;
     let n = state.store.delete_user_api_keys(user).await?;
     state.remote_sessions.end_user_api_keys(user);
-    caller.audit("apikey.revoke_all", &target, None, json!({ "revoked": n })).await;
+    caller.audit(forge_core::audit_actions::APIKEY_REVOKE_ALL, &target, None, json!({ "revoked": n })).await;
 
     Ok(Json(json!({ "revoked": n })))
 }

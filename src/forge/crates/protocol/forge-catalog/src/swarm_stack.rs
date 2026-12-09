@@ -66,6 +66,19 @@ pub fn versioned(name: &str, version: u32) -> String {
     format!("{name}.v{version}")
 }
 
+/// The newest version of every Forge-made object, by Forge name.
+#[must_use]
+pub fn newest(objects: &[SwarmObject]) -> BTreeMap<String, u32> {
+    let mut out: BTreeMap<String, u32> = BTreeMap::new();
+
+    for o in objects.iter().filter(|o| o.managed && !o.name.is_empty()) {
+        let v = out.entry(o.name.clone()).or_insert(0);
+        *v = (*v).max(o.version);
+    }
+
+    out
+}
+
 /// A Docker secret or a Docker config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

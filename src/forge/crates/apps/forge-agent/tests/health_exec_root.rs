@@ -24,7 +24,7 @@ use std::os::unix::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use forge_agent::health_exec::{CheckRef, ExecResult, Refusal, RunOptions, Runner, Times, landlock_abi, store};
+use forge_agent::health::exec::{CheckRef, ExecResult, Refusal, RunOptions, Runner, Times, landlock_abi, store};
 use forge_catalog::health::{ApplySpec, Purpose};
 use serde_json::json;
 
@@ -326,7 +326,7 @@ async fn command_checks_run_as_the_app_confined_or_not_at_all() {
         // Output is read to the end; only a short clean tail is kept.
         let big = run("big").await;
         assert!(
-            output(&big).ends_with("THE-END") && output(&big).len() <= forge_agent::health_exec::MAX_DETAIL,
+            output(&big).ends_with("THE-END") && output(&big).len() <= forge_agent::health::exec::MAX_DETAIL,
             "{big:?}"
         );
 

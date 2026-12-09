@@ -1,17 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
 import { FolderLock } from "lucide-react";
 import { useState } from "react";
 
-import { listAllGrants } from "../api/files";
+import { useFleetGrants } from "../api/files";
 import { GrantList } from "../components/files/GrantList";
-import { Empty, ErrorNote, PageHeader, SearchInput, Select, Skeleton } from "../components/ui";
+import { QueryState } from "../components/QueryState";
+import { Empty, PageHeader, SearchInput, Select } from "../components/ui";
 
 /** Every temporary SFTP access the caller may see, across nodes. */
 export function SftpAccess() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [server, setServer] = useState("");
-  const grants = useQuery({ queryKey: ["all-file-grants", status], queryFn: () => listAllGrants({ status }), retry: false, refetchInterval: 30_000 });
+  const grants = useFleetGrants(status);
   const all = grants.data ?? [];
   const nodes = [...new Map(all.map((g) => [g.server_id, g.server_name ?? g.server_id])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const needle = q.trim().toLowerCase();
@@ -50,17 +50,15 @@ export function SftpAccess() {
           </Select>
         </div>
       </div>
-      {grants.isLoading ? (
-        <Skeleton rows={5} />
-      ) : grants.error ? (
-        <ErrorNote error={grants.error} />
-      ) : !shown.length ? (
-        <Empty icon={<FolderLock className="size-5" />} title={all.length ? "Nothing matches" : "No SFTP access"}>
-          {all.length ? "Change the search or filters." : "Issue temporary access from a node's Files tab with SFTP access."}
-        </Empty>
-      ) : (
-        <GrantList grants={shown} showNode onChanged={() => void grants.refetch()} />
-      )}
+      <QueryState q={grants} rows={5}>
+        {!shown.length ? (
+          <Empty icon={<FolderLock className="size-5" />} title={all.length ? "Nothing matches" : "No SFTP access"}>
+            {all.length ? "Change the search or filters." : "Issue temporary access from a node's Files tab with SFTP access."}
+          </Empty>
+        ) : (
+          <GrantList grants={shown} showNode onChanged={() => void grants.refetch()} />
+        )}
+      </QueryState>
     </div>
   );
 }

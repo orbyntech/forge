@@ -239,7 +239,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
           <Search className="size-4 text-faint" />
           <input
             autoFocus
-            data-bare className="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+            data-bare className="min-w-0 flex-1 bg-transparent text-sm-dense outline-none"
             placeholder="Find in scrollback…"
             value={query}
             onChange={(e) => {
@@ -302,7 +302,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
           );
         })}
         {t.sessions.length === 0 && (
-          <div className="grid flex-1 place-items-center p-6 text-center text-[13px] text-muted">
+          <div className="grid flex-1 place-items-center p-6 text-center text-sm-dense text-muted">
             <div className="space-y-3">
               <p>No open sessions. Sessions stay connected while you move around the console.</p>
               <Button variant="primary" onClick={() => setNewOpen(true)}>
@@ -312,7 +312,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
           </div>
         )}
         {cur?.detached && (
-          <div className="grid flex-1 place-items-center p-6 text-center text-[13px] text-muted">
+          <div className="grid flex-1 place-items-center p-6 text-center text-sm-dense text-muted">
             <div className="space-y-3">
               <p>
                 <span className="font-mono text-fg">{sessionLabel(cur)}</span> is open in a separate window. The session runs through this window — keep it open.
@@ -331,7 +331,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
       </div>
 
       {expanded && (
-        <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-panel-2/60 px-3 font-mono text-[11px] text-faint">
+        <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-panel-2/60 px-3 font-mono text-2xs text-faint">
           {cur ? (
             <>
               <span className="flex items-center gap-1.5">
@@ -450,8 +450,8 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
           >
             <Icon className={`mt-0.5 size-4 shrink-0 ${f.target === id ? "text-accent" : ""}`} />
             <span className="min-w-0">
-              <span className="block text-[13px] font-medium">{label}</span>
-              <span className="block text-[11px] text-faint">{body}</span>
+              <span className="block text-sm-dense font-medium">{label}</span>
+              <span className="block text-2xs text-faint">{body}</span>
             </span>
           </button>
         ))}
@@ -523,7 +523,7 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button variant="primary" disabled={!ready}>
+        <Button type="submit" variant="primary" disabled={!ready}>
           <SquareTerminal className="size-4" /> Connect
         </Button>
       </div>
@@ -581,7 +581,7 @@ function TerminalSettings({ open, onOpenChange }: { open: boolean; onOpenChange(
         <Field label={`Font size: ${prefs.fontSize}px`}>
           <input type="range" min={10} max={24} value={prefs.fontSize} onChange={(e) => setPrefs({ fontSize: Number(e.target.value) })} className="w-full accent-[var(--color-accent)]" />
         </Field>
-        <label className="flex items-center gap-2 text-[13px]">
+        <label className="flex items-center gap-2 text-sm-dense">
           <input type="checkbox" checked={prefs.copyOnSelect} onChange={(e) => setPrefs({ copyOnSelect: e.target.checked })} />
           Copy text to the clipboard when selected (Ctrl+C with a selection and right-click also copy)
         </label>

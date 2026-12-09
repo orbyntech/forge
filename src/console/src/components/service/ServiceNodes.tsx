@@ -94,7 +94,7 @@ export function ServiceNodes({
               { label: pending ? "Remove placement" : "Remove from node", icon: Trash2, danger: true, disabled: busy, hint: busy ? `Wait: ${i.status}` : undefined, onSelect: () => onRemove(i) },
             ];
             return (
-              <li key={i.server_id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 text-[13px] hover:bg-panel-2/50" {...rm.rowProps(actions, `Actions for ${node}`)}>
+              <li key={i.server_id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 text-sm-dense hover:bg-panel-2/50" {...rm.rowProps(actions, `Actions for ${node}`)}>
                 <div className="min-w-0 flex-1 basis-32">
                   <div className="flex min-w-0 items-center gap-2">
                     <Link to="/nodes/$nodeId" params={{ nodeId: i.server_id }} className="min-w-0 truncate font-medium hover:text-accent" title={`Open node ${node}`}>
@@ -111,7 +111,7 @@ export function ServiceNodes({
                     <Link
                       to="/nodes/$nodeId/containers/$containerId"
                       params={{ nodeId: i.server_id, containerId: containerName }}
-                      className="flex min-w-0 items-center gap-1 font-mono text-[11px] text-muted hover:text-accent"
+                      className="flex min-w-0 items-center gap-1 font-mono text-2xs text-muted hover:text-accent"
                       title={`Open container ${containerName} on ${node}`}
                     >
                       <Container className="size-3 shrink-0" aria-hidden />

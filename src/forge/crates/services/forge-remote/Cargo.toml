@@ -1,0 +1,32 @@
+[package]
+name = "forge-remote"
+description = "Remote access for Orbyn Forge: port tunnels, terminals and container shells, remote sessions and Docker endpoints."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+forge-core.workspace = true
+forge-secrets.workspace = true
+forge-proto.workspace = true
+forge-ssh.workspace = true
+forge-docker.workspace = true
+forge-pki.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+futures.workspace = true
+hex.workspace = true
+ring.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

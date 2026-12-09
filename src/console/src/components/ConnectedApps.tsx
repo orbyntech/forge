@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Ban, Bot, Unplug } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -12,9 +11,7 @@ import {
   type Connection,
   type ConnectorClient,
 } from "../api/connectors";
-import { get } from "../api/client";
-import { useMe } from "../api/hooks";
-import type { User } from "../api/types";
+import { useMe, useUsers } from "../api/hooks";
 import { errorText, useToast } from "../app/toast";
 import { Badge, Confirm, CopyIcon, Empty, ErrorNote, Panel, RowMenu, type RowAction, Skeleton, Table, Td, ago, time, useRowMenu } from "./ui";
 
@@ -55,7 +52,7 @@ export function ConnectedAppsPanel() {
   const all = useConnectedApps(true, showAll);
   const q = showAll ? all : mine;
   // Names for the User column; only fetched for the everyone view (administrators).
-  const users = useQuery({ queryKey: ["users"], queryFn: () => get<User[]>("/api/v1/users"), retry: false, enabled: showAll });
+  const users = useUsers(showAll);
   const names = useMemo(() => {
     const m = new Map<string, string>();
     for (const u of Array.isArray(users.data) ? users.data : []) m.set(u.id, u.display_name || u.username || u.email || u.id);
@@ -104,10 +101,10 @@ export function ConnectedAppsPanel() {
           {list.map((c) => (
             <tr key={c.id} className={c.revoked_at ? "text-muted" : undefined} {...rm.rowProps(connActions(c), `Actions for ${c.client_name}`)}>
               <Td className="max-w-[280px]">
-                <div className="truncate text-[13px] font-medium" title={`${c.client_name} (${c.client_id})`}>
+                <div className="truncate text-sm-dense font-medium" title={`${c.client_name} (${c.client_id})`}>
                   {c.client_name}
                 </div>
-                <div className="truncate font-mono text-[11px] text-faint" title={c.redirect_host}>
+                <div className="truncate font-mono text-2xs text-faint" title={c.redirect_host}>
                   → {c.redirect_host || "—"}
                 </div>
               </Td>
@@ -209,22 +206,22 @@ export function RegisteredConnectorsPanel() {
             return (
               <tr key={c.client_id} className={c.revoked_at ? "text-muted" : undefined} {...rm.rowProps(clientActions(c), `Actions for ${c.name}`)}>
                 <Td className="max-w-[260px]">
-                  <div className="truncate text-[13px] font-medium" title={c.name}>
+                  <div className="truncate text-sm-dense font-medium" title={c.name}>
                     {c.name}
                   </div>
                   <div className="flex min-w-0 items-center gap-0.5">
-                    <span className="truncate font-mono text-[11px] text-faint select-all" title={c.client_id}>
+                    <span className="truncate font-mono text-2xs text-faint select-all" title={c.client_id}>
                       {c.client_id}
                     </span>
                     <CopyIcon text={c.client_id} label="Copy client ID" />
                   </div>
                 </Td>
                 <Td className="max-w-[240px]">
-                  <div className="truncate font-mono text-[11px]" title={c.redirect_uris.join("\n") || undefined}>
+                  <div className="truncate font-mono text-2xs" title={c.redirect_uris.join("\n") || undefined}>
                     {hosts.length ? hosts.join(", ") : "—"}
                   </div>
                 </Td>
-                <Td className="font-mono text-[11px] tabular-nums">{counted ? (active.get(c.client_id) ?? 0) : "—"}</Td>
+                <Td className="font-mono text-2xs tabular-nums">{counted ? (active.get(c.client_id) ?? 0) : "—"}</Td>
                 <Td className="text-xs">
                   <When at={c.created_at} />
                 </Td>

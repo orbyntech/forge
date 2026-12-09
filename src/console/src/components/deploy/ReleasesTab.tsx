@@ -21,10 +21,10 @@ import {
 import { useServers } from "../../api/hooks";
 import type { Service } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
-import { Badge, Button, Confirm, CopyButton, Drawer, Empty, ErrorNote, Modal, Skeleton, Status, Table, Td, ago, time } from "../ui";
+import { Badge, Button, Confirm, CopyButton, Drawer, Empty, ErrorNote, Modal, Skeleton, Status, Table, Td, ago, time, rowOpen } from "../ui";
 import { CodeField, CodeView } from "../CodeField";
 
-const Num = ({ children }: { children: React.ReactNode }) => <span className="font-mono text-[11px] tabular-nums">{children}</span>;
+const Num = ({ children }: { children: React.ReactNode }) => <span className="font-mono text-2xs tabular-nums">{children}</span>;
 
 function Section({ title, actions, children }: { title: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -84,7 +84,7 @@ export function ReleasesTab({ app, swarm = false }: { app: Service; swarm?: bool
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center gap-3 text-[13px]">
+      <div className="mb-4 flex flex-wrap items-center gap-3 text-sm-dense">
         <span className="text-muted">Current release</span>
         <span className="font-mono text-sm font-semibold tabular-nums">{current ? `#${current}` : "—"}</span>
         <div className="ml-auto flex gap-1.5">
@@ -152,9 +152,9 @@ export function ReleasesTab({ app, swarm = false }: { app: Service; swarm?: bool
         ) : (
           <Table head={["Release", "Kind", "Strategy", "State", "By", "Started"]}>
             {deployments.data.map((d) => (
-              <tr key={d.id} className="cursor-pointer hover:bg-panel-2" onClick={() => setOpenDep(d.id)}>
+              <tr key={d.id} {...rowOpen(() => setOpenDep(d.id), "cursor-pointer hover:bg-panel-2")}>
                 <Td>
-                  <button type="button" className="font-mono text-[11px] text-accent tabular-nums hover:underline" onClick={() => setOpenDep(d.id)}>
+                  <button type="button" className="font-mono text-2xs text-accent tabular-nums hover:underline" onClick={() => setOpenDep(d.id)}>
                     #{d.release_number}
                     {d.from_release ? <span className="text-muted"> ← #{d.from_release}</span> : null}
                   </button>
@@ -190,13 +190,13 @@ export function ReleasesTab({ app, swarm = false }: { app: Service; swarm?: bool
             {list.map((r) => (
               <tr key={r.id || r.number} className="hover:bg-panel-2">
                 <Td>
-                  <button type="button" className="font-mono text-[11px] text-accent tabular-nums hover:underline" onClick={() => setOpenRel(r.number)} title="Show the release source">
+                  <button type="button" className="font-mono text-2xs text-accent tabular-nums hover:underline" onClick={() => setOpenRel(r.number)} title="Show the release source">
                     #{r.number}
                   </button>{" "}
                   {r.number === current && <Badge tone="ok">current</Badge>}
                 </Td>
                 <Td className="max-w-80">
-                  <span className="block truncate font-mono text-[11px]" title={artifactLabel(r.artifact)}>
+                  <span className="block truncate font-mono text-2xs" title={artifactLabel(r.artifact)}>
                     {artifactLabel(r.artifact)}
                   </span>
                 </Td>
@@ -266,10 +266,10 @@ function ReleaseSource({ appId, number, onClose }: { appId: string; number: numb
       ) : r.isError ? (
         <ErrorNote error={r.error} />
       ) : (
-        <div className="space-y-3 text-[13px]">
+        <div className="space-y-3 text-sm-dense">
           <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
             <dt className="text-muted">Artifact</dt>
-            <dd className="truncate font-mono text-[11px]" title={artifactLabel(r.data.artifact)}>
+            <dd className="truncate font-mono text-2xs" title={artifactLabel(r.data.artifact)}>
               {artifactLabel(r.data.artifact)}
             </dd>
             <dt className="text-muted">Strategy</dt>
@@ -279,7 +279,7 @@ function ReleaseSource({ appId, number, onClose }: { appId: string; number: numb
               {ago(r.data.created_at)} by {r.data.created_by || "—"}
             </dd>
             <dt className="text-muted">Source SHA-256</dt>
-            <dd className="truncate font-mono text-[11px]" title={r.data.source_sha256 ?? ""}>
+            <dd className="truncate font-mono text-2xs" title={r.data.source_sha256 ?? ""}>
               {r.data.source_sha256 ?? "—"}
             </dd>
           </dl>
@@ -341,7 +341,7 @@ function ApplyYamlDialog({ swarm, onClose, onStarted }: { swarm: boolean; onClos
 
 function PlanSummary({ p, swarm }: { p: PlanView; swarm: boolean }) {
   return (
-    <div className="mt-3 space-y-2 rounded-md border border-line p-3 text-[13px]">
+    <div className="mt-3 space-y-2 rounded-md border border-line p-3 text-sm-dense">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span>
           <span className="text-muted">Service</span> {p.service || "—"}
@@ -365,7 +365,7 @@ function PlanSummary({ p, swarm }: { p: PlanView; swarm: boolean }) {
           <span className="text-muted">Downtime</span> {p.downtime ? <Badge tone="warn">yes</Badge> : <Badge tone="ok">no</Badge>}
         </span>
       </div>
-      <div className="min-w-0 truncate font-mono text-[11px]" title={p.artifact}>
+      <div className="min-w-0 truncate font-mono text-2xs" title={p.artifact}>
         {p.artifact || "—"}
       </div>
       <div className="text-xs">
@@ -426,7 +426,7 @@ function DeploymentDrawer({ id, hostOf, onClose }: { id: string; hostOf: (id: st
       ) : d.isError ? (
         <ErrorNote error={d.error} />
       ) : (
-        <div className="space-y-4 text-[13px]">
+        <div className="space-y-4 text-sm-dense">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Status value={d.data.state} />
             <span>
@@ -503,7 +503,7 @@ function DeploymentDrawer({ id, hostOf, onClose }: { id: string; hostOf: (id: st
               {d.data.events.length > 0 && <CopyButton text={d.data.events.map((e) => `${time(e.at)} ${e.level} ${e.server_id ? hostOf(e.server_id) + " " : ""}${e.message}`).join("\n")} />}
             </div>
             {d.data.events.length ? (
-              <div className="max-h-[40vh] overflow-auto rounded-md border border-line bg-panel-2 p-2 font-mono text-[11px] select-text">
+              <div className="max-h-[40vh] overflow-auto rounded-md border border-line bg-panel-2 p-2 font-mono text-2xs select-text">
                 {d.data.events.map((e) => (
                   <div key={e.seq} className="flex gap-2">
                     <span className="shrink-0 text-faint tabular-nums" title={time(e.at)}>

@@ -1,11 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowUpRight, Box, Boxes, CornerDownRight, ExternalLink, Folder, Globe, Layers, Lock, Network, Server } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 
-import { get } from "../../api/client";
 import { type ContainerSummary, isLoopbackHost as isLoopback, nodeAddresses, useClusters, useNodeContainers, useServices, useServers } from "../../api/hooks";
-import { type RedirectRule, type RedirectTo, type RouteRule, type RuleKind, type Site, type StaticRoot, type Target, RULE_KINDS, ruleKindLabel, useSites } from "../../api/ingress";
+import { type Hop, type RedirectRule, type RedirectTo, type RouteEndpoint, type RouteRule, type RouteTarget, type RuleKind, type Site, type StaticRoot, type Target, RULE_KINDS, ruleKindLabel, useClusterRouting, useSites } from "../../api/ingress";
 import { nodeName, type Service, type ServiceInstance, type Server as Node } from "../../api/types";
 import type { IngressSearch } from "../../app/router";
 import { type LiveState, liveState } from "../InstanceState";
@@ -13,16 +11,6 @@ import { Badge, CopyIcon, Empty, ErrorNote, SearchInput, Select, Skeleton } from
 import { bytesRate as rate } from "../Traffic";
 import type { LiveResponse, SiteTraffic } from "./types";
 
-
-interface Hop {
-  address: string;
-  standby: boolean;
-  server_id: string | null;
-  node: string | null;
-  state: string | null;
-  /** Placement role, when the server sends it (newer servers). */
-  role?: "active" | "standby" | null;
-}
 type Role = "replica" | "standby";
 /**
  * The placement role of an app upstream: from the payload when present, else
@@ -35,23 +23,6 @@ const roleOf = (t: RouteTarget, u: Hop, apps: Map<string, Service>): Role | unde
   if (inst) return inst.role === "standby" ? "standby" : "replica";
   return u.standby ? "standby" : "replica";
 };
-interface RouteTarget {
-  target: { kind: "app"; service_id: string; port: number } | { kind: "node"; server_id: string; port: number } | { kind: "external"; address: string } | { kind: "swarm"; cluster_id: string; port: number; service?: string };
-  label: string;
-  internal_name: string | null;
-  standby: boolean;
-  upstreams: (Hop & { resolved?: string[] })[];
-}
-interface RouteEndpoint {
-  id: string;
-  name: string;
-  domains: string[];
-  tls: string | Record<string, unknown> | null;
-  edges: { server_id: string; name: string | null; address: string | null; status: string | null }[];
-  targets: RouteTarget[];
-  /** `profile`: linked to this cluster; `edges`: explicit edges on this cluster's nodes, not linked. */
-  source?: "profile" | "edges";
-}
 
 type Tone = "ok" | "bad" | "warn" | "idle";
 const dot: Record<Tone, string> = { ok: "bg-ok", bad: "bg-bad", warn: "bg-warn", idle: "bg-faint/60" };
@@ -612,7 +583,7 @@ function Row({ ep, site, live, ctx, clusterName }: { ep: RouteEndpoint; site?: S
             onClick={() => setMoreOpen((o) => !o)}
             aria-expanded={moreOpen}
             title={allDomains.join("\n")}
-            className="relative z-10 rounded-md border border-line bg-panel px-1.5 py-0.5 text-[11px] text-muted hover:border-accent/60 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            className="relative z-10 rounded-md border border-line bg-panel px-1.5 py-0.5 text-2xs text-muted hover:border-accent/60 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
           >
             {moreOpen ? "show fewer" : `+${hiddenDomains.length} more`}
           </button>
@@ -700,7 +671,7 @@ function TargetLine({ t, reg, rateOf }: { t: ViewTarget; reg: Reg; rateOf: (h: V
         const r = rateOf(h);
         const down = h.state && isDown(h.state) ? downLabel(h.state) : undefined;
         return (
-          <span key={h.key} className="inline-flex min-w-0 shrink items-center gap-1 text-[11px] text-muted" title={`${h.address ?? h.name}${h.weight !== undefined ? ` · weight ${h.weight}` : ""}${h.state ? ` · ${h.state.label}: ${h.state.why}` : ""}${r?.title ? ` · ${r.title}` : ""}`}>
+          <span key={h.key} className="inline-flex min-w-0 shrink items-center gap-1 text-2xs text-muted" title={`${h.address ?? h.name}${h.weight !== undefined ? ` · weight ${h.weight}` : ""}${h.state ? ` · ${h.state.label}: ${h.state.why}` : ""}${r?.title ? ` · ${r.title}` : ""}`}>
             <span className="text-faint">·</span>
             {h.serverId ? (
               <DestLink to={{ kind: "node", id: h.serverId }} className={`truncate hover:text-accent hover:underline ${down ? "line-through" : ""}`}>
@@ -757,11 +728,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
   const search = useSearch({ from: "/ingress" });
   const navigate = useNavigate();
   const patch = (p: Partial<IngressSearch>) => void navigate({ from: "/ingress", to: "/ingress", search: (s) => ({ ...s, ...p }), replace: true });
-  const q = useQuery({
-    queryKey: ["cluster-routing", clusterId],
-    queryFn: () => get<{ endpoints: RouteEndpoint[] }>(`/api/v1/clusters/${clusterId}/routing`),
-    refetchInterval: 30_000,
-  });
+  const q = useClusterRouting(clusterId);
   const servers = useServers().data;
   const nodes = new Map((Array.isArray(servers) ? servers : []).map((s) => [s.id, s] as const));
   // Placement roles for the replica/standby chips (one list query, shared with the cluster's Services page).
@@ -855,7 +822,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
             <option value="degraded">Degraded</option>
             <option value="down">Down</option>
           </Select>
-          <span className="ml-auto font-mono text-[11px] text-faint tabular-nums">
+          <span className="ml-auto font-mono text-2xs text-faint tabular-nums">
             {shown.length} of {list.length} endpoints
           </span>
           {filtered && (
@@ -890,7 +857,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
           ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-faint">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-2xs text-faint">
         <span>Solid: active route · dashed: standby · w: weight · replica / standby: the node's placement role · dimmed: node offline or service not running · rates are the last minute of traffic (refreshed every 10 s; hover for details) · names open the app or node</span>
         <Link to="/clusters/$clusterId" params={{ clusterId }} search={{ tab: "network" }} className="inline-flex items-center gap-1.5 text-accent hover:underline">
           <Network className="size-3.5" /> Cluster network

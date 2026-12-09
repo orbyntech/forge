@@ -16,7 +16,8 @@ export function Stacks() {
   const q = search.q ?? "";
   const navigate = useNavigate();
   const environments = useAllEnvironments();
-  const clusters = useClusters().data ?? [];
+  const clustersQ = useClusters();
+  const clusters = useMemo(() => clustersQ.data ?? [], [clustersQ.data]);
   const all = useStacks();
   const patch = (p: Partial<typeof search>) => void navigate({ from: "/stacks", to: "/stacks", search: (s) => ({ ...s, ...p }), replace: true });
 
@@ -52,12 +53,12 @@ export function Stacks() {
         key={id ?? "all"}
         onClick={() => pick(id)}
         aria-current={active ? "page" : undefined}
-        className={`flex w-full min-w-0 items-center justify-between gap-2 rounded px-2 py-1 text-left text-[13px] ${active ? "bg-accent-soft text-accent" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
+        className={`flex w-full min-w-0 items-center justify-between gap-2 rounded px-2 py-1 text-left text-sm-dense ${active ? "bg-accent-soft text-accent" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
       >
         <span className="truncate" title={label}>
           {label}
         </span>
-        <span className="font-mono text-[11px] tabular-nums">{count(id) || "—"}</span>
+        <span className="font-mono text-2xs tabular-nums">{count(id) || "—"}</span>
       </button>
     );
   };
@@ -87,7 +88,7 @@ export function Stacks() {
           ) : (
             groups.map((g) => (
               <div key={g.id || "none"} className="min-w-0">
-                <div className="mb-0.5 truncate px-2 text-[11px] font-semibold tracking-wider text-faint uppercase" title={g.name}>
+                <div className="mb-0.5 truncate px-2 text-2xs font-semibold tracking-wider text-faint uppercase" title={g.name}>
                   {g.id ? (
                     <Link to="/clusters/$clusterId" params={{ clusterId: g.id }} className="hover:text-accent">
                       {g.name}

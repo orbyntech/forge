@@ -22,6 +22,7 @@ use async_trait::async_trait;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use forge_api_types::deployment::DocInput;
 use forge_catalog::deploy as cat;
 use forge_core::deploy::{
     Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, Release, ReleaseRepository,
@@ -33,6 +34,7 @@ use forge_core::{Action, DeploymentId, DomainResult, EntityKind, EntityRef, Serv
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::{Caller, Ws};
 use crate::deploy::{MAX_LISTED, PlanView, Prepared, RolloutEffects, Starter, TrafficSample};
 use crate::error::{ApiError, ApiResult};
@@ -54,16 +56,6 @@ mod audit {
     pub const REQUEST: &str = "deployment.request";
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct DocInput {
-    /// The `forge.deploy.yaml` text.
-    pub yaml: String,
-    /// Apply to this environment instead of `metadata.environment` (its
-    /// `overrides` entry is merged in).
-    #[serde(default)]
-    pub environment: Option<String>,
-}
-
 #[derive(Debug, Serialize)]
 pub struct Validated {
     pub valid: bool,
@@ -74,7 +66,10 @@ pub struct Validated {
     pub policy: cat::RolloutPolicy,
 }
 
-pub async fn validate(_caller: Caller, Json(input): Json<DocInput>) -> ApiResult<Json<Validated>> {
+pub async fn validate(
+    _caller: Caller,
+    Json(input): Json<forge_api_types::deployment::DocInput>,
+) -> ApiResult<Json<Validated>> {
     let doc = crate::deploy::read_document(&input.yaml, input.environment.as_deref())?;
     let artifact = doc.spec.artifact.resolve(doc.spec.runtime).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let policy = doc.policy().map_err(|e| ApiError::bad_request(e.to_string()))?;
@@ -92,7 +87,7 @@ pub async fn validate(_caller: Caller, Json(input): Json<DocInput>) -> ApiResult
 /// Authorizes what applying `p` does: `deploy` on the service (or its
 /// environment, for a new one), `server.manage` on nodes it adds, and
 /// `stack.privileged` for mounts outside the app folder. Returns those mounts.
-async fn authorize(state: &AppState, caller: &Caller, p: &Prepared) -> ApiResult<Vec<String>> {
+async fn authorize(state: &WorkloadsState, caller: &Caller, p: &Prepared) -> ApiResult<Vec<String>> {
     let target = if p.is_new { ns_ref(p.app.environment_id) } else { svc_ref(p.app.id) };
     caller.authorize(Action::Deploy, target).await?;
 
@@ -125,7 +120,7 @@ async fn authorize(state: &AppState, caller: &Caller, p: &Prepared) -> ApiResult
     }
 
     for n in &p.nodes {
-        let roots = crate::stacks::bind_roots(&state.store, *n).await;
+        let roots = forge_core::stacks::bind_roots(&state.store, *n).await;
         mounts.extend(crate::jobs::app::privileged_mounts(&spec, &roots));
     }
 
@@ -137,27 +132,27 @@ async fn authorize(state: &AppState, caller: &Caller, p: &Prepared) -> ApiResult
 }
 
 async fn prepare(
-    state: &AppState,
+    state: &WorkloadsState,
     caller: &Caller,
     ws: forge_core::WorkspaceId,
     input: &DocInput,
 ) -> ApiResult<Prepared> {
     let doc = crate::deploy::read_document(&input.yaml, input.environment.as_deref())?;
     let p = state.deploy.prepare(ws, &doc, &input.yaml, &caller.principal()).await?;
-    state.swarm.check_runtime(p.app.environment_id, &p.app.runtime).await?;
+    state.swarm.check_runtime(p.app.environment_id, p.app.runtime.as_str()).await?;
 
     Ok(p)
 }
 
-async fn next_number(state: &AppState, app: ServiceId) -> DomainResult<i64> {
+async fn next_number(state: &WorkloadsState, app: ServiceId) -> DomainResult<i64> {
     Ok(state.store.list_releases(app, 1).await?.first().map_or(1, |r| r.number + 1))
 }
 
 pub async fn plan(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(input): Json<DocInput>,
+    Json(input): Json<forge_api_types::deployment::DocInput>,
 ) -> ApiResult<Json<PlanView>> {
     let p = prepare(&state, &caller, ws, &input).await?;
     authorize(&state, &caller, &p).await?;
@@ -176,10 +171,10 @@ pub struct Started {
 }
 
 pub async fn apply(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(input): Json<DocInput>,
+    Json(input): Json<forge_api_types::deployment::DocInput>,
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     let p = prepare(&state, &caller, ws, &input).await?;
     let mounts = authorize(&state, &caller, &p).await?;
@@ -205,7 +200,7 @@ pub async fn apply(
     Ok((StatusCode::ACCEPTED, Json(Started { deployment: d, plan: view, installs })))
 }
 
-async fn load_app(state: &AppState, id: ServiceId) -> ApiResult<Service> {
+async fn load_app(state: &WorkloadsState, id: ServiceId) -> ApiResult<Service> {
     super::services::load_own(state, id).await
 }
 
@@ -217,7 +212,7 @@ pub struct ListQuery {
 }
 
 pub async fn releases(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Query(q): Query<ListQuery>,
@@ -229,7 +224,7 @@ pub async fn releases(
 }
 
 pub async fn release(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path((id, number)): Path<(ServiceId, i64)>,
 ) -> ApiResult<Json<Release>> {
@@ -242,7 +237,7 @@ pub async fn release(
 }
 
 pub async fn deployments(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Query(q): Query<ListQuery>,
@@ -261,7 +256,7 @@ pub struct SlotsView {
 }
 
 pub async fn slots(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<SlotsView>> {
@@ -274,15 +269,8 @@ pub async fn slots(
     }))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ReleaseInput {
-    /// The release to roll out (rollback: default the one before the current).
-    #[serde(default)]
-    pub release: Option<i64>,
-}
-
 async fn redeploy(
-    state: &AppState,
+    state: &WorkloadsState,
     caller: &Caller,
     app: &Service,
     number: i64,
@@ -309,10 +297,10 @@ async fn redeploy(
 }
 
 pub async fn deploy_release(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<ReleaseInput>,
+    Json(input): Json<forge_api_types::deployment::ReleaseInput>,
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     let app = load_app(&state, id).await?;
     let number = input.release.ok_or_else(|| ApiError::bad_request("release is required"))?;
@@ -321,10 +309,10 @@ pub async fn deploy_release(
 }
 
 pub async fn rollback(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<ReleaseInput>,
+    Json(input): Json<forge_api_types::deployment::ReleaseInput>,
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     let app = load_app(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
@@ -347,7 +335,11 @@ pub struct DeploymentView {
     pub can_approve: bool,
 }
 
-async fn load_deployment(state: &AppState, caller: &Caller, id: DeploymentId) -> ApiResult<(Deployment, Service)> {
+async fn load_deployment(
+    state: &WorkloadsState,
+    caller: &Caller,
+    id: DeploymentId,
+) -> ApiResult<(Deployment, Service)> {
     let d = state.store.get_deployment(id).await?.ok_or_else(|| ApiError::not_found("deployment not found"))?;
     let app = load_app(state, d.service_id).await?;
     caller.authorize(Action::View, svc_ref(app.id)).await?;
@@ -356,7 +348,7 @@ async fn load_deployment(state: &AppState, caller: &Caller, id: DeploymentId) ->
 }
 
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<DeploymentId>,
 ) -> ApiResult<Json<DeploymentView>> {
@@ -372,7 +364,7 @@ pub async fn get(
 /// The plan's steps for people. A deployment stores a per-node [`cat::Plan`]
 /// (which always has `targets`) or, on a Swarm cluster, a
 /// [`SwarmPlan`](forge_catalog::swarm_rollout::SwarmPlan) (see `deploy.rs`).
-async fn step_lines(state: &AppState, stored: &serde_json::Value) -> DomainResult<Vec<String>> {
+async fn step_lines(state: &WorkloadsState, stored: &serde_json::Value) -> DomainResult<Vec<String>> {
     if stored.get("targets").is_some() {
         let plan: cat::Plan = serde_json::from_value(stored.clone()).map_err(forge_core::DomainError::internal)?;
         let names = node_names(state, &plan).await?;
@@ -386,7 +378,10 @@ async fn step_lines(state: &AppState, stored: &serde_json::Value) -> DomainResul
     Ok(plan.steps.iter().map(forge_catalog::swarm_rollout::SwarmStep::describe).collect())
 }
 
-async fn node_names(state: &AppState, plan: &cat::Plan) -> DomainResult<std::collections::BTreeMap<String, String>> {
+async fn node_names(
+    state: &WorkloadsState,
+    plan: &cat::Plan,
+) -> DomainResult<std::collections::BTreeMap<String, String>> {
     let mut names = std::collections::BTreeMap::new();
 
     for t in &plan.targets {
@@ -408,7 +403,7 @@ pub struct EventsQuery {
 }
 
 pub async fn events(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<DeploymentId>,
     Query(q): Query<EventsQuery>,
@@ -418,7 +413,7 @@ pub async fn events(
 }
 
 pub async fn request(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path((id, what)): Path<(DeploymentId, String)>,
 ) -> ApiResult<Json<Deployment>> {
@@ -485,13 +480,13 @@ impl ApiEffects {
 #[async_trait]
 impl RolloutEffects for ApiEffects {
     async fn reapply_endpoints(&self, app: ServiceId) -> DomainResult<Vec<String>> {
-        super::sites::reapply_for_app(&self.state()?, app).await
+        self.state()?.ingress.sites.reapply_for_app(app).await
     }
 
     async fn push_health(&self, app: ServiceId, server: ServerId) {
         let Ok(state) = self.state() else { return };
         match state.store.get_service(app).await {
-            Ok(Some(a)) => crate::health_ingest::push(&state, &a, server, true),
+            Ok(Some(a)) => state.health_area.ingest.push(&a, server, true),
             Ok(None) => {}
             Err(e) => tracing::warn!(%app, error = %e, "reading the service for its health policy failed"),
         }
@@ -499,8 +494,9 @@ impl RolloutEffects for ApiEffects {
 
     async fn traffic(&self, app: ServiceId, copies: &[cat::Target], since: Timestamp) -> DomainResult<TrafficSample> {
         let state = self.state()?;
-        let resolver =
-            super::routing::Resolver::new(&state).await.map_err(|e| forge_core::DomainError::Internal(e.message))?;
+        let resolver = forge_ingress::routing::Resolver::new(&state.ingress.routing)
+            .await
+            .map_err(|e| forge_core::DomainError::Internal(crate::error::ApiError::from(e).message))?;
         let slots = state.store.list_slots(app).await?;
         let mut wanted = std::collections::HashSet::new();
 
@@ -509,7 +505,7 @@ impl RolloutEffects for ApiEffects {
             let name = cat::Slot::name(c.slot);
             let Some(row) = slots.iter().find(|s| s.server_id == server && s.slot == name) else { continue };
 
-            for port in crate::deploy::port_map(row).values() {
+            for port in forge_core::deploy::port_map(row).values() {
                 for host in resolver.addresses_of(&c.server_id) {
                     wanted.insert(if host.contains(':') {
                         format!("[{host}]:{port}")

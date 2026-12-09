@@ -171,10 +171,10 @@ impl AuditRepository for Store {
         rows.iter().map(entry_row).collect()
     }
 
-    async fn recent_entries(&self, org: Option<WorkspaceId>, limit: u32) -> DomainResult<Vec<AuditEntry>> {
+    async fn recent_entries(&self, workspace: Option<WorkspaceId>, limit: u32) -> DomainResult<Vec<AuditEntry>> {
         let rows =
             sqlx::query("SELECT * FROM audit_log WHERE ($1 IS NULL OR workspace_id = $1) ORDER BY seq DESC LIMIT $2")
-                .bind(org.map(|o| o.to_string()))
+                .bind(workspace.map(|o| o.to_string()))
                 .bind(i64::from(limit.clamp(1, 500)))
                 .fetch_all(self.pool())
                 .await
@@ -223,12 +223,12 @@ impl AuditRepository for Store {
             .collect()
     }
 
-    async fn distinct_actions(&self, org: Option<WorkspaceId>) -> DomainResult<Vec<AuditActionCount>> {
+    async fn distinct_actions(&self, workspace: Option<WorkspaceId>) -> DomainResult<Vec<AuditActionCount>> {
         let rows = sqlx::query(
             "SELECT action, COUNT(*) AS n FROM audit_log WHERE ($1 IS NULL OR workspace_id = $1)
              GROUP BY action ORDER BY action",
         )
-        .bind(org.map(|o| o.to_string()))
+        .bind(workspace.map(|o| o.to_string()))
         .fetch_all(self.pool())
         .await
         .map_err(db_err)?;

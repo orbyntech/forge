@@ -18,11 +18,13 @@ use axum::response::{IntoResponse, Response};
 use forge_core::{Action, EntityRef};
 use serde::{Deserialize, Serialize};
 
-use crate::analytics_control::{ApplyReport, Change, Confirmations, NeedsConfirmation, SettingsView, UpdateError};
-use crate::analytics_tuning::Patch;
+use crate::api::areas::TelemetryState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
+use forge_telemetry::analytics_control::{
+    ApplyReport, Change, Confirmations, NeedsConfirmation, SettingsView, UpdateError,
+};
+use forge_telemetry::analytics_tuning::Patch;
 
 /// Audit action of a settings change.
 pub const AUDIT_SETTINGS_UPDATE: &str = "analytics.settings.update";
@@ -32,7 +34,7 @@ pub const AUDIT_RESTART: &str = "analytics.restart";
 pub const AUDIT_RESTART_CANCEL: &str = "analytics.restart.cancel";
 
 /// `GET /api/v1/analytics/settings`
-pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<SettingsView>> {
+pub async fn get(State(state): State<TelemetryState>, caller: Caller) -> ApiResult<Json<SettingsView>> {
     caller.authorize(Action::View, EntityRef::platform()).await?;
     Ok(Json(state.analytics_control.view().await))
 }
@@ -78,7 +80,11 @@ async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
 }
 
 /// `PUT /api/v1/analytics/settings`
-pub async fn put(State(state): State<AppState>, caller: Caller, Json(req): Json<UpdateRequest>) -> ApiResult<Response> {
+pub async fn put(
+    State(state): State<TelemetryState>,
+    caller: Caller,
+    Json(req): Json<UpdateRequest>,
+) -> ApiResult<Response> {
     let platform = guard(&caller, AUDIT_SETTINGS_UPDATE).await?;
 
     match state.analytics_control.update(&req.settings, req.confirm).await {
@@ -127,7 +133,7 @@ pub struct RestartScheduled {
 
 /// `POST /api/v1/analytics/restart`
 pub async fn restart(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     body: Option<Json<RestartRequest>>,
 ) -> ApiResult<Json<RestartScheduled>> {
@@ -145,7 +151,7 @@ pub async fn restart(
 }
 
 /// `DELETE /api/v1/analytics/restart`
-pub async fn cancel_restart(State(state): State<AppState>, caller: Caller) -> ApiResult<StatusCode> {
+pub async fn cancel_restart(State(state): State<TelemetryState>, caller: Caller) -> ApiResult<StatusCode> {
     let platform = guard(&caller, AUDIT_RESTART_CANCEL).await?;
 
     if !state.analytics_control.cancel_restart() {

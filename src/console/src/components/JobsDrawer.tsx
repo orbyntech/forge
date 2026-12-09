@@ -9,6 +9,7 @@ import { JobConsole, jobHasConsole } from "./Console";
 import { JobStatusPill, JsonView, KindIcon, ResultCard, StatusIcon, jobTone, resultFields, statusLabel, toneBand, toneBorder, toneText } from "./JobVisuals";
 import { type JobNames, type JobTarget, elapsed, isActive, isBackground, jobAction, jobTarget, jobTitle, startedAt, useJobNames, useNow } from "./jobMeta";
 import { CopyIcon, Drawer, Empty, ErrorNote, SearchInput, Skeleton, ago, duration, short, time } from "./ui";
+import { readPref, writePref } from "../app/prefs";
 
 // ------------------------------------------------------------------ shared bits
 
@@ -28,7 +29,7 @@ export function TargetLink({ target, onNavigate }: { target: JobTarget; onNaviga
       </Link>
     );
   return (
-    <span className={`block min-w-0 truncate ${target.kind === "host" ? "font-mono text-[11px]" : "text-faint"}`} title={target.label}>
+    <span className={`block min-w-0 truncate ${target.kind === "host" ? "font-mono text-2xs" : "text-faint"}`} title={target.label}>
       {target.label}
     </span>
   );
@@ -38,7 +39,7 @@ export function TargetLink({ target, onNavigate }: { target: JobTarget; onNaviga
 export function TargetChip({ target, onNavigate }: { target: JobTarget; onNavigate?: () => void }) {
   if (target.label === "—") return null;
   return (
-    <span className="inline-flex max-w-[11rem] min-w-0 items-center rounded border border-line bg-panel-2 px-1.5 py-px text-[11px] text-muted" onClick={(e) => e.stopPropagation()}>
+    <span className="inline-flex max-w-[11rem] min-w-0 items-center rounded border border-line bg-panel-2 px-1.5 py-px text-2xs text-muted" onClick={(e) => e.stopPropagation()}>
       {target.kind === "cluster" && <span className="mr-1 text-faint">cluster</span>}
       <TargetLink target={target} onNavigate={onNavigate} />
     </span>
@@ -76,7 +77,7 @@ export function StepTimeline({ steps, now, waiting }: { steps: JobStep[]; now: n
                 title={`${st.name}: ${st.status}${st.started_at ? ` · started ${time(st.started_at)}` : ""}`}
               >
                 <span aria-hidden className={`size-1.5 rounded-full ${t.dot}`} />
-                <span className="font-mono text-[11px] text-fg">{st.name}</span>
+                <span className="font-mono text-2xs text-fg">{st.name}</span>
                 <span className={`font-mono text-[10px] tabular-nums ${t.text}`}>{end && st.started_at ? duration(end - st.started_at) : st.status}</span>
               </span>
             </li>
@@ -84,7 +85,7 @@ export function StepTimeline({ steps, now, waiting }: { steps: JobStep[]; now: n
         })}
       </ol>
       {errors.map((st) => (
-        <div key={`e${st.index}`} className="font-mono text-[11px] break-words whitespace-pre-wrap text-bad">
+        <div key={`e${st.index}`} className="font-mono text-2xs break-words whitespace-pre-wrap text-bad">
           <span className="text-faint">{st.name}: </span>
           {st.error}
         </div>
@@ -96,7 +97,7 @@ export function StepTimeline({ steps, now, waiting }: { steps: JobStep[]; now: n
 function Meta({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[11px] text-faint">{k}</dt>
+      <dt className="text-2xs text-faint">{k}</dt>
       <dd className="flex min-w-0 items-center gap-1 text-xs">{children}</dd>
     </div>
   );
@@ -106,7 +107,7 @@ function Section({ title, children, aside }: { title: string; children: ReactNod
   return (
     <section className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[11px] font-semibold tracking-wider text-faint uppercase">{title}</h3>
+        <h3 className="text-2xs font-semibold tracking-wider text-faint uppercase">{title}</h3>
         {aside}
       </div>
       {children}
@@ -171,11 +172,11 @@ export function JobDetail({ id, consoleHeight = "h-72", onNavigate }: { id: stri
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <KindIcon job={j} />
-              <span className="rounded border border-line bg-panel px-1.5 py-px font-mono text-[11px] text-muted">{j.kind || "—"}</span>
+              <span className="rounded border border-line bg-panel px-1.5 py-px font-mono text-2xs text-muted">{j.kind || "—"}</span>
               <TargetChip target={target} onNavigate={onNavigate} />
-              {background && <span className="rounded bg-panel px-1.5 py-px text-[11px] text-faint">background check</span>}
+              {background && <span className="rounded bg-panel px-1.5 py-px text-2xs text-faint">background check</span>}
               <span className="inline-flex items-center gap-0.5 rounded bg-panel px-1.5 py-px">
-                <span className="font-mono text-[11px] text-muted select-all" title={j.id}>
+                <span className="font-mono text-2xs text-muted select-all" title={j.id}>
                   {short(j.id)}
                 </span>
                 <CopyIcon text={j.id} label="Copy job id" />
@@ -191,10 +192,10 @@ export function JobDetail({ id, consoleHeight = "h-72", onNavigate }: { id: stri
             <span title={active ? undefined : time(j.updated_at)}>{active ? "—" : ago(j.updated_at)}</span>
           </Meta>
           <Meta k={active ? "Running for" : "Duration"}>
-            <span className="font-mono text-[11px] tabular-nums">{duration(elapsed(j, now, list))}</span>
+            <span className="font-mono text-2xs tabular-nums">{duration(elapsed(j, now, list))}</span>
           </Meta>
           <Meta k="Attempt">
-            <span className="font-mono text-[11px] tabular-nums">
+            <span className="font-mono text-2xs tabular-nums">
               {Math.min((j.attempts || 0) + 1, maxAttempts)}/{maxAttempts}
             </span>
           </Meta>
@@ -212,7 +213,7 @@ export function JobDetail({ id, consoleHeight = "h-72", onNavigate }: { id: stri
 
       {j.status === "failed" && (
         <div role="alert" className={`rounded-md border-l-4 px-3 py-2 ${background ? "border-l-warn bg-warn-soft text-warn" : "border-l-bad bg-bad-soft text-bad"}`}>
-          <div className="text-[13px] font-semibold">
+          <div className="text-sm-dense font-semibold">
             {background ? "Check failed" : "Failed"}
             {failedStep ? ` at step ${failedStep.name}` : ""}
           </div>
@@ -249,22 +250,22 @@ export function JobDetail({ id, consoleHeight = "h-72", onNavigate }: { id: stri
       )}
 
       <details className="group">
-        <summary className="flex cursor-pointer list-none items-center gap-1 text-[11px] font-semibold tracking-wider text-faint uppercase select-none hover:text-fg">
+        <summary className="flex cursor-pointer list-none items-center gap-1 text-2xs font-semibold tracking-wider text-faint uppercase select-none hover:text-fg">
           <ChevronRight className="size-3.5 transition group-open:rotate-90" /> Raw payload and result
         </summary>
         <div className="mt-2 space-y-2">
-          <div className="text-[11px] text-faint">
+          <div className="text-2xs text-faint">
             Created {time(j.created_at)} · updated {time(j.updated_at)}
           </div>
-          <div className="text-[11px] text-muted">Payload</div>
+          <div className="text-2xs text-muted">Payload</div>
           <JsonView value={j.payload} />
           {j.state?.output !== undefined && j.state?.output !== null && (
             <>
-              <div className="text-[11px] text-muted">Result</div>
+              <div className="text-2xs text-muted">Result</div>
               <JsonView value={j.state.output} />
             </>
           )}
-          <div className="text-[11px] text-muted">State</div>
+          <div className="text-2xs text-muted">State</div>
           {Object.keys(raw).length ? <JsonView value={raw} /> : <p className="text-xs text-faint">—</p>}
         </div>
       </details>
@@ -284,20 +285,8 @@ const FILTERS: { id: Filter; label: string; tone: string; match: (s: JobStatus) 
 ];
 
 const BG_KEY = "forge.jobs.background";
-function readBg(): boolean {
-  try {
-    return localStorage.getItem(BG_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-function writeBg(v: boolean) {
-  try {
-    localStorage.setItem(BG_KEY, v ? "1" : "0");
-  } catch {
-    /* storage unavailable: the choice just isn't remembered */
-  }
-}
+const readBg = () => readPref(BG_KEY) === "1";
+const writeBg = (v: boolean) => writePref(BG_KEY, v ? "1" : "0");
 
 /** A row: one job, or a run of identical background checks folded together. */
 interface Item {
@@ -343,7 +332,7 @@ function JobRow({ item, names, now, onOpen }: { item: Item; names: JobNames; now
       <KindIcon job={j} />
       <button onClick={onOpen} className="min-w-0 flex-1 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-accent">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className={`min-w-0 truncate text-[13px] group-hover:text-accent ${background ? "text-muted" : "font-medium text-fg"}`} title={jobTitle(j, names)}>
+          <span className={`min-w-0 truncate text-sm-dense group-hover:text-accent ${background ? "text-muted" : "font-medium text-fg"}`} title={jobTitle(j, names)}>
             {action}
           </span>
           {item.count > 1 && (
@@ -352,7 +341,7 @@ function JobRow({ item, names, now, onOpen }: { item: Item; names: JobNames; now
             </span>
           )}
         </div>
-        <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
+        <div className="flex min-w-0 items-center gap-1.5 text-2xs text-faint">
           <span className="font-mono">{short(j.id)}</span>
           <span>·</span>
           <span className="whitespace-nowrap" title={time(j.created_at)}>
@@ -361,7 +350,7 @@ function JobRow({ item, names, now, onOpen }: { item: Item; names: JobNames; now
           {background && <span className="truncate">· background check</span>}
         </div>
         {j.status === "failed" && j.last_error && (
-          <div className={`truncate font-mono text-[11px] ${background ? "text-warn" : "text-bad"}`} title={j.last_error}>
+          <div className={`truncate font-mono text-2xs ${background ? "text-warn" : "text-bad"}`} title={j.last_error}>
             {j.last_error}
           </div>
         )}
@@ -377,7 +366,7 @@ function JobRow({ item, names, now, onOpen }: { item: Item; names: JobNames; now
       <div className="hidden w-[104px] shrink-0 justify-end sm:flex">
         <JobStatusPill job={j} />
       </div>
-      <div className={`flex w-16 shrink-0 items-center justify-end gap-1 font-mono text-[11px] tabular-nums ${active ? "text-accent" : "text-muted"}`} title={active ? "Running for" : "Duration"}>
+      <div className={`flex w-16 shrink-0 items-center justify-end gap-1 font-mono text-2xs tabular-nums ${active ? "text-accent" : "text-muted"}`} title={active ? "Running for" : "Duration"}>
         <span className="sm:hidden">
           <StatusIcon job={j} />
         </span>
@@ -394,7 +383,7 @@ function Group({ label, children, count, tone = "text-faint" }: { label: string;
   if (!count) return null;
   return (
     <section>
-      <h3 className={`sticky top-0 z-10 flex items-center gap-1.5 border-y border-line bg-panel-2 px-3 py-1 text-[11px] font-semibold tracking-wider uppercase ${tone}`}>
+      <h3 className={`sticky top-0 z-10 flex items-center gap-1.5 border-y border-line bg-panel-2 px-3 py-1 text-2xs font-semibold tracking-wider uppercase ${tone}`}>
         {label} <span className="font-mono font-normal text-faint tabular-nums">{count}</span>
       </h3>
       <ul className="divide-y divide-line">{children}</ul>
@@ -470,7 +459,7 @@ export function JobsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange
               <SearchInput value={q} onChange={setQ} placeholder="Search jobs, nodes, errors" />
             </div>
           </div>
-          <div className="flex items-center justify-between gap-2 text-[11px] text-faint">
+          <div className="flex items-center justify-between gap-2 text-2xs text-faint">
             <button
               type="button"
               aria-pressed={showBg}

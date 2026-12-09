@@ -66,7 +66,7 @@ import {
 } from "../components/ui";
 
 const trigger =
-  "flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-[13px] text-muted transition hover:text-fg data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-fg";
+  "flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-sm-dense text-muted transition hover:text-fg data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-fg";
 
 type Act = "start" | "stop" | "restart" | "remove";
 
@@ -272,7 +272,7 @@ export function ContainerDetail() {
         <span className="inline-flex min-w-0 items-center gap-1">
           <Container className="size-3.5 shrink-0 text-faint" />
           <span
-            className="truncate font-mono text-[11px] text-fg"
+            className="truncate font-mono text-2xs text-fg"
             title={c?.id || containerId}
           >
             {(c?.id || containerId).slice(0, 12)}
@@ -457,10 +457,10 @@ function Fact({
 }) {
   return (
     <div className="min-w-0 px-3 py-2.5">
-      <div className="mb-0.5 text-[11px] text-faint" title={hint}>
+      <div className="mb-0.5 text-2xs text-faint" title={hint}>
         {k}
       </div>
-      <div className="flex min-h-6 min-w-0 items-center gap-1.5 text-[13px]">
+      <div className="flex min-h-6 min-w-0 items-center gap-1.5 text-sm-dense">
         {children}
       </div>
     </div>
@@ -550,7 +550,7 @@ function Meter({
           />
         )}
       </span>
-      <span className="shrink-0 font-mono text-[11px] whitespace-nowrap tabular-nums">
+      <span className="shrink-0 font-mono text-2xs whitespace-nowrap tabular-nums">
         {children}
       </span>
     </span>
@@ -573,7 +573,7 @@ function Cmd({ argv }: { argv?: string[] }) {
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1">
       <code
-        className="truncate rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] select-text"
+        className="truncate rounded bg-panel-2 px-1.5 py-0.5 font-mono text-2xs select-text"
         title={s}
       >
         {s}
@@ -662,7 +662,7 @@ function Overview({
           {c.running ? (
             c.started_at && (
               <span
-                className="truncate font-mono text-[11px] text-muted tabular-nums"
+                className="truncate font-mono text-2xs text-muted tabular-nums"
                 title={`Started ${time(c.started_at)}`}
               >
                 up {upFor(c.started_at)}
@@ -670,7 +670,7 @@ function Overview({
             )
           ) : (
             <span
-              className="truncate font-mono text-[11px] text-muted tabular-nums"
+              className="truncate font-mono text-2xs text-muted tabular-nums"
               title={
                 c.finished_at ? `Stopped ${time(c.finished_at)}` : undefined
               }
@@ -696,7 +696,7 @@ function Overview({
           {c.image ? (
             <>
               <span
-                className="truncate font-mono text-[11px]"
+                className="truncate font-mono text-2xs"
                 title={c.image_id ? `${c.image}\n${c.image_id}` : c.image}
               >
                 {c.image}
@@ -755,14 +755,14 @@ function Overview({
                   {s.cpu_percent.toFixed(1)} %
                 </Meter>
               ) : (
-                <span className="font-mono text-[11px]">
+                <span className="font-mono text-2xs">
                   {loading ? "…" : dash}
                 </span>
               )}
             </Kv>
             <Kv k="Memory">
               {!c.running || s?.memory_bytes === undefined ? (
-                <span className="font-mono text-[11px]">
+                <span className="font-mono text-2xs">
                   {loading ? "…" : dash}
                 </span>
               ) : (
@@ -785,7 +785,7 @@ function Overview({
               )}
             </Kv>
           </dl>
-          <div className="flex flex-wrap items-center gap-x-3 border-t border-line px-3 py-1.5 text-[11px] text-faint">
+          <div className="flex flex-wrap items-center gap-x-3 border-t border-line px-3 py-1.5 text-2xs text-faint">
             <span>
               PID{" "}
               <span className="font-mono text-muted tabular-nums">
@@ -833,11 +833,11 @@ function Overview({
                 return (
                   <li
                     key={g.key}
-                    className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 font-mono text-[11px] tabular-nums"
+                    className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 font-mono text-2xs tabular-nums"
                   >
                     {g.hostPort ? (
                       <span className="inline-flex items-center">
-                        <span className="text-[13px] font-semibold">
+                        <span className="text-sm-dense font-semibold">
                           {g.hostPort}
                         </span>
                         <CopyIcon text={g.hostPort} label="Copy host port" />
@@ -902,7 +902,7 @@ function Overview({
                       {nw}
                     </span>
                     {ip && (
-                      <span className="ml-auto inline-flex shrink-0 items-center font-mono text-[11px] text-muted tabular-nums">
+                      <span className="ml-auto inline-flex shrink-0 items-center font-mono text-2xs text-muted tabular-nums">
                         {ip}
                         <CopyIcon text={ip} label="Copy IP" />
                       </span>
@@ -927,7 +927,7 @@ function Overview({
                 return (
                   <li
                     key={`${m.source}-${m.destination}-${i}`}
-                    className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-1 font-mono text-[11px]"
+                    className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-1 font-mono text-2xs"
                   >
                     <Badge>{m.type || "?"}</Badge>
                     <span className="inline-flex min-w-0 items-center gap-1">
@@ -985,13 +985,13 @@ function Overview({
                       className="group/row grid grid-cols-1 gap-x-3 px-3 py-1 hover:bg-panel-2/60 sm:grid-cols-[minmax(10rem,30%)_minmax(0,1fr)]"
                     >
                       <dt
-                        className={`truncate font-mono text-[11px] ${forge ? "text-accent" : "text-muted"}`}
+                        className={`truncate font-mono text-2xs ${forge ? "text-accent" : "text-muted"}`}
                         title={forge ? `${k} (set by Forge)` : k}
                       >
                         {k}
                       </dt>
                       <dd className="flex min-w-0 items-start gap-1">
-                        <span className="min-w-0 py-0.5 font-mono text-[11px] break-all select-text">
+                        <span className="min-w-0 py-0.5 font-mono text-2xs break-all select-text">
                           {v || <span className="text-faint">(empty)</span>}
                         </span>
                         {v && (
@@ -1070,7 +1070,7 @@ function ShellTab({
           {sessions.map((s) => (
             <li
               key={s.key}
-              className="flex items-center gap-2 py-1.5 text-[13px]"
+              className="flex items-center gap-2 py-1.5 text-sm-dense"
             >
               <span
                 className="size-2 shrink-0 rounded-full bg-ok"
@@ -1267,7 +1267,7 @@ function EnvironmentTab({
         </>
       }
     >
-      <p className="flex items-start gap-1.5 border-b border-line px-3 py-1.5 text-[11px] text-muted">
+      <p className="flex items-start gap-1.5 border-b border-line px-3 py-1.5 text-2xs text-muted">
         <ShieldCheck className="mt-px size-3.5 shrink-0 text-faint" />
         <span>
           <span title="Names come from docker inspect. A reveal is audited as container.env.reveal.">
@@ -1297,7 +1297,7 @@ function EnvironmentTab({
       ) : (
         <dl className="divide-y divide-line">
           {f || view.sealed !== "all" ? (
-            <div className="px-3 py-1 text-[11px] text-faint tabular-nums">
+            <div className="px-3 py-1 text-2xs text-faint tabular-nums">
               {rows.length} of {keys.length} shown
             </div>
           ) : null}
@@ -1311,7 +1311,7 @@ function EnvironmentTab({
               >
                 <dt className="flex min-w-0 items-center">
                   <span
-                    className="truncate font-mono text-[11px] text-fg select-text"
+                    className="truncate font-mono text-2xs text-fg select-text"
                     title={k}
                   >
                     {k}
@@ -1325,28 +1325,28 @@ function EnvironmentTab({
                 <dd className="flex min-w-0 items-start gap-1">
                   {isSealed ? (
                     <span
-                      className="rounded bg-panel-2 px-1.5 font-mono text-[11px] text-faint"
+                      className="rounded bg-panel-2 px-1.5 font-mono text-2xs text-faint"
                       title="A secret sealed by Forge for this service; it is never shown here"
                     >
                       &lt;sealed&gt;
                     </span>
                   ) : !have ? (
                     <span
-                      className="rounded bg-panel-2 px-1.5 font-mono text-[11px] tracking-widest text-faint"
+                      className="rounded bg-panel-2 px-1.5 font-mono text-2xs tracking-widest text-faint"
                       aria-label="hidden value"
                     >
                       ••••••
                     </span>
                   ) : v === undefined ? (
                     <span
-                      className="font-mono text-[11px] text-faint"
+                      className="font-mono text-2xs text-faint"
                       title="The node did not return this value"
                     >
                       —
                     </span>
                   ) : (
                     <>
-                      <span className="min-w-0 font-mono text-[11px] break-all select-text">
+                      <span className="min-w-0 font-mono text-2xs break-all select-text">
                         {v || <span className="text-faint">(empty)</span>}
                       </span>
                       <CopyIcon

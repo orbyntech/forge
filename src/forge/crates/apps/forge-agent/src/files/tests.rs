@@ -22,9 +22,9 @@ impl Env {
         let json = json.replace("ROOT", r#"{"kind":"node"}"#);
         let op: FileOp = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{json}: {e}"));
         op.validate()?;
-        let root = Root::at(self.base.path(), self.store.path())?;
+        let root = Root::at(self.base.path(), self.store.path()).map_err(crate::error::AgentError::from)?;
 
-        Ops::new(&root, &RootSpec::Node, false).run(&op)
+        Ok(Ops::new(&root, &RootSpec::Node, false).run(&op).map_err(crate::error::AgentError::from)?)
     }
 
     fn upload(&self, path: &str, data: &[u8], overwrite: &str) -> Result<Value, String> {
@@ -352,16 +352,16 @@ fn never_follows_links_out_of_the_root() {
 #[cfg(windows)]
 #[test]
 fn rejects_windows_special_names() {
-    use super::windows::valid_name;
+    use super::windows::valid_windows_name;
 
     for bad in
         ["file.txt:secret", "CON", "con.txt", "LPT1", "COM9.log", "x.", "x ", "a*b", "nul", "PROGRA~3", "AGENT~1.TOM"]
     {
-        assert!(valid_name(bad).is_err(), "{bad} accepted");
+        assert!(valid_windows_name(bad).is_err(), "{bad} accepted");
     }
 
     for ok in ["file.txt", "CONFIG", "COMPUTER.txt", ".env", "LPT", "notes~1.backup", "~1"] {
-        assert!(valid_name(ok).is_ok(), "{ok} rejected");
+        assert!(valid_windows_name(ok).is_ok(), "{ok} rejected");
     }
 }
 
@@ -459,7 +459,7 @@ fn compress_and_extract_round_trip() {
         format!(r#"{{"op":"temp_delete","root":{{"kind":"dir","base":"/elsewhere"}},"id":"{id}"}}"#),
     ] {
         let op: FileOp = serde_json::from_str(&op).unwrap();
-        assert!(Ops::new(&other, &spec, false).run(&op).unwrap_err().contains("gone"));
+        assert!(Ops::new(&other, &spec, false).run(&op).unwrap_err().to_string().contains("gone"));
     }
 
     assert!(e.run(&format!(r#"{{"op":"temp_read","root":ROOT,"id":"{id}","length":10}}"#)).is_ok());
@@ -658,4 +658,262 @@ fn refused_uploads_leave_no_partial_file_and_stale_ones_are_swept() {
     e.upload("/z.txt", b"z", r#"{"mode":"never"}"#).unwrap();
     assert!(!stale.exists());
     assert!(e.p(".forge-upload-live.part").exists());
+}
+
+/// The messages a file operation reports, byte for byte, and which refused
+/// commits keep their partial file (R1 pins them before the error type
+/// changes).
+#[test]
+fn error_messages_and_partial_files_are_pinned() {
+    let e = Env::new();
+    std::fs::create_dir(e.p("d")).unwrap();
+    std::fs::write(e.p("d/f.txt"), b"x").unwrap();
+
+    let err = |json: &str| e.run(json).unwrap_err();
+    assert_eq!(err(r#"{"op":"list","root":ROOT,"path":"/missing"}"#), "`missing` was not found");
+    assert_eq!(err(r#"{"op":"mkdir","root":ROOT,"path":"/d"}"#), "`/d` already exists");
+    assert_eq!(err(r#"{"op":"list","root":ROOT,"path":"/d/f.txt"}"#), "`/d/f.txt` is not a directory");
+    assert_eq!(
+        err(r#"{"op":"mkdir","root":ROOT,"path":"/x/y"}"#),
+        "parent folder /x does not exist; create it first or use `parents`"
+    );
+    assert_eq!(err(r#"{"op":"trash_purge","root":ROOT,"id":"nope"}"#), "that trash entry does not exist for this root");
+
+    // A commit that cannot finish yet keeps the partial file.
+    let b64 = base64::engine::general_purpose::STANDARD.encode(b"abc");
+    e.run(&format!(
+        r#"{{"op":"upload_chunk","root":ROOT,"path":"/d/n.txt","upload":"u2","offset":0,"data_b64":"{b64}"}}"#
+    ))
+    .unwrap();
+    let commit = |size: u64, sha: &str, mode: &str| {
+        e.run(&format!(
+            r#"{{"op":"upload_commit","root":ROOT,"path":"/d/n.txt","upload":"u2","size":{size},"sha256":"{sha}","overwrite":{{"mode":"{mode}"}}}}"#
+        ))
+        .unwrap_err()
+    };
+    let zero = "0".repeat(64);
+    assert_eq!(commit(5, &zero, "never"), "upload incomplete: 3 of 5 bytes received");
+    assert_eq!(commit(3, &zero, "never"), "checksum mismatch: the uploaded bytes differ from the source");
+    assert_eq!(parts(&e.p("d")).len(), 1, "kept for a retry");
+    assert_eq!(commit(1, &zero, "never"), "upload incomplete: 3 of 1 bytes received", "size is checked first");
+
+    // A refusal that cannot be retried removes it.
+    std::fs::write(e.p("d/n.txt"), b"taken").unwrap();
+    let sha = super::hex(ring::digest::digest(&ring::digest::SHA256, b"abc").as_ref());
+    assert_eq!(commit(3, &sha, "never"), "the destination already exists");
+    assert!(parts(&e.p("d")).is_empty(), "removed after a final refusal");
+    assert_eq!(commit(3, &sha, "never"), "the upload was not started or has expired");
+}
+
+/// The error an operation reports, as the control plane sees it: its kind
+/// and text.
+#[cfg(unix)]
+fn failure(e: &Env, json: &str) -> (&'static str, String) {
+    let json = json.replace("ROOT", r#"{"kind":"node"}"#);
+    let op: FileOp = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{json}: {e}"));
+    let root = Root::at(e.base.path(), e.store.path()).unwrap();
+    let err = Ops::new(&root, &RootSpec::Node, false).run(&op).unwrap_err();
+
+    crate::error::seen(err)
+}
+
+/// Pins the archive errors' kinds and texts before the feature has its own
+/// error type (refactor S14).
+#[cfg(unix)]
+#[test]
+fn archive_errors_keep_their_kind_and_text() {
+    let e = Env::new();
+    let extract = |archive: &str, dest: &str, replace: bool| {
+        failure(
+            &e,
+            &format!(r#"{{"op":"extract","root":ROOT,"archive":"/{archive}","dest":"/{dest}","replace":{replace}}}"#),
+        )
+    };
+    let s = String::from;
+
+    std::fs::write(e.p("slip.zip"), zip_bytes(&[("../escape.txt", b"x")])).unwrap();
+    assert_eq!(
+        extract("slip.zip", "out", false),
+        ("Failed", s("unsafe archive entry `../escape.txt`: `..` climbs out of the destination"))
+    );
+    std::fs::write(e.p("abs.zip"), zip_bytes(&[("/abs.txt", b"x")])).unwrap();
+    assert_eq!(extract("abs.zip", "out", false), ("Failed", s("unsafe archive entry `/abs.txt`: absolute path")));
+
+    let zeros = vec![0u8; 20 * 1024 * 1024];
+    std::fs::write(e.p("bomb.zip"), zip_bytes(&[("zeros.bin", &zeros)])).unwrap();
+    assert_eq!(
+        extract("bomb.zip", "out", false),
+        ("Failed", s("entry `zeros.bin` expands more than 200 times (possible zip bomb)"))
+    );
+
+    std::fs::write(e.p("clash.zip"), zip_bytes(&[("a", b"x"), ("a/b", b"y")])).unwrap();
+    assert_eq!(extract("clash.zip", "out", false), ("Failed", s("archive entry `a` collides with a file")));
+
+    std::fs::write(e.p("bad.zip"), b"not a zip").unwrap();
+    let (kind, text) = extract("bad.zip", "out", false);
+    assert_eq!(kind, "Failed");
+    assert!(text.starts_with("not a valid zip archive: "), "{text}");
+
+    std::fs::write(e.p("ok.zip"), zip_bytes(&[("a.txt", b"a")])).unwrap();
+    std::fs::create_dir(e.p("site")).unwrap();
+    assert_eq!(
+        extract("ok.zip", "site", false),
+        ("Exists", s("the destination already exists; choose a new folder or use `replace`"))
+    );
+    std::fs::write(e.p("file"), b"x").unwrap();
+    assert_eq!(extract("ok.zip", "file", true), ("Failed", s("`/file` exists and is not a folder")));
+
+    let compress = r#"{"op":"compress","root":ROOT,"sources":["/file"],"dest":"/ok.zip","format":"zip"}"#;
+    assert_eq!(failure(&e, compress), ("Exists", s("the archive already exists; choose another name")));
+    let gone = r#"{"op":"temp_read","root":ROOT,"id":"0123456789abcdef","length":10}"#;
+    assert_eq!(failure(&e, gone), ("NotFound", s("that archive is gone")));
+}
+
+/// Pins the protected-path, owner and destination errors' kinds and texts
+/// before the feature has its own error type (refactor S14).
+#[cfg(unix)]
+#[test]
+fn policy_and_destination_errors_keep_their_kind_and_text() {
+    let e = Env::new();
+    let s = String::from;
+
+    let (kind, text) = failure(&e, r#"{"op":"stat","root":ROOT,"path":"/etc/shadow"}"#);
+    assert_eq!(kind, "Denied");
+    assert!(text.starts_with("protected path (") && text.ends_with(')'), "{text}");
+
+    std::fs::write(e.p("f.txt"), b"x").unwrap();
+    let owner = r#"{"op":"set_owner","root":ROOT,"path":"/f.txt","owner":"nobody-here-x"}"#;
+    assert_eq!(failure(&e, owner), ("Failed", s("no user `nobody-here-x` on this node")));
+
+    std::fs::write(e.p("g.txt"), b"y").unwrap();
+    let rename = r#"{"op":"rename","root":ROOT,"from":"/g.txt","to":"/f.txt"}"#;
+    assert_eq!(failure(&e, rename), ("Exists", s("the destination already exists")));
+}
+
+/// Pins the kinds and texts of the operation, upload, trash, revision,
+/// search and backend errors before they become `FilesError` variants
+/// (refactor S14).
+#[cfg(unix)]
+#[test]
+fn operation_errors_keep_their_kind_and_text() {
+    let e = Env::new();
+    let s = String::from;
+    std::fs::create_dir(e.p("d")).unwrap();
+    std::fs::write(e.p("d/f.txt"), b"abc").unwrap();
+    std::os::unix::fs::symlink("d", e.p("lnk")).unwrap();
+    std::os::unix::fs::symlink("d/f.txt", e.p("flnk")).unwrap();
+    let fail = |json: &str| failure(&e, json);
+
+    // Listing and reading.
+    assert_eq!(fail(r#"{"op":"list","root":ROOT,"path":"/missing"}"#), ("NotFound", s("`missing` was not found")));
+    assert_eq!(fail(r#"{"op":"list","root":ROOT,"path":"/d/f.txt"}"#), ("Failed", s("`/d/f.txt` is not a directory")));
+    assert_eq!(
+        fail(r#"{"op":"list","root":ROOT,"path":"/lnk"}"#),
+        ("Failed", s("`/lnk` is a link; Forge does not follow links"))
+    );
+    assert_eq!(
+        fail(r#"{"op":"read","root":ROOT,"path":"/flnk","length":3}"#),
+        ("Invalid", s("`flnk` is a link; Forge does not follow links"))
+    );
+    assert_eq!(
+        fail(r#"{"op":"list","root":ROOT,"path":"/d/f.txt/x"}"#),
+        ("Invalid", s("`f.txt` is a link or not a directory; Forge does not follow links"))
+    );
+    assert_eq!(fail(r#"{"op":"read","root":ROOT,"path":"/d","length":3}"#), ("Failed", s("`d` is not a regular file")));
+    assert_eq!(
+        fail(r#"{"op":"read","root":ROOT,"path":"/d/f.txt","length":3,"version":"nope"}"#),
+        ("Failed", s("source changed: the file was modified or replaced"))
+    );
+
+    // Folders, renames and deletes.
+    assert_eq!(fail(r#"{"op":"mkdir","root":ROOT,"path":"/d"}"#), ("Exists", s("`/d` already exists")));
+    assert_eq!(
+        fail(r#"{"op":"mkdir","root":ROOT,"path":"/x/y"}"#),
+        ("NotFound", s("parent folder /x does not exist; create it first or use `parents`"))
+    );
+    assert_eq!(
+        fail(r#"{"op":"rename","root":ROOT,"from":"/nope","to":"/n2"}"#),
+        ("NotFound", s("`nope` was not found"))
+    );
+    std::fs::write(e.p("g.txt"), b"g").unwrap();
+    assert_eq!(
+        fail(r#"{"op":"copy","root":ROOT,"from":"/g.txt","to":"/d/f.txt"}"#),
+        ("Exists", s("the destination already exists"))
+    );
+
+    // Uploads.
+    let chunk = |path: &str, offset: u64, b64: &str| {
+        format!(
+            r#"{{"op":"upload_chunk","root":ROOT,"path":"{path}","upload":"u3","offset":{offset},"data_b64":"{b64}"}}"#
+        )
+    };
+    assert_eq!(fail(&chunk("/d/u.txt", 0, "***")), ("Failed", s("chunk is not valid base64")));
+    assert_eq!(
+        fail(&chunk("/nope/deeper/u.txt", 0, "YQ==")),
+        ("NotFound", s("the destination folder /nope/deeper does not exist (its parent folder /nope is missing)"))
+    );
+    assert_eq!(fail(&chunk("/d/u.txt", 1, "YQ==")), ("NotFound", s("the upload was not started or has expired")));
+    e.run(&chunk("/d/u.txt", 0, "YQ==")).unwrap();
+    assert_eq!(fail(&chunk("/d/u.txt", 5, "YQ==")), ("Failed", s("upload is at byte 1, not 5; resume from there")));
+    let sha = super::hex(ring::digest::digest(&ring::digest::SHA256, b"a").as_ref());
+    let commit = |size: u64, sha: &str, overwrite: &str| {
+        format!(
+            r#"{{"op":"upload_commit","root":ROOT,"path":"/d/u.txt","upload":"u3","size":{size},"sha256":"{sha}","overwrite":{overwrite}}}"#
+        )
+    };
+    assert_eq!(
+        fail(&commit(2, &sha, r#"{"mode":"never"}"#)),
+        ("Invalid", s("upload incomplete: 1 of 2 bytes received"))
+    );
+    assert_eq!(
+        fail(&commit(1, &"0".repeat(64), r#"{"mode":"never"}"#)),
+        ("Invalid", s("checksum mismatch: the uploaded bytes differ from the source"))
+    );
+    assert_eq!(
+        fail(&commit(1, &sha, r#"{"mode":"if_version","version":"v"}"#)),
+        ("Failed", s("source changed: the file was deleted since you opened it"))
+    );
+    e.run(&chunk("/d/u.txt", 0, "YQ==")).unwrap();
+    std::fs::write(e.p("d/u.txt"), b"taken").unwrap();
+    assert_eq!(
+        fail(&commit(1, &sha, r#"{"mode":"if_version","version":"v"}"#)),
+        ("Failed", s("source changed: the file was modified since you opened it"))
+    );
+    e.run(&chunk("/d/u.txt", 0, "YQ==")).unwrap();
+    assert_eq!(fail(&commit(1, &sha, r#"{"mode":"never"}"#)), ("Exists", s("the destination already exists")));
+    std::fs::create_dir(e.p("d/sub")).unwrap();
+    let to_dir = r#"{"op":"upload_chunk","root":ROOT,"path":"/d/sub","upload":"u4","offset":0,"data_b64":"YQ=="}"#;
+    e.run(to_dir).unwrap();
+    let commit_dir = format!(
+        r#"{{"op":"upload_commit","root":ROOT,"path":"/d/sub","upload":"u4","size":1,"sha256":"{sha}","overwrite":{{"mode":"always"}}}}"#
+    );
+    assert_eq!(fail(&commit_dir), ("Failed", s("`/d/sub` exists and is not a regular file")));
+
+    // Trash and revisions.
+    assert_eq!(
+        fail(r#"{"op":"trash_purge","root":ROOT,"id":"nope"}"#),
+        ("NotFound", s("that trash entry does not exist for this root"))
+    );
+    assert_eq!(
+        fail(r#"{"op":"trash_restore","root":ROOT,"id":"nope"}"#),
+        ("NotFound", s("that trash entry does not exist for this root"))
+    );
+    let out = e.run(r#"{"op":"delete","root":ROOT,"path":"/g.txt"}"#).unwrap();
+    let id = out["trash_id"].as_str().unwrap().to_owned();
+    std::fs::write(e.p("g.txt"), b"new").unwrap();
+    let restore = format!(r#"{{"op":"trash_restore","root":ROOT,"id":"{id}"}}"#);
+    assert_eq!(fail(&restore), ("Exists", s("something now exists at the original path")));
+    assert_eq!(
+        fail(r#"{"op":"revision_read","root":ROOT,"path":"/d/f.txt","revision":"nope","length":3}"#),
+        ("NotFound", s("that revision does not exist"))
+    );
+
+    // Search.
+    let search = |path: &str, content: &str| {
+        format!(r#"{{"op":"search","root":ROOT,"path":"{path}","spec":{{"content":"{content}","regex":true}}}}"#)
+    };
+    assert_eq!(fail(&search("/d/f.txt", "a")), ("Failed", s("`/d/f.txt` is not a directory")));
+    let (kind, text) = fail(&search("/d", "("));
+    assert_eq!(kind, "Failed");
+    assert!(text.starts_with("invalid pattern: "), "{text}");
 }

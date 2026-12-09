@@ -16,24 +16,21 @@
 //! need `system.update` on the platform and an MFA-verified session (or MFA
 //! turned off for the server).
 
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use forge_alerts::notify::SendOutcome;
-use forge_alerts::notify::direct::{DirectMail, accepted};
-use forge_alerts::notify::email::mail_plain;
+use forge_alerts::notify::direct::accepted;
 use forge_core::{Action, EntityRef};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
-use crate::system_email::{
+use forge_identity::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
-    AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView,
+    AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView, TestSendError,
 };
 
 /// Audit action of a public address change.
@@ -113,7 +110,7 @@ pub struct ServerSettings {
 
 /// Builds the public address view.
 #[must_use]
-pub fn address_view(state: &AppState) -> PublicAddressView {
+pub fn address_view(state: &AdminState) -> PublicAddressView {
     let a = &state.public_address;
     let setting = a.runtime();
     let configured = Some(a.configured().to_owned()).filter(|c| !c.is_empty());
@@ -140,11 +137,11 @@ pub fn address_view(state: &AppState) -> PublicAddressView {
 
 /// Builds the allowed-hosts view.
 #[must_use]
-pub fn hosts_view(state: &AppState) -> AllowedHostsView {
+pub fn hosts_view(state: &AdminState) -> AllowedHostsView {
     AllowedHostsView { hosts: state.allowed_hosts.list(), any: state.allowed_hosts.any() }
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<ServerSettings>> {
+pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<ServerSettings>> {
     // Platform-scope readers only (not workspace roles); reading needs no MFA.
     caller.authorize(Action::View, EntityRef::platform()).await?;
     let c = &state.config;
@@ -168,15 +165,8 @@ pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Jso
     }))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PublicAddressRequest {
-    /// `https://forge.example.com`: scheme, host and optional port; no path.
-    pub value: String,
-}
-
 /// Whether the caller holds the platform administrator role on the platform.
-async fn is_platform_admin(state: &AppState, caller: &Caller) -> ApiResult<bool> {
+async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<bool> {
     use forge_core::ports::RoleBindingRepository;
 
     let bindings = state.store.list_bindings_for_user(caller.session.user.id).await?;
@@ -187,7 +177,7 @@ async fn is_platform_admin(state: &AppState, caller: &Caller) -> ApiResult<bool>
 /// The system email is for platform administrators only: on top of
 /// `system.update` (which a custom access profile could also grant), the
 /// caller must hold the platform administrator role.
-async fn system_email_guard(state: &AppState, caller: &Caller, action: &str) -> ApiResult<EntityRef> {
+async fn system_email_guard(state: &AdminState, caller: &Caller, action: &str) -> ApiResult<EntityRef> {
     let platform = guard(caller, action).await?;
 
     if !is_platform_admin(state, caller).await? {
@@ -209,9 +199,9 @@ async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
 }
 
 pub async fn put_public_address(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
-    Json(req): Json<PublicAddressRequest>,
+    Json(req): Json<forge_api_types::server_setting::PublicAddressRequest>,
 ) -> ApiResult<Json<PublicAddressView>> {
     let platform = guard(&caller, AUDIT_PUBLIC_ADDRESS_UPDATE).await?;
 
@@ -229,7 +219,7 @@ pub async fn put_public_address(
 }
 
 pub async fn delete_public_address(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
 ) -> ApiResult<Json<PublicAddressView>> {
     let platform = guard(&caller, AUDIT_PUBLIC_ADDRESS_CLEAR).await?;
@@ -249,7 +239,7 @@ pub struct AllowedHostsRequest {
 }
 
 pub async fn put_allowed_hosts(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(req): Json<AllowedHostsRequest>,
 ) -> ApiResult<Json<AllowedHostsView>> {
@@ -268,7 +258,10 @@ pub async fn put_allowed_hosts(
     Ok(Json(view))
 }
 
-pub async fn delete_allowed_hosts(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<AllowedHostsView>> {
+pub async fn delete_allowed_hosts(
+    State(state): State<AdminState>,
+    caller: Caller,
+) -> ApiResult<Json<AllowedHostsView>> {
     let platform = guard(&caller, AUDIT_ALLOWED_HOSTS_CLEAR).await?;
     let from = state.allowed_hosts.list();
     crate::allowed_hosts::save(&state.store, &state.allowed_hosts, None, state.clock.now()).await?;
@@ -286,7 +279,7 @@ pub async fn delete_allowed_hosts(State(state): State<AppState>, caller: Caller)
 pub struct SystemEmailRequest(pub SystemEmailInput);
 
 pub async fn put_system_email(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(SystemEmailRequest(req)): Json<SystemEmailRequest>,
 ) -> ApiResult<Json<SystemEmailView>> {
@@ -311,7 +304,7 @@ pub async fn put_system_email(
     Ok(Json(view))
 }
 
-pub async fn delete_system_email(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
+pub async fn delete_system_email(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
     let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_CLEAR).await?;
     let from = state.system_email.view().await?.smtp_host;
     state.system_email.clear().await?;
@@ -319,14 +312,6 @@ pub async fn delete_system_email(State(state): State<AppState>, caller: Caller) 
     caller.audit(AUDIT_SYSTEM_EMAIL_CLEAR, &platform, None, json!({ "smtp_host": from })).await;
 
     Ok(Json(view))
-}
-
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SystemEmailTest {
-    /// Where to send it; default: your own email address.
-    #[serde(default)]
-    pub to: Option<String>,
 }
 
 /// The result of a test message.
@@ -341,9 +326,6 @@ pub struct SystemEmailTestResult {
     /// `secret`, `config`, `smtp_reply`).
     pub error: Option<&'static str>,
 }
-
-/// Test messages per person per minute (they reach a real mailbox).
-const TESTS_PER_MINUTE: usize = 5;
 
 impl SystemEmailTestResult {
     fn new(to: String, outcome: SendOutcome) -> Self {
@@ -364,9 +346,9 @@ impl SystemEmailTestResult {
 }
 
 pub async fn test_system_email(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
-    body: Option<Json<SystemEmailTest>>,
+    body: Option<Json<forge_api_types::server_setting::SystemEmailTest>>,
 ) -> ApiResult<Json<SystemEmailTestResult>> {
     let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_TEST).await?;
     let req = body.map(|Json(b)| b).unwrap_or_default();
@@ -376,32 +358,30 @@ pub async fn test_system_email(
         return Err(ApiError::bad_request("to: your account has no email address; name one"));
     }
 
-    let key = format!("system-email-test:{}", caller.session.user.id);
-    if !state.password_reset_requests.allow(&key, TESTS_PER_MINUTE, Duration::from_secs(60)) {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many test messages; wait a minute"));
-    }
+    let allow = |key: &str, limit, window| state.sign_in.password_reset_requests.allow(&key.to_owned(), limit, window);
+    let server = state.public_address.get();
 
-    let mail = DirectMail {
-        to: to.clone(),
-        subject: "[TEST] System email from Orbyn Forge".into(),
-        body: format!(
-            "This is a test of the system email of the Orbyn Forge server {}.\n\n\
-             Forge sends password reset links and account notices this way.\n",
-            mail_plain(&state.public_address.get()),
-        ),
-    };
+    let now = state.clock.now();
 
-    let outcome = match state.system_email.send(&mail).await {
+    let outcome = match state.system_email.send_test(caller.session.user.id, &to, &server, now, allow).await {
         Ok(o) => o,
-        Err(SendError::NotConfigured) => {
+        Err(TestSendError::Throttled { report }) => {
+            // Once per person and window: refusals cannot flood the log.
+            if report {
+                caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "too many test messages").await;
+            }
+
+            return Err(ApiError::throttled("too many test messages; wait a minute"));
+        }
+        Err(TestSendError::Send(SendError::NotConfigured)) => {
             caller.audit_denied(AUDIT_SYSTEM_EMAIL_TEST, &platform, None, "no system email server is set").await;
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
-                "not_configured",
+                crate::error_codes::NOT_CONFIGURED,
                 "set up the system email SMTP server first",
             ));
         }
-        Err(SendError::Store(e)) => return Err(e.into()),
+        Err(TestSendError::Send(SendError::Store(e))) => return Err(e.into()),
     };
 
     let result = SystemEmailTestResult::new(to, outcome);

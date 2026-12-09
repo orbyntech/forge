@@ -47,7 +47,7 @@ function NodeTab({ nodeName, jobId, active, onClick }: { nodeName: string; jobId
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3 py-2 text-[13px] whitespace-nowrap ${active ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}
+      className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm-dense whitespace-nowrap ${active ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}
     >
       {nodeName}
       {job.data && <Status value={job.data.status} />}
@@ -63,7 +63,7 @@ function JobPane({ jobId, nodeName }: { jobId: string; nodeName: string }) {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         {list.map((s) => (
-          <span key={s.index} className="inline-flex items-center gap-1.5 font-mono text-[11px]" title={s.error ?? undefined}>
+          <span key={s.index} className="inline-flex items-center gap-1.5 font-mono text-2xs" title={s.error ?? undefined}>
             <StepDot status={s.status} /> {s.name}
           </span>
         ))}

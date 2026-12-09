@@ -132,11 +132,11 @@ export function AnalyticsSettings() {
       <SettingsTabs />
       {denied ? (
         <Panel title="Analytics">
-          <p className="p-4 text-[13px] text-muted">Only platform administrators can see analytics settings.</p>
+          <p className="p-4 text-sm-dense text-muted">Only platform administrators can see analytics settings.</p>
         </Panel>
       ) : missing ? (
         <Panel title="Analytics">
-          <p className="p-4 text-[13px] text-muted">This Forge server does not offer analytics settings. Update forge-server to change them here.</p>
+          <p className="p-4 text-sm-dense text-muted">This Forge server does not offer analytics settings. Update forge-server to change them here.</p>
         </Panel>
       ) : q.isError ? (
         <Panel title="Analytics">
@@ -162,7 +162,7 @@ function AnalyticsBody({ s, canEdit }: { s: Settings; canEdit: boolean }) {
       {s.engine !== "off" && (s.pending_restart || s.restart_at) && <RestartBanner s={s} canEdit={canEdit} />}
       {s.engine === "off" ? (
         <Panel title="Analytics is off">
-          <p className="p-4 text-[13px] text-muted">
+          <p className="p-4 text-sm-dense text-muted">
             No analytics engine is configured. Set <code className="font-mono text-xs">[analytics] engine</code> in forge.toml and restart forge-server to keep node history and logs.
           </p>
         </Panel>
@@ -187,7 +187,7 @@ const ENGINE_LABEL: Record<Settings["engine"], string> = {
 function Cell({ label, children, title }: { label: string; children: ReactNode; title?: string }) {
   return (
     <div className="min-w-0 px-3 py-2" title={title}>
-      <div className="text-[11px] text-muted">{label}</div>
+      <div className="text-2xs text-muted">{label}</div>
       <div className="truncate font-mono text-[12px] tabular-nums">{children}</div>
     </div>
   );
@@ -345,7 +345,7 @@ function RestartBanner({ s, canEdit }: { s: Settings; canEdit: boolean }) {
   const [schedule, setSchedule] = useState(false);
   const why = !s.managed ? "Forge does not run this engine; restart it on its host." : !canEdit ? "Needs the analytics.configure permission." : undefined;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warn/40 bg-warn-soft px-4 py-2 text-[13px]">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warn/40 bg-warn-soft px-4 py-2 text-sm-dense">
       <RotateCw className="size-3.5 shrink-0 text-warn" />
       <div className="min-w-0 flex-1">
         <span className="font-medium">{s.pending_restart ? "Pending analytics restart" : "Analytics restart scheduled"}</span>
@@ -391,7 +391,7 @@ function RestartBanner({ s, canEdit }: { s: Settings; canEdit: boolean }) {
           onOpenChange={setConfirmNow}
           title="Restart the analytics engine now?"
           body={
-            <ul className="list-disc space-y-1 pl-5 text-[13px]">
+            <ul className="list-disc space-y-1 pl-5 text-sm-dense">
               <li>Forge stops and starts its analytics engine and applies the pending settings.</li>
               <li>Node history, log search and charts are unavailable for a short time.</li>
               <li>Incoming metrics and logs are queued and written after the restart.</li>
@@ -568,7 +568,7 @@ function SettingsForm({ s, canEdit }: { s: Settings; canEdit: boolean }) {
           <div className="border-t border-line">
             {SECTIONS.slice(2).map((sec) => (
               <div key={sec.id}>
-                <h3 className="border-b border-line bg-panel-2 px-4 py-1 text-[11px] font-medium tracking-wide text-muted uppercase">{sec.title}</h3>
+                <h3 className="border-b border-line bg-panel-2 px-4 py-1 text-2xs font-medium tracking-wide text-muted uppercase">{sec.title}</h3>
                 {sectionRows(sec.names).map((st) => (
                   <SettingRow key={st.setting} {...rowProps(st)} />
                 ))}
@@ -576,7 +576,7 @@ function SettingsForm({ s, canEdit }: { s: Settings; canEdit: boolean }) {
             ))}
             {unknown.length > 0 && (
               <div>
-                <h3 className="border-b border-line bg-panel-2 px-4 py-1 text-[11px] font-medium tracking-wide text-muted uppercase">Other</h3>
+                <h3 className="border-b border-line bg-panel-2 px-4 py-1 text-2xs font-medium tracking-wide text-muted uppercase">Other</h3>
                 {unknown.map((st) => (
                   <SettingRow key={st.setting} {...rowProps(st)} />
                 ))}
@@ -604,7 +604,7 @@ function SettingsForm({ s, canEdit }: { s: Settings; canEdit: boolean }) {
           onOpenChange={(o) => !o && setPendingConfirm(null)}
           title="Confirm the change"
           body={
-            <ul className="list-disc space-y-1 pl-5 text-[13px]">
+            <ul className="list-disc space-y-1 pl-5 text-sm-dense">
               {pendingConfirm.asks.map((a) => (
                 <li key={a.confirm}>{a.message}</li>
               ))}
@@ -644,7 +644,7 @@ function SettingRow({ s, canEdit, raw, onChange }: { s: AnalyticsSetting; canEdi
   const resetShortens = resetting && s.group === "retention" && s.configured < s.effective;
   const id = `an-${s.setting}`;
   return (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-1 px-4 py-2 text-[13px] sm:grid-cols-[minmax(0,1fr)_auto]">
+    <div className="grid grid-cols-1 gap-x-4 gap-y-1 px-4 py-2 text-sm-dense sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <label htmlFor={editable ? id : undefined} className="font-medium">
@@ -654,14 +654,14 @@ function SettingRow({ s, canEdit, raw, onChange }: { s: AnalyticsSetting; canEdi
           {overridden && <Badge tone="accent">overridden</Badge>}
           {resetting && <Badge tone="warn">reset on save</Badge>}
         </div>
-        <div className="flex flex-wrap gap-x-2 text-[11px] text-muted">
+        <div className="flex flex-wrap gap-x-2 text-2xs text-muted">
           <span className="font-mono tabular-nums" title="Value from forge.toml">
             forge.toml: {fmtValue(s.setting, s.configured)}
           </span>
           {m.hint && <span>{m.hint}</span>}
         </div>
-        {err && <p className="text-[11px] text-bad">{err}</p>}
-        {(shortens || resetShortens) && <p className="text-[11px] text-warn">Shorter than now: older data is deleted after saving.</p>}
+        {err && <p className="text-2xs text-bad">{err}</p>}
+        {(shortens || resetShortens) && <p className="text-2xs text-warn">Shorter than now: older data is deleted after saving.</p>}
       </div>
       {editable && (
         <div className="flex items-center gap-1.5 sm:justify-end">
@@ -678,7 +678,7 @@ function SettingRow({ s, canEdit, raw, onChange }: { s: AnalyticsSetting; canEdi
             disabled={resetting}
             onChange={(e) => onChange(e.target.value === String(s.effective) && !overridden ? undefined : e.target.value)}
           />
-          <span className="w-9 text-[11px] text-muted">{UNIT_LABEL[m.unit]}</span>
+          <span className="w-9 text-2xs text-muted">{UNIT_LABEL[m.unit]}</span>
           {raw !== undefined ? (
             <Button type="button" variant="ghost" className="px-1.5" title="Undo this edit" aria-label={`Undo ${m.label} edit`} onClick={() => onChange(undefined)}>
               <RotateCcw className="size-4" />
@@ -728,7 +728,7 @@ function ReportPanel({ report }: { report: ApplyReport }) {
       ) : (
         <ul className="divide-y divide-line">
           {report.results.map((r) => (
-            <li key={r.setting} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-1.5 text-[13px]">
+            <li key={r.setting} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-1.5 text-sm-dense">
               <span className="min-w-0 truncate" title={r.setting}>
                 {metaOf(r.setting).label}
               </span>

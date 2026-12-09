@@ -65,12 +65,12 @@ function TemplateGrid({ onPick }: { onPick: (t: StackTemplate) => void }) {
                 >
                   <div className="flex min-w-0 items-center gap-2">
                     <span
-                      className="truncate text-[13px] font-medium"
+                      className="truncate text-sm-dense font-medium"
                       title={t.title}
                     >
                       {t.title}
                     </span>
-                    <span className="ml-auto shrink-0 font-mono text-[11px] text-faint tabular-nums">
+                    <span className="ml-auto shrink-0 font-mono text-2xs text-faint tabular-nums">
                       {t.variables.length ? `${t.variables.length} vars` : "—"}
                     </span>
                   </div>
@@ -178,7 +178,7 @@ function TemplateForm({
           <ArrowLeft className="size-3.5" /> Templates
         </Button>
         <span
-          className="truncate text-[13px] font-medium"
+          className="truncate text-sm-dense font-medium"
           title={template.title}
         >
           {template.title}
@@ -290,7 +290,7 @@ function TemplateForm({
             className={`size-3.5 shrink-0 transition-transform ${composeOpen ? "rotate-90" : ""}`}
           />
           <span className="truncate font-mono">compose.yaml</span>
-          <span className="ml-auto font-mono text-[11px] text-faint tabular-nums">
+          <span className="ml-auto font-mono text-2xs text-faint tabular-nums">
             {template.compose
               ? `${template.compose.split("\n").length} lines`
               : "—"}

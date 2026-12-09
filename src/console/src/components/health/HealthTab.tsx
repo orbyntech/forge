@@ -121,7 +121,7 @@ const PRESET_ICON: Record<HealthProbeType, typeof Plus> = { http: HeartPulse, tc
 const TYPE_SHORT: Record<HealthProbeType, string> = { http: "HTTP", tcp: "TCP", exec: "Command", shell: "Shell" };
 
 const menuContent = "animate-in z-50 min-w-[168px] rounded-lg border border-line bg-panel p-1 shadow-[var(--shadow-pop)]";
-const menuItem = "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-panel-2 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
+const menuItem = "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm-dense outline-none data-[highlighted]:bg-panel-2 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
 
 /** "Add check": purpose, then probe type. `counts` disables a full purpose and explains why. */
 function AddCheckMenu({ counts, disabled, title, onAdd }: { counts: Record<HealthPurpose, number>; disabled?: boolean; title?: string; onAdd: (p: HealthPurpose, t: HealthProbeType) => void }) {
@@ -141,9 +141,9 @@ function AddCheckMenu({ counts, disabled, title, onAdd }: { counts: Record<Healt
               <DropdownMenu.Sub key={p}>
                 <DropdownMenu.SubTrigger disabled={full} className={`${menuItem} data-[state=open]:bg-panel-2`}>
                   <Badge tone={PURPOSE[p].tone}>{PURPOSE[p].title}</Badge>
-                  <span className="min-w-0 flex-1 truncate text-[11px] text-muted">{PURPOSE[p].short}</span>
+                  <span className="min-w-0 flex-1 truncate text-2xs text-muted">{PURPOSE[p].short}</span>
                   {(full || n >= MAX_CHECKS - 2) && (
-                    <span className="font-mono text-[11px] text-faint tabular-nums" title={full ? `At most ${MAX_CHECKS} ${p} checks` : undefined}>
+                    <span className="font-mono text-2xs text-faint tabular-nums" title={full ? `At most ${MAX_CHECKS} ${p} checks` : undefined}>
                       {n}/{MAX_CHECKS}
                     </span>
                   )}
@@ -194,21 +194,25 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
   const dirty = !!base && !!draft && json !== base.json;
 
   // Load the stored policy; follow server changes only while there is no draft.
-  useEffect(() => {
+  // Adjusted during render when new server data arrives, so it reads the
+  // current draft and mode.
+  const [seenData, setSeenData] = useState<typeof q.data>();
+  if (q.data && q.data !== seenData) {
     const d = q.data;
-    if (!d) return;
+    setSeenData(d);
+
     if (!base || (!dirty && d.updated_at !== base.updated_at)) {
       const next = toDraft(d.policy);
       setDraft(next);
       setBase({ json: JSON.stringify(toPolicy(next)), updated_at: d.updated_at });
+
       if (mode === "yaml") {
         setYamlText(toYaml(next));
         setYamlKey((k) => k + 1);
         setYamlErrors([]);
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q.data]);
+  }
 
   useEffect(() => onDirtyChange?.(dirty || yamlErrors.length > 0), [dirty, yamlErrors.length, onDirtyChange]);
 
@@ -220,13 +224,17 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
   const checking = dirty && v.pending;
 
   // Open the editor of every check that has an error, so nothing is hidden.
-  useEffect(() => {
-    if (!draft || errors.length === 0) return;
-    const keys: string[] = [];
-    for (const p of PURPOSES) draft[p].forEach((c, i) => errors.some((e) => e.field === `${p}[${i}]` || e.field.startsWith(`${p}[${i}].`)) && keys.push(c.key));
-    if (keys.some((k) => !editing.has(k))) setEditing((s) => new Set([...s, ...keys]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [errors]);
+  // Adjusted during render when a new validation result arrives.
+  const [seenErrors, setSeenErrors] = useState<HealthFieldError[]>();
+  if (live?.errors !== seenErrors) {
+    setSeenErrors(live?.errors);
+
+    if (draft && errors.length > 0) {
+      const keys: string[] = [];
+      for (const p of PURPOSES) draft[p].forEach((c, i) => errors.some((e) => e.field === `${p}[${i}]` || e.field.startsWith(`${p}[${i}].`)) && keys.push(c.key));
+      if (keys.some((k) => !editing.has(k))) setEditing((s) => new Set([...s, ...keys]));
+    }
+  }
 
   if (q.isLoading || (!draft && !q.error)) return <Skeleton rows={6} />;
   if (q.error || !draft || !policy) {
@@ -422,7 +430,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
 
       <section aria-labelledby="hs-checks" className="overflow-hidden rounded-lg border border-line bg-panel">
         <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-panel-2 px-3 py-1.5">
-          <h3 id="hs-checks" className="text-[13px] font-semibold">
+          <h3 id="hs-checks" className="text-sm-dense font-semibold">
             Checks
           </h3>
           {readOnly && <Badge tone="muted">View only</Badge>}
@@ -490,9 +498,9 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
             </ul>
           </div>
         )}
-        {dirty && v.error && <p className="border-b border-line px-3 py-1.5 text-[11px] text-warn">Couldn't check the draft: {errorText(v.error)}. The server still checks it when you save.</p>}
+        {dirty && v.error && <p className="border-b border-line px-3 py-1.5 text-2xs text-warn">Couldn't check the draft: {errorText(v.error)}. The server still checks it when you save.</p>}
         {!draft.defaultChecks && total === 0 && (
-          <p role="status" className="flex items-center gap-1.5 border-b border-line bg-warn-soft px-3 py-1.5 text-[11px] text-warn">
+          <p role="status" className="flex items-center gap-1.5 border-b border-line bg-warn-soft px-3 py-1.5 text-2xs text-warn">
             <AlertTriangle className="size-3.5 shrink-0" /> No checks at all: Forge won't know whether this service is healthy.
           </p>
         )}
@@ -504,7 +512,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
                 <div className="mb-0.5 font-medium">The YAML can't be used yet. You stay in YAML until it's fixed.</div>
                 <ul className="list-disc space-y-0.5 pl-5">
                   {yamlErrors.slice(0, 12).map((e, i) => (
-                    <li key={i} className="break-words font-mono text-[11px]">
+                    <li key={i} className="break-words font-mono text-2xs">
                       {e}
                     </li>
                   ))}
@@ -512,7 +520,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
                 </ul>
               </div>
             ) : (
-              <p className="px-1 text-[11px] text-faint">Same policy as the form. Unknown fields are refused. Switching back to the form normalizes formatting and drops comments.</p>
+              <p className="px-1 text-2xs text-faint">Same policy as the form. Unknown fields are refused. Switching back to the form normalizes formatting and drops comments.</p>
             )}
             <Suspense fallback={<Skeleton rows={8} />}>
               <YamlEditor value={yamlText} docKey={`health-${yamlKey}`} onChange={onYaml} height="h-[min(28rem,55vh)]" />
@@ -540,23 +548,23 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
                           <StageIcon className="size-3.5" />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <h4 id={`hs-stage-${purpose}`} className="flex items-baseline gap-1.5 text-[13px] leading-tight font-semibold">
+                          <h4 id={`hs-stage-${purpose}`} className="flex items-baseline gap-1.5 text-sm-dense leading-tight font-semibold">
                             <span className="font-mono text-[10.5px] font-normal text-faint tabular-nums">{pi + 1}</span>
                             {meta.title}
                           </h4>
-                          <p className="truncate text-[11px] text-muted" title={meta.short}>
+                          <p className="truncate text-2xs text-muted" title={meta.short}>
                             {meta.short}
                           </p>
                         </div>
                         {list.length >= MAX_CHECKS - 2 && (
-                          <span className="font-mono text-[11px] text-faint tabular-nums" title={list.length >= MAX_CHECKS ? `At most ${MAX_CHECKS} ${purpose} checks` : `${MAX_CHECKS - list.length} more allowed`}>
+                          <span className="font-mono text-2xs text-faint tabular-nums" title={list.length >= MAX_CHECKS ? `At most ${MAX_CHECKS} ${purpose} checks` : `${MAX_CHECKS - list.length} more allowed`}>
                             {list.length}/{MAX_CHECKS}
                           </span>
                         )}
                         <AddLink purpose={purpose} disabled={addDisabled} onAdd={(t) => add(purpose, t)} />
                       </div>
                       <p className="px-3 pt-1.5 text-xs">{meta.what}</p>
-                      {sectionErr && <p className="px-3 pt-1 text-[11px] text-bad">{sectionErr}</p>}
+                      {sectionErr && <p className="px-3 pt-1 text-2xs text-bad">{sectionErr}</p>}
 
                       <ul className="flex-1 space-y-1 px-2 pt-2 pb-2" aria-label={`${meta.title} checks`}>
                         {hasDefault && (
@@ -582,7 +590,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
                                   {c.name || <span className="text-faint">unnamed</span>}
                                 </span>
                                 {bad && <AlertTriangle className="size-3.5 shrink-0 text-bad" aria-label="has problems" />}
-                                {!c.enabled && <span className="text-[11px] text-faint">off</span>}
+                                {!c.enabled && <span className="text-2xs text-faint">off</span>}
                                 <span className="shrink-0 font-mono text-[10.5px] text-faint tabular-nums" title={`Every ${c.period_secs} s; fails after ${c.failure_threshold} failed attempt${c.failure_threshold === 1 ? "" : "s"}`}>
                                   {c.period_secs}s·{c.failure_threshold}×
                                 </span>
@@ -593,14 +601,14 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
                           );
                         })}
                         {list.length === 0 && !hasDefault && (
-                          <li className="flex min-w-0 items-start gap-2 rounded-md border border-dashed border-line px-2.5 py-2 text-[11px] text-muted">
+                          <li className="flex min-w-0 items-start gap-2 rounded-md border border-dashed border-line px-2.5 py-2 text-2xs text-muted">
                             <CircleDashed className="mt-px size-3.5 shrink-0 text-faint" aria-hidden />
                             <span className="min-w-0">{meta.none(draft.defaultChecks)}</span>
                           </li>
                         )}
                       </ul>
 
-                      <div className={`mt-auto flex min-w-0 items-start gap-1.5 border-t border-dashed border-line px-3 py-1.5 text-[11px] ${meta.failTone}`}>
+                      <div className={`mt-auto flex min-w-0 items-start gap-1.5 border-t border-dashed border-line px-3 py-1.5 text-2xs ${meta.failTone}`}>
                         <FailIcon className="mt-px size-3.5 shrink-0" aria-hidden />
                         <span className="min-w-0">
                           <span className="font-medium">On failure:</span> <span className="text-muted">{meta.fail(sched.threshold)}</span>
@@ -622,7 +630,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
                     <section key={c.key} id={`hs-edit-${c.key}`} aria-label={`Edit ${purpose} check ${c.name || i + 1}`} className="min-w-0 rounded-lg border border-line">
                       <header className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line bg-panel-2 px-3 py-1.5 text-xs">
                         <Badge tone={PURPOSE[purpose].tone}>{PURPOSE[purpose].title}</Badge>
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={c.name}>
+                        <span className="min-w-0 flex-1 truncate text-sm-dense font-medium" title={c.name}>
                           {c.name || <span className="text-faint">unnamed</span>}
                         </span>
                         <CheckResultPill instances={q.data?.instances} purpose={purpose} name={c.name} hostOf={hostOf} />
@@ -639,7 +647,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
                         </Button>
                       </header>
                       {(summaryFor(purpose, i) || checking) && (
-                        <p className="truncate border-b border-line px-3 py-1 text-[11px] text-muted" title={summaryFor(purpose, i)}>
+                        <p className="truncate border-b border-line px-3 py-1 text-2xs text-muted" title={summaryFor(purpose, i)}>
                           {summaryFor(purpose, i) ?? "Checking…"}
                         </p>
                       )}
@@ -667,7 +675,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
           </div>
         )}
         {!unsaved && (
-          <footer className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-line bg-panel-2 px-3 py-1.5 text-[11px] text-muted">
+          <footer className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-line bg-panel-2 px-3 py-1.5 text-2xs text-muted">
             <span className="inline-flex items-center gap-1 font-medium text-ok">
               <Save className="size-3" /> Saved
             </span>
@@ -687,7 +695,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
         summary={
           <span className="inline-flex min-w-0 items-center gap-1.5">
             {checking && <Loader2 className="size-3.5 animate-spin text-muted" />}
-            {invalid ? "Has problems; the saved checks stay active." : changes.length > 0 ? <span className="font-mono text-[11px] text-faint tabular-nums">{changes.length} change{changes.length === 1 ? "" : "s"}</span> : null}
+            {invalid ? "Has problems; the saved checks stay active." : changes.length > 0 ? <span className="font-mono text-2xs text-faint tabular-nums">{changes.length} change{changes.length === 1 ? "" : "s"}</span> : null}
           </span>
         }
         onDiscard={discard}
@@ -767,7 +775,7 @@ function DefaultRow({ purpose, replaced, text }: { purpose: HealthPurpose; repla
 function ReviewBody({ changes, runs, error }: { changes: ReturnType<typeof diff>; runs: boolean; error: unknown }) {
   const tone = { added: "ok", removed: "bad", changed: "warn" } as const;
   return (
-    <div className="space-y-3 text-[13px]">
+    <div className="space-y-3 text-sm-dense">
       {changes.some((c) => c.purpose === "defaults") && (
         <div className="flex items-center gap-2">
           <Badge tone="warn">changed</Badge>
@@ -779,7 +787,7 @@ function ReviewBody({ changes, runs, error }: { changes: ReturnType<typeof diff>
       ) : (
         PURPOSES.filter((p) => changes.some((c) => c.purpose === p)).map((p) => (
           <div key={p}>
-            <div className="mb-1 text-[11px] font-semibold tracking-wide text-faint uppercase">{PURPOSE[p].title}</div>
+            <div className="mb-1 text-2xs font-semibold tracking-wide text-faint uppercase">{PURPOSE[p].title}</div>
             <ul className="space-y-0.5">
               {changes
                 .filter((c) => c.purpose === p)

@@ -382,7 +382,7 @@ function DomainsSection({
                 ) : (
                   <button
                     type="button"
-                    className="text-[11px] text-muted hover:text-accent"
+                    className="text-2xs text-muted hover:text-accent"
                     onClick={() =>
                       setSpec({
                         domains: [d, ...domains.filter((x) => x !== d)],
@@ -599,7 +599,7 @@ function PerformanceSection({
           </div>
         )}
         {dirty && savedCache !== !!c && (
-          <p className="mt-1 text-[11px] text-faint">
+          <p className="mt-1 text-2xs text-faint">
             Takes effect after Save and Apply.
           </p>
         )}

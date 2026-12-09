@@ -1,5 +1,11 @@
 # Refactor plan: code quality, crate structure and build speed
 
+> **Paused on 2026-12-09.** The refactor stopped before the plan was
+> finished. The Status table at the end says which steps are done and marks
+> the rest "Stopped here", each with one line on what is left. Open questions
+> stay in `refactor-parked.md`. `forge-server` still holds the areas that did
+> not move (workloads, part of nodes); new work must not add to them.
+
 This is the ordered plan for bringing the Orbyn Forge code base into the shape
 its own rules describe. It covers three things:
 
@@ -313,6 +319,29 @@ everything else.
   default features worth switching off, starting with `wasmtime`.
 - **Done when:** the number of real duplicates and the clean build time are
   both below the baseline, and both figures are in this file.
+- **Result (2026-12-04):** `cargo tree -d` for `x86_64-unknown-linux-gnu`
+  (normal and build edges) lists 37 crates built in two or more versions; the
+  other entries are one version listed under several feature sets. The agent
+  now uses zbus 5, the version `keyring` already pulls in, which removes
+  `zbus` and `zbus_macros`: **35**. The other 35 are pinned by crates already
+  on their latest release (`openidconnect`/`oauth2`, `wasmtime`, `russh`,
+  `arrow`, `cedar-policy`, `x509-parser`, `axum`); `sqlx` 0.9 was tried and
+  leaves the count at 37. Clean builds, measured like P1 (empty target
+  directory, no sccache, same machine):
+
+  | Build | Wall time | Units |
+  | --- | --- | --- |
+  | `dev`, P1 baseline | 12 min 30 s | 847 |
+  | `dev`, `develop` before this change | 10 min 33 s | 847 |
+  | `dev`, with this change | 10 min 27 s | 842 |
+  | `perf`, P1 baseline | 20 min 23 s | 939 |
+  | `perf`, with this change | 20 min 08 s | 934 |
+
+  Both are below the baseline, but this change saves only about 6 s in
+  `dev`, within run-to-run noise; most of the `dev` gap is P1's busy machine
+  and the work merged since. No default features were switched off: the
+  P1 table shows `wasmtime` and `cranelift` off the critical path, which the
+  DuckDB chain and `forge-server` decide.
 
 #### B6. Decide on thin LTO for releases (S)
 
@@ -322,6 +351,38 @@ everything else.
   the `fleet-sim` figures.
 - **Done when:** the numbers are in a decision entry and the maintainer has
   chosen.
+- **Result (2026-12-04, D-212):** one clean build of each at `1f3c051`:
+  `cargo build --release` of `forge-server`, `forge-agent`,
+  `forge-plugin-runner`, `forge-analytics-worker` and `fleet-sim`, empty
+  target directory, no sccache, same machine as P1. Thin LTO was set with
+  `CARGO_PROFILE_RELEASE_LTO=thin`; nothing else changed.
+
+  | | Fat (current) | Thin | Change |
+  | --- | --- | --- | --- |
+  | Build time | 31 min 20 s | 26 min 49 s | −14 % |
+  | `forge-server` | 49.3 MB | 51.4 MB | +4.2 % |
+  | `forge-agent` | 10.6 MB | 11.0 MB | +4.6 % |
+  | `forge-agent-helper` | 11.0 MB | 11.8 MB | +6.7 % |
+  | `forge-plugin-runner` | 11.8 MB | 12.6 MB | +7.0 % |
+  | `forge-analytics-worker` | 60.7 MB | 61.1 MB | +0.7 % |
+
+  `fleet-sim` fails at 50 agents: the server allows 20 enrollments a minute
+  per address (`ENROLL_PER_MINUTE`), and every simulated agent comes from
+  127.0.0.1. With 20 agents, one run each:
+
+  | | Fat | Thin |
+  | --- | --- | --- |
+  | All online | 4.4 s | 3.4 s |
+  | Control plane RSS avg / max | 46.2 / 47.6 MB | 44.0 / 45.2 MB |
+  | Control plane CPU, idle | 4.4 % | 1.2 % |
+  | API p50 / p99 | 14.4 / 19.8 ms | 14.3 / 18.0 ms |
+  | Reconnect storm | 2.8 s | 2.1 s |
+
+  One run of 20 agents cannot show a runtime difference either way; it shows
+  no regression. The release pipeline builds more targets than this, so its
+  saving would differ.
+- **Decision (2026-12-04):** keep fat LTO. The runtime evidence covers 20
+  agents only; revisit once `fleet-sim` can run 50 and 1,000 agents again.
 
 ### C. Code quality
 
@@ -360,8 +421,27 @@ everything else.
   `agent_keys.rs`, `reconcile.rs`, `api/sites.rs`, `api/files.rs`,
   `api/services.rs`, `api/stacks.rs`, `api/mcp.rs`, `main.rs`). Files that an
   S step is about to move are split as part of that step instead.
-- **Done when:** the guardrail's "files over the limit" count is zero.
+- **Done when:** the files in the table and the `forge-server` list are
+  split, except those an S step moves, and every file still over the limit
+  has an owning step. Done (#131–#155): the count fell from 115 to 95, and
+  the 95 are each assigned to a later step in the table below (S5–S17, or a
+  later C2 pass for the 19 with no S step). The count reaches zero as those
+  steps land.
 - **Covers:** R5 in part.
+- **Status (Dec 2026):** the table and the `forge-server` list above are
+  done (#131–#154), except `names.rs`, `agent_keys.rs`, `reconcile.rs` and
+  `jobs/app.rs`, which S9–S12 move. 95 files are still over the limit.
+  The step that owns each group:
+
+  | Files | Count | Owner |
+  | --- | --- | --- |
+  | `forge-server` feature modules (`api/*`, `jobs/*`, `names.rs`, `agent_keys.rs`, `reconcile.rs`, `stacks.rs`, `swarm*.rs`, `service_files.rs`, `tag_watch.rs`, `captcha.rs` and the like) | 32 | S5–S12, split as each area moves |
+  | `forge-catalog` | 9 | S13 |
+  | `forge-agent` | 14 | S14 |
+  | `forge-cli` | 12 | S15 |
+  | `forge-file-gateway` | 2 | S16 |
+  | `forge-core` (`files.rs`, `ports.rs`, `model.rs` and four more) | 7 | S17 |
+  | No S step: `forge-server` `state.rs`, `api/mod.rs`, `install/mod.rs`, `build_routes.rs`; `forge-store` (3), `forge-analytics*` (5), `forge-alerts` (2), `forge-identity`, `forge-authz`, `forge-proto`, `forge-rules` | 19 | a later C2 pass |
 
 #### C3. Cheap, high-value fixes (M, one pull request per item)
 
@@ -369,7 +449,9 @@ everything else.
 - **R6:** one definition of each copied helper (`EntityRef` constructors
   first).
 - **R10:** audit action names and error codes as constants.
-- **R11:** fix the test that asserts against a route that does not exist.
+- **R11:** fix the test that asserts against a route that does not exist;
+  secret-bearing answers are never compressed, and one-time secrets stay
+  replayable, sealed, for their owner (D-074).
 - **R13:** the low-impact Rust items.
 - **Done when:** the five items are **Done** in `code-quality.md`.
 
@@ -388,7 +470,7 @@ everything else.
 
 #### C5. The remaining items (L)
 
-- **A3:** process-global state becomes fields on `Services`.
+- **A3:** process-global state becomes fields on `Services` (in the agent, on `Agent`).
 - **Clock:** every time read goes through the `Clock` port.
 - **R7:** no blocking I/O in async functions.
 - **R9:** tests poll with deadlines; shared test helpers.
@@ -413,6 +495,21 @@ enablers, then extract one product area at a time.
   crate.
 - **Done when:** the map in `ARCHITECTURE.md` has no "to be resolved" note,
   and D-208 is updated if the map changed.
+- **Re-run (2026-12-05, `019d02d`):** `crate_map.py` counts 63 references
+  between the groups (the map said fewer than 45) and 27 between
+  `forge-workloads` and `forge-stacks` (it said 15): 16 from workloads to
+  stacks, 11 back. They fall into five seams: node and fabric helpers that
+  live in `stacks.rs` (`bind_roots`, the mesh decision, `open_env`; 10),
+  image pinning in `tag_watch` (5), `SwarmService` and the Swarm jobs (8),
+  the port-conflict check in `service_ports` that plans every stack (4),
+  and `RegistryService` (2). `SwarmService` is Swarm cluster membership
+  (join, leave, drain, tokens), not Swarm-mode services as first described.
+- **Decision (2026-12-06):** two crates, as the working choice (D-208).
+  `swarm.rs` and the `swarm.member` job move to `forge-nodes`, which brings
+  the count to 24 (13 and 11); the other 63 between groups are unchanged.
+  `bind_roots` uses only the `FileRepository` port and moves with it.
+  Workloads and stacks reach each other through four ports: image pinning,
+  the port-conflict check, registry access and Swarm cluster access.
 
 #### S2. A port for commands to nodes (M)
 
@@ -423,6 +520,12 @@ enablers, then extract one product area at a time.
 - **Done when:** no module outside `agent_hub/`, `api/` and `state.rs` names
   `CommandQueue`.
 - **Covers:** part of A5.
+- **Done (2026-12-06):** #184 added the port, #187 and #189 moved
+  `node_rpc`, `file_transport` and the six job handlers, and the last PR
+  removed the String `enqueue`. `facts`, `names`, `container_runtime`,
+  `health_ingest` and `container_exec` still call the hub through
+  `state.hub` without naming `CommandQueue`; they take the port when S4
+  gives them their own state.
 
 #### S3. Job handlers register from their feature (M)
 
@@ -431,14 +534,24 @@ enablers, then extract one product area at a time.
   constructor, and register handlers in `state.rs` from a list each feature
   exports.
 - **Done when:** no handler takes `AppState` or `Services`.
+- **Status:** Done without code changes (2026-12-06). After S2, each of the
+  15 `JobHandler` types under `jobs/` is built in `state.rs` from ports and
+  services passed in its fields. None of them, and none of the services they
+  hold, names `AppState`, `Services` or the store. The registration list
+  moves with each area instead: step 5 of the
+  [procedure](#procedure-for-one-extraction) has each extracted crate export
+  its handler list.
 
 #### S4. Per-feature state (M)
 
 - **Work:** split `Services` into one state struct per product area, and let
-  each router take the state of its area (Axum `FromRef`). The concrete
-  `store` field stops being public.
-- **Done when:** a handler can only reach the services of its own area, and
-  nothing outside `state.rs` reads `Services::store`.
+  each router take the state of its area (Axum `FromRef`). Store access
+  stays until S12 (see "Not in this step").
+- **Done when:** a handler can only reach the state of its own area.
+- **Not in this step:** taking away store access. Each area's state struct
+  keeps it until that area is extracted (S5 to S12); S12 ends it.
+- **How:** small pull requests, one area or a few at a time, straight into
+  `develop`, starting with the sign-in area so S5 has its state first.
 - **Covers:** part of A1.
 
 #### S5 to S12. Extract one product area (L each)
@@ -458,9 +571,19 @@ test the procedure cheaply.
 | S11 | Stacks | new `forge-stacks` |
 | S12 | Workloads | new `forge-workloads` |
 
+- **S11 also:** once `forge-stacks` stands, check that the four ports
+  between it and `forge-workloads` (image pinning, the port-conflict check,
+  registry access, Swarm cluster access) are real ports, each with a use
+  beyond keeping the two crates apart. If they exist only for that, stop and
+  ask the maintainer about one crate.
+- **Each also:** the area's state struct from S4 loses its store access
+  when the area is extracted.
 - **Done when, for each:** the area's handlers contain no `state.store` call,
-  the new crate does not depend on `forge-store`, `axum` or `forge-server`,
-  and the area's tests pass unchanged.
+  the area's state struct holds no store, the new crate does not depend on
+  `forge-store`, `axum` or `forge-server`, and the area's tests pass
+  unchanged.
+- **S12 also done when:** nothing outside `state.rs` reads the store (moved
+  here from S4).
 - **Covers:** A1.
 
 #### S13. `forge-catalog` joins the domain layer (L)
@@ -518,10 +641,31 @@ Used by S5 to S12. Each numbered item is one commit or one pull request.
 4. **Create the crate** under `crates/services/` and move the modules, the
    job handlers and their tests. Moves only.
 5. **Wire it** in `state.rs`: build the service, pass the adapters, register
-   the job handlers and loops.
+   the job handlers and loops. The crate exports its area's job handler list
+   (one function that returns the handlers, built from their ports), and
+   `state.rs` registers that list instead of each handler by name. Remove the
+   area's store access from its S4 state struct.
 6. **Tighten.** Remove the crate-level allows the area no longer needs, lower
    the guardrail baseline, and update `ARCHITECTURE.md` section 7 ("Today"
    and the map).
+
+Learned in S5:
+
+- **Step 1:** `crate_map.py` lists a `super::` path inside a module folder
+  as a reference to the server; skip those. A check the area runs inside
+  another area's handler (S5: the step-up code in node revoke) belongs to
+  the area and moves with it.
+- **Steps 1 and 5:** store access also hides behind `Deref` to `Platform`
+  and behind helpers that take `&Platform`. Step 5 removes the `Deref` and
+  gives such helpers the ports they use.
+- **Before step 4:** an area whose handlers lack tests for a check gets
+  them first, in their own pull request, so the move is proved by tests
+  that already passed.
+- **Step 4:** moving code between crates may raise the receiving crate's
+  debt figures by exactly what the source crate's fall; the pull request
+  shows the table. Workspace totals never rise (`debt_check.py`).
+- **Pull requests** go into `develop`, not `master`. CI's `cargo deny` job
+  runs only when Cargo files change.
 
 ## Order of work
 
@@ -562,7 +706,8 @@ its own.
 | Web console work | After stage 3 (current choice), or alongside stage 2 | Stage 2 |
 | DuckDB outside releases | Cached compile (option 2), chosen; see D-211 | Decided |
 | Thin LTO for releases | Keep fat LTO, or switch | B6, after its numbers |
-| `forge-workloads` and `forge-stacks` | Two crates with shared types in `forge-core`, or one crate | S1 |
+| `forge-workloads` and `forge-stacks` | Decided: two crates through four ports, to be confirmed at S11 (D-208) | S1 |
+| Audit throttled refusals | Decided: one audit record when a limiter trips for a caller, none again until its window resets; constant action names, no code or secret in the record; tests for both. Covers the node revoke step-up, `/auth/step-up` and the system-email test send. Its own `fix/` pull request | Done (`OncePerWindow` in `forge-identity`) |
 
 ## Status
 
@@ -577,28 +722,28 @@ its own.
 | B2 | Parallel release builds | M | Done (verify on the next release) |
 | B3 | DuckDB without compiling | M | Done |
 | B4 | `cargo deny` scheduling | S | Done |
-| B5 | Smaller dependency tree | M | Open |
-| B6 | Thin LTO decision | S | Open |
+| B5 | Smaller dependency tree | M | Done |
+| B6 | Thin LTO decision | S | Done: keep fat LTO (D-212) |
 | C1 | `forge-files` as the model | M | Done |
-| C2 | Split the oversized files | L | In progress |
-| C3 | Cheap fixes | M | Open |
-| C4 | Types instead of strings | L | Open |
-| C5 | Remaining items | L | Open |
-| S1 | Confirm the crate map | S | Open |
-| S2 | Node command port | M | Open |
-| S3 | Job handler registration | M | Open |
-| S4 | Per-feature state | M | Open |
-| S5 | Sign-in into `forge-identity` | L | Open |
-| S6 | `forge-telemetry` | L | Open |
-| S7 | `forge-remote` | L | Open |
-| S8 | Health and alerting | L | Open |
-| S9 | `forge-nodes` | L | Open |
-| S10 | `forge-ingress` | L | Open |
-| S11 | `forge-stacks` | L | Open |
-| S12 | `forge-workloads` | L | Open |
-| S13 | `forge-catalog` to the domain layer | L | Open |
-| S14 | `forge-agent` by feature | L | Open |
-| S15 | `forge-cli` by command group | L | Open |
-| S16 | `forge-file-gateway` as a library | S | Open |
-| S17 | Group `forge-core` by feature | M | Open |
-| U | Web console items U1 to U10 | L | Open |
+| C2 | Split the oversized files | L | Done (95 files assigned to later steps) |
+| C3 | Cheap fixes | M | Done |
+| C4 | Types instead of strings | L | Stopped here: partly done (R1 in the agent, R2 enums with an `Other` fallback, A2 typed `NodeCommand`, R3 shared bodies in `forge-api-types`); left: R1 in forge-catalog (80 `Result<_, String>`), the remaining `Json<Value>`/`json!` views in forge-server, the CLI bodies with typed ids (parked), typed `FabricSpec`/`SiteSpec` (A4) and A2's typed authorization (parked) |
+| C5 | Remaining items | L | Stopped here: not started as a step; left: A3 process globals (`facts` address map and others), the clock reads still counted by `system_clock`, R7, R9, R12, A5 to A10, R5 and the crate-level allows from P3 |
+| S1 | Confirm the crate map | S | Done: two crates, Swarm membership with `forge-nodes` (D-208) |
+| S2 | Node command port | M | Done |
+| S3 | Job handler registration | M | Done: held after S2; each extraction exports its handler list |
+| S4 | Per-feature state | M | Done: every handler takes its area's state (13 areas); `Platform.store` stays public until S12 |
+| S5 | Sign-in into `forge-identity` | L | Done: eight modules moved; the sign-in state holds ports, no store (#212 to #224 and the step 5 and 6 pull requests) |
+| S6 | Telemetry into `forge-telemetry` | L | Done: nine modules and `AnalyticsEngine` moved; the telemetry state holds ports and handles, no store (#234 to #237 and the step 6 pull request) |
+| S7 | `forge-remote` | L | Done: nine modules moved; the remote-access state holds ports and handles, no store and no `Platform` (S7 steps 3c to 6 on `develop`) |
+| S8 | Health and alerting | L | Done: seven modules moved (`health_ingest`, `health_secrets`, `app_health_status`, `measures` to `forge-health`; `alerting`, `notifying`, `notify_mail` to `forge-alerts`), plus the new `health_checks`, `rules` and `alarms` services; the health state holds ports and handles, no store |
+| S9 | `forge-nodes` | L | Stopped here: `forge-nodes` holds the nodes modules, the nine node jobs and the services `enrolment`, `revocation`, `commands`, `onboarding`, `clusters`, `packages`, `package_updates`, `agent_updates`, `fabric` (with its reconciler) and `names`; no nodes handler calls the store. Left: the fabric steps of assign, revoke and remove still run in the handlers, `NodesArea` still holds `platform` and its `Deref`, and the `facts` address map is still process-global |
+| S10 | `forge-ingress` | L | Done: `endpoints`, `node_addresses`, `routing`, `profiles` (and the DNS health loop), `tls_certificates` and `sites` (and certificate renewal) moved in; `IngressArea` holds the services, a clock and ports, no store and no `Platform` |
+| S11 | `forge-stacks` | L | Done: `stacks`, `stack_apply`, `stack_states`, `swarm_stacks` and the jobs `stack`, `stack_rollout`, `swarm_stack` moved in, registered through `jobs::handlers`; `StacksArea` holds ports, a clock and the job engine, no store and no `Platform`. `stack_tag_watch`, `swarm_service` and `swarm_rollout` move with workloads in S12. Of the four D-208 ports only registry access is a port (`RegistryAccess`); image pinning is a `forge-core` function, Swarm cluster access is `forge-nodes`, and the port-conflict check (`service_ports` calling `stacks::plan`) gets its port in S12 |
+| S12 | `forge-workloads` | L | Stopped here: the stack planning helpers moved to `forge_nodes::mesh`, a `StackPlans` port cuts workloads off from stack planning, and the tag watches run on ports; left: pin the workloads handlers, give `api/services` (33 store calls), `deployments` (16), `service_ports` and `containers` services, create `forge-workloads` and move the modules and jobs in, then drop `Platform.store` |
+| S13 | `forge-catalog` to the domain layer | L | Stopped here: not started; left: move `forge-catalog` into the domain layer as the plan describes |
+| S14 | `forge-agent` by feature | L | Done: one folder per node feature (apps, stacks, health, files, fabric, updates, telemetry; core and remote access at the root), no file over 500 lines, and a typed error per feature (`AppsError`, `StacksError`, `HealthError`, `FilesError`, `FabricError`, `UpdatesError`, `TelemetryError`) that maps to the same `AgentError` kind and text. `FilesError` groups its conditions in `OpError`, `BackendError` and `AppWorkerError`; its `Agent` passthrough now carries only errors from other features (Docker, app accounts and stores) |
+| S15 | `forge-cli` by command group | L | Done: one module per top-level command under `commands/` (a folder when it has more than one file), shared lookups and helpers in `support/`; the grab-bag modules (`cmds`, `admincmd`, `rescmd`, `containercmd`, `profilescmd`) are gone; request bodies are `forge-api-types` structs sent through `Api::send_json`/`post_json`/`put_json`; no file over 500 lines |
+| S16 | `forge-file-gateway` as a library | S | Stopped here: not started; left: turn `forge-file-gateway` into a library the server embeds |
+| S17 | Group `forge-core` by feature | M | Stopped here: not started; left: group `forge-core` modules by feature |
+| U | Web console items U1 to U10 | L | Stopped here: U1, U3, U4, U7, U8, U9 and U10 done; left: U2 browser smoke tests, the rest of U6 (detail views, Docker tabs, Swarm panels), and U5 and the U6 retry default, which are parked (see `code-quality.md`) |

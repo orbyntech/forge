@@ -1,14 +1,13 @@
-import { useMutation } from "@tanstack/react-query";
 import { Check, Fingerprint, KeyRound, Loader2, Lock, Plus, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 
-import { ApiError, api } from "../api/client";
+import { ApiError } from "../api/client";
 import { useAllEnvironments, useProjects, useBindings, useClusters, useCreateUser, useGrant, useRevokeBinding, useTenants, useUsers, useWorkspace } from "../api/hooks";
-import { loginOf } from "../api/users";
+import { loginOf, useClearPasskeys } from "../api/users";
 import type { Role, RoleBinding } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { Pager, usePaged } from "../components/Pager";
-import { Badge, Button, Confirm, Empty, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, SearchInput, Select, Skeleton, Table, Td, ago, short, useRowMenu } from "../components/ui";
+import { Badge, Button, Confirm, Empty, ErrorNote, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, SearchInput, Select, Skeleton, Table, Td, ago, short, useRowMenu } from "../components/ui";
 
 const ROLES: { id: Role; label: string; help: string }[] = [
   { id: "platform_admin", label: "Platform admin", help: "Everything, including plugins and other workspaces." },
@@ -90,9 +89,7 @@ export function Members() {
   const rm = useRowMenu();
   // Recovery for a lost device. Needs an MFA session: a 403 step_up_required
   // opens the step-up dialog (api client) and the request is retried.
-  const clearKeys = useMutation({
-    mutationFn: (id: string) => api<{ removed?: number }>("DELETE", `/api/v1/users/${encodeURIComponent(id)}/passkeys`),
-  });
+  const clearKeys = useClearPasskeys();
   const [u, setU] = useState({ username: "", email: "", display_name: "", password: "", method: "password" as "password" | "sso" });
   const [g, setG] = useState({ email: "", role: "operator" as Role, scope: "" });
   const [q, setQ] = useState("");
@@ -179,9 +176,9 @@ export function Members() {
 
       <div className="mb-4 flex gap-1 border-b border-line">
         {tabs.map(([id, label, n]) => (
-          <button key={id} onClick={() => setTab(id)} className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
+          <button key={id} onClick={() => setTab(id)} className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm-dense ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
             {label}
-            {n !== null && <span className="rounded bg-panel-2 px-1 text-[11px] text-faint tabular-nums">{n}</span>}
+            {n !== null && <span className="rounded bg-panel-2 px-1 text-2xs text-faint tabular-nums">{n}</span>}
           </button>
         ))}
       </div>
@@ -189,7 +186,9 @@ export function Members() {
       {tab === "access" && (
         <Panel className="view-enter">
           {filters}
-          {bindings.isLoading || users.isLoading ? (
+          {bindings.isError || users.isError ? (
+            <ErrorNote error={bindings.error ?? users.error} />
+          ) : bindings.isLoading || users.isLoading ? (
             <Skeleton />
           ) : shown.length === 0 ? (
             <Empty icon={<Users className="size-5" />} title="No members match" />
@@ -246,7 +245,9 @@ export function Members() {
         (canManageUsers ? (
           <Panel className="view-enter">
             {filters}
-            {users.isLoading ? (
+            {users.isError ? (
+              <ErrorNote error={users.error} />
+            ) : users.isLoading ? (
               <Skeleton />
             ) : (
               <Table head={["Email", "Name", "Sign-in method", "Roles", "Created"]}>
@@ -288,7 +289,7 @@ export function Members() {
           </div>
           <Panel title="What each role can do" description="Enforced by the server's Cedar policies. Actions marked with a shield also need an MFA-verified session.">
             <div className="overflow-x-auto">
-              <table className="w-full text-[13px]">
+              <table className="w-full text-sm-dense">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-faint">
                     <th className="px-4 py-2 font-medium">Permission</th>
@@ -304,7 +305,7 @@ export function Members() {
                     <Fragment key={a.id}>
                       {a.group !== ACTIONS[i - 1]?.group && (
                         <tr key={`g-${a.group}`}>
-                          <td colSpan={ROLES.length + 1} className="bg-panel-2/50 px-4 py-1.5 text-[11px] font-medium tracking-wide text-faint uppercase">
+                          <td colSpan={ROLES.length + 1} className="bg-panel-2/50 px-4 py-1.5 text-2xs font-medium tracking-wide text-faint uppercase">
                             {a.group}
                           </td>
                         </tr>
@@ -315,7 +316,7 @@ export function Members() {
                             {a.label}
                             {a.mfa && <ShieldCheck className="size-3.5 text-accent" aria-label="Needs MFA" />}
                           </div>
-                          <div className="font-mono text-[11px] text-faint">{a.id}</div>
+                          <div className="font-mono text-2xs text-faint">{a.id}</div>
                         </td>
                         {ROLES.map((r) => (
                           <td key={r.id} className="px-2 py-2 text-center">
@@ -381,7 +382,7 @@ export function Members() {
             </p>
           )}
           <div className="flex justify-end">
-            <Button variant="primary" disabled={createUser.isPending}>
+            <Button type="submit" variant="primary" disabled={createUser.isPending}>
               {createUser.isPending && <Loader2 className="size-4 animate-spin" />}
               Create user
             </Button>
@@ -435,7 +436,7 @@ export function Members() {
             </Field>
           )}
           <div className="flex justify-end">
-            <Button variant="primary" disabled={grant.isPending || (g.role !== "platform_admin" && !(g.scope || defaultScope))}>
+            <Button type="submit" variant="primary" disabled={grant.isPending || (g.role !== "platform_admin" && !(g.scope || defaultScope))}>
               Grant
             </Button>
           </div>

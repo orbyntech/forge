@@ -15,55 +15,23 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use forge_core::ports::ServerRepository;
-use forge_core::tags::FactsRepository;
-use forge_core::tags::{NodeLoginRepository, valid_account_name, valid_login};
-use forge_core::{Action, DomainResult, EntityKind, EntityRef, ServerId, Timestamp};
+use forge_core::tags::{valid_account_name, valid_login};
+use forge_core::{Action, EntityRef, ServerId};
 use forge_proto::Command;
 use forge_proto::messages::TerminalAccount;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
-
-/// Most saved accounts per node.
-const MAX_LOGINS: usize = 32;
+use forge_nodes::node_logins::{MAX_LOGINS, save_login};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/servers/{id}/logins", get(list).put(set))
         .route("/servers/{id}/terminal-account", post(create_account))
-}
-
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
-
-/// Adds `login` to the end of a node's saved list. Returns the list before
-/// the change, or `None` when nothing changed (already saved, invalid, or
-/// the list is full).
-pub async fn save_login(
-    repo: &dyn NodeLoginRepository,
-    server: ServerId,
-    login: &str,
-    now: Timestamp,
-) -> DomainResult<Option<Vec<String>>> {
-    if !valid_login(login) {
-        return Ok(None);
-    }
-
-    let before = repo.logins_of(server).await?;
-    if before.iter().any(|l| l == login) || before.len() >= MAX_LOGINS {
-        return Ok(None);
-    }
-
-    let mut after = before.clone();
-    after.push(login.to_owned());
-    repo.set_logins(server, &after, now).await?;
-
-    Ok(Some(before))
 }
 
 /// Accounts a node reported in its facts that are not saved yet.
@@ -84,11 +52,11 @@ fn discovered(facts: Option<&Value>, saved: &[String]) -> Vec<String> {
 
 /// `{saved, discovered, logins}`: `logins` is `saved`, kept for older
 /// clients.
-pub async fn list(State(state): State<AppState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
-    state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
-    let saved = state.store.logins_of(id).await?;
-    let facts = state.store.all_facts().await?;
+pub async fn list(State(state): State<NodesState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
+    state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let saved = state.logins.logins_of(id).await?;
+    let facts = state.facts.all_facts().await?;
     let found = discovered(facts.get(&id).map(|(f, _)| f), &saved);
 
     Ok(Json(json!({ "logins": saved, "saved": saved, "discovered": found })))
@@ -100,13 +68,13 @@ pub struct SetLogins {
 }
 
 pub async fn set(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<SetLogins>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
-    state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
+    state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let mut logins: Vec<String> = Vec::new();
 
     for l in req.logins.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
@@ -125,9 +93,16 @@ pub async fn set(
         return Err(ApiError::bad_request(format!("at most {MAX_LOGINS} accounts per node")));
     }
 
-    let before = state.store.logins_of(id).await?;
-    state.store.set_logins(id, &logins, state.clock.now()).await?;
-    caller.audit("server.logins.update", &server_ref(id), None, json!({ "from": before, "to": logins })).await;
+    let before = state.logins.logins_of(id).await?;
+    state.logins.set_logins(id, &logins, state.clock.now()).await?;
+    caller
+        .audit(
+            forge_core::audit_actions::SERVER_LOGINS_UPDATE,
+            &EntityRef::server(id),
+            None,
+            json!({ "from": before, "to": logins }),
+        )
+        .await;
 
     Ok(Json(json!({ "logins": logins })))
 }
@@ -147,13 +122,13 @@ pub struct CreateAccount {
 /// keeps) the account, sets its sudo rule as asked, and Forge saves it to the
 /// node's login list.
 pub async fn create_account(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<CreateAccount>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::ServerCommand, server_ref(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    caller.authorize(Action::ServerCommand, EntityRef::server(id)).await?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let name = req.name.trim().to_owned();
     if !valid_account_name(&name) {
         return Err(ApiError::bad_request(format!(
@@ -173,17 +148,21 @@ pub async fn create_account(
         Duration::from_secs(120),
     );
     state.hub.enqueue(id, &body.operation_id, signed).map_err(|e| ApiError::conflict(e.to_string()))?;
-    let r = state
-        .hub
-        .wait(&body.operation_id, Duration::from_secs(60))
-        .await
-        .ok_or_else(|| ApiError::new(StatusCode::GATEWAY_TIMEOUT, "timeout", "the node did not answer in time"))?;
-    let target = server_ref(id);
+    let r = state.hub.wait(&body.operation_id, Duration::from_secs(60)).await.ok_or_else(|| {
+        ApiError::new(StatusCode::GATEWAY_TIMEOUT, crate::error_codes::TIMEOUT, "the node did not answer in time")
+    })?;
+    let target = EntityRef::server(id);
     let details = json!({ "name": name, "sudo": req.sudo });
 
     if !r.ok {
         caller
-            .audit_failed("server.terminal_account.create", &target, Some(node.workspace_id), details, &r.error)
+            .audit_failed(
+                forge_core::audit_actions::SERVER_TERMINAL_ACCOUNT_CREATE,
+                &target,
+                Some(node.workspace_id),
+                details,
+                &r.error,
+            )
             .await;
         return Err(ApiError::conflict(format!("the node refused: {}", r.error)));
     }
@@ -191,22 +170,27 @@ pub async fn create_account(
     let created = serde_json::from_str::<Value>(&r.output).ok().and_then(|v| v["created"].as_bool()).unwrap_or(false);
     caller
         .audit(
-            "server.terminal_account.create",
+            forge_core::audit_actions::SERVER_TERMINAL_ACCOUNT_CREATE,
             &target,
             Some(node.workspace_id),
             json!({ "name": name, "sudo": req.sudo, "created": created }),
         )
         .await;
 
-    if let Some(before) = save_login(&state.store, id, &name, state.clock.now()).await? {
+    if let Some(before) = save_login(state.logins.as_ref(), id, &name, state.clock.now()).await? {
         let mut after = before.clone();
         after.push(name.clone());
         caller
-            .audit("server.logins.update", &target, Some(node.workspace_id), json!({ "from": before, "to": after }))
+            .audit(
+                forge_core::audit_actions::SERVER_LOGINS_UPDATE,
+                &target,
+                Some(node.workspace_id),
+                json!({ "from": before, "to": after }),
+            )
             .await;
     }
 
-    Ok(Json(json!({ "name": name, "sudo": req.sudo, "created": created, "logins": state.store.logins_of(id).await? })))
+    Ok(Json(json!({ "name": name, "sudo": req.sudo, "created": created, "logins": state.logins.logins_of(id).await? })))
 }
 
 #[cfg(test)]

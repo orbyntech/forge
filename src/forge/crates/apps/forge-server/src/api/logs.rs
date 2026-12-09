@@ -26,10 +26,11 @@ use forge_core::{Action, EntityKind, EntityRef, LogKeyId, Principal, ServerId, S
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::logs::{AUDIT_KEY_CREATE, AUDIT_KEY_REVEAL, AUDIT_KEY_REVOKE, CreatedKey, LogsError};
 use crate::state::AppState;
+use forge_telemetry::logs::{AUDIT_KEY_CREATE, AUDIT_KEY_REVEAL, AUDIT_KEY_REVOKE, CreatedKey, LogsError};
 
 /// Default and largest page.
 const DEFAULT_LIMIT: u32 = 100;
@@ -51,9 +52,11 @@ fn app_ref(id: ServiceId) -> EntityRef {
 
 fn logs_error(e: LogsError) -> ApiError {
     match e {
-        LogsError::BadKey => {
-            ApiError::new(StatusCode::UNAUTHORIZED, "invalid_api_key", "the log ingest key is missing or revoked")
-        }
+        LogsError::BadKey => ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            crate::error_codes::INVALID_API_KEY,
+            "the log ingest key is missing or revoked",
+        ),
         LogsError::Analytics(e) => e.into(),
         LogsError::Invalid(m) => ApiError::bad_request(m),
         LogsError::Domain(e) => e.into(),
@@ -201,7 +204,7 @@ struct ServiceLabel {
 
 /// The services the caller may read logs of, with their names.
 async fn readable(
-    state: &AppState,
+    state: &TelemetryArea,
     caller: &Caller,
     one: Option<ServiceId>,
 ) -> ApiResult<HashMap<ServiceId, ServiceLabel>> {
@@ -249,7 +252,7 @@ fn source(s: Option<&str>) -> ApiResult<Option<LogSource>> {
 
 /// The nodes whose unattributed container lines the caller may read
 /// (`view` on the node), limited to `only` when it names any.
-async fn open_nodes(state: &AppState, caller: &Caller, only: &[ServerId]) -> ApiResult<Vec<ServerId>> {
+async fn open_nodes(state: &TelemetryArea, caller: &Caller, only: &[ServerId]) -> ApiResult<Vec<ServerId>> {
     let ids: Vec<ServerId> =
         if only.is_empty() { state.logs.node_ids().await.map_err(logs_error)? } else { only.to_vec() };
     let allowed =
@@ -275,7 +278,7 @@ fn open_scope(everything: bool, candidates: Vec<ServerId>, allowed: &[bool]) -> 
 }
 
 async fn build_query(
-    state: &AppState,
+    state: &TelemetryArea,
     caller: &Caller,
     q: &LogsQuery,
 ) -> ApiResult<(LogQuery, HashMap<ServiceId, ServiceLabel>)> {
@@ -341,7 +344,7 @@ async fn build_query(
 
 /// `GET /api/v1/logs`
 pub async fn events(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Query(q): Query<LogsQuery>,
 ) -> ApiResult<Json<LogPageView>> {
@@ -396,7 +399,7 @@ pub async fn events(
 
 /// `GET /api/v1/logs/histogram`
 pub async fn histogram(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Query(q): Query<LogsQuery>,
 ) -> ApiResult<Json<Histogram>> {
@@ -406,23 +409,6 @@ pub async fn histogram(
 
 /// Audit action of [`purge`].
 pub const AUDIT_PURGE: &str = "logs.purge";
-
-/// Body of `POST /api/v1/logs/purge`.
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PurgeInput {
-    /// Only this service's events. Without it every stored event goes,
-    /// node and container lines included.
-    #[serde(default)]
-    #[schemars(with = "Option<String>")]
-    pub service_id: Option<ServiceId>,
-    /// Only events before this time, epoch milliseconds.
-    #[serde(default)]
-    pub before: Option<i64>,
-    /// Must be `true` to purge without `service_id`: the whole store.
-    #[serde(default)]
-    pub all: bool,
-}
 
 /// What a purge deleted.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -435,9 +421,9 @@ pub struct Purged {
 /// platform. Either way an MFA-verified session, since nothing brings the
 /// events back.
 pub async fn purge(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
-    Json(input): Json<PurgeInput>,
+    Json(input): Json<forge_api_types::log::PurgeInput>,
 ) -> ApiResult<Json<Purged>> {
     let (target, workspace, service) = match input.service_id {
         Some(id) => {
@@ -477,7 +463,7 @@ pub async fn purge(
 
 /// `GET /api/v1/services/{id}/log-keys`
 pub async fn list_keys(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<Vec<LogKey>>> {
@@ -485,18 +471,12 @@ pub async fn list_keys(
     Ok(Json(state.logs.list_keys(id).await.map_err(logs_error)?))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct NewLogKey {
-    /// What sends with this key, e.g. `api-prod`. 1 to 80 characters.
-    pub name: String,
-}
-
 /// `POST /api/v1/services/{id}/log-keys`: the token is in this response only.
 pub async fn create_key(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(body): Json<NewLogKey>,
+    Json(body): Json<forge_api_types::log::NewLogKey>,
 ) -> ApiResult<(StatusCode, Json<CreatedKey>)> {
     caller.authorize(Action::LogManage, app_ref(id)).await?;
     let app = state.logs.services(Some(id)).await.map_err(logs_error)?.into_iter().next();
@@ -517,7 +497,7 @@ pub async fn create_key(
 
 /// `DELETE /api/v1/log-keys/{id}`
 pub async fn revoke_key(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<LogKeyId>,
 ) -> ApiResult<StatusCode> {
@@ -551,7 +531,7 @@ pub struct RevealedKey {
 /// admins, fresh MFA); refused with an API key. Audited, never the token.
 /// Keys made before tokens were sealed answer 409: replace them instead.
 pub async fn reveal_key(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<LogKeyId>,
 ) -> ApiResult<Json<RevealedKey>> {
@@ -596,7 +576,7 @@ pub struct IngestResponse {
 /// and without a session: the ingest key is the only credential, and it can
 /// only add events to its own service.
 pub async fn ingest(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> ApiResult<(StatusCode, Json<IngestResponse>)> {
@@ -629,10 +609,10 @@ async fn body_text(headers: &HeaderMap, fmt: BodyFormat, body: axum::body::Bytes
 
     decoded.map_err(|e| match e {
         forge_proto::otlp::BodyError::TooLarge(_) | forge_proto::otlp::BodyError::TooComplex(_) => {
-            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", e.to_string())
+            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::error_codes::TOO_LARGE, e.to_string())
         }
         forge_proto::otlp::BodyError::Encoding(_) | forge_proto::otlp::BodyError::ProtobufElsewhere => {
-            ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", e.to_string())
+            ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, crate::error_codes::UNSUPPORTED_MEDIA_TYPE, e.to_string())
         }
         other => ApiError::bad_request(other.to_string()),
     })
@@ -654,7 +634,7 @@ const MAX_INGEST_BYTES: usize = 16 * 1024 * 1024;
 /// (Elasticsearch). Each answers the way its clients expect. OTLP may be
 /// protobuf; gzip is read on every path.
 async fn ingest_as(
-    state: &AppState,
+    state: &TelemetryArea,
     fmt: BodyFormat,
     headers: &HeaderMap,
     body: axum::body::Bytes,
@@ -684,7 +664,7 @@ async fn ingest_as(
 
 /// `POST /v1/logs`: OpenTelemetry logs (OTLP/HTTP, protobuf or JSON).
 pub async fn ingest_otlp(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> ApiResult<axum::response::Response> {
@@ -693,7 +673,7 @@ pub async fn ingest_otlp(
 
 /// `POST /api/ingest/ndjson`: JSON lines.
 pub async fn ingest_ndjson(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> ApiResult<axum::response::Response> {
@@ -702,7 +682,7 @@ pub async fn ingest_ndjson(
 
 /// `POST /loki/api/v1/push`: a Loki push request (JSON form).
 pub async fn ingest_loki(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> ApiResult<axum::response::Response> {
@@ -711,7 +691,7 @@ pub async fn ingest_loki(
 
 /// `POST /_bulk`: an Elasticsearch bulk body.
 pub async fn ingest_bulk(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> ApiResult<axum::response::Response> {
@@ -721,7 +701,7 @@ pub async fn ingest_bulk(
 /// `POST /{index}/_bulk`: an Elasticsearch bulk body for one index (the
 /// documents' own `_index` wins).
 pub async fn ingest_index_bulk(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     Path(index): Path<String>,
     headers: HeaderMap,
     body: axum::body::Bytes,

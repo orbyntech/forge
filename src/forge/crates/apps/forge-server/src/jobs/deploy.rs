@@ -25,7 +25,7 @@ use forge_core::deploy::{
     Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, DeploymentState, Release,
     ReleaseRepository, SlotRecord,
 };
-use forge_core::model::{AuditEvent, AuditOutcome, NewJob, Service};
+use forge_core::model::{AuditEvent, AuditOutcome, NewJob, Service, SlotState};
 use forge_core::ports::{AuditRecorder, ServiceRepository};
 use forge_core::{Action, Clock, DeploymentId, EntityKind, EntityRef, ServerId, ServiceId};
 use forge_jobs::{JobEngine, JobHandler, StepContext, StepError};
@@ -76,9 +76,9 @@ pub struct DeployJob {
     /// Pause between probes and between looks at a request.
     pub tick: Duration,
     /// Rollouts in Docker Swarm clusters (D-156).
-    pub swarm: Arc<crate::swarm::SwarmService>,
+    pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub swarms: Arc<dyn forge_core::swarm::SwarmRepository>,
-    pub ops: super::node_op::NodeOps,
+    pub ops: forge_nodes::jobs::node_op::NodeOps,
     /// Credentials for private images, resolved per step (never stored).
     pub registries: Arc<crate::registries::RegistryService>,
 }
@@ -301,7 +301,7 @@ impl DeployJob {
         let server = server_of(&t.server_id)?;
         let (spec, map) = self.copy_spec(r, t).await?;
         self.runner.runtimes_ready(&spec, server).await?;
-        let roots = crate::stacks::bind_roots(self.runner.files.as_ref(), server).await;
+        let roots = forge_core::stacks::bind_roots(self.runner.files.as_ref(), server).await;
 
         if let Some(v) =
             super::app::privileged_mounts(&spec, &roots).into_iter().find(|v| !r.payload.privileged_mounts.contains(v))
@@ -327,13 +327,13 @@ impl DeployJob {
             slot: Slot::name(t.slot).to_owned(),
             release_number: r.release.number,
             weight,
-            state: "starting".into(),
+            state: SlotState::Starting,
             ports: json!(map.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<serde_json::Map<_, _>>()),
             updated_at: self.clock.now(),
         };
         self.deploys.put_slot(&row).await?;
         self.set_instance(r.app.id, server, |i| {
-            i.status = "deploying".into();
+            i.status = forge_core::model::InstanceStatus::Deploying;
             i.last_error = None;
         })
         .await?;
@@ -346,10 +346,10 @@ impl DeployJob {
                     StepError::Retryable(m) | StepError::Fatal(m) => m.clone(),
                 };
 
-                row.state = "failed".into();
+                row.state = SlotState::Failed;
                 self.deploys.put_slot(&row).await?;
                 self.set_instance(r.app.id, server, |i| {
-                    i.status = "failed".into();
+                    i.status = forge_core::model::InstanceStatus::Failed;
                     i.last_error = Some(msg.clone());
                 })
                 .await?;
@@ -373,12 +373,12 @@ impl DeployJob {
             self.event(d.id, "info", Some(server), format!("pinned the image to {dg}")).await;
         }
 
-        row.state = "started".into();
+        row.state = SlotState::Started;
         row.updated_at = self.clock.now();
         self.deploys.put_slot(&row).await?;
         let state = out.get("state").and_then(Value::as_str).map(str::to_owned);
         self.set_instance(r.app.id, server, |i| {
-            i.status = "deployed".into();
+            i.status = forge_core::model::InstanceStatus::Deployed;
 
             if state.is_some() {
                 i.state = state;
@@ -430,7 +430,7 @@ impl DeployJob {
 
             if tokio::time::Instant::now() >= deadline {
                 if let Some(mut row) = self.slot_row(r.app.id, server, t.slot).await? {
-                    row.state = "failed".into();
+                    row.state = SlotState::Failed;
                     row.updated_at = self.clock.now();
                     self.deploys.put_slot(&row).await?;
                 }
@@ -446,7 +446,7 @@ impl DeployJob {
         }
 
         if let Some(mut row) = self.slot_row(r.app.id, server, t.slot).await? {
-            row.state = "ready".into();
+            row.state = SlotState::Ready;
             row.updated_at = self.clock.now();
             self.deploys.put_slot(&row).await?;
         }
@@ -472,7 +472,7 @@ impl DeployJob {
                     slot: String::new(),
                     release_number: d.from_release,
                     weight: 100,
-                    state: "ready".into(),
+                    state: SlotState::Ready,
                     ports: json!({}),
                     updated_at: self.clock.now(),
                 },
@@ -490,8 +490,8 @@ impl DeployJob {
         nodes.dedup();
 
         for n in nodes {
-            let was = crate::deploy::serving(&before, n).map(|s| s.slot.clone());
-            let now = crate::deploy::serving(&after, n).map(|s| s.slot.clone());
+            let was = forge_core::deploy::serving(&before, n).map(|s| s.slot.clone());
+            let now = forge_core::deploy::serving(&after, n).map(|s| s.slot.clone());
             if was != now {
                 self.effects()?.push_health(r.app.id, n).await;
             }
@@ -837,7 +837,7 @@ impl DeployJob {
             for server in &p.remove {
                 let job = engine
                     .submit(NewJob {
-                        kind: "app.action".into(),
+                        kind: crate::service_jobs::APP_ACTION_KIND.into(),
                         workspace_id: Some(app.workspace_id),
                         resource: EntityRef::new(EntityKind::Service, app.id),
                         principal: ctx.job.principal.clone(),
@@ -888,7 +888,7 @@ impl DeployJob {
         self.audit(
             &principal,
             &d,
-            "deployment.succeeded",
+            forge_core::audit_actions::DEPLOYMENT_SUCCEEDED,
             true,
             json!({ "service": app.name, "release": d.release_number, "from": d.from_release }),
         )

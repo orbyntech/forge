@@ -18,6 +18,8 @@
 use forge_proto::messages::ContainerExecOpen;
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AgentError, AgentResult};
+
 /// Container shells on one node at most (the helper's limit is
 /// authoritative; the agent checks the same number early).
 pub const MAX_EXEC: usize = 8;
@@ -65,32 +67,32 @@ impl ExecSpec {
     }
 
     /// Structural checks (no clock).
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> AgentResult<()> {
         if !crate::helper::valid_container_id(&self.container) {
-            return Err(format!("invalid container id `{}`", self.container));
+            return Err(AgentError::invalid(format!("invalid container id `{}`", self.container)));
         }
 
         if self.cols == 0 || self.rows == 0 || u32::from(self.cols) > MAX_DIM || u32::from(self.rows) > MAX_DIM {
-            return Err("invalid terminal size".into());
+            return Err(AgentError::invalid("invalid terminal size"));
         }
 
         if !(1..=MAX_IDLE_SECS).contains(&self.idle_secs) {
-            return Err("invalid idle timeout".into());
+            return Err(AgentError::invalid("invalid idle timeout"));
         }
 
         if !(1..=MAX_LIFETIME_SECS).contains(&self.lifetime_secs) {
-            return Err("invalid lifetime".into());
+            return Err(AgentError::invalid("invalid lifetime"));
         }
 
         Ok(())
     }
 
     /// [`Self::validate`] plus the request's expiry.
-    pub fn validate_at(&self, now_ms: i64) -> Result<(), String> {
+    pub fn validate_at(&self, now_ms: i64) -> AgentResult<()> {
         self.validate()?;
 
         if self.expires_at_ms <= now_ms {
-            return Err("the container shell request has expired".into());
+            return Err(AgentError::invalid("the container shell request has expired"));
         }
 
         Ok(())
@@ -102,13 +104,13 @@ fn hex(s: &str, n: usize) -> bool {
 }
 
 /// The agent's checks of a signed `ContainerExecOpen` before anything runs.
-pub fn validate_open(x: &ContainerExecOpen, now_ms: i64) -> Result<ExecSpec, String> {
+pub fn validate_open(x: &ContainerExecOpen, now_ms: i64) -> AgentResult<ExecSpec> {
     if !hex(&x.session_id, 32) {
-        return Err("invalid session id".into());
+        return Err(AgentError::invalid("invalid session id"));
     }
 
     if !hex(&x.stream_token, 64) {
-        return Err("invalid stream token".into());
+        return Err(AgentError::invalid("invalid stream token"));
     }
 
     let spec = ExecSpec::from_wire(x);
@@ -126,12 +128,12 @@ pub type ShellCount = std::sync::Arc<std::sync::atomic::AtomicUsize>;
 pub struct Slot(ShellCount);
 
 impl Slot {
-    pub fn take(counter: &ShellCount, max: usize) -> Result<Self, String> {
+    pub fn take(counter: &ShellCount, max: usize) -> AgentResult<Self> {
         use std::sync::atomic::Ordering;
 
         if counter.fetch_add(1, Ordering::SeqCst) >= max {
             counter.fetch_sub(1, Ordering::SeqCst);
-            return Err(format!("this node already has {max} open container shells"));
+            return Err(AgentError::busy(format!("this node already has {max} open container shells")));
         }
 
         Ok(Self(counter.clone()))
@@ -159,19 +161,19 @@ impl std::fmt::Debug for ExecPipe {
 /// Asks the helper for a shell with the command as Forge signed it. On
 /// success the helper has started the exec and the pipe carries frames.
 #[cfg(unix)]
-pub async fn open_helper(signed: &forge_proto::messages::SignedCommand) -> Result<ExecPipe, String> {
+pub async fn open_helper(signed: &forge_proto::messages::SignedCommand) -> AgentResult<ExecPipe> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
     use crate::helper::{HelperRequest, HelperResponse, SOCKET};
-    let stream = tokio::net::UnixStream::connect(SOCKET)
-        .await
-        .map_err(|e| format!("forge-agent-helper is not running ({SOCKET}: {e}); re-run the node installer"))?;
+    let stream = tokio::net::UnixStream::connect(SOCKET).await.map_err(|e| {
+        AgentError::unsupported(format!("forge-agent-helper is not running ({SOCKET}: {e}); re-run the node installer"))
+    })?;
     let (read, mut write) = stream.into_split();
     let envelope =
         HelperRequest::Signed { command: forge_secrets::crypto::b64url(&prost::Message::encode_to_vec(signed)) };
-    let mut line = serde_json::to_string(&envelope).map_err(|e| e.to_string())?;
+    let mut line = serde_json::to_string(&envelope).map_err(AgentError::from)?;
     line.push('\n');
-    write.write_all(line.as_bytes()).await.map_err(|e| e.to_string())?;
+    write.write_all(line.as_bytes()).await.map_err(AgentError::from)?;
 
     // The answer line is short; frames may follow it at once, so the
     // buffered reader stays the pipe's reader.
@@ -184,14 +186,16 @@ pub async fn open_helper(signed: &forge_proto::messages::SignedCommand) -> Resul
 
     match tokio::time::timeout(std::time::Duration::from_secs(30), read_line).await {
         Ok(Ok(n)) if n > 0 => {}
-        Ok(Ok(_)) => return Err("the helper closed the connection".into()),
-        Ok(Err(e)) => return Err(e.to_string()),
-        Err(_) => return Err("the helper did not answer in time".into()),
+        Ok(Ok(_)) => return Err(AgentError::failed("the helper closed the connection")),
+        Ok(Err(e)) => return Err(e.into()),
+        Err(_) => return Err(AgentError::failed("the helper did not answer in time")),
     }
 
-    let r: HelperResponse = serde_json::from_str(&answer).map_err(|e| format!("bad helper response: {e}"))?;
+    let r: HelperResponse =
+        serde_json::from_str(&answer).map_err(|e| AgentError::invalid(format!("bad helper response: {e}")))?;
+
     if !r.ok {
-        return Err(r.error.unwrap_or_else(|| "the helper refused the container shell".into()));
+        return Err(AgentError::failed(r.error.unwrap_or_else(|| "the helper refused the container shell".into())));
     }
 
     Ok(ExecPipe { reader: Box::new(reader), writer: Box::new(write) })
@@ -199,8 +203,8 @@ pub async fn open_helper(signed: &forge_proto::messages::SignedCommand) -> Resul
 
 /// Windows nodes have no container shells.
 #[cfg(not(unix))]
-pub async fn open_helper(_: &forge_proto::messages::SignedCommand) -> Result<ExecPipe, String> {
-    Err("container shells are not supported on Windows nodes".into())
+pub async fn open_helper(_: &forge_proto::messages::SignedCommand) -> AgentResult<ExecPipe> {
+    Err(AgentError::unsupported("container shells are not supported on Windows nodes"))
 }
 
 #[cfg(unix)]
@@ -219,6 +223,7 @@ mod docker_exec {
 
     use super::{ExecSpec, MAX_EXEC, SHELL, ShellCount, Slot};
     use crate::docker::{call_at, docker_error};
+    use crate::error::{AgentError, AgentResult};
     use crate::helper::HelperResponse;
 
     /// The API version prefix for the hand-written start request (`call_at`
@@ -235,7 +240,7 @@ mod docker_exec {
         early: Vec<u8>,
     }
 
-    async fn create(socket: &Path, spec: &ExecSpec) -> Result<String, String> {
+    async fn create(socket: &Path, spec: &ExecSpec) -> AgentResult<String> {
         let body = json!({
             "AttachStdin": true, "AttachStdout": true, "AttachStderr": true, "Tty": true,
             "Env": ["TERM=xterm-256color"],
@@ -246,14 +251,14 @@ mod docker_exec {
         let (status, bytes) = call_at(socket, "POST", &path, Some(&body), CALL).await?;
         match status {
             200..=299 => {}
-            404 => return Err(format!("no container `{}` on this node", spec.container)),
+            404 => return Err(AgentError::not_found(format!("no container `{}` on this node", spec.container))),
             _ => return Err(docker_error(status, &bytes)),
         }
 
-        let v: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Docker: {e}"))?;
+        let v: Value = serde_json::from_slice(&bytes).map_err(|e| AgentError::failed(format!("Docker: {e}")))?;
         let id = v["Id"].as_str().unwrap_or_default().to_owned();
         if !crate::helper::valid_container_id(&id) {
-            return Err("Docker returned no exec id".into());
+            return Err(AgentError::failed("Docker returned no exec id"));
         }
 
         Ok(id)
@@ -261,16 +266,17 @@ mod docker_exec {
 
     /// `POST /exec/{id}/start` with an upgrade: Docker answers `101` (or
     /// `200` from older engines) and the connection becomes the TTY.
-    async fn start(socket: &Path, spec: &ExecSpec, id: &str) -> Result<Started, String> {
+    async fn start(socket: &Path, spec: &ExecSpec, id: &str) -> AgentResult<Started> {
         let run = async {
-            let mut stream = UnixStream::connect(socket).await.map_err(|e| format!("Docker: {e}"))?;
+            let mut stream =
+                UnixStream::connect(socket).await.map_err(|e| AgentError::failed(format!("Docker: {e}")))?;
             let body = json!({ "Detach": false, "Tty": true, "ConsoleSize": [spec.rows, spec.cols] }).to_string();
             let head = format!(
                 "POST {API}/exec/{id}/start HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\n\
                  Connection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             );
-            stream.write_all(head.as_bytes()).await.map_err(|e| format!("Docker: {e}"))?;
+            stream.write_all(head.as_bytes()).await.map_err(|e| AgentError::failed(format!("Docker: {e}")))?;
             let mut buf = Vec::new();
             let mut chunk = [0u8; 4096];
 
@@ -280,12 +286,12 @@ mod docker_exec {
                 }
 
                 if buf.len() > MAX_HEAD {
-                    return Err("Docker sent an oversized response".to_owned());
+                    return Err(AgentError::failed("Docker sent an oversized response"));
                 }
 
-                let n = stream.read(&mut chunk).await.map_err(|e| format!("Docker: {e}"))?;
+                let n = stream.read(&mut chunk).await.map_err(|e| AgentError::failed(format!("Docker: {e}")))?;
                 if n == 0 {
-                    return Err("Docker closed the connection".to_owned());
+                    return Err(AgentError::failed("Docker closed the connection"));
                 }
 
                 buf.extend_from_slice(&chunk[..n]);
@@ -299,10 +305,12 @@ mod docker_exec {
 
             Ok(Started { id: id.to_owned(), stream, early: buf[end..].to_vec() })
         };
-        tokio::time::timeout(CALL, run).await.map_err(|_| "Docker did not start the shell in time".to_owned())?
+        tokio::time::timeout(CALL, run)
+            .await
+            .map_err(|_| AgentError::failed("Docker did not start the shell in time"))?
     }
 
-    async fn resize(socket: &Path, id: &str, cols: u16, rows: u16) -> Result<(), String> {
+    async fn resize(socket: &Path, id: &str, cols: u16, rows: u16) -> AgentResult<()> {
         let (status, bytes) =
             call_at(socket, "POST", &format!("/exec/{id}/resize?h={rows}&w={cols}"), None, CALL).await?;
         if (200..300).contains(&status) { Ok(()) } else { Err(docker_error(status, &bytes)) }
@@ -763,7 +771,7 @@ mod tests {
         assert!(bad(|c| c.container = "web;id".into()).is_err());
         assert!(bad(|c| c.idle_secs = 0).is_err());
         assert!(bad(|c| c.lifetime_secs = MAX_LIFETIME_SECS + 1).is_err());
-        assert!(bad(|c| c.expires_at_ms = 1_000).unwrap_err().contains("expired"));
+        assert!(bad(|c| c.expires_at_ms = 1_000).unwrap_err().to_string().contains("expired"));
 
         // Sizes are clamped, never refused.
         assert_eq!(bad(|c| (c.cols, c.rows) = (0, 99_999)).unwrap().cols, 1);
@@ -774,7 +782,7 @@ mod tests {
     fn slots_are_counted_per_owner_bounded_and_released() {
         let c = ShellCount::default();
         let held: Vec<Slot> = (0..MAX_EXEC).map(|_| Slot::take(&c, MAX_EXEC).unwrap()).collect();
-        assert!(Slot::take(&c, MAX_EXEC).unwrap_err().contains("8 open container shells"));
+        assert!(Slot::take(&c, MAX_EXEC).unwrap_err().to_string().contains("8 open container shells"));
         assert!(Slot::take(&ShellCount::default(), MAX_EXEC).is_ok(), "another owner's counter");
         drop(held);
         assert!(Slot::take(&c, MAX_EXEC).is_ok());

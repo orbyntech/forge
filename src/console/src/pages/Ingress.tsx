@@ -14,26 +14,15 @@ import { FilterBar } from "../components/filters/FilterBar";
 import { Badge, Button, Empty, ErrorNote, FadeSwitch, GroupedSections, IconButton, PageHeader, Skeleton, Status, VIEW_LIST, ViewToggle, groupedView, tabTrigger, usePageView } from "../components/ui";
 import type { IngressSearch } from "../app/router";
 import type { Cluster } from "../api/types";
+import { readPref, writePref } from "../app/prefs";
 
 const VIEWS = [VIEW_LIST, groupedView("cluster", "By cluster", Network)] as const;
 
 type Tab = "endpoints" | "profile" | "routing" | "certificates" | "health";
 const TAB_KEY = "forge.ingress.tab";
 const CLUSTER_KEY = "forge.ingress.cluster";
-const load = (k: string) => {
-  try {
-    return localStorage.getItem(k) ?? "";
-  } catch {
-    return "";
-  }
-};
-const store = (k: string, v: string) => {
-  try {
-    localStorage.setItem(k, v);
-  } catch {
-    /* not remembered */
-  }
-};
+const load = (k: string) => readPref(k) ?? "";
+const store = writePref;
 
 /** Ingress per cluster: `/ingress?cluster=<id>&view=list|cluster`. */
 export function Ingress() {
@@ -187,7 +176,7 @@ export function Ingress() {
 
         </>
       )}
-      <ClusterWizard open={wizard} onOpenChange={setWizard} onDone={(id) => setClusterId(id)} />
+      {wizard && <ClusterWizard open onOpenChange={setWizard} onDone={(id) => setClusterId(id)} />}
     </>
   );
 }

@@ -26,20 +26,49 @@
 //! [`MAX_DEPLOY_ATTEMPTS`] times, then held until someone deploys by hand
 //! or sets the watch again.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use forge_core::files::FileRepository;
 use forge_core::model::{AuditEvent, AuditOutcome, JobStatus, Service};
 use forge_core::ports::{AuditRecorder, JobRepository, ServiceRepository, SettingsRepository};
 use forge_core::registries::{DOCKER_HUB, image_host};
+use forge_core::stacks::{StackPlans, StackRepository};
 use forge_core::{
-    AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, JobId, Principal, ServiceId, Timestamp,
+    AuthzContext, Clock, DomainError, DomainResult, EntityKind, EntityRef, JobId, Principal, ServiceId, Timestamp,
 };
+use forge_jobs::JobEngine;
+use forge_nodes::swarm::SwarmService;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::watch;
 
-use crate::state::AppState;
+use crate::registries::RegistryService;
+
+pub use forge_core::registries::pin_image;
+
+/// What the service and stack tag watches reach.
+#[derive(Debug, Clone)]
+pub struct TagWatchPorts {
+    pub clock: Arc<dyn Clock>,
+    /// The watches themselves and the privileged-deploy approvals.
+    pub settings: Arc<dyn SettingsRepository>,
+    pub services: Arc<dyn ServiceRepository>,
+    pub stacks: Arc<dyn StackRepository>,
+    /// The deploy jobs a watch follows.
+    pub job_records: Arc<dyn JobRepository>,
+    /// Approved bind roots, for a service's privileged mounts.
+    pub files: Arc<dyn FileRepository>,
+    pub audit: Arc<dyn AuditRecorder>,
+    /// Submits the redeploys.
+    pub jobs: Arc<JobEngine>,
+    pub registries: Arc<RegistryService>,
+    /// Swarm membership: a stack in a Swarm cluster is not watched.
+    pub swarm: Arc<SwarmService>,
+    /// Plans and redeploys watched stacks.
+    pub stack_plans: Arc<dyn StackPlans>,
+}
 
 /// Settings key prefix: `service.tag_watch.<service>` holds a [`Watch`].
 const KEY_PREFIX: &str = "service.tag_watch.";
@@ -200,6 +229,19 @@ pub async fn all(settings: &dyn SettingsRepository) -> DomainResult<Vec<(Service
         .collect())
 }
 
+/// [`all`] as the alert evidence port: each watch's failure count.
+#[derive(Debug, Clone)]
+pub struct TagWatchEvidence {
+    pub settings: std::sync::Arc<dyn SettingsRepository>,
+}
+
+#[async_trait::async_trait]
+impl forge_core::alerts::TagWatchFailures for TagWatchEvidence {
+    async fn tag_watch_failures(&self) -> DomainResult<Vec<(ServiceId, u32)>> {
+        Ok(all(self.settings.as_ref()).await?.into_iter().map(|(id, w)| (id, w.failures)).collect())
+    }
+}
+
 /// Records the digest a deploy of `id` pulled, when the service is
 /// watched; called by the deploy job on success.
 pub async fn deployed(
@@ -226,7 +268,7 @@ pub async fn remove(settings: &dyn SettingsRepository, id: ServiceId) -> DomainR
 /// Checks a new watch for `app`: a container (not Swarm) whose image names
 /// a tag, on a registry the server may ask.
 pub fn check(app: &Service, interval: u32, registry_known: bool) -> Result<(), String> {
-    if app.runtime != "container" || app.spec.get("swarm").is_some_and(|v| !v.is_null()) {
+    if app.runtime != forge_core::model::Runtime::Container || app.spec.get("swarm").is_some_and(|v| !v.is_null()) {
         return Err("only a single-container service (not a Swarm service) can watch its tag".into());
     }
 
@@ -457,7 +499,7 @@ impl Registry {
 /// Runs the service and stack watches until `shutdown`: two loops on one
 /// task, so a slow stack pass never delays service watches (or the other
 /// way round). Each sleeps [`TICK`] between passes.
-pub async fn run(state: AppState, shutdown: watch::Receiver<bool>) {
+pub async fn run(state: TagWatchPorts, shutdown: watch::Receiver<bool>) {
     let http = match reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::limited(3))
@@ -503,10 +545,10 @@ where
 }
 
 /// One pass over the due watches.
-async fn pass(state: &AppState, http: &Registry) -> DomainResult<()> {
+async fn pass(state: &TagWatchPorts, http: &Registry) -> DomainResult<()> {
     let now = state.clock.now();
     let watches: Vec<(ServiceId, Watch)> = state
-        .store
+        .settings
         .all_settings()
         .await?
         .into_iter()
@@ -530,9 +572,15 @@ async fn pass(state: &AppState, http: &Registry) -> DomainResult<()> {
     Ok(())
 }
 
-async fn check_one(state: &AppState, http: &Registry, id: ServiceId, mut w: Watch, now: Timestamp) -> DomainResult<()> {
+async fn check_one(
+    state: &TagWatchPorts,
+    http: &Registry,
+    id: ServiceId,
+    mut w: Watch,
+    now: Timestamp,
+) -> DomainResult<()> {
     // A deleted service takes its watch with it.
-    let Some(app) = state.store.get_service(id).await? else { return remove(&state.store, id).await };
+    let Some(app) = state.services.get_service(id).await? else { return remove(state.settings.as_ref(), id).await };
     let image = app.spec.get("image").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
     let started_from = w.clone();
     w.checked_at = Some(now);
@@ -547,7 +595,7 @@ async fn check_one(state: &AppState, http: &Registry, id: ServiceId, mut w: Watc
             w.last_error = Some(e);
             w.result = Some("held".into());
 
-            return save(&state.store, id, &w, now).await;
+            return save(state.settings.as_ref(), id, &w, now).await;
         }
     };
 
@@ -568,7 +616,7 @@ async fn check_one(state: &AppState, http: &Registry, id: ServiceId, mut w: Watc
 
             w.last_error = Some(e);
 
-            return save(&state.store, id, &w, now).await;
+            return save(state.settings.as_ref(), id, &w, now).await;
         }
     };
 
@@ -604,7 +652,7 @@ async fn check_one(state: &AppState, http: &Registry, id: ServiceId, mut w: Watc
     );
 
     // Turned off or set again while the registry was asked: deploy nothing.
-    if step == Step::Deploy && !still_set(&state.store, &key(id), &started_from).await? {
+    if step == Step::Deploy && !still_set(state.settings.as_ref(), &key(id), &started_from).await? {
         return Ok(());
     }
 
@@ -626,34 +674,19 @@ async fn check_one(state: &AppState, http: &Registry, id: ServiceId, mut w: Watc
         }
     }
 
-    save(&state.store, id, &w, now).await
-}
-
-/// `image` pinned to `digest` (`app:1.2@sha256:…`), so the node pulls
-/// exactly what the check read even if the tag moves meanwhile. An image
-/// already pinned, or a digest that is not `sha256:<64 hex>`, is left as is.
-#[must_use]
-pub fn pin_image(image: &str, digest: &str) -> String {
-    let hex = digest.strip_prefix("sha256:").unwrap_or_default();
-    let valid = hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
-
-    if image.is_empty() || image.contains('@') || !valid {
-        return image.to_owned();
-    }
-
-    format!("{image}@{digest}")
+    save(state.settings.as_ref(), id, &w, now).await
 }
 
 /// Follows the deploy jobs the watch started last. Returns whether one is
 /// still running. When one failed (or was cancelled), the digest is no
 /// longer counted as deployed, so the next check tries it again.
-pub(crate) async fn follow_deploy(state: &AppState, w: &mut Watch) -> DomainResult<bool> {
+pub(crate) async fn follow_deploy(state: &TagWatchPorts, w: &mut Watch) -> DomainResult<bool> {
     let mut running = false;
     let mut failed = false;
 
     for id in &w.triggered_jobs {
         // A pruned job finished long ago; it no longer counts either way.
-        let Ok(job) = state.store.get_job(*id).await else { continue };
+        let Ok(job) = state.job_records.get_job(*id).await else { continue };
 
         match job.status {
             JobStatus::Queued | JobStatus::Running => running = true,
@@ -745,27 +778,33 @@ fn merge_check(stored: &mut Watch, checked: &Watch) {
 /// has the key `tag-watch:<service>:<node>:<digest>:<attempt>`, so
 /// submitting again after a partial failure does not deploy twice.
 async fn redeploy(
-    state: &AppState,
+    state: &TagWatchPorts,
     app: &Service,
     by: &Principal,
     digest: &str,
     attempt: u32,
 ) -> Result<Vec<JobId>, String> {
-    let instances = state.store.list_instances(app.id).await.map_err(|e| e.to_string())?;
+    let instances = state.services.list_instances(app.id).await.map_err(|e| e.to_string())?;
     let spec = crate::jobs::app::build_spec(app, None)?;
     let mut planned = Vec::new();
 
     // Everything is checked before anything starts.
     for i in &instances {
-        let roots = crate::stacks::bind_roots(&state.store, i.server_id).await;
+        let roots = forge_core::stacks::bind_roots(state.files.as_ref(), i.server_id).await;
         let mounts = crate::jobs::app::privileged_mounts(&spec, &roots);
         let (principal, context) = if mounts.is_empty() {
             (by.clone(), AuthzContext::default())
         } else {
-            let a = crate::privileged_approval::covering(&state.store, &state.store, app, i.server_id, &mounts)
-                .await
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| format!("privileged settings without an MFA-approved deploy: {}", mounts.join(", ")))?;
+            let a = crate::privileged_approval::covering(
+                state.settings.as_ref(),
+                state.job_records.as_ref(),
+                app,
+                i.server_id,
+                &mounts,
+            )
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("privileged settings without an MFA-approved deploy: {}", mounts.join(", ")))?;
             (a.principal, a.context)
         };
 
@@ -797,7 +836,7 @@ async fn redeploy(
     Ok(jobs)
 }
 
-async fn record(state: &AppState, app: &Service, action: &str, outcome: AuditOutcome, details: serde_json::Value) {
+async fn record(state: &TagWatchPorts, app: &Service, action: &str, outcome: AuditOutcome, details: serde_json::Value) {
     let ev = AuditEvent::new(ACTOR, action, EntityRef::new(EntityKind::Service, app.id), outcome)
         .in_org(Some(app.workspace_id))
         .with_details(details);
@@ -826,14 +865,6 @@ mod tests {
             ("registry.example.test:5000", "team/app", "v2")
         );
         assert!(ImageRef::parse("app@sha256:abc").is_err(), "a pinned digest never moves");
-    }
-
-    #[test]
-    fn pins_add_the_digest_once() {
-        let d = format!("sha256:{}", "a".repeat(64));
-        assert_eq!(pin_image("ghcr.io/acme/api:1.2", &d), format!("ghcr.io/acme/api:1.2@{d}"));
-        assert_eq!(pin_image(&format!("api@{d}"), &d), format!("api@{d}"), "already pinned");
-        assert_eq!(pin_image("api:1", "sha256:nothex"), "api:1", "a bad digest is not used");
     }
 
     #[test]

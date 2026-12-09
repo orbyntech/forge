@@ -20,36 +20,32 @@ use axum::http::StatusCode;
 use forge_core::model::User;
 use forge_core::permissions::{PermissionRepository, ServiceAccount};
 use forge_core::ports::{ApiKeyRepository, UserRepository};
-use forge_core::{Action, EntityKind, EntityRef, UserId, WorkspaceId};
-use serde::Deserialize;
+use forge_core::{Action, EntityKind, EntityRef, UserId};
 use serde_json::{Value, json};
 
+use super::views::CreatedToken;
+use crate::api::areas::TenancyState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Most tokens one service account holds at a time.
 const MAX_TOKENS: usize = 10;
 /// Most tokens issued for one service account per hour.
 const MAX_ISSUED_PER_HOUR: usize = 20;
 
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
-
 fn user_ref(id: UserId) -> EntityRef {
     EntityRef::new(EntityKind::User, id)
 }
 
 /// `[a-z0-9-]`, 3 to 40 characters, not starting or ending with `-`.
-fn valid_name(n: &str) -> bool {
+fn valid_service_account_name(n: &str) -> bool {
     (3..=40).contains(&n.len())
         && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !n.starts_with('-')
         && !n.ends_with('-')
 }
 
-async fn load(state: &AppState, id: UserId) -> ApiResult<(ServiceAccount, User)> {
+async fn load(state: &TenancyState, id: UserId) -> ApiResult<(ServiceAccount, User)> {
     let sa =
         state.store.get_service_account(id).await?.ok_or_else(|| ApiError::not_found("service account not found"))?;
     let user = state.store.get_user(id).await?;
@@ -57,11 +53,17 @@ async fn load(state: &AppState, id: UserId) -> ApiResult<(ServiceAccount, User)>
     Ok((sa, user))
 }
 
-async fn view(state: &AppState, sa: &ServiceAccount, user: &User) -> Value {
-    let owner = state.store.get_user(sa.owner_id).await.ok();
-    let tokens = state.store.list_api_keys(user.id).await.unwrap_or_default();
+async fn view(state: &TenancyState, sa: &ServiceAccount, user: &User) -> ApiResult<Value> {
+    // A deleted owner shows as none; any other failure is an error.
+    let owner = match state.store.get_user(sa.owner_id).await {
+        Ok(u) => Some(u),
+        Err(forge_core::DomainError::NotFound(_)) => None,
+        Err(e) => return Err(e.into()),
+    };
 
-    json!({
+    let tokens = state.store.list_api_keys(user.id).await?;
+
+    Ok(json!({
         "id": user.id,
         "name": user.username,
         "description": sa.description,
@@ -74,50 +76,38 @@ async fn view(state: &AppState, sa: &ServiceAccount, user: &User) -> Value {
         "last_used_at": tokens.iter().filter_map(|k| k.last_used_at).max(),
         "created_by": sa.created_by,
         "created_at": sa.created_at,
-    })
+    }))
 }
 
 /// `GET /service-accounts`.
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+pub async fn list(State(state): State<TenancyState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     let mut out = Vec::new();
 
     for sa in state.store.list_service_accounts().await? {
         if let Ok(user) = state.store.get_user(sa.user_id).await {
-            out.push(view(&state, &sa, &user).await);
+            out.push(view(&state, &sa, &user).await?);
         }
     }
 
     Ok(Json(out))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewServiceAccount {
-    /// `[a-z0-9-]`, 3–40 characters; the account's username is `svc-<name>`.
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-    /// The accountable person (username or email); default: the caller.
-    #[serde(default)]
-    pub owner: Option<String>,
-}
-
 /// `POST /service-accounts`.
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<NewServiceAccount>,
+    Json(req): Json<forge_api_types::service_account::NewServiceAccount>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
     if caller.via_api_key() {
         return Err(ApiError::forbidden("service accounts are created in the console or the CLI, not with an API key"));
     }
 
     let name = req.name.trim().to_ascii_lowercase();
-    if !valid_name(&name) {
+    if !valid_service_account_name(&name) {
         return Err(ApiError::bad_request("name: 3–40 of a-z, 0-9 and -, not starting or ending with -"));
     }
 
@@ -172,30 +162,28 @@ pub async fn create(
     // The user and its service-account record in one transaction.
     state.store.create_service_account(&user, &sa).await?;
     caller
-        .audit("service_account.create", &user_ref(user.id), Some(ws), json!({ "name": username, "owner": owner.id }))
+        .audit(
+            forge_core::audit_actions::SERVICE_ACCOUNT_CREATE,
+            &user_ref(user.id),
+            Some(ws),
+            json!({ "name": username, "owner": owner.id }),
+        )
         .await;
 
-    Ok((StatusCode::CREATED, Json(view(&state, &sa, &user).await)))
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Change {
-    #[serde(default)]
-    pub disabled: Option<bool>,
+    Ok((StatusCode::CREATED, Json(view(&state, &sa, &user).await?)))
 }
 
 /// `PATCH /service-accounts/{id}`: disable or enable. Disabling revokes
 /// every token (enabling does not bring them back: issue new ones), ends its
 /// sessions, and closes its terminals and event streams at once.
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,
-    Json(req): Json<Change>,
+    Json(req): Json<forge_api_types::service_account::Change>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let (sa, _) = load(&state, id).await?;
 
     if let Some(d) = req.disabled {
@@ -224,17 +212,17 @@ pub async fn update(
 
     let user = state.store.get_user(id).await?;
 
-    Ok(Json(view(&state, &sa, &user).await))
+    Ok(Json(view(&state, &sa, &user).await?))
 }
 
 /// `GET /service-accounts/{id}/tokens`: names, prefixes, expiry and last use.
 pub async fn tokens(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,
 ) -> ApiResult<Json<Value>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     load(&state, id).await?;
 
     Ok(Json(json!(state.store.list_api_keys(id).await?)))
@@ -245,13 +233,13 @@ pub async fn tokens(
 /// same kind as `POST /api-keys` issues: the same body, `restrictions`
 /// included, and it never acts with more than the account holds.
 pub async fn issue_token(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<UserId>,
-    Json(req): Json<super::settings::NewKey>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
-    caller.authorize(Action::AccessManage, ws_ref(ws)).await?;
+    Json(req): Json<forge_api_types::api_key::NewKey>,
+) -> ApiResult<(StatusCode, Json<CreatedToken>)> {
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
 
     if caller.via_api_key() {
         return Err(ApiError::forbidden("tokens are issued in the console or the CLI, not with an API key"));
@@ -270,7 +258,7 @@ pub async fn issue_token(
     }
 
     if existing.iter().filter(|k| k.created_at.0 > hour_ago).count() >= MAX_ISSUED_PER_HOUR {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many tokens issued this hour"));
+        return Err(ApiError::throttled("too many tokens issued this hour"));
     }
 
     if req.elevated {
@@ -282,30 +270,30 @@ pub async fn issue_token(
     let (key, secret) = super::settings::mint_key(&state, id, &req).await?;
     caller
         .audit(
-            "service_account.token.create",
+            forge_core::audit_actions::SERVICE_ACCOUNT_TOKEN_CREATE,
             &user_ref(id),
             Some(ws),
             json!({
-                "token": key.id, "token_id": key.id, "prefix": key.prefix,
+                "token": key.id, "prefix": key.prefix,
                 "expires_at": key.expires_at, "elevated": key.elevated,
                 "restricted": key.restrictions.as_ref().map(Vec::len),
             }),
         )
         .await;
-    let mut v = serde_json::to_value(&key).unwrap_or_default();
-    v["secret"] = json!(secret);
 
-    Ok((StatusCode::CREATED, Json(v)))
+    Ok((StatusCode::CREATED, Json(CreatedToken { key, secret })))
 }
 
 /// `DELETE /service-accounts/{id}/tokens/{token}`: no MFA needed.
 pub async fn revoke_token(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
     Path((id, token)): Path<(UserId, String)>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::UserManage, ws_ref(ws)).await?;
+    // Not `access.manage` like the rest of this file: that action is under the
+    // MFA guardrail, and revoking a leaked token must never wait for a step-up.
+    caller.authorize(Action::UserManage, EntityRef::workspace(ws)).await?;
     load(&state, id).await?;
 
     if !state.store.delete_api_key(id, &token).await? {
@@ -313,7 +301,14 @@ pub async fn revoke_token(
     }
 
     state.remote_sessions.end_api_key(&token);
-    caller.audit("service_account.token.revoke", &user_ref(id), Some(ws), json!({ "token": token })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::SERVICE_ACCOUNT_TOKEN_REVOKE,
+            &user_ref(id),
+            Some(ws),
+            json!({ "token": token }),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,9 +1,9 @@
-import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Container, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { type ContainerResult, type ContainerSummary, type DockerInfo, containerCall, useServers } from "../../api/hooks";
+import { useContainerLists, useDockerInfos } from "../../api/clusterContainers";
+import { type ContainerResult, type ContainerSummary, useServers } from "../../api/hooks";
 import { nodeName, type Server } from "../../api/types";
 import { useOwnerResolver } from "../containers/owner";
 import { OwnerLink } from "../containers/OwnerLink";
@@ -28,24 +28,9 @@ export function ClusterContainersTab({ clusterId }: { clusterId: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const owner = useOwnerResolver();
 
-  const infos = useQueries({
-    queries: online.map((n) => ({
-      queryKey: ["containers", n.id, "info"],
-      queryFn: () => containerCall<DockerInfo>(n.id, { op: "info" }),
-      retry: false,
-      staleTime: 60_000,
-    })),
-  });
+  const infos = useDockerInfos(online.map((n) => n.id));
   const docker = online.filter((_, i) => infos[i]?.data?.status === "succeeded");
-  const lists = useQueries({
-    queries: docker.map((n) => ({
-      queryKey: ["containers", n.id, "list"],
-      queryFn: () => containerCall<ContainerSummary[]>(n.id, { op: "list" }),
-      retry: false,
-      staleTime: 10_000,
-      refetchInterval: 20_000,
-    })),
-  });
+  const lists = useContainerLists(docker.map((n) => n.id));
 
   const rows = useMemo(() => {
     const out: { node: Server; c: ContainerSummary }[] = [];
@@ -136,7 +121,7 @@ export function ClusterContainersTab({ clusterId }: { clusterId: string }) {
           </Table>
         )}
         {(noDocker.length > 0 || offline.length > 0) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2 text-[11px] text-faint">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2 text-2xs text-faint">
             {noDocker.length > 0 && (
               <span>
                 No Docker:{" "}
@@ -175,8 +160,8 @@ function NodeSection({ node, items, owner }: { node: Server; items: ContainerSum
             <Link to="/nodes/$nodeId" params={{ nodeId: node.id }} search={{ tab: "containers" }} className="font-semibold hover:text-accent" title={`Open ${nodeName(node)}`}>
               {nodeName(node)}
             </Link>
-            {node.display_name && node.display_name !== node.hostname && <span className="font-mono text-[11px] text-faint">{node.hostname}</span>}
-            <span className="ml-auto text-[11px] text-muted tabular-nums">
+            {node.display_name && node.display_name !== node.hostname && <span className="font-mono text-2xs text-faint">{node.hostname}</span>}
+            <span className="ml-auto text-2xs text-muted tabular-nums">
               {items.length ? `${up} of ${items.length} running` : "No containers"}
             </span>
           </div>
@@ -188,21 +173,21 @@ function NodeSection({ node, items, owner }: { node: Server; items: ContainerSum
             <Link to="/nodes/$nodeId/containers/$containerId" params={{ nodeId: node.id, containerId: c.id }} className="block truncate font-medium hover:text-accent" title={c.name}>
               {c.name}
             </Link>
-            <span className="font-mono text-[11px] text-faint">{c.id.slice(0, 12)}</span>
+            <span className="font-mono text-2xs text-faint">{c.id.slice(0, 12)}</span>
           </Td>
           <Td className="max-w-[220px]">
-            <span className="block truncate font-mono text-[11px] text-muted" title={c.image}>
+            <span className="block truncate font-mono text-2xs text-muted" title={c.image}>
               {c.image}
             </span>
           </Td>
           <Td>
             <StateChip value={c.state} />
-            <div className="max-w-[160px] truncate text-[11px] text-faint" title={c.status}>
+            <div className="max-w-[160px] truncate text-2xs text-faint" title={c.status}>
               {c.status}
             </div>
           </Td>
           <Td className="max-w-[200px]">
-            <span className="block truncate font-mono text-[11px] tabular-nums" title={(c.ports ?? []).join(", ")}>
+            <span className="block truncate font-mono text-2xs tabular-nums" title={(c.ports ?? []).join(", ")}>
               {c.ports?.length ? c.ports.join(", ") : <span className="text-faint">—</span>}
             </span>
           </Td>

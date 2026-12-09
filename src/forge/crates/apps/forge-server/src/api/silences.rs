@@ -21,13 +21,13 @@ use axum::http::StatusCode;
 use forge_alerts::silence::SilenceInput;
 use forge_core::alerts::Severity;
 use forge_core::silences::{Silence, SilenceScope, SilenceState};
-use forge_core::{Action, AlertRuleId, DomainError, EntityKind, EntityRef, SilenceId, Timestamp, WorkspaceId};
+use forge_core::{Action, AlertRuleId, DomainError, EntityRef, SilenceId, Timestamp, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::{HealthArea, HealthState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Audit action names (one definition).
 pub const AUDIT_SILENCE_CREATE: &str = "alert.silence.create";
@@ -35,10 +35,6 @@ pub const AUDIT_SILENCE_EXTEND: &str = "alert.silence.extend";
 pub const AUDIT_SILENCE_END: &str = "alert.silence.end";
 
 const MISSING: &str = "silence not found";
-
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
 
 /// A silence with its state now.
 #[derive(Debug, Serialize)]
@@ -49,7 +45,7 @@ pub struct SilenceView {
     pub state: SilenceState,
 }
 
-fn view(state: &AppState, silence: Silence) -> SilenceView {
+fn view(state: &HealthArea, silence: Silence) -> SilenceView {
     let now = state.clock.now();
     SilenceView { state: silence.state(now), silence }
 }
@@ -107,7 +103,7 @@ async fn authorize_scope(caller: &Caller, ws: WorkspaceId, scope: &SilenceScope)
 /// Whether the caller may read silences with these scopes: `alert.view` on
 /// the workspace covers all; otherwise on everything a scope names.
 async fn readable(caller: &Caller, ws: WorkspaceId, silences: &[Silence]) -> Vec<bool> {
-    if caller.can(Action::AlertView, ws_ref(ws)).await {
+    if caller.can(Action::AlertView, EntityRef::workspace(ws)).await {
         return vec![true; silences.len()];
     }
 
@@ -120,7 +116,7 @@ async fn readable(caller: &Caller, ws: WorkspaceId, silences: &[Silence]) -> Vec
 
 /// A silence the caller may read. Unknown and unreadable ids both answer
 /// `404`.
-async fn silence_for(state: &AppState, caller: &Caller, id: SilenceId) -> ApiResult<Silence> {
+async fn silence_for(state: &HealthArea, caller: &Caller, id: SilenceId) -> ApiResult<Silence> {
     let s = state.notifier.silences.get(id).await.map_err(|e| match e {
         DomainError::NotFound(_) => ApiError::not_found(MISSING),
         other => other.into(),
@@ -150,7 +146,7 @@ pub struct SilenceQuery {
 
 /// `GET /api/v1/silences`: latest start first.
 pub async fn list_silences(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<SilenceQuery>,
@@ -179,7 +175,7 @@ pub async fn list_silences(
         // Nothing to show: an empty list only for someone who may read the
         // workspace's alerts; anyone else gets the refusal (recorded), so a
         // caller without any role here cannot tell "none" from "not yours".
-        caller.authorize(Action::AlertView, ws_ref(ws)).await?;
+        caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
     }
 
     out.truncate(limit as usize);
@@ -189,7 +185,7 @@ pub async fn list_silences(
 
 /// `GET /api/v1/silences/{id}`.
 pub async fn get_silence(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<SilenceId>,
 ) -> ApiResult<Json<SilenceView>> {
@@ -258,7 +254,7 @@ fn end_of(ends_at: Option<Timestamp>, secs: Option<u64>, base: Timestamp, length
 
 /// `POST /api/v1/silences`.
 pub async fn create_silence(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Json(body): Json<SilenceBody>,
@@ -283,10 +279,10 @@ pub async fn create_silence(
         starts_at: body.starts_at,
         ends_at,
         reason: body.reason,
-        manages_workspace: caller.can(Action::AlertManage, ws_ref(ws)).await,
+        manages_workspace: caller.can(Action::AlertManage, EntityRef::workspace(ws)).await,
     };
     let silence = state.notifier.silences.create(ws, input, caller.principal()).await?;
-    caller.audit(AUDIT_SILENCE_CREATE, &ws_ref(ws), Some(ws), silence_audit(&silence, None, false)).await;
+    caller.audit(AUDIT_SILENCE_CREATE, &EntityRef::workspace(ws), Some(ws), silence_audit(&silence, None, false)).await;
 
     Ok((StatusCode::CREATED, Json(view(&state, silence))))
 }
@@ -296,7 +292,12 @@ pub async fn create_silence(
 /// check comes first so a silence that names a deleted node can still be
 /// ended. A silence the caller may not read answers `404`, and the refusal
 /// is recorded under `audit_action`.
-async fn silence_to_manage(state: &AppState, caller: &Caller, id: SilenceId, audit_action: &str) -> ApiResult<Silence> {
+async fn silence_to_manage(
+    state: &HealthArea,
+    caller: &Caller,
+    id: SilenceId,
+    audit_action: &str,
+) -> ApiResult<Silence> {
     let s = match silence_for(state, caller, id).await {
         Ok(s) => s,
         Err(e) => {
@@ -305,7 +306,9 @@ async fn silence_to_manage(state: &AppState, caller: &Caller, id: SilenceId, aud
                 // lookup here changes nothing about the answer.
                 if let Ok(hidden) = state.notifier.silences.get(id).await {
                     let ws = hidden.workspace_id;
-                    caller.audit_denied(audit_action, &ws_ref(ws), Some(ws), "silence not readable").await;
+                    caller
+                        .audit_denied(audit_action, &EntityRef::workspace(ws), Some(ws), "silence not readable")
+                        .await;
                 }
             }
 
@@ -313,40 +316,27 @@ async fn silence_to_manage(state: &AppState, caller: &Caller, id: SilenceId, aud
         }
     };
 
-    if !caller.can(Action::AlertManage, ws_ref(s.workspace_id)).await {
+    if !caller.can(Action::AlertManage, EntityRef::workspace(s.workspace_id)).await {
         authorize_scope(caller, s.workspace_id, &s.scope).await?;
     }
 
     Ok(s)
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ExtendBody {
-    /// The new end, in epoch milliseconds; later than the current end. Give
-    /// this or `extend_secs`.
-    #[serde(default)]
-    #[schemars(with = "Option<i64>")]
-    pub ends_at: Option<Timestamp>,
-    /// Seconds to add to the current end. Give this or `ends_at`.
-    #[serde(default)]
-    pub extend_secs: Option<u64>,
-}
-
 /// `POST /api/v1/silences/{id}/extend`: moves the end of a silence that has
 /// not ended to a later time (at most 30 days after its start).
 pub async fn extend_silence(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<SilenceId>,
-    Json(body): Json<ExtendBody>,
+    Json(body): Json<forge_api_types::silence::ExtendBody>,
 ) -> ApiResult<Json<SilenceView>> {
     // `Action::AlertManage` on everything the scope names.
     let old = silence_to_manage(&state, &caller, id, AUDIT_SILENCE_EXTEND).await?;
     let ends_at = end_of(body.ends_at, body.extend_secs, old.ends_at, "extend_secs")?;
     let silence = state.notifier.silences.extend(id, ends_at).await?;
     let details = silence_audit(&silence, Some(&old), false);
-    caller.audit(AUDIT_SILENCE_EXTEND, &ws_ref(old.workspace_id), Some(old.workspace_id), details).await;
+    caller.audit(AUDIT_SILENCE_EXTEND, &EntityRef::workspace(old.workspace_id), Some(old.workspace_id), details).await;
 
     Ok(Json(view(&state, silence)))
 }
@@ -354,7 +344,7 @@ pub async fn extend_silence(
 /// `POST /api/v1/silences/{id}/end`: ends a silence now. Alarms it covered
 /// that still fire notify within seconds. The silence stays as history.
 pub async fn end_silence(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<SilenceId>,
 ) -> ApiResult<Json<SilenceView>> {
@@ -362,7 +352,7 @@ pub async fn end_silence(
     let old = silence_to_manage(&state, &caller, id, AUDIT_SILENCE_END).await?;
     let silence = state.notifier.silences.end(id, caller.principal()).await?;
     let details = silence_audit(&silence, Some(&old), true);
-    caller.audit(AUDIT_SILENCE_END, &ws_ref(old.workspace_id), Some(old.workspace_id), details).await;
+    caller.audit(AUDIT_SILENCE_END, &EntityRef::workspace(old.workspace_id), Some(old.workspace_id), details).await;
 
     Ok(Json(view(&state, silence)))
 }

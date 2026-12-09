@@ -110,7 +110,7 @@ async fn stacks_revisions_and_nodes_round_trip() {
         services: vec!["web".into(), "db".into()],
         selected: vec!["web".into()],
         revision: 3,
-        status: "deployed".into(),
+        status: forge_core::model::StackNodeStatus::Deployed,
         state: json!([{ "service": "web", "state": "running" }]),
         last_job_id: Some(JobId::new()),
         last_error: None,
@@ -119,7 +119,7 @@ async fn stacks_revisions_and_nodes_round_trip() {
     };
     store.put_node(&node).await.unwrap();
     let mut n2 = node.clone();
-    n2.status = "failed".into();
+    n2.status = forge_core::model::StackNodeStatus::Failed;
     n2.last_error = Some("boom".into());
     n2.images = Some(vec!["ghcr.io/acme/web:1.2".into()]);
     store.put_node(&n2).await.unwrap();
@@ -215,7 +215,7 @@ fn part(stack: StackId, server: ServerId) -> StackNode {
         services: vec!["web".into()],
         selected: vec![],
         revision: 1,
-        status: "deployed".into(),
+        status: forge_core::model::StackNodeStatus::Deployed,
         state: json!([]),
         last_job_id: None,
         last_error: None,
@@ -280,4 +280,37 @@ async fn delete_server_removes_node_data_and_frees_the_name() {
     store.create_server(&fresh).await.unwrap();
     store.set_node_label(fresh.id, ws, "lab-b", false, Timestamp(11)).await.unwrap();
     assert_eq!(store.find_server_by_hostname(ws, "lab-b").await.unwrap().unwrap().id, fresh.id);
+}
+
+/// A stack kind the store does not know is a read error, not a compose stack.
+#[tokio::test]
+async fn corrupt_stack_kind_is_reported() {
+    let (store, _d, ws, ns, server) = seed().await;
+    let stack = Stack {
+        id: StackId::new(),
+        workspace_id: ws,
+        environment_id: ns,
+        name: "shop".into(),
+        kind: StackKind::Container,
+        default_server: server,
+        dir: None,
+        revision: 1,
+        deployed_revision: 0,
+        env_sealed: None,
+        env_keys: vec![],
+        created_by: Principal::User(UserId::new()),
+        created_at: Timestamp(10),
+        updated_at: Timestamp(10),
+    };
+    store.create_stack(&stack, &rev(stack.id, "v1", 10)).await.unwrap();
+    assert_eq!(store.get_stack(stack.id).await.unwrap().map(|s| s.kind), Some(StackKind::Container));
+
+    // An unknown kind must fail every read, not turn into `compose`
+    sqlx::query("UPDATE stacks SET kind = 'bogus' WHERE id = $1")
+        .bind(stack.id.to_string())
+        .execute(store.pool())
+        .await
+        .unwrap();
+    assert!(matches!(store.get_stack(stack.id).await, Err(DomainError::Internal(_))));
+    assert!(matches!(store.list_stacks(Some(ns)).await, Err(DomainError::Internal(_))));
 }

@@ -46,8 +46,6 @@ use crate::deploy::release_app;
 use crate::jobs::swarm_service::{Progress, ServiceAction, progress};
 
 const OP_WAIT: Duration = Duration::from_secs(60);
-/// The state of a slot that serves.
-const SLOT_READY: &str = "ready";
 const POLL: Duration = Duration::from_secs(3);
 
 /// Job-state and operation keys (one definition each).
@@ -306,7 +304,7 @@ impl DeployJob {
         let sid = r.app.id.to_string();
         let mut def = service_def(&spec, &settings, &sid, &r.app.environment_id.to_string()).map_err(failed)?;
         let principal = ctx.job.principal.to_string();
-        crate::swarm_stacks::resolve_objects(&self.swarm, cluster, &principal, &r.app, &mut def)
+        crate::swarm_objects::resolve_objects(&self.swarm, cluster, &principal, &r.app, &mut def)
             .await
             .map_err(failed)?;
         let needed = self.swarm.privileged_binds(cluster, &def.bind_sources()).await?;
@@ -380,7 +378,7 @@ impl DeployJob {
                 slot: slot.to_owned(),
                 release_number: d.release_number,
                 weight,
-                state: SLOT_READY.into(),
+                state: forge_core::model::SlotState::Ready,
                 ports: ports_of(slot),
                 updated_at: now,
             });
@@ -392,7 +390,7 @@ impl DeployJob {
                     slot: other.to_owned(),
                     release_number: other_release,
                     weight: 100 - weight.min(100),
-                    state: SLOT_READY.into(),
+                    state: forge_core::model::SlotState::Ready,
                     ports: ports_of(other),
                     updated_at: now,
                 });

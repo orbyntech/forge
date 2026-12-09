@@ -15,10 +15,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_catalog::deploy::{self as cat, DeploymentDoc, Plan, PlanInput, PlanNode, RolloutPolicy, Slot};
-use forge_catalog::ingress::Target;
+use forge_catalog::ingress::site_targets;
 use forge_catalog::placement::{Candidate, Count, PlaceError, Rules, select};
 use forge_core::deploy::{
-    Deployment, DeploymentKind, DeploymentRepository, DeploymentState, Release, ReleaseRepository, SlotRecord,
+    Deployment, DeploymentKind, DeploymentRepository, DeploymentState, Release, ReleaseRepository, serving,
 };
 use forge_core::model::{AgentStatus, EnvVar, NewJob, Service, ServiceInstance};
 use forge_core::ports::{ServerRepository, ServiceRepository, SiteRepository, TenancyRepository};
@@ -76,44 +76,6 @@ pub fn read_document(yaml: &str, environment: Option<&str>) -> DomainResult<Depl
     cat::parse(v, environment).map_err(|e| DomainError::Invalid(e.to_string()))
 }
 
-/// The copy that serves on `server`: the highest weight, then a ready one.
-#[must_use]
-pub fn serving(slots: &[SlotRecord], server: ServerId) -> Option<&SlotRecord> {
-    slots
-        .iter()
-        .filter(|s| s.server_id == server)
-        .max_by_key(|s| (s.weight, s.state == "ready", s.release_number, s.slot.clone()))
-}
-
-/// A copy's service port → its own port.
-#[must_use]
-pub fn port_map(s: &SlotRecord) -> BTreeMap<u16, u16> {
-    s.ports
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(k, v)| Some((k.parse().ok()?, u16::try_from(v.as_u64()?).ok()?)))
-        .collect()
-}
-
-/// Whether a site's typed targets include `app`.
-#[must_use]
-pub fn site_targets(config: &Value, app: forge_core::ServiceId) -> bool {
-    let id = app.to_string();
-    let routes = |v: &Value| {
-        ["targets", "standby_targets"].iter().any(|k| {
-            // A missing or foreign list routes nowhere.
-            serde_json::from_value::<Vec<Target>>(v[*k].clone())
-                .unwrap_or_default()
-                .iter()
-                .any(|t| matches!(t, Target::App { service_id, .. } if *service_id == id))
-        })
-    };
-
-    // The default rule's targets, then each path rule's (D-169).
-    routes(config) || config["spec"]["rules"].as_array().is_some_and(|rules| rules.iter().any(routes))
-}
-
 fn svc_ref(id: forge_core::ServiceId) -> EntityRef {
     EntityRef::new(EntityKind::Service, id)
 }
@@ -126,7 +88,7 @@ pub fn release_app(app: &Service, release: &Release) -> Service {
     a.env = release.env.clone();
 
     if let Some(r) = release.spec.get("runtime").and_then(Value::as_str) {
-        r.clone_into(&mut a.runtime);
+        a.runtime = forge_core::model::ServiceRuntime::from_name(r);
     }
 
     a
@@ -227,7 +189,7 @@ pub struct DeployService {
     pub releases: Arc<dyn ReleaseRepository>,
     pub deploys: Arc<dyn DeploymentRepository>,
     /// Swarm clusters plan their rollouts differently (D-156).
-    pub swarm: Arc<crate::swarm::SwarmService>,
+    pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -247,13 +209,13 @@ impl DeployService {
             .list_environments(ws, None)
             .await?
             .into_iter()
-            .find(|n| crate::names::environment_slug(&n.name) == *env_slug)
+            .find(|n| forge_nodes::names::environment_slug(&n.name) == *env_slug)
             .ok_or_else(|| DomainError::NotFound(format!("environment `{env_slug}`")))?;
         let existing = self.apps.list_services(Some(ns.id)).await?.into_iter().find(|a| a.name == doc.metadata.name);
         let runtime = runtime_name(doc.spec.runtime);
 
         if let Some(a) = &existing
-            && a.runtime != runtime
+            && a.runtime.as_str() != runtime
         {
             return Err(DomainError::Invalid(format!(
                 "`{}` runs as a {}; a release cannot change it to a {runtime}",
@@ -267,7 +229,7 @@ impl DeployService {
             workspace_id: ws,
             environment_id: ns.id,
             name: doc.metadata.name.clone(),
-            runtime: runtime.to_owned(),
+            runtime: forge_core::model::ServiceRuntime::from_name(runtime),
             spec: Value::Null,
             env: Vec::new(),
             created_by: principal.clone(),
@@ -281,7 +243,7 @@ impl DeployService {
         });
         let artifact = doc.spec.artifact.resolve(doc.spec.runtime).map_err(|e| DomainError::Invalid(e.to_string()))?;
         let policy = doc.policy().map_err(|e| DomainError::Invalid(e.to_string()))?;
-        let spec = release_spec(doc, &crate::names::environment_slug(&ns.name), &artifact, existing.as_ref())?;
+        let spec = release_spec(doc, &forge_nodes::names::environment_slug(&ns.name), &artifact, existing.as_ref())?;
         let env = release_env(doc, existing.as_ref())?;
         let release = Release {
             id: ReleaseId::new(),
@@ -477,7 +439,10 @@ impl DeployService {
 
             let serving_now = match serving(&slots, *id) {
                 Some(s) => Some(Slot::parse(&s.slot)),
-                None => instances.iter().find(|i| i.server_id == *id && i.status != "pending").map(|_| None),
+                None => instances
+                    .iter()
+                    .find(|i| i.server_id == *id && i.status != forge_core::model::InstanceStatus::Pending)
+                    .map(|_| None),
             };
 
             plan_nodes.push(PlanNode {
@@ -589,8 +554,8 @@ impl DeployService {
                 .put_instance(&ServiceInstance {
                     service_id: app.id,
                     server_id: *server,
-                    role: "active".into(),
-                    status: "pending".into(),
+                    role: forge_core::model::InstanceRole::Active,
+                    status: forge_core::model::InstanceStatus::Pending,
                     state: None,
                     last_job_id: None,
                     last_error: None,
@@ -779,39 +744,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_serving_copy_has_the_most_traffic() {
-        let app = forge_core::ServiceId::new();
-        let n = ServerId::new();
-        let row = |slot: &str, weight: u32, state: &str| SlotRecord {
-            service_id: app,
-            server_id: n,
-            slot: slot.into(),
-            release_number: 1,
-            weight,
-            state: state.into(),
-            ports: json!({ "8080": 21000 }),
-            updated_at: Timestamp(0),
-        };
-        let slots = vec![row("a", 0, "ready"), row("b", 100, "ready")];
-        assert_eq!(serving(&slots, n).unwrap().slot, "b");
-        assert!(serving(&slots, ServerId::new()).is_none());
-        assert_eq!(port_map(&slots[0]), BTreeMap::from([(8080, 21000)]));
-    }
-
-    #[test]
     fn yaml_documents_are_bounded() {
         assert!(parse_yaml("").is_err());
         assert!(parse_yaml(&"a: 1\n".repeat(cat::MAX_DOC_BYTES)).is_err());
         let v = parse_yaml("apiVersion: forge/v1\nkind: Deployment\nflag: yes\n").unwrap();
         assert_eq!(v["flag"], "yes", "YAML 1.2: yes is a string");
-    }
-
-    #[test]
-    fn sites_route_to_a_service_through_typed_targets() {
-        let app = forge_core::ServiceId::new();
-        let cfg = json!({ "targets": [{ "kind": "app", "service_id": app.to_string(), "port": 8080 }] });
-        assert!(site_targets(&cfg, app));
-        assert!(!site_targets(&cfg, forge_core::ServiceId::new()));
-        assert!(!site_targets(&json!({}), app));
     }
 }

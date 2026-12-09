@@ -127,7 +127,7 @@ export function ServiceSwarm({ a, onEditSettings }: { a: Service; onEditSettings
           confirmLabel="Remove"
           busy={pending === "remove"}
           body={
-            <div className="space-y-2 text-[13px]">
+            <div className="space-y-2 text-sm-dense">
               <p>
                 Stops all {s?.running ?? 0} running task{s?.running === 1 ? "" : "s"} and deletes the Docker service <span className="font-mono text-xs">{v.name}</span>. The service is down until the next Deploy.
               </p>
@@ -174,7 +174,7 @@ function StatusLine({ v, serviceId, hostOf, canScale }: { v: ServiceSwarmView; s
       )}
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="text-muted">Image</span>
-        <span className="min-w-0 truncate font-mono text-[11px] select-all" title={s?.image}>
+        <span className="min-w-0 truncate font-mono text-2xs select-all" title={s?.image}>
           {s?.image || "—"}
         </span>
         {s?.image && <CopyIcon text={s.image} label="Copy image" />}
@@ -182,7 +182,7 @@ function StatusLine({ v, serviceId, hostOf, canScale }: { v: ServiceSwarmView; s
       {v.name && (
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="text-muted">Docker service</span>
-          <span className="max-w-48 truncate font-mono text-[11px] select-all" title={v.name}>
+          <span className="max-w-48 truncate font-mono text-2xs select-all" title={v.name}>
             {v.name}
           </span>
         </span>
@@ -240,7 +240,7 @@ function Tasks({ clusterId, tasks, hostOf }: { clusterId: string; tasks: SwarmTa
         return (
           <tr key={t.id}>
             <Td>
-              <span className="font-mono text-[11px] tabular-nums" title={`Task ${t.id}`}>
+              <span className="font-mono text-2xs tabular-nums" title={`Task ${t.id}`}>
                 {t.slot ?? "—"}
               </span>
             </Td>
@@ -250,7 +250,7 @@ function Tasks({ clusterId, tasks, hostOf }: { clusterId: string; tasks: SwarmTa
                   {h.name ?? t.node_id?.slice(0, 12)}
                 </Link>
               ) : (
-                <span className="block truncate font-mono text-[11px] text-muted" title={t.node_id}>
+                <span className="block truncate font-mono text-2xs text-muted" title={t.node_id}>
                   {h?.name ?? t.node_id?.slice(0, 12) ?? "—"}
                 </span>
               )}
@@ -259,8 +259,8 @@ function Tasks({ clusterId, tasks, hostOf }: { clusterId: string; tasks: SwarmTa
               <Badge tone={taskTone(t.state)}>{t.state}</Badge>
             </Td>
             <Td className="text-xs text-muted">{t.desired_state ?? "—"}</Td>
-            <Td className="font-mono text-[11px] whitespace-nowrap tabular-nums">{fmtCpu(isRunning(t) ? stats?.get(t.id) : undefined)}</Td>
-            <Td className="font-mono text-[11px] whitespace-nowrap tabular-nums">{fmtMem(isRunning(t) ? stats?.get(t.id) : undefined)}</Td>
+            <Td className="font-mono text-2xs whitespace-nowrap tabular-nums">{fmtCpu(isRunning(t) ? stats?.get(t.id) : undefined)}</Td>
+            <Td className="font-mono text-2xs whitespace-nowrap tabular-nums">{fmtMem(isRunning(t) ? stats?.get(t.id) : undefined)}</Td>
             <Td className="max-w-[260px]">
               {t.error ? (
                 <span className="block truncate text-xs text-bad select-all" title={t.error}>
@@ -292,7 +292,7 @@ function Logs({ id }: { id: string }) {
     <div className="border-t border-line">
       <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
         <span className="text-xs font-medium text-muted">Logs</span>
-        <span className="text-[11px] text-faint">all tasks</span>
+        <span className="text-2xs text-faint">all tasks</span>
         <span className="ml-auto flex items-center gap-1.5">
           <Select aria-label="Lines" className="h-7 w-28 py-0 text-xs" value={tail} onChange={(e) => setTail(Number(e.target.value))}>
             {TAILS.map((n) => (

@@ -42,7 +42,7 @@ fn require_or_skip() -> Option<std::path::PathBuf> {
 
 async fn start_with_worker(bin: std::path::PathBuf, limit_mb: u32) -> Harness {
     start_configured(move |c| {
-        c.analytics.engine = forge_server::config::AnalyticsEngine::Memory;
+        c.analytics.engine = forge_telemetry::analytics_engine::AnalyticsEngine::Memory;
         c.analytics.worker_binary = Some(bin);
         c.analytics.worker_memory_limit_mb = limit_mb;
     })

@@ -21,9 +21,10 @@ use forge_core::{EntityRef, UserId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::ConnectorsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
+use forge_identity::throttle::DeviceCodeLookup;
 
 pub const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// How long a person has to approve.
@@ -36,8 +37,6 @@ const MAX_PENDING: usize = 1000;
 const MAX_PENDING_PER_ADDRESS: usize = 5;
 /// Unambiguous letters (no vowels, so no words; no I/O/L/U lookalikes).
 const ALPHABET: &[u8] = b"BCDFGHJKMNPQRSTVWXZ";
-/// Wrong codes a signed-in person may enter in 15 minutes.
-const MAX_WRONG_CODES: u32 = 10;
 
 #[derive(Debug, Clone)]
 enum Decision {
@@ -107,7 +106,7 @@ fn user_agent(headers: &HeaderMap) -> String {
 
 /// `POST /oauth/device_authorization` (RFC 8628 §3.1), first-party clients only.
 pub async fn authorize(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     origin: crate::request_origin::RequestOrigin,
     headers: HeaderMap,
@@ -119,7 +118,7 @@ pub async fn authorize(
         return oauth_error("invalid_client", "device sign-in is for Forge's own apps");
     }
 
-    let from = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let from = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     let device_code = forge_secrets::crypto::random_token::<32>();
 
     let Ok(mut m) = state.device_requests.0.lock() else {
@@ -173,7 +172,7 @@ pub async fn authorize(
 
 /// `POST /oauth/token`: the device grant here; every other grant goes to
 /// [`super::session::oauth_token`] unchanged.
-pub async fn token(State(state): State<AppState>, body: Bytes) -> Response {
+pub async fn token(State(state): State<ConnectorsState>, body: Bytes) -> Response {
     let f = form(&body);
     if f.get("grant_type").map(String::as_str) != Some(DEVICE_GRANT) {
         let req = Request::builder()
@@ -236,7 +235,7 @@ pub async fn token(State(state): State<AppState>, body: Bytes) -> Response {
             Ok(t) => {
                 let ev = forge_core::model::AuditEvent::new(
                     format!("user:{user}"),
-                    "oauth.device.token",
+                    forge_core::audit_actions::OAUTH_DEVICE_TOKEN,
                     EntityRef::platform(),
                     forge_core::model::AuditOutcome::Success,
                 )
@@ -266,32 +265,48 @@ fn console_caller(caller: &Caller) -> ApiResult<()> {
 }
 
 /// Looks up a code for the console, counting (and auditing) wrong codes per person.
-async fn find(state: &AppState, caller: &Caller, code: &str) -> ApiResult<String> {
-    let key = format!("device:{}", caller.session.user.id);
-    if !state.login_throttle.allowed_up_to(&key, MAX_WRONG_CODES) {
-        caller.audit_denied("oauth.device.lookup", &EntityRef::platform(), None, "too many wrong codes").await;
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many wrong codes; wait a while"));
-    }
-
-    let found =
+async fn find(state: &ConnectorsState, caller: &Caller, code: &str) -> ApiResult<String> {
+    let lookup = state.sign_in.login_throttle.device_code_lookup(caller.session.user.id, || {
         normalise(code).filter(|c| {
             state.device_requests.0.lock().is_ok_and(|m| {
                 m.get(c).is_some_and(|e| e.at.elapsed() < TTL && matches!(e.decision, Decision::Pending))
             })
-        });
+        })
+    });
 
-    match found {
-        Some(c) => Ok(c),
-        None => {
-            state.login_throttle.record_failure(&key);
-            caller.audit_denied("oauth.device.lookup", &EntityRef::platform(), None, "unknown or expired code").await;
+    match lookup {
+        DeviceCodeLookup::Found(c) => Ok(c),
+        DeviceCodeLookup::Throttled => {
+            caller
+                .audit_denied(
+                    forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,
+                    &EntityRef::platform(),
+                    None,
+                    "too many wrong codes",
+                )
+                .await;
+            Err(ApiError::throttled("too many wrong codes; wait a while"))
+        }
+        DeviceCodeLookup::Unknown => {
+            caller
+                .audit_denied(
+                    forge_core::audit_actions::OAUTH_DEVICE_LOOKUP,
+                    &EntityRef::platform(),
+                    None,
+                    "unknown or expired code",
+                )
+                .await;
             Err(ApiError::not_found("no pending sign-in with that code; check it, or start again on the device"))
         }
     }
 }
 
 /// `GET /api/v1/oauth/device/{code}`: what the console shows before approving.
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(code): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn get(
+    State(state): State<ConnectorsState>,
+    caller: Caller,
+    Path(code): Path<String>,
+) -> ApiResult<Json<Value>> {
     console_caller(&caller)?;
     let code = find(&state, &caller, &code).await?;
     let (client_id, age, from, agent) = state
@@ -327,7 +342,7 @@ pub struct Decide {
 
 /// `POST /api/v1/oauth/device/{code}`: approve or deny.
 pub async fn decide(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     caller: Caller,
     Path(code): Path<String>,
     Json(d): Json<Decide>,
@@ -340,7 +355,7 @@ pub async fn decide(
             .device_requests
             .0
             .lock()
-            .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "busy", "try again"))?;
+            .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, crate::error_codes::BUSY, "try again"))?;
 
         // Decided once, under the same lock as the check: two answers racing
         // cannot overwrite each other.
@@ -357,14 +372,21 @@ pub async fn decide(
     if d.approve {
         caller
             .audit(
-                "oauth.device.approve",
+                forge_core::audit_actions::OAUTH_DEVICE_APPROVE,
                 &resource,
                 None,
                 json!({ "client_id": client_id, "user_code": code, "requested_from": from, "user_agent": agent }),
             )
             .await;
     } else {
-        caller.audit_denied("oauth.device.approve", &resource, None, "the person denied the device sign-in").await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::OAUTH_DEVICE_APPROVE,
+                &resource,
+                None,
+                "the person denied the device sign-in",
+            )
+            .await;
     }
 
     Ok(Json(json!({ "approved": d.approve })))

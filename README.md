@@ -40,7 +40,8 @@ See [Security](docs/src/content/docs/security/index.md).
 
 ### 🪶 Lightweight
 An idle agent uses about **17 MB** of RAM. One control plane runs
-**1,000 agents** in about **87 MB**. See [BENCHMARKS.md](src/forge/BENCHMARKS.md).
+**1,000 agents** in about **87 MB** on the Windows benchmark workstation. See
+[BENCHMARKS.md](src/forge/BENCHMARKS.md), which also has Linux figures.
 
 </td>
 <td width="33%" valign="top">

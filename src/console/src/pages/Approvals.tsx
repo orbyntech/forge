@@ -6,7 +6,7 @@ import { ApiError } from "../api/client";
 import { actionTitle, effectiveStatus, useApproval, useApprovals, useDecideApproval, type Approval } from "../api/approvals";
 import { useMe } from "../api/hooks";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, CopyIcon, Empty, ErrorNote, Modal, PageHeader, Panel, Skeleton, Status, Table, Td, ago, time } from "../components/ui";
+import { Badge, Button, CopyIcon, Empty, ErrorNote, Modal, PageHeader, Panel, Skeleton, Status, Table, Td, ago, time, rowOpen } from "../components/ui";
 
 /** Re-renders every `every` ms so countdowns stay current between polls. */
 function useNow(every: number) {
@@ -94,7 +94,7 @@ export function Approvals() {
                   <li key={a.id}>
                     <button
                       onClick={() => open(a.id)}
-                      className="flex w-full min-w-0 items-center gap-3 px-4 py-2 text-left text-[13px] transition hover:bg-panel-2 focus-visible:bg-panel-2"
+                      className="flex w-full min-w-0 items-center gap-3 px-4 py-2 text-left text-sm-dense transition hover:bg-panel-2 focus-visible:bg-panel-2"
                     >
                       <Bot className="size-3.5 shrink-0 text-muted" />
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
@@ -112,7 +112,7 @@ export function Approvals() {
                           <ShieldAlert className="size-3.5" />
                         </span>
                       )}
-                      <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] text-muted tabular-nums" title={`Expires ${time(a.expires_at)}`}>
+                      <span className="flex shrink-0 items-center gap-1 font-mono text-2xs text-muted tabular-nums" title={`Expires ${time(a.expires_at)}`}>
                         <Timer className="size-3.5" /> {left(a.expires_at, now)}
                       </span>
                       <ChevronRight className="size-3.5 shrink-0 text-faint" />
@@ -129,7 +129,7 @@ export function Approvals() {
             ) : (
               <Table head={["Status", "Connector", "Action", "Request", "Decided"]}>
                 {recent.map((a) => (
-                  <tr key={a.id} className="cursor-pointer text-[13px] hover:bg-panel-2" onClick={() => open(a.id)}>
+                  <tr key={a.id} {...rowOpen(() => open(a.id), "cursor-pointer text-sm-dense hover:bg-panel-2")}>
                     <Td>
                       <Status value={effectiveStatus(a, now)} />
                     </Td>
@@ -144,7 +144,7 @@ export function Approvals() {
                         {actionTitle(a.action)}
                       </button>
                     </Td>
-                    <Td className="max-w-[360px] truncate font-mono text-[11px] text-muted" title={`${a.request.method} ${a.request.uri}`}>
+                    <Td className="max-w-[360px] truncate font-mono text-2xs text-muted" title={`${a.request.method} ${a.request.uri}`}>
                       {a.request.uri ? `${a.request.method} ${a.request.uri}` : "—"}
                     </Td>
                     <Td className="whitespace-nowrap text-xs text-muted" title={time(a.decided_at ?? a.expires_at)}>
@@ -209,7 +209,7 @@ function ApprovalDetail({ id, fallback, onClose }: { id: string; fallback?: Appr
           </Note>
         )
       ) : (
-        <div className="space-y-3 text-[13px]">
+        <div className="space-y-3 text-sm-dense">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-y border-line py-2.5">
             <dt className="text-muted">Status</dt>
             <dd>
@@ -225,7 +225,7 @@ function ApprovalDetail({ id, fallback, onClose }: { id: string; fallback?: Appr
             <dt className="text-muted">Tool</dt>
             <dd className="flex min-w-0 items-center gap-1.5">
               <span className="font-medium">{title}</span>
-              <span className="truncate font-mono text-[11px] text-muted select-all" title={a.action}>
+              <span className="truncate font-mono text-2xs text-muted select-all" title={a.action}>
                 {a.action || "—"}
               </span>
             </dd>

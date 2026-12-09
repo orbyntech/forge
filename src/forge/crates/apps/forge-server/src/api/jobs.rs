@@ -9,9 +9,9 @@ use forge_core::*;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 fn job_ref(id: JobId) -> EntityRef {
     EntityRef::new(EntityKind::Job, id)
@@ -30,7 +30,7 @@ pub struct JobQuery {
 }
 
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Query(q): Query<JobQuery>,
 ) -> ApiResult<Json<Vec<Job>>> {
@@ -46,7 +46,7 @@ pub async fn list(
     Ok(Json(visible))
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<JobId>) -> ApiResult<Json<Job>> {
+pub async fn get(State(state): State<AdminState>, caller: Caller, Path(id): Path<JobId>) -> ApiResult<Json<Job>> {
     caller.authorize(Action::View, job_ref(id)).await?;
     Ok(Json(redact_job(state.store.get_job(id).await?)))
 }
@@ -55,7 +55,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<J
 fn redact_job(mut j: Job) -> Job {
     if let Some(spec) = j.payload.pointer_mut("/command/spec") {
         let mut wrapper = serde_json::json!({ "spec": spec.take() });
-        crate::endpoints::redact(&mut wrapper);
+        forge_ingress::endpoints::redact(&mut wrapper);
         *spec = wrapper["spec"].take();
     }
 
@@ -65,7 +65,7 @@ fn redact_job(mut j: Job) -> Job {
 /// `GET /jobs/{id}/live`: output streamed by the agent while the job's
 /// command runs (`null` when nothing is streaming).
 pub async fn live(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<JobId>,
 ) -> ApiResult<Json<serde_json::Value>> {
@@ -78,7 +78,7 @@ pub async fn live(
 }
 
 pub async fn steps(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Path(id): Path<JobId>,
 ) -> ApiResult<Json<Vec<JobStepRecord>>> {
@@ -100,10 +100,10 @@ pub struct SubmitJob {
 }
 
 /// Generic submission for job kinds that accept direct submission.
-const DIRECT_KINDS: [&str; 1] = ["diagnostics.sleep"];
+const DIRECT_KINDS: [&str; 1] = [forge_nodes::jobs::diagnostics::KIND];
 
 pub async fn submit(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Json(req): Json<SubmitJob>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
@@ -136,7 +136,7 @@ pub async fn submit(
 
 /// Cancels a queued or running job: the running step stops at once, and an
 /// operation still running on a node is stopped there too.
-pub async fn cancel(State(state): State<AppState>, caller: Caller, Path(id): Path<JobId>) -> ApiResult<StatusCode> {
+pub async fn cancel(State(state): State<AdminState>, caller: Caller, Path(id): Path<JobId>) -> ApiResult<StatusCode> {
     if state.jobs.cancel(id, caller.principal(), caller.ctx()).await? {
         // The node keeps running a recipe or install unless told: send it a
         // signed cancel for the job's operation (best effort).
@@ -160,6 +160,6 @@ pub async fn cancel(State(state): State<AppState>, caller: Caller, Path(id): Pat
 
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::new(StatusCode::CONFLICT, "conflict", "job already finished"))
+        Err(ApiError::new(StatusCode::CONFLICT, crate::error_codes::CONFLICT, "job already finished"))
     }
 }

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::access::Principal;
 use crate::clock::Timestamp;
 use crate::error::DomainResult;
-use crate::ids::{EnvironmentId, ServerId, StackId, WorkspaceId};
+use crate::ids::{EnvironmentId, JobId, ServerId, StackId, WorkspaceId};
 
 /// How a stack was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,8 +91,9 @@ pub struct StackNode {
     /// Services started last time (the ticked ones and their dependencies).
     pub selected: Vec<String>,
     pub revision: i64,
-    /// `pending`, `deploying`, `deployed`, `failed`, `removing`.
-    pub status: String,
+    /// `pending`, `deploying`, `deployed`, `failed`, `removing`, `stopping`,
+    /// `starting` or `pulling`.
+    pub status: crate::model::StackNodeStatus,
     /// Last `docker compose ps` (normalized), as JSON.
     pub state: serde_json::Value,
     pub last_job_id: Option<crate::ids::JobId>,
@@ -132,4 +133,81 @@ pub trait StackRepository: Send + Sync + std::fmt::Debug {
     /// Parts on one server (the node's Containers view).
     async fn nodes_on_server(&self, server: ServerId) -> DomainResult<Vec<StackNode>>;
     async fn delete_node(&self, stack: StackId, server: ServerId) -> DomainResult<()>;
+}
+
+/// One published port of a node's part in a stack's plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedPort {
+    /// The compose service that publishes it.
+    pub service: String,
+    /// The host port, as the compose file gives it.
+    pub published: String,
+    /// The container port, as the compose file gives it.
+    pub target: String,
+    /// `tcp` or `udp`, empty when the file names none.
+    pub protocol: String,
+    /// The bound host address, empty when the file names none.
+    pub host_ip: String,
+}
+
+/// The published ports of one node's part in a stack's plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedNodePorts {
+    pub server_id: ServerId,
+    pub ports: Vec<PlannedPort>,
+}
+
+/// A pulling redeploy of a stack's latest revision, as its tag watch
+/// starts it.
+#[derive(Debug, Clone, Copy)]
+pub struct StackRedeploy<'a> {
+    /// Who the deploy jobs run as: the watch's owner.
+    pub principal: &'a Principal,
+    /// The fingerprint of the digests read; part of each job's idempotency key.
+    pub digest: &'a str,
+    /// Failed deploys of this fingerprint so far; part of the key too.
+    pub attempt: u32,
+    /// Image to digest: every node runs the same images.
+    pub pins: &'a std::collections::BTreeMap<String, String>,
+}
+
+/// Why a stack redeploy did not start. The text is the watch's
+/// `last_error` and the audit event's `reason`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct RedeployRefused(pub String);
+
+/// Stack planning as the workloads area needs it (D-208, D-217): the
+/// service-port catalogue reads the ports a stack publishes, and the stack
+/// tag watch reads a stack's images and redeploys it. Implemented by
+/// `forge-stacks`, so the workloads crate does not name it.
+#[async_trait]
+pub trait StackPlans: Send + Sync + std::fmt::Debug {
+    /// The images of the stack's latest revision with its `.env` applied,
+    /// one each, sorted.
+    async fn images(&self, stack: &Stack) -> DomainResult<Vec<String>>;
+
+    /// The published ports of each node's part in the plan of `revision`
+    /// in the environment named `environment`. `None` when the revision is
+    /// missing or does not plan.
+    async fn published_ports(&self, stack: &Stack, revision: i64, environment: &str) -> Option<Vec<PlannedNodePorts>>;
+
+    /// Plans the stack's latest revision and submits a pulling deploy on
+    /// every node of the plan. Everything is checked before anything starts.
+    async fn redeploy(&self, stack: &Stack, req: StackRedeploy<'_>) -> Result<Vec<JobId>, RedeployRefused>;
+}
+
+/// Approved, writable directory roots on a node (bind mounts may use them).
+pub async fn bind_roots(files: &dyn crate::files::FileRepository, server: ServerId) -> Vec<String> {
+    files
+        .list_roots(server)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| !r.read_only)
+        .filter_map(|r| match r.spec {
+            crate::files::RootSpec::Dir { base } => Some(base.to_string()),
+            _ => None,
+        })
+        .collect()
 }

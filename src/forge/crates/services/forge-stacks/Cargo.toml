@@ -1,0 +1,30 @@
+[package]
+name = "forge-stacks"
+description = "Orbyn Forge stacks: Compose stacks and their planning, stack documents, Swarm stacks with their secrets, configs and networks, and the stack jobs (D-208)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+forge-core.workspace = true
+forge-catalog.workspace = true
+forge-jobs.workspace = true
+forge-nodes.workspace = true
+forge-proto.workspace = true
+forge-secrets.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+futures.workspace = true
+ring.workspace = true
+schemars = { workspace = true }
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -53,7 +53,7 @@ To refresh facts now, open **Details** and select **Collect facts**. The node li
 The agent attaches a resource sample to every heartbeat: CPU, memory (the
 cgroup limit when the agent runs in a container), swap, disk, network
 throughput, load and uptime. Heartbeats are long polls, so a node that nobody
-is looking at reports about every 25 seconds. While the Overview is open, the
+is looking at reports every 20 to 25 seconds. While the Overview is open, the
 control plane answers that node's heartbeats sooner, so the charts update at
 the refresh interval you pick (3, 5, 10 or 30 seconds, or paused).
 

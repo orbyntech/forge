@@ -23,15 +23,25 @@ fn client_row(r: &AnyRow) -> DomainResult<OAuthClientRecord> {
 }
 
 fn connection_row(r: &AnyRow) -> DomainResult<AgentConnection> {
+    let id = text(r, "id")?;
     let mode = text(r, "mode")?;
+
+    // An unknown stored mode reads as read-only: it fails safe, granting less
+    // than any real mode, so the connection keeps working. Logged so a bad row
+    // is seen.
+    let mode = AgentMode::parse(&mode).unwrap_or_else(|| {
+        tracing::warn!(connection = %id, mode = %mode, "unknown agent connection mode; treating it as read-only");
+        AgentMode::ReadOnly
+    });
+
     Ok(AgentConnection {
-        id: text(r, "id")?,
+        id,
         user_id: parsed(r, "user_id")?,
         client_id: text(r, "client_id")?,
         client_name: text(r, "client_name")?,
         redirect_host: text(r, "redirect_host")?,
         resource: text(r, "resource")?,
-        mode: AgentMode::parse(&mode).unwrap_or(AgentMode::ReadOnly),
+        mode,
         created_at: ts(r, "created_at")?,
         last_used_at: opt_ts(r, "last_used_at")?,
         revoked_at: opt_ts(r, "revoked_at")?,

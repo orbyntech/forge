@@ -13,12 +13,12 @@ export function ServiceName({ r }: { r: Row }) {
       <Link
         to="/services/$serviceId"
         params={{ serviceId: a.id }}
-        className="block max-w-[240px] truncate text-[13px] font-medium hover:text-accent"
+        className="block max-w-[240px] truncate text-sm-dense font-medium hover:text-accent"
         title={a.name}
       >
         {a.name}
       </Link>
-      <div className="flex items-center gap-1.5 text-[11px] text-faint">
+      <div className="flex items-center gap-1.5 text-2xs text-faint">
         <span>{r.kind}</span>
         {isStackService(a) && a.spec?.service && (
           <span className="truncate font-mono">· {a.spec.service}</span>

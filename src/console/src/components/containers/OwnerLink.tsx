@@ -13,7 +13,7 @@ export function OwnerLink({ owner, compact }: { owner: ContainerOwner; compact?:
         <Link to="/stacks/$stackId" params={{ stackId: owner.id }} className="truncate text-accent hover:underline" title={`Stack ${owner.name}`}>
           {owner.name}
         </Link>
-        {owner.service && !compact && <span className="truncate font-mono text-[11px] text-muted">/ {owner.service}</span>}
+        {owner.service && !compact && <span className="truncate font-mono text-2xs text-muted">/ {owner.service}</span>}
       </span>
     );
   }

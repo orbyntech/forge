@@ -34,7 +34,7 @@ export function StackTable({ rows, empty, showEnvironment = true }: { rows: Stac
                 </Link>
                 {s.kind === "container" && <Badge>container</Badge>}
               </div>
-              <div className="font-mono text-[11px] text-faint tabular-nums">
+              <div className="font-mono text-2xs text-faint tabular-nums">
                 {total ? `${running}/${total} running` : "not deployed"}
                 {s.env_keys.length > 0 && ` · ${s.env_keys.length} env`}
               </div>
@@ -66,7 +66,7 @@ export function StackTable({ rows, empty, showEnvironment = true }: { rows: Stac
                 </div>
               )}
             </Td>
-            <Td className="font-mono text-[11px] whitespace-nowrap tabular-nums">
+            <Td className="font-mono text-2xs whitespace-nowrap tabular-nums">
               r{s.revision}
               <span className="text-faint"> · deployed {s.deployed_revision ? `r${s.deployed_revision}` : "—"}</span>
               {s.deployed_revision > 0 && s.revision > s.deployed_revision && (

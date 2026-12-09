@@ -8,31 +8,31 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use forge_catalog::docker_ops::DockerOp;
 use forge_core::model::NewJob;
-use forge_core::{Action, EntityKind, EntityRef, ServerId};
+use forge_core::{Action, EntityRef, ServerId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::docker_resources::{action_for, is_slow};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::docker_op::{KIND, Payload};
-use crate::state::AppState;
 
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
-}
-
-async fn read(state: &AppState, caller: &Caller, id: ServerId, op: DockerOp) -> ApiResult<Json<Value>> {
-    caller.authorize(action_for(&op), server_ref(id)).await?;
+async fn read(state: &WorkloadsState, caller: &Caller, id: ServerId, op: DockerOp) -> ApiResult<Json<Value>> {
+    caller.authorize(action_for(&op), EntityRef::server(id)).await?;
     Ok(Json(state.docker_resources.run(id, &caller.principal().to_string(), &op).await?))
 }
 
-pub async fn images(State(state): State<AppState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
+pub async fn images(
+    State(state): State<WorkloadsState>,
+    caller: Caller,
+    Path(id): Path<ServerId>,
+) -> ApiResult<Json<Value>> {
     read(&state, &caller, id, DockerOp::Images {}).await
 }
 
 pub async fn volumes(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -40,7 +40,7 @@ pub async fn volumes(
 }
 
 pub async fn networks(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -48,7 +48,7 @@ pub async fn networks(
 }
 
 pub async fn disk_usage(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<Value>> {
@@ -66,7 +66,7 @@ const fn five_minutes() -> u32 {
 }
 
 pub async fn events(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<EventsQuery>,
@@ -86,13 +86,13 @@ pub struct DockerOpInput {
 /// `POST /servers/{id}/docker/ops`: one operation. Reads and quick changes
 /// answer `200` with the node's result; slow ones `202` with the job.
 pub async fn op(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(DockerOpInput { op }): Json<DockerOpInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     // Authorized first, so a refused request is audited as a denial too.
-    caller.authorize(action_for(&op), server_ref(id)).await?;
+    caller.authorize(action_for(&op), EntityRef::server(id)).await?;
     if let DockerOp::ImagePull { registry_auth: Some(_), .. } | DockerOp::ImagePush { registry_auth: Some(_), .. } = &op
     {
         return Err(ApiError::bad_request("registry credentials are not accepted here; add the registry in Forge"));
@@ -120,7 +120,7 @@ pub async fn op(
         let mut out = state.docker_resources.run(id, &principal, &op).await?;
 
         if matches!(op, DockerOp::ImageInspect { .. } | DockerOp::ImageHistory { .. })
-            && !caller.can(Action::ContainerInspectEnv, server_ref(id)).await
+            && !caller.can(Action::ContainerInspectEnv, EntityRef::server(id)).await
         {
             // Environment values and build arguments often hold build-time
             // secrets: keys only.
@@ -128,7 +128,7 @@ pub async fn op(
         }
 
         if op.is_inspect() {
-            caller.audit(&audit, &server_ref(id), Some(ws), details).await;
+            caller.audit(&audit, &EntityRef::server(id), Some(ws), details).await;
         }
 
         return Ok((StatusCode::OK, Json(out)));
@@ -140,7 +140,7 @@ pub async fn op(
             .submit(NewJob {
                 kind: KIND.into(),
                 workspace_id: Some(ws),
-                resource: server_ref(id),
+                resource: EntityRef::server(id),
                 principal: caller.principal(),
                 context: caller.ctx(),
                 idempotency_key: None,
@@ -152,11 +152,13 @@ pub async fn op(
 
         return match job {
             Ok(job) => {
-                caller.audit(&audit, &server_ref(id), Some(ws), json!({ "details": details, "job_id": job.id })).await;
+                caller
+                    .audit(&audit, &EntityRef::server(id), Some(ws), json!({ "details": details, "job_id": job.id }))
+                    .await;
                 Ok((StatusCode::ACCEPTED, Json(json!(job))))
             }
             Err(e) => {
-                caller.audit_failed(&audit, &server_ref(id), Some(ws), details, &e.to_string()).await;
+                caller.audit_failed(&audit, &EntityRef::server(id), Some(ws), details, &e.to_string()).await;
                 Err(e.into())
             }
         };
@@ -164,11 +166,11 @@ pub async fn op(
 
     match state.docker_resources.run(id, &principal, &op).await {
         Ok(out) => {
-            caller.audit(&audit, &server_ref(id), Some(ws), details).await;
+            caller.audit(&audit, &EntityRef::server(id), Some(ws), details).await;
             Ok((StatusCode::OK, Json(out)))
         }
         Err(e) => {
-            caller.audit_failed(&audit, &server_ref(id), Some(ws), details, &e.to_string()).await;
+            caller.audit_failed(&audit, &EntityRef::server(id), Some(ws), details, &e.to_string()).await;
             Err(e.into())
         }
     }

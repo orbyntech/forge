@@ -1,0 +1,41 @@
+import { type InputHTMLAttributes, type ReactNode } from "react";
+
+import { SearchSelect } from "../SearchSelect";
+
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs font-medium text-muted">{label}</span>
+      {children}
+      {hint && <span className="block text-xs text-faint">{hint}</span>}
+    </label>
+  );
+}
+
+const control = "w-full rounded-md border border-line bg-panel px-2.5 py-1.5 text-sm-dense transition-[border-color,box-shadow] hover:border-faint/60 placeholder:text-faint disabled:opacity-60";
+export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={`${control} ${p.className ?? ""}`} />;
+/** Searchable, compact dropdown; same props as `<select>`. */
+export const Select = SearchSelect;
+export const TextArea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (
+  <textarea {...p} className={`${control} font-mono text-xs ${p.className ?? ""}`} />
+);
+
+/** On/off toggle (`role="switch"`), with its label beside it. */
+export function Switch({ checked, onChange, label, disabled, title }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; disabled?: boolean; title?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      title={title}
+      onClick={() => onChange(!checked)}
+      className="inline-flex items-center gap-2 rounded text-sm-dense disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      <span className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition ${checked ? "border-accent bg-accent" : "border-line-strong bg-panel-2"}`}>
+        <span className={`size-3 rounded-full bg-panel shadow-sm transition-transform ${checked ? "translate-x-3.5" : "translate-x-0.5"}`} />
+      </span>
+      <span>{label}</span>
+    </button>
+  );
+}

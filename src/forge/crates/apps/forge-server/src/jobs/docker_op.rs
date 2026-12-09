@@ -14,7 +14,7 @@ use forge_jobs::{JobHandler, StepContext, StepError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::node_op::NodeOps;
+use forge_nodes::jobs::node_op::NodeOps;
 
 pub const KIND: &str = "docker.op";
 /// Large images take a while.

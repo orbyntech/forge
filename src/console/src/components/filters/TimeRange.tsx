@@ -69,7 +69,7 @@ export function TimeRange({ presets, value, onChange }: { presets: readonly Rang
             className={`${seg} min-w-0 ${custom ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
           >
             <CalendarRange className="size-3.5 shrink-0" aria-hidden />
-            <span className={`min-w-0 truncate ${custom ? "font-mono text-[11px] tabular-nums" : ""}`}>{custom ? rangeLabel(value.since, value.until) : "Custom"}</span>
+            <span className={`min-w-0 truncate ${custom ? "font-mono text-2xs tabular-nums" : ""}`}>{custom ? rangeLabel(value.since, value.until) : "Custom"}</span>
           </button>
         </Popover.Trigger>
         <Popover.Portal>
@@ -104,8 +104,8 @@ function CustomForm({ value, onApply, onCancel }: { value: TimeRangeValue; onApp
         To
         <Input type="datetime-local" className="h-7 py-0 text-xs" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
       </label>
-      <p className="text-[11px] text-faint">Leave To empty for "now". To is exclusive.</p>
-      {invalid && (form.from || form.to) && <p className="text-[11px] text-bad">{invalid}</p>}
+      <p className="text-2xs text-faint">Leave To empty for "now". To is exclusive.</p>
+      {invalid && (form.from || form.to) && <p className="text-2xs text-bad">{invalid}</p>}
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel

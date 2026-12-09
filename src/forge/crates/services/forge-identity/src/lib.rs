@@ -8,15 +8,27 @@
 //! * [`oidc`] — SSO against an external OpenID Connect provider.
 //! * [`passkeys`] — passkeys (WebAuthn) for sign-in and step-up, verified
 //!   in-house by [`webauthn`] with ring (see DECISIONS.md D-055).
+//! * Sign-in protection: [`throttle`], [`challenge`] (proof of work) and
+//!   [`captcha`]; [`password_recovery`] and the [`system_email`] it sends
+//!   through; [`mfa_config`], [`access`] and [`console_access`] (S5).
 
+pub mod access;
+pub mod captcha;
 pub mod cbor;
+pub mod challenge;
 mod connectors;
+pub mod console_access;
 mod device;
+pub mod mfa_config;
 pub mod oidc;
+pub mod once_per_window;
 pub mod passkeys;
 pub mod password;
+pub mod password_recovery;
 pub mod pkce;
 mod service;
+pub mod system_email;
+pub mod throttle;
 pub mod totp;
 pub mod webauthn;
 

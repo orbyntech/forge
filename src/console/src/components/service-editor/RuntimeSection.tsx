@@ -17,8 +17,8 @@ export function RuntimeSection({ value, onChange, runtimes, loading }: { value: 
         </p>
       ) : (
         <div className="overflow-x-auto rounded-md border border-line">
-          <table className="w-full min-w-[520px] text-[13px]">
-            <thead className="bg-panel-2 text-left text-[11px] font-medium tracking-wide text-faint uppercase">
+          <table className="w-full min-w-[520px] text-sm-dense">
+            <thead className="bg-panel-2 text-left text-2xs font-medium tracking-wide text-faint uppercase">
               <tr>
                 <th className="px-2 py-1 font-medium">Runtime</th>
                 <th className="w-40 px-2 py-1 font-medium">Version</th>

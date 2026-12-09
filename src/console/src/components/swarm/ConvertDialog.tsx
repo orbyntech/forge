@@ -15,7 +15,7 @@ export function ConvertDialog({ clusterId, clusterName, to, onClose }: { cluster
 
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Convert ${clusterName} to ${target}`} description="Forge checks the cluster first. Nothing changes until you convert.">
-      <div className="space-y-3 text-[13px]">
+      <div className="space-y-3 text-sm-dense">
         <div>
           <div className="mb-1 text-xs font-medium text-muted">What happens</div>
           <ol className="list-decimal space-y-0.5 pl-5 text-xs text-muted">

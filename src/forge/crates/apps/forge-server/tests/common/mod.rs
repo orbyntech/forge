@@ -55,7 +55,7 @@ pub fn test_config(dir: &std::path::Path) -> ServerConfig {
         names: forge_server::config::NameSettings { enabled: false, ..Default::default() },
         // No analytics worker unless a test asks for one (`analytics_worker.rs`).
         analytics: forge_server::config::AnalyticsSettings {
-            engine: forge_server::config::AnalyticsEngine::Off,
+            engine: forge_telemetry::analytics_engine::AnalyticsEngine::Off,
             // A free port: never the default 55132, which a worker of a
             // running Forge on this machine may hold.
             worker_agent_listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -201,7 +201,7 @@ pub async fn user_with_role(h: &Harness, _admin: &Client, email: &str, role: &st
         scope: scope.parse().unwrap(),
         created_at: state.clock.now(),
     };
-    state.grant(&binding).await.unwrap();
+    state.tenancy.grant(&binding).await.unwrap();
 
     Client::login(&h.base, email, PASSWORD).await
 }
@@ -252,4 +252,21 @@ pub async fn wait_job(c: &Client, id: &str, timeout: Duration) -> Value {
 pub fn quiet_period(h: &Harness) -> Duration {
     let a = &h.app.state.config.alerts;
     Duration::from_millis(4 * a.evaluate_interval_ms.max(a.deliver_interval_ms))
+}
+
+/// Waits until at least 5 seconds remain in the current 30-second TOTP step,
+/// so a "previous" code computed next is still one step old, inside the
+/// allowed drift, when the server checks it.
+pub async fn clear_of_step_boundary() {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+
+    loop {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+
+        if secs % 30 < 25 || std::time::Instant::now() > deadline {
+            return;
+        }
+
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
 }

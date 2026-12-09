@@ -10,7 +10,8 @@ import { errorText, useToast } from "../app/toast";
 import { ClusterWizard } from "../components/setup/ClusterWizard";
 import { ModePicker } from "../components/ClusterModePicker";
 import { usePinAction } from "../components/Pins";
-import { Badge, Button, Confirm, Empty, ErrorNote, FadeSwitch, Field, IconButton, Input, Modal, PageHeader, Panel, RowMenu, Select, Skeleton, Table, Td, TextArea, VIEW_CARDS, VIEW_LIST, ViewToggle, usePageView } from "../components/ui";
+import { Badge, Button, Confirm, Empty, FadeSwitch, Field, IconButton, Input, Modal, PageHeader, Panel, RowMenu, Select, Table, Td, TextArea, VIEW_CARDS, VIEW_LIST, ViewToggle, usePageView, Meter } from "../components/ui";
+import { QueryState } from "../components/QueryState";
 import { FilterBar } from "../components/filters/FilterBar";
 import type { ClustersSearch } from "../app/router";
 
@@ -60,7 +61,7 @@ export function ClusterForm({ initial, mode = "default", onDone }: { initial?: C
         <div className="flex flex-wrap items-center gap-3">
           <ClusterBadge c={{ name: f.name || "?", abbr: f.abbr, icon: f.icon || null }} size={44} />
           <Input className="!w-24 shrink-0 text-center font-semibold uppercase" maxLength={4} value={f.abbr} onChange={(e) => setF({ ...f, abbr: e.target.value.replace(/[^a-z0-9]/gi, "").toUpperCase() })} placeholder={initials({ name: f.name || "?" })} aria-label="Abbreviation" />
-          <label className="cursor-pointer rounded-md border border-line px-3 py-1.5 text-[13px] hover:border-accent">
+          <label className="cursor-pointer rounded-md border border-line px-3 py-1.5 text-sm-dense hover:border-accent">
             Upload image
             <input
               type="file"
@@ -88,7 +89,7 @@ export function ClusterForm({ initial, mode = "default", onDone }: { initial?: C
         </div>
       </Field>
       <Field label="Description">
-        <TextArea rows={2} maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} className="font-sans text-[13px]" />
+        <TextArea rows={2} maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} className="font-sans text-sm-dense" />
       </Field>
       <Field label="Environment" hint="Optional: the stage this cluster serves.">
         <Select value={f.environment_id} onChange={(e) => setF({ ...f, environment_id: e.target.value })}>
@@ -101,7 +102,7 @@ export function ClusterForm({ initial, mode = "default", onDone }: { initial?: C
         </Select>
       </Field>
       <div className="flex justify-end">
-        <Button variant="primary" disabled={save.isPending}>
+        <Button type="submit" variant="primary" disabled={save.isPending}>
           {initial ? "Save changes" : "Create cluster"}
         </Button>
       </div>
@@ -167,100 +168,96 @@ export function Clusters() {
           view={<ViewToggle view={view} onChange={setView} modes={VIEWS} />}
         />
       )}
-      {clusters.error ? (
-        <ErrorNote error={clusters.error} />
-      ) : clusters.isLoading ? (
-        <Skeleton rows={3} />
-      ) : all.length === 0 ? (
-        <div className="rounded-lg border border-line bg-panel">
-          <Empty icon={<ServerCog className="size-5" />} title="No clusters yet" action={<NewClusterMenu label="Create your first cluster" onDefault={() => setWizard(true)} onSwarm={() => setEditing("new-swarm")} onEmpty={() => setEditing("new")} />}>
-            Group nodes by region, purpose or customer — for example “edge-eu” or “windows-workers”.
-          </Empty>
-        </div>
-      ) : shown.length === 0 ? (
-        <p className="rounded-lg border border-line bg-panel px-4 py-6 text-center text-xs text-muted">No clusters match these filters.</p>
-      ) : view === "list" ? (
-        <FadeSwitch k="list">
-          <Panel>
-            <Table head={["Cluster", "Nodes online", "Environment", "Description", ""]}>
-              {shown.map((c) => {
-                const total = c.node_count ?? 0;
-                const online = c.nodes_online ?? 0;
-                const env = envs.data?.find((e) => e.id === c.environment_id);
-                return (
-                  <tr key={c.id} className="hover:bg-panel-2/60">
-                    <Td className="py-1.5">
-                      <Link to="/clusters/$clusterId" params={{ clusterId: c.id }} className="flex min-w-0 items-center gap-2 font-medium hover:text-accent">
-                        <ClusterBadge c={c} size={22} />
-                        <span className="truncate" title={c.name}>
-                          {c.name}
+      <QueryState q={clusters} rows={3}>
+        {all.length === 0 ? (
+          <div className="rounded-lg border border-line bg-panel">
+            <Empty icon={<ServerCog className="size-5" />} title="No clusters yet" action={<NewClusterMenu label="Create your first cluster" onDefault={() => setWizard(true)} onSwarm={() => setEditing("new-swarm")} onEmpty={() => setEditing("new")} />}>
+              Group nodes by region, purpose or customer — for example “edge-eu” or “windows-workers”.
+            </Empty>
+          </div>
+        ) : shown.length === 0 ? (
+          <p className="rounded-lg border border-line bg-panel px-4 py-6 text-center text-xs text-muted">No clusters match these filters.</p>
+        ) : view === "list" ? (
+          <FadeSwitch k="list">
+            <Panel>
+              <Table head={["Cluster", "Nodes online", "Environment", "Description", ""]}>
+                {shown.map((c) => {
+                  const total = c.node_count ?? 0;
+                  const online = c.nodes_online ?? 0;
+                  const env = envs.data?.find((e) => e.id === c.environment_id);
+                  return (
+                    <tr key={c.id} className="hover:bg-panel-2/60">
+                      <Td className="py-1.5">
+                        <Link to="/clusters/$clusterId" params={{ clusterId: c.id }} className="flex min-w-0 items-center gap-2 font-medium hover:text-accent">
+                          <ClusterBadge c={c} size={22} />
+                          <span className="truncate" title={c.name}>
+                            {c.name}
+                          </span>
+                          {c.mode === "swarm" && <Badge tone="accent">Swarm</Badge>}
+                        </Link>
+                      </Td>
+                      <Td className="py-1.5">
+                        <Link to="/nodes" search={{ cluster: c.id }} className="inline-flex items-center gap-1.5 font-mono text-2xs tabular-nums hover:text-accent" title="Open this cluster's nodes">
+                          <span className={`size-1.5 rounded-full ${healthOf(c) === "healthy" ? "bg-ok" : healthOf(c) === "degraded" ? "bg-warn" : "bg-faint"}`} aria-hidden />
+                          {total ? `${online}/${total}` : "—"}
+                        </Link>
+                      </Td>
+                      <Td className="py-1.5 text-xs text-muted">{env?.name ?? "—"}</Td>
+                      <Td className="max-w-[420px] py-1.5">
+                        <span className="block truncate text-xs text-muted" title={c.description || undefined}>
+                          {c.description || "—"}
                         </span>
-                        {c.mode === "swarm" && <Badge tone="accent">Swarm</Badge>}
-                      </Link>
-                    </Td>
-                    <Td className="py-1.5">
-                      <Link to="/nodes" search={{ cluster: c.id }} className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums hover:text-accent" title="Open this cluster's nodes">
-                        <span className={`size-1.5 rounded-full ${healthOf(c) === "healthy" ? "bg-ok" : healthOf(c) === "degraded" ? "bg-warn" : "bg-faint"}`} aria-hidden />
-                        {total ? `${online}/${total}` : "—"}
-                      </Link>
-                    </Td>
-                    <Td className="py-1.5 text-xs text-muted">{env?.name ?? "—"}</Td>
-                    <Td className="max-w-[420px] py-1.5">
-                      <span className="block truncate text-xs text-muted" title={c.description || undefined}>
-                        {c.description || "—"}
-                      </span>
-                    </Td>
-                    <Td className="w-10 py-1 text-right">
-                      <RowMenu actions={actions(c)} label={`Actions for ${c.name}`} />
-                    </Td>
-                  </tr>
-                );
-              })}
-            </Table>
-          </Panel>
-        </FadeSwitch>
-      ) : (
-        <FadeSwitch k="cards" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {shown.map((c) => {
-            const total = c.node_count ?? 0;
-            const online = c.nodes_online ?? 0;
-            const pct = total ? Math.round((online / total) * 100) : 0;
-            const env = envs.data?.find((e) => e.id === c.environment_id);
-            return (
-              <article key={c.id} className="group rounded-lg border border-line bg-panel p-4 shadow-[var(--shadow-card)] transition hover:border-accent/50">
-                <div className="flex items-start justify-between gap-2">
-                  <Link to="/clusters/$clusterId" params={{ clusterId: c.id }} className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="btn-primary grid size-8 place-items-center rounded-md text-white">
-                        <ServerCog className="size-4" />
-                      </span>
-                      <span className="truncate font-semibold hover:text-accent">{c.name}</span>
+                      </Td>
+                      <Td className="w-10 py-1 text-right">
+                        <RowMenu actions={actions(c)} label={`Actions for ${c.name}`} />
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </Table>
+            </Panel>
+          </FadeSwitch>
+        ) : (
+          <FadeSwitch k="cards" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {shown.map((c) => {
+              const total = c.node_count ?? 0;
+              const online = c.nodes_online ?? 0;
+              const pct = total ? Math.round((online / total) * 100) : 0;
+              const env = envs.data?.find((e) => e.id === c.environment_id);
+              return (
+                <article key={c.id} className="group rounded-lg border border-line bg-panel p-4 shadow-[var(--shadow-card)] transition hover:border-accent/50">
+                  <div className="flex items-start justify-between gap-2">
+                    <Link to="/clusters/$clusterId" params={{ clusterId: c.id }} className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="btn-primary grid size-8 place-items-center rounded-md text-white">
+                          <ServerCog className="size-4" />
+                        </span>
+                        <span className="truncate font-semibold hover:text-accent">{c.name}</span>
+                      </div>
+                    </Link>
+                    <div className="flex opacity-60 transition group-hover:opacity-100">
+                      <IconButton label="Edit cluster" onClick={() => setEditing(c)}>
+                        <Pencil className="size-4" />
+                      </IconButton>
+                      <IconButton label="Delete cluster" onClick={() => setDeleting(c)}>
+                        <Trash2 className="size-4" />
+                      </IconButton>
                     </div>
-                  </Link>
-                  <div className="flex opacity-60 transition group-hover:opacity-100">
-                    <IconButton label="Edit cluster" onClick={() => setEditing(c)}>
-                      <Pencil className="size-4" />
-                    </IconButton>
-                    <IconButton label="Delete cluster" onClick={() => setDeleting(c)}>
-                      <Trash2 className="size-4" />
-                    </IconButton>
                   </div>
-                </div>
-                <p className="mt-2 line-clamp-2 min-h-8 text-xs text-muted">{c.description || "No description"}</p>
-                <div className="mt-3 flex items-center justify-between text-xs">
-                  <span className="text-muted">
-                    {online}/{total} nodes online
-                  </span>
-                  {env && <span className="rounded bg-panel-2 px-1.5 py-0.5 text-muted">{env.name}</span>}
-                </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-panel-2" aria-label={`${pct}% online`}>
-                  <div className={`h-full rounded-full ${pct === 100 ? "bg-ok" : "btn-primary"}`} style={{ width: `${pct}%` }} />
-                </div>
-              </article>
-            );
-          })}
-        </FadeSwitch>
-      )}
+                  <p className="mt-2 line-clamp-2 min-h-8 text-xs text-muted">{c.description || "No description"}</p>
+                  <div className="mt-3 flex items-center justify-between text-xs">
+                    <span className="text-muted">
+                      {online}/{total} nodes online
+                    </span>
+                    {env && <span className="rounded bg-panel-2 px-1.5 py-0.5 text-muted">{env.name}</span>}
+                  </div>
+                  <Meter value={pct} bar={pct === 100 ? "bg-ok" : "btn-primary"} className="mt-1.5 h-1.5" aria-label={`${pct}% online`} />
+                </article>
+              );
+            })}
+          </FadeSwitch>
+        )}
+      </QueryState>
 
       <Modal open={!!editing} onOpenChange={(o) => !o && setEditing(undefined)} title={editing === "new" ? "New empty cluster" : editing === "new-swarm" ? "New Swarm cluster" : "Edit cluster"}>
         {editing && <ClusterForm initial={typeof editing === "string" ? undefined : editing} mode={editing === "new-swarm" ? "swarm" : "default"} onDone={() => setEditing(undefined)} />}
@@ -285,7 +282,7 @@ export function Clusters() {
                 <ul className="flex flex-wrap gap-1">
                   {blocking.map((n) => (
                     <li key={n.id} className="max-w-full min-w-0">
-                      <Link to="/projects" search={{ sel: `env:${n.id}` }} className="block truncate rounded border border-line px-1.5 py-px font-mono text-[11px] text-fg hover:border-accent hover:text-accent" title={`Open ${n.name} in Projects`}>
+                      <Link to="/projects" search={{ sel: `env:${n.id}` }} className="block truncate rounded border border-line px-1.5 py-px font-mono text-2xs text-fg hover:border-accent hover:text-accent" title={`Open ${n.name} in Projects`}>
                         {n.name}
                       </Link>
                     </li>
@@ -318,7 +315,7 @@ export function Clusters() {
           });
         }}
       />
-      <ClusterWizard open={wizard} onOpenChange={setWizard} />
+      {wizard && <ClusterWizard open onOpenChange={setWizard} />}
     </>
   );
 }
@@ -351,7 +348,7 @@ function NewClusterMenu({ label = "New cluster", onDefault, onSwarm, onEmpty }: 
                 <k.icon className="size-4" aria-hidden />
               </span>
               <span className="min-w-0">
-                <span className="block text-[13px] font-medium">{k.title}</span>
+                <span className="block text-sm-dense font-medium">{k.title}</span>
                 <span className="mt-0.5 block text-xs text-muted">{k.text}</span>
               </span>
             </DropdownMenu.Item>

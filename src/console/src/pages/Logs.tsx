@@ -210,7 +210,7 @@ export function Logs() {
                     return (
                       <Fragment key={e.id}>
                         {newDay && (
-                          <li role="presentation" className="bg-panel-2 px-3 py-0.5 text-[11px] font-medium text-muted">
+                          <li role="presentation" className="bg-panel-2 px-3 py-0.5 text-2xs font-medium text-muted">
                             {dayLabel(e.ts)}
                           </li>
                         )}
@@ -368,7 +368,7 @@ function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChan
           >
             <span aria-hidden className={`size-2 rounded-full ${LEVEL[l].bar}`} />
             <span className="sr-only sm:not-sr-only">{l}</span>
-            <span className="font-mono text-[11px] text-faint tabular-nums">{n === undefined ? "—" : nf.format(n)}</span>
+            <span className="font-mono text-2xs text-faint tabular-nums">{n === undefined ? "—" : nf.format(n)}</span>
           </button>
         );
       })}
@@ -517,12 +517,12 @@ function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | unde
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 items-start gap-2 py-1.5 pr-3 pl-2.5 text-left text-[13px] hover:bg-panel-2 focus-visible:bg-panel-2"
+        className="flex w-full min-w-0 items-start gap-2 py-1.5 pr-3 pl-2.5 text-left text-sm-dense hover:bg-panel-2 focus-visible:bg-panel-2"
       >
         {open ? <ChevronDown className="mt-0.5 size-3.5 shrink-0 text-faint" /> : <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-faint" />}
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap">
-            <time className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
+            <time className="shrink-0 font-mono text-2xs text-faint tabular-nums" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
               {clock(e.ts)}
             </time>
             <span className={`w-8 shrink-0 rounded px-1 text-center font-mono text-[10px] leading-4 ${lv.chip}`} title={e.level}>
@@ -534,7 +534,7 @@ function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | unde
             {origins.length > 0 && (
               // Wide screens: where it came from sits at the end of the same
               // line, so a row is one line; narrower screens use line 2.
-              <span className="hidden max-w-[40%] shrink-0 items-baseline gap-x-1.5 truncate text-[11px] text-faint xl:inline-flex" title={origin(e, env)}>
+              <span className="hidden max-w-[40%] shrink-0 items-baseline gap-x-1.5 truncate text-2xs text-faint xl:inline-flex" title={origin(e, env)}>
                 {origins.map((o, i) => (
                   <span key={i} className="flex min-w-0 items-baseline gap-x-1.5">
                     {i > 0 && <span aria-hidden>·</span>}
@@ -550,7 +550,7 @@ function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | unde
             )}
           </span>
           {origins.length > 0 && (
-            <span className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[11px] text-faint xl:hidden" title={origin(e, env)}>
+            <span className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-2xs text-faint xl:hidden" title={origin(e, env)}>
               {origins.map((o, i) => (
                 <span key={i} className="flex min-w-0 items-baseline gap-x-1.5">
                   {i > 0 && <span aria-hidden>·</span>}
@@ -569,11 +569,11 @@ function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | unde
 function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; onToken: (t: string) => void }) {
   const props = Object.entries(e.properties ?? {});
   return (
-    <div className="space-y-2 border-t border-line/70 bg-panel-2/40 py-2 pr-3 pl-8 text-[13px]">
+    <div className="space-y-2 border-t border-line/70 bg-panel-2/40 py-2 pr-3 pl-8 text-sm-dense">
       <p className="break-words whitespace-pre-wrap select-text">{e.message || "—"}</p>
       {e.exception && (
         <div className="relative">
-          <pre className="max-h-80 overflow-auto rounded-md border border-line bg-term p-2 pr-8 font-mono text-[11px] leading-relaxed text-term-fg select-text">{e.exception}</pre>
+          <pre className="max-h-80 overflow-auto rounded-md border border-line bg-term p-2 pr-8 font-mono text-2xs leading-relaxed text-term-fg select-text">{e.exception}</pre>
           <CopyIcon text={e.exception} label="Copy exception" className="absolute top-1.5 right-1.5" />
         </div>
       )}
@@ -643,10 +643,10 @@ function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; on
           <tbody>
             {props.map(([k, v]) => (
               <tr key={k} className="group border-t border-line/60 align-top">
-                <td className="w-48 truncate py-1 pr-3 font-mono text-[11px] text-muted" title={k}>
+                <td className="w-48 truncate py-1 pr-3 font-mono text-2xs text-muted" title={k}>
                   {k}
                 </td>
-                <td className="py-1 font-mono text-[11px] break-all whitespace-pre-wrap select-text">{show(v)}</td>
+                <td className="py-1 font-mono text-2xs break-all whitespace-pre-wrap select-text">{show(v)}</td>
                 <td className="w-14 py-0.5 text-right whitespace-nowrap">
                   <button type="button" className="rounded px-1.5 py-0.5 text-accent opacity-60 group-hover:opacity-100 hover:bg-accent-soft focus-visible:opacity-100" title={`Find ${token(k, v)}`} onClick={() => onToken(token(k, v))}>
                     Find

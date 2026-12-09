@@ -1,9 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Globe, Loader2, Lock, RefreshCw, Rocket, Save, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError, get } from "../../api/client";
+import { ApiError } from "../../api/client";
 import { useServers } from "../../api/hooks";
 import {
   type Preview,
@@ -18,7 +17,7 @@ import {
 } from "../../api/stacks";
 import { nodeName, type Job } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
-import type { Certificate } from "../ingress/types";
+import { useCertificates } from "../../api/ingress";
 import { Badge, Button, CopyButton, Field, Input, Modal, Select } from "../ui";
 import { Designer, MeshToggle, ServicePicker, YamlEditor, startBlocker, useMfaRetry } from "./parts";
 import { DiffView } from "./Revisions";
@@ -54,7 +53,7 @@ export function DeployDialog({ d, revision, onClose, onJobs }: { d: StackDetail;
         {rollback && <p className="rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">Rolling back deploys the older file; the latest revision stays r{d.stack.revision}. Update the stack to make it permanent.</p>}
         {!rollback && <ServicePicker services={services} ticked={ticked} onChange={setTicked} />}
         {!d.preview && <p className="text-xs text-bad">{d.preview_error ?? "The stack has no valid preview; Update it first."}</p>}
-        <label className="flex items-center gap-1.5 text-[13px]">
+        <label className="flex items-center gap-1.5 text-sm-dense">
           <input type="checkbox" checked={pull} onChange={(e) => setPull(e.target.checked)} /> Pull images again (<span className="font-mono text-xs">--pull always</span>)
         </label>
         {blocker && <p className={`rounded-md px-3 py-2 text-xs ${d.preview?.blocked ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn"}`}>{blocker}</p>}
@@ -117,7 +116,7 @@ export function UpdateDialog({ d, onClose, onSaved }: { d: StackDetail; onClose:
       <div className="space-y-3">
         <div className="flex items-center gap-1 border-b border-line">
           {(["edit", "diff", "preview"] as const).map((v) => (
-            <button key={v} type="button" onClick={() => setView(v)} className={`-mb-px border-b-2 px-3 py-1.5 text-[13px] capitalize ${view === v ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
+            <button key={v} type="button" onClick={() => setView(v)} className={`-mb-px border-b-2 px-3 py-1.5 text-sm-dense capitalize ${view === v ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
               {v === "diff" ? `Changes${changed ? "" : " (none)"}` : v}
             </button>
           ))}
@@ -217,7 +216,7 @@ export function DownDialog({ d, node, onClose, onJobs }: { d: StackDetail; node?
   const targets = node ? [node] : d.nodes;
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Take ${d.stack.name} down${node ? ` on ${host(node.server_id)}` : ""}?`}>
-      <div className="space-y-3 text-[13px]">
+      <div className="space-y-3 text-sm-dense">
         <p className="text-muted">
           Runs <span className="font-mono text-xs">docker compose down</span> on {targets.map((n) => host(n.server_id)).join(", ") || "every node"}. The services ({[...new Set(targets.flatMap((n) => n.services))].join(", ") || "all"}) stop and their containers are removed; anything that depends on them loses them. The stack and its revisions stay, so you can deploy it again.
         </p>
@@ -260,7 +259,7 @@ export function ExposeDialog({ d, onClose }: { d: StackDetail; onClose: () => vo
   const toast = useToast();
   const expose = useExposeStack();
   const servers = (useServers().data ?? []).filter((s) => s.status !== "revoked");
-  const certs = useQuery({ queryKey: ["certificates"], queryFn: () => get<Certificate[]>("/api/v1/certificates").then((r) => (Array.isArray(r) ? r : [])).catch(() => [] as Certificate[]), staleTime: 60_000 }).data ?? [];
+  const certs = useCertificates().data ?? [];
   const candidates = (d.preview?.services ?? []).filter((s) => s.ports.some((p) => p.protocol === "tcp" && /^\d+$/.test(p.published)));
   const [service, setService] = useState(candidates.find((c) => c.expose)?.name ?? candidates[0]?.name ?? "");
   const svc = candidates.find((c) => c.name === service);
@@ -284,7 +283,7 @@ export function ExposeDialog({ d, onClose }: { d: StackDetail; onClose: () => vo
   if (created)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} title="Site created">
-        <p className="text-[13px] text-muted">{created}</p>
+        <p className="text-sm-dense text-muted">{created}</p>
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={onClose}>Close</Button>
           <Link to="/ingress" onClick={onClose}>
@@ -299,7 +298,7 @@ export function ExposeDialog({ d, onClose }: { d: StackDetail; onClose: () => vo
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title="Expose via Nginx" description="Creates a Site that proxies a domain to the service's published port. Nothing changes on the edges until you apply the Site." wide>
       {candidates.length === 0 ? (
-        <p className="text-[13px] text-muted">No service publishes a TCP port. Add a port mapping (Update) and deploy first.</p>
+        <p className="text-sm-dense text-muted">No service publishes a TCP port. Add a port mapping (Update) and deploy first.</p>
       ) : (
         <form
           className="space-y-3"
@@ -394,13 +393,13 @@ export function ExposeDialog({ d, onClose }: { d: StackDetail; onClose: () => vo
                 );
               })}
             </div>
-            <p className="text-[11px] text-faint">Without a cluster network the service listens on loopback, so the edge must be the service's own node.</p>
+            <p className="text-2xs text-faint">Without a cluster network the service listens on loopback, so the edge must be the service's own node.</p>
           </fieldset>
           <div className="flex justify-end gap-2">
             <Button type="button" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={!ready || expose.isPending}>
+            <Button type="submit" variant="primary" disabled={!ready || expose.isPending}>
               {expose.isPending ? <Loader2 className="size-4 animate-spin" /> : <Globe className="size-4" />} Create Site
             </Button>
           </div>

@@ -97,7 +97,7 @@ fn query_params() -> BTreeMap<String, Vec<String>> {
 
     for r in build_routes::scan(&dir) {
         let Some(q) = r.query.as_deref() else { continue };
-        let src = std::fs::read_to_string(dir.join(format!("{}.rs", r.module))).unwrap_or_default();
+        let src = build_routes::module_source(&dir, &r.module).unwrap_or_default();
         out.insert(format!("{} {}", r.method, r.path), fields(&src, q, 0));
     }
 

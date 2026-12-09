@@ -689,7 +689,7 @@ Limits the helper keeps:
 ### Output
 
 One JSON line on standard output. Reconstructed from the code
-(`health_exec.rs`). A command that exited with code `1`; `output` is the end
+(`health/exec/`). A command that exited with code `1`; `output` is the end
 of its output as a list of bytes, here `down` and a newline:
 
 ```json

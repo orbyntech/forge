@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useAllEnvironments, useClusters } from "../../api/hooks";
 import { useStackSwarm, useSwarmStacks } from "../../api/swarm";
 import type { Cluster, Service } from "../../api/types";
-import { Input, Select } from "../ui";
+import { Input, Select, useRowKeys } from "../ui";
 import type { Member, Target } from "./types";
 
 type SwarmTarget = Extract<Target, { kind: "swarm" }>;
@@ -122,6 +122,7 @@ export function TargetEditor({
   const byNs = new Map<string, Service[]>();
   for (const a of apps) byNs.set(a.environment_id, [...(byNs.get(a.environment_id) ?? []), a]);
   const set = (i: number, t: Target) => onChange(value.map((x, n) => (n === i ? t : x)));
+  const rowKeys = useRowKeys(value.length);
   const add = (kind: Target["kind"]) => {
     const used = new Set(value.filter((t) => t.kind === "app").map((t) => (t as { service_id: string }).service_id));
     const app = apps.find((a) => !used.has(a.id)) ?? apps[0];
@@ -160,7 +161,7 @@ export function TargetEditor({
       <div className="flex items-end justify-between gap-3">
         <div>
           <div className="text-xs font-medium text-muted">{label}</div>
-          {hint && <div className="text-[11px] text-faint">{hint}</div>}
+          {hint && <div className="text-2xs text-faint">{hint}</div>}
         </div>
         <div className="flex shrink-0 gap-1">
           {(Object.keys(KINDS) as Target["kind"][]).map((k) => {
@@ -198,8 +199,8 @@ export function TargetEditor({
             const r = resolves(t);
             const warn = r === "unknown service" || r === "unknown node" || r === "unknown cluster" || r.startsWith("not placed") || r === "use host:port";
             return (
-              <div key={i} className="flex flex-wrap items-center gap-2 px-2 py-1.5 sm:flex-nowrap">
-                <span className={`inline-flex w-[76px] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${K.tone}`}>
+              <div key={rowKeys.keys[i]} className="flex flex-wrap items-center gap-2 px-2 py-1.5 sm:flex-nowrap">
+                <span className={`inline-flex w-[76px] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium ${K.tone}`}>
                   <K.icon className="size-3" /> {K.label}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -248,11 +249,14 @@ export function TargetEditor({
                   </div>
                 )}
                 {r && (
-                  <span className={`inline-flex shrink-0 items-center gap-1 text-[11px] ${warn ? "text-warn" : "text-faint"}`}>
+                  <span className={`inline-flex shrink-0 items-center gap-1 text-2xs ${warn ? "text-warn" : "text-faint"}`}>
                     <ArrowRight className="size-3" /> {r}
                   </span>
                 )}
-                <button type="button" aria-label="Remove target" className="ml-auto shrink-0 rounded p-1 text-faint hover:bg-panel-2 hover:text-bad" onClick={() => onChange(value.filter((_, n) => n !== i))}>
+                <button type="button" aria-label="Remove target" className="ml-auto shrink-0 rounded p-1 text-faint hover:bg-panel-2 hover:text-bad" onClick={() => {
+                    rowKeys.removed(i);
+                    onChange(value.filter((_, n) => n !== i));
+                  }}>
                   <X className="size-3.5" />
                 </button>
               </div>

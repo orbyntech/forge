@@ -184,7 +184,7 @@ async fn an_unreadable_pin_file_fails_closed() {
     std::fs::write(paths.pins(), vec![b'#'; 70 * 1024]).unwrap();
 
     // A switch changes the announcement; pinning it reads the broken file.
-    h.app.state.agent_keys.rotate(h.app.state.clock.now(), forge_server::agent_keys::RotateMode::Now).await.unwrap();
+    h.app.state.agent_keys.rotate(h.app.state.clock.now(), forge_nodes::agent_keys::RotateMode::Now).await.unwrap();
     until(60, "the pin-file report", async || {
         std::fs::read_to_string(paths.link_error()).is_ok_and(|e| e.contains("cannot be used"))
     })

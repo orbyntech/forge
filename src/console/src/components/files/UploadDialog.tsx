@@ -152,7 +152,7 @@ export async function filesFromDrop(dt: DataTransfer): Promise<{ file: File; rel
       out.push({ file, rel: prefix + entry.name });
     } else if (entry.isDirectory) {
       const reader = (entry as FileSystemDirectoryEntry).createReader();
-      let batch: FileSystemEntry[] = [];
+      let batch: FileSystemEntry[];
       do {
         batch = await new Promise<FileSystemEntry[]>((res, rej) => reader.readEntries(res, rej));
         for (const child of batch) await walk(child, `${prefix}${entry.name}/`);
@@ -243,7 +243,7 @@ export function UploadDialog({
           className={`grid cursor-pointer place-items-center gap-1 rounded-lg border border-dashed px-4 py-6 text-center transition outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${over ? "border-accent bg-accent-soft" : "border-line-strong hover:border-accent hover:bg-panel-2"}`}
         >
           <Upload className="size-4 text-muted" />
-          <span className="text-[13px]">
+          <span className="text-sm-dense">
             Drop files or folders here, or <span className="font-medium text-accent underline underline-offset-2">choose files</span>
           </span>
           <span className="text-faint">Uploads start right away. Existing files are never overwritten.</span>
@@ -253,7 +253,7 @@ export function UploadDialog({
             <FolderUp className="size-4" /> Upload a folder…
           </Button>
           {items.length > 0 && (
-            <span className="font-mono text-[11px] text-muted tabular-nums">
+            <span className="font-mono text-2xs text-muted tabular-nums">
               {sum.pending ? `${sum.pending} in progress · ${sum.pct}%` : sum.failed ? `${sum.failed} failed` : "All done"}
             </span>
           )}
@@ -315,7 +315,7 @@ function UploadRow({ item: x, queue }: { item: UploadItem; queue: UploadQueue })
         <span className="min-w-0 flex-1 truncate font-mono text-[12px] select-text" title={x.dest}>
           {x.name}
         </span>
-        <span className="shrink-0 font-mono text-[11px] text-muted tabular-nums">{bytes(x.total)}</span>
+        <span className="shrink-0 font-mono text-2xs text-muted tabular-nums">{bytes(x.total)}</span>
         {x.status === "failed" && (
           <IconButton label={`Retry ${x.name}`} onClick={() => queue.retry(x.id)}>
             <RotateCcw className="size-3.5" />
@@ -329,8 +329,8 @@ function UploadRow({ item: x, queue }: { item: UploadItem; queue: UploadQueue })
         <div className="h-1 w-28 shrink-0 overflow-hidden rounded bg-panel-2" role="progressbar" aria-label={`${x.name} progress`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <div className={`h-full transition-[width] ${tone}`} style={{ width: `${pct}%` }} />
         </div>
-        <span className="w-9 shrink-0 text-right font-mono text-[11px] tabular-nums">{x.status === "queued" ? "—" : `${pct}%`}</span>
-        <span className={`min-w-0 flex-1 truncate font-mono text-[11px] tabular-nums ${x.status === "failed" ? "text-bad" : "text-muted"}`} title={detail}>
+        <span className="w-9 shrink-0 text-right font-mono text-2xs tabular-nums">{x.status === "queued" ? "—" : `${pct}%`}</span>
+        <span className={`min-w-0 flex-1 truncate font-mono text-2xs tabular-nums ${x.status === "failed" ? "text-bad" : "text-muted"}`} title={detail}>
           {detail}
         </span>
       </div>

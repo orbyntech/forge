@@ -32,8 +32,9 @@ use forge_proto::messages::{CommandBody, SignedCommand};
 use prost::Message;
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AgentError, AgentResult};
 use crate::helper::HelperRequest;
-use crate::self_update::{HELPER_STATE, ensure_private_dir, read_nofollow, write_nofollow};
+use crate::updates::self_update::{HELPER_STATE, ensure_private_dir, read_nofollow, write_nofollow};
 
 const PIN: &str = "pin.json";
 const SEEN: &str = "seen.json";
@@ -66,21 +67,24 @@ pub struct Pin {
 }
 
 /// The pin from the agent's `identity.json`.
-pub fn pin_from_agent(agent_dir: &Path, source: &str) -> Result<Pin, String> {
-    let raw = read_nofollow(&agent_dir.join("identity.json"), MAX_FILE)
-        .ok_or_else(|| format!("{}/identity.json: not readable (is the node enrolled?)", agent_dir.display()))?;
-    let id: crate::config::AgentIdentity = serde_json::from_slice(&raw).map_err(|e| format!("identity.json: {e}"))?;
+pub fn pin_from_agent(agent_dir: &Path, source: &str) -> AgentResult<Pin> {
+    let raw = read_nofollow(&agent_dir.join("identity.json"), MAX_FILE).ok_or_else(|| {
+        AgentError::not_found(format!("{}/identity.json: not readable (is the node enrolled?)", agent_dir.display()))
+    })?;
+    let id: crate::config::AgentIdentity =
+        serde_json::from_slice(&raw).map_err(|e| AgentError::invalid(format!("identity.json: {e}")))?;
+
     if forge_secrets::crypto::b64url_decode(&id.command_public_key).is_none_or(|k| k.len() != 32) {
-        return Err("identity.json: the command key is not an Ed25519 key".into());
+        return Err(AgentError::invalid("identity.json: the command key is not an Ed25519 key"));
     }
 
     Ok(Pin { server_id: id.server_id, command_public_key: id.command_public_key, source: source.into() })
 }
 
 /// Writes the pin into the helper's root-only folder (replacing an old one).
-pub fn save_pin(dir: &Path, pin: &Pin) -> Result<(), String> {
+pub fn save_pin(dir: &Path, pin: &Pin) -> AgentResult<()> {
     ensure_private_dir(dir)?;
-    write_nofollow(&dir.join(PIN), &serde_json::to_vec_pretty(pin).map_err(|e| e.to_string())?)
+    write_nofollow(&dir.join(PIN), &serde_json::to_vec_pretty(pin).map_err(AgentError::from)?)
 }
 
 pub fn load_pin(dir: &Path) -> Option<Pin> {
@@ -166,10 +170,12 @@ impl Trust {
 
     /// Turns a request from the agent into the request the helper runs, or
     /// refuses it.
-    pub fn admit(&self, req: HelperRequest, now: Timestamp) -> Result<HelperRequest, String> {
+    pub fn admit(&self, req: HelperRequest, now: Timestamp) -> AgentResult<HelperRequest> {
         let HelperRequest::Signed { command } = req else {
             if self.verifier.is_some() && !req.allowed_unsigned() {
-                return Err("refused: privileged requests must be commands signed by Forge (D-068)".into());
+                return Err(AgentError::denied(
+                    "refused: privileged requests must be commands signed by Forge (D-068)",
+                ));
             }
 
             // Without a pin the agent is trusted as before, but the time of
@@ -182,29 +188,31 @@ impl Trust {
             });
         };
 
-        let raw =
-            forge_secrets::crypto::b64url_decode(&command).ok_or("refused: the signed command is not base64url")?;
-        let signed = SignedCommand::decode(raw.as_slice()).map_err(|_| "refused: malformed signed command")?;
+        let raw = forge_secrets::crypto::b64url_decode(&command)
+            .ok_or_else(|| AgentError::denied("refused: the signed command is not base64url"))?;
+        let signed = SignedCommand::decode(raw.as_slice())
+            .map_err(|_| AgentError::denied("refused: malformed signed command"))?;
 
         let body = match &self.verifier {
             Some(v) => {
-                let body = v.verify(&signed, now).map_err(|e| format!("refused: {e}"))?;
+                let body = v.verify(&signed, now).map_err(|e| AgentError::denied(format!("refused: {e}")))?;
                 self.remember(v, &body);
                 body
             }
             // No pin: the agent verified it; nothing more to check here.
-            None => CommandBody::decode(signed.body.as_slice()).map_err(|_| "refused: malformed command")?,
+            None => CommandBody::decode(signed.body.as_slice())
+                .map_err(|_| AgentError::denied("refused: malformed command"))?,
         };
 
         let issued_at_ms = body.issued_at_ms;
-        let cmd = body.command.ok_or("refused: empty command")?;
-        let req =
-            HelperRequest::from_command(&cmd)?.ok_or_else(|| format!("refused: `{}` needs no helper", cmd.name()))?;
+        let cmd = body.command.ok_or_else(|| AgentError::denied("refused: empty command"))?;
+        let req = HelperRequest::from_command(&cmd)?
+            .ok_or_else(|| AgentError::denied(format!("refused: `{}` needs no helper", cmd.name())))?;
 
         // A container shell runs code as root's Docker client: only a helper
         // that verified the signature itself may start one (D-114).
         if self.verifier.is_none() && matches!(req, HelperRequest::ContainerExec { .. }) {
-            return Err("refused: container shells need a pinned helper (re-enroll the node)".into());
+            return Err(AgentError::denied("refused: container shells need a pinned helper (re-enroll the node)"));
         }
 
         // A health policy carries the time Forge issued it, from the signed
@@ -216,8 +224,8 @@ impl Trust {
     }
 
     /// Writes every remembered id to `seen.json` (fsync) and starts a new log.
-    fn compact(&self, v: &CommandVerifier) -> Result<(), String> {
-        let raw = serde_json::to_vec(&v.remembered()).map_err(|e| e.to_string())?;
+    fn compact(&self, v: &CommandVerifier) -> AgentResult<()> {
+        let raw = serde_json::to_vec(&v.remembered()).map_err(AgentError::from)?;
         write_nofollow(&self.dir.join(SEEN), &raw)?;
         let _ = std::fs::remove_file(self.dir.join(SEEN_LOG));
 
@@ -287,7 +295,7 @@ fn read_log_tail(path: &Path, max: u64) -> Option<(Vec<u8>, bool)> {
 }
 
 /// Appends to a root-only file without following a link at it.
-fn append_nofollow(path: &Path, data: &[u8]) -> Result<(), String> {
+fn append_nofollow(path: &Path, data: &[u8]) -> AgentResult<()> {
     use std::io::Write as _;
     let mut opts = std::fs::OpenOptions::new();
     opts.append(true).create(true);
@@ -296,9 +304,9 @@ fn append_nofollow(path: &Path, data: &[u8]) -> Result<(), String> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600).custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or(0));
     }
-    let mut f = opts.open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut f = opts.open(path).map_err(|e| AgentError::io(path.display().to_string(), e))?;
 
-    f.write_all(data).map_err(|e| format!("{}: {e}", path.display()))
+    f.write_all(data).map_err(|e| AgentError::io(path.display().to_string(), e))
 }
 
 /// The helper's root-only folder.
@@ -358,7 +366,7 @@ mod tests {
         let restarted = Trust::open(state.path(), agent.path(), true, NOW);
 
         for c in [&cmds[0], &cmds[COMPACT_EVERY - 1], &cmds[COMPACT_EVERY + 4]] {
-            assert!(restarted.admit(c.clone(), NOW).unwrap_err().contains("replay"));
+            assert!(restarted.admit(c.clone(), NOW).unwrap_err().to_string().contains("replay"));
         }
     }
 
@@ -394,7 +402,10 @@ mod tests {
         let restarted = Trust::open(state.path(), agent.path(), true, later);
 
         for c in &new[1090..] {
-            assert!(restarted.admit(c.clone(), later).unwrap_err().contains("replay"), "the newest are remembered");
+            assert!(
+                restarted.admit(c.clone(), later).unwrap_err().to_string().contains("replay"),
+                "the newest are remembered"
+            );
         }
 
         // Expired entries are not restored; the newest of duplicates wins.
@@ -434,12 +445,18 @@ mod tests {
         let restarted = Trust::open(state.path(), agent.path(), true, NOW);
 
         for c in &cmds {
-            assert!(restarted.admit(c.clone(), NOW).unwrap_err().contains("replay"), "the newest are remembered");
+            assert!(
+                restarted.admit(c.clone(), NOW).unwrap_err().to_string().contains("replay"),
+                "the newest are remembered"
+            );
         }
 
         assert!(std::fs::metadata(&log).map_or(true, |m| m.len() < 4096), "compacted at start");
         let again = Trust::open(state.path(), agent.path(), true, NOW);
-        assert!(again.admit(cmds[0].clone(), NOW).unwrap_err().contains("replay"), "kept by the compaction");
+        assert!(
+            again.admit(cmds[0].clone(), NOW).unwrap_err().to_string().contains("replay"),
+            "kept by the compaction"
+        );
     }
 
     /// Review of #15: a compaction that cannot write keeps recording in the
@@ -463,7 +480,7 @@ mod tests {
         let restarted = Trust::open(state.path(), agent.path(), true, NOW);
 
         for c in [&cmds[0], &cmds[COMPACT_EVERY + 4]] {
-            assert!(restarted.admit(c.clone(), NOW).unwrap_err().contains("replay"), "kept in the log");
+            assert!(restarted.admit(c.clone(), NOW).unwrap_err().to_string().contains("replay"), "kept in the log");
         }
 
         std::fs::remove_dir_all(state.path().join(SEEN)).unwrap();
@@ -492,18 +509,20 @@ mod tests {
         // Replayed: refused, also after a restart of the helper.
         let replay = signed(&forge, "srv-1", list_root());
         assert!(trust.admit(replay.clone(), NOW).is_ok());
-        assert!(trust.admit(replay.clone(), NOW).unwrap_err().contains("replay"));
+        assert!(trust.admit(replay.clone(), NOW).unwrap_err().to_string().contains("replay"));
         let restarted = Trust::open(state.path(), agent.path(), true, NOW);
-        assert!(restarted.admit(replay, NOW).unwrap_err().contains("replay"));
+        assert!(restarted.admit(replay, NOW).unwrap_err().to_string().contains("replay"));
 
         // Signed by someone else, or for another node: refused.
         let attacker = CommandSigner::generate().unwrap();
-        assert!(trust.admit(signed(&attacker, "srv-1", list_root()), NOW).unwrap_err().contains("signature"));
+        assert!(
+            trust.admit(signed(&attacker, "srv-1", list_root()), NOW).unwrap_err().to_string().contains("signature")
+        );
         assert!(trust.admit(signed(&forge, "srv-2", list_root()), NOW).is_err());
 
         // Plain requests are refused once pinned; the agent's confirmation is not.
         let plain = HelperRequest::parse(r#"{"op":"fabric","fabric":{"op":"status","iface":"forge01a1d3"}}"#).unwrap();
-        assert!(trust.admit(plain, NOW).unwrap_err().contains("signed by Forge"));
+        assert!(trust.admit(plain, NOW).unwrap_err().to_string().contains("signed by Forge"));
         assert!(trust.admit(HelperRequest::ConfirmUpdate {}, NOW).is_ok());
 
         // A command the agent runs itself never reaches the helper.
@@ -544,7 +563,13 @@ mod tests {
         let attacker = CommandSigner::generate().unwrap();
         assert!(trust.admit(signed(&attacker, "srv-1", health(spec("db"))), NOW).is_err());
         assert!(trust.admit(signed(&forge, "srv-2", health(spec("db"))), NOW).is_err());
-        assert!(trust.admit(signed(&forge, "srv-1", health(spec("Not A Name"))), NOW).unwrap_err().contains("invalid"));
+        assert!(
+            trust
+                .admit(signed(&forge, "srv-1", health(spec("Not A Name"))), NOW)
+                .unwrap_err()
+                .to_string()
+                .contains("invalid")
+        );
 
         // The agent cannot hand the helper a policy of its own, whatever
         // time of issue it claims.
@@ -553,7 +578,7 @@ mod tests {
             spec("db")
         ))
         .unwrap();
-        assert!(trust.admit(plain.clone(), NOW).unwrap_err().contains("signed by Forge"));
+        assert!(trust.admit(plain.clone(), NOW).unwrap_err().to_string().contains("signed by Forge"));
 
         // An unpinned helper trusts the agent as before, but not its clock.
         let none = tempfile::tempdir().unwrap();
@@ -629,7 +654,7 @@ mod tests {
         // Unpinned: refused even though it is signed.
         let unpinned = Trust::open(tempfile::tempdir().unwrap().path(), tempfile::tempdir().unwrap().path(), true, NOW);
         assert!(unpinned.pinned().is_none());
-        let e = unpinned.admit(signed(&forge, "srv-1", shell()), NOW).unwrap_err();
+        let e = unpinned.admit(signed(&forge, "srv-1", shell()), NOW).unwrap_err().to_string();
         assert!(e.contains("pinned helper"), "{e}");
 
         // Pinned: admitted from Forge's signature, with the limits it signed.
@@ -660,5 +685,30 @@ mod tests {
         assert!(trust.pinned().is_none());
         let plain = HelperRequest::parse(r#"{"op":"fabric","fabric":{"op":"status","iface":"forge01a1d3"}}"#).unwrap();
         assert!(trust.admit(plain, NOW).is_ok());
+    }
+
+    /// The helper's refusals, as the agent passes them on to Forge.
+    #[test]
+    fn admission_refusals_are_pinned() {
+        let forge = CommandSigner::generate().unwrap();
+        let agent = enrolled(&forge);
+        let state = tempfile::tempdir().unwrap();
+        let trust = Trust::open(state.path(), agent.path(), true, NOW);
+        let refusal = |r: HelperRequest| trust.admit(r, NOW).unwrap_err().to_string();
+
+        let plain = HelperRequest::parse(r#"{"op":"fabric","fabric":{"op":"status","iface":"forge01a1d3"}}"#).unwrap();
+        assert_eq!(refusal(plain), "refused: privileged requests must be commands signed by Forge (D-068)");
+        assert_eq!(
+            refusal(HelperRequest::Signed { command: "!".into() }),
+            "refused: the signed command is not base64url"
+        );
+        assert_eq!(refusal(HelperRequest::Signed { command: "AAAA".into() }), "refused: malformed signed command");
+        assert_eq!(refusal(signed(&forge, "srv-1", Command::Ping(Ping {}))), "refused: `ping` needs no helper");
+
+        let policy = crate::policy::LocalPolicy::new(&[]);
+        assert_eq!(
+            policy.check(&Command::Ping(Ping {})).unwrap_err().to_string(),
+            "command `ping` is not allowed by this agent's local policy"
+        );
     }
 }

@@ -1,0 +1,99 @@
+//! Limits and helpers shared by the tunnel handlers.
+
+use std::time::Duration;
+
+use axum::http::{HeaderMap, StatusCode};
+use forge_core::*;
+use serde_json::{Value, json};
+
+use crate::api::areas::Remote;
+use crate::auth::{Caller, SignIn};
+use crate::error::{ApiError, ApiResult};
+use crate::request_origin::RequestOrigin;
+use forge_remote::tunnels::{Limits, Refusal};
+
+/// How often a tunnel re-checks its owner's access.
+pub(crate) const RECHECK: Duration = Duration::from_secs(15);
+/// Largest WebSocket frame accepted from the CLI.
+pub(crate) const MAX_FRAME: usize = 256 * 1024;
+/// Rows the history list returns at most.
+pub(crate) const HISTORY_LIMIT: u32 = 200;
+/// The control socket sleeps at most this long before re-reading the expiry
+/// (a never-expiring tunnel has no finite deadline).
+pub(crate) const MAX_SLEEP: Duration = Duration::from_secs(24 * 3600);
+
+pub(crate) fn limits(state: &Remote) -> Limits {
+    let t = &state.tunnel_settings;
+    Limits {
+        per_user: t.max_per_user as usize,
+        per_node: t.max_connections_per_node as usize,
+        global: t.max_connections as usize,
+    }
+}
+
+pub(crate) fn refusal(r: &Refusal) -> ApiError {
+    match r {
+        Refusal::Gone => ApiError::not_found("no open tunnel with this id"),
+        _ => ApiError::new(StatusCode::CONFLICT, crate::error_codes::TUNNEL_LIMIT, r.to_string()),
+    }
+}
+
+/// `expires_at` for JSON: `null` when it never expires.
+pub(crate) fn expiry_json(t: Timestamp) -> Value {
+    if t >= NEVER_EXPIRES { Value::Null } else { json!(t.0) }
+}
+
+/// `[tunnels]` as clients need it (`GET /settings`, the lists).
+#[must_use]
+pub fn settings_view(t: &crate::config::TunnelSettings) -> Value {
+    json!({
+        "allow_never_expiry": t.allow_never_expiry,
+        "default_lifetime_minutes": t.default_lifetime_hours * 60,
+        "max_lifetime_minutes": t.max_lifetime_hours * 60,
+        "max_per_user": t.max_per_user,
+    })
+}
+
+/// The checks every tunnel request makes: a person (no AI connector), and
+/// the Origin guard for WebSockets.
+pub(crate) fn person(caller: &Caller, origin: &RequestOrigin, headers: &HeaderMap, state: &Remote) -> ApiResult<()> {
+    if caller.session.session.connection_id.is_some() {
+        return Err(ApiError::forbidden("AI connectors cannot open port tunnels"));
+    }
+
+    if !state.origins.ok(origin, headers) {
+        return Err(ApiError::forbidden("origin not allowed"));
+    }
+
+    Ok(())
+}
+
+/// A `{"type": "refresh", "token": "<access token>"}` frame: the session the
+/// token names, when it is a live sign-in of the same user with the same
+/// second-factor state. Returns its id.
+pub(crate) async fn refreshed(state: &Remote, caller: &Caller, text: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    if v["type"] != "refresh" {
+        return None;
+    }
+
+    let token = v["token"].as_str().filter(|t| t.len() <= 512)?;
+    let hash = forge_secrets::crypto::sha256_hex(token.as_bytes());
+
+    // Fails closed: a failed read refuses the refresh.
+    let s = state.tunnel_service.session(&hash).await.ok()??;
+    let same = s.user_id == caller.session.user.id
+        && s.expires_at > state.clock.now()
+        && s.connection_id.is_none()
+        && s.mfa == caller.session.session.mfa;
+
+    same.then_some(hash)
+}
+
+/// The owner's session or API key still exists.
+pub(crate) async fn session_alive(state: &Remote, caller: &Caller, session: &SignIn) -> bool {
+    match session {
+        SignIn::ApiKey(key) => state.tunnel_service.key_alive(caller.session.user.id, key).await,
+        SignIn::Session(hash) => state.tunnel_service.session_alive(hash).await,
+    }
+}

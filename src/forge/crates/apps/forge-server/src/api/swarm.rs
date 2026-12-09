@@ -1,7 +1,7 @@
 //! Docker Swarm in Swarm clusters (D-154): the swarm, its members, and node
 //! changes. Joins and leaves are `swarm.member` jobs; node changes and token
 //! rotation run through a manager at once. Logic lives in
-//! [`crate::swarm::SwarmService`]; these handlers parse, authorize, call,
+//! [`forge_nodes::swarm::SwarmService`]; these handlers parse, authorize, call,
 //! audit and respond.
 
 use std::collections::BTreeMap;
@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+pub use forge_api_types::swarm::JoinInput;
 use forge_catalog::swarm::{Availability, SwarmNode};
 use forge_core::model::{Job, NewJob};
 use forge_core::swarm::MemberRole;
@@ -16,13 +17,13 @@ use forge_core::{Action, ClusterId, ServerId, ServiceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::clusters::cluster_ref;
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::swarm::{InitSettings, KIND, MemberAction, Payload};
 use crate::jobs::swarm_service::ServiceAction;
-use crate::state::AppState;
-use crate::swarm::{NodeChange, SwarmView};
+use forge_core::EntityRef;
+use forge_nodes::jobs::swarm::{InitSettings, KIND, MemberAction, Payload};
+use forge_nodes::swarm::{NodeChange, SwarmView, TokenRotation};
 
 pub const AUDIT_JOIN: &str = "swarm.member.join";
 pub const AUDIT_LEAVE: &str = "swarm.member.leave";
@@ -30,30 +31,12 @@ pub const AUDIT_NODE_UPDATE: &str = "swarm.node.update";
 pub const AUDIT_TOKENS_ROTATE: &str = "swarm.tokens.rotate";
 
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<SwarmView>> {
-    caller.authorize(Action::View, cluster_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::cluster(id)).await?;
     Ok(Json(state.swarm.view(id, &caller.principal().to_string()).await?))
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct JoinInput {
-    #[schemars(with = "String")]
-    pub server_id: ServerId,
-    /// `manager` or `worker`; the first node is always a manager.
-    #[schemars(with = "String")]
-    pub role: MemberRole,
-    /// IP address or interface other nodes reach this one on.
-    #[serde(default)]
-    pub advertise_addr: Option<String>,
-    /// Overlay address pools (CIDR), first node only.
-    #[serde(default)]
-    pub default_addr_pool: Vec<String>,
-    /// Lock manager keys at rest, first node only.
-    #[serde(default)]
-    pub autolock: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -63,14 +46,14 @@ pub struct JoinStarted {
     pub installs: Vec<Job>,
 }
 
-async fn submit(state: &AppState, caller: &Caller, cluster: ClusterId, p: &Payload) -> ApiResult<Job> {
+async fn submit(state: &NodesArea, caller: &Caller, cluster: ClusterId, p: &Payload) -> ApiResult<Job> {
     let ws = state.swarm.swarm_cluster(cluster).await?.workspace_id;
     Ok(state
         .jobs
         .submit(NewJob {
             kind: KIND.into(),
             workspace_id: Some(ws),
-            resource: cluster_ref(cluster),
+            resource: EntityRef::cluster(cluster),
             principal: caller.principal(),
             context: caller.ctx(),
             idempotency_key: None,
@@ -81,10 +64,10 @@ async fn submit(state: &AppState, caller: &Caller, cluster: ClusterId, p: &Paylo
 }
 
 pub async fn join(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
-    Json(req): Json<JoinInput>,
+    Json(req): Json<forge_api_types::swarm::JoinInput>,
 ) -> ApiResult<(StatusCode, Json<JoinStarted>)> {
     Ok((StatusCode::ACCEPTED, Json(start_join(&state, &caller, id, req).await?)))
 }
@@ -92,12 +75,12 @@ pub async fn join(
 /// Checks, authorizes and starts a join (also used when a node is assigned
 /// to a Swarm cluster with a swarm role).
 pub(super) async fn start_join(
-    state: &AppState,
+    state: &NodesArea,
     caller: &Caller,
     id: ClusterId,
     req: JoinInput,
 ) -> ApiResult<JoinStarted> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
 
     // Validated like the node will: address and pools.
     forge_catalog::swarm::SwarmOp::Init {
@@ -138,7 +121,7 @@ pub(super) async fn start_join(
     caller
         .audit(
             AUDIT_JOIN,
-            &cluster_ref(id),
+            &EntityRef::cluster(id),
             None,
             json!({ "server_id": req.server_id, "role": req.role.as_str(), "job_id": job.id }),
         )
@@ -155,12 +138,12 @@ pub struct LeaveQuery {
 }
 
 pub async fn leave(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, server)): Path<(ClusterId, ServerId)>,
     Query(q): Query<LeaveQuery>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let m = state.swarm.check_leave(id, server, q.force).await?;
     let payload = Payload {
         cluster_id: id,
@@ -173,7 +156,12 @@ pub async fn leave(
     };
     let job = submit(&state, &caller, id, &payload).await?;
     caller
-        .audit(AUDIT_LEAVE, &cluster_ref(id), None, json!({ "server_id": server, "force": q.force, "job_id": job.id }))
+        .audit(
+            AUDIT_LEAVE,
+            &EntityRef::cluster(id),
+            None,
+            json!({ "server_id": server, "force": q.force, "job_id": job.id }),
+        )
         .await;
 
     Ok((StatusCode::ACCEPTED, Json(job)))
@@ -193,12 +181,12 @@ pub struct NodeInput {
 }
 
 pub async fn update_node(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, server)): Path<(ClusterId, ServerId)>,
     Json(req): Json<NodeInput>,
 ) -> ApiResult<Json<SwarmNode>> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let details = json!({
         "server_id": server,
         "role": req.role.map(MemberRole::as_str),
@@ -208,11 +196,11 @@ pub async fn update_node(
     let change = NodeChange { role: req.role, availability: req.availability, labels: req.labels };
     match state.swarm.update_node(id, server, &caller.principal().to_string(), change).await {
         Ok(node) => {
-            caller.audit(AUDIT_NODE_UPDATE, &cluster_ref(id), None, details).await;
+            caller.audit(AUDIT_NODE_UPDATE, &EntityRef::cluster(id), None, details).await;
             Ok(Json(node))
         }
         Err(e) => {
-            caller.audit_failed(AUDIT_NODE_UPDATE, &cluster_ref(id), None, details, &e.to_string()).await;
+            caller.audit_failed(AUDIT_NODE_UPDATE, &EntityRef::cluster(id), None, details, &e.to_string()).await;
             Err(e.into())
         }
     }
@@ -227,21 +215,30 @@ pub struct RotateInput {
 }
 
 pub async fn rotate_tokens(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
     Json(req): Json<RotateInput>,
 ) -> ApiResult<StatusCode> {
-    caller.authorize(Action::SwarmManage, cluster_ref(id)).await?;
+    caller.authorize(Action::SwarmManage, EntityRef::cluster(id)).await?;
     let details = json!({ "worker": req.worker, "manager": req.manager });
 
-    if let Err(e) = state.swarm.rotate_tokens(id, &caller.principal().to_string(), req.worker, req.manager).await {
-        caller.audit_failed(AUDIT_TOKENS_ROTATE, &cluster_ref(id), None, details, &e.to_string()).await;
+    if let Err(e) = state
+        .swarm
+        .rotate_tokens(id, &caller.principal().to_string(), TokenRotation { worker: req.worker, manager: req.manager })
+        .await
+    {
+        caller.audit_failed(AUDIT_TOKENS_ROTATE, &EntityRef::cluster(id), None, details, &e.to_string()).await;
         return Err(e.into());
     }
 
     caller
-        .audit(AUDIT_TOKENS_ROTATE, &cluster_ref(id), None, json!({ "worker": req.worker, "manager": req.manager }))
+        .audit(
+            AUDIT_TOKENS_ROTATE,
+            &EntityRef::cluster(id),
+            None,
+            json!({ "worker": req.worker, "manager": req.manager }),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)
@@ -252,9 +249,13 @@ pub async fn rotate_tokens(
 pub const AUDIT_SERVICE: &str = "swarm.service";
 
 /// The Swarm cluster of a service, or `422` when it is not in one.
-async fn service_cluster(state: &AppState, app: &forge_core::model::Service) -> ApiResult<ClusterId> {
+async fn service_cluster(state: &NodesArea, app: &forge_core::model::Service) -> ApiResult<ClusterId> {
     state.swarm.swarm_of_environment(app.environment_id).await?.ok_or_else(|| {
-        ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", "this service is not in a Docker Swarm cluster")
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            crate::error_codes::INVALID,
+            "this service is not in a Docker Swarm cluster",
+        )
     })
 }
 
@@ -271,7 +272,7 @@ pub struct ServiceSwarmView {
 }
 
 pub async fn service_get(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<ServiceSwarmView>> {
@@ -301,7 +302,7 @@ pub async fn service_get(
 
 /// Starts a `swarm.service` job for `app` (also used by Deploy).
 pub(super) async fn start_service_action(
-    state: &AppState,
+    state: &NodesArea,
     caller: &Caller,
     app: &forge_core::model::Service,
     action: ServiceAction,
@@ -378,7 +379,7 @@ pub struct ServiceActionInput {
 }
 
 pub async fn service_action(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(req): Json<ServiceActionInput>,
@@ -413,7 +414,7 @@ const fn tail() -> u32 {
 }
 
 pub async fn service_logs(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Query(q): Query<LogsQuery>,

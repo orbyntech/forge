@@ -9,10 +9,11 @@
 //!   hub and the plugin host, so every enforcement point applies identical
 //!   rules.
 
+mod access_policy;
 mod authorizer;
 mod engine;
 
-pub use authorizer::{CedarAuthorizer, MFA_REQUIRED_PREFIX};
+pub use authorizer::CedarAuthorizer;
 pub use engine::{AuthzError, Decision, PolicyEngine};
 
 /// The Cedar schema source, embedded at build time.

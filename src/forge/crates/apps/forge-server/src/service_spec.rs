@@ -144,14 +144,7 @@ pub fn injects_log_key(app: &Service) -> bool {
     app.spec.get(INJECT_LOG_KEY).and_then(Value::as_bool) == Some(true)
 }
 
-/// The stored spec key of [`AppInput::collect_logs`].
-pub const COLLECT_LOGS: &str = "collect_logs";
-
-/// Whether nodes collect `app`'s console output, journal and log files.
-#[must_use]
-pub fn collects_logs(app: &Service) -> bool {
-    app.spec.get(COLLECT_LOGS).and_then(Value::as_bool) == Some(true)
-}
+pub use forge_core::logs::{COLLECT_LOGS, collects_logs};
 
 /// Copies the settings a deployment template has no field for
 /// ([`INJECT_LOG_KEY`], [`COLLECT_LOGS`]) from the stored service `from`
@@ -282,7 +275,7 @@ pub fn apply_input(
         }
     }
 
-    app.runtime = input.runtime;
+    app.runtime = forge_core::model::ServiceRuntime::from_name(&input.runtime);
     app.env = env;
 
     // The health policy has its own endpoint (`PUT /services/{id}/health`)
@@ -295,7 +288,7 @@ pub fn apply_input(
         None => app.spec.get(SPEC_KEY).cloned().filter(|v| !v.is_null()),
     };
 
-    let mesh = (input.mesh == Some(false) && app.runtime == "container").then_some(false);
+    let mesh = (input.mesh == Some(false) && app.runtime == forge_core::model::Runtime::Container).then_some(false);
     let stored = StoredSpec {
         environment: ns_slug,
         command: input.command.trim(),

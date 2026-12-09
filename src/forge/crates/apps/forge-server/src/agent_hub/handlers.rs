@@ -30,18 +30,16 @@ pub(super) async fn ca(State(state): State<AppState>) -> Response {
     ([(header::CONTENT_TYPE, "application/x-pem-file")], state.ca.cert_pem().to_owned()).into_response()
 }
 
-/// Enrollment attempts per client address per minute.
-const ENROLL_PER_MINUTE: usize = 20;
-
 pub(super) async fn enroll(
     State(state): State<AppState>,
     Extension(PeerAddr(addr)): Extension<PeerAddr>,
     body: Bytes,
 ) -> Response {
-    // Before any lookup or audit row: an address gets a few tries a minute.
+    // Before any lookup or audit row: an address gets a few tries a minute
+    // (`[security.rate_limit] enroll_per_minute`, 20 by default).
     if !state.enroll_attempts.allow(
-        &crate::rate_limit::client_key(addr.ip()),
-        ENROLL_PER_MINUTE,
+        &forge_core::client_address::client_key(addr.ip()),
+        usize::try_from(state.config.security.rate_limit.enroll_per_minute).unwrap_or(usize::MAX),
         std::time::Duration::from_secs(60),
     ) {
         return reject(StatusCode::TOO_MANY_REQUESTS, "too many enrollment attempts; try again in a minute");
@@ -126,14 +124,14 @@ pub(super) async fn enroll(
 
     // Give the new member a fabric address in its cluster.
     if let Some(c) = cluster_id
-        && let Err(e) = crate::api::fabric::reallocate(&state, c).await
+        && let Err(e) = crate::api::fabric::reallocate(&state.nodes, c).await
     {
         tracing::warn!(error = ?e, cluster = %c, "could not plan the fabric address of a new node");
     }
 
     // Existing members add the new node as soon as it reports its key (#24).
     if let Some(c) = cluster_id {
-        crate::api::fabric_reconcile::membership_changed(&state, &[c]).await;
+        state.nodes.fabric_reconciler.membership_changed(&[c]).await;
     }
 
     audit(
@@ -152,7 +150,7 @@ pub(super) async fn enroll(
     let account = req.terminal_account.trim();
     if !account.is_empty()
         && let Ok(Some(before)) =
-            crate::api::logins::save_login(&state.store, server_id, account, state.clock.now()).await
+            forge_nodes::node_logins::save_login(&state.store, server_id, account, state.clock.now()).await
     {
         let mut after = before.clone();
         after.push(account.to_owned());
@@ -251,7 +249,7 @@ pub(super) async fn heartbeat(
         state.publish(ServerEvent::server(server.id, AgentStatus::Online));
     }
 
-    crate::facts::note_address(server.id, peer_addr.0.ip());
+    forge_nodes::facts::note_address(server.id, peer_addr.0.ip());
 
     // The control-plane keys this agent pins: its acknowledgement of the
     // next key (D-167). Never fails the heartbeat.
@@ -261,13 +259,23 @@ pub(super) async fn heartbeat(
 
     // OS, kernel and CPU facts: collected on connect, daily and right after
     // the agent changes version (facts.rs).
-    crate::facts::maybe_collect(&state, server.id, server.agent_version != hb.agent_version);
+    state.facts_collector().maybe_collect(server.id, server.agent_version != hb.agent_version);
 
     // Compose containers that changed since the last push: stored rows and
     // names follow them between deploys (D-172).
     if let Some(st) = &hb.stack_states {
         let (state, id, json) = (state.clone(), server.id, st.states_json.clone());
-        tokio::spawn(async move { crate::stack_states::ingest(&state, id, &json).await });
+        tokio::spawn(async move {
+            let ports = forge_stacks::stack_states::StatePorts {
+                stacks: &state.store,
+                tenancy: &state.store,
+                clock: state.clock.as_ref(),
+            };
+
+            if forge_stacks::stack_states::ingest(ports, id, &json).await {
+                state.nodes.names.poke();
+            }
+        });
     }
 
     // Native service containers that changed since the last push: the
@@ -278,19 +286,19 @@ pub(super) async fn heartbeat(
     }
 
     // The fleet's names (D-084): on change, on reconnect and every few minutes.
-    crate::names::on_heartbeat(&state, server.id, server.status != AgentStatus::Online);
+    state.nodes.names.on_heartbeat(server.id, server.status != AgentStatus::Online);
 
     if let Some(m) = &hb.metrics {
-        state.telemetry.record(server.id, crate::metrics::Sample::from_wire(now, m));
-        state.telemetry.set_volumes(server.id, crate::metrics::volumes_from_wire(m));
+        state.telemetry.record(server.id, forge_telemetry::metrics::Sample::from_wire(now, m));
+        state.telemetry.set_volumes(server.id, forge_telemetry::metrics::volumes_from_wire(m));
         state.telemetry.set_traffic(server.id, now.0, m.traffic.clone());
 
         // CPU, memory and root disk as observations for alert rules (#11, D-085
         // amendment). In the background: a heartbeat stays cheap, and a
         // recorder error never fails it.
-        if crate::measures::due(server.id, now) {
+        if forge_health::measures::due(server.id, now) {
             let fresh_ms = (u64::from(state.config.heartbeat_hold_secs) * 3_000).clamp(1_000, 3_600_000);
-            let obs = crate::measures::from_metrics(server.id, m, now, fresh_ms);
+            let obs = forge_health::measures::from_metrics(server.id, m, now, fresh_ms);
             let (health, id) = (state.health.clone(), server.id);
             tokio::spawn(async move {
                 if let Err(e) = health.record_from_agent(id, obs).await {
@@ -306,7 +314,7 @@ pub(super) async fn heartbeat(
     let container_logs_ack = if hb.spool.is_some() { 0 } else { forward_telemetry(&state, server.id, now, &hb).await };
 
     // Health check results of the apps on this node (D-085).
-    crate::health_ingest::ingest(&state, server.id, hb.health);
+    state.health_area.ingest.ingest(server.id, hb.health);
 
     for p in &hb.progress {
         state.hub.append_progress(server.id, &p.operation_id, &p.text);
@@ -330,10 +338,11 @@ pub(super) async fn heartbeat(
     let mut commands = state.hub.take(server.id, MAX_COMMANDS_PER_RESPONSE);
     if commands.is_empty() {
         let notify = state.hub.notifier(server.id);
-        let hold = Duration::from_secs(u64::from(state.config.heartbeat_hold_secs));
+        let hold = super::hold::idle_hold(Duration::from_secs(u64::from(state.config.heartbeat_hold_secs)));
 
         // Someone is watching this node's live charts: answer sooner.
-        let hold = if state.telemetry.is_watched(server.id) { hold.min(crate::metrics::LIVE_HOLD) } else { hold };
+        let hold =
+            if state.telemetry.is_watched(server.id) { hold.min(forge_telemetry::metrics::LIVE_HOLD) } else { hold };
 
         // A command is streaming output: come back within a second.
         let hold = if hb.streaming { hold.min(Duration::from_secs(1)) } else { hold };
@@ -439,7 +448,7 @@ pub(super) async fn health_secrets(
         return reject(StatusCode::BAD_REQUEST, "malformed request");
     };
 
-    let mut resp = proto(&state.health_secrets.resolve(server.id, &req).await);
+    let mut resp = proto(&state.health_area.health_secrets.resolve(server.id, &req).await);
     resp.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
 
     resp

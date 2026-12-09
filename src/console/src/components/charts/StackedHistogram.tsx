@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { ErrorNote, time } from "../ui";
+import { readPref, writePref } from "../../app/prefs";
 
 const nf = new Intl.NumberFormat();
 
@@ -19,20 +20,10 @@ export interface HistogramBucket {
 
 /** Whether a chart is shown; remembered per browser (a convenience, so storage errors fall back to shown). */
 function useChartShown(storageKey: string): [boolean, (v: boolean) => void] {
-  const [shown, setShown] = useState(() => {
-    try {
-      return localStorage.getItem(storageKey) !== "hidden";
-    } catch {
-      return true;
-    }
-  });
+  const [shown, setShown] = useState(() => readPref(storageKey) !== "hidden");
   const set = (v: boolean) => {
     setShown(v);
-    try {
-      localStorage.setItem(storageKey, v ? "shown" : "hidden");
-    } catch {
-      /* storage blocked: keep the choice for this visit only */
-    }
+    writePref(storageKey, v ? "shown" : "hidden");
   };
   return [shown, set];
 }
@@ -74,7 +65,7 @@ export function StackedHistogram({
   const total = totalOverride ?? totals.reduce((a, b) => a + b, 0);
   return (
     <div className={`mb-3 rounded-lg border border-line bg-panel px-3 ${shown ? "pt-2 pb-1.5" : "py-1.5"}`}>
-      <div className={`flex min-w-0 items-center gap-2 text-[11px] text-faint ${shown ? "mb-1" : ""}`}>
+      <div className={`flex min-w-0 items-center gap-2 text-2xs text-faint ${shown ? "mb-1" : ""}`}>
         <button
           type="button"
           aria-expanded={shown}

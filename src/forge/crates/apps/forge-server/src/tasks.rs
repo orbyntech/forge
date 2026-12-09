@@ -53,7 +53,7 @@ pub(crate) async fn offline_monitor(state: AppState, mut shutdown: watch::Receiv
         if last_upload_sweep.elapsed() >= Duration::from_secs(300) {
             last_upload_sweep = tokio::time::Instant::now();
             sweep_observations(&state).await;
-            let n = state.files.cleanup_uploads().await;
+            let n = state.files_area.files.cleanup_uploads().await;
             if n > 0 {
                 tracing::info!(removed = n, "expired file uploads removed");
             }
@@ -85,7 +85,7 @@ pub(crate) async fn agent_key_upkeep(state: AppState, mut shutdown: watch::Recei
                 }
 
                 if let Some(r) = out.rotated {
-                    state.audit_system(crate::agent_keys::AUDIT_KEY_ROTATE, serde_json::json!(r)).await;
+                    state.audit_system(forge_nodes::agent_keys::AUDIT_KEY_ROTATE, serde_json::json!(r)).await;
                 }
             }
             Err(e) => tracing::warn!(error = %e, "agent key upkeep failed; trying again"),

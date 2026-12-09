@@ -1,6 +1,6 @@
 //! Docker images, volumes and networks on nodes (D-157): what the API runs
 //! beyond authorization and audit. Reads and quick changes are one signed
-//! command ([`crate::node_rpc`]); pulls, pushes and prunes are `docker.op`
+//! command ([`forge_nodes::node_rpc`]); pulls, pushes and prunes are `docker.op`
 //! jobs ([`crate::jobs::docker_op`]).
 
 use std::time::Duration;
@@ -11,7 +11,7 @@ use forge_proto::Command;
 use forge_proto::messages::DockerAction;
 use serde_json::Value;
 
-use crate::node_rpc::NodeRpc;
+use forge_nodes::node_rpc::NodeRpc;
 
 /// How long a quick operation may take on the node.
 const QUICK: Duration = Duration::from_secs(45);

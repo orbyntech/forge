@@ -125,7 +125,7 @@ export function Markdown({ text }: { text: string }) {
       </p>,
     );
   }
-  return <div className="p-4 text-[13px]">{blocks}</div>;
+  return <div className="p-4 text-sm-dense">{blocks}</div>;
 }
 
 /** Pretty-printed JSON, or `null` when the text does not parse. */

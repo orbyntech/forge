@@ -23,7 +23,7 @@ rejected, so typos fail loudly.
 | `environment` | `"production"` | Where this control plane runs: `production`, `staging`, `development` or `test`. It does not decide whether MFA is required (see `[security]`). Env: `FORGE_ENVIRONMENT`. Installer: `--environment <name>` |
 | `dev_skip_mfa` | `false` | **Deprecated.** `true` is the same as `[security] require_mfa = false`, in any environment, and logs a deprecation warning at start. `forge-server mfa on\|off` sets it to `false` when it edits the file. Env: `FORGE_DEV_SKIP_MFA=1` (or `true`). Installer: `--dev-skip-mfa` (alias of `--mfa off`) |
 | `ui_dir` | none | Serve the built UI from this directory |
-| `heartbeat_hold_secs` | `25` | Long-poll hold for idle agents |
+| `heartbeat_hold_secs` | `25` | Longest long-poll hold for idle agents. Each hold is drawn at random between four fifths of it and all of it (20 to 25 s by default), so a fleet does not poll in step (D-214) |
 | `offline_after_secs` | `90` | Agents unseen this long are marked offline |
 | `container_shell_open_secs` | `15` | How long opening a container shell waits for the node to start it, 1 to 300. An agent that does not answer in time gets an "update the agent" error |
 | `plugin_runner` | next to `forge-server` | Path of `forge-plugin-runner` |
@@ -86,6 +86,7 @@ from a `trusted_proxies` peer.
 | `security.access.nodes_allow` | list of IP addresses or CIDRs | `[]` | When not empty, only these may fetch the node installers and agent downloads (`/install.sh`, `/install.ps1`, `/agent/download/*`). `allow` does not apply to them |
 | `security.rate_limit.enabled` | boolean | `true` | Limits requests per client address |
 | `security.rate_limit.per_ip_per_minute` | integer | `1200` | Requests per minute from one address; an IPv6 `/64` counts as one address. At least `60`. Beyond it: `429` with `Retry-After: 60`. `/api/health` is never limited |
+| `security.rate_limit.enroll_per_minute` | integer | `20` | Agent enrollment attempts per minute from one address, on the agent port, whether `enabled` is on or off. It slows guessing of enrollment tokens. At least `5`. Set only in this file; the server logs a warning at start-up when it is above `20`. Raise it only for test rigs where many agents share one address |
 
 ```toml
 [security.access]
@@ -97,10 +98,11 @@ nodes_allow = []
 [security.rate_limit]
 enabled = true
 per_ip_per_minute = 1200
+enroll_per_minute = 20
 ```
 
-Agent enrollment is limited separately to 20 attempts per minute per address,
-and at most 16 agent downloads stream at once.
+Agent enrollment is limited separately (`enroll_per_minute`, 20 attempts per
+minute per address by default), and at most 16 agent downloads stream at once.
 
 :::caution
 An `allow` list that misses the address you manage Forge from locks you out
@@ -522,6 +524,7 @@ rejected.
 | `server_url` | string | required | `https://host:port` of the agent listener |
 | `allowed_commands` | string array | see below | Local allowlist of command names. The agent refuses any other command, even when it is correctly signed |
 | `offered_commands` | string array | written by the agent | Command names an install or update has already offered. Managed by Forge; do not edit. A name listed here but missing from `allowed_commands` was removed on purpose and stays removed |
+| `top_processes` | bool | `true` | Send the busiest processes with the heartbeat once a minute. Only the `fleet-sim` benchmark turns this off; leave it on for real nodes |
 | `analytics_url` | string | written by the agent | `https://host:port` of the analytics worker's upload listener, from enrollment. Heartbeat answers keep it current; do not edit. Missing when analytics was off at enrollment |
 
 The control-plane keys the agent pins are not in `agent.toml`. They live in

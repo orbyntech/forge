@@ -1,0 +1,281 @@
+//! A terminal session over SSH: authentication, rechecks and the frames.
+
+use std::time::Instant;
+
+use axum::extract::ws::{Message, WebSocket};
+use forge_core::model::SessionKind;
+use forge_core::model::SshEndpoint;
+use forge_core::remote::{RemoteAuth, RemoteTarget, ShellReader, ShellWriter, TermSize};
+use forge_core::{Action, ServerId};
+use forge_identity::IdentityService;
+use serde_json::json;
+
+use crate::api::areas::{Remote, RemoteState};
+use crate::auth::Caller;
+
+use super::*;
+use forge_core::EntityRef;
+
+pub(crate) struct Session {
+    pub(crate) state: RemoteState,
+    pub(crate) caller: Caller,
+    pub(crate) server_id: ServerId,
+    pub(crate) workspace: forge_core::WorkspaceId,
+    pub(crate) endpoint: SshEndpoint,
+    pub(crate) login: String,
+    pub(crate) size: TermSize,
+    /// `console` or `cli`.
+    pub(crate) client: &'static str,
+    /// A container shell (`docker exec` into this container) instead of a
+    /// login shell on the node.
+    pub(crate) container: Option<String>,
+}
+
+pub(crate) async fn send_status(socket: &mut WebSocket, v: serde_json::Value) -> bool {
+    socket.send(Message::Text(v.to_string().into())).await.is_ok()
+}
+
+/// Cookie sessions prove the console with a CSRF token in the first frame
+/// (cookies alone must not open a shell). Bearer sessions (the CLI) sent
+/// their token in the `Authorization` header and skip it.
+pub(crate) async fn authenticate(caller: &Caller, socket: &mut WebSocket) -> bool {
+    if caller.session.session.kind == SessionKind::Bearer {
+        return true;
+    }
+
+    let authed = match tokio::time::timeout(AUTH_TIMEOUT, socket.recv()).await {
+        Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<Control>(&t) {
+            Ok(Control::Auth { csrf }) => IdentityService::verify_csrf(&caller.session, Some(&csrf)),
+            _ => false,
+        },
+        _ => false,
+    };
+
+    if !authed {
+        let _ = send_status(socket, json!({"type": "error", "message": "missing or invalid CSRF token"})).await;
+    }
+
+    authed
+}
+
+/// What a new session registers as.
+pub(crate) struct NewRemote<'a> {
+    pub(crate) server_id: ServerId,
+    pub(crate) login: &'a str,
+    pub(crate) kind: &'static str,
+    pub(crate) client: &'static str,
+}
+
+pub(crate) fn register(
+    state: &Remote,
+    caller: &Caller,
+    n: &NewRemote<'_>,
+) -> forge_remote::remote_sessions::Registration {
+    let u = &caller.session.user;
+    state.remote_sessions.register(forge_remote::remote_sessions::NewSession {
+        user_id: u.id,
+        user: u.username.clone().or_else(|| u.email.clone()).unwrap_or_else(|| u.id.to_string()),
+        server_id: n.server_id,
+        login: n.login.to_owned(),
+        kind: n.kind,
+        client: n.client,
+        started_at: state.clock.now(),
+        credential: caller.sign_in().clone(),
+    })
+}
+
+/// What an open session re-checks every [`RECHECK`].
+pub(crate) struct Recheck<'a> {
+    pub(crate) state: &'a Remote,
+    pub(crate) caller: &'a Caller,
+    pub(crate) action: Action,
+    pub(crate) server_id: ServerId,
+}
+
+impl Recheck<'_> {
+    /// Whether the sign-in session still exists and still allows the
+    /// session's action (`terminal.open` or `container.exec`).
+    pub(crate) async fn still_allowed(&self) -> bool {
+        self.state.sign_ins.still_signed_in(&self.caller.session.session, self.caller.sign_in()).await
+            && self.caller.can(self.action, EntityRef::server(self.server_id)).await
+    }
+}
+
+impl Session {
+    pub(crate) async fn authenticate(&self, socket: &mut WebSocket) -> bool {
+        authenticate(&self.caller, socket).await
+    }
+
+    pub(crate) fn recheck(&self) -> Recheck<'_> {
+        Recheck { state: &self.state, caller: &self.caller, action: self.action(), server_id: self.server_id }
+    }
+
+    /// The action this session keeps needing: `container.exec` for a
+    /// container shell, `terminal.open` otherwise.
+    pub(crate) fn action(&self) -> Action {
+        if self.container.is_some() { Action::ContainerExec } else { Action::TerminalOpen }
+    }
+
+    pub(crate) fn register(&self, kind: &'static str) -> forge_remote::remote_sessions::Registration {
+        let n = NewRemote { server_id: self.server_id, login: &self.login, kind, client: self.client };
+        register(&self.state, &self.caller, &n)
+    }
+
+    pub(crate) async fn run(self, mut socket: WebSocket) {
+        if !self.authenticate(&mut socket).await {
+            return;
+        }
+
+        let (kind, opened, closed) = match self.container {
+            Some(_) => ("container", "container.exec", "container.exec_close"),
+            None => ("terminal", "terminal.open", "terminal.close"),
+        };
+
+        let mut reg = self.register(kind);
+
+        let started = Instant::now();
+        let resource = EntityRef::server(self.server_id);
+        let mut details = json!({
+            "login": self.login, "host": self.endpoint.host, "port": self.endpoint.port,
+            "client": self.client, "session": reg.id,
+        });
+
+        if let Some(c) = &self.container {
+            details["container"] = json!(c);
+        }
+
+        self.caller.audit(opened, &resource, Some(self.workspace), details.clone()).await;
+
+        let (bytes_in, bytes_out, reason) = match self.connect().await {
+            Ok((reader, writer)) => {
+                let ready =
+                    json!({"type": "ready", "login": self.login, "host": self.endpoint.host, "session": reg.id});
+
+                if !send_status(&mut socket, ready).await {
+                    writer.close().await;
+                    return;
+                }
+
+                relay(&mut socket, reader, writer, &self.recheck(), &mut reg.revoked).await
+            }
+            Err(e) => {
+                let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
+                (0, 0, "connect_failed")
+            }
+        };
+
+        let _ = send_status(&mut socket, json!({"type": "closed", "reason": reason})).await;
+        let mut end = details;
+        end["duration_secs"] = json!(started.elapsed().as_secs());
+        end["bytes_in"] = json!(bytes_in);
+        end["bytes_out"] = json!(bytes_out);
+        end["reason"] = json!(reason);
+        self.caller.audit(closed, &resource, Some(self.workspace), end).await;
+    }
+
+    pub(crate) async fn connect(&self) -> forge_core::DomainResult<(Box<dyn ShellReader>, Box<dyn ShellWriter>)> {
+        let remote = self.remote().await?;
+
+        // The shell keeps its channel; the session handle is moved into a
+        // background holder so the connection lives as long as the shell.
+        let (reader, writer) = match &self.container {
+            Some(c) => remote.shell_command("xterm-256color", self.size, &container_shell_command(c)).await?,
+            None => remote.shell("xterm-256color", self.size).await?,
+        };
+
+        Ok((Box::new(Holder { inner: reader, _session: remote }), writer))
+    }
+
+    /// An SSH connection to the node as `login`, with a fresh short-lived certificate.
+    pub(crate) async fn remote(&self) -> forge_core::DomainResult<Box<dyn forge_core::remote::RemoteSession>> {
+        let key_id = format!("forge:{}:{}", self.caller.principal(), self.server_id);
+
+        // A node that reports node-bound certificates gets one only it
+        // accepts (D-069); older nodes still take the bare login, never root.
+        let bound = self.state.nodes.node_bound(self.server_id).await;
+        if privileged_login(&self.login) && !bound {
+            return Err(forge_core::DomainError::Denied("root needs node-bound certificates: update the agent".into()));
+        }
+
+        let principal = cert_principal(&self.server_id.to_string(), &self.login, bound);
+        let cert = self.state.ssh_ca.issue(&principal, &key_id, CERT_TTL)?;
+        let target = RemoteTarget {
+            host: self.endpoint.host.clone(),
+            port: self.endpoint.port,
+            username: self.login.clone(),
+            host_key_fingerprint: self.endpoint.host_key_fingerprint.clone(),
+        };
+        let auth = RemoteAuth::Certificate { key_openssh: cert.key_openssh, cert_openssh: cert.cert_openssh };
+
+        self.state.ssh.connect(&target, &auth).await
+    }
+
+    pub(crate) async fn run_exec(self, mut socket: WebSocket) {
+        if !self.authenticate(&mut socket).await {
+            return;
+        }
+
+        // The command comes next.
+        let command = match tokio::time::timeout(AUTH_TIMEOUT, socket.recv()).await {
+            Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<Control>(&t) {
+                Ok(Control::Exec { argv, command }) => exec_command(argv, command),
+                _ => Err("the first frame must be {\"type\":\"exec\",…}"),
+            },
+            _ => Err("no command received"),
+        };
+
+        let command = match command {
+            Ok(c) => c,
+            Err(m) => {
+                let _ = send_status(&mut socket, json!({"type": "error", "message": m})).await;
+                return;
+            }
+        };
+
+        let mut reg = self.register("exec");
+        let started = Instant::now();
+        let resource = EntityRef::server(self.server_id);
+
+        // The command is audited (truncated): pass secrets on stdin, not in arguments.
+        let shown: String = command.chars().take(1000).collect();
+        let details = json!({
+            "login": self.login, "host": self.endpoint.host, "port": self.endpoint.port,
+            "client": self.client, "session": reg.id, "command": shown,
+        });
+        self.caller
+            .audit(forge_core::audit_actions::TERMINAL_EXEC, &resource, Some(self.workspace), details.clone())
+            .await;
+
+        let opened = match self.remote().await {
+            Ok(remote) => match remote.exec_stream(&command).await {
+                Ok((reader, writer)) => Ok((remote, reader, writer)),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        };
+
+        let (status, bytes_in, bytes_out, reason) = match opened {
+            Ok((_remote, reader, writer)) => {
+                if !send_status(&mut socket, json!({"type": "ready", "session": reg.id})).await {
+                    writer.close().await;
+                    return;
+                }
+
+                relay_exec(&mut socket, reader, writer, &self.recheck(), &mut reg.revoked).await
+            }
+            Err(e) => {
+                let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
+                (None, 0, 0, "connect_failed")
+            }
+        };
+
+        let _ = send_status(&mut socket, json!({"type": "closed", "reason": reason})).await;
+        let mut end = details;
+        end["duration_secs"] = json!(started.elapsed().as_secs());
+        end["bytes_in"] = json!(bytes_in);
+        end["bytes_out"] = json!(bytes_out);
+        end["exit_status"] = json!(status);
+        end["reason"] = json!(reason);
+        self.caller.audit(forge_core::audit_actions::TERMINAL_EXEC_CLOSE, &resource, Some(self.workspace), end).await;
+    }
+}

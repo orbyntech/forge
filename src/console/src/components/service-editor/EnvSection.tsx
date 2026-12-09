@@ -134,8 +134,8 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
         <p className="rounded-md border border-dashed border-line px-3 py-2 text-xs text-faint">No variables yet. Add one, or paste a .env file.</p>
       ) : (
         <div className="overflow-x-auto rounded-md border border-line">
-          <table className="w-full min-w-[520px] text-[13px]">
-            <thead className="bg-panel-2 text-left text-[11px] tracking-wide text-faint uppercase">
+          <table className="w-full min-w-[520px] text-sm-dense">
+            <thead className="bg-panel-2 text-left text-2xs tracking-wide text-faint uppercase">
               <tr>
                 <th className="w-[36%] px-2 py-1 font-medium">Name</th>
                 <th className="px-2 py-1 font-medium">Value</th>

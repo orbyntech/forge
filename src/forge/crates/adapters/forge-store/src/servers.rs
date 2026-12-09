@@ -94,8 +94,8 @@ impl ServerRepository for Store {
         r.as_ref().map(server_row).transpose()?.ok_or_else(|| DomainError::NotFound(format!("server {id}")))
     }
 
-    async fn list_servers(&self, org: Option<WorkspaceId>) -> DomainResult<Vec<Server>> {
-        let rows = match org {
+    async fn list_servers(&self, workspace: Option<WorkspaceId>) -> DomainResult<Vec<Server>> {
+        let rows = match workspace {
             Some(o) => {
                 sqlx::query("SELECT * FROM servers WHERE workspace_id = $1 ORDER BY hostname")
                     .bind(o.to_string())
@@ -109,9 +109,9 @@ impl ServerRepository for Store {
         rows.iter().map(server_row).collect()
     }
 
-    async fn find_server_by_hostname(&self, org: WorkspaceId, hostname: &str) -> DomainResult<Option<Server>> {
+    async fn find_server_by_hostname(&self, workspace: WorkspaceId, hostname: &str) -> DomainResult<Option<Server>> {
         let r = sqlx::query("SELECT * FROM servers WHERE workspace_id = $1 AND hostname = $2")
-            .bind(org.to_string())
+            .bind(workspace.to_string())
             .bind(hostname)
             .fetch_optional(self.pool())
             .await

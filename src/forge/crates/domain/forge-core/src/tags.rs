@@ -113,6 +113,14 @@ pub trait TagRepository: Send + Sync + std::fmt::Debug {
     async fn distinct_tags(&self, kind: TagKind) -> DomainResult<Vec<(String, u64)>>;
 }
 
+/// Fact an agent reports when it understands adopted containers (D-180).
+pub const ADOPTED_FACT: &str = "adopted_containers";
+/// Fact an agent reports when it tails the files of `log_files`.
+pub const LOG_FILES_FACT: &str = "log_files";
+
+/// Fact an agent reports when it understands adopted systemd units (D-186).
+pub const ADOPTED_UNITS_FACT: &str = "adopted_units";
+
 #[async_trait]
 pub trait FactsRepository: Send + Sync + std::fmt::Debug {
     async fn put_facts(&self, server: ServerId, facts: &serde_json::Value, now: Timestamp) -> DomainResult<()>;

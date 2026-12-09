@@ -1,0 +1,30 @@
+[package]
+name = "forge-ingress"
+description = "Ingress for Orbyn Forge: sites and their endpoints, routing, ingress profiles and DNS, TLS certificates and their renewal."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+forge-core.workspace = true
+forge-catalog.workspace = true
+forge-secrets.workspace = true
+base64.workspace = true
+hex.workspace = true
+ring.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+x509-parser.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+
+[lints]
+workspace = true

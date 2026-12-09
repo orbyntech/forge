@@ -69,7 +69,7 @@ export function ContainerPorts({ ports, address }: { ports: string[]; address?: 
   const shown = published.slice(0, SHOWN);
   const rest = published.length - shown.length;
   const all = [...published.map((p) => `${p.ip || "*"}:${p.host} → ${p.container}/${p.proto}`), ...exposed.map((e) => `${e} (not published)`)].join("\n");
-  const chip = "inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 font-mono text-[11px] tabular-nums whitespace-nowrap";
+  const chip = "inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 font-mono text-2xs tabular-nums whitespace-nowrap";
 
   return (
     <div className="flex max-w-[220px] flex-wrap items-center gap-1" title={all}>
@@ -96,7 +96,7 @@ export function ContainerPorts({ ports, address }: { ports: string[]; address?: 
         );
       })}
       {(rest > 0 || exposed.length > 0) && (
-        <span className="text-[11px] whitespace-nowrap text-faint">
+        <span className="text-2xs whitespace-nowrap text-faint">
           {rest > 0 && `+${rest}`}
           {rest > 0 && exposed.length > 0 && " · "}
           {exposed.length > 0 && `${exposed.length} internal`}

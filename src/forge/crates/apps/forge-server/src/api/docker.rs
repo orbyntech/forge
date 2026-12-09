@@ -39,17 +39,18 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bytes::Bytes;
 use forge_core::model::{DockerEndpoint, NewJob};
-use forge_core::{Action, EntityKind, EntityRef, ServerId};
+use forge_core::{Action, EntityRef, ServerId};
 use forge_docker::catalog::{self, Class, Transfer};
 use forge_docker::guard;
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::docker_endpoint::{DISABLE_KIND, ENABLE_KIND};
 use crate::state::AppState;
+use forge_nodes::jobs::docker_endpoint::{DISABLE_KIND, ENABLE_KIND};
 
 /// Largest JSON body read for inspection (container create and friends).
 pub const MAX_INSPECTED: usize = 1024 * 1024;
@@ -101,10 +102,6 @@ pub fn routes() -> Router<AppState> {
             // HEAD is served by the GET handler.
             get(engine).post(engine).put(engine).delete(engine).layer(axum::extract::DefaultBodyLimit::disable()),
         )
-}
-
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
 }
 
 const fn action_for(class: Class) -> Action {
@@ -212,20 +209,20 @@ fn view(ep: Option<&DockerEndpoint>) -> EndpointView {
 }
 
 async fn status(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<EndpointView>> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     Ok(Json(view(state.docker.endpoint(id).await?.as_ref())))
 }
 
 async fn check(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<EndpointView>> {
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     let ep = state.docker.check(id).await?;
 
     Ok(Json(view(Some(&ep))))
@@ -271,12 +268,12 @@ fn valid_host(h: &str) -> bool {
 }
 
 async fn enable(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<EnableRequest>,
 ) -> ApiResult<(StatusCode, Json<JobStarted>)> {
-    let resource = server_ref(id);
+    let resource = EntityRef::server(id);
     caller.authorize(Action::ServerCommand, resource.clone()).await?;
     let server = state.docker.server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
 
@@ -318,10 +315,10 @@ async fn enable(
     Ok((StatusCode::ACCEPTED, Json(JobStarted { job_id: job.id.to_string() })))
 }
 
-/// Where the node is reached by default (`crate::facts::node_address`):
-/// the address its agent connects from, else the one in its facts.
-async fn default_host(state: &AppState, id: ServerId) -> ApiResult<String> {
-    crate::facts::node_address(state, id).await?.ok_or_else(|| {
+/// Where the node is reached by default: the address its agent connects
+/// from, else the one in its facts.
+async fn default_host(state: &Remote, id: ServerId) -> ApiResult<String> {
+    state.nodes.known_address(id).await?.ok_or_else(|| {
         ApiError::bad_request("no address known for this node: pass `host` (the address the control plane dials)")
     })
 }
@@ -334,12 +331,12 @@ pub struct DisableQuery {
 }
 
 async fn disable(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<DisableQuery>,
 ) -> ApiResult<(StatusCode, Json<JobStarted>)> {
-    let resource = server_ref(id);
+    let resource = EntityRef::server(id);
     caller.authorize(Action::ServerCommand, resource.clone()).await?;
     let server = state.docker.server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
 
@@ -392,7 +389,7 @@ fn query_keys(q: &str) -> Vec<String> {
 }
 
 async fn engine(
-    State(state): State<AppState>,
+    State(state): State<RemoteState>,
     caller: Caller,
     Path((id, path)): Path<(ServerId, String)>,
     mut req: Request,
@@ -403,13 +400,7 @@ async fn engine(
     }
 }
 
-async fn forward(
-    state: &AppState,
-    caller: &Caller,
-    id: ServerId,
-    path: &str,
-    req: &mut Request,
-) -> ApiResult<Response> {
+async fn forward(state: &Remote, caller: &Caller, id: ServerId, path: &str, req: &mut Request) -> ApiResult<Response> {
     let method = req.method().as_str().to_owned();
     let matched = catalog::lookup(&method, path).map_err(|e| match e {
         catalog::MatchError::Unknown { .. } => {
@@ -423,7 +414,7 @@ async fn forward(
     }
 
     let endpoint = matched.endpoint;
-    let resource = server_ref(id);
+    let resource = EntityRef::server(id);
 
     // 1. Read an inspected body and look for host access.
     let mut inspected: Option<Bytes> = None;

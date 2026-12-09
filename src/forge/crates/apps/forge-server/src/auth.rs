@@ -27,10 +27,14 @@ pub struct McpDispatch {
     pub connection_id: String,
 }
 
+pub use forge_core::sign_in::SignIn;
+
 /// The authenticated caller of an API request.
 #[derive(Debug, Clone)]
 pub struct Caller {
     pub session: AuthenticatedSession,
+    /// What this request signed in with.
+    sign_in: SignIn,
     state: AppState,
     /// `via` for the audit log when an approved request runs (D-073).
     via: Option<Value>,
@@ -57,7 +61,13 @@ impl Caller {
     /// Whether this request authenticated with a personal API key.
     #[must_use]
     pub fn via_api_key(&self) -> bool {
-        self.session.session.id_hash.starts_with("apikey:")
+        matches!(self.sign_in, SignIn::ApiKey(_))
+    }
+
+    /// What this request signed in with.
+    #[must_use]
+    pub fn sign_in(&self) -> &SignIn {
+        &self.sign_in
     }
 
     /// Whether this request is an approved connector request being replayed
@@ -174,8 +184,8 @@ impl Caller {
     }
 
     /// Records a successful mutating action.
-    pub async fn audit(&self, action: &str, resource: &EntityRef, org: Option<WorkspaceId>, details: Value) {
-        self.record(action, resource, org, AuditOutcome::Success, details).await;
+    pub async fn audit(&self, action: &str, resource: &EntityRef, workspace: Option<WorkspaceId>, details: Value) {
+        self.record(action, resource, workspace, AuditOutcome::Success, details).await;
     }
 
     /// Requires an MFA-verified session (or MFA turned off for the server)
@@ -190,16 +200,14 @@ impl Caller {
 
         self.audit_denied(action, resource, None, "an MFA-verified session is required").await;
 
-        Err(ApiError::new(
-            axum::http::StatusCode::FORBIDDEN,
-            "step_up_required",
+        Err(ApiError::step_up_required(
             "verify it's you with your code or passkey (step up); set up MFA in Profile → Password & security (/profile/security)",
         ))
     }
 
     /// Records a refused mutating action with the reason.
-    pub async fn audit_denied(&self, action: &str, resource: &EntityRef, org: Option<WorkspaceId>, reason: &str) {
-        self.record(action, resource, org, AuditOutcome::Denied, serde_json::json!({ "reason": reason })).await;
+    pub async fn audit_denied(&self, action: &str, resource: &EntityRef, workspace: Option<WorkspaceId>, reason: &str) {
+        self.record(action, resource, workspace, AuditOutcome::Denied, serde_json::json!({ "reason": reason })).await;
     }
 
     /// Records an allowed action that failed where it took effect (e.g. a node
@@ -208,20 +216,20 @@ impl Caller {
         &self,
         action: &str,
         resource: &EntityRef,
-        org: Option<WorkspaceId>,
+        workspace: Option<WorkspaceId>,
         details: Value,
         error: &str,
     ) {
         let mut details = if details.is_object() { details } else { serde_json::json!({}) };
         details["error"] = Value::from(error);
-        self.record(action, resource, org, AuditOutcome::Failure, details).await;
+        self.record(action, resource, workspace, AuditOutcome::Failure, details).await;
     }
 
     async fn record(
         &self,
         action: &str,
         resource: &EntityRef,
-        org: Option<WorkspaceId>,
+        workspace: Option<WorkspaceId>,
         outcome: AuditOutcome,
         details: Value,
     ) {
@@ -240,12 +248,12 @@ impl Caller {
         }
 
         // Calls made with an API key or service-account token name it.
-        if let (Some(id), Value::Object(m)) = (self.session.session.id_hash.strip_prefix("apikey:"), &mut details) {
-            m.entry("token_id").or_insert_with(|| Value::from(id));
+        if let (SignIn::ApiKey(id), Value::Object(m)) = (&self.sign_in, &mut details) {
+            m.entry("token_id").or_insert_with(|| Value::from(id.as_str()));
             m.insert("elevated".into(), Value::from(self.elevated_token));
         }
 
-        let ev = AuditEvent::new(self.principal(), action, resource, outcome).in_org(org).with_details(details);
+        let ev = AuditEvent::new(self.principal(), action, resource, outcome).in_org(workspace).with_details(details);
         if let Err(e) = self.state.audit.append(ev).await {
             tracing::error!(error = %e, "audit write failed");
         }
@@ -295,7 +303,7 @@ impl FromRequestParts<AppState> for Caller {
                 if !dispatched {
                     return Err(ApiError::new(
                         axum::http::StatusCode::UNAUTHORIZED,
-                        "invalid_token",
+                        crate::error_codes::INVALID_TOKEN,
                         "this token is for the MCP endpoint only",
                     ));
                 }
@@ -307,6 +315,7 @@ impl FromRequestParts<AppState> for Caller {
             }
 
             return Ok(Self {
+                sign_in: SignIn::Session(session.session.id_hash.clone()),
                 session,
                 state: state.clone(),
                 via: None,
@@ -336,7 +345,15 @@ impl FromRequestParts<AppState> for Caller {
             .get::<ApprovalExec>()
             .map(|e| serde_json::json!({ "approval": e.approval_id, "connector": e.requester }));
 
-        Ok(Self { session, state: state.clone(), via, factor_verified, elevated_token: false, ceiling: None })
+        Ok(Self {
+            sign_in: SignIn::Session(session.session.id_hash.clone()),
+            session,
+            state: state.clone(),
+            via,
+            factor_verified,
+            elevated_token: false,
+            ceiling: None,
+        })
     }
 }
 
@@ -359,6 +376,12 @@ pub fn clear_cookies(secure: bool) -> [String; 2] {
         format!("{CSRF_COOKIE}=; Path=/; SameSite=Strict; Max-Age=0{sec}"),
     ]
 }
+
+mod sign_in;
+mod webhook;
+
+pub use sign_in::{PlatformSignIns, still_signed_in, token_mfa};
+pub use webhook::WebhookCallers;
 
 #[cfg(test)]
 mod tests {
@@ -408,7 +431,7 @@ impl FromRequestParts<AppState> for Ws {
                 tracing::error!(count = more.len(), "more than one workspace in the store (D-016 allows one)");
                 Err(ApiError::new(
                     axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                    "multiple_workspaces",
+                    crate::error_codes::MULTIPLE_WORKSPACES,
                     "this deployment has more than one workspace, which Forge does not support (D-016); ask the operator to check the database",
                 ))
             }
@@ -440,7 +463,8 @@ async fn api_key_caller(state: &AppState, token: &str) -> Result<Caller, ApiErro
     let _ = state.store.touch_api_key(&key.id, now).await;
     let elevated = key.elevated && state.config.elevated_tokens_allowed();
     let session = forge_core::model::Session {
-        // Marks the caller as an API key (see `Caller::via_api_key`).
+        // A stand-in: no session row exists. Code tells API keys apart by
+        // `Caller::sign_in`, never by this value.
         id_hash: format!("apikey:{}", key.id),
         user_id: user.id,
         kind: SessionKind::Bearer,
@@ -453,6 +477,7 @@ async fn api_key_caller(state: &AppState, token: &str) -> Result<Caller, ApiErro
     };
 
     Ok(Caller {
+        sign_in: SignIn::ApiKey(key.id.clone()),
         session: AuthenticatedSession { user, session, connection: None },
         state: state.clone(),
         via: None,
@@ -461,73 +486,6 @@ async fn api_key_caller(state: &AppState, token: &str) -> Result<Caller, ApiErro
         elevated_token: elevated,
         ceiling: key.restrictions.map(std::sync::Arc::new),
     })
-}
-
-/// A caller for a webhook delivery (D-159): the webhook's creator, never
-/// MFA-verified (MFA-guarded actions are refused), audited as the webhook.
-/// `None` when the creator is gone or disabled.
-pub(crate) async fn webhook_caller(
-    state: &AppState,
-    creator: &Principal,
-    webhook: forge_core::WebhookId,
-) -> Result<Option<Caller>, ApiError> {
-    use forge_core::ports::UserRepository;
-    let Principal::User(user_id) = creator;
-    let Ok(user) = state.store.get_user(*user_id).await else { return Ok(None) };
-    if user.disabled {
-        return Ok(None);
-    }
-
-    let now = state.clock.now();
-    let session = forge_core::model::Session {
-        id_hash: format!("webhook:{webhook}"),
-        user_id: user.id,
-        kind: SessionKind::Bearer,
-        csrf_hash: None,
-        refresh_hash: None,
-        mfa: false,
-        created_at: now,
-        expires_at: now,
-        connection_id: None,
-    };
-
-    Ok(Some(Caller {
-        session: AuthenticatedSession { user, session, connection: None },
-        state: state.clone(),
-        via: Some(serde_json::json!({ "webhook": webhook })),
-        factor_verified: false,
-        elevated_token: false,
-        ceiling: None,
-    }))
-}
-
-/// Whether an API key counts as MFA-verified: always where MFA is off for
-/// the server, otherwise only an elevated key while the policy allows them.
-#[must_use]
-pub fn token_mfa(mfa_required: bool, elevated: bool, allow_elevated: bool) -> bool {
-    !mfa_required || (elevated && allow_elevated)
-}
-
-/// Whether the sign-in behind `caller` still exists and has not expired:
-/// the session row (or the API key) is there, and the user is not
-/// disabled. Long-lived connections (events, terminals) re-check it.
-pub async fn still_signed_in(state: &AppState, caller: &Caller) -> bool {
-    use forge_core::ports::{ApiKeyRepository, SessionRepository, UserRepository};
-    let now = state.clock.now();
-    let s = &caller.session.session;
-    if s.expires_at <= now {
-        return false;
-    }
-
-    if !matches!(state.store.get_user(s.user_id).await, Ok(u) if !u.disabled) {
-        return false;
-    }
-
-    if let Some(key_id) = s.id_hash.strip_prefix("apikey:") {
-        return matches!(state.store.list_api_keys(s.user_id).await, Ok(keys) if keys.iter().any(|k| k.id == key_id));
-    }
-
-    matches!(state.store.get_session(&s.id_hash).await, Ok(Some(row)) if row.expires_at > now)
 }
 
 /// Whether this response's session cookies get `Secure`:

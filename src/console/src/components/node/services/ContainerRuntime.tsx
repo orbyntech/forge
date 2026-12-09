@@ -144,7 +144,7 @@ export function ContainerLine({
         <Link
           to="/nodes/$nodeId/containers/$containerId"
           params={{ nodeId: ctx.node.id, containerId: name }}
-          className="inline-flex min-w-0 items-center gap-1 font-mono text-[11px] text-muted hover:text-accent"
+          className="inline-flex min-w-0 items-center gap-1 font-mono text-2xs text-muted hover:text-accent"
           title={`Open ${name}`}
         >
           <Container className="size-3 shrink-0" aria-hidden />
@@ -156,7 +156,7 @@ export function ContainerLine({
         {ips.map((ip) => (
           <span
             key={`${ip.name}:${ip.ip}`}
-            className="inline-flex items-center gap-0.5 font-mono text-[11px] text-faint tabular-nums"
+            className="inline-flex items-center gap-0.5 font-mono text-2xs text-faint tabular-nums"
             title={`IP on network ${ip.name}`}
           >
             {ip.ip}
@@ -164,7 +164,7 @@ export function ContainerLine({
           </span>
         ))}
         {stats && (
-          <span className="inline-flex items-center gap-2 font-mono text-[11px] text-muted tabular-nums">
+          <span className="inline-flex items-center gap-2 font-mono text-2xs text-muted tabular-nums">
             <span className="inline-flex items-center gap-0.5" title="CPU">
               <Cpu className="size-3" aria-hidden />
               {stats.cpu_percent !== undefined

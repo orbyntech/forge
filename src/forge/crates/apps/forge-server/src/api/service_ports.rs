@@ -8,15 +8,10 @@ use forge_core::tunnels::{TunnelGrantRepository, TunnelTargetKind};
 use forge_core::*;
 use serde::Deserialize;
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::service_ports::ServicePort;
-use crate::state::AppState;
-
-fn internal(e: String) -> ApiError {
-    tracing::error!(error = %e, "service port catalogue failed");
-    ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error")
-}
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct CatalogueQuery {
@@ -35,7 +30,7 @@ pub struct CatalogueQuery {
 /// `GET /api/v1/service-ports?service=&kind=&environment=`: the workspace's
 /// catalogue, limited to nodes the caller may view.
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
     Query(q): Query<CatalogueQuery>,
@@ -48,21 +43,24 @@ pub async fn list(
     let now = state.clock.now();
     let user = caller.session.user.id;
 
-    let grants: Vec<forge_core::tunnels::TunnelGrant> =
-        if caller.can(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await {
-            Vec::new()
-        } else {
-            let mine = state.store.list_tunnel_grants(Some(user)).await?;
-            let mine: Vec<_> = mine.into_iter().filter(|g| g.is_active(now)).collect();
-            if mine.is_empty() && !crate::console_access::is_member(&state.store, &state.store, user, ws).await? {
-                caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
-            }
+    let grants: Vec<forge_core::tunnels::TunnelGrant> = if caller
+        .can(Action::View, EntityRef::new(EntityKind::Workspace, ws))
+        .await
+    {
+        Vec::new()
+    } else {
+        let mine = state.store.list_tunnel_grants(Some(user)).await?;
+        let mine: Vec<_> = mine.into_iter().filter(|g| g.is_active(now)).collect();
+        if mine.is_empty() && !forge_identity::console_access::is_member(&state.store, &state.store, user, ws).await? {
+            caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
+        }
 
-            mine
-        };
+        mine
+    };
 
     let granted = |e: &ServicePort| grants.iter().any(|g| g.covers(user, e.kind, &e.id, e.server_id, e.port, now));
-    let all = crate::service_ports::catalogue(&state, ws).await.map_err(internal)?;
+    let all =
+        crate::service_ports::catalogue(&state, state.stack_plans.as_ref(), ws).await.map_err(ApiError::internal)?;
     let wanted: Vec<ServicePort> = all
         .into_iter()
         .filter(|e| q.kind.is_none_or(|k| e.kind == k))
@@ -82,7 +80,7 @@ pub async fn list(
 
 /// `GET /api/v1/servers/{id}/service-ports`: one node's listening services.
 pub async fn for_server(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<serde_json::Value>> {
@@ -90,7 +88,9 @@ pub async fn for_server(
     let server = forge_core::ports::ServerRepository::get_server(&state.store, id)
         .await
         .map_err(|_| ApiError::not_found("server not found"))?;
-    let all = crate::service_ports::catalogue(&state, server.workspace_id).await.map_err(internal)?;
+    let all = crate::service_ports::catalogue(&state, state.stack_plans.as_ref(), server.workspace_id)
+        .await
+        .map_err(ApiError::internal)?;
     let ports: Vec<ServicePort> = all.into_iter().filter(|e| e.server_id == id).collect();
 
     Ok(Json(serde_json::json!({ "server_id": id, "ports": ports })))

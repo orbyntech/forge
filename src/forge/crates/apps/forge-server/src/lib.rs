@@ -13,59 +13,32 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
-pub mod access;
 pub mod agent_hub;
-pub mod agent_keys;
-pub mod agent_update_overview;
-pub mod agent_update_policy;
-pub mod alerting;
 pub mod allowed_hosts;
-pub mod analytics_control;
-pub mod analytics_install;
-pub mod analytics_tuning;
-pub mod analytics_worker;
 pub mod api;
-pub mod app_health_status;
 pub mod app_roots;
 pub mod auth;
 pub mod bootstrap;
-pub mod captcha;
-pub mod challenge;
+mod client_addr;
 pub mod config;
-pub mod console_access;
-pub mod container_exec;
 pub mod container_runtime;
-pub mod container_telemetry;
 pub mod deploy;
-pub mod docker_engine;
 pub mod docker_resources;
-pub mod endpoints;
 pub mod error;
+pub mod error_codes;
 pub mod events;
-pub mod facts;
-pub mod file_transport;
-pub mod health_ingest;
-pub mod health_secrets;
-pub mod install;
 pub mod jobs;
-pub mod log_signals;
-pub mod logs;
-pub mod measures;
-pub mod metrics;
-pub mod mfa_config;
 pub mod names;
 pub mod net_access;
-pub mod node_rpc;
-pub mod notify_mail;
-pub mod notifying;
-pub mod password_recovery;
 pub mod perms;
 pub mod pins;
+pub mod platform;
 pub mod privileged_approval;
 pub mod public_address;
 pub mod rate_limit;
 pub mod reconcile;
 pub mod registries;
+pub mod remote_ports;
 pub mod request_origin;
 pub mod service_adopt;
 pub mod service_console;
@@ -74,19 +47,13 @@ pub mod service_files;
 pub mod service_jobs;
 pub mod service_ports;
 pub mod service_spec;
-pub mod stack_apply;
-pub mod stack_states;
 pub mod stack_tag_watch;
-pub mod stacks;
 pub mod state;
 pub mod store_upgrade;
-pub mod swarm;
-pub mod swarm_stacks;
-pub mod system_email;
+pub mod swarm_objects;
+pub mod system_audit;
 pub mod tag_watch;
 mod tasks;
-mod throttle;
-pub mod tunnels;
 pub mod ui_embed;
 pub mod update;
 pub mod webhooks;
@@ -172,38 +139,74 @@ impl App {
         tasks.push(tokio::spawn(state.jobs.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.reconciler.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.store_upgrade.clone().run(rx.clone())));
-        tasks.push(tokio::spawn(api::fabric_reconcile::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(names::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(alerting::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(notifying::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(access::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(tag_watch::run(state.clone(), rx.clone())));
+        tasks.push(tokio::spawn(state.nodes.fabric_reconciler.clone().run(rx.clone())));
+        tasks.push(tokio::spawn(state.nodes.names.clone().run(rx.clone())));
+        let store = std::sync::Arc::new(state.store.clone());
+        let alerts = forge_alerts::alerting::AlertLoop {
+            evaluator: forge_alerts::Evaluator {
+                alerts: store.clone(),
+                state: store.clone(),
+                source: std::sync::Arc::new(forge_alerts::alerting::ControlPlaneSource {
+                    servers: store.clone(),
+                    services: store.clone(),
+                    installations: store.clone(),
+                    certificates: store.clone(),
+                    observations: store.clone(),
+                    tag_watch: std::sync::Arc::new(tag_watch::TagWatchEvidence { settings: store.clone() }),
+                    clock: state.clock.clone(),
+                    interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
+                }),
+                resolver: store,
+            },
+            clock: state.clock.clone(),
+            interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
+        };
+        tasks.push(tokio::spawn(forge_alerts::alerting::run(alerts, rx.clone())));
+        let deliver = std::time::Duration::from_millis(state.config.alerts.deliver_interval_ms);
+        tasks.push(tokio::spawn(forge_alerts::notifying::run(state.health_area.notifier.clone(), deliver, rx.clone())));
+        let sweeper = forge_identity::access::Sweeper {
+            store: std::sync::Arc::new(state.store.clone()),
+            policy: state.policy.clone(),
+            clock: state.clock.clone(),
+            audit: state.audit.clone(),
+        };
+        tasks.push(tokio::spawn(forge_identity::access::run(sweeper, rx.clone())));
+        tasks.push(tokio::spawn(tag_watch::run(state.workloads.tag_watch.clone(), rx.clone())));
 
         // The analytics worker (D-141) and the maps it is fed.
         tasks.push(tokio::spawn(state.analytics_worker.clone().run(rx.clone())));
-        tasks.push(tokio::spawn(analytics_worker::maps::run(
+        tasks.push(tokio::spawn(forge_telemetry::analytics_worker::maps::run(
             state.analytics_maps.clone(),
             state.analytics_client.clone(),
             rx.clone(),
         )));
-        tasks.push(tokio::spawn(api::ingress_dns::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(api::cert_renewal::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(api::package_updates::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(api::system_update::run(state.clone(), rx.clone())));
-        tasks.push(tokio::spawn(api::agent_updates::auto_run(state.clone(), rx.clone())));
+        tasks.push(tokio::spawn(state.ingress.profiles.clone().run_dns_health(rx.clone())));
+        tasks.push(tokio::spawn(state.ingress.sites.clone().run_renewals(rx.clone())));
+        let updates = state.nodes.package_updates.clone();
+        let stop = rx.clone();
+        tasks.push(tokio::spawn(async move { updates.run(stop).await }));
+        tasks.push(tokio::spawn(api::system_update::run(state.admin.clone(), rx.clone())));
+        let agent_updates = state.nodes.agent_updates.clone();
+        let stop = rx.clone();
+        tasks.push(tokio::spawn(async move { agent_updates.run(stop).await }));
 
         // Forge-managed SFTP gateway (temporary file access).
         let mut sftp_addr = None;
 
-        if let (true, Some(key)) = (state.config.sftp.enabled, state.sftp_host_key.clone()) {
+        if let (true, Some(key)) = (state.config.sftp.enabled, state.files_area.sftp_host_key.clone()) {
             let std_listener = std::net::TcpListener::bind(state.config.sftp.listen)?;
             std_listener.set_nonblocking(true)?;
             let listener = TcpListener::from_std(std_listener)?;
             let addr = listener.local_addr()?;
             sftp_addr = Some(addr);
-            let _ = state.sftp_bound.set(addr);
+            let _ = state.files_area.sftp_bound.set(addr);
             tracing::info!(addr = %addr, fingerprint = %key.fingerprint(), "SFTP gateway listening");
-            tasks.push(tokio::spawn(forge_file_gateway::serve(listener, key, state.files.clone(), rx.clone())));
+            tasks.push(tokio::spawn(forge_file_gateway::serve(
+                listener,
+                key,
+                state.files_area.files.clone(),
+                rx.clone(),
+            )));
         }
 
         tasks.push(tokio::spawn(tasks::agent_key_upkeep(state.clone(), rx.clone())));

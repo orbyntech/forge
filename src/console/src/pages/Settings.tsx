@@ -1,25 +1,24 @@
-import { ApiKeysPanel, BusinessSettingsPanel, InstancePanel, ServiceAccountsPanel, SignInPanel, useIsWorkspaceAdmin } from "../components/SettingsSections";
+import { ApiKeysPanel, BusinessSettingsPanel, InstancePanel, ServiceAccountsPanel, SignInPanel, useIsWorkspaceAdmin } from "../components/settings/SettingsSections";
 import { SettingsLayout, type SettingsGroup } from "../components/SettingsLayout";
 import { MyTunnels } from "../components/tunnels/MyTunnels";
 import { ConnectedAppsPanel, RegisteredConnectorsPanel } from "../components/ConnectedApps";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useParams } from "@tanstack/react-router";
 import { Building2, Cable, Fingerprint, KeyRound, Loader2, LockKeyhole, Moon, Pencil, PlugZap, Plus, Server, ShieldCheck, Sun, Trash2, UserRound } from "lucide-react";
 import QRCode from "qrcode";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { ApiError, api, post } from "../api/client";
+import { ApiError } from "../api/client";
 import { useBeginTotp, useCapabilities, useChangePassword, useConfirmTotp, useMe, useUpdateProfile, useVersion } from "../api/hooks";
 import type { User } from "../api/types";
 import { usePrefs } from "../app/prefs";
 import { errorText, useToast } from "../app/toast";
 import { Badge, Button, Confirm, Empty, ErrorNote, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, Skeleton, UnsavedBar, ago, time, useRowMenu } from "../components/ui";
-import { PASSKEYS_KEY, createPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport, usePasskeys, type PasskeyInfo } from "../lib/webauthn";
+import { type PasskeyInfo, useAddPasskey, usePasskeys, useRemovePasskey, useRenamePasskey } from "../api/passkeys";
+import { isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
 
 function PasskeysPanel({ className = "" }: { className?: string }) {
   const me = useMe();
   const keys = usePasskeys(me.data?.session_kind !== "bearer");
-  const qc = useQueryClient();
   const toast = useToast();
   const support = passkeySupport();
   const [adding, setAdding] = useState(false);
@@ -30,7 +29,6 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
   const [renaming, setRenaming] = useState<PasskeyInfo>();
   const [newName, setNewName] = useState("");
   const [removing, setRemoving] = useState<PasskeyInfo>();
-  const refresh = () => qc.invalidateQueries({ queryKey: PASSKEYS_KEY });
   const rm = useRowMenu();
   const keyActions = (k: PasskeyInfo): RowAction[] => [
     {
@@ -44,17 +42,11 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
     { label: "Remove", icon: Trash2, danger: true, onSelect: () => setRemoving(k) },
   ];
 
-  const add = useMutation({
-    mutationFn: async ({ name: n, password: pw }: { name: string; password?: string }) => {
-      const options = await post<unknown>("/api/v1/me/passkeys/register/begin", pw ? { password: pw } : undefined);
-      const body = await createPasskey(options, n);
-      return post<PasskeyInfo>("/api/v1/me/passkeys/register/finish", body);
-    },
+  const add = useAddPasskey({
     onSuccess: () => {
       toast("Passkey added");
       setAdding(false);
       setPassword("");
-      void refresh();
     },
     onError: (e) => {
       if (e instanceof ApiError && e.code === "password_required") {
@@ -68,21 +60,17 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
       if (!isPasskeyCancel(e)) toast(passkeyErrorText(e), "error");
     },
   });
-  const rename = useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) => api("PATCH", `/api/v1/me/passkeys/${encodeURIComponent(id)}`, { name }),
+  const rename = useRenamePasskey({
     onSuccess: () => {
       toast("Passkey renamed");
       setRenaming(undefined);
-      void refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
   });
-  const remove = useMutation({
-    mutationFn: (id: string) => api("DELETE", `/api/v1/me/passkeys/${encodeURIComponent(id)}`),
+  const remove = useRemovePasskey({
     onSuccess: () => {
       toast("Passkey removed");
       setRemoving(undefined);
-      void refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -113,7 +101,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
       {keys.isLoading ? (
         <Skeleton rows={2} />
       ) : unavailable ? (
-        <p className="px-4 py-3 text-[13px] text-muted">{why}</p>
+        <p className="px-4 py-3 text-sm-dense text-muted">{why}</p>
       ) : data?.error ? (
         <ErrorNote error={data.error} />
       ) : items.length === 0 ? (
@@ -125,7 +113,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
           {items.map((k) => (
             <li key={k.id} className="flex items-center gap-3 px-4 py-2" {...rm.rowProps(keyActions(k), `Actions for ${k.name}`)}>
               <Fingerprint className="size-3.5 shrink-0 text-muted" />
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={k.name}>
+              <span className="min-w-0 flex-1 truncate text-sm-dense font-medium" title={k.name}>
                 {k.name}
               </span>
               <span className="hidden shrink-0 text-xs text-muted sm:inline" title={time(k.created_at)}>
@@ -161,7 +149,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
             <Button type="button" variant="ghost" onClick={() => setAdding(false)} disabled={add.isPending}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={add.isPending || !name.trim() || (needPassword && !password)}>
+            <Button type="submit" variant="primary" disabled={add.isPending || !name.trim() || (needPassword && !password)}>
               {add.isPending && <Loader2 className="size-4 animate-spin" />}
               {add.isPending ? "Waiting for your device…" : "Continue"}
             </Button>
@@ -184,7 +172,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
             <Button type="button" variant="ghost" onClick={() => setRenaming(undefined)}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={rename.isPending || !newName.trim() || newName.trim() === renaming?.name}>
+            <Button type="submit" variant="primary" disabled={rename.isPending || !newName.trim() || newName.trim() === renaming?.name}>
               {rename.isPending && <Loader2 className="size-4 animate-spin" />}
               Save
             </Button>
@@ -271,7 +259,7 @@ function MfaSetup() {
                 <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
               </Field>
             )}
-            <Button variant="primary" disabled={confirm.isPending}>
+            <Button type="submit" variant="primary" disabled={confirm.isPending}>
               Verify and enable
             </Button>
           </div>
@@ -375,7 +363,7 @@ function PasswordForm({ sso }: { sso: boolean }) {
         <Input type="password" required minLength={12} autoComplete="new-password" value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value })} />
       </Field>
       <div className="flex justify-end">
-        <Button variant="primary" disabled={mismatch || change.isPending}>
+        <Button type="submit" variant="primary" disabled={mismatch || change.isPending}>
           {change.isPending ? "Changing…" : "Change password"}
         </Button>
       </div>
@@ -419,8 +407,8 @@ function AboutPanel() {
   return (
     <Panel title="About this control plane">
       <div className="space-y-3 p-4">
-        <div className="text-[13px]">
-          Version <span className="font-mono text-[11px] tabular-nums">{version.data?.version ?? "—"}</span> · API{" "}
+        <div className="text-sm-dense">
+          Version <span className="font-mono text-2xs tabular-nums">{version.data?.version ?? "—"}</span> · API{" "}
           {version.data?.api_versions?.length ? version.data.api_versions.join(", ") : "—"}
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -463,7 +451,7 @@ export function Settings() {
           </Panel>
           <Panel title="Appearance">
             <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-[13px] text-muted">Theme</span>
+              <span className="text-sm-dense text-muted">Theme</span>
               <Button onClick={toggleTheme}>
                 {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
                 {theme === "light" ? "Switch to dark" : "Switch to light"}
@@ -501,7 +489,7 @@ export function Settings() {
     default:
       body = !admin ? (
         <Panel title={current.label}>
-          <p className="px-4 py-3 text-[13px] text-muted">Workspace settings are for administrators. Ask one to change them.</p>
+          <p className="px-4 py-3 text-sm-dense text-muted">Workspace settings are for administrators. Ask one to change them.</p>
         </Panel>
       ) : current.id === "instance" ? (
         <>

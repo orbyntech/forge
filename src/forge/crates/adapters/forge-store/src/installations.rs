@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use forge_core::model::{Installation, PackageRelease, PackageVersions};
+use forge_core::model::{Installation, InstallationStatus, PackageRelease, PackageVersions};
 use forge_core::ports::InstallationRepository;
 use forge_core::*;
 use sqlx::any::AnyRow;
@@ -19,13 +19,13 @@ fn row(r: &AnyRow) -> DomainResult<Installation> {
         package: text(r, "package")?,
         version: text(r, "version")?,
         params: map_json(r, "params")?,
-        status: text(r, "status")?,
+        status: InstallationStatus::from_name(&text(r, "status")?),
         state: opt_text(r, "state")?,
         env: map_json(r, "env")?,
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
         versions: opt_text(r, "versions")?.and_then(|v| serde_json::from_str::<PackageVersions>(&v).ok()),
-        update_policy: text(r, "update_policy")?,
+        update_policy: forge_core::model::UpdatePolicy::from_name(&text(r, "update_policy")?),
         created_at: ts(r, "created_at")?,
         updated_at: ts(r, "updated_at")?,
     })
@@ -50,7 +50,7 @@ impl InstallationRepository for Store {
         .bind(&i.package)
         .bind(&i.version)
         .bind(params)
-        .bind(&i.status)
+        .bind(i.status.as_str())
         .bind(i.state.clone())
         .bind(env)
         .bind(i.last_job_id.map(|j| j.to_string()))
@@ -58,7 +58,7 @@ impl InstallationRepository for Store {
         .bind(i.created_at.0)
         .bind(i.updated_at.0)
         .bind(i.versions.as_ref().map(serde_json::to_string).transpose().map_err(DomainError::internal)?)
-        .bind(&i.update_policy)
+        .bind(i.update_policy.as_str())
         .execute(self.pool())
         .await
         .map_err(db_err)?;

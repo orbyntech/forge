@@ -367,7 +367,7 @@ function VerifyResult({ v }: { v: Verified }) {
           <span>{nf.format(v.entries_checked)} entries verified</span>
           {v.head_hash && (
             <span className="flex min-w-0 items-center gap-1">
-              head <span className="min-w-0 truncate font-mono text-[11px] select-text" title={v.head_hash}>{v.head_hash.slice(0, 16)}…</span>
+              head <span className="min-w-0 truncate font-mono text-2xs select-text" title={v.head_hash}>{v.head_hash.slice(0, 16)}…</span>
               <CopyIcon text={v.head_hash} label="Copy head hash" />
             </span>
           )}
@@ -394,7 +394,7 @@ function OutcomeChips({ filter, onChange, histogram }: { filter: AuditFilter; on
   const all = counts ? counts.success + counts.denied + counts.failure : undefined;
   const chip = (active: boolean) =>
     `press inline-flex h-7 items-center gap-1.5 border-l border-line px-2.5 text-xs whitespace-nowrap transition first:border-l-0 focus-visible:relative focus-visible:outline-2 focus-visible:outline-accent ${active ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`;
-  const n = (v: number | undefined) => <span className="font-mono text-[11px] text-faint tabular-nums">{v === undefined ? "—" : nf.format(v)}</span>;
+  const n = (v: number | undefined) => <span className="font-mono text-2xs text-faint tabular-nums">{v === undefined ? "—" : nf.format(v)}</span>;
   return (
     <div role="group" aria-label="Outcome" className="inline-flex overflow-hidden rounded-full border border-line bg-panel">
       <button type="button" aria-pressed={!filter.outcome} onClick={() => onChange({ ...filter, outcome: undefined })} className={chip(!filter.outcome)} title="Every outcome">
@@ -428,17 +428,17 @@ function Row({ e, names, verified, onFind }: { e: AuditEntry; names: Names; veri
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 items-center gap-2 py-1 pr-3 pl-2.5 text-left text-[13px] hover:bg-panel-2 focus-visible:bg-panel-2"
+        className="flex w-full min-w-0 items-center gap-2 py-1 pr-3 pl-2.5 text-left text-sm-dense hover:bg-panel-2 focus-visible:bg-panel-2"
       >
         {open ? <ChevronDown className="size-3.5 shrink-0 text-faint" /> : <ChevronRight className="size-3.5 shrink-0 text-faint" />}
-        <time className="shrink-0 font-mono text-[11px] text-faint tabular-nums" title={`${time(e.at)} · ${ago(e.at)}`} dateTime={new Date(e.at || 0).toISOString()}>
+        <time className="shrink-0 font-mono text-2xs text-faint tabular-nums" title={`${time(e.at)} · ${ago(e.at)}`} dateTime={new Date(e.at || 0).toISOString()}>
           {stamp(e.at)}
         </time>
         <span className={`w-9 shrink-0 rounded px-1 text-center font-mono text-[10px] leading-4 ${oc.chip}`} title={oc.label}>
           {oc.short}
         </span>
         <span className="flex w-40 min-w-0 shrink-0" title={e.action}>
-          <span className={`min-w-0 truncate rounded px-1 font-mono text-[11px] leading-4 ${categoryTone(e.action)}`}>{e.action || "—"}</span>
+          <span className={`min-w-0 truncate rounded px-1 font-mono text-2xs leading-4 ${categoryTone(e.action)}`}>{e.action || "—"}</span>
         </span>
         <span className="flex w-36 min-w-0 shrink-0 items-center gap-1.5 text-xs" title={`${actor.name}${actor.key ? ` with ${actor.key}` : ""} (${e.actor})`}>
           <Avatar name={actor.name} kind={actor.kind} />
@@ -449,7 +449,7 @@ function Row({ e, names, verified, onFind }: { e: AuditEntry; names: Names; veri
           <span className="shrink-0 rounded bg-panel-2 px-1 text-[10px] leading-4 text-muted">{res.kind || "—"}</span>
           <span className="min-w-0 truncate text-muted">{res.name}</span>
         </span>
-        <span className="hidden min-w-0 flex-1 font-mono text-[11px] text-faint [overflow-wrap:anywhere] md:line-clamp-2">{text}</span>
+        <span className="hidden min-w-0 flex-1 font-mono text-2xs text-faint [overflow-wrap:anywhere] md:line-clamp-2">{text}</span>
       </button>
       {open && <Detail e={e} actor={actor} res={res} verified={verified} onFind={onFind} />}
     </li>
@@ -473,7 +473,7 @@ function Detail({
   const sig = signatureStatus(e, verified);
   const actorId = splitRef(e.actor)[1].split(":")[0] ?? "";
   return (
-    <div className="space-y-2 border-t border-line/70 bg-panel-2/40 py-2 pr-3 pl-8 text-[13px]">
+    <div className="space-y-2 border-t border-line/70 bg-panel-2/40 py-2 pr-3 pl-8 text-sm-dense">
       <MetaGrid>
         <Meta label="Sequence" value={`#${e.seq}`} mono copy={String(e.seq)} />
         <Meta label="Time" value={`${time(e.at)} · ${ago(e.at)}`} />
@@ -517,13 +517,13 @@ function Detail({
         {props.map(([k, v]) => (
           <Meta key={k} label={k}>
             <span className="group inline-flex max-w-full min-w-0 items-center gap-1.5">
-              <span className="min-w-0 truncate font-mono text-[11px] select-text" title={show(v)}>
+              <span className="min-w-0 truncate font-mono text-2xs select-text" title={show(v)}>
                 {show(v)}
               </span>
               {(typeof v === "string" || typeof v === "number") && String(v) && (
                 <button
                   type="button"
-                  className="shrink-0 rounded px-1 text-[11px] text-accent opacity-60 group-hover:opacity-100 hover:bg-accent-soft focus-visible:opacity-100"
+                  className="shrink-0 rounded px-1 text-2xs text-accent opacity-60 group-hover:opacity-100 hover:bg-accent-soft focus-visible:opacity-100"
                   title={`Find entries containing ${show(v)}`}
                   onClick={() => onFind(String(v))}
                 >

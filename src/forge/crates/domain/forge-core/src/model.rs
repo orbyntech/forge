@@ -6,6 +6,10 @@ use serde_json::Value;
 use crate::access::{AuthzContext, EntityRef, Principal, Role};
 use crate::clock::Timestamp;
 use crate::ids::*;
+pub use crate::model_enums::{
+    ApprovalStatus, COMPOSE_SERVICE_RUNTIME, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus, Runtime,
+    ServiceRuntime, SlotState, StackJobOp, StackNodeStatus, StackServiceAction, UpdatePolicy,
+};
 
 // ---------------------------------------------------------------- tenancy
 
@@ -414,8 +418,8 @@ pub struct Approval {
     pub request: Value,
     pub summary: String,
     pub mfa_required: bool,
-    /// `pending`, `approved` (running), `executed`, `failed`, `denied`.
-    pub status: String,
+    /// `pending`, `approved` (running), `executed`, `failed`, `denied`, …
+    pub status: ApprovalStatus,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
     pub decided_by: Option<UserId>,
@@ -559,7 +563,8 @@ pub struct JobStepRecord {
     pub job_id: JobId,
     pub index: u32,
     pub name: String,
-    pub status: String,
+    /// `running`, `succeeded`, `failed` or `retrying`.
+    pub status: JobStepStatus,
     pub started_at: Timestamp,
     pub finished_at: Option<Timestamp>,
     pub error: Option<String>,
@@ -914,8 +919,8 @@ pub struct Installation {
     pub version: String,
     /// Validated, non-secret parameters it was installed with.
     pub params: std::collections::BTreeMap<String, String>,
-    /// `pending`, `installing`, `installed`, `failed`, `removing`, …
-    pub status: String,
+    /// Where it stands: `pending`, `installing`, `installed`, `failed`, `removing`, …
+    pub status: InstallationStatus,
     /// Last state reported by the recipe: `running`, `stopped`, `not-installed`.
     pub state: Option<String>,
     /// The package's env file on the node, secrets redacted.
@@ -927,13 +932,13 @@ pub struct Installation {
     pub versions: Option<PackageVersions>,
     /// `notify` (default) or `auto_patch`.
     #[serde(default = "default_update_policy")]
-    pub update_policy: String,
+    pub update_policy: UpdatePolicy,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
-fn default_update_policy() -> String {
-    "notify".into()
+fn default_update_policy() -> UpdatePolicy {
+    UpdatePolicy::Notify
 }
 
 /// What a node reports about an installed package's builds.
@@ -992,8 +997,8 @@ pub struct Service {
     pub workspace_id: WorkspaceId,
     pub environment_id: EnvironmentId,
     pub name: String,
-    /// `service`, `job` or `container`.
-    pub runtime: String,
+    /// `systemd` or `container`.
+    pub runtime: ServiceRuntime,
     /// Runtime fields of `forge_catalog::AppSpec` without the environment.
     pub spec: serde_json::Value,
     pub env: Vec<EnvVar>,
@@ -1030,10 +1035,8 @@ pub struct Service {
 pub struct ServiceInstance {
     pub service_id: ServiceId,
     pub server_id: ServerId,
-    /// `active` or `standby`.
-    pub role: String,
-    /// `pending`, `deploying`, `deployed`, `failed`, …
-    pub status: String,
+    pub role: InstanceRole,
+    pub status: InstanceStatus,
     /// Last state reported by the node, in the runtime's own words: systemd's
     /// (`active`, `inactive`, `failed`, …) or Docker's (`running`, `exited`, …).
     pub state: Option<String>,
@@ -1125,6 +1128,13 @@ pub struct VaultLink {
     /// `node`, `service` or `cluster`.
     pub kind: String,
     pub id: String,
+}
+
+/// AAD binding a credential vault item's sealed secret to its id: the
+/// vault API seals with it, and every reader opens with it.
+#[must_use]
+pub fn vault_aad(id: VaultItemId) -> String {
+    format!("vault:{id}")
 }
 
 /// A credential kept for people (credential vault). `sealed` holds the

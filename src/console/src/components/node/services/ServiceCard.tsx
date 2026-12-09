@@ -23,7 +23,7 @@ export function ServiceCard({ r, ctx }: { r: Row; ctx: Ctx }) {
         <Runtime r={r} ctx={ctx} />
       </div>
       {!isStackService(r.app) && (
-        <div className="flex items-center gap-1.5 text-[11px] text-faint">
+        <div className="flex items-center gap-1.5 text-2xs text-faint">
           health <HealthCell appId={r.app.id} node={ctx.node} />
         </div>
       )}

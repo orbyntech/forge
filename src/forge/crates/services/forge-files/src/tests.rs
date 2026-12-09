@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use forge_core::files::{
     ApprovedRoot, EDITABLE_BYTES, FileOp, FilePath, FileRepository, FileTransport, FileUpload, MAX_CHUNK_BYTES,
-    Overwrite, RootKind, RootSpec,
+    NODE_ROOT, Overwrite, RootKind, RootSpec,
 };
 use forge_core::model::*;
 use forge_core::ports::{AuditRecorder, Authorizer, ServerRepository};
@@ -95,21 +95,22 @@ impl ServerRepository for Servers {
 }
 
 /// Allows the listed (principal, action) pairs; MFA-only actions need `mfa`.
+/// The second field replaces the text of a plain denial.
 #[derive(Debug, Default)]
-struct Allow(Mutex<HashSet<(String, Action)>>);
+struct Allow(Mutex<HashSet<(String, Action)>>, Mutex<Option<String>>);
 
 #[async_trait]
 impl Authorizer for Allow {
     async fn authorize(&self, r: &AccessRequest) -> DomainResult<()> {
         let mfa_only = matches!(r.action, Action::FileWrite | Action::FileDelete | Action::FileAdmin);
         if mfa_only && !r.context.mfa {
-            return Err(DomainError::Denied("step-up MFA required".into()));
+            return Err(DomainError::StepUpRequired(format!("{} needs an MFA-verified sign-in", r.action)));
         }
 
         if self.0.lock().unwrap().contains(&(r.principal.to_string(), r.action)) {
             Ok(())
         } else {
-            Err(DomainError::Denied("no".into()))
+            Err(DomainError::Denied(self.1.lock().unwrap().clone().unwrap_or_else(|| "no".into())))
         }
     }
 }
@@ -635,4 +636,22 @@ async fn extract_replace_needs_delete() {
     assert!(audits.iter().any(|a| a.action == "file.extract" && a.details["replace"] == json!(true)));
     let old = node_error("invalid file operation: unknown field `parents`, expected one of `root`, `path`");
     assert!(matches!(old, FileError::Invalid(m) if m.contains("update the agent")));
+}
+
+#[tokio::test]
+async fn only_a_step_up_denial_asks_for_mfa() {
+    let e = env("linux");
+
+    // A plain denial whose text happens to mention MFA stays a denial (#284).
+    *e.allow.1.lock().unwrap() = Some("file.node on server mfa-step-up-box".into());
+    let stranger = user(&e, &[], true);
+    let r = e.svc.run(&stranger, e.server, NODE_ROOT, list("/"), Audit::Record).await;
+    assert!(matches!(r, Err(FileError::Denied(_))), "{r:?}");
+
+    // A missing MFA check is a step-up request.
+    let rw = approve(&e, false);
+    let mkdir = FileOp::Mkdir { root: RootSpec::Node, path: p("/x"), parents: false };
+    let no_mfa = user(&e, &[Action::FileRead, Action::FileWrite], false);
+    let r = e.svc.run(&no_mfa, e.server, &rw, mkdir, Audit::Record).await;
+    assert!(matches!(r, Err(FileError::StepUp(_))), "{r:?}");
 }

@@ -10,15 +10,13 @@
 
 use axum::Json;
 use axum::extract::{Query, State};
-use forge_core::observation::{
-    Latest, ObservationFilter, ObservationKey, ObservationQuery, ObservedValue, ReasonCode, Subject,
-};
+use forge_core::observation::{Latest, ObservationFilter, ObservationKey, ObservedValue, ReasonCode, Subject};
 use forge_core::{Action, EntityKind, EntityRef, ServerId, Timestamp};
 use serde::{Deserialize, Serialize};
 
+use crate::api::areas::HealthState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 const DEFAULT_LIMIT: u32 = 200;
 const MAX_LIMIT: u32 = 1_000;
@@ -80,7 +78,7 @@ pub struct ListResponse {
 }
 
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<ListResponse>> {
@@ -88,7 +86,7 @@ pub async fn list(
     caller.authorize(Action::HealthView, resource.clone()).await?;
     let filter = ObservationFilter { resource: Some(resource), server: q.server, subject_prefix: q.subject_prefix };
     let now = state.clock.now();
-    let rows = ObservationQuery::latest(&state.store, &filter, limit(q.limit)).await?;
+    let rows = state.observations.latest(&filter, limit(q.limit)).await?;
 
     Ok(Json(ListResponse { now, observations: rows.into_iter().map(|l| ObservationView::new(l, now)).collect() }))
 }
@@ -123,7 +121,7 @@ pub struct HistoryResponse {
 }
 
 pub async fn history(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Query(q): Query<HistoryQuery>,
 ) -> ApiResult<Json<HistoryResponse>> {
@@ -131,7 +129,7 @@ pub async fn history(
     let subject = Subject::new(q.subject).map_err(|e| ApiError::bad_request(e.to_string()))?;
     caller.authorize(Action::HealthView, resource.clone()).await?;
     let key = ObservationKey { resource, server: q.server, subject };
-    let rows = ObservationQuery::history(&state.store, &key, Timestamp(q.since), limit(q.limit)).await?;
+    let rows = state.observations.history(&key, Timestamp(q.since), limit(q.limit)).await?;
     let entries = rows
         .into_iter()
         .map(|l| HistoryEntry {

@@ -39,7 +39,7 @@ export function ServicePorts({ kind, service, only, className = "" }: { kind: "a
 
   return (
     <section className={`rounded-md border border-line ${className}`} aria-label="Ports">
-      <header className="flex items-center gap-1.5 border-b border-line px-3 py-1.5 text-[11px] font-semibold tracking-wide text-faint uppercase">
+      <header className="flex items-center gap-1.5 border-b border-line px-3 py-1.5 text-2xs font-semibold tracking-wide text-faint uppercase">
         <Cable className="size-3.5" aria-hidden /> Ports
         <span className="ml-auto font-normal normal-case tracking-normal">reach them with <span className="font-mono">forge tunnel</span>; the console cannot open one</span>
       </header>
@@ -52,12 +52,12 @@ export function ServicePorts({ kind, service, only, className = "" }: { kind: "a
             const cmd = portCommand(on[0] ?? e, kind, service, several);
             return (
               <li key={`${e.name}:${e.port}:${e.role ?? ""}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-xs">
-                <span className="w-14 shrink-0 font-mono text-[11px] tabular-nums">{e.port}</span>
+                <span className="w-14 shrink-0 font-mono text-2xs tabular-nums">{e.port}</span>
                 <span className="w-16 shrink-0 truncate text-muted" title={e.role ?? undefined}>
                   {e.role ?? "—"}
                 </span>
                 {kind === "stack" && (
-                  <span className="w-24 shrink-0 truncate font-mono text-[11px]" title={e.name}>
+                  <span className="w-24 shrink-0 truncate font-mono text-2xs" title={e.name}>
                     {e.name}
                   </span>
                 )}

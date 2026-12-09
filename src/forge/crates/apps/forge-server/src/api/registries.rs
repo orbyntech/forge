@@ -5,42 +5,19 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use forge_core::registries::{Registry, RegistryKind};
-use forge_core::{Action, EntityKind, EntityRef, RegistryId};
-use serde::Deserialize;
+use forge_api_types::registry::RegistryBody;
+use forge_core::registries::Registry;
+use forge_core::{Action, EntityRef, RegistryId};
 use serde_json::json;
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::{Caller, Ws};
 use crate::error::ApiResult;
 use crate::registries::RegistryInput;
-use crate::state::AppState;
 
 pub const AUDIT_CREATE: &str = "registry.create";
 pub const AUDIT_UPDATE: &str = "registry.update";
 pub const AUDIT_DELETE: &str = "registry.delete";
-
-fn ws_ref(ws: forge_core::WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct RegistryBody {
-    pub name: String,
-    /// `docker_hub`, `ghcr`, `gitlab`, `ecr` or `custom`.
-    #[schemars(with = "String")]
-    pub kind: RegistryKind,
-    /// `host[:port]`, e.g. `ghcr.io`.
-    pub host: String,
-    #[serde(default)]
-    pub username: String,
-    /// Password or token. Required on create; absent on update keeps it
-    /// (only while host, kind and user name stay the same).
-    #[serde(default)]
-    pub secret: Option<String>,
-    /// Images may be pushed to it (also needs `registry.manage`).
-    #[serde(default)]
-    pub allow_push: bool,
-}
 
 impl From<RegistryBody> for RegistryInput {
     fn from(b: RegistryBody) -> Self {
@@ -55,38 +32,40 @@ impl From<RegistryBody> for RegistryInput {
     }
 }
 
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Registry>>> {
-    caller.authorize(Action::View, ws_ref(ws)).await?;
+pub async fn list(State(state): State<WorkloadsState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Registry>>> {
+    caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     Ok(Json(state.registries.repo.list_registries(ws).await?))
 }
 
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(body): Json<RegistryBody>,
+    Json(body): Json<forge_api_types::registry::RegistryBody>,
 ) -> ApiResult<(StatusCode, Json<Registry>)> {
-    caller.authorize(Action::RegistryManage, ws_ref(ws)).await?;
+    caller.authorize(Action::RegistryManage, EntityRef::workspace(ws)).await?;
     let r = state.registries.create(ws, &caller.principal(), body.into()).await?;
-    caller.audit(AUDIT_CREATE, &ws_ref(ws), Some(ws), json!({ "id": r.id, "name": r.name, "host": r.host })).await;
+    caller
+        .audit(AUDIT_CREATE, &EntityRef::workspace(ws), Some(ws), json!({ "id": r.id, "name": r.name, "host": r.host }))
+        .await;
 
     Ok((StatusCode::CREATED, Json(r)))
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<RegistryId>,
-    Json(body): Json<RegistryBody>,
+    Json(body): Json<forge_api_types::registry::RegistryBody>,
 ) -> ApiResult<Json<Registry>> {
     let ws = state.registries.get(id).await?.workspace_id;
-    caller.authorize(Action::RegistryManage, ws_ref(ws)).await?;
+    caller.authorize(Action::RegistryManage, EntityRef::workspace(ws)).await?;
     let secret_changed = body.secret.is_some();
     let r = state.registries.update(id, body.into()).await?;
     caller
         .audit(
             AUDIT_UPDATE,
-            &ws_ref(ws),
+            &EntityRef::workspace(ws),
             Some(ws),
             json!({ "id": r.id, "name": r.name, "host": r.host, "secret_changed": secret_changed }),
         )
@@ -96,17 +75,17 @@ pub async fn update(
 }
 
 pub async fn delete(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<RegistryId>,
 ) -> ApiResult<StatusCode> {
     let r = state.registries.get(id).await?;
-    caller.authorize(Action::RegistryManage, ws_ref(r.workspace_id)).await?;
+    caller.authorize(Action::RegistryManage, EntityRef::workspace(r.workspace_id)).await?;
     state.registries.delete(id).await?;
     caller
         .audit(
             AUDIT_DELETE,
-            &ws_ref(r.workspace_id),
+            &EntityRef::workspace(r.workspace_id),
             Some(r.workspace_id),
             json!({ "id": id, "name": r.name, "host": r.host }),
         )

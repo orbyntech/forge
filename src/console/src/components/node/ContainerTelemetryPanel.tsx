@@ -6,6 +6,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Button, ErrorNote, IconButton, Input, Mono, Panel, Skeleton, Switch, UnsavedBar } from "../ui";
 
 const MAX = 64;
+// eslint-disable-next-line no-control-regex -- control characters are what it rejects
 const validEntry = (x: string) => x.length > 0 && x.length <= 256 && !/[\x00-\x1f]/.test(x);
 
 /**
@@ -47,7 +48,7 @@ function Form({ server, saved, canEdit }: { server: string; saved: ContainerTele
         disabled={!canEdit}
         title={canEdit ? undefined : "Changing it needs server.manage"}
         onChange={(enabled) => setForm((f) => ({ ...f, enabled }))}
-        label={<span className="text-[13px]">Collect container logs and metrics</span>}
+        label={<span className="text-sm-dense">Collect container logs and metrics</span>}
       />
       <p className="text-xs text-faint">
         Logs are collected only for services marked <span className="font-medium">Collect output in Forge</span>. Metrics cover every container that is not excluded.

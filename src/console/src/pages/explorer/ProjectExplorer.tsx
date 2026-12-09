@@ -35,25 +35,19 @@ import {
   type TreeService,
   type VisibleRow,
 } from "../../lib/explorerTree";
+import { readJsonPref, writeJsonPref } from "../../app/prefs";
+import { keys } from "../../api/keys";
 
 const EXPANDED_KEY = "forge.explorer.expanded";
 const TAGS_SHOWN = 3;
 
 function readExpanded(): Set<string> {
-  try {
-    const v = JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? "[]");
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
+  const v = readJsonPref<unknown>(EXPANDED_KEY, []);
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 }
 
 function writeExpanded(s: Set<string>) {
-  try {
-    localStorage.setItem(EXPANDED_KEY, JSON.stringify([...s]));
-  } catch {
-    /* storage unavailable: expansion just isn't remembered */
-  }
+  writeJsonPref(EXPANDED_KEY, [...s]);
 }
 
 /** Debounce a fast-changing value (search box). */
@@ -242,7 +236,7 @@ export function ProjectExplorer({ search, onSearch, onDialog }: ExplorerProps) {
         >
           <ErrorNote error={error} />
           {(!!healthError || healthTruncated) && (
-            <p className="border-b border-line px-3 py-1.5 text-[11px] text-warn">
+            <p className="border-b border-line px-3 py-1.5 text-2xs text-warn">
               {healthError ? "Health checks could not be loaded; dots show the state nodes last reported." : "Health checks cover the first 500 services; the rest show the state nodes last reported."}
             </p>
           )}
@@ -417,7 +411,7 @@ function TreeRow({
       onFocus={() => onFocus(n.key)}
       onClick={() => onSelect(n.key)}
       {...menu}
-      className={`group flex min-w-0 cursor-pointer items-center gap-1.5 py-1 pr-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${selected ? "bg-accent-soft" : "hover:bg-panel-2/60"}`}
+      className={`group flex min-w-0 cursor-pointer items-center gap-1.5 py-1 pr-2 text-sm-dense outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${selected ? "bg-accent-soft" : "hover:bg-panel-2/60"}`}
       style={{ paddingLeft: `${8 + row.depth * 16}px` }}
     >
       {row.hasChildren ? (
@@ -449,7 +443,7 @@ function TreeRow({
           <PlacementTags service={n} />
         </>
       )}
-      {n.kind !== "service" && <span className="ml-auto shrink-0 font-mono text-[11px] text-faint tabular-nums">{n.kind === "project" ? n.envs.length : n.services.length}</span>}
+      {n.kind !== "service" && <span className="ml-auto shrink-0 font-mono text-2xs text-faint tabular-nums">{n.kind === "project" ? n.envs.length : n.services.length}</span>}
       {actions && (
         // Stops the click from selecting the row; Escape from the menu returns focus here.
         <span className="-my-1.5 flex h-5 shrink-0 items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
@@ -491,7 +485,7 @@ function PlacementTags({ service }: { service: TreeService }) {
   const shown = all ? service.placements : service.placements.slice(0, TAGS_SHOWN);
   const more = service.placements.length - shown.length;
   if (service.swarm) return <span className="shrink-0 rounded bg-accent-soft px-1.5 font-mono text-[10px] text-accent" title="Placed by Docker Swarm">swarm</span>;
-  if (service.placements.length === 0) return <span className="shrink-0 text-[11px] text-faint">not placed</span>;
+  if (service.placements.length === 0) return <span className="shrink-0 text-2xs text-faint">not placed</span>;
   return (
     <span className="flex min-w-0 shrink flex-wrap justify-end gap-1">
       {shown.map((p) => (
@@ -500,7 +494,7 @@ function PlacementTags({ service }: { service: TreeService }) {
       {more > 0 && (
         <button
           type="button"
-          className="rounded border border-line px-1 text-[11px] text-muted hover:text-fg"
+          className="rounded border border-line px-1 text-2xs text-muted hover:text-fg"
           onClick={(e) => {
             e.stopPropagation();
             setAll(true);
@@ -525,7 +519,7 @@ function PlacementTag({ p }: { p: TreePlacement }) {
       params={{ nodeId: p.serverId }}
       onClick={(e) => e.stopPropagation()}
       title={placementTitle(p)}
-      className={`inline-flex max-w-[120px] items-center gap-1 rounded border px-1 text-[11px] hover:border-accent hover:text-accent ${p.instance.role === "standby" ? "border-dashed border-line text-muted" : "border-line"}`}
+      className={`inline-flex max-w-[120px] items-center gap-1 rounded border px-1 text-2xs hover:border-accent hover:text-accent ${p.instance.role === "standby" ? "border-dashed border-line text-muted" : "border-line"}`}
     >
       <span className={`size-1.5 shrink-0 rounded-full ${HEALTH[p.health].cls}`} aria-hidden />
       <span className="truncate">{p.nodeName}</span>
@@ -538,10 +532,10 @@ function PlacementTag({ p }: { p: TreePlacement }) {
 /** Refetches services (with node states), health checks and the tree's other lists on demand. */
 function RefreshButton() {
   const qc = useQueryClient();
-  const keys = [fleetKeys.services, fleetKeys.projects, fleetKeys.environments, ["servers"], explorerKeys.all];
-  const busy = useIsFetching({ predicate: (q) => keys.some((k) => k[0] === q.queryKey[0]) }) > 0;
+  const refreshKeys = [fleetKeys.services, fleetKeys.projects, fleetKeys.environments, keys.servers, explorerKeys.all];
+  const busy = useIsFetching({ predicate: (q) => refreshKeys.some((k) => k[0] === q.queryKey[0]) }) > 0;
   const refresh = () => {
-    for (const key of keys) void qc.invalidateQueries({ queryKey: key });
+    for (const key of refreshKeys) void qc.invalidateQueries({ queryKey: key });
   };
   return (
     <IconButton label={busy ? "Refreshing…" : "Refresh"} onClick={refresh} disabled={busy} className="enabled:hover:bg-accent-soft enabled:hover:text-accent">
@@ -582,7 +576,7 @@ function DetailsPane({ node, path, onSelect, onLogs, acts }: { node: TreeNode; p
         </span>
       }
     >
-      <div className="space-y-3 p-4 text-[13px]">
+      <div className="space-y-3 p-4 text-sm-dense">
         {node.kind === "project" && <ProjectDetails key={node.key} p={node} onSelect={onSelect} acts={acts} />}
         {node.kind === "env" && <EnvDetails key={node.key} env={node} onSelect={onSelect} acts={acts} />}
         {node.kind === "service" && <ServiceDetails key={node.id} s={node} onLogs={() => onLogs(node.id)} />}
@@ -604,7 +598,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function IdLine({ id, label }: { id: string; label: string }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
-      <span className="truncate font-mono text-[11px] text-muted select-all" title={id}>
+      <span className="truncate font-mono text-2xs text-muted select-all" title={id}>
         {id}
       </span>
       <CopyIcon text={id} label={label} />
@@ -633,7 +627,7 @@ function ChildList<T extends TreeNode>({ items, onSelect, empty }: { items: T[];
     <ul className="flex flex-wrap gap-1">
       {items.map((c) => (
         <li key={c.key} className="min-w-0">
-          <button type="button" className="inline-flex max-w-[220px] items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[11px] hover:border-accent hover:text-accent" title={c.name} onClick={() => onSelect(c.key)}>
+          <button type="button" className="inline-flex max-w-[220px] items-center gap-1 rounded border border-line px-1.5 py-0.5 text-2xs hover:border-accent hover:text-accent" title={c.name} onClick={() => onSelect(c.key)}>
             <HealthDot health={c.health} /> <span className="truncate">{c.name}</span>
           </button>
         </li>
@@ -663,7 +657,7 @@ function ProjectDetails({ p, onSelect, acts }: { p: TreeProject; onSelect: (k: s
         <HealthLabel health={p.health} />
       </Field>
       <Field label="Services">
-        <span className="font-mono text-[11px] tabular-nums">{services}</span>
+        <span className="font-mono text-2xs tabular-nums">{services}</span>
       </Field>
       <Field label="Created">{g?.created_at ? <span title={time(g.created_at)}>{ago(g.created_at)}</span> : <span className="text-faint">—</span>}</Field>
       <div>
@@ -688,7 +682,7 @@ function ProjectDetails({ p, onSelect, acts }: { p: TreeProject; onSelect: (k: s
                 ) : (
                   <span className="text-warn">no cluster</span>
                 )}
-                <span className="ml-auto shrink-0 font-mono text-[11px] text-faint tabular-nums">
+                <span className="ml-auto shrink-0 font-mono text-2xs text-faint tabular-nums">
                   {e.services.length} service{e.services.length === 1 ? "" : "s"}
                 </span>
               </li>

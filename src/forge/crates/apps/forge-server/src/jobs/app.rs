@@ -30,6 +30,7 @@ use forge_catalog::{AppSpec, Runtime};
 use forge_core::files::FileRepository;
 use forge_core::model::{AgentStatus, AuditEvent, AuditOutcome, Service};
 use forge_core::ports::{ServerRepository, ServiceRepository};
+use forge_core::tags::{ADOPTED_FACT, ADOPTED_UNITS_FACT, LOG_FILES_FACT};
 use forge_core::{Action, Clock, EntityKind, EntityRef, ServerId, ServiceId, WorkspaceId};
 use forge_jobs::{JobHandler, StepContext, StepError};
 use forge_proto::messages::AppAction;
@@ -37,8 +38,6 @@ use forge_proto::{Command, CommandSigner};
 use forge_secrets::Envelope;
 use serde::Deserialize;
 use serde_json::{Value, json};
-
-use crate::agent_hub::CommandQueue;
 
 const COMMAND_TTL: Duration = Duration::from_secs(120);
 
@@ -103,7 +102,8 @@ pub fn build_spec(app: &Service, envelope: Option<&Envelope>) -> Result<AppSpec,
     // An adopted container runs the service until the first deploy replaces
     // it (D-180); an adopted unit always does (D-186).
     if let Some(c) = app.adopted_from.as_deref().filter(|c| !c.is_empty()) {
-        let field = if app.runtime == "systemd" { "adopted_unit" } else { "adopted_container" };
+        let field =
+            if app.runtime == forge_core::model::Runtime::Systemd { "adopted_unit" } else { "adopted_container" };
         v[field] = json!(c);
     }
 
@@ -191,7 +191,7 @@ pub fn privileged_mounts(spec: &AppSpec, roots: &[String]) -> Vec<String> {
 
 #[derive(Debug)]
 pub struct AppJob {
-    pub hub: Arc<CommandQueue>,
+    pub hub: Arc<dyn forge_core::node_commands::NodeCommands>,
     pub signer: Arc<CommandSigner>,
     pub servers: Arc<dyn ServerRepository>,
     pub apps: Arc<dyn ServiceRepository>,
@@ -214,7 +214,7 @@ pub struct AppJob {
     /// Credentials for private images, resolved per step (never stored).
     pub registries: Arc<crate::registries::RegistryService>,
     /// Managed log keys of services that inject theirs (D-187).
-    pub logs: Arc<crate::logs::Logs>,
+    pub logs: Arc<forge_telemetry::logs::Logs>,
 }
 
 /// Whether `action` on a node pulls the image of `spec`: only a container
@@ -285,19 +285,11 @@ pub fn agent_takes_adopted(facts: Option<&Value>) -> Result<(), StepError> {
 /// The variable that carries a service's managed log key (D-187).
 pub const LOG_KEY_ENV: &str = "FORGE_LOG_KEY";
 
-/// Fact an agent reports when it understands adopted containers (D-180).
-pub const ADOPTED_FACT: &str = "adopted_containers";
-/// Fact an agent reports when it tails the files of `log_files`.
-pub const LOG_FILES_FACT: &str = "log_files";
-
-/// Fact an agent reports when it understands adopted systemd units (D-186).
-pub const ADOPTED_UNITS_FACT: &str = "adopted_units";
-
 /// The systemd unit a service was adopted from (D-186): Forge never
 /// deploys it. `None` for every other service.
 #[must_use]
 pub fn adopted_unit(app: &Service) -> Option<&str> {
-    app.adopted_from.as_deref().filter(|u| app.runtime == "systemd" && !u.is_empty())
+    app.adopted_from.as_deref().filter(|u| app.runtime == forge_core::model::Runtime::Systemd && !u.is_empty())
 }
 
 /// The refusal when a deploy targets an adopted unit.
@@ -308,18 +300,18 @@ pub const ADOPTED_UNIT_NO_DEPLOY: &str =
 /// unless its spec sets `"mesh": false`.
 #[must_use]
 pub fn mesh_wanted(app: &Service) -> bool {
-    app.runtime == "container" && app.spec.get("mesh") != Some(&Value::Bool(false))
+    app.runtime == forge_core::model::Runtime::Container && app.spec.get("mesh") != Some(&Value::Bool(false))
 }
 
 /// Instance status while an action runs.
 #[must_use]
-pub fn busy_status(action: &str) -> Option<&'static str> {
+pub fn busy_status(action: &str) -> Option<forge_core::model::InstanceStatus> {
     match action {
-        "deploy" => Some("deploying"),
-        "remove" => Some("removing"),
-        "start" => Some("starting"),
-        "stop" => Some("stopping"),
-        "restart" => Some("restarting"),
+        "deploy" => Some(forge_core::model::InstanceStatus::Deploying),
+        "remove" => Some(forge_core::model::InstanceStatus::Removing),
+        "start" => Some(forge_core::model::InstanceStatus::Starting),
+        "stop" => Some(forge_core::model::InstanceStatus::Stopping),
+        "restart" => Some(forge_core::model::InstanceStatus::Restarting),
         _ => None,
     }
 }
@@ -423,8 +415,8 @@ impl AppJob {
                 let name = forge_catalog::find(&d.package).map_or(d.package.as_str(), |p| p.name);
 
                 match have.iter().find(|x| x.package == d.package && x.version == d.version) {
-                    Some(x) if x.status == "installed" => {}
-                    Some(x) if x.status == "failed" => {
+                    Some(x) if x.status == forge_core::model::InstallationStatus::Installed => {}
+                    Some(x) if x.status == forge_core::model::InstallationStatus::Failed => {
                         return Err(StepError::Fatal(format!("{name} {} failed to install on this node", d.version)));
                     }
                     Some(_) => waiting.push(format!("{name} {}", d.version)),
@@ -477,7 +469,7 @@ impl AppJob {
         if let Some(key) = made {
             let ev = AuditEvent::new(
                 actor,
-                crate::logs::AUDIT_KEY_CREATE,
+                forge_telemetry::logs::AUDIT_KEY_CREATE,
                 EntityRef::new(EntityKind::Service, app.id),
                 AuditOutcome::Success,
             )
@@ -524,7 +516,7 @@ impl AppJob {
             })?;
             let plain = self
                 .envelope
-                .open(&item.sealed, &crate::jobs::vault_aad(item.id))
+                .open(&item.sealed, &forge_core::model::vault_aad(item.id))
                 .map_err(|_| StepError::Fatal(format!("cannot unseal the credential vault item `{}`", r.item)))?;
             let value = String::from_utf8(plain)
                 .map_err(|_| StepError::Fatal(format!("the credential vault item `{}` is not text", r.item)))?;
@@ -543,9 +535,13 @@ impl AppJob {
         }
 
         let node = self.servers.get_server(server).await.map_err(retry)?;
-        let fabric = crate::stacks::fabric_nodes(self.fabrics.as_ref(), node.workspace_id).await;
-        let capable = crate::stacks::mesh_capable(self.facts.as_ref(), server).await;
-        let (net, _) = crate::stacks::decide_mesh(fabric.get(&server.to_string()), capable, false, &node.hostname);
+        let fabric = forge_nodes::mesh::fabric_nodes(self.fabrics.as_ref(), node.workspace_id).await;
+        let capable = forge_nodes::mesh::mesh_capable(self.facts.as_ref(), server).await;
+        let (net, _) = forge_nodes::mesh::decide_mesh(
+            fabric.get(&server.to_string()),
+            forge_nodes::mesh::MeshFlags { capable, stack_off: false },
+            &node.hostname,
+        );
         spec.mesh_network = net;
 
         Ok(())
@@ -602,7 +598,7 @@ impl AppJob {
         let serving = slots
             .iter()
             .filter(|s| s.server_id == server)
-            .max_by_key(|s| (s.weight, s.state == "ready", s.release_number))
+            .max_by_key(|s| (s.weight, s.state == forge_core::model::SlotState::Ready, s.release_number))
             .map(|s| s.slot.clone());
         let Some(slot) = serving.as_deref().and_then(forge_catalog::deploy::Slot::parse) else { return Ok(()) };
 
@@ -686,7 +682,7 @@ impl AppJob {
             registry_auth,
         });
         let (body, signed) = self.signer.issue(&server.to_string(), principal, command, self.clock.now(), COMMAND_TTL);
-        self.hub.enqueue(server, &body.operation_id, signed).map_err(StepError::Retryable)?;
+        self.hub.enqueue(server, &body.operation_id, signed.into()).map_err(|e| StepError::Retryable(e.to_string()))?;
         let result = self
             .hub
             .wait(&body.operation_id, wait)
@@ -734,7 +730,7 @@ impl AppJob {
 
         // A tag watch's deploy runs the digest it read, on every node.
         if let (true, Some(d)) = (p.action == "deploy", p.pinned_digest.as_deref()) {
-            spec.image = crate::tag_watch::pin_image(&spec.image, d);
+            spec.image = forge_core::registries::pin_image(&spec.image, d);
         }
 
         if p.action == "deploy" {
@@ -749,7 +745,7 @@ impl AppJob {
         self.ensure_agent_takes(&spec, p.server_id).await?;
 
         if p.action == "deploy" {
-            let roots = crate::stacks::bind_roots(self.files.as_ref(), p.server_id).await;
+            let roots = forge_core::stacks::bind_roots(self.files.as_ref(), p.server_id).await;
             if let Some(v) = privileged_mounts(&spec, &roots).into_iter().find(|v| !p.privileged_mounts.contains(v)) {
                 return Err(StepError::Fatal(format!(
                     "`{v}` (a volume outside the app folder and the approved file roots, a capability, a device or a sysctl) needs stack.privileged                      (an administrator with MFA): deploy again as one"
@@ -773,15 +769,17 @@ impl AppJob {
             self.clock.now(),
             COMMAND_TTL,
         );
-        self.hub.enqueue(p.server_id, &body.operation_id, signed).map_err(StepError::Retryable)?;
+        self.hub
+            .enqueue(p.server_id, &body.operation_id, signed.into())
+            .map_err(|e| StepError::Retryable(e.to_string()))?;
         ctx.set_state("operation_id", json!(body.operation_id));
         ctx.set_state("release", json!(spec.release));
         let busy = busy_status(&p.action);
         let desired = desired_after(&p.action);
 
         self.update(&p, ctx, |i| {
-            if let Some(b) = busy {
-                i.status = b.into();
+            if let Some(b) = busy.clone() {
+                i.status = b;
             }
 
             if let Some(d) = desired {
@@ -799,7 +797,7 @@ impl AppJob {
         let Some(reported) = out.get("state").and_then(Value::as_str) else { return Ok(None) };
         let app = self.apps.get_service(service).await.map_err(retry)?;
 
-        let state = match app.as_ref().and_then(|a| Runtime::parse(&a.runtime)) {
+        let state = match app.as_ref().and_then(|a| a.runtime.known()) {
             Some(runtime) => runtime.instance_state(reported),
             None => reported.to_owned(),
         };
@@ -826,9 +824,9 @@ impl AppJob {
             let deploy = p.action == "deploy";
             self.update(&p, ctx, |i| {
                 if deploy {
-                    i.status = "failed".into();
-                } else if i.status.ends_with("ing") || i.status == "running-job" {
-                    i.status = "deployed".into();
+                    i.status = forge_core::model::InstanceStatus::Failed;
+                } else if i.status.as_str().ends_with("ing") || i.status.as_str() == "running-job" {
+                    i.status = forge_core::model::InstanceStatus::Deployed;
                 }
 
                 i.last_error = Some(message.clone());
@@ -907,10 +905,11 @@ pub fn desired_after(action: &str) -> Option<forge_core::model::InstanceDesired>
 /// change made on the node clears it (D-177).
 fn settle(i: &mut forge_core::model::ServiceInstance, action: &str, reported: Option<String>) {
     let read = matches!(action, "status" | "logs" | "follow");
-    let marked = matches!(i.status.as_str(), "drifted" | "stranded");
+    let marked =
+        matches!(i.status, forge_core::model::InstanceStatus::Drifted | forge_core::model::InstanceStatus::Stranded);
 
-    if (i.status != "pending" || action == "deploy") && !(read && marked) {
-        i.status = "deployed".into();
+    if (i.status != forge_core::model::InstanceStatus::Pending || action == "deploy") && !(read && marked) {
+        i.status = forge_core::model::InstanceStatus::Deployed;
     }
 
     if reported.is_some() {
@@ -952,7 +951,7 @@ fn engine_wait(installations: &[forge_core::model::Installation], waited: bool) 
 #[async_trait]
 impl JobHandler for AppJob {
     fn kind(&self) -> &'static str {
-        "app.action"
+        crate::service_jobs::APP_ACTION_KIND
     }
 
     fn steps(&self) -> &'static [&'static str] {
@@ -982,6 +981,16 @@ impl JobHandler for AppJob {
 mod tests {
     use super::*;
 
+    /// Found on the lab: `forge services adopt` read the stored facts and
+    /// called every current agent too old, because this fact was dropped.
+    #[test]
+    fn the_adopted_containers_fact_is_kept() {
+        let v = serde_json::json!({ forge_core::tags::ADOPTED_FACT: true });
+        let k = forge_nodes::facts::keep(&v);
+
+        assert!(agent_takes_adopted(Some(&k)).is_ok());
+    }
+
     #[test]
     fn missing_facts_are_retried_and_old_agents_refused() {
         assert!(matches!(agent_takes_options(None), Err(StepError::Retryable(_))), "no facts yet");
@@ -1008,8 +1017,8 @@ mod tests {
         forge_core::model::ServiceInstance {
             service_id: ServiceId::new(),
             server_id: ServerId::new(),
-            role: "active".into(),
-            status: status.into(),
+            role: forge_core::model::InstanceRole::Active,
+            status: forge_core::model::InstanceStatus::from_name(status),
             state: state.map(str::to_owned),
             last_job_id: None,
             last_error: None,
@@ -1039,7 +1048,7 @@ mod tests {
         // A placement that was never deployed stays pending for read-only actions.
         let mut p = instance("pending", None);
         settle(&mut p, "status", Some("not-deployed".into()));
-        assert_eq!(p.status, "pending");
+        assert_eq!(p.status, forge_core::model::InstanceStatus::Pending);
     }
 
     #[test]
@@ -1051,13 +1060,13 @@ mod tests {
             package: forge_catalog::apps::DOCKER_PACKAGE.into(),
             version: "stable".into(),
             params: std::collections::BTreeMap::new(),
-            status: status.into(),
+            status: forge_core::model::InstallationStatus::from_name(status),
             state: None,
             env: std::collections::BTreeMap::new(),
             last_job_id: None,
             last_error: error.map(str::to_owned),
             versions: None,
-            update_policy: "notify".into(),
+            update_policy: forge_core::model::UpdatePolicy::Notify,
             created_at: forge_core::Timestamp(0),
             updated_at: forge_core::Timestamp(0),
         };

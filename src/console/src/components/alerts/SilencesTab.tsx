@@ -23,7 +23,7 @@ import {
 import { nodeName } from "../../api/types";
 import { useToast } from "../../app/toast";
 import { SearchSelect } from "../SearchSelect";
-import { Badge, Button, Confirm, CopyIcon, Drawer, Empty, ErrorNote, Field, Input, Modal, Mono, Panel, RowMenu, Select, Skeleton, Table, Td, ago, short, time } from "../ui";
+import { Badge, Button, Confirm, CopyIcon, Drawer, Empty, ErrorNote, Field, Input, Modal, Mono, Panel, RowMenu, Select, Skeleton, Table, Td, ago, short, time, rowOpen } from "../ui";
 import { FormError, Group, POLICY_ROLE_HINT, PickList, SEVERITIES, actionError, useNotificationRights } from "./parts";
 
 const STATE_TONE: Record<SilenceState, "ok" | "accent" | "muted"> = { active: "ok", scheduled: "accent", expired: "muted" };
@@ -195,7 +195,7 @@ export function SilencesTab({ openId, onOpen, onOpenAlarms }: { openId?: string;
         <>
           <Table head={["State", "Scope", "Matches", "Starts", "Ends", "Reason", ""]}>
             {list.map((s) => (
-              <tr key={s.id} className="cursor-pointer hover:bg-panel-2" onClick={() => onOpen(s.id)}>
+              <tr key={s.id} {...rowOpen(() => onOpen(s.id), "cursor-pointer hover:bg-panel-2")}>
                 <Td>
                   <SilenceStateBadge state={s.state} />
                 </Td>
@@ -211,7 +211,7 @@ export function SilencesTab({ openId, onOpen, onOpenAlarms }: { openId?: string;
                 <Td className="text-xs whitespace-nowrap text-muted" title={time(s.ends_at)}>
                   {ago(s.ends_at)}
                 </Td>
-                <Td className="max-w-[260px] truncate text-[13px]" title={s.reason}>
+                <Td className="max-w-[260px] truncate text-sm-dense" title={s.reason}>
                   {s.reason || "—"}
                 </Td>
                 <Td className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -282,7 +282,7 @@ function SilenceDrawer({
               <SilenceMenu silence={s} can={can} onAction={onAction} />
             </span>
           </div>
-          <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-y-1.5 text-[13px]">
+          <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-y-1.5 text-sm-dense">
             <dt className="text-muted">Scope</dt>
             <dd className="min-w-0">
               <ScopeLinks scope={s.scope} names={names} max={20} />
@@ -355,7 +355,7 @@ function EndConfirm({ silence: s, names, onClose }: { silence: Silence; names: N
         })
       }
       body={
-        <div className="space-y-2 text-[13px]">
+        <div className="space-y-2 text-sm-dense">
           <div className="flex min-w-0 items-center gap-1 text-fg">
             <ScopeLinks scope={s.scope} names={names} />
           </div>
@@ -425,7 +425,7 @@ function ExtendDialog({ silence: s, onClose }: { silence: Silence; onClose: () =
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!!problem || ext.isPending}>
+          <Button type="submit" variant="primary" disabled={!!problem || ext.isPending}>
             {ext.isPending && <Loader2 className="size-4 animate-spin" />}
             Extend
           </Button>
@@ -732,7 +732,7 @@ export function SilenceDialog({ prefill, onClose, onCreated }: { prefill?: Silen
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={typeof out === "string" || create.isPending}>
+          <Button type="submit" variant="primary" disabled={typeof out === "string" || create.isPending}>
             {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <BellOff className="size-4" />}
             {form.later ? "Plan window" : "Silence"}
           </Button>

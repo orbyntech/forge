@@ -37,7 +37,7 @@ export function SettingsLayout({ groups, active, children }: { groups: SettingsG
                         to="/profile/$section"
                         params={{ section: s.id }}
                         aria-current={on ? "page" : undefined}
-                        className={`flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-[13px] whitespace-nowrap transition lg:ml-1.5 ${
+                        className={`flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm-dense whitespace-nowrap transition lg:ml-1.5 ${
                           on ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-panel-2 hover:text-fg"
                         }`}
                       >

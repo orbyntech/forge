@@ -28,15 +28,15 @@ use forge_core::notifications::{
     SmtpTls,
 };
 use forge_core::{
-    Action, AlarmId, AlertRuleId, ChannelId, DeliveryId, DomainError, EntityKind, EntityRef, NotificationPolicyId,
-    Role, UserId, VaultItemId, WorkspaceId,
+    Action, AlarmId, AlertRuleId, ChannelId, DeliveryId, DomainError, EntityRef, NotificationPolicyId, Role, UserId,
+    VaultItemId, WorkspaceId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::api::areas::{HealthArea, HealthState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Audit action names (one definition).
 pub const AUDIT_CHANNEL_CREATE: &str = "notification.channel.create";
@@ -61,15 +61,11 @@ fn or_not_found(e: DomainError, what: &'static str) -> ApiError {
 /// nothing. The step-up answer passes: it goes only to a caller whose role
 /// allows the action.
 async fn authorize_found(caller: &Caller, action: Action, ws: WorkspaceId, what: &'static str) -> ApiResult<()> {
-    match caller.authorize(action, ws_ref(ws)).await {
+    match caller.authorize(action, EntityRef::workspace(ws)).await {
         Ok(()) => Ok(()),
         Err(e) if e.code == "step_up_required" => Err(e),
         Err(_) => Err(ApiError::not_found(what)),
     }
-}
-
-fn ws_ref(ws: WorkspaceId) -> EntityRef {
-    EntityRef::new(EntityKind::Workspace, ws)
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -199,20 +195,20 @@ fn channel_audit(c: &Channel) -> serde_json::Value {
 
 /// `GET /api/v1/notification-channels`: the workspace's channels.
 pub async fn list_channels(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<WsQuery>,
 ) -> ApiResult<Json<Vec<Channel>>> {
     let ws = q.workspace.unwrap_or(default);
-    caller.authorize(Action::AlertView, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
 
     Ok(Json(state.notifier.channels(ws).await?))
 }
 
 /// A channel the caller may use for `action`. An unknown id and a channel
 /// the caller may not use both answer `404`.
-async fn channel_for(state: &AppState, caller: &Caller, id: ChannelId, action: Action) -> ApiResult<Channel> {
+async fn channel_for(state: &HealthArea, caller: &Caller, id: ChannelId, action: Action) -> ApiResult<Channel> {
     const MISSING: &str = "notification channel not found";
     let c = state.notifier.channel(id).await.map_err(|e| or_not_found(e, MISSING))?;
     authorize_found(caller, action, c.workspace_id, MISSING).await?;
@@ -222,7 +218,7 @@ async fn channel_for(state: &AppState, caller: &Caller, id: ChannelId, action: A
 
 /// `GET /api/v1/notification-channels/{id}`.
 pub async fn get_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ChannelId>,
 ) -> ApiResult<Json<Channel>> {
@@ -231,13 +227,13 @@ pub async fn get_channel(
 
 /// `POST /api/v1/notification-channels`.
 pub async fn create_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Json(body): Json<ChannelBody>,
 ) -> ApiResult<(StatusCode, Json<Channel>)> {
     let ws = body.workspace_id.unwrap_or(default);
-    caller.authorize(Action::NotificationManage, ws_ref(ws)).await?;
+    caller.authorize(Action::NotificationManage, EntityRef::workspace(ws)).await?;
 
     if ws != default {
         return Err(ApiError::bad_request("no such workspace"));
@@ -246,18 +242,18 @@ pub async fn create_channel(
     // Signing sends something derived from the vault item to the target:
     // the same right as using the item anywhere else.
     if let Some(item) = body.secret_item {
-        super::vault::authorize_item_use(&state, &caller, ws, item, AUDIT_CHANNEL_CREATE).await?;
+        state.vault_use.authorize_item_use(&caller, ws, item, AUDIT_CHANNEL_CREATE).await?;
     }
 
     let channel = state.notifier.create_channel(ws, body.into_input(), caller.principal()).await?;
-    caller.audit(AUDIT_CHANNEL_CREATE, &ws_ref(ws), Some(ws), channel_audit(&channel)).await;
+    caller.audit(AUDIT_CHANNEL_CREATE, &EntityRef::workspace(ws), Some(ws), channel_audit(&channel)).await;
 
     Ok((StatusCode::CREATED, Json(channel)))
 }
 
 /// `PUT /api/v1/notification-channels/{id}`.
 pub async fn update_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ChannelId>,
     Json(body): Json<ChannelBody>,
@@ -275,7 +271,7 @@ pub async fn update_channel(
     if let Some(item) = input.secret_item
         && (old.secret_item != Some(item) || input.url.is_some())
     {
-        super::vault::authorize_item_use(&state, &caller, ws, item, AUDIT_CHANNEL_UPDATE).await?;
+        state.vault_use.authorize_item_use(&caller, ws, item, AUDIT_CHANNEL_UPDATE).await?;
     }
 
     let url_changed = input.url.is_some();
@@ -287,7 +283,7 @@ pub async fn update_channel(
         d.insert("password_changed".into(), json!(password_changed));
     }
 
-    caller.audit(AUDIT_CHANNEL_UPDATE, &ws_ref(ws), Some(ws), details).await;
+    caller.audit(AUDIT_CHANNEL_UPDATE, &EntityRef::workspace(ws), Some(ws), details).await;
 
     Ok(Json(channel))
 }
@@ -295,14 +291,19 @@ pub async fn update_channel(
 /// `DELETE /api/v1/notification-channels/{id}`. Refused while a policy uses
 /// the channel. Its delivery history stays.
 pub async fn delete_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ChannelId>,
 ) -> ApiResult<StatusCode> {
     let old = channel_for(&state, &caller, id, Action::NotificationManage).await?;
     let channel = state.notifier.delete_channel(id).await?;
     caller
-        .audit(AUDIT_CHANNEL_DELETE, &ws_ref(old.workspace_id), Some(old.workspace_id), channel_audit(&channel))
+        .audit(
+            AUDIT_CHANNEL_DELETE,
+            &EntityRef::workspace(old.workspace_id),
+            Some(old.workspace_id),
+            channel_audit(&channel),
+        )
         .await;
 
     Ok(StatusCode::NO_CONTENT)
@@ -321,7 +322,7 @@ pub struct DeliveryView {
 /// refused by the receiver, failed on the way, or not sent at all. `429`
 /// while the last test to the channel is a few seconds old.
 pub async fn test_channel(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ChannelId>,
 ) -> ApiResult<Json<DeliveryView>> {
@@ -333,14 +334,14 @@ pub async fn test_channel(
         Ok(done) => done,
         Err(TestError::Cooldown(secs)) => {
             let e = TestError::Cooldown(secs).to_string();
-            caller.audit_denied(AUDIT_CHANNEL_TEST, &ws_ref(ws), Some(ws), &e).await;
+            caller.audit_denied(AUDIT_CHANNEL_TEST, &EntityRef::workspace(ws), Some(ws), &e).await;
 
-            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", e));
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, crate::error_codes::RATE_LIMITED, e));
         }
         // A request may have left before this failure: it is on record
         // either way.
         Err(TestError::Domain(e)) => {
-            caller.audit_failed(AUDIT_CHANNEL_TEST, &ws_ref(ws), Some(ws), about, &e.to_string()).await;
+            caller.audit_failed(AUDIT_CHANNEL_TEST, &EntityRef::workspace(ws), Some(ws), about, &e.to_string()).await;
             return Err(e.into());
         }
     };
@@ -354,7 +355,7 @@ pub async fn test_channel(
         "http_status": delivery.last_http_status,
         "error": delivery.last_error,
     });
-    caller.audit(AUDIT_CHANNEL_TEST, &ws_ref(ws), Some(ws), details).await;
+    caller.audit(AUDIT_CHANNEL_TEST, &EntityRef::workspace(ws), Some(ws), details).await;
 
     Ok(Json(DeliveryView { delivery: shown(&caller, ws, vec![delivery]).await.remove(0), attempts }))
 }
@@ -445,7 +446,7 @@ pub struct PolicyView {
     pub warnings: PolicyWarnings,
 }
 
-async fn views(state: &AppState, policies: Vec<NotificationPolicy>) -> ApiResult<Vec<PolicyView>> {
+async fn views(state: &HealthArea, policies: Vec<NotificationPolicy>) -> ApiResult<Vec<PolicyView>> {
     let warnings = state.notifier.policies_warnings(&policies).await?;
     Ok(policies
         .into_iter()
@@ -454,7 +455,7 @@ async fn views(state: &AppState, policies: Vec<NotificationPolicy>) -> ApiResult
         .collect())
 }
 
-async fn view(state: &AppState, policy: NotificationPolicy) -> ApiResult<PolicyView> {
+async fn view(state: &HealthArea, policy: NotificationPolicy) -> ApiResult<PolicyView> {
     let users_without_email = state.notifier.policy_warnings(&policy).await?;
     Ok(PolicyView { policy, warnings: PolicyWarnings { users_without_email } })
 }
@@ -479,19 +480,19 @@ fn policy_audit(p: &NotificationPolicy) -> serde_json::Value {
 
 /// `GET /api/v1/notification-policies`: the workspace's policies.
 pub async fn list_policies(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<WsQuery>,
 ) -> ApiResult<Json<Vec<PolicyView>>> {
     let ws = q.workspace.unwrap_or(default);
-    caller.authorize(Action::AlertView, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
 
     Ok(Json(views(&state, state.notifier.policies(ws).await?).await?))
 }
 
 async fn policy_for(
-    state: &AppState,
+    state: &HealthArea,
     caller: &Caller,
     id: NotificationPolicyId,
     action: Action,
@@ -505,7 +506,7 @@ async fn policy_for(
 
 /// `GET /api/v1/notification-policies/{id}`.
 pub async fn get_policy(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<NotificationPolicyId>,
 ) -> ApiResult<Json<PolicyView>> {
@@ -515,27 +516,27 @@ pub async fn get_policy(
 
 /// `POST /api/v1/notification-policies`.
 pub async fn create_policy(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Json(body): Json<PolicyBody>,
 ) -> ApiResult<(StatusCode, Json<PolicyView>)> {
     let ws = body.workspace_id.unwrap_or(default);
-    caller.authorize(Action::AlertManage, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertManage, EntityRef::workspace(ws)).await?;
 
     if ws != default {
         return Err(ApiError::bad_request("no such workspace"));
     }
 
     let policy = state.notifier.create_policy(ws, body.into_input(), caller.principal()).await?;
-    caller.audit(AUDIT_POLICY_CREATE, &ws_ref(ws), Some(ws), policy_audit(&policy)).await;
+    caller.audit(AUDIT_POLICY_CREATE, &EntityRef::workspace(ws), Some(ws), policy_audit(&policy)).await;
 
     Ok((StatusCode::CREATED, Json(view(&state, policy).await?)))
 }
 
 /// `PUT /api/v1/notification-policies/{id}`.
 pub async fn update_policy(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<NotificationPolicyId>,
     Json(body): Json<PolicyBody>,
@@ -550,7 +551,7 @@ pub async fn update_policy(
     // What it matched before and what it matches now: a policy edit can
     // send alarms somewhere new.
     let details = json!({ "policy": id, "before": policy_audit(&old), "after": policy_audit(&policy) });
-    caller.audit(AUDIT_POLICY_UPDATE, &ws_ref(old.workspace_id), Some(old.workspace_id), details).await;
+    caller.audit(AUDIT_POLICY_UPDATE, &EntityRef::workspace(old.workspace_id), Some(old.workspace_id), details).await;
 
     Ok(Json(view(&state, policy).await?))
 }
@@ -558,13 +559,20 @@ pub async fn update_policy(
 /// `DELETE /api/v1/notification-policies/{id}`. Deliveries already planned
 /// are still sent.
 pub async fn delete_policy(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<NotificationPolicyId>,
 ) -> ApiResult<StatusCode> {
     let old = policy_for(&state, &caller, id, Action::AlertManage).await?;
     let policy = state.notifier.delete_policy(id).await?;
-    caller.audit(AUDIT_POLICY_DELETE, &ws_ref(old.workspace_id), Some(old.workspace_id), policy_audit(&policy)).await;
+    caller
+        .audit(
+            AUDIT_POLICY_DELETE,
+            &EntityRef::workspace(old.workspace_id),
+            Some(old.workspace_id),
+            policy_audit(&policy),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -608,7 +616,9 @@ async fn visible(caller: &Caller, deliveries: Vec<Delivery>) -> Vec<Delivery> {
 /// Hides the addresses of deliveries to people from callers who do not
 /// manage notification channels; the count stays.
 async fn shown(caller: &Caller, ws: WorkspaceId, mut deliveries: Vec<Delivery>) -> Vec<Delivery> {
-    if deliveries.iter().any(|d| d.recipients.is_some()) && !caller.can(Action::NotificationManage, ws_ref(ws)).await {
+    if deliveries.iter().any(|d| d.recipients.is_some())
+        && !caller.can(Action::NotificationManage, EntityRef::workspace(ws)).await
+    {
         for r in deliveries.iter_mut().filter_map(|d| d.recipients.as_mut()) {
             r.redact();
         }
@@ -619,13 +629,13 @@ async fn shown(caller: &Caller, ws: WorkspaceId, mut deliveries: Vec<Delivery>) 
 
 /// `GET /api/v1/notification-deliveries`: newest first.
 pub async fn list_deliveries(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<DeliveryQuery>,
 ) -> ApiResult<Json<Vec<Delivery>>> {
     let ws = q.workspace.unwrap_or(default);
-    caller.authorize(Action::AlertView, ws_ref(ws)).await?;
+    caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
     let limit = q.limit.unwrap_or(100).clamp(1, 500);
     let mut filter =
         DeliveryFilter { workspace: Some(ws), alarm: q.alarm, channel: q.channel, status: q.status, before: None };
@@ -655,7 +665,7 @@ pub async fn list_deliveries(
 /// the alarm's resource; an unknown id, a delivery of a workspace the
 /// caller may not read and one of a hidden resource all answer `404`.
 pub async fn get_delivery(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<DeliveryId>,
 ) -> ApiResult<Json<DeliveryView>> {

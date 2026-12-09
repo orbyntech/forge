@@ -96,7 +96,7 @@ function ansiLine(line: string): ReactNode[] {
     if (m[2] === "m") cur = apply(cur, m[1] ?? "");
     last = at + m[0].length;
   }
-  if (last < line.length) out.push(<span key={k++} style={style(cur)}>{line.slice(last)}</span>);
+  if (last < line.length) out.push(<span key={k} style={style(cur)}>{line.slice(last)}</span>);
   return out;
 }
 

@@ -2,11 +2,13 @@
 // Server: `src/forge/crates/apps/forge-server/src/api/sites.rs`, `ingress.rs`, and
 // `forge_catalog::{ingress, sites}`. Every type the console reads from those
 // endpoints is declared here once.
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, get, post } from "./client";
 import { useAction } from "./hooks";
+import type { MutationCallbacks } from "./mutation";
 import type { ServiceInstance } from "./types";
+import { keys } from "./keys";
 
 /** Mirrors `forge_catalog::ingress`. */
 export type IngressMode = "standalone" | "active_standby" | "active_active";
@@ -553,15 +555,47 @@ export const NAME_RE = /^[a-z][a-z0-9-]{0,59}$/;
 const enc = encodeURIComponent;
 
 /** The one key factory for ingress queries. `sites` and `certificates` are prefixes other pages invalidate. */
+/** One upstream of a routing target, with the node it resolved to. */
+export interface Hop {
+  address: string;
+  standby: boolean;
+  server_id: string | null;
+  node: string | null;
+  state: string | null;
+  /** Placement role, when the server sends it (newer servers). */
+  role?: "active" | "standby" | null;
+}
+
+/** Where an endpoint sends traffic, with its upstreams. */
+export interface RouteTarget {
+  target: { kind: "app"; service_id: string; port: number } | { kind: "node"; server_id: string; port: number } | { kind: "external"; address: string } | { kind: "swarm"; cluster_id: string; port: number; service?: string };
+  label: string;
+  internal_name: string | null;
+  standby: boolean;
+  upstreams: (Hop & { resolved?: string[] })[];
+}
+
+/** One endpoint as a cluster's routing view shows it (`GET /clusters/{id}/routing`). */
+export interface RouteEndpoint {
+  id: string;
+  name: string;
+  domains: string[];
+  tls: string | Record<string, unknown> | null;
+  edges: { server_id: string; name: string | null; address: string | null; status: string | null }[];
+  targets: RouteTarget[];
+  /** `profile`: linked to this cluster; `edges`: explicit edges on this cluster's nodes, not linked. */
+  source?: "profile" | "edges";
+}
+
 export const ingressKeys = {
-  sites: ["sites"] as const,
+  sites: keys.sites,
   preview: (body: unknown) => ["sites", "preview", body] as const,
   logs: (id: string, server: string, log: "access" | "error") =>
     ["sites", id, "logs", server, log] as const,
   certificates: ["certificates"] as const,
   profile: (clusterId: string) => ["cluster-profile", clusterId] as const,
   live: (clusterId: string) => ["cluster-live", clusterId] as const,
-  routing: (clusterId: string) => ["cluster-routing", clusterId] as const,
+  routing: keys.clusterRouting,
 };
 
 /** Every endpoint, normalised. A failed request surfaces as `error` (never as an empty list). */
@@ -578,21 +612,23 @@ export function useSites(enabled = true) {
 }
 
 /** Uploaded certificates (never the key). */
-export const useCertificates = () =>
+export const useCertificates = (enabled = true) =>
   useQuery({
     queryKey: ingressKeys.certificates,
+    enabled,
     queryFn: async () =>
       arr<Certificate>(await get<unknown>("/api/v1/certificates")),
     staleTime: 30_000,
   });
 
-/** A cluster's ingress profile, edges and members. */
-export const useClusterProfile = (clusterId: string | undefined) =>
+/** A cluster's ingress profile, edges and members; `retry: false` fails at once (the service page). */
+export const useClusterProfile = (clusterId: string | undefined, opts?: { retry?: false }) =>
   useQuery({
     queryKey: ingressKeys.profile(clusterId ?? ""),
     queryFn: () =>
       get<ProfileResponse>(`/api/v1/clusters/${enc(clusterId ?? "")}/profile`),
     enabled: !!clusterId,
+    ...(opts?.retry === false ? { retry: false } : {}),
   });
 
 /** Several clusters' profiles at once (placement pickers). Failed ones are `undefined`. */
@@ -618,6 +654,50 @@ export const useClusterLive = (
     enabled: !!clusterId && enabled,
     refetchInterval,
   });
+
+/** How a cluster's endpoints route: domain, edges, targets and upstreams. */
+export const useClusterRouting = (clusterId: string) =>
+  useQuery({
+    queryKey: ingressKeys.routing(clusterId),
+    queryFn: () => get<{ endpoints: RouteEndpoint[] }>(`/api/v1/clusters/${clusterId}/routing`),
+    refetchInterval: 30_000,
+  });
+
+/** What `POST /clusters/{id}/profile/apply` reports per edge and for DNS. */
+export interface ProfileApplied {
+  edges: Record<string, { status: string; error: string | null }>;
+  dns: { error?: string; records: { status: string; name: string; error: string | null }[] } | null;
+}
+
+/** Saves a cluster's ingress profile; the profile refreshes after the caller's `onSuccess`. */
+export function useSaveClusterProfile(clusterId: string, cb?: MutationCallbacks<ClusterProfile, unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: ClusterProfile) => api("PUT", `/api/v1/clusters/${clusterId}/profile`, p),
+    onSuccess: (r, p) => {
+      cb?.onSuccess?.(r, p);
+      void qc.invalidateQueries({ queryKey: ingressKeys.profile(clusterId) });
+    },
+    onError: (e, p) => cb?.onError?.(e, p),
+  });
+}
+
+/** Saves the profile, then pushes it to the edge nodes and DNS; profile and live state refresh after the caller's `onSuccess`. */
+export function useApplyClusterProfile(clusterId: string, cb?: MutationCallbacks<ClusterProfile, ProfileApplied>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (p: ClusterProfile) => {
+      await api("PUT", `/api/v1/clusters/${clusterId}/profile`, p);
+      return post<ProfileApplied>(`/api/v1/clusters/${clusterId}/profile/apply`);
+    },
+    onSuccess: (r, p) => {
+      cb?.onSuccess?.(r, p);
+      void qc.invalidateQueries({ queryKey: ingressKeys.profile(clusterId) });
+      void qc.invalidateQueries({ queryKey: ingressKeys.live(clusterId) });
+    },
+    onError: (e, p) => cb?.onError?.(e, p),
+  });
+}
 
 /** The rendered config for an unsaved body. Validation errors arrive as `error`. */
 export const useSitePreview = (body: SiteBody | undefined) =>
@@ -650,7 +730,7 @@ export const useSiteLog = (
 
 // ------------------------------------------------------------------ mutations
 
-const SITE_KEYS = [ingressKeys.sites, ["cluster-routing"]];
+const SITE_KEYS = [ingressKeys.sites, keys.clusterRoutingAll];
 
 export const useCreateSite = () =>
   useAction(
@@ -689,6 +769,10 @@ export const useRenewSite = () =>
       ),
     [ingressKeys.sites, ingressKeys.certificates],
   );
+/** Delete an uploaded certificate. */
+export const useDeleteCertificate = () =>
+  useAction((id: string) => api("DELETE", `/api/v1/certificates/${enc(id)}`), [ingressKeys.certificates]);
+
 /** Upload a certificate (chain + key). */
 export const useUploadCertificate = () =>
   useAction(

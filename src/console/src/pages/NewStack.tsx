@@ -44,6 +44,7 @@ import {
   Select,
 } from "../components/ui";
 import { CodeField } from "../components/CodeField";
+import { readPref, writePref } from "../app/prefs";
 
 const SAMPLE = `services:
   web:
@@ -54,13 +55,7 @@ const SAMPLE = `services:
 `;
 
 const PREVIEW_KEY = "forge.newStack.preview";
-const readPreviewPref = () => {
-  try {
-    return localStorage.getItem(PREVIEW_KEY) !== "0";
-  } catch {
-    return true;
-  }
-};
+const readPreviewPref = () => readPref(PREVIEW_KEY) !== "0";
 
 const Crumb = ({ current }: { current: string }) => (
   <PageCrumb back={<Link to="/stacks">Stacks</Link>} current={current} />
@@ -100,11 +95,7 @@ export function NewStack() {
   const togglePreview = () => {
     const next = !showPreview;
     setShowPreview(next);
-    try {
-      localStorage.setItem(PREVIEW_KEY, next ? "1" : "0");
-    } catch {
-      /* storage unavailable: the choice lasts for this visit only */
-    }
+    writePref(PREVIEW_KEY, next ? "1" : "0");
   };
 
   // Default the environment to the node's own, else the first offered.
@@ -152,11 +143,11 @@ export function NewStack() {
     if (done || !canPreview) return;
     const t = setTimeout(() => void runPreview(), 900);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` stands for the inputs; `runPreview` is a fresh closure each render
   }, [sig, done]);
 
   const blocker = startBlocker(preview);
-  const services = preview?.services ?? [];
+  const services = useMemo(() => preview?.services ?? [], [preview]);
   const validTicked = useMemo(
     () =>
       new Set([...ticked].filter((t) => services.some((x) => x.name === t))),
@@ -433,7 +424,7 @@ export function NewStack() {
               <Lock className="size-3.5 shrink-0" />
               <span className="truncate">Environment (.env) — optional</span>
               {envLines > 0 && !envOpen && (
-                <span className="ml-auto font-mono text-[11px] text-faint tabular-nums">
+                <span className="ml-auto font-mono text-2xs text-faint tabular-nums">
                   {envLines} lines
                 </span>
               )}
@@ -444,7 +435,7 @@ export function NewStack() {
                 className="space-y-1.5 border-t border-line px-2.5 py-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="min-w-0 text-[11px] text-faint">
+                  <p className="min-w-0 text-2xs text-faint">
                     Stored sealed with the vault key; the console never shows
                     the values again.
                   </p>
@@ -518,13 +509,13 @@ export function NewStack() {
 
       <ActionBar note="Save keeps revision 1 without starting anything.">
         {!showPreview && pvError && (
-          <span className="text-[11px] text-bad">
+          <span className="text-2xs text-bad">
             The preview failed. Show the preview for details.
           </span>
         )}
         {!showPreview && !pvError && blocker && (
           <span
-            className="min-w-0 truncate text-[11px] text-warn"
+            className="min-w-0 truncate text-2xs text-warn"
             title={blocker}
           >
             {blocker}

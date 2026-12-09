@@ -14,7 +14,7 @@ function Tile({ label, b, action }: { label: string; b: DiskBucket; action?: Rea
       <div className="text-xs text-muted">{label}</div>
       <div className="font-mono text-lg font-semibold tabular-nums">{b.bytes === undefined ? "—" : bytes(b.bytes)}</div>
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[11px] text-faint tabular-nums">{b.count === undefined ? "—" : `${b.count} item${b.count === 1 ? "" : "s"}`}</span>
+        <span className="font-mono text-2xs text-faint tabular-nums">{b.count === undefined ? "—" : `${b.count} item${b.count === 1 ? "" : "s"}`}</span>
         {action}
       </div>
     </div>
@@ -66,11 +66,11 @@ export function DockerDisk({ server, runner, onOpen }: { server: string; runner:
           <Tile
             label="Build cache"
             b={d.build_cache}
-            action={<span className="text-[11px] text-faint" title="Clear it on the node with docker builder prune">no prune here</span>}
+            action={<span className="text-2xs text-faint" title="Clear it on the node with docker builder prune">no prune here</span>}
           />
         </div>
       )}
-      <p className="px-4 pb-3 text-[11px] text-faint">Prunes run as jobs; the numbers refresh when they finish. Networks take no disk; prune them on the Networks tab.</p>
+      <p className="px-4 pb-3 text-2xs text-faint">Prunes run as jobs; the numbers refresh when they finish. Networks take no disk; prune them on the Networks tab.</p>
 
       {prune === "images" && (
         <Confirm

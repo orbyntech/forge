@@ -4,33 +4,11 @@
  * Shows chips; with `canEdit`, add (Enter or comma) and remove, with
  * suggestions from tags already in use. The server validates and authorizes.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Tag, X } from "lucide-react";
 import { useState } from "react";
 
-import { api, get } from "../api/client";
+import { useSetTags, useTagSuggestions, useTags, type TagKind } from "../api/tags";
 import { errorText, useToast } from "../app/toast";
-
-export type TagKind = "server" | "cluster" | "environment" | "service";
-
-export const useTags = (kind: TagKind, id: string) =>
-  useQuery({
-    queryKey: ["tags", kind, id],
-    queryFn: () => get<{ tags: string[] }>(`/api/v1/tags/${kind}/${encodeURIComponent(id)}`),
-    enabled: !!id,
-  });
-
-/** Every item's tags of a kind: `{ id: tags }` (for lists). */
-export const useTagMap = (kind: TagKind) =>
-  useQuery({ queryKey: ["tags", kind], queryFn: () => get<Record<string, string[]>>(`/api/v1/tags/${kind}`) });
-
-const useTagSuggestions = (kind: TagKind, enabled: boolean) =>
-  useQuery({
-    queryKey: ["tags", kind, "in-use"],
-    queryFn: () => get<{ tag: string; count: number }[]>(`/api/v1/tags?kind=${kind}`),
-    enabled,
-    staleTime: 60_000,
-  });
 
 /** Read-only chips (lists, tables). */
 export function TagChips({ tags }: { tags: string[] | undefined }) {
@@ -38,7 +16,7 @@ export function TagChips({ tags }: { tags: string[] | undefined }) {
   return (
     <span className="inline-flex flex-wrap gap-1">
       {tags.map((t) => (
-        <span key={t} className="rounded border border-line bg-panel-2 px-1.5 py-px text-[11px] text-muted">
+        <span key={t} className="rounded border border-line bg-panel-2 px-1.5 py-px text-2xs text-muted">
           {t}
         </span>
       ))}
@@ -47,29 +25,21 @@ export function TagChips({ tags }: { tags: string[] | undefined }) {
 }
 
 export function TagEditor({ kind, id, canEdit = true }: { kind: TagKind; id: string; canEdit?: boolean }) {
-  const qc = useQueryClient();
   const toast = useToast();
   const tags = useTags(kind, id).data?.tags ?? [];
   const [draft, setDraft] = useState("");
   const [focused, setFocused] = useState(false);
   const suggestions = useTagSuggestions(kind, canEdit && focused).data ?? [];
-  const save = useMutation({
-    mutationFn: (next: string[]) => api<{ tags: string[] }>("PUT", `/api/v1/tags/${kind}/${encodeURIComponent(id)}`, { tags: next }),
-    onSuccess: (r) => {
-      qc.setQueryData(["tags", kind, id], r);
-      void qc.invalidateQueries({ queryKey: ["tags", kind] });
-      void qc.invalidateQueries({ queryKey: ["servers"] });
-    },
-    onError: (e) => toast(errorText(e), "error"),
-  });
+  const save = useSetTags(kind, id);
+  const change = (next: string[]) => save.mutate(next, { onError: (e) => toast(errorText(e), "error") });
 
   const add = (raw: string) => {
     const parts = raw.split(",").map((s) => s.trim()).filter(Boolean);
     const fresh = parts.filter((p) => !tags.some((t) => t.toLowerCase() === p.toLowerCase()));
-    if (fresh.length) save.mutate([...tags, ...fresh]);
+    if (fresh.length) change([...tags, ...fresh]);
     setDraft("");
   };
-  const remove = (t: string) => save.mutate(tags.filter((x) => x !== t));
+  const remove = (t: string) => change(tags.filter((x) => x !== t));
   const matches = draft
     ? suggestions.filter((s) => s.tag.toLowerCase().includes(draft.toLowerCase()) && !tags.includes(s.tag)).slice(0, 6)
     : [];

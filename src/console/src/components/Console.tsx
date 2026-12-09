@@ -1,9 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, Check, Copy, Loader2, Terminal } from "lucide-react";
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { get } from "../api/client";
-import { normalizeLines, useJob, useOnboardingConsole } from "../api/hooks";
+import { normalizeLines, useJob, useJobLive, useOnboardingConsole } from "../api/hooks";
 import type { ConsoleLine, Job } from "../api/types";
 import { useToast } from "../app/toast";
 import { COPY_BLOCKED, copyText } from "../lib/clipboard";
@@ -59,7 +57,7 @@ export function Console({
   /** Short state text in the header (e.g. "failed"). */
   status?: ReactNode;
 }) {
-  const safe = Array.isArray(lines) ? lines : [];
+  const safe = useMemo(() => (Array.isArray(lines) ? lines : []), [lines]);
   const box = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -81,7 +79,7 @@ export function Console({
 
   return (
     <div className="log-console overflow-hidden rounded-md border border-line bg-term text-term-fg">
-      <div className="flex min-w-0 items-center gap-2 border-b border-term-line px-3 py-1.5 text-[11px] text-term-muted">
+      <div className="flex min-w-0 items-center gap-2 border-b border-term-line px-3 py-1.5 text-2xs text-term-muted">
         <Terminal className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
         {status}
@@ -216,15 +214,7 @@ function BootstrapConsole({ job, height }: { job: Job; height?: string }) {
 /** Package / agent jobs: live agent output while running, then `state.output`. */
 function OutputConsole({ job, height }: { job: Job; height?: string }) {
   const active = isActive(job);
-  const live = useQuery({
-    queryKey: ["job-live", job.id],
-    queryFn: () =>
-      get<{ output?: string | null; status?: string }>(`/api/v1/jobs/${job.id}/live`)
-        .then((r) => ({ output: typeof r?.output === "string" ? r.output : null }))
-        .catch(() => ({ output: null })),
-    refetchInterval: active ? 1_500 : false,
-    enabled: active,
-  });
+  const live = useJobLive(job.id, active);
   const text = (active ? live.data?.output : null) ?? storedOutput(job) ?? live.data?.output ?? "";
   return (
     <Console

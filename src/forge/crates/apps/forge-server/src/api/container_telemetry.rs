@@ -11,25 +11,21 @@ use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use forge_core::analytics::{ContainerHistory, MAX_HISTORY_CONTAINERS};
-use forge_core::ports::ServerRepository;
-use forge_core::{Action, EntityKind, EntityRef, ServerId};
+use forge_core::{Action, EntityRef, ServerId};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::{TelemetryArea, TelemetryState};
 use crate::auth::Caller;
-use crate::container_telemetry::{AUDIT_SETTINGS_UPDATE, ContainerTelemetrySettings, TelemetryError};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
+use forge_telemetry::container_telemetry::{AUDIT_SETTINGS_UPDATE, ContainerTelemetrySettings, TelemetryError};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/servers/{id}/container-metrics", get(node_metrics))
         .route("/servers/{id}/container-metrics/{name}", get(container_metrics))
         .route("/servers/{id}/container-telemetry", get(get_settings).put(put_settings))
-}
-
-fn server_ref(id: ServerId) -> EntityRef {
-    EntityRef::new(EntityKind::Server, id)
 }
 
 fn telemetry_error(e: TelemetryError) -> ApiError {
@@ -50,19 +46,19 @@ pub struct ContainerMetricsQuery {
     pub limit: Option<u32>,
 }
 
-fn window(state: &AppState, q: &ContainerMetricsQuery) -> (i64, i64) {
+fn window(state: &TelemetryArea, q: &ContainerMetricsQuery) -> (i64, i64) {
     let to = q.to.unwrap_or_else(|| state.clock.now().0);
     (q.from.unwrap_or(to - 24 * 3_600_000), to)
 }
 
 /// `GET /api/v1/servers/{id}/container-metrics?from=&to=&limit=`
 pub async fn node_metrics(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<ContainerMetricsQuery>,
 ) -> ApiResult<Json<ContainerHistory>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
     let limit = q.limit.unwrap_or(MAX_HISTORY_CONTAINERS);
 
     Ok(Json(state.analytics.container_history(id, None, window(&state, &q), limit).await?))
@@ -70,12 +66,12 @@ pub async fn node_metrics(
 
 /// `GET /api/v1/servers/{id}/container-metrics/{name}?from=&to=`
 pub async fn container_metrics(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path((id, name)): Path<(ServerId, String)>,
     Query(q): Query<ContainerMetricsQuery>,
 ) -> ApiResult<Json<ContainerHistory>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
 
     if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
         return Err(ApiError::bad_request("a container name is 1 to 256 characters"));
@@ -86,12 +82,12 @@ pub async fn container_metrics(
 
 /// `GET /api/v1/servers/{id}/container-telemetry`
 pub async fn get_settings(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<ContainerTelemetrySettings>> {
-    caller.authorize(Action::View, server_ref(id)).await?;
-    state.store.get_server(id).await?;
+    caller.authorize(Action::View, EntityRef::server(id)).await?;
+    state.nodes.node(id).await?;
 
     Ok(Json(state.container_telemetry.settings(id).await.map_err(telemetry_error)?))
 }
@@ -115,17 +111,22 @@ fn yes() -> bool {
 
 /// `PUT /api/v1/servers/{id}/container-telemetry`
 pub async fn put_settings(
-    State(state): State<AppState>,
+    State(state): State<TelemetryState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(body): Json<ContainerTelemetryBody>,
 ) -> ApiResult<Json<ContainerTelemetrySettings>> {
     let body = ContainerTelemetrySettings { enabled: body.enabled, exclude: body.exclude };
-    caller.authorize(Action::ServerManage, server_ref(id)).await?;
-    let server = state.store.get_server(id).await?;
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
+    let server = state.nodes.node(id).await?;
     let (old, new) = state.container_telemetry.set_settings(id, body).await.map_err(telemetry_error)?;
     caller
-        .audit(AUDIT_SETTINGS_UPDATE, &server_ref(id), Some(server.workspace_id), json!({ "from": old, "to": new }))
+        .audit(
+            AUDIT_SETTINGS_UPDATE,
+            &EntityRef::server(id),
+            Some(server.workspace_id),
+            json!({ "from": old, "to": new }),
+        )
         .await;
 
     // The node picks the change up with its next heartbeat answer.

@@ -20,9 +20,9 @@ use forge_core::{Action, EntityRef, UserId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::ConnectorsState;
 use crate::auth::{Caller, SESSION_COOKIE, cookie};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// Path of the MCP endpoint, the protected resource.
 pub const MCP_PATH: &str = "/mcp";
@@ -53,17 +53,17 @@ pub struct ConsentRequests(Mutex<HashMap<String, PendingConsent>>);
 impl ConsentRequests {
     fn insert(&self, p: PendingConsent) -> ApiResult<String> {
         let Ok(mut m) = self.0.lock() else {
-            return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "consent store unavailable"));
+            return Err(ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                crate::error_codes::INTERNAL,
+                "consent store unavailable",
+            ));
         };
 
         m.retain(|_, v| v.at.elapsed() < CONSENT_TTL);
 
         if m.len() >= MAX_PENDING || m.values().filter(|v| v.user_id == p.user_id).count() >= MAX_PENDING_PER_USER {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "throttled",
-                "too many sign-in requests; try later",
-            ));
+            return Err(ApiError::throttled("too many sign-in requests; try later"));
         }
 
         let id = forge_secrets::crypto::random_token::<18>();
@@ -86,7 +86,7 @@ impl ConsentRequests {
 /// The OAuth issuer: the pinned public address only (runtime setting or
 /// `public_url`). Never a request's host or the last administrator
 /// address: tokens are bound to it, so it must not follow a `Host` header.
-fn issuer(state: &AppState) -> ApiResult<String> {
+fn issuer(state: &ConnectorsState) -> ApiResult<String> {
     state.public_address.pinned().ok_or_else(|| {
         ApiError::new(
             StatusCode::CONFLICT,
@@ -97,11 +97,11 @@ fn issuer(state: &AppState) -> ApiResult<String> {
 }
 
 /// The canonical resource identifier of `/mcp` (RFC 8707, RFC 9728).
-pub fn resource_url(state: &AppState) -> ApiResult<String> {
+pub fn resource_url(state: &ConnectorsState) -> ApiResult<String> {
     Ok(format!("{}{MCP_PATH}", issuer(state)?))
 }
 
-fn enabled(state: &AppState) -> ApiResult<()> {
+fn enabled(state: &ConnectorsState) -> ApiResult<()> {
     if state.config.mcp.enabled {
         Ok(())
     } else {
@@ -110,7 +110,7 @@ fn enabled(state: &AppState) -> ApiResult<()> {
 }
 
 /// `GET /.well-known/oauth-authorization-server` (RFC 8414).
-pub async fn authorization_server_metadata(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+pub async fn authorization_server_metadata(State(state): State<ConnectorsState>) -> ApiResult<Json<Value>> {
     let iss = issuer(&state)?;
     let mut m = json!({
         "issuer": iss,
@@ -132,7 +132,7 @@ pub async fn authorization_server_metadata(State(state): State<AppState>) -> Api
 }
 
 /// `GET /.well-known/oauth-protected-resource[/mcp]` (RFC 9728).
-pub async fn protected_resource_metadata(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+pub async fn protected_resource_metadata(State(state): State<ConnectorsState>) -> ApiResult<Json<Value>> {
     enabled(&state)?;
     Ok(Json(json!({
         "resource": resource_url(&state)?,
@@ -144,7 +144,7 @@ pub async fn protected_resource_metadata(State(state): State<AppState>) -> ApiRe
 }
 
 /// The `WWW-Authenticate` value for a 401 at `/mcp` (RFC 9728 §5.1).
-pub fn www_authenticate(state: &AppState, error: Option<&str>) -> ApiResult<String> {
+pub fn www_authenticate(state: &ConnectorsState, error: Option<&str>) -> ApiResult<String> {
     let meta = format!("{}/.well-known/oauth-protected-resource{MCP_PATH}", issuer(state)?);
 
     match error {
@@ -177,7 +177,7 @@ fn register_error(code: &str, description: &str) -> Response {
 /// `POST /oauth/register` (RFC 7591): registers a public connector client.
 /// Anonymous, so it is capped per hour; it grants nothing until a person
 /// approves a connection on the consent page.
-pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterRequest>) -> ApiResult<Response> {
+pub async fn register(State(state): State<ConnectorsState>, Json(req): Json<RegisterRequest>) -> ApiResult<Response> {
     enabled(&state)?;
     issuer(&state)?;
 
@@ -244,7 +244,7 @@ pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterReq
 /// without their approval. Errors are shown, never redirected, until the
 /// redirect URI is known to be registered.
 pub async fn connector_authorize(
-    state: &AppState,
+    state: &ConnectorsState,
     headers: &HeaderMap,
     q: &super::session::AuthorizeQuery,
     login_next: String,
@@ -254,7 +254,7 @@ pub async fn connector_authorize(
     if q.resource.as_deref().is_some_and(|r| r.trim_end_matches('/') != resource) {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "invalid_target",
+            crate::error_codes::INVALID_TARGET,
             format!("the only resource is {resource}"),
         ));
     }
@@ -303,7 +303,7 @@ fn consent_caller(caller: &Caller, p: &PendingConsent) -> ApiResult<()> {
     Ok(())
 }
 
-fn allowed_modes(state: &AppState) -> Vec<AgentMode> {
+fn allowed_modes(state: &ConnectorsState) -> Vec<AgentMode> {
     [AgentMode::ReadOnly, AgentMode::Ask, AgentMode::Auto]
         .into_iter()
         .filter(|m| *m <= state.config.mcp.max_mode)
@@ -312,7 +312,7 @@ fn allowed_modes(state: &AppState) -> Vec<AgentMode> {
 
 /// `GET /api/v1/oauth/consent/{id}`: what the consent page shows.
 pub async fn consent_get(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
@@ -345,7 +345,7 @@ pub struct ConsentDecision {
 /// `POST /api/v1/oauth/consent/{id}`: approve (with a mode) or deny.
 /// Returns where the browser goes next: the connector's redirect URI.
 pub async fn consent_decide(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     caller: Caller,
     Path(id): Path<String>,
     Json(d): Json<ConsentDecision>,
@@ -365,7 +365,14 @@ pub async fn consent_decide(
         }
 
         target.query_pairs_mut().append_pair("iss", &iss);
-        caller.audit_denied("connector.approve", &resource, None, &format!("{} was not approved", p.client_name)).await;
+        caller
+            .audit_denied(
+                forge_core::audit_actions::CONNECTOR_APPROVE,
+                &resource,
+                None,
+                &format!("{} was not approved", p.client_name),
+            )
+            .await;
 
         return Ok(Json(json!({ "redirect": target.as_str() })));
     }
@@ -391,7 +398,7 @@ pub async fn consent_decide(
     target.query_pairs_mut().append_pair("iss", &iss);
     caller
         .audit(
-            "connector.approve",
+            forge_core::audit_actions::CONNECTOR_APPROVE,
             &resource,
             None,
             json!({
@@ -424,7 +431,7 @@ fn connection_view(c: &AgentConnection) -> Value {
 /// `GET /api/v1/connected-apps`: your connectors; `?all=true` lists
 /// everyone's (`user.manage`).
 pub async fn connections(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     caller: Caller,
     Query(q): Query<ConnectionsQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -444,7 +451,7 @@ pub async fn connections(
 /// `POST /api/v1/connected-apps/{id}/revoke`: yours, or anyone's with
 /// `user.manage`. Its tokens stop working at once.
 pub async fn revoke_connection(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
@@ -456,7 +463,7 @@ pub async fn revoke_connection(
     state.identity.revoke_connection(&id).await?;
     caller
         .audit(
-            "connector.revoke",
+            forge_core::audit_actions::CONNECTOR_REVOKE,
             &EntityRef::platform(),
             None,
             json!({ "connection": c.id, "client_name": c.client_name, "owner": c.user_id }),
@@ -469,14 +476,14 @@ pub async fn revoke_connection(
 
 /// A revoked connection's waiting requests can never be approved: cancels
 /// them and records each one.
-async fn cancel_approvals(state: &AppState, caller: &Caller, c: &AgentConnection) -> ApiResult<usize> {
+async fn cancel_approvals(state: &ConnectorsState, caller: &Caller, c: &AgentConnection) -> ApiResult<usize> {
     use forge_core::ports::ApprovalRepository;
     let ids = state.store.cancel_pending_approvals(&c.id, caller.session.user.id, state.clock.now()).await?;
 
     for id in &ids {
         caller
             .audit(
-                "mcp.approval.cancel",
+                forge_core::audit_actions::MCP_APPROVAL_CANCEL,
                 &EntityRef::platform(),
                 None,
                 json!({ "approval": id, "connection": c.id, "client_name": c.client_name, "reason": "connection revoked" }),
@@ -488,7 +495,7 @@ async fn cancel_approvals(state: &AppState, caller: &Caller, c: &AgentConnection
 }
 
 /// `GET /api/v1/oauth/clients`: registered connectors (`user.manage`).
-pub async fn clients(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Value>> {
+pub async fn clients(State(state): State<ConnectorsState>, caller: Caller) -> ApiResult<Json<Value>> {
     caller.authorize(Action::UserManage, EntityRef::platform()).await?;
     Ok(Json(json!({ "clients": state.identity.list_clients().await? })))
 }
@@ -496,7 +503,7 @@ pub async fn clients(State(state): State<AppState>, caller: Caller) -> ApiResult
 /// `POST /api/v1/oauth/clients/{id}/revoke`: blocks a connector and ends
 /// every connection made with it (`user.manage`).
 pub async fn revoke_client(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
@@ -505,7 +512,7 @@ pub async fn revoke_client(
     state.identity.revoke_client(&id).await?;
     caller
         .audit(
-            "oauth.client.revoke",
+            forge_core::audit_actions::OAUTH_CLIENT_REVOKE,
             &EntityRef::platform(),
             None,
             json!({ "client_id": id, "client_name": client.name }),
@@ -520,7 +527,7 @@ pub async fn revoke_client(
     Ok(Json(json!({ "revoked": id, "cancelled_approvals": cancelled })))
 }
 
-async fn audit(state: &AppState, actor: &str, action: &str, outcome: AuditOutcome, details: Value) {
+async fn audit(state: &ConnectorsState, actor: &str, action: &str, outcome: AuditOutcome, details: Value) {
     let ev = AuditEvent::new(actor, action, EntityRef::platform(), outcome).with_details(details);
     if let Err(e) = state.audit.append(ev).await {
         tracing::error!(error = %e, "audit write failed");

@@ -190,7 +190,7 @@ async fn seeded() -> (Store, tempfile::TempDir, ServerId, ServiceId) {
         workspace_id: org.id,
         environment_id: ns.id,
         name: "api".into(),
-        runtime: "systemd".into(),
+        runtime: forge_core::model::Runtime::Systemd.into(),
         spec: serde_json::json!({}),
         env: vec![],
         created_by: Principal::User(UserId::new()),
@@ -206,8 +206,8 @@ async fn seeded() -> (Store, tempfile::TempDir, ServerId, ServiceId) {
     s.put_instance(&ServiceInstance {
         service_id: app.id,
         server_id: server.id,
-        role: "active".into(),
-        status: "deployed".into(),
+        role: forge_core::model::InstanceRole::Active,
+        status: forge_core::model::InstanceStatus::Deployed,
         state: None,
         last_job_id: None,
         last_error: None,
@@ -283,8 +283,8 @@ async fn reconciler_columns_round_trip_and_status_swaps_are_conditional() {
     );
 
     let swap = |from: &str, to: &str, error: Option<&str>| StatusSwap {
-        from: from.into(),
-        to: to.into(),
+        from: forge_core::model::InstanceStatus::from_name(from),
+        to: forge_core::model::InstanceStatus::from_name(to),
         error: error.map(str::to_owned),
         at: Timestamp(6),
     };

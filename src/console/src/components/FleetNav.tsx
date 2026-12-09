@@ -7,24 +7,17 @@ import { useMyCapabilities } from "../api/access";
 import { PinnedFlyout, PinnedNav } from "./Pins";
 import type { NavBadge, NavBadges, NavTone } from "../api/navBadges";
 import { ancestorsOf, isGroup, type NavEntry, type NavGroup, type NavItem, type NavTag, visibleSections } from "../app/nav";
+import { readJsonPref, writeJsonPref } from "../app/prefs";
 
 const OPEN_KEY = "forge.nav.open";
 
 function loadOpen(): Set<string> {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
+  const v = readJsonPref<unknown>(OPEN_KEY, []);
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 }
 
 function saveOpen(s: Set<string>) {
-  try {
-    localStorage.setItem(OPEN_KEY, JSON.stringify([...s]));
-  } catch {
-    /* not remembered */
-  }
+  writeJsonPref(OPEN_KEY, [...s]);
 }
 
 const pillClass: Record<NavTone, string> = {
@@ -258,7 +251,7 @@ function ItemRow({ it, depth, collapsed, active, badge, parent }: { it: NavItem;
 
 /* --------------------------------------------- collapsed sidebar flyouts */
 
-const menuContent = "animate-in z-50 min-w-[200px] rounded-lg border border-line bg-panel p-1 text-[13px] shadow-[var(--shadow-pop)]";
+const menuContent = "animate-in z-50 min-w-[200px] rounded-lg border border-line bg-panel p-1 text-sm-dense shadow-[var(--shadow-pop)]";
 const menuItem = "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-muted outline-none data-[highlighted]:bg-panel-2 data-[highlighted]:text-fg";
 
 function Flyout({ g, isActive, badges }: { g: NavGroup; isActive: (to: string) => boolean; badges: NavBadges }) {

@@ -343,7 +343,13 @@ async fn a_node_alarm_reaches_each_channel_once_signed_and_recovery_follows() {
     assert!(text.starts_with("ALERT [critical] Node offline\nResource: server web-01\n"), "{text}");
 
     // History: exactly one delivery per channel, each sent in one attempt.
-    let list = deliveries(&admin, &format!("?alarm={aid}")).await;
+    // The receiver sees a request before the server records its answer, so
+    // wait until both deliveries are stored as sent (#281).
+    let list = wait_for("both fired deliveries stored as sent", 30, || async {
+        let list = deliveries(&admin, &format!("?alarm={aid}")).await;
+        (list.len() == 2 && list.iter().all(|d| d["status"] == "sent")).then_some(list)
+    })
+    .await;
     assert_eq!(list.len(), 2, "{list:?}");
 
     for d in &list {
@@ -367,7 +373,7 @@ async fn a_node_alarm_reaches_each_channel_once_signed_and_recovery_follows() {
     // Replaying the transition, through the planner and behind its back,
     // adds nothing and sends nothing.
     let state = &h.app.state;
-    assert_eq!(state.notifier.plan().await.unwrap().deliveries, 0);
+    assert_eq!(state.health_area.notifier.plan().await.unwrap().deliveries, 0);
     let again = forge_core::notifications::AlarmTransition {
         alarm_id: aid.parse().unwrap(),
         workspace_id: h.default_org.parse().unwrap(),
@@ -375,7 +381,7 @@ async fn a_node_alarm_reaches_each_channel_once_signed_and_recovery_follows() {
         at: state.clock.now(),
     };
     assert_eq!(state.store.plan_transition(&again, &[], state.clock.now()).await.unwrap(), 0);
-    assert_eq!(state.notifier.dispatch().await.unwrap().sent, 0);
+    assert_eq!(state.health_area.notifier.dispatch().await.unwrap().sent, 0);
     tokio::time::sleep(quiet_period(&h)).await;
     assert_eq!(deliveries(&admin, &format!("?alarm={aid}")).await.len(), 2);
     assert_eq!(rx.requests().len(), 2, "one message per channel for one firing");
@@ -395,7 +401,10 @@ async fn a_node_alarm_reaches_each_channel_once_signed_and_recovery_follows() {
     assert_eq!(body["alarm"]["state"], "resolved");
     assert!(body["alarm"]["resolved_at"].is_number());
     assert!(rx.to("chat")[1].json()["text"].as_str().unwrap().starts_with("RECOVERED [critical] Node offline"));
-    assert_eq!(deliveries(&admin, &format!("?alarm={aid}&status=sent")).await.len(), 4);
+    wait_for("all four deliveries stored as sent", 30, || async {
+        (deliveries(&admin, &format!("?alarm={aid}&status=sent")).await.len() == 4).then_some(())
+    })
+    .await;
     assert_eq!(rx.requests().len(), 4);
 
     // The alarm's own timeline knows nothing of notifications.

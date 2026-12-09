@@ -1,15 +1,17 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { ScrollText, ShieldCheck, SquareTerminal } from "lucide-react";
-import { Suspense, lazy, useCallback, useState } from "react";
+import { type CSSProperties, Suspense, lazy, useCallback, useState } from "react";
 
-import { useLiveEvents, useVersion, useWorkspace } from "../api/hooks";
+import { useVersion, useWorkspace } from "../api/hooks";
+import { useLiveEvents } from "../api/liveEvents";
 import type { LiveEvent } from "../api/types";
 import { BottomDrawer, eventLine, type StreamLine } from "../components/BottomDrawer";
+import { Boundary } from "../components/Boundary";
 import { CommandPalette } from "../components/CommandPalette";
 import { Header } from "../components/Header";
 import { JobsDrawer } from "../components/JobsDrawer";
 import { RouteProgress } from "../components/RouteProgress";
-import { Sidebar } from "../components/Sidebar";
+import { SIDEBAR_WIDTH, Sidebar } from "../components/Sidebar";
 import { usePrefs } from "./prefs";
 import { RouteGate } from "./RouteGate";
 import { StepUpProvider } from "./stepUp";
@@ -62,7 +64,7 @@ function Shell() {
           <div className="absolute inset-0 bg-black/40" />
         </div>
       )}
-      <div className={`flex min-w-0 flex-1 flex-col transition-[margin] ${sidebarCollapsed ? "md:ml-[56px]" : "md:ml-[216px]"}`}>
+      <div className="flex min-w-0 flex-1 flex-col transition-[margin] md:ml-(--sidebar-w)" style={{ "--sidebar-w": `${sidebarCollapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.open}px` } as CSSProperties}>
         <Header onJobs={openJobs} onMobileNav={() => setMobileNavAt(path)} />
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">
           <div className="mx-auto max-w-[1600px]">
@@ -80,10 +82,12 @@ function Shell() {
         <BottomDrawer open={consoleOpen} onClose={() => setConsoleOpen(false)} lines={lines} onClear={() => setLines([])} />
         {showDock && (
           <Suspense fallback={<div className="h-9 border-t border-line bg-panel" />}>
-            <TerminalDock onHide={() => setDockWanted(false)} />
+            <Boundary label="the terminal dock">
+              <TerminalDock onHide={() => setDockWanted(false)} />
+            </Boundary>
           </Suspense>
         )}
-        <footer className="flex h-8 shrink-0 items-center gap-4 border-t border-line bg-panel px-4 text-[11px] text-faint md:px-6">
+        <footer className="flex h-8 shrink-0 items-center gap-4 border-t border-line bg-panel px-4 text-2xs text-faint md:px-6">
           <button
             className="flex items-center gap-1.5 hover:text-fg"
             onClick={() => {
@@ -111,8 +115,12 @@ function Shell() {
           </span>
         </footer>
       </div>
-      <CommandPalette open={palette} onOpenChange={setPalette} onJobs={openJobs} />
-      <JobsDrawer open={jobs} onOpenChange={setJobs} />
+      <Boundary label="the command palette">
+        <CommandPalette open={palette} onOpenChange={setPalette} onJobs={openJobs} />
+      </Boundary>
+      <Boundary label="the jobs drawer">
+        <JobsDrawer open={jobs} onOpenChange={setJobs} />
+      </Boundary>
     </div>
   );
 }

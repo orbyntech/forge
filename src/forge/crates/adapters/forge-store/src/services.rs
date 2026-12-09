@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use forge_core::model::{EnvVar, InstanceDesired, Service, ServiceInstance};
+use forge_core::model::{EnvVar, InstanceDesired, Service, ServiceInstance, ServiceRuntime};
 use forge_core::ports::{
     HealthAuthority, HealthAuthorityRepository, InstanceObservation, ServiceRepository, StatusSwap,
 };
@@ -42,7 +42,7 @@ fn app_row(r: &AnyRow) -> DomainResult<Service> {
         workspace_id: parsed(r, "workspace_id")?,
         environment_id: parsed(r, "environment_id")?,
         name: text(r, "name")?,
-        runtime: text(r, "runtime")?,
+        runtime: ServiceRuntime::from_name(&text(r, "runtime")?),
         spec: json(r, "spec")?,
         env: env_from_db(&json(r, "env")?),
         created_by: parsed(r, "created_by")?,
@@ -60,8 +60,8 @@ fn instance_row(r: &AnyRow) -> DomainResult<ServiceInstance> {
     Ok(ServiceInstance {
         service_id: parsed(r, "service_id")?,
         server_id: parsed(r, "server_id")?,
-        role: text(r, "role")?,
-        status: text(r, "status")?,
+        role: text(r, "role")?.parse()?,
+        status: forge_core::model::InstanceStatus::from_name(&text(r, "status")?),
         state: opt_text(r, "state")?,
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
@@ -86,7 +86,7 @@ impl ServiceRepository for Store {
         .bind(a.workspace_id.to_string())
         .bind(a.environment_id.to_string())
         .bind(&a.name)
-        .bind(&a.runtime)
+        .bind(a.runtime.as_str())
         .bind(a.spec.to_string())
         .bind(env_to_db(&a.env))
         .bind(a.created_by.to_string())
@@ -127,7 +127,7 @@ impl ServiceRepository for Store {
              WHERE id = $1 AND version = $6",
         )
         .bind(a.id.to_string())
-        .bind(&a.runtime)
+        .bind(a.runtime.as_str())
         .bind(a.spec.to_string())
         .bind(env_to_db(&a.env))
         .bind(a.updated_at.0)
@@ -224,8 +224,8 @@ impl ServiceRepository for Store {
         )
         .bind(i.service_id.to_string())
         .bind(i.server_id.to_string())
-        .bind(&i.role)
-        .bind(&i.status)
+        .bind(i.role.as_str())
+        .bind(i.status.as_str())
         .bind(i.state.clone())
         .bind(i.last_job_id.map(|j| j.to_string()))
         .bind(i.last_error.clone())
@@ -358,8 +358,8 @@ impl ServiceRepository for Store {
         )
         .bind(app.to_string())
         .bind(server.to_string())
-        .bind(&change.from)
-        .bind(&change.to)
+        .bind(change.from.as_str())
+        .bind(change.to.as_str())
         .bind(change.error.clone())
         .bind(change.at.0)
         .execute(self.pool())
@@ -397,7 +397,7 @@ impl HealthAuthorityRepository for Store {
             "UPDATE services SET runtime = $2, spec = $3, env = $4, updated_at = $5, version = version + 1 WHERE id = $1",
         )
             .bind(a.id.to_string())
-            .bind(&a.runtime)
+            .bind(a.runtime.as_str())
             .bind(a.spec.to_string())
             .bind(env_to_db(&a.env))
             .bind(a.updated_at.0)

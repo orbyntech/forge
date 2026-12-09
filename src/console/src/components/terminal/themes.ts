@@ -6,6 +6,9 @@ export interface TermTheme {
   theme: ITheme;
 }
 
+/** Search match highlights; xterm takes colours, not CSS tokens. */
+export const SEARCH_DECORATIONS = { matchOverviewRuler: "#4cc3dd", activeMatchColorOverviewRuler: "#1f6fc4", activeMatchBackground: "#1f6fc4" };
+
 /** Terminal colour schemes. "Ocean" matches the console's palette. */
 export const TERM_THEMES: TermTheme[] = [
   {

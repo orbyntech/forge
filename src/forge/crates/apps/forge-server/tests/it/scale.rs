@@ -123,13 +123,13 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
                 package: pkg.into(),
                 version: "distro".into(),
                 params: BTreeMap::new(),
-                status: "installed".into(),
+                status: forge_core::model::InstallationStatus::Installed,
                 state: Some("running".into()),
                 env: BTreeMap::new(),
                 last_job_id: None,
                 last_error: None,
                 versions: None,
-                update_policy: "notify".into(),
+                update_policy: forge_core::model::UpdatePolicy::Notify,
                 created_at: now,
                 updated_at: now,
             })
@@ -147,7 +147,7 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
             workspace_id: ws,
             environment_id: ns,
             name: format!("app-{i:05}"),
-            runtime: "service".into(),
+            runtime: forge_core::model::ServiceRuntime::from_name("service"),
             spec: json!({ "environment": "ns", "command": "python3 -m http.server", "working_dir": "", "image": "",
                           "ports": [], "volumes": [], "env_files": [], "restart": true }),
             env: vec![],
@@ -166,8 +166,12 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
             s.put_instance(&ServiceInstance {
                 service_id: app.id,
                 server_id: server_ids[(i * 2 + k) % server_ids.len()],
-                role: if k == 0 { "active".into() } else { "standby".into() },
-                status: "deployed".into(),
+                role: if k == 0 {
+                    forge_core::model::InstanceRole::Active
+                } else {
+                    forge_core::model::InstanceRole::Standby
+                },
+                status: forge_core::model::InstanceStatus::Deployed,
                 state: Some("running".into()),
                 last_job_id: None,
                 last_error: None,

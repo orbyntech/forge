@@ -34,7 +34,7 @@ use forge_secrets::Envelope;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::node_op::NodeOps;
+use forge_nodes::jobs::node_op::NodeOps;
 
 pub const KIND: &str = "swarm.service";
 const QUICK_WAIT: Duration = Duration::from_secs(60);
@@ -83,7 +83,7 @@ pub struct Payload {
 #[derive(Debug)]
 pub struct SwarmServiceJob {
     pub ops: NodeOps,
-    pub swarm: Arc<crate::swarm::SwarmService>,
+    pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub swarms: Arc<dyn SwarmRepository>,
     pub services: Arc<dyn ServiceRepository>,
     pub deploys: Arc<dyn forge_core::deploy::DeploymentRepository>,
@@ -193,7 +193,7 @@ impl SwarmServiceJob {
                 }
 
                 let mut def = def;
-                crate::swarm_stacks::resolve_objects(&self.swarm, p.cluster_id, principal, app, &mut def)
+                crate::swarm_objects::resolve_objects(&self.swarm, p.cluster_id, principal, app, &mut def)
                     .await
                     .map_err(fatal)?;
                 let registry_auth = self.registries.auth_for(app.workspace_id, &def.image).await.map_err(retry)?;

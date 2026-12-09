@@ -278,8 +278,8 @@ async fn node_reports_become_instance_status_and_go_unknown_when_offline() {
             .put_instance(&forge_core::model::ServiceInstance {
                 service_id: id.parse().unwrap(),
                 server_id: node_id,
-                role: "active".into(),
-                status: "deployed".into(),
+                role: forge_core::model::InstanceRole::Active,
+                status: forge_core::model::InstanceStatus::Deployed,
                 state: Some("running".into()),
                 last_job_id: None,
                 last_error: None,
@@ -305,8 +305,7 @@ async fn node_reports_become_instance_status_and_go_unknown_when_offline() {
         fresh_for_ms: 90_000,
         policy_revision: 0,
     };
-    forge_server::health_ingest::ingest(
-        &h.app.state,
+    h.app.state.health_area.ingest.ingest(
         node_id,
         vec![
             report("api", "liveness", "passing"),
@@ -352,6 +351,22 @@ async fn node_reports_become_instance_status_and_go_unknown_when_offline() {
 }
 
 /// The `health` app commands queued for `node`, as their specs.
+/// The health policies pushed to `node`, polling for up to 10 seconds
+/// because the push is queued after the API call returns.
+async fn wait_for_pushed_policies(h: &Harness, node: forge_core::ServerId) -> Vec<Value> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+
+    loop {
+        let p = pushed_policies(h, node);
+
+        if !p.is_empty() || std::time::Instant::now() > deadline {
+            return p;
+        }
+
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 fn pushed_policies(h: &Harness, node: forge_core::ServerId) -> Vec<Value> {
     use forge_proto::messages::{CommandBody, command_body::Command};
     use prost::Message;
@@ -394,8 +409,8 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
         .put_instance(&forge_core::model::ServiceInstance {
             service_id: id.parse().unwrap(),
             server_id: node,
-            role: "active".into(),
-            status: "deployed".into(),
+            role: forge_core::model::InstanceRole::Active,
+            status: forge_core::model::InstanceStatus::Deployed,
             state: Some("running".into()),
             last_job_id: None,
             last_error: None,
@@ -412,7 +427,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
     // nothing of the service's environment.
     let (s, saved) = admin.call(Method::PUT, &url, Some(json!({ "policy": http_policy("") }))).await;
     assert_eq!(s, StatusCode::OK, "{saved}");
-    let pushed = pushed_policies(&h, node);
+    let pushed = wait_for_pushed_policies(&h, node).await;
     assert_eq!(pushed.len(), 1, "{pushed:?}");
     let spec = &pushed[0];
     assert_eq!(
@@ -461,8 +476,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
     // The node reports under that revision: nothing is sent again, the
     // status follows the configured checks, and a result of a check the
     // policy no longer has is left out.
-    forge_server::health_ingest::ingest(
-        &h.app.state,
+    h.app.state.health_area.ingest.ingest(
         node,
         vec![
             report("liveness", "tcp", "passing", revision),
@@ -483,7 +497,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
     assert_eq!(names.len(), 3, "{v}");
     assert!(!names.contains(&("liveness", "removed-check")), "{v}");
     assert!(!names.contains(&("readiness", "default")), "readiness is configured: {v}");
-    forge_server::health_ingest::ingest(&h.app.state, node, vec![report("readiness", "api", "passing", revision)]);
+    h.app.state.health_area.ingest.ingest(node, vec![report("readiness", "api", "passing", revision)]);
     let v = status("healthy").await;
     assert_eq!(v["instances"][0]["status"], "healthy", "{v}");
     assert!(pushed_policies(&h, node).is_empty(), "the node is up to date");
@@ -493,7 +507,7 @@ async fn a_saved_policy_is_sent_to_the_nodes_and_configured_checks_decide_the_st
     let mut stored = h.app.state.store.get_service(id.parse().unwrap()).await.unwrap().unwrap();
     stored.spec["health"]["liveness"][0]["period_secs"] = json!(30);
     h.app.state.store.put_service(&stored).await.unwrap();
-    forge_server::health_ingest::ingest(&h.app.state, node, vec![report("liveness", "tcp", "passing", revision)]);
+    h.app.state.health_area.ingest.ingest(node, vec![report("liveness", "tcp", "passing", revision)]);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
 
     let again = loop {
@@ -555,8 +569,8 @@ async fn a_real_agent_runs_configured_checks_and_reports_them() {
         &forge_core::model::ServiceInstance {
             service_id: id.parse().unwrap(),
             server_id: node.parse().unwrap(),
-            role: "active".into(),
-            status: "deployed".into(),
+            role: forge_core::model::InstanceRole::Active,
+            status: forge_core::model::InstanceStatus::Deployed,
             state: Some("running".into()),
             last_job_id: None,
             last_error: None,
@@ -684,8 +698,8 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
         .put_instance(&forge_core::model::ServiceInstance {
             service_id,
             server_id: node,
-            role: "active".into(),
-            status: "deployed".into(),
+            role: forge_core::model::InstanceRole::Active,
+            status: forge_core::model::InstanceStatus::Deployed,
             state: Some("running".into()),
             last_job_id: None,
             last_error: None,
@@ -709,7 +723,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
     step_up(&mut saver).await;
     let (s, saved) = saver.call(Method::PUT, &url, Some(json!({ "policy": http_policy_with("", Some(&vref)) }))).await;
     assert_eq!(s, StatusCode::OK, "{saved}");
-    let pushed = pushed_policies(&h, node);
+    let pushed = wait_for_pushed_policies(&h, node).await;
     let revision = pushed[0]["revision"].as_i64().unwrap();
     assert!(!pushed[0].to_string().contains("e2e-token"), "the policy sent to the node holds the reference only");
     let authority = h.app.state.store.get_health_authority(service_id).await.unwrap().unwrap();
@@ -722,7 +736,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
         check: check.into(),
         policy_revision,
     };
-    let secrets = &h.app.state.health_secrets;
+    let secrets = &h.app.state.health_area.health_secrets;
 
     for _ in 0..3 {
         let r = secrets.resolve(node, &ask("readiness", "api", revision)).await;
@@ -780,7 +794,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
     let mut changed = original.clone();
     changed.spec["listen_port"] = json!(8081);
     h.app.state.store.put_service(&changed).await.unwrap();
-    let other_revision = forge_server::health_ingest::apply_spec(&changed).unwrap().revision;
+    let other_revision = forge_health::health_ingest::apply_spec(&changed).unwrap().revision;
     assert_ne!(other_revision, revision);
     let r = secrets.resolve(node, &ask("readiness", "api", other_revision)).await;
     assert_eq!((r.granted, r.denial.as_str(), r.headers.len()), (false, "no_authority", 0), "{r:?}");
@@ -789,7 +803,7 @@ async fn vault_header_values_reach_a_node_on_the_savers_authority_only() {
 
     // The saver loses the role: refused at the next request, and audited.
     for b in h.app.state.store.list_bindings_for_user(saver_id["user:".len()..].parse().unwrap()).await.unwrap() {
-        h.app.state.revoke(b.id).await.unwrap();
+        h.app.state.tenancy.revoke(b.id).await.unwrap();
     }
 
     for _ in 0..2 {
@@ -839,8 +853,8 @@ async fn a_policy_with_a_remote_target_carries_the_fleets_addresses() {
     let servers = forge_core::ports::ServerRepository::list_servers(&h.app.state.store, None).await.unwrap();
     let node = servers.iter().find(|s| s.hostname == "web-1").unwrap().id;
     let db = servers.iter().find(|s| s.hostname == "db-1").unwrap().id;
-    forge_server::facts::note_address(node, "10.9.0.1".parse().unwrap());
-    forge_server::facts::note_address(db, "10.9.0.2".parse().unwrap());
+    forge_nodes::facts::note_address(node, "10.9.0.1".parse().unwrap());
+    forge_nodes::facts::note_address(db, "10.9.0.2".parse().unwrap());
     let (s, app) = admin
         .post(
             "/api/v1/services",
@@ -855,8 +869,8 @@ async fn a_policy_with_a_remote_target_carries_the_fleets_addresses() {
         .put_instance(&forge_core::model::ServiceInstance {
             service_id: id.parse().unwrap(),
             server_id: node,
-            role: "active".into(),
-            status: "deployed".into(),
+            role: forge_core::model::InstanceRole::Active,
+            status: forge_core::model::InstanceStatus::Deployed,
             state: Some("running".into()),
             last_job_id: None,
             last_error: None,
@@ -883,24 +897,14 @@ async fn a_policy_with_a_remote_target_carries_the_fleets_addresses() {
     // A name Forge can't judge is saved, and the node gets the list.
     let (s, b) = admin.call(Method::PUT, &url, Some(json!({ "policy": http_policy("api.partner.example") }))).await;
     assert_eq!(s, StatusCode::OK, "{b}");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-
-    let pushed = loop {
-        let p = pushed_policies(&h, node);
-        if !p.is_empty() || std::time::Instant::now() > deadline {
-            break p;
-        }
-
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    };
-
+    let pushed = wait_for_pushed_policies(&h, node).await;
     assert_eq!(pushed.len(), 1, "{pushed:?}");
     assert_eq!(pushed[0]["fleet"], json!(["10.9.0.2"]), "the other node's address, not its own: {}", pushed[0]);
 
     // Probing only the workload: no list.
     let (s, b) = admin.call(Method::PUT, &url, Some(json!({ "policy": http_policy("") }))).await;
     assert_eq!(s, StatusCode::OK, "{b}");
-    let pushed = pushed_policies(&h, node);
+    let pushed = wait_for_pushed_policies(&h, node).await;
     assert_eq!(pushed.len(), 1, "{pushed:?}");
     assert!(pushed[0].get("fleet").is_none(), "{}", pushed[0]);
 }

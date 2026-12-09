@@ -1,10 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { blankFabric, FabricForm, type FabricSpec, validSubnet } from "../fabric/FabricForm";
+import { blankFabric, FabricForm, type FabricSpec } from "../fabric/FabricForm";
+import { validSubnet } from "../fabric/subnet";
 import { Check, CheckCircle2, CircleDashed, Loader2, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { api, post } from "../../api/client";
 import { useInstallations, useServers } from "../../api/hooks";
+import { keys } from "../../api/keys";
 import { type Cluster, nodeName } from "../../api/types";
 import { errorText } from "../../app/toast";
 import { type ClusterProfile, defaultNginx, type IngressMode, MODES } from "../ingress/types";
@@ -32,20 +34,6 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
   const [log, setLog] = useState<Log[]>([]);
   const [running, setRunning] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    setStep(0);
-    setName("");
-    setDescription("");
-    setMemberIds([]);
-    setWithNetwork(true);
-    setFabric(blankFabric());
-    setMode("standalone");
-    setEdges([]);
-    setLog([]);
-    setRunning(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
 
   // The control node takes part in every cluster.
   const scope = nodes.filter((n) => memberIds.includes(n.id) || n.role === "control");
@@ -103,7 +91,7 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
       entries[i] = { ...entries[i]!, state, error };
       setLog([...entries]);
     };
-    let id = "";
+    let id: string;
     try {
       const c = await post<Cluster>("/api/v1/clusters", { name: name.trim(), description, mode: "default" });
       id = c.id;
@@ -122,7 +110,7 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
         mark(i + 1, "fail", errorText(e));
       }
     }
-    for (const k of ["clusters", "servers", "installations", "jobs"]) void qc.invalidateQueries({ queryKey: [k] });
+    for (const k of [keys.clusters, keys.servers, keys.installationsAll, keys.jobs]) void qc.invalidateQueries({ queryKey: k });
     setRunning(false);
     onDone?.(id);
   };
@@ -153,7 +141,7 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
       {log.length > 0 ? (
         <div className="space-y-2">
           {log.map((l, i) => (
-            <div key={i} className="flex items-start gap-2 text-[13px]">
+            <div key={i} className="flex items-start gap-2 text-sm-dense">
               {l.state === "ok" ? (
                 <CheckCircle2 className="mt-0.5 size-4 text-ok" />
               ) : l.state === "fail" ? (
@@ -211,10 +199,10 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
 
           {step === 1 && (
             <>
-              <label className="flex items-center gap-2 text-[13px]">
+              <label className="flex items-center gap-2 text-sm-dense">
                 <input type="checkbox" checked={withNetwork} onChange={(e) => setWithNetwork(e.target.checked)} /> Create the Forge cluster network now (addresses, internal DNS, encrypted mesh)
               </label>
-              {withNetwork ? <FabricForm value={fabric} onChange={setFabric} clusterName={name} /> : <p className="text-[13px] text-muted">Set it up later from the cluster's Network page.</p>}
+              {withNetwork ? <FabricForm value={fabric} onChange={setFabric} clusterName={name} /> : <p className="text-sm-dense text-muted">Set it up later from the cluster's Network page.</p>}
             </>
           )}
 
@@ -268,7 +256,7 @@ export function ClusterWizard({ open, onOpenChange, onDone }: { open: boolean; o
           )}
 
           {step === 3 && (
-            <div className="space-y-3 text-[13px]">
+            <div className="space-y-3 text-sm-dense">
               <dl className="grid grid-cols-[140px_1fr] gap-y-1.5">
                 <dt className="text-muted">Cluster</dt>
                 <dd className="font-medium">{name}</dd>

@@ -10,7 +10,7 @@ import { Button, Confirm, CopyButton, CopyIcon, Empty, ErrorNote, Field, Input, 
 /** Button that opens the log console filtered to one service. */
 export function OpenLogStream({ appId }: { appId: string }) {
   return (
-    <Link to="/logs" search={{ services: appId }} className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-3 py-1.5 text-[13px] font-medium text-muted hover:bg-panel-2 hover:text-fg">
+    <Link to="/logs" search={{ services: appId }} className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-3 py-1.5 text-sm-dense font-medium text-muted hover:bg-panel-2 hover:text-fg">
       <Logs className="size-4" /> Open log stream
     </Link>
   );
@@ -80,13 +80,13 @@ export function LogIngestKeys({ appId, appName }: { appId: string; appName: stri
           {list.map((k) => {
             const shown = revealed[k.id];
             return (
-              <li key={k.id} className="px-3 py-1 text-[13px]">
+              <li key={k.id} className="px-3 py-1 text-sm-dense">
                 <div className="flex min-w-0 items-center gap-2">
                   <KeyRound className="size-3.5 shrink-0 text-faint" />
                   <span className="min-w-16 flex-1 truncate font-medium" title={k.name}>
                     {k.name}
                   </span>
-                  <span className="shrink-0 font-mono text-[11px] text-muted">{k.prefix}…</span>
+                  <span className="shrink-0 font-mono text-2xs text-muted">{k.prefix}…</span>
                   {k.managed && (
                     <span className="shrink-0 rounded bg-accent-soft px-1.5 text-[10px] text-accent" title="Injected into the service's environment at deploy. Revoke it to rotate; the next deploy brings a new one.">
                       managed
@@ -114,11 +114,11 @@ export function LogIngestKeys({ appId, appName }: { appId: string; appName: stri
                 </div>
                 {shown && (
                   <div className="mt-0.5 mb-1 flex min-w-0 items-center gap-2 pl-5">
-                    <code className="min-w-0 flex-1 truncate rounded border border-line bg-panel-2 px-2 py-1 font-mono text-[11px] select-all" title={shown.token}>
+                    <code className="min-w-0 flex-1 truncate rounded border border-line bg-panel-2 px-2 py-1 font-mono text-2xs select-all" title={shown.token}>
                       {shown.token}
                     </code>
                     <CopyButton text={shown.token} />
-                    <span className="w-14 shrink-0 text-right font-mono text-[11px] text-faint tabular-nums" title="Hidden again after this">
+                    <span className="w-14 shrink-0 text-right font-mono text-2xs text-faint tabular-nums" title="Hidden again after this">
                       {Math.max(0, Math.ceil((shown.until - now) / 1000))}s
                     </span>
                   </div>
@@ -201,7 +201,7 @@ function Snippet({ label, text }: { label: string; text: string }) {
         {label}
         <CopyIcon text={text} label={`Copy ${label}`} />
       </div>
-      <pre className="overflow-x-auto rounded-md border border-line bg-term p-2 font-mono text-[11px] leading-relaxed text-term-fg select-text">{text}</pre>
+      <pre className="overflow-x-auto rounded-md border border-line bg-term p-2 font-mono text-2xs leading-relaxed text-term-fg select-text">{text}</pre>
     </div>
   );
 }

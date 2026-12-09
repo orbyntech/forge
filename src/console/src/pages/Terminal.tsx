@@ -1,12 +1,12 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { nodeName } from "../api/types";
 import { ExternalLink, SquareTerminal, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useClusters, useMe, useServers } from "../api/hooks";
 import { isShell, useTerminals } from "../app/terminals";
 import { Pager, usePaged } from "../components/Pager";
-import { Badge, Button, Empty, Input, PageHeader, Panel, SearchInput, Status, Table, Td } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, Input, PageHeader, Panel, SearchInput, Skeleton, Status, Table, Td } from "../components/ui";
 
 /**
  * Terminal launcher. Sessions themselves live in the bottom panel (they keep
@@ -15,7 +15,8 @@ import { Badge, Button, Empty, Input, PageHeader, Panel, SearchInput, Status, Ta
 export function TerminalPage() {
   const search = useSearch({ from: "/terminal" });
   const navigate = useNavigate();
-  const nodes = useServers().data ?? [];
+  const nodesQ = useServers();
+  const nodes = useMemo(() => nodesQ.data ?? [], [nodesQ.data]);
   const clusters = useClusters().data ?? [];
   const me = useMe().data;
   const t = useTerminals();
@@ -59,7 +60,11 @@ export function TerminalPage() {
               </div>
             }
           >
-            {rows.length === 0 ? (
+            {nodesQ.isError ? (
+              <ErrorNote error={nodesQ.error} />
+            ) : nodesQ.isLoading ? (
+              <Skeleton />
+            ) : rows.length === 0 ? (
               <Empty icon={<SquareTerminal className="size-5" />} title={usable.length ? "No node matches" : "No nodes"}>
                 {usable.length ? "Change the filter above." : "Add a node first."}
               </Empty>
@@ -95,7 +100,7 @@ export function TerminalPage() {
           <Panel title={`Open sessions (${shells.length})`} description={me && !me.mfa ? "Sessions require an MFA-verified sign-in." : "Certificates are valid for five minutes; every session is audited."}>
             <ul className="divide-y divide-line">
               {shells.map((s) => (
-                <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-[13px]">
+                <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-sm-dense">
                   <button
                     className="min-w-0 flex-1 truncate text-left font-mono text-xs hover:text-accent"
                     onClick={() => {

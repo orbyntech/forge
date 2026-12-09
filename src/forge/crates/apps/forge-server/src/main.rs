@@ -6,283 +6,13 @@
 )]
 
 use std::io::BufRead;
-use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::Parser;
 use forge_server::{App, ServerConfig, Services, bootstrap};
 
-#[derive(Parser)]
-#[command(name = "forge-server", version = forge_server::VERSION, about = "Orbyn Forge control plane")]
-struct Cli {
-    /// Path to forge.toml.
-    #[arg(long, short, env = "FORGE_CONFIG", global = true)]
-    config: Option<PathBuf>,
-    /// Log as JSON lines.
-    #[arg(long, global = true)]
-    json_logs: bool,
-    #[command(subcommand)]
-    command: Option<Cmd>,
-}
+mod cli;
 
-#[derive(Subcommand)]
-enum Cmd {
-    /// Runs the control plane (default).
-    Serve,
-    /// Creates the first platform administrator. The password is read from
-    /// FORGE_ADMIN_PASSWORD or, if unset, from the first line of stdin.
-    Init {
-        /// Sign-in name (default `admin` when no email is given either).
-        #[arg(long)]
-        username: Option<String>,
-        /// Optional email; it can also be added later in the console.
-        #[arg(long)]
-        email: Option<String>,
-        #[arg(long, default_value = "Administrator")]
-        name: String,
-        /// The installer generated the password and saved it to
-        /// `<data_dir>/initial-admin-password`; Forge deletes that file when
-        /// the administrator changes their password.
-        #[arg(long)]
-        generated_password: bool,
-    },
-    /// Recovery on the server host: removes a user's passkeys and
-    /// authenticator app, revokes their API keys and signs out all their
-    /// sessions, so they can sign in with their password and enroll again.
-    /// Audited.
-    ResetMfa {
-        /// Username or email.
-        login: String,
-    },
-    /// Recovery on the server host: sets a new password for a user who lost
-    /// theirs, under the normal password policy, and signs out all their
-    /// sessions. The password never comes from an argument: `--generate`
-    /// prints a new one once, `--password-stdin` reads the first line of
-    /// stdin. Works whether or not the server is running. Audited.
-    #[command(group(clap::ArgGroup::new("source").required(true).args(["generate", "password_stdin"])))]
-    ResetPassword {
-        /// Username or email.
-        login: String,
-        /// Generate a strong random password and print it once.
-        #[arg(long)]
-        generate: bool,
-        /// Read the new password from the first line of stdin.
-        #[arg(long)]
-        password_stdin: bool,
-        /// Also delete the user's API keys (for a compromised account).
-        #[arg(long)]
-        revoke_api_keys: bool,
-    },
-    /// Prints the effective configuration.
-    Config,
-    /// Whether MFA is required on this server: `status`, `on` or `off`.
-    /// Edits `[security] require_mfa` in forge.toml; restart to apply.
-    Mfa {
-        #[arg(value_enum, default_value = "status")]
-        action: MfaAction,
-    },
-    /// Whether API keys and service-account tokens marked elevated may run
-    /// MFA-guarded actions: `status`, `on` or `off`. Edits `[security]
-    /// allow_elevated_tokens` in forge.toml; restart to apply.
-    ElevatedTokens {
-        #[arg(value_enum, default_value = "status")]
-        action: MfaAction,
-    },
-    /// The public address people use in links (alert emails, webhooks,
-    /// approvals): `get`, `set <url>` or `clear`. Stored in the database,
-    /// like the console's Settings page; `clear` falls back to `public_url`.
-    /// Audited as system:forge. Restart a running server to apply it there.
-    PublicAddress {
-        #[command(subcommand)]
-        action: AddressAction,
-    },
-    /// The SMTP server Forge sends account mail through (password reset
-    /// links and notices): `get`, `set`, `clear` or `test --to <address>`.
-    /// Stored in the database, like the console's Settings page; a running
-    /// server uses a change at once. Audited as system:forge.
-    SystemEmail {
-        #[command(subcommand)]
-        action: SystemEmailAction,
-    },
-    /// The hosts the console answers on (D-167): `get`, `set <pattern>...`
-    /// or `clear` (back to `*`, any host). Patterns: `*`, a host name or
-    /// IP, or `*.example.com`. Other hosts get 421. Audited as
-    /// system:forge. Restart a running server to apply it there.
-    AllowedHosts {
-        #[command(subcommand)]
-        action: HostsAction,
-    },
-    /// The control-plane key agents pin (D-167): `show` the current and
-    /// next fingerprints, `list` the keys and which agents have them, or
-    /// `rotate` (once agents have the next key; `--now` at once). Audited
-    /// as system:forge. A running server applies a rotation within a minute.
-    #[command(subcommand)]
-    AgentKey(AgentKeyCmd),
-    /// Exits non-zero when the database has applied migrations this binary
-    /// does not know (it is older than the database). Used by the
-    /// self-update dry run; never changes the database.
-    CheckMigrations,
-    /// The operational database: test it, create it, show the configuration.
-    #[command(subcommand)]
-    Db(DbCmd),
-    /// The embedded analytics engine: install its binary.
-    #[command(subcommand)]
-    Analytics(AnalyticsCmd),
-    /// Creates an enrollment token for a node on this host (installer use).
-    /// Creates the cluster if it is missing. Prints only the token on
-    /// stdout. Run as root on the server host; audited as system:forge.
-    EnrollToken {
-        /// Cluster the node joins (created if missing).
-        #[arg(long)]
-        cluster: String,
-        /// Expected host name of the node.
-        #[arg(long)]
-        hostname: String,
-        /// Validity in minutes (1-1440).
-        #[arg(long, default_value_t = 15)]
-        ttl_minutes: u32,
-    },
-    /// Release signing (CI): `keygen` prints a new key pair; `sign <file>`
-    /// prints the base64 signature of a file (key in FORGE_RELEASE_KEY).
-    #[command(subcommand)]
-    Release(ReleaseCmd),
-}
-
-#[derive(Subcommand)]
-enum AnalyticsCmd {
-    /// Copies the engine binary to `<data_dir>/analytics/bin/clickhouse`
-    /// after checking its SHA-256. Restart forge-server to start it.
-    Install {
-        /// The downloaded engine binary.
-        #[arg(long)]
-        binary: PathBuf,
-        /// Its expected SHA-256 (hex), from the release feed's SHA256SUMS.
-        #[arg(long)]
-        sha256: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum DbCmd {
-    /// Tests the connection and reports what the database holds (missing,
-    /// empty, Forge, newer Forge or other tables). Exits 0 when Forge can
-    /// use it, 4 when it cannot. Never changes anything unless `--create`.
-    Check {
-        /// Create the PostgreSQL database when it is missing.
-        #[arg(long)]
-        create: bool,
-        /// Accept a database that also holds tables that are not Forge's.
-        #[arg(long)]
-        allow_shared: bool,
-        /// Print the report as JSON.
-        #[arg(long)]
-        json: bool,
-    },
-    /// Prints the operational and analytics database settings (no passwords).
-    Show,
-}
-
-#[derive(Clone, Copy, clap::ValueEnum)]
-enum MfaAction {
-    Status,
-    On,
-    Off,
-}
-
-#[derive(Subcommand)]
-enum AddressAction {
-    /// Prints the address links use and where it comes from.
-    Get,
-    /// Sets it: an absolute http(s) origin such as https://forge.example.com.
-    Set { url: String },
-    /// Removes the setting; links use `public_url` from forge.toml.
-    Clear,
-}
-
-#[derive(Subcommand)]
-enum SystemEmailAction {
-    /// Prints the SMTP settings (never the password).
-    Get,
-    /// Sets the SMTP server. With `--username`, give the password with
-    /// `--password-stdin`; without it, the stored password is kept for the
-    /// same server, port, TLS mode and user.
-    Set {
-        /// SMTP server host name or IP address.
-        #[arg(long)]
-        host: String,
-        /// Port; default 587 for starttls, 465 for tls, 25 for none.
-        #[arg(long)]
-        port: Option<u16>,
-        /// `starttls`, `tls` (implicit TLS) or `none`.
-        #[arg(long, default_value = "starttls")]
-        tls: String,
-        /// SMTP user name; leave it out to send without authentication.
-        #[arg(long)]
-        username: Option<String>,
-        /// Read the SMTP password from the first line of stdin.
-        #[arg(long)]
-        password_stdin: bool,
-        /// Sender: `forge@example.com` or `Forge <forge@example.com>`.
-        #[arg(long)]
-        from: String,
-        /// Put before every subject (`[forge]`).
-        #[arg(long)]
-        subject_prefix: Option<String>,
-    },
-    /// Removes the settings: no account mail, no password reset by email.
-    Clear,
-    /// Sends a test message now and prints the SMTP result.
-    Test {
-        /// Recipient.
-        #[arg(long)]
-        to: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum HostsAction {
-    /// Prints the allowed host patterns.
-    Get,
-    /// Replaces the list, for example `forge.example.com 192.0.2.1`.
-    Set {
-        #[arg(required = true)]
-        hosts: Vec<String>,
-    },
-    /// Allows any host again (`*`).
-    Clear,
-}
-
-#[derive(Subcommand)]
-enum AgentKeyCmd {
-    /// Prints the current and next key fingerprints and the rotation status.
-    Show,
-    /// Lists the keys and, per agent, which of them it has pinned.
-    List,
-    /// Switches to the next key once the grace period has passed and every
-    /// online agent has it; with `--now`, at once (agents without the next
-    /// key then need `forge-agent pins add`). With `--now --revoke`, the
-    /// old keys are revoked: agents unpin them at once and never pin them
-    /// again (use it when a key may have leaked).
-    Rotate {
-        #[arg(long)]
-        now: bool,
-        #[arg(long, requires = "now")]
-        revoke: bool,
-        /// With --revoke: brand-new keys, never announced, to pin on every
-        /// node by hand (after a compromise of the key store or database).
-        #[arg(long, requires = "revoke")]
-        fresh: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum ReleaseCmd {
-    /// New Ed25519 key: the private key (keep secret) and the public key.
-    Keygen,
-    /// Signs a file (e.g. SHA256SUMS) with FORGE_RELEASE_KEY.
-    Sign { file: PathBuf },
-    /// Prints the public key of FORGE_RELEASE_KEY.
-    Pubkey,
-}
+use cli::*;
 
 fn init_logging(json: bool, stderr: bool) {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into());
@@ -336,11 +66,14 @@ async fn main() -> anyhow::Result<()> {
             let app = App::start(config).await?;
             tracing::info!(api = %app.api_addr, agents = %app.agent_addr, version = forge_server::VERSION, "Orbyn Forge control plane started");
 
-            if let Some((old, new)) = forge_server::mfa_config::changed_since_last_start(&data_dir, mfa_required) {
+            if let Some((old, new)) = forge_identity::mfa_config::changed_since_last_start(&data_dir, mfa_required) {
                 let name = |v: bool| if v { "required" } else { "off" };
                 tracing::info!(old = old.map(name), new = name(new), "MFA setting");
                 app.state
-                    .audit_system("config.mfa", serde_json::json!({ "old": old.map(name), "new": name(new) }))
+                    .audit_system(
+                        forge_core::audit_actions::CONFIG_MFA,
+                        serde_json::json!({ "old": old.map(name), "new": name(new) }),
+                    )
                     .await;
             }
 
@@ -348,18 +81,18 @@ async fn main() -> anyhow::Result<()> {
                 tracing::info!(from = %a.from, to = %a.to, "update completed");
                 app.state
                     .audit_system(
-                        "system.update.completed",
+                        forge_core::audit_actions::SYSTEM_UPDATE_COMPLETED,
                         serde_json::json!({ "from": a.from, "to": a.to, "backup": a.backup }),
                     )
                     .await;
 
                 // Agents follow the server when the update asked for it.
-                forge_server::api::system_update::start_agent_follow_up(&app.state, &a);
+                forge_server::api::system_update::start_agent_follow_up(&app.state.admin, &a);
             } else if let Some(a) = forge_server::update::detect_stale_restart(&data_dir) {
                 tracing::error!(from = %a.from, to = %a.to, "update installed, but the server restarted into the old version");
                 app.state
                     .audit_system(
-                        "system.update.failed",
+                        forge_core::audit_actions::SYSTEM_UPDATE_FAILED,
                         serde_json::json!({ "from": a.from, "to": a.to, "reason": "restarted into the old version" }),
                     )
                     .await;
@@ -383,7 +116,7 @@ async fn main() -> anyhow::Result<()> {
                         tracing::error!(error = %e, "update installed, but the server cannot restart itself");
                         app.state
                             .audit_system(
-                                "system.update.failed",
+                                forge_core::audit_actions::SYSTEM_UPDATE_FAILED,
                                 serde_json::json!({ "to": forge_server::update::status().latest.map(|r| r.version), "reason": e }),
                             )
                             .await;
@@ -409,7 +142,7 @@ async fn main() -> anyhow::Result<()> {
             }
             .ok_or_else(|| anyhow::anyhow!("no user `{login}`"))?;
 
-            let removed = state.passkeys.remove_all(user.id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let removed = state.sign_in.passkeys.remove_all(user.id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
             state.store.set_totp_secret(user.id, None).await?;
             state.identity.revoke_all(user.id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
 
@@ -417,7 +150,7 @@ async fn main() -> anyhow::Result<()> {
             let keys = forge_core::ports::ApiKeyRepository::delete_user_api_keys(&state.store, user.id).await?;
             state
                 .audit_system(
-                    "auth.mfa.reset",
+                    forge_core::audit_actions::AUTH_MFA_RESET,
                     serde_json::json!({
                         "user": user.id,
                         "passkeys_removed": removed,
@@ -512,7 +245,7 @@ async fn main() -> anyhow::Result<()> {
                 anyhow::anyhow!("pass --config /etc/forge/forge.toml (or set FORGE_CONFIG): the setting lives there")
             })?;
             let text = std::fs::read_to_string(path)?;
-            let in_file = forge_server::mfa_config::read(&text)?;
+            let in_file = forge_identity::mfa_config::read(&text)?;
             let word = |v: bool| if v { "required" } else { "not required" };
 
             match action {
@@ -528,8 +261,8 @@ async fn main() -> anyhow::Result<()> {
                     if in_file == required {
                         println!("MFA is already {} in {}.", word(required), path.display());
                     } else {
-                        let new = forge_server::mfa_config::set(&text, required)?;
-                        forge_server::mfa_config::write_atomic(path, &new)?;
+                        let new = forge_identity::mfa_config::set(&text, required)?;
+                        forge_identity::mfa_config::write_atomic(path, &new)?;
                         println!("MFA is now {} in {}.", word(required), path.display());
                     }
 
@@ -546,7 +279,7 @@ async fn main() -> anyhow::Result<()> {
                 anyhow::anyhow!("pass --config /etc/forge/forge.toml (or set FORGE_CONFIG): the setting lives there")
             })?;
             let text = std::fs::read_to_string(path)?;
-            let in_file = forge_server::mfa_config::read_elevated(&text)?;
+            let in_file = forge_identity::mfa_config::read_elevated(&text)?;
             let word = |v: bool| if v { "allowed" } else { "not allowed" };
 
             match action {
@@ -562,8 +295,8 @@ async fn main() -> anyhow::Result<()> {
                     if in_file == allowed {
                         println!("Elevated tokens are already {} in {}.", word(allowed), path.display());
                     } else {
-                        let new = forge_server::mfa_config::set_elevated(&text, allowed)?;
-                        forge_server::mfa_config::write_atomic(path, &new)?;
+                        let new = forge_identity::mfa_config::set_elevated(&text, allowed)?;
+                        forge_identity::mfa_config::write_atomic(path, &new)?;
                         println!("Elevated tokens are now {} in {}.", word(allowed), path.display());
                     }
 
@@ -577,9 +310,10 @@ async fn main() -> anyhow::Result<()> {
         Cmd::AgentKey(cmd) => agent_key(config, cmd).await?,
         Cmd::Db(cmd) => db_command(&config, cmd).await?,
         Cmd::Analytics(AnalyticsCmd::Install { binary, sha256 }) => {
-            let paths = forge_server::analytics_install::paths(&config);
+            let paths =
+                forge_telemetry::analytics_install::paths(&config.data_dir, config.analytics.embedded_binary.clone());
             let target = paths.binary.clone();
-            tokio::task::spawn_blocking(move || forge_server::analytics_install::install(&paths, &binary, &sha256))
+            tokio::task::spawn_blocking(move || forge_telemetry::analytics_install::install(&paths, &binary, &sha256))
                 .await??;
             println!("installed the analytics engine at {}", target.display());
             println!("set [analytics] engine = \"embedded\" and restart forge-server: systemctl restart forge-server");
@@ -624,252 +358,6 @@ async fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
-
-/// `forge-server allowed-hosts get|set|clear`.
-async fn allowed_hosts(config: ServerConfig, action: HostsAction) -> anyhow::Result<()> {
-    use forge_server::api::server_settings::{AUDIT_ALLOWED_HOSTS_CLEAR, AUDIT_ALLOWED_HOSTS_UPDATE};
-    let state = Services::build(config).await?;
-    let hosts = &state.allowed_hosts;
-
-    let (audit, value) = match action {
-        HostsAction::Get => {
-            println!("{}", hosts.list().join(" "));
-            return Ok(());
-        }
-        HostsAction::Set { hosts: list } => {
-            forge_core::allowed_hosts::parse_list(&list).map_err(|e| anyhow::anyhow!("{e}"))?;
-            (AUDIT_ALLOWED_HOSTS_UPDATE, Some(list))
-        }
-        HostsAction::Clear => (AUDIT_ALLOWED_HOSTS_CLEAR, None),
-    };
-
-    let from = hosts.list();
-    forge_server::allowed_hosts::save(&state.store, hosts, value.as_deref(), state.clock.now())
-        .await
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let to = hosts.list();
-    state.audit_system(audit, serde_json::json!({ "from": from, "to": to, "via": "forge-server allowed-hosts" })).await;
-    println!(
-        "Allowed hosts: {}. Restart forge-server to apply it to a running server: systemctl restart forge-server",
-        to.join(" ")
-    );
-
-    Ok(())
-}
-
-/// `forge-server agent-key show|list|rotate [--now]` (D-167).
-async fn agent_key(config: ServerConfig, cmd: AgentKeyCmd) -> anyhow::Result<()> {
-    use forge_server::agent_keys::{
-        AUDIT_KEY_REVOKE, AUDIT_KEY_ROTATE, AUDIT_KEY_ROTATE_REQUEST, LABEL_CURRENT, LABEL_NEXT, RotateMode,
-    };
-    let state = Services::build(config).await?;
-    let keys = &state.agent_keys;
-    let now = state.clock.now();
-    let fp = |s: &str| format!("{}{s}", forge_pki::server_key::FINGERPRINT_PREFIX);
-
-    match cmd {
-        AgentKeyCmd::Show => {
-            for k in keys.keys().iter().filter(|k| k.label == LABEL_CURRENT || k.label == LABEL_NEXT) {
-                println!("{:<8} {}", k.label, fp(&k.sha256));
-            }
-
-            println!("rotation {}", serde_json::to_string(&keys.rotation_status(now))?);
-        }
-        AgentKeyCmd::List => {
-            let list = keys.keys();
-
-            for k in &list {
-                println!("{:<8} {}  created {}", k.label, fp(&k.sha256), k.created_at.0);
-            }
-
-            println!();
-
-            for (server, ack) in keys.acknowledgements() {
-                let has: Vec<&str> = list.iter().filter(|k| ack.keys.contains(&k.sha256)).map(|k| k.label).collect();
-                println!(
-                    "{server}  pins {}  since {}",
-                    if has.is_empty() { "none of these".to_owned() } else { has.join(", ") },
-                    ack.since_ms
-                );
-            }
-        }
-        AgentKeyCmd::Rotate { now: at_once, revoke, fresh } => {
-            let mode = match (at_once, revoke, fresh) {
-                (true, true, true) => RotateMode::NowFresh,
-                (true, true, false) => RotateMode::NowRevoke,
-                (true, false, _) => RotateMode::Now,
-                (false, ..) => RotateMode::WhenReady,
-            };
-
-            let next = keys.keys().into_iter().find(|k| k.label == LABEL_NEXT).map(|k| k.sha256).unwrap_or_default();
-            let (online, acknowledged) = keys.ack_counts(&next, now);
-
-            match keys.rotate(now, mode).await? {
-                Some(r) => {
-                    let action = if r.revoked.is_empty() { AUDIT_KEY_ROTATE } else { AUDIT_KEY_REVOKE };
-                    state.audit_system(action, serde_json::json!(r)).await;
-
-                    for k in &r.revoked {
-                        println!("Revoked {}: agents unpin it at their next heartbeat.", fp(k));
-                    }
-
-                    if r.fresh {
-                        println!(
-                            "New keys, never announced: no agent has them. On every node run, as root:\n  forge-agent pins add {}\n  forge-agent pins add {} --label analytics\nor 'forge-agent pins fetch' and compare the key with {}.",
-                            r.to,
-                            r.worker,
-                            fp(&r.to)
-                        );
-                        return Ok(());
-                    }
-
-                    println!(
-                        "Switched to {} ({acknowledged} of {online} agents that pin had it). A running server serves it within a minute. Agents without it: run 'forge-agent pins add {}' on them.",
-                        fp(&r.to),
-                        r.to
-                    );
-                }
-                None => {
-                    state
-                        .audit_system(
-                            AUDIT_KEY_ROTATE_REQUEST,
-                            serde_json::json!({ "next": next, "online": online, "acknowledged": acknowledged }),
-                        )
-                        .await;
-                    println!(
-                        "Rotation requested: Forge switches to {} once the grace period has passed and every online agent has it ({acknowledged} of {online} now).",
-                        fp(&next)
-                    );
-                }
-            }
-        }
-    }
-
-    Ok(())
-}
-
-/// `forge-server public-address get|set|clear`.
-/// `forge-server system-email get|set|clear|test`.
-async fn system_email(config: ServerConfig, action: SystemEmailAction) -> anyhow::Result<()> {
-    use forge_alerts::notify::SendOutcome;
-    use forge_alerts::notify::direct::{DirectMail, accepted};
-    use forge_server::system_email::{AUDIT_CLEAR, AUDIT_TEST, AUDIT_UPDATE, SystemEmailInput};
-
-    let state = Services::build(config).await?;
-    let mail = &state.system_email;
-
-    match action {
-        SystemEmailAction::Get => {
-            let v = mail.view().await?;
-
-            match (&v.smtp_host, v.smtp_port, &v.tls, &v.from) {
-                (Some(host), Some(port), Some(tls), Some(from)) => {
-                    let user = v.username.as_deref().unwrap_or("none");
-                    println!("{host}:{port} ({tls}), user {user}, from {from}");
-                }
-                _ => println!("not set: Forge sends no account mail"),
-            }
-        }
-        SystemEmailAction::Set { host, port, tls, username, password_stdin, from, subject_prefix } => {
-            let tls = serde_json::from_value(serde_json::json!(tls))
-                .map_err(|_| anyhow::anyhow!("--tls: starttls, tls or none"))?;
-
-            let password = if password_stdin {
-                let mut line = String::new();
-                std::io::stdin().lock().read_line(&mut line)?;
-                Some(line.trim_end_matches(['\r', '\n']).to_owned())
-            } else {
-                None
-            };
-
-            let input =
-                SystemEmailInput { smtp_host: host, smtp_port: port, tls, username, password, from, subject_prefix };
-            mail.set(&input, state.clock.now()).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-            let v = mail.view().await?;
-            let details = serde_json::json!({
-                "smtp_host": v.smtp_host,
-                "smtp_port": v.smtp_port,
-                "tls": v.tls,
-                "username_set": v.username.is_some(),
-                "password_changed": password_stdin,
-                "via": "forge-server system-email",
-            });
-            state.audit_system(AUDIT_UPDATE, details).await;
-            println!("System email set. Check it with: forge-server system-email test --to <address>");
-        }
-        SystemEmailAction::Clear => {
-            mail.clear().await?;
-            state.audit_system(AUDIT_CLEAR, serde_json::json!({ "via": "forge-server system-email" })).await;
-            println!("System email cleared: Forge sends no account mail.");
-        }
-        SystemEmailAction::Test { to } => {
-            let m = DirectMail {
-                to: to.clone(),
-                subject: "[TEST] System email from Orbyn Forge".into(),
-                body: "This is a test of the system email of Orbyn Forge, sent from the server host.\n".into(),
-            };
-            let outcome = mail.send(&m).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-            let sent = accepted(outcome);
-
-            let result = match outcome {
-                SendOutcome::Smtp(code) | SendOutcome::Status(code) => format!("smtp:{code}"),
-                SendOutcome::Failed(class) => class.as_str().to_owned(),
-            };
-
-            let details = serde_json::json!({ "sent": sent, "result": result, "via": "forge-server system-email" });
-            state.audit_system(AUDIT_TEST, details).await;
-
-            if !sent {
-                anyhow::bail!("not sent to {to}: {result}");
-            }
-
-            println!("sent to {to} ({result})");
-        }
-    }
-
-    Ok(())
-}
-
-async fn public_address(config: ServerConfig, action: AddressAction) -> anyhow::Result<()> {
-    use forge_server::api::server_settings::{AUDIT_PUBLIC_ADDRESS_CLEAR, AUDIT_PUBLIC_ADDRESS_UPDATE};
-    let state = Services::build(config).await?;
-    let addr = &state.public_address;
-
-    let (audit, value) = match action {
-        AddressAction::Get => {
-            let configured = Some(addr.configured()).filter(|c| !c.is_empty()).unwrap_or("not set");
-
-            match (addr.runtime(), addr.last_admin()) {
-                (Some(v), _) => println!("{v} (setting; public_url in forge.toml: {configured})"),
-                (None, _) if configured != "not set" => println!("{configured} (public_url in forge.toml; no setting)"),
-                (None, Some(last)) => println!("{last} (not pinned: the address an administrator last signed in on)"),
-                (None, None) => println!("not pinned, and no administrator has signed in yet"),
-            }
-
-            return Ok(());
-        }
-        AddressAction::Set { url } => {
-            forge_server::public_address::validate(&url).map_err(|e| anyhow::anyhow!("{url}: {e}"))?;
-            (AUDIT_PUBLIC_ADDRESS_UPDATE, Some(url))
-        }
-        AddressAction::Clear => (AUDIT_PUBLIC_ADDRESS_CLEAR, None),
-    };
-
-    let from = addr.get();
-    forge_server::public_address::save(&state.store, addr, value.as_deref(), state.clock.now())
-        .await
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let to = addr.get();
-    state
-        .audit_system(audit, serde_json::json!({ "from": from, "to": to, "via": "forge-server public-address" }))
-        .await;
-    println!(
-        "Links now use {to}. Restart forge-server to apply it to a running server: systemctl restart forge-server"
-    );
-
-    Ok(())
-}
-
 async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -887,81 +375,6 @@ async fn shutdown_signal() {
         () = terminate => {}
     }
 }
-
-/// Fails when a command or flag of this binary is missing from its reference
-/// page (`docs/src/content/docs/reference/cli/forge-server.md`): every subcommand has a
-/// `## forge-server <path>` (or `### …`) heading and every flag and argument appears.
-async fn db_command(config: &ServerConfig, cmd: DbCmd) -> anyhow::Result<()> {
-    use forge_store::provision::{self, Contents};
-
-    match cmd {
-        DbCmd::Show => {
-            println!("operational: {}", config.database_display());
-            println!("analytics:   engine={:?} database={}", config.analytics.engine, config.analytics_name());
-
-            if let Some(u) = config.analytics_url() {
-                println!("             {}", forge_server::config::redact_url(&u));
-            }
-        }
-        DbCmd::Check { create, allow_shared, json } => {
-            let url = config.database_url();
-            let mut report = provision::check(&url)
-                .await
-                .map_err(|e| anyhow::anyhow!("cannot reach {}: {e}", config.database_display()))?;
-            let mut created = false;
-
-            if create && report.contents == Contents::Missing && report.can_create != Some(false) {
-                created = provision::create_if_missing(&url)
-                    .await
-                    .map_err(|e| anyhow::anyhow!("creating the database: {e}"))?;
-                report = provision::check(&url).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-            }
-
-            let usable = report.usable(allow_shared);
-
-            if json {
-                println!("{}", serde_json::json!({ "report": report, "created": created, "usable": usable }));
-            } else {
-                println!("database: {}", config.database_display());
-
-                if let Some(v) = &report.server_version {
-                    println!("server:   {v}");
-                }
-
-                let what = match report.contents {
-                    Contents::Missing if report.can_create == Some(false) => format!(
-                        "missing, and this role may not create databases. Ask an administrator to run: CREATE DATABASE {} OWNER <role>;",
-                        config.database_name()
-                    ),
-                    Contents::Missing => "missing; `--create` (or the first start) creates it".into(),
-                    Contents::Empty => "empty; Forge will create its tables".into(),
-                    Contents::Forge => {
-                        format!("Forge database with {} tables; migrations bring it up to date", report.tables)
-                    }
-                    Contents::ForgeNewer => "Forge tables from a newer Forge build; upgrade this server first".into(),
-                    Contents::Foreign => format!(
-                        "{} tables that are not Forge's; pass --allow-shared to put Forge's tables next to them",
-                        report.tables
-                    ),
-                };
-
-                if created {
-                    println!("created:  {}", config.database_name());
-                }
-
-                println!("contents: {what}");
-                println!("usable:   {}", if usable { "yes" } else { "no" });
-            }
-
-            if !usable {
-                std::process::exit(4);
-            }
-        }
-    }
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod docs_coverage {
     use clap::CommandFactory;

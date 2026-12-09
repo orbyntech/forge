@@ -8,9 +8,9 @@
 
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::http::{HeaderMap, Request, header};
 use axum::{Extension, Json};
-use forge_core::model::{Approval, SessionKind};
+use forge_core::model::{Approval, ApprovalStatus, SessionKind};
 use forge_core::ports::ApprovalRepository;
 use forge_core::{Action, EntityRef};
 use serde::Deserialize;
@@ -18,14 +18,15 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 use super::mcp::{McpRouter, explain};
+use crate::api::areas::AdminState;
 use crate::auth::{ApprovalExec, CSRF_HEADER, Caller};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 /// What the console and the agent see. The stored request is the tool's
 /// arguments: data from an AI agent, shown as data.
 fn view(a: &Approval, now: i64) -> Value {
-    let status = if a.status == "pending" && a.expires_at.0 <= now { "expired" } else { a.status.as_str() };
+    let status =
+        if a.status == ApprovalStatus::Pending && a.expires_at.0 <= now { "expired" } else { a.status.as_str() };
     json!({
         "id": a.id, "kind": a.kind, "status": status, "requester": a.requester, "connection_id": a.connection_id,
         "action": a.action, "request": a.request, "summary": a.summary, "mfa_required": a.mfa_required,
@@ -45,7 +46,11 @@ pub struct ListQuery {
 }
 
 /// `GET /api/v1/approvals`: your approvals, newest first.
-pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
+pub async fn list(
+    State(state): State<AdminState>,
+    caller: Caller,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Value>> {
     if caller.session.connection.is_some() {
         return Err(ApiError::forbidden("connectors read only their own requests (forge_approval_status)"));
     }
@@ -70,7 +75,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Query(q): Query
     Ok(Json(json!({ "approvals": items })))
 }
 
-async fn load(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Approval> {
+async fn load(state: &AdminState, caller: &Caller, id: &str) -> ApiResult<Approval> {
     let a = state.store.get_approval(id).await?.ok_or_else(|| ApiError::not_found("approval not found"))?;
     let own = a.user_id == caller.session.user.id
         && caller.session.connection.as_ref().is_none_or(|c| a.connection_id.as_deref() == Some(c.id.as_str()));
@@ -88,7 +93,7 @@ async fn load(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Approval
 
 /// `GET /api/v1/approvals/{id}`: one approval; also what
 /// `forge_approval_status` reads for the agent that asked.
-pub async fn get(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn get(State(state): State<AdminState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let a = load(&state, &caller, &id).await?;
     Ok(Json(view(&a, state.clock.now().0)))
 }
@@ -125,7 +130,7 @@ fn owner_not_connector(caller: &Caller, a: &Approval) -> ApiResult<()> {
 async fn refused(caller: &Caller, a: &Approval, e: ApiError) -> ApiError {
     caller
         .audit_denied(
-            "mcp.approval.decide",
+            forge_core::audit_actions::MCP_APPROVAL_DECIDE,
             &EntityRef::platform(),
             None,
             &format!("{} ({}): {}", a.id, a.action, e.message),
@@ -138,7 +143,7 @@ async fn refused(caller: &Caller, a: &Approval, e: ApiError) -> ApiError {
 /// still enabled, and the connection's mode, under the server's current
 /// `[mcp] max_mode`, still allows the tool. Each may have changed since the
 /// request was queued.
-async fn still_permitted(state: &AppState, a: &Approval) -> ApiResult<()> {
+async fn still_permitted(state: &AdminState, a: &Approval) -> ApiResult<()> {
     if !state.config.mcp.enabled {
         return Err(ApiError::conflict("AI connectors are turned off on this Forge"));
     }
@@ -163,18 +168,23 @@ async fn still_permitted(state: &AppState, a: &Approval) -> ApiResult<()> {
 }
 
 /// `POST /api/v1/approvals/{id}/deny`: the owner, in the console or the CLI.
-pub async fn deny(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn deny(State(state): State<AdminState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let a = load(&state, &caller, &id).await?;
     if let Err(e) = owner_not_connector(&caller, &a) {
         return Err(refused(&caller, &a, e).await);
     }
 
-    if !state.store.decide_approval(&id, "denied", caller.session.user.id, state.clock.now()).await? {
+    if !state.store.decide_approval(&id, ApprovalStatus::Denied, caller.session.user.id, state.clock.now()).await? {
         return Err(refused(&caller, &a, ApiError::conflict("this request was already decided or expired")).await);
     }
 
     caller
-        .audit_denied("mcp.approval.decide", &EntityRef::platform(), None, &format!("{} denied: {}", a.action, a.id))
+        .audit_denied(
+            forge_core::audit_actions::MCP_APPROVAL_DECIDE,
+            &EntityRef::platform(),
+            None,
+            &format!("{} denied: {}", a.action, a.id),
+        )
         .await;
     let a = load(&state, &caller, &id).await?;
 
@@ -183,7 +193,7 @@ pub async fn deny(State(state): State<AppState>, caller: Caller, Path(id): Path<
 
 /// `POST /api/v1/approvals/{id}/approve`: runs the request once as you.
 pub async fn approve(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Extension(router): Extension<McpRouter>,
     headers: HeaderMap,
@@ -199,22 +209,18 @@ pub async fn approve(
     }
 
     if a.mfa_required && state.config.mfa_required() && !caller.ctx().mfa {
-        let e = ApiError::new(
-            StatusCode::FORBIDDEN,
-            "step_up_required",
-            "this action needs an MFA-verified session: verify it's you, then approve",
-        );
+        let e = ApiError::step_up_required("this action needs an MFA-verified session: verify it's you, then approve");
         return Err(refused(&caller, &a, e).await);
     }
 
     // Single use: only one approve wins, and only before it expires.
-    if !state.store.decide_approval(&id, "approved", caller.session.user.id, state.clock.now()).await? {
+    if !state.store.decide_approval(&id, ApprovalStatus::Approved, caller.session.user.id, state.clock.now()).await? {
         return Err(refused(&caller, &a, ApiError::conflict("this request was already decided or expired")).await);
     }
 
     caller
         .audit(
-            "mcp.approval.decide",
+            forge_core::audit_actions::MCP_APPROVAL_DECIDE,
             &EntityRef::platform(),
             None,
             json!({ "approval": a.id, "action": a.action, "approved": true, "requester": a.requester }),
@@ -222,8 +228,8 @@ pub async fn approve(
         .await;
 
     let (status, result, error) = match run(&router, &headers, &a).await {
-        Ok(v) => ("executed", Some(v), None),
-        Err(e) => ("failed", None, Some(e)),
+        Ok(v) => (ApprovalStatus::Executed, Some(v), None),
+        Err(e) => (ApprovalStatus::Failed, None, Some(e)),
     };
 
     state.store.finish_approval(&id, status, result.as_ref(), error.as_deref()).await?;

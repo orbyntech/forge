@@ -9,6 +9,12 @@
 //! changes or its freshness runs below half, and history gets a row on every
 //! change plus one keep-alive row per [`RecorderConfig::history_keepalive_ms`].
 
+pub mod app_health_status;
+pub mod health_checks;
+pub mod health_ingest;
+pub mod health_secrets;
+pub mod measures;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -365,8 +371,10 @@ pub fn sanitize_detail(s: &str) -> String {
 mod tests;
 
 /// Whether a measurement moved enough to be written: ±1.0 for percentages,
-/// ±1 % of the previous value (at least one unit step) otherwise. Values of
-/// other kinds never use a deadband.
+/// ±0.05 for ratios (load per CPU, which otherwise moved past a relative band
+/// on nine heartbeats in ten), ±1 % of the previous value (at least one unit
+/// step) otherwise. Values of other kinds never use a deadband. A value
+/// within its band is still written by the freshness refresh.
 #[must_use]
 pub fn beyond_deadband(
     prev: forge_core::observation::ObservedValue,
@@ -380,6 +388,7 @@ pub fn beyond_deadband(
         {
             let band = match u1 {
                 Unit::Percent => 1_000,
+                Unit::Ratio => 50,
                 _ => (a.saturating_abs() / 100).max(1),
             };
 

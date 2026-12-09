@@ -9,8 +9,11 @@
 //! certificate, never from the request body.
 
 mod handlers;
+mod hold;
 pub(crate) use handlers::authenticated_server;
+mod node_commands;
 pub mod queue;
+mod streams;
 mod tls;
 
 use std::net::SocketAddr;
@@ -31,9 +34,17 @@ pub use queue::CommandQueue;
 /// stored node status cannot say that: it outlives a restart and is set by
 /// hand in tests.
 #[must_use]
-pub fn linked(state: &AppState, server: forge_core::ServerId) -> bool {
-    let hold = std::time::Duration::from_secs(u64::from(state.config.heartbeat_hold_secs));
-    state.hub.polled_within(server, hold * 2 + std::time::Duration::from_secs(10))
+pub fn linked(state: &crate::platform::Platform, server: forge_core::ServerId) -> bool {
+    state.hub.polled_within(server, link_window(state.config.heartbeat_hold_secs))
+}
+
+/// How recently an agent must have asked for commands to count as linked
+/// (see [`linked`]): two long-poll holds of `heartbeat_hold_secs` and a margin.
+#[must_use]
+pub fn link_window(heartbeat_hold_secs: u32) -> std::time::Duration {
+    let hold = std::time::Duration::from_secs(u64::from(heartbeat_hold_secs));
+
+    hold * 2 + std::time::Duration::from_secs(10)
 }
 
 use crate::state::AppState;
@@ -51,9 +62,9 @@ fn router(state: AppState) -> Router {
         .route(forge_proto::paths::HEALTH_SECRETS, post(handlers::health_secrets))
         // Port tunnel data streams (D-091): unbounded, they stream for as long as
         // the connection lasts.
-        .route("/agent/v1/tunnel/{connection}", post(crate::tunnels::hub_stream).layer(DefaultBodyLimit::disable()))
+        .route("/agent/v1/tunnel/{connection}", post(streams::tunnel).layer(DefaultBodyLimit::disable()))
         // Container shell streams (D-114): unbounded like tunnels.
-        .route("/agent/v1/exec/{session}", post(crate::container_exec::hub_stream).layer(DefaultBodyLimit::disable()))
+        .route("/agent/v1/exec/{session}", post(streams::exec).layer(DefaultBodyLimit::disable()))
         // Heartbeats carry results: a batch of file reads is several 350 KB answers.
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
         .with_state(state)

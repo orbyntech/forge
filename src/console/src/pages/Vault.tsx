@@ -6,7 +6,8 @@ import { useDeleteSecret, useSecrets } from "../api/hooks";
 import type { SecretMeta } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { Credentials } from "../components/vault/Credentials";
-import { Badge, Confirm, Empty, ErrorNote, RowMenu, type RowAction, PageHeader, Panel, Skeleton, Table, Td, ago, time, useRowMenu } from "../components/ui";
+import { Badge, Confirm, Empty, RowMenu, type RowAction, PageHeader, Panel, Table, Td, ago, time, useRowMenu } from "../components/ui";
+import { QueryState } from "../components/QueryState";
 
 export function Vault() {
     const secrets = useSecrets();
@@ -32,7 +33,7 @@ export function Vault() {
             ["system", "System secrets"],
           ] as const
         ).map(([id, label]) => (
-          <button key={id} onClick={() => setTab(id)} className={`-mb-px border-b-2 px-3 py-2 text-[13px] ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
+          <button key={id} onClick={() => setTab(id)} className={`-mb-px border-b-2 px-3 py-2 text-sm-dense ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
             {label}
           </button>
         ))}
@@ -44,30 +45,30 @@ export function Vault() {
       <Panel description="Server logins Forge uses for onboarding and repairs. They are never shown. Temporary entries delete themselves after onboarding or within one hour.">
         {forbidden ? (
           <Empty icon={<KeyRound className="size-5" />} title="Admins only" />
-        ) : secrets.isLoading ? (
-          <Skeleton rows={3} />
-        ) : secrets.error ? (
-          <ErrorNote error={secrets.error} />
-        ) : (secrets.data ?? []).length === 0 ? (
-          <Empty icon={<KeyRound className="size-5" />} title="The vault is empty">
-            Nothing is stored. Credentials appear here only while an onboarding job runs, or if you chose to keep one for repairs.
-          </Empty>
         ) : (
-          <Table head={["Login", "Kind", "Retention", "Added", ""]}>
-            {secrets.data?.map((s) => (
-              <tr key={s.id} {...rm.rowProps(secretActions(s), `Actions for ${s.label}`)}>
-                <Td className="font-mono text-xs">{s.label}</Td>
-                <Td>{s.kind}</Td>
-                <Td>{s.expires_at ? <Badge>auto-deletes {ago(s.expires_at)}</Badge> : <Badge tone="warn">kept for repairs</Badge>}</Td>
-                <Td className="text-muted" title={time(s.created_at)}>
-                  {ago(s.created_at)}
-                </Td>
-                <Td className="text-right">
-                  <RowMenu actions={secretActions(s)} label={`Actions for ${s.label}`} />
-                </Td>
-              </tr>
-            ))}
-          </Table>
+          <QueryState q={secrets} rows={3}>
+            {(secrets.data ?? []).length === 0 ? (
+              <Empty icon={<KeyRound className="size-5" />} title="The vault is empty">
+                Nothing is stored. Credentials appear here only while an onboarding job runs, or if you chose to keep one for repairs.
+              </Empty>
+            ) : (
+              <Table head={["Login", "Kind", "Retention", "Added", ""]}>
+                {secrets.data?.map((s) => (
+                  <tr key={s.id} {...rm.rowProps(secretActions(s), `Actions for ${s.label}`)}>
+                    <Td className="font-mono text-xs">{s.label}</Td>
+                    <Td>{s.kind}</Td>
+                    <Td>{s.expires_at ? <Badge>auto-deletes {ago(s.expires_at)}</Badge> : <Badge tone="warn">kept for repairs</Badge>}</Td>
+                    <Td className="text-muted" title={time(s.created_at)}>
+                      {ago(s.created_at)}
+                    </Td>
+                    <Td className="text-right">
+                      <RowMenu actions={secretActions(s)} label={`Actions for ${s.label}`} />
+                    </Td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </QueryState>
         )}
         {rm.menu}
       </Panel>

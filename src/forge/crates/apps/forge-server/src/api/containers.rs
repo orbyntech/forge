@@ -20,36 +20,12 @@ use axum::extract::{Path, State};
 use forge_core::model::{JobStatus, NewJob};
 use forge_core::ports::{JobRepository, ServerRepository};
 use forge_core::{EntityKind, EntityRef, ServerId};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::agent_command::{parse_command, required_action};
-use crate::state::AppState;
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ContainerRequest {
-    pub op: String,
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub image: String,
-    #[serde(default)]
-    pub tail: u32,
-    /// `logs`: lines after this Unix time (decimal seconds), for live follow.
-    #[serde(default)]
-    pub since: String,
-    /// `inspect`: also return environment values (`result.env`, `[{key,
-    /// value}]`). Needs `container.inspect_env` (MFA) and an agent that
-    /// supports it; the values are not stored with the job.
-    #[serde(default)]
-    pub reveal_env: bool,
-    /// `runtime`: the containers (ids or names, 1 to 100) whose network
-    /// addresses, CPU and memory to read in one call.
-    #[serde(default)]
-    pub ids: Vec<String>,
-}
+use forge_nodes::jobs::agent_command::{parse_command, required_action};
 
 /// Container ids and names, as the node's helper accepts them:
 /// `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`.
@@ -64,10 +40,10 @@ pub fn valid_container_id(s: &str) -> bool {
 const QUICK_WAIT: Duration = Duration::from_secs(25);
 
 pub async fn run(
-    State(state): State<AppState>,
+    State(state): State<WorkloadsState>,
     caller: Caller,
     Path(server_id): Path<ServerId>,
-    Json(req): Json<ContainerRequest>,
+    Json(req): Json<forge_api_types::docker::ContainerRequest>,
 ) -> ApiResult<Json<Value>> {
     if !req.since.is_empty() && !forge_agent_since_ok(&req.since) {
         return Err(ApiError::bad_request("`since` must be a Unix time in seconds"));
@@ -77,10 +53,16 @@ pub async fn run(
         return Err(ApiError::bad_request("`reveal_env` applies to `inspect` only"));
     }
 
-    let command = json!({
-        "type": "container", "op": req.op, "id": req.id, "image": req.image, "tail": req.tail, "since": req.since,
-        "reveal_env": req.reveal_env, "ids": req.ids,
-    });
+    let command = forge_nodes::jobs::agent_command::NodeCommand::Container {
+        op: req.op.clone(),
+        id: req.id.clone(),
+        image: req.image.clone(),
+        tail: req.tail,
+        since: req.since.clone(),
+        reveal_env: req.reveal_env,
+        ids: req.ids.clone(),
+    }
+    .to_value()?;
     parse_command(&command).map_err(ApiError::bad_request)?;
 
     // Same rules as the node helper, so bad input fails fast with a 400.
@@ -109,7 +91,7 @@ pub async fn run(
     let job = state
         .jobs
         .submit(NewJob {
-            kind: "agent.command".into(),
+            kind: forge_nodes::jobs::agent_command::KIND.into(),
             workspace_id: Some(server.workspace_id),
             resource: resource.clone(),
             principal: caller.principal(),
@@ -135,7 +117,7 @@ pub async fn run(
                     let Some(env) = env else {
                         return Err(ApiError::new(
                             axum::http::StatusCode::CONFLICT,
-                            "agent_update_required",
+                            crate::error_codes::AGENT_UPDATE_REQUIRED,
                             "this node's agent does not return environment values; update the agent (Software → Updates → Agents)",
                         ));
                     };
@@ -148,7 +130,7 @@ pub async fn run(
 
                     caller
                         .audit(
-                            "container.env.reveal",
+                            forge_core::audit_actions::CONTAINER_ENV_REVEAL,
                             &resource,
                             Some(server.workspace_id),
                             json!({ "container": req.id, "variables": count, "job_id": j.id }),

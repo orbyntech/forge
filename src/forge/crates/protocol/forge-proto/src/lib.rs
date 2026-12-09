@@ -9,6 +9,7 @@
 pub mod exec_frame;
 pub mod facts;
 pub mod messages;
+mod node_commands;
 pub mod otlp;
 mod signing;
 

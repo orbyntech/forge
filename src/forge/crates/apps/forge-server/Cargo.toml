@@ -29,13 +29,19 @@ forge-jobs.workspace = true
 forge-audit.workspace = true
 forge-pki.workspace = true
 forge-proto.workspace = true
+forge-telemetry.workspace = true
+forge-nodes.workspace = true
 forge-catalog = { workspace = true, features = ["yaml", "schema"] }
 forge-alerts.workspace = true
 forge-rules.workspace = true
 forge-secrets.workspace = true
 forge-identity.workspace = true
+forge-remote.workspace = true
+forge-ingress.workspace = true
+forge-stacks.workspace = true
 forge-plugin-host.workspace = true
 forge-sdk.workspace = true
+forge-api-types = { workspace = true, features = ["schema"] }
 forge-ssh.workspace = true
 forge-docker.workspace = true
 http-body-util.workspace = true
@@ -71,8 +77,6 @@ async-trait.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
 reqwest.workspace = true
-# SMTP for email notifications (D-113).
-lettre.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 clap.workspace = true

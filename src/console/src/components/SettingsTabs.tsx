@@ -10,7 +10,7 @@ const TABS = [
 export function SettingsTabs() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   return (
-    <nav aria-label="Settings sections" className="mb-4 flex gap-1 border-b border-line text-[13px]">
+    <nav aria-label="Settings sections" className="mb-4 flex gap-1 border-b border-line text-sm-dense">
       {TABS.map((t) => {
         const active = path === t.to;
         return (

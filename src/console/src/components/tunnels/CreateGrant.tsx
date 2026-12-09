@@ -29,8 +29,10 @@ export function CreateGrantDialog({ open, onOpenChange, grants, admin }: { open:
   const nodes = useServers().data ?? [];
   const apps = useServices(undefined, undefined, open).data ?? [];
   const stacks = useStacks({}, open).data ?? [];
-  const catalog = useCatalog().data?.packages ?? [];
-  const installs = useInstallations().data ?? [];
+  const catalogQ = useCatalog();
+  const catalog = useMemo(() => catalogQ.data?.packages ?? [], [catalogQ.data]);
+  const installsQ = useInstallations();
+  const installs = useMemo(() => installsQ.data ?? [], [installsQ.data]);
   const create = useCreateTunnelGrant();
   const toast = useToast();
 
@@ -228,7 +230,7 @@ export function CreateGrantDialog({ open, onOpenChange, grants, admin }: { open:
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!valid || create.isPending} title={valid ? undefined : "Pick a user and a complete target"}>
+          <Button type="submit" variant="primary" disabled={!valid || create.isPending} title={valid ? undefined : "Pick a user and a complete target"}>
             {create.isPending && <Loader2 className="size-4 animate-spin" />}
             Create grant
           </Button>

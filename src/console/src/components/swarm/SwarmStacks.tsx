@@ -70,7 +70,7 @@ function StackRow({ s }: { s: SwarmStackRef }) {
     });
 
   return (
-    <li className="text-[13px]">
+    <li className="text-sm-dense">
       <div className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2">
         <button type="button" aria-expanded={open} aria-label={open ? `Collapse ${s.name}` : `Expand ${s.name}`} onClick={() => setOpen(!open)} className="rounded p-0.5 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
           {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
@@ -79,7 +79,7 @@ function StackRow({ s }: { s: SwarmStackRef }) {
           {s.name}
         </Link>
         {s.environment && <span className="truncate text-xs text-faint">{s.environment}</span>}
-        <span className="font-mono text-[11px] text-muted tabular-nums" title="Deployed revision / latest revision">
+        <span className="font-mono text-2xs text-muted tabular-nums" title="Deployed revision / latest revision">
           r{deployed ? s.deployed_revision : "—"} / r{s.revision}
         </span>
         {!deployed ? <Badge tone="muted">not deployed</Badge> : behind ? <Badge tone="warn">changes not deployed</Badge> : <Badge tone="ok">deployed</Badge>}
@@ -110,7 +110,7 @@ function StackRow({ s }: { s: SwarmStackRef }) {
             })
           }
           body={
-            <p className="text-[13px]">
+            <p className="text-sm-dense">
               Every service of {s.name} stops on every node: expect an outage for whatever routes to it. Named volumes, secrets and configs stay; the stack definition stays in Forge and can be deployed again.
             </p>
           }
@@ -149,7 +149,7 @@ function StackStatus({ id }: { id: string }) {
           {v.findings.map((f, i) => (
             <li key={i} className="flex min-w-0 gap-1.5">
               <Badge tone={f.severity === "blocked" ? "bad" : f.severity === "privileged" ? "warn" : "muted"}>{f.severity}</Badge>
-              {f.service && <span className="font-mono text-[11px]">{f.service}</span>}
+              {f.service && <span className="font-mono text-2xs">{f.service}</span>}
               <span className="min-w-0 truncate text-muted" title={f.message}>
                 {f.message}
               </span>
@@ -164,7 +164,7 @@ function StackStatus({ id }: { id: string }) {
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="text-left text-[11px] text-faint">
+            <thead className="text-left text-2xs text-faint">
               <tr>
                 <th className="py-1 pr-3 font-medium">Service</th>
                 <th className="py-1 pr-3 font-medium">Replicas</th>
@@ -212,20 +212,20 @@ function ServiceRow({ svc, stats, busy, onMenu }: { svc: SwarmStackService; stat
           {busy && <Loader2 className="size-3.5 animate-spin text-muted" />}
         </div>
         {failed.map((t) => (
-          <div key={t.id} className="mt-0.5 truncate text-[11px] text-bad select-all" title={`${t.state}: ${t.error}`}>
+          <div key={t.id} className="mt-0.5 truncate text-2xs text-bad select-all" title={`${t.state}: ${t.error}`}>
             {t.slot !== undefined ? `#${t.slot} ` : ""}
             {t.error}
             {t.updated_at !== undefined && <span className="ml-1 text-faint" title={time(toMs(t.updated_at))}>{ago(toMs(t.updated_at))}</span>}
           </div>
         ))}
       </td>
-      <td className="py-1.5 pr-3 font-mono text-[11px] tabular-nums">
+      <td className="py-1.5 pr-3 font-mono text-2xs tabular-nums">
         <span className={healthy ? "text-ok" : svc.running === 0 ? "text-bad" : "text-warn"}>
           {svc.running}/{svc.desired}
         </span>
         <TaskUsage tasks={svc.tasks} stats={stats} />
       </td>
-      <td className="py-1.5 pr-3 font-mono text-[11px]">
+      <td className="py-1.5 pr-3 font-mono text-2xs">
         {svc.ports.length
           ? svc.ports.map((p, i) => (
               <div key={i} title={`${p.mode} · ${p.protocol}`}>
@@ -235,7 +235,7 @@ function ServiceRow({ svc, stats, busy, onMenu }: { svc: SwarmStackService; stat
             ))
           : "—"}
       </td>
-      <td className="max-w-56 truncate py-1.5 pr-3 font-mono text-[11px] text-muted" title={svc.image}>
+      <td className="max-w-56 truncate py-1.5 pr-3 font-mono text-2xs text-muted" title={svc.image}>
         {svc.image ?? "—"}
       </td>
       <td className="py-1.5 pr-3">
@@ -293,7 +293,7 @@ function ScaleDialog({ id, svc, onClose }: { id: string; svc: SwarmStackService;
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!ok || act.isPending}>
+          <Button type="submit" variant="primary" disabled={!ok || act.isPending}>
             {act.isPending && <Loader2 className="size-4 animate-spin" />} Scale
           </Button>
         </div>
@@ -327,7 +327,7 @@ function LogsDrawer({ id, svc, onClose }: { id: string; svc: SwarmStackService; 
       ) : q.isLoading ? (
         <Skeleton rows={8} />
       ) : (
-        <pre className="max-h-[75vh] overflow-auto rounded-md border border-line bg-bg p-2 font-mono text-[11px] whitespace-pre-wrap select-text">{q.data || "No log lines."}</pre>
+        <pre className="max-h-[75vh] overflow-auto rounded-md border border-line bg-bg p-2 font-mono text-2xs whitespace-pre-wrap select-text">{q.data || "No log lines."}</pre>
       )}
     </Drawer>
   );

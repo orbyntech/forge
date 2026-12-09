@@ -45,7 +45,7 @@ impl From<PinError> for ApiError {
         match e {
             PinError::BadId(_) => ApiError::bad_request(e.to_string()),
             PinError::NotFound(_) => ApiError::not_found(e.to_string()),
-            PinError::Limit => ApiError::new(StatusCode::CONFLICT, "pin_limit", e.to_string()),
+            PinError::Limit => ApiError::new(StatusCode::CONFLICT, crate::error_codes::PIN_LIMIT, e.to_string()),
             PinError::Store(d) => d.into(),
         }
     }

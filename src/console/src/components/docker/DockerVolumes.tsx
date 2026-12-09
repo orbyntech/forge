@@ -41,7 +41,7 @@ export function DockerVolumes({ server, runner }: { server: string; runner: Dock
       <Toolbar>
         <label className="flex min-w-0 flex-1 items-center gap-2">
           <Search className="size-3.5 shrink-0 text-faint" />
-          <input data-bare className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" placeholder="Filter by name, driver or label" aria-label="Filter volumes" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input data-bare className="min-w-0 flex-1 bg-transparent text-sm-dense outline-none" placeholder="Filter by name, driver or label" aria-label="Filter volumes" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
         {sel.length > 0 && (
           <Button variant="danger" disabled={runner.bulk} onClick={() => setDialog({ kind: "bulk" })}>
@@ -108,12 +108,12 @@ export function DockerVolumes({ server, runner }: { server: string; runner: Dock
                   {v.driver}
                   {v.scope && v.scope !== "local" && <span className="text-faint"> · {v.scope}</span>}
                 </Td>
-                <Td className="max-w-[260px] truncate font-mono text-[11px] text-muted" title={v.mountpoint}>
+                <Td className="max-w-[260px] truncate font-mono text-2xs text-muted" title={v.mountpoint}>
                   {v.mountpoint ?? "—"}
                 </Td>
                 <Td className="max-w-[220px]">
                   {lbl.length ? (
-                    <span className="block truncate font-mono text-[11px] text-muted" title={lbl.map(([k, x]) => `${k}=${x}`).join("\n")}>
+                    <span className="block truncate font-mono text-2xs text-muted" title={lbl.map(([k, x]) => `${k}=${x}`).join("\n")}>
                       {lbl.map(([k, x]) => `${k}=${x}`).join(", ")}
                     </span>
                   ) : (
@@ -163,7 +163,7 @@ export function DockerVolumes({ server, runner }: { server: string; runner: Dock
           body={
             <>
               <p>Docker deletes these volumes and their data. A volume a container still uses is refused and stays.</p>
-              <ul className="mt-2 max-h-40 overflow-auto font-mono text-[11px]">
+              <ul className="mt-2 max-h-40 overflow-auto font-mono text-2xs">
                 {sel.map((v) => (
                   <li key={v.name} className="truncate" title={v.name}>
                     {v.name}
@@ -208,7 +208,7 @@ function CreateVolume({ runner, onClose }: { runner: DockerRunner; onClose: () =
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={runner.pending || !form.name.trim() || !!parsed.error}>
+          <Button type="submit" variant="primary" disabled={runner.pending || !form.name.trim() || !!parsed.error}>
             <Spin on={runner.pending}>
               <Plus className="size-4" />
             </Spin>{" "}

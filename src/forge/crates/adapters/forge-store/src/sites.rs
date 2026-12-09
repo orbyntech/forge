@@ -74,9 +74,10 @@ async fn claim_domain(
     Ok((owner != site).then_some(owner))
 }
 
-impl Store {
+#[async_trait]
+impl SiteRepository for Store {
     /// The sites of one workspace, by name.
-    pub async fn list_workspace_sites(&self, ws: WorkspaceId) -> DomainResult<Vec<Site>> {
+    async fn list_workspace_sites(&self, ws: WorkspaceId) -> DomainResult<Vec<Site>> {
         let rows = sqlx::query("SELECT * FROM sites WHERE workspace_id = $1 ORDER BY name")
             .bind(ws.to_string())
             .fetch_all(self.pool())
@@ -84,10 +85,7 @@ impl Store {
             .map_err(db_err)?;
         rows.iter().map(site_row).collect()
     }
-}
 
-#[async_trait]
-impl SiteRepository for Store {
     async fn put_site(&self, s: &Site) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO sites (id, workspace_id, name, config, edge_status, created_at, updated_at)

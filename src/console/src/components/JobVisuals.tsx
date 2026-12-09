@@ -120,7 +120,7 @@ export function StatusIcon({ job, className = "size-3.5" }: { job: Job; classNam
 /** Status pill in the job's tone. */
 export function JobStatusPill({ job }: { job: Job }) {
   return (
-    <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${toneSoft[jobTone(job)]}`}>
+    <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap ${toneSoft[jobTone(job)]}`}>
       <StatusIcon job={job} className="size-3" />
       {statusLabel(job)}
     </span>
@@ -153,7 +153,7 @@ function Value({ v }: { v: unknown }) {
     return v.length ? (
       <span className="flex min-w-0 flex-wrap gap-1">
         {v.map((x, i) => (
-          <span key={i} className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[11px]">
+          <span key={i} className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-2xs">
             {String(x)}
           </span>
         ))}
@@ -165,13 +165,13 @@ function Value({ v }: { v: unknown }) {
     const tone = valueTone(v);
     if (typeof v === "string" && tone === "muted" && v !== "not-installed")
       return (
-        <span className="min-w-0 truncate font-mono text-[11px]" title={v}>
+        <span className="min-w-0 truncate font-mono text-2xs" title={v}>
           {v || "—"}
         </span>
       );
-    return <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${toneSoft[tone]}`}>{v === null ? "—" : String(v === true ? "yes" : v === false ? "no" : v)}</span>;
+    return <span className={`rounded px-1.5 py-0.5 text-2xs font-medium ${toneSoft[tone]}`}>{v === null ? "—" : String(v === true ? "yes" : v === false ? "no" : v)}</span>;
   }
-  return <span className="font-mono text-[11px] tabular-nums">{String(v)}</span>;
+  return <span className="font-mono text-2xs tabular-nums">{String(v)}</span>;
 }
 
 /** Key/value card for a flat JSON result (e.g. ingress status). */
@@ -180,7 +180,7 @@ export function ResultCard({ fields }: { fields: [string, unknown][] }) {
     <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 rounded-md border border-line px-3 py-2 sm:grid-cols-2">
       {fields.map(([k, v]) => (
         <div key={k} className="flex min-w-0 items-center gap-2">
-          <dt className="w-28 shrink-0 truncate text-[11px] text-faint" title={k}>
+          <dt className="w-28 shrink-0 truncate text-2xs text-faint" title={k}>
             {k.replace(/_/g, " ")}
           </dt>
           <dd className="flex min-w-0 items-center text-xs">
@@ -228,7 +228,7 @@ export function JsonView({ value }: { value: unknown }) {
   const body = text.length > 60_000 ? text : highlight(text);
   return (
     <div className="relative">
-      <pre className="max-h-72 overflow-auto rounded-md border border-line bg-panel-2 p-2.5 pr-8 font-mono text-[11px] leading-relaxed select-text">{body}</pre>
+      <pre className="max-h-72 overflow-auto rounded-md border border-line bg-panel-2 p-2.5 pr-8 font-mono text-2xs leading-relaxed select-text">{body}</pre>
       <CopyIcon text={text} label="Copy JSON" className="absolute top-1.5 right-1.5" />
     </div>
   );

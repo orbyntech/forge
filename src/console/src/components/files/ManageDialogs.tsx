@@ -189,7 +189,7 @@ function nameProblem(base: string, file: string, existing: readonly string[] | u
   const b = base.trim();
   if (!b) return "Enter a name.";
   if (/[\\/]/.test(b)) return "The name can't contain / or \\.";
-  // eslint-disable-next-line no-control-regex
+  // eslint-disable-next-line no-control-regex -- control characters are what it rejects
   if (/[<>:"|?*\u0000-\u001f]/.test(b)) return 'The name can\'t contain < > : " | ? * or control characters.';
   if (b === "." || b === "..") return "Choose a different name.";
   if (existing?.includes(file)) return `${file} already exists here. Choose another name.`;
@@ -261,7 +261,7 @@ export function CompressDialog({
             void run();
           }}
         >
-          <p className="-mt-2 truncate font-mono text-[11px] text-muted" title={entries.map((e) => e.name).join("\n")}>
+          <p className="-mt-2 truncate font-mono text-2xs text-muted" title={entries.map((e) => e.name).join("\n")}>
             {what}
           </p>
 
@@ -275,14 +275,14 @@ export function CompressDialog({
                 autoFocus
                 spellCheck={false}
                 autoComplete="off"
-                data-bare className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 font-mono text-[13px] outline-none"
+                data-bare className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 font-mono text-sm-dense outline-none"
                 value={base}
                 aria-invalid={showProblem}
                 aria-describedby="archive-name-note"
                 onChange={(e) => setBase(e.target.value)}
                 onBlur={() => setTouched(true)}
               />
-              <span className="flex shrink-0 items-center border-l border-line bg-panel-2 px-2.5 font-mono text-[13px] text-muted" aria-label={`extension .${format}`}>
+              <span className="flex shrink-0 items-center border-l border-line bg-panel-2 px-2.5 font-mono text-sm-dense text-muted" aria-label={`extension .${format}`}>
                 .{format}
               </span>
             </div>
@@ -311,7 +311,7 @@ export function CompressDialog({
                   >
                     <input type="radio" name="archive-format" className="mt-0.5" value={f} checked={on} disabled={!allowed} onChange={() => setFormat(f)} />
                     <span className="min-w-0">
-                      <span className="block font-mono text-[13px] font-medium">{FORMATS[f].label}</span>
+                      <span className="block font-mono text-sm-dense font-medium">{FORMATS[f].label}</span>
                       <span className="block text-muted">{allowed ? FORMATS[f].note : "Not available on Windows nodes."}</span>
                     </span>
                   </label>

@@ -7,6 +7,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DomainResult;
+use crate::model::Server;
+use crate::{AuthzContext, Principal, ServerId};
 
 /// Where to connect, with the host key the user confirmed (pinned).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +151,28 @@ pub trait RemoteConnector: Send + Sync + std::fmt::Debug {
     async fn probe(&self, host: &str, port: u16) -> DomainResult<HostKeyInfo>;
     /// Connects, refusing any host key but the pinned one, and authenticates.
     async fn connect(&self, target: &RemoteTarget, auth: &RemoteAuth) -> DomainResult<Box<dyn RemoteSession>>;
+}
+
+/// What the remote-access area learns about a node from the rest of the
+/// control plane: the addresses it is reached at and the SSH host keys its
+/// agent reports.
+#[async_trait]
+pub trait NodeReach: Send + Sync + std::fmt::Debug {
+    /// The address the node's agent last connected from (this process).
+    fn live_address(&self, server: ServerId) -> Option<String>;
+    /// The address clients reach the node at: its SSH endpoint's host, its
+    /// agent's address, else its hostname.
+    async fn node_address(&self, server: &Server) -> String;
+    /// The SSH host key lines the node's agent reports now, from a facts
+    /// collection run as `principal`; empty when it reports none.
+    async fn reported_host_keys(
+        &self,
+        principal: Principal,
+        context: AuthzContext,
+        server: ServerId,
+    ) -> DomainResult<Vec<String>>;
+    /// Asks the node for fresh facts and stores them.
+    async fn refresh_facts(&self, server: ServerId) -> DomainResult<()>;
 }
 
 #[cfg(test)]

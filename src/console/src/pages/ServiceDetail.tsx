@@ -1,9 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { ChevronRight, Container, History, FileCode, Globe, HeartPulse, LayoutDashboard, Loader2, RefreshCw, Rocket, Settings2, TriangleAlert, Trash2, Waypoints, Webhook } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { ApiError, get } from "../api/client";
+import { ApiError } from "../api/client";
 
 import {
   useAllEnvironments,
@@ -25,6 +24,7 @@ import type { ServiceInput, Service, Environment, Server } from "../api/types";
 import type { AppTab } from "../app/router";
 import { errorText, useToast } from "../app/toast";
 import { useTerminals } from "../app/terminals";
+import { Boundary } from "../components/Boundary";
 import { ServiceOpen } from "../components/service/ServiceOpen";
 import { EditBasics } from "../components/service-editor/BasicsSection";
 import { ServiceEditor } from "../components/service-editor/ServiceEditor";
@@ -36,7 +36,7 @@ import { JobDetail } from "../components/JobsDrawer";
 import { InstanceStateChip, liveState } from "../components/InstanceState";
 import { EndpointDialog, type EndpointInitial } from "../components/ingress/EndpointDialog";
 import { ServiceRoutes } from "../components/ingress/ServiceRoutes";
-import type { ProfileResponse } from "../components/ingress/types";
+import { useClusterProfile } from "../api/ingress";
 import { PlacementDialog } from "../components/PlacementDialog";
 import { PinToggle } from "../components/Pins";
 import { Button, Confirm, Drawer, Empty, ErrorNote, RowMenu, Modal, PageCrumb, PageHeader, Panel, Skeleton, Status, Table, Td, UnsavedBar, ago, short } from "../components/ui";
@@ -77,7 +77,7 @@ function ContainerLink({ nodeId, name, className = "" }: { nodeId: string; name:
     <Link
       to="/nodes/$nodeId/containers/$containerId"
       params={{ nodeId, containerId: name }}
-      className={`inline-flex min-w-0 items-center gap-1 font-mono text-[11px] text-muted hover:text-accent ${className}`}
+      className={`inline-flex min-w-0 items-center gap-1 font-mono text-2xs text-muted hover:text-accent ${className}`}
       title={`Open container ${name}`}
     >
       <Container className="size-3 shrink-0" />
@@ -139,12 +139,7 @@ function ServicePage({ appId }: { appId: string }) {
   const healthOn = !!health.data;
   // The environment's cluster ingress profile: its members feed the endpoint
   // editor, and without an ingress profile the server refuses new endpoints.
-  const profile = useQuery({
-    queryKey: ["cluster-profile", ns0?.cluster_id],
-    queryFn: () => get<ProfileResponse>(`/api/v1/clusters/${ns0?.cluster_id}/profile`),
-    enabled: !!ns0?.cluster_id,
-    retry: false,
-  });
+  const profile = useClusterProfile(ns0?.cluster_id ?? undefined, { retry: false });
 
   // Services in a Swarm cluster: the swarm places the tasks, so no node instances.
   const swarm = clusters.find((c) => c.id === ns0?.cluster_id)?.mode === "swarm";
@@ -261,7 +256,7 @@ function ServicePage({ appId }: { appId: string }) {
       </div>
       {a.adopted_from && (
         <p role="status" className="mb-4 min-w-0 rounded border border-line bg-panel-2 px-3 py-2 text-xs text-muted">
-          Adopted from container <span className="font-mono text-[11px] break-all select-all">{a.adopted_from}</span>; the first deploy replaces it with a Forge-managed container.
+          Adopted from container <span className="font-mono text-2xs break-all select-all">{a.adopted_from}</span>; the first deploy replaces it with a Forge-managed container.
         </p>
       )}
       {a.secrets_changed_at != null && (
@@ -287,7 +282,7 @@ function ServicePage({ appId }: { appId: string }) {
             ["yaml", "YAML", FileCode],
           ] as const
         ).map(([id, label, Icon]) => (
-          <button key={id} onClick={() => setTab(id)} className={`press -mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-accent ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
+          <button key={id} onClick={() => setTab(id)} className={`press -mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm-dense whitespace-nowrap focus-visible:outline-2 focus-visible:outline-accent ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}>
             <Icon className="size-4" /> {label}
             {((id === "configuration" && dirty) || (id === "health" && healthDirty)) && <span className="size-1.5 rounded-full bg-warn" title="Unsaved changes" />}
           </button>
@@ -296,10 +291,13 @@ function ServicePage({ appId }: { appId: string }) {
       {tab !== "health" && <HealthWarnings warnings={health.data?.warnings} hostOf={hostOf} />}
       {healthSeen && (
         <div hidden={tab !== "health"} className={tab === "health" ? "view-enter" : undefined}>
-          <HealthTab app={a} onDirtyChange={setHealthDirty} />
+          <Boundary label="the health tab">
+            <HealthTab app={a} onDirtyChange={setHealthDirty} />
+          </Boundary>
         </div>
       )}
       <div key={tab} className="view-enter" hidden={tab === "health"}>
+      <Boundary label={`the ${tab} tab`}>
       {tab === "health" ? null : tab === "yaml" ? (
         <ServiceYamlTab id={a.id} environmentId={a.environment_id} />
       ) : tab === "releases" ? (
@@ -349,7 +347,7 @@ function ServicePage({ appId }: { appId: string }) {
           <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
             <div>
               <ServiceRoutes app={a} onExpose={noProfile ? undefined : () => setExpose(true)} className="bg-panel" />
-              {noProfile && <p className="mt-1 px-1 text-[11px] text-faint">{exposeWhy}</p>}
+              {noProfile && <p className="mt-1 px-1 text-2xs text-faint">{exposeWhy}</p>}
             </div>
             <div id="log-ingest-keys" className="scroll-mt-4">
               <LogIngestKeys appId={a.id} appName={a.name} />
@@ -403,6 +401,7 @@ function ServicePage({ appId }: { appId: string }) {
           }}
         />
       )}
+      </Boundary>
       </div>
       <Modal open={!!logs} onOpenChange={(o) => !o && setLogs(undefined)} title={`Logs · ${a.name} on ${logs?.host}`} wide>
         <pre className="log-console h-[60vh] overflow-auto rounded-lg bg-term p-3 font-mono text-[11.5px] leading-relaxed text-term-fg">{logs?.text || "No output yet."}</pre>
@@ -506,7 +505,7 @@ function StackServiceDetail({ a, ns, hostOf }: { a: Service; ns?: Environment; h
           </>
         }
       />
-      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-[13px]">
+      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm-dense">
         <StackBadge a={a} />
         <span className="text-muted">This service comes from a compose stack. Edit, deploy, start, stop and remove it on the stack; here it is read-only.</span>
       </div>
@@ -541,7 +540,7 @@ function StackServiceDetail({ a, ns, hostOf }: { a: Service; ns?: Environment; h
           )}
         </Panel>
         <Panel title="Summary" className="xl:col-span-5">
-          <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-y-1.5 px-4 py-3 text-[13px]">
+          <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-y-1.5 px-4 py-3 text-sm-dense">
             <dt className="text-muted">Stack</dt>
             <dd className="truncate">{a.spec?.stack ?? "—"}</dd>
             <dt className="text-muted">Service</dt>
@@ -630,7 +629,7 @@ function ConfigurationTab({
   return (
     <div>
       {problem && (
-        <div role="alert" className={`mb-3 flex min-w-0 flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-[13px] ${problem.kind === "conflict" ? "border-warn bg-warn-soft text-warn" : "border-bad bg-bad-soft text-bad"}`}>
+        <div role="alert" className={`mb-3 flex min-w-0 flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm-dense ${problem.kind === "conflict" ? "border-warn bg-warn-soft text-warn" : "border-bad bg-bad-soft text-bad"}`}>
           <TriangleAlert className="size-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">
             {problem.kind === "conflict" ? (

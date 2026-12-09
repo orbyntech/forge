@@ -212,3 +212,41 @@ async fn passkeys_register_sign_in_and_step_up() {
     let text = audit.to_string();
     assert!(text.contains("auth.passkey.add") && text.contains("auth.passkey.remove_all"));
 }
+
+#[tokio::test]
+async fn a_failure_after_removing_passkeys_is_audited_and_the_removal_can_be_repeated() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    crate::common::step_up(&mut admin).await;
+    let target =
+        user_with_role(&h, &admin, "target@example.com", "auditor", &format!("workspace:{}", h.default_org)).await;
+    let (_, me) = target.get("/api/v1/me").await;
+    let id = me["id"].as_str().or_else(|| me["user"]["id"].as_str()).unwrap().to_owned();
+    let path = format!("/api/v1/users/{id}/passkeys");
+
+    // The API-key step fails after the passkeys are gone (#228).
+    let pool = h.app.state.store.pool();
+    sqlx::query("ALTER TABLE api_keys RENAME TO api_keys_away").execute(pool).await.unwrap();
+    let (s, r) = admin.call(Method::DELETE, &path, None).await;
+    assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR, "{r}");
+    sqlx::query("ALTER TABLE api_keys_away RENAME TO api_keys").execute(pool).await.unwrap();
+
+    // It failed at the API-key step: the sessions were already revoked.
+    let (s, _) = target.get("/api/v1/me").await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    let (_, audit) = admin.get("/api/v1/audit?outcome=failure&limit=50").await;
+    let failed = audit.as_array().unwrap().iter().find(|e| e["action"] == "auth.passkey.remove_all");
+    let details = failed.map(|e| e["details"].clone()).unwrap_or_default();
+    assert_eq!(details["api_keys_revoked"], false, "the failure is audited with its step: {audit}");
+
+    // Running it again repeats the revocations and succeeds.
+    let (s, r) = admin.call(Method::DELETE, &path, None).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["removed"], 0);
+
+    // An unknown user is still not found.
+    let (s, _) =
+        admin.call(Method::DELETE, &format!("/api/v1/users/{}/passkeys", forge_core::UserId::new()), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use forge_core::ServerId;
+use forge_core::node_commands::QueueError;
 use forge_proto::messages::{CommandResult, SignedCommand};
 use serde_json::Value;
 use tokio::sync::{Notify, oneshot};
@@ -62,22 +63,22 @@ impl CommandQueue {
     }
 
     /// Queues a signed command and registers interest in its result.
-    pub fn enqueue(&self, server: ServerId, operation_id: &str, cmd: SignedCommand) -> Result<(), String> {
+    pub fn enqueue(&self, server: ServerId, operation_id: &str, cmd: SignedCommand) -> Result<(), QueueError> {
         let (tx, rx) = oneshot::channel();
 
         {
-            let mut slots = self.slots.lock().map_err(|_| "lock poisoned")?;
+            let mut slots = self.slots.lock().map_err(|_| QueueError::Poisoned)?;
             let slot = slots.entry(server).or_default();
             if slot.pending.len() >= MAX_PENDING_PER_SERVER {
-                return Err("too many pending commands for this server".into());
+                return Err(QueueError::Full);
             }
 
             slot.pending.push_back((operation_id.to_owned(), cmd));
             slot.notify.notify_one();
         }
 
-        self.waiters.lock().map_err(|_| "lock poisoned")?.insert(operation_id.to_owned(), (server, tx));
-        self.receivers.lock().map_err(|_| "lock poisoned")?.insert(operation_id.to_owned(), rx);
+        self.waiters.lock().map_err(|_| QueueError::Poisoned)?.insert(operation_id.to_owned(), (server, tx));
+        self.receivers.lock().map_err(|_| QueueError::Poisoned)?.insert(operation_id.to_owned(), rx);
 
         Ok(())
     }

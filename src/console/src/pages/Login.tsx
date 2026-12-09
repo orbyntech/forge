@@ -3,6 +3,7 @@ import { Fingerprint, Hexagon, KeyRound, Loader2, RefreshCw, ShieldCheck } from 
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { ApiError, get, post } from "../api/client";
+import { keys } from "../api/keys";
 import { Button, Field, Input } from "../components/ui";
 import { solveLoginChallenge } from "../lib/pow";
 import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
@@ -82,7 +83,7 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
     const next = new URLSearchParams(location.search).get("next");
     // Only same-site OAuth authorize paths are followed (no open redirect).
     if (next?.startsWith("/oauth/")) location.assign(next);
-    else await qc.invalidateQueries({ queryKey: ["me"] });
+    else await qc.invalidateQueries({ queryKey: keys.me });
   };
 
   const withPasskey = async () => {
@@ -195,7 +196,7 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
       <Button type="submit" variant="primary" disabled={busy || keyBusy} className="w-full py-2">
         {busy ? (checking ? "Checking your browser…" : "Signing in…") : "Sign in"}
       </Button>
-      <div className="flex items-center gap-3 text-[11px] tracking-wide text-faint uppercase" aria-hidden>
+      <div className="flex items-center gap-3 text-2xs tracking-wide text-faint uppercase" aria-hidden>
         <span className="h-px flex-1 bg-line" />
         or
         <span className="h-px flex-1 bg-line" />

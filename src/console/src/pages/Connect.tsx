@@ -28,7 +28,7 @@ export function Connect() {
   return (
     <main className="grid min-h-screen place-items-center bg-bg px-4 py-8">
       <div className="w-full max-w-lg">
-        <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-muted">
+        <div className="mb-3 flex items-center gap-2 text-sm-dense font-semibold text-muted">
           <Hexagon className="size-4 text-accent" /> Orbyn Forge
         </div>
         <section className="rounded-lg border border-line bg-panel shadow-[var(--shadow-card)]">
@@ -51,7 +51,7 @@ export function Connect() {
 
 function Problem({ children }: { children: ReactNode }) {
   return (
-    <div role="alert" className="flex items-start gap-2 p-5 text-[13px]">
+    <div role="alert" className="flex items-start gap-2 p-5 text-sm-dense">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" />
       <p>{children}</p>
     </div>
@@ -97,14 +97,14 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
         <p className="text-xs text-muted">An app asks to act for you through Forge's MCP endpoint.</p>
       </header>
 
-      <dl className="divide-y divide-line text-[13px]">
+      <dl className="divide-y divide-line text-sm-dense">
         <div className="px-5 py-3">
-          <dt className="text-[11px] font-medium tracking-wide text-faint uppercase">Name given by the app</dt>
+          <dt className="text-2xs font-medium tracking-wide text-faint uppercase">Name given by the app</dt>
           <dd className="mt-0.5 min-w-0">
             <div className="truncate text-[15px] font-semibold" title={req.client.name}>
               {req.client.name}
             </div>
-            <div className="flex min-w-0 items-center gap-1 text-[11px] text-faint">
+            <div className="flex min-w-0 items-center gap-1 text-2xs text-faint">
               <span className="min-w-0 truncate font-mono tabular-nums select-all" title={req.client.client_id}>
                 {req.client.client_id || "—"}
               </span>
@@ -119,17 +119,17 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
         </div>
 
         <div className="px-5 py-3">
-          <dt className="text-[11px] font-medium tracking-wide text-faint uppercase">Where you go next</dt>
+          <dt className="text-2xs font-medium tracking-wide text-faint uppercase">Where you go next</dt>
           <dd className="mt-0.5 min-w-0">
             <div className="flex min-w-0 items-center gap-1.5">
               <ArrowRight className="size-3.5 shrink-0 text-muted" />
               <span className="shrink-0 text-muted">After you approve, you go to</span>
-              <strong className="min-w-0 truncate font-mono text-[13px] text-fg" title={req.redirect_host}>
+              <strong className="min-w-0 truncate font-mono text-sm-dense text-fg" title={req.redirect_host}>
                 {req.redirect_host || "—"}
               </strong>
             </div>
             <div className="mt-1 flex items-start gap-1">
-              <code className="min-w-0 flex-1 rounded border border-line bg-panel-2 px-2 py-1 font-mono text-[11px] break-all select-all">{req.redirect_uri || "—"}</code>
+              <code className="min-w-0 flex-1 rounded border border-line bg-panel-2 px-2 py-1 font-mono text-2xs break-all select-all">{req.redirect_uri || "—"}</code>
               {req.redirect_uri && <CopyIcon text={req.redirect_uri} label="Copy redirect URI" />}
             </div>
           </dd>
@@ -147,7 +147,7 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
 
       <fieldset className="border-t border-line px-5 py-3" disabled={busy}>
         <legend className="sr-only">What the app may do</legend>
-        <div className="mb-1.5 text-[11px] font-medium tracking-wide text-faint uppercase">What it may do</div>
+        <div className="mb-1.5 text-2xs font-medium tracking-wide text-faint uppercase">What it may do</div>
         {req.modes.length === 0 ? (
           <p className="text-xs text-warn">This Forge allows no connector access. Ask an administrator.</p>
         ) : (
@@ -164,9 +164,9 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
                 >
                   <input type="radio" name="mode" value={m} checked={mode === m} onChange={() => setMode(m)} className="mt-0.5 accent-accent" />
                   <span className="min-w-0">
-                    <span className="flex items-center gap-1.5 text-[13px] font-medium">
+                    <span className="flex items-center gap-1.5 text-sm-dense font-medium">
                       <Icon className="size-3.5" /> {info.label}
-                      {m === req.default_mode && <span className="text-[11px] font-normal text-faint">default</span>}
+                      {m === req.default_mode && <span className="text-2xs font-normal text-faint">default</span>}
                     </span>
                     <span className="block text-xs text-muted">{info.text}</span>
                   </span>
@@ -180,14 +180,14 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
           Destructive and multi-factor-protected actions always need you in the console. Every call is audited and runs with your permissions.
         </p>
         {req.resource && (
-          <p className="mt-1 truncate text-[11px] text-faint" title={req.resource}>
+          <p className="mt-1 truncate text-2xs text-faint" title={req.resource}>
             Access to <span className="font-mono select-all">{req.resource}</span> only
           </p>
         )}
       </fieldset>
 
       {error && (
-        <p role="alert" className="mx-5 mb-3 rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">
+        <p role="alert" className="mx-5 mb-3 rounded-md bg-bad-soft px-3 py-2 text-sm-dense text-bad">
           {error}
         </p>
       )}

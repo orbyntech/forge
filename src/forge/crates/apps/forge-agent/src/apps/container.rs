@@ -1,0 +1,359 @@
+//! Container apps through the Docker Engine API.
+
+use std::path::Path;
+use std::time::Duration;
+
+use forge_catalog::AppSpec;
+use forge_catalog::swarm::RegistryAuth;
+use serde_json::{Value, json};
+
+use crate::docker;
+
+use super::error::{AppsError, AppsResult};
+use super::*;
+use crate::error::AgentError;
+
+/// Resource limits, identity, health check and logging from the spec.
+pub(crate) fn apply_container_options(body: &mut Value, spec: &AppSpec) {
+    let host = &mut body["HostConfig"];
+
+    if spec.cpu_millis > 0 {
+        host["NanoCpus"] = json!(u64::from(spec.cpu_millis) * 1_000_000);
+    }
+
+    if spec.memory_mb > 0 {
+        host["Memory"] = json!(u64::from(spec.memory_mb) * 1024 * 1024);
+    }
+
+    if spec.read_only {
+        host["ReadonlyRootfs"] = json!(true);
+    }
+
+    // `forge-node` reaches the node's log listener (D-142), unless the app
+    // names that host itself.
+    let mut hosts = spec.extra_hosts.clone();
+    if !hosts.iter().any(|h| h.split(':').next() == Some("forge-node")) {
+        hosts.push(forge_catalog::apps::LOG_HOST_ENTRY.to_owned());
+    }
+
+    host["ExtraHosts"] = json!(hosts);
+
+    if spec.log_max_mb > 0 {
+        host["LogConfig"] =
+            json!({ "Type": "json-file", "Config": { "max-size": format!("{}m", spec.log_max_mb), "max-file": "3" } });
+    }
+
+    if !spec.entrypoint.trim().is_empty() {
+        body["Entrypoint"] = json!(spec.entrypoint.split_whitespace().collect::<Vec<_>>());
+    }
+
+    if !spec.user.is_empty() {
+        body["User"] = json!(spec.user);
+    }
+
+    if !spec.hostname.is_empty() {
+        body["Hostname"] = json!(spec.hostname);
+    }
+
+    if spec.stop_timeout_secs > 0 {
+        body["StopTimeout"] = json!(spec.stop_timeout_secs);
+    }
+
+    for (k, v) in &spec.labels {
+        body["Labels"][k] = json!(v);
+    }
+
+    apply_runtime_options(body, spec);
+
+    if let Some(hc) = &spec.healthcheck {
+        let ns = |s: u32| u64::from(s) * 1_000_000_000;
+        body["Healthcheck"] = json!({
+            "Test": ["CMD-SHELL", hc.command],
+            "Interval": ns(hc.interval_secs),
+            "Timeout": ns(hc.timeout_secs),
+            "Retries": hc.retries,
+            "StartPeriod": ns(hc.start_period_secs),
+        });
+    }
+}
+
+/// Capabilities, ulimits, tmpfs, DNS, sysctls, devices and init
+/// (`design/plans/service-orchestration.md` step 1). The server approved the
+/// privileged ones; the spec was validated on both sides.
+pub(crate) fn apply_runtime_options(body: &mut Value, spec: &AppSpec) {
+    let host = &mut body["HostConfig"];
+    let cap = |c: &String| c.strip_prefix("CAP_").unwrap_or(c).to_owned();
+
+    if !spec.cap_add.is_empty() {
+        host["CapAdd"] = json!(spec.cap_add.iter().map(cap).collect::<Vec<_>>());
+    }
+
+    if !spec.cap_drop.is_empty() {
+        host["CapDrop"] = json!(spec.cap_drop.iter().map(cap).collect::<Vec<_>>());
+    }
+
+    if !spec.ulimits.is_empty() {
+        let u: Vec<Value> =
+            spec.ulimits.iter().map(|u| json!({ "Name": u.name, "Soft": u.soft, "Hard": u.hard })).collect();
+        host["Ulimits"] = json!(u);
+    }
+
+    for t in &spec.tmpfs {
+        let opts = if t.size_mb > 0 { format!("size={}m", t.size_mb) } else { String::new() };
+        host["Tmpfs"][&t.target] = json!(opts);
+    }
+
+    if !spec.dns.is_empty() {
+        host["Dns"] = json!(spec.dns.iter().map(ToString::to_string).collect::<Vec<_>>());
+    }
+
+    for (k, v) in &spec.sysctls {
+        host["Sysctls"][k] = json!(v);
+    }
+
+    if !spec.devices.is_empty() {
+        let d: Vec<Value> = spec
+            .devices
+            .iter()
+            .map(|d| {
+                let inside = if d.container.is_empty() { &d.host } else { &d.container };
+                let perms = if d.permissions.is_empty() { "rwm" } else { &d.permissions };
+
+                json!({ "PathOnHost": d.host, "PathInContainer": inside, "CgroupPermissions": perms })
+            })
+            .collect();
+        host["Devices"] = json!(d);
+    }
+
+    if spec.init {
+        host["Init"] = json!(true);
+    }
+}
+
+/// Writes a container's secret and config files (D-179), or removes its
+/// folder when it has none, and returns its binds: the volumes plus each
+/// file read-only at its target.
+pub(crate) async fn container_files(spec: &AppSpec) -> AppsResult<Vec<String>> {
+    let dir = crate::apps::secret_files::dir_of(spec);
+    let mut binds = spec.volumes.clone();
+    let files = spec.files.clone();
+    let target = dir.clone();
+
+    tokio::task::spawn_blocking(move || {
+        if files.is_empty() {
+            crate::apps::secret_files::remove(&target)
+        } else {
+            crate::apps::secret_files::sync(&target, &files, crate::apps::secret_files::Reader::Container)
+        }
+    })
+    .await
+    .map_err(AppsError::from)??;
+
+    binds.extend(file_binds(&dir.to_string_lossy(), &spec.files));
+
+    Ok(binds)
+}
+
+/// `host:container:ro` binds for `files` kept in `dir`.
+pub(crate) fn file_binds(dir: &str, files: &[forge_catalog::secret_files::MountedFile]) -> Vec<String> {
+    files.iter().map(|f| format!("{dir}/{}:{}:ro", f.name, f.target)).collect()
+}
+
+/// Replaces container `name` with a new one built from `spec` and starts it.
+pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> AppsResult<()> {
+    let (_, _, image_ref) = pull_ref(&spec.image);
+    let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await;
+    let mut bindings = serde_json::Map::new();
+    let mut exposed = serde_json::Map::new();
+
+    for p in &spec.ports {
+        let (body, proto) = p.split_once('/').unwrap_or((p, "tcp"));
+        let parts: Vec<&str> = body.split(':').collect();
+        let (ip, host, ctr) = match parts.as_slice() {
+            [h, c] => ("", *h, *c),
+            [ip, h, c] => (*ip, *h, *c),
+            _ => continue,
+        };
+
+        let key = format!("{ctr}/{proto}");
+        exposed.insert(key.clone(), json!({}));
+        bindings.insert(key, json!([{ "HostIp": ip, "HostPort": host }]));
+    }
+
+    let mut owner: Option<Option<(u32, Option<u32>)>> = None;
+
+    // Host folders: the policy again (Docker socket, system and
+    // Forge paths), made without following links, then the
+    // resolved path checked too (see `stacks::walk_host_path`).
+    for v in &spec.volumes {
+        // Named volumes live in Docker's own storage: no host path.
+        let Some(host) = forge_catalog::apps::volume_host_path(v) else { continue };
+        if let Some(why) = forge_catalog::stacks::protected_host_path(host) {
+            return Err(AppsError::VolumeRefused { volume: v.clone(), why: why.to_owned() });
+        }
+
+        let fresh = std::fs::symlink_metadata(host).is_err();
+        crate::stacks::compose::walk_host_path(host, true).map_err(AgentError::from)?;
+        let real =
+            std::fs::canonicalize(host).map_err(|source| AppsError::HostPath { path: host.to_owned(), source })?;
+
+        if let Some(why) = forge_catalog::stacks::protected_host_path(&real.to_string_lossy()) {
+            return Err(AppsError::VolumeResolves {
+                volume: v.clone(),
+                real: real.display().to_string(),
+                why: why.to_owned(),
+            });
+        }
+
+        // A folder Forge just made belongs to the container's user, so
+        // images that run as a non-root id can write to it. Existing
+        // folders keep their owner.
+        if fresh {
+            if owner.is_none() {
+                owner = Some(container_ids(spec, &image_ref).await);
+            }
+
+            if let Some(Some((uid, gid))) = owner {
+                std::os::unix::fs::lchown(&real, Some(uid), gid)
+                    .map_err(|source| AppsError::HostPath { path: host.to_owned(), source })?;
+            }
+        }
+    }
+
+    let env: Vec<String> = load_env(spec).into_iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let binds = container_files(spec).await?;
+    let mut body = json!({
+        "Image": image_ref,
+        "Env": env,
+        "Labels": {
+            "forge.app": format!("{}/{}", spec.environment, spec.name),
+            "forge.slot": spec.slot,
+            "forge.release": spec.release,
+        },
+        "ExposedPorts": exposed,
+        "HostConfig": {
+            "PortBindings": bindings,
+            "Binds": binds,
+            "RestartPolicy": {
+                "Name": spec.effective_restart().docker_name(),
+                "MaximumRetryCount": spec.restart_max_attempts,
+            },
+        },
+    });
+
+    if !spec.command.trim().is_empty() {
+        body["Cmd"] = json!(["/bin/sh", "-c", spec.command.trim()]);
+    }
+
+    apply_container_options(&mut body, spec);
+    docker::api("POST", &format!("/containers/create?name={name}"), Some(&body), t).await?;
+
+    // The cluster container network as a second network, so the
+    // default bridge (and its published ports) stays as it was.
+    if let Some(net) = &spec.mesh_network {
+        let connect = json!({ "Container": name });
+        docker::api("POST", &format!("/networks/{net}/connect"), Some(&connect), t).await?;
+    }
+
+    // Extra networks the operator named; they must already exist.
+    for net in &spec.networks {
+        let connect = json!({ "Container": name });
+        docker::api("POST", &format!("/networks/{net}/connect"), Some(&connect), t)
+            .await
+            .map_err(|source| AppsError::NetworkConnect { net: net.clone(), source })?;
+    }
+
+    docker::api("POST", &format!("/containers/{name}/start"), None, t).await?;
+
+    Ok(())
+}
+
+pub(crate) async fn container(
+    action: &str,
+    spec: &AppSpec,
+    tail: u32,
+    auth: Option<&RegistryAuth>,
+) -> AppsResult<Value> {
+    // A deploy makes the service's own container; everything else acts on
+    // the one that runs it now (an adopted container until the first deploy).
+    let name = if action == "deploy" { spec.unit() } else { spec.current_container() };
+    let t = Duration::from_secs(90);
+
+    match action {
+        // Containers keep their files in volumes: nothing to prepare.
+        "prepare" => return Ok(json!({ "state": "prepared" })),
+        "deploy" => {
+            write(&spec.env_path(), &spec.env_file(), 0o600)?;
+            let (from, tag, _) = pull_ref(&spec.image);
+            pull(Path::new(docker::SOCKET), &from, &tag, auth).await?;
+
+            // An adopted container (D-180) holds the ports and volumes: it
+            // stops first, goes once the new one runs, and starts again if
+            // the new one fails. Absent (a retried deploy): nothing to do.
+            let adopted = Some(spec.adopted_container.as_str()).filter(|c| !c.is_empty() && *c != name);
+
+            if let Some(old) = adopted {
+                let _ = docker::api("POST", &format!("/containers/{old}/stop"), None, t).await;
+            }
+
+            if let Err(e) = create_and_start(spec, &name, t).await {
+                if let Some(old) = adopted {
+                    let _ = docker::api("POST", &format!("/containers/{old}/start"), None, t).await;
+                }
+
+                return Err(e);
+            }
+
+            if let Some(old) = adopted
+                && let Err(e) = docker::api("DELETE", &format!("/containers/{old}?force=1"), None, t).await
+            {
+                tracing::warn!(app = %spec.key(), container = old, error = %e, "the adopted container was left in place");
+            }
+        }
+        "start" | "stop" | "restart" => {
+            docker::api("POST", &format!("/containers/{name}/{action}"), None, t)
+                .await?
+                .ok_or(AppsError::ContainerNotFound)?;
+        }
+        "remove" => {
+            let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await?;
+            let _ = std::fs::remove_file(spec.env_path());
+
+            if let Err(e) = crate::apps::secret_files::remove(&crate::apps::secret_files::dir_of(spec)) {
+                tracing::warn!(app = %spec.key(), error = %e, "secret files left in place");
+            }
+
+            return Ok(json!({ "state": "removed" }));
+        }
+        "retire" => {
+            let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await?;
+            let _ = std::fs::remove_file(spec.env_path());
+
+            if let Err(e) = crate::apps::secret_files::remove(&crate::apps::secret_files::dir_of(spec)) {
+                tracing::warn!(app = %spec.key(), error = %e, "secret files left in place");
+            }
+
+            return Ok(json!({ "state": "retired" }));
+        }
+        "probe" => return Ok(probe(spec, container_ready(&name).await).await),
+        "status" | "logs" => {}
+        other => return Err(AppsError::UnknownAction { action: other.to_owned() }),
+    }
+
+    let state = match docker::api("GET", &format!("/containers/{name}/json"), None, t).await? {
+        Some(v) => v.pointer("/State/Status").and_then(Value::as_str).unwrap_or("unknown").to_owned(),
+        None => "not-deployed".to_owned(),
+    };
+
+    let logs = if action == "logs" { Some(docker::logs(&name, tail.clamp(1, 5000)).await?) } else { None };
+
+    // The digest the image resolved to: a release pinned by tag records it,
+    // and every other node then pulls exactly that (#73).
+    let digest = if action == "deploy" { image_digest(&spec.image).await } else { None };
+
+    Ok(json!({
+        "state": state,
+        "logs": logs,
+        "image_digest": digest,
+    }))
+}

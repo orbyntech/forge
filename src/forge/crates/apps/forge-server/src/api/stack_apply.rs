@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use forge_api_types::stack::PlanInput;
 use forge_catalog::stack_doc::{self, MAX_HEALTH_TIMEOUT, MIN_HEALTH_TIMEOUT, RolloutOrder, StackDoc};
 use forge_catalog::stacks as cat;
 use forge_core::model::{Environment, NewJob};
@@ -27,35 +28,17 @@ use serde_json::{Value, json};
 use super::stacks::{
     CreateInput, UpdateInput, check_dir, create_stack, deps, env_input, ns_ref, plan_for, sha256, update_stack,
 };
+use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::stack_rollout::{KIND as ROLLOUT_KIND, RolloutPayload};
-use crate::stack_apply::StackApplyPorts;
-use crate::stacks::{Plan, open_env, preview};
-use crate::state::AppState;
+use forge_stacks::jobs::stack_rollout::{KIND as ROLLOUT_KIND, RolloutPayload};
+use forge_stacks::stack_apply::StackApplyPorts;
+use forge_stacks::stacks::{Plan, open_env, preview};
 
 /// Audit action of a plan.
 const AUDIT_PLAN: &str = "stack.plan";
 /// Audit action of the rollout start (the existing deploy action).
-const AUDIT_DEPLOY: &str = "stack.deploy";
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlanInput {
-    /// The `forge.stack.yaml` text.
-    pub document: String,
-    /// The compose file's text (`spec.compose.file`); omitted with
-    /// `spec.compose.inline`.
-    #[serde(default)]
-    pub compose: Option<String>,
-    /// The `.env` file's text (`spec.compose.envFile`); omitted keeps the
-    /// stored variables of an existing stack.
-    #[serde(default)]
-    pub env: Option<String>,
-    /// Apply to this environment instead of `metadata.environment`.
-    #[serde(default)]
-    pub environment: Option<String>,
-}
+const AUDIT_DEPLOY: &str = forge_core::audit_actions::STACK_DEPLOY;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -116,7 +99,7 @@ pub struct PlanView {
     pub health_timeout_s: u64,
     pub revision_next: i64,
     /// The nodes in rollout order.
-    pub nodes: Vec<crate::stacks::NodePlan>,
+    pub nodes: Vec<forge_stacks::stacks::NodePlan>,
     /// Nodes of the current revision that would be taken down.
     pub removes: Vec<ServerId>,
     pub mesh: MeshView,
@@ -128,8 +111,8 @@ pub struct PlanView {
 }
 
 /// The service over this server's repositories.
-fn ports(state: &AppState) -> StackApplyPorts<'_> {
-    StackApplyPorts { tenancy: &state.store, stacks: &state.store, jobs: &state.store, deps: deps(state) }
+fn ports(state: &StacksArea) -> StackApplyPorts<'_> {
+    StackApplyPorts { tenancy: &*state.tenancy, stacks: &*state.stacks, jobs: &*state.job_records, deps: deps(state) }
 }
 
 /// A placement problem is the caller's (400), like the document's other
@@ -165,11 +148,11 @@ fn invalid(e: impl std::fmt::Display) -> ApiError {
 /// Node ids in rollout order: the default node first, then the others in
 /// `placement.nodes` order, then the rest by name.
 fn rollout_order(plan: &Plan, default: ServerId, doc: &StackDoc) -> Vec<ServerId> {
-    let rank = |n: &crate::stacks::NodePlan| {
+    let rank = |n: &forge_stacks::stacks::NodePlan| {
         let listed = doc.spec.placement.nodes.iter().position(|x| *x == n.hostname || *x == n.server_id.to_string());
         (n.server_id != default, listed.unwrap_or(usize::MAX), n.hostname.clone())
     };
-    let mut nodes: Vec<&crate::stacks::NodePlan> = plan.nodes.iter().collect();
+    let mut nodes: Vec<&forge_stacks::stacks::NodePlan> = plan.nodes.iter().collect();
     nodes.sort_by_key(|n| rank(n));
 
     nodes.into_iter().map(|n| n.server_id).collect()
@@ -178,7 +161,7 @@ fn rollout_order(plan: &Plan, default: ServerId, doc: &StackDoc) -> Vec<ServerId
 /// Reads the document, resolves where it runs and plans it. Authorizes
 /// `stack.manage` on the environment and `server.manage` on every node.
 async fn prepare(
-    state: &AppState,
+    state: &StacksArea,
     caller: &Caller,
     ws: forge_core::WorkspaceId,
     input: PlanInput,
@@ -201,7 +184,8 @@ async fn prepare(
         .compose
         .or_else(|| doc.spec.compose.inline.clone())
         .ok_or_else(|| ApiError::bad_request("spec.compose.file: send the compose file's text as `compose`"))?;
-    let tree = crate::stacks::parse_compose(&compose).map_err(|e| ApiError::bad_request(format!("compose: {e}")))?;
+    let tree =
+        forge_stacks::stacks::parse_compose(&compose).map_err(|e| ApiError::bad_request(format!("compose: {e}")))?;
     doc.check_compose(&tree).map_err(invalid)?;
 
     if let Some(extra) = doc.compose_overlay(&tree).map_err(invalid)? {
@@ -214,7 +198,7 @@ async fn prepare(
     let env = match (env_input(input.env.as_deref())?, &existing) {
         (Some(e), _) => e,
         (None, Some(s)) => open_env(&state.envelope, s.id, s.env_sealed.as_deref())
-            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e))?,
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, crate::error_codes::INTERNAL, e))?,
         (None, None) => BTreeMap::new(),
     };
 
@@ -245,7 +229,8 @@ async fn prepare(
 }
 
 fn view(p: &Prepared, revision_next: i64, order: RolloutOrder, health_timeout_s: u64) -> PlanView {
-    let ordered: Vec<crate::stacks::NodePlan> = p.order.iter().filter_map(|id| p.plan.node(*id).cloned()).collect();
+    let ordered: Vec<forge_stacks::stacks::NodePlan> =
+        p.order.iter().filter_map(|id| p.plan.node(*id).cloned()).collect();
     let (in_sync, not): (Vec<_>, Vec<_>) = ordered.iter().partition(|n| n.mesh_network.is_some());
 
     PlanView {
@@ -273,10 +258,10 @@ fn view(p: &Prepared, revision_next: i64, order: RolloutOrder, health_timeout_s:
 
 /// `POST /api/v1/stacks/plan`: what `apply` would do. Saves nothing.
 pub async fn plan(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(input): Json<PlanInput>,
+    Json(input): Json<forge_api_types::stack::PlanInput>,
 ) -> ApiResult<Json<PlanView>> {
     let p = prepare(&state, &caller, ws, input).await?;
     let next = ports(&state).revision_next(&state.envelope, p.existing.as_ref(), &p.compose, &p.env).await?;
@@ -309,7 +294,7 @@ pub struct Applied {
 /// `POST /api/v1/stacks/apply`: create or update the stack from the
 /// document and start its rollout.
 pub async fn apply(
-    State(state): State<AppState>,
+    State(state): State<StacksState>,
     caller: Caller,
     Ws(ws): Ws,
     Json(input): Json<ApplyInput>,
@@ -333,7 +318,7 @@ pub async fn apply(
     {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "rollout_running",
+            crate::error_codes::ROLLOUT_RUNNING,
             format!("a rollout of this stack is already running (job {job})"),
         ));
     }

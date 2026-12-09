@@ -58,7 +58,7 @@ export function RolePane({
               {role.name}
             </h2>
             {role.builtin ? <Badge tone="accent">built-in</Badge> : <Badge>custom</Badge>}
-            <span className="font-mono text-[11px] text-faint tabular-nums" title={`Updated ${time(role.updated_at)}`}>
+            <span className="font-mono text-2xs text-faint tabular-nums" title={`Updated ${time(role.updated_at)}`}>
               rev {role.revision} · {ago(role.updated_at)}
             </span>
           </div>
@@ -105,7 +105,7 @@ export function RolePane({
               const k = unassignKey(a.id);
               const removing = staging.has(k);
               return (
-                <li key={a.id} className="flex min-w-0 items-center gap-2 px-2.5 py-1 text-[13px] transition-colors hover:bg-panel-2">
+                <li key={a.id} className="flex min-w-0 items-center gap-2 px-2.5 py-1 text-sm-dense transition-colors hover:bg-panel-2">
                   {p.kind === "user" ? <UserRound className="size-3.5 shrink-0 text-sky" /> : <UsersRound className="size-3.5 shrink-0 text-teal" />}
                   <button type="button" onClick={() => onOpen(p)} className="max-w-[12rem] shrink-0 truncate text-left hover:text-accent" title={`Open ${name}`}>
                     {name}
@@ -115,7 +115,7 @@ export function RolePane({
                     <ScopeLabel idx={idx} scope={a.scope} />
                   </span>
                   {a.expires_at && (
-                    <span className="shrink-0 rounded-full bg-grant-narrow-soft px-1.5 text-[11px] font-medium text-grant-narrow" title={time(a.expires_at)}>
+                    <span className="shrink-0 rounded-full bg-grant-narrow-soft px-1.5 text-2xs font-medium text-grant-narrow" title={time(a.expires_at)}>
                       expires {ago(a.expires_at)}
                     </span>
                   )}

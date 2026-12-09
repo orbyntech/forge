@@ -1,11 +1,12 @@
 import * as Tabs from "@radix-ui/react-tabs";
+import { Boundary } from "../components/Boundary";
 import { IpTags, leaseOf, useClusterFabric } from "../components/IpTag";
 import { Credentials } from "../components/vault/Credentials";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Activity, ArrowDownToLine, ArrowRightLeft, Boxes, Container, Cpu, FolderOpen, Gauge, Info, KeyRound, Layers, Package, Pencil, Radio, ShieldX, SquareTerminal, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { useAllEnvironments, useAssignServer, useClusters, useDrainServer, useJobs, useMe, useServer, useServerCommand } from "../api/hooks";
+import { useAllEnvironments, useAssignServer, useClusters, useDrainServer, useJobs, useLatestMetrics, useMe, useServer, useServerCommand } from "../api/hooks";
 import { nodeFacts, nodeName, type Role, type Server } from "../api/types";
 import { isShell, sessionLabel, useTerminals } from "../app/terminals";
 import { errorText, useToast } from "../app/toast";
@@ -19,7 +20,7 @@ import { RenameNodeDialog, RevokeNodeDialog } from "../components/node/NodeDialo
 import { ContainerTelemetryPanel } from "../components/node/ContainerTelemetryPanel";
 import { NodeOverview } from "../components/node/NodeOverview";
 import { NodeServices } from "../components/node/services/NodeServices";
-import { nodeSpecs, useLatestMetrics } from "../components/NodeTable";
+import { nodeSpecs } from "../components/NodeTable";
 import { TagEditor } from "../components/TagEditor";
 import { FileExplorer } from "./Files";
 import { PinToggle } from "../components/Pins";
@@ -37,7 +38,7 @@ const NODE_MANAGERS: Role[] = ["platform_admin", "workspace_admin", "operator"];
 function Fact({ k, v, hint }: { k: string; v?: string; hint?: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[11px] text-muted">{k}</dt>
+      <dt className="text-2xs text-muted">{k}</dt>
       <dd className={`truncate font-mono text-xs tabular-nums ${v ? "text-fg" : "text-faint"}`} title={v ? (hint ? `${v} (${hint})` : v) : undefined}>
         {v ?? "—"}
       </dd>
@@ -78,11 +79,11 @@ function SystemPanel({ node, canEdit }: { node: Server; canEdit: boolean }) {
         </p>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-line px-4 py-2">
-        <span className="text-[11px] text-muted">Tags</span>
+        <span className="text-2xs text-muted">Tags</span>
         <div className="min-w-0 flex-1">
           <TagEditor kind="server" id={node.id} canEdit={canEdit} />
         </div>
-        {!canEdit && <span className="text-[11px] text-faint">Changing tags needs server.manage</span>}
+        {!canEdit && <span className="text-2xs text-faint">Changing tags needs server.manage</span>}
       </div>
     </Panel>
   );
@@ -98,7 +99,7 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 }
 
 const trigger =
-  "flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-[13px] text-muted transition hover:text-fg data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-fg";
+  "flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-sm-dense text-muted transition hover:text-fg data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-fg";
 
 export function NodeDetail() {
   const { nodeId } = useParams({ from: "/nodes/$nodeId" });
@@ -227,84 +228,102 @@ export function NodeDetail() {
         </Tabs.List>
 
         <Tabs.Content value="overview" className="space-y-4">
-          <SystemPanel node={n} canEdit={canManageNode} />
-          <NodeOverview node={n} />
+          <Boundary label="the overview tab">
+            <SystemPanel node={n} canEdit={canManageNode} />
+            <NodeOverview node={n} />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="processes">
-          <Panel title="Processes" description="Live, like htop. Click a column to sort; refreshes only while this tab is visible.">
-            <div className="p-3">
-              <ProcessPanel serverId={n.id} online={n.status === "online"} canManage={canManageNode} />
-            </div>
-          </Panel>
+          <Boundary label="the processes tab">
+            <Panel title="Processes" description="Live, like htop. Click a column to sort; refreshes only while this tab is visible.">
+              <div className="p-3">
+                <ProcessPanel serverId={n.id} online={n.status === "online"} canManage={canManageNode} />
+              </div>
+            </Panel>
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="services">
-          <NodeServices node={n} />
+          <Boundary label="the services tab">
+            <NodeServices node={n} />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="packages">
-          <NodePackages node={n} />
+          <Boundary label="the packages tab">
+            <NodePackages node={n} />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="containers">
-          <DockerWorkspace
-            node={n}
-            tab={dockerTab ?? "containers"}
-            onTab={(t) => void navigate({ to: "/nodes/$nodeId", params: { nodeId }, search: { tab: "containers", docker: t === "containers" ? undefined : t }, replace: true })}
-          />
+          <Boundary label="the containers tab">
+            <DockerWorkspace
+              node={n}
+              tab={dockerTab ?? "containers"}
+              onTab={(t) => void navigate({ to: "/nodes/$nodeId", params: { nodeId }, search: { tab: "containers", docker: t === "containers" ? undefined : t }, replace: true })}
+            />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="files">
-          <FileExplorer serverId={n.id} disabled={n.status === "revoked"} initialRoot={rootParam} />
+          <Boundary label="the files tab">
+            <FileExplorer serverId={n.id} disabled={n.status === "revoked"} initialRoot={rootParam} />
+          </Boundary>
         </Tabs.Content>
         <Tabs.Content value="terminal" className="grid gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-7">
-            <SshAccess node={n} />
-          </div>
-          <div className="xl:col-span-5">
-            <Panel
-              title="Sessions on this node"
-              description="Sessions open in the terminal panel at the bottom and stay connected while you navigate."
-              actions={
-                <Button variant="primary" disabled={n.status === "revoked"} title={n.status === "revoked" ? "The node's agent is revoked" : undefined} onClick={() => terminals.open(n)}>
-                  <SquareTerminal className="size-4" /> New session
-                </Button>
-              }
-            >
-              <ul className="divide-y divide-line">
-                {sessions.map((s) => (
-                  <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-[13px]">
-                    <button
-                      className="flex-1 text-left font-mono text-xs hover:text-accent"
-                      onClick={() => {
-                        terminals.activate(s.key);
-                        terminals.setDock({ open: true });
-                      }}
-                    >
-                      {sessionLabel(s)}
-                    </button>
-                    {s.detached ? <Badge tone="accent">separate window</Badge> : <Badge>panel</Badge>}
-                    <Button variant="ghost" onClick={() => terminals.close(s.key)}>
-                      Close
-                    </Button>
-                  </li>
-                ))}
-                {sessions.length === 0 && <li className="px-4 py-6 text-muted">No open sessions on {n.hostname}.</li>}
-              </ul>
-            </Panel>
-          </div>
+          <Boundary label="the terminal tab">
+            <div className="xl:col-span-7">
+              <SshAccess node={n} />
+            </div>
+            <div className="xl:col-span-5">
+              <Panel
+                title="Sessions on this node"
+                description="Sessions open in the terminal panel at the bottom and stay connected while you navigate."
+                actions={
+                  <Button variant="primary" disabled={n.status === "revoked"} title={n.status === "revoked" ? "The node's agent is revoked" : undefined} onClick={() => terminals.open(n)}>
+                    <SquareTerminal className="size-4" /> New session
+                  </Button>
+                }
+              >
+                <ul className="divide-y divide-line">
+                  {sessions.map((s) => (
+                    <li key={s.key} className="flex items-center gap-2 px-4 py-2 text-sm-dense">
+                      <button
+                        className="flex-1 text-left font-mono text-xs hover:text-accent"
+                        onClick={() => {
+                          terminals.activate(s.key);
+                          terminals.setDock({ open: true });
+                        }}
+                      >
+                        {sessionLabel(s)}
+                      </button>
+                      {s.detached ? <Badge tone="accent">separate window</Badge> : <Badge>panel</Badge>}
+                      <Button variant="ghost" onClick={() => terminals.close(s.key)}>
+                        Close
+                      </Button>
+                    </li>
+                  ))}
+                  {sessions.length === 0 && <li className="px-4 py-6 text-muted">No open sessions on {n.hostname}.</li>}
+                </ul>
+              </Panel>
+            </div>
+          </Boundary>
         </Tabs.Content>
         {platformAdmin && (
           <Tabs.Content value="credentials">
-            <Credentials linkFilter={{ kind: "node", id: n.id }} />
+            <Boundary label="the credentials tab">
+              <Credentials linkFilter={{ kind: "node", id: n.id }} />
+            </Boundary>
           </Tabs.Content>
         )}
         <Tabs.Content value="details">
-          <div className="space-y-4">
-            <ContainerTelemetryPanel server={n.id} canEdit={canManageNode} />
-            <NodeDetails nodeId={n.id} />
-          </div>
+          <Boundary label="the details tab">
+            <div className="space-y-4">
+              <ContainerTelemetryPanel server={n.id} canEdit={canManageNode} />
+              <NodeDetails nodeId={n.id} />
+            </div>
+          </Boundary>
         </Tabs.Content>
       </Tabs.Root>
 
-      <RevokeNodeDialog node={n} open={confirmRevoke} onOpenChange={setConfirmRevoke} />
-      <RevokeNodeDialog node={n} mode="remove" open={confirmRemove} onOpenChange={setConfirmRemove} onRemoved={() => void navigate({ to: "/nodes" })} />
+      {confirmRevoke && <RevokeNodeDialog node={n} open onOpenChange={setConfirmRevoke} />}
+      {confirmRemove && <RevokeNodeDialog node={n} mode="remove" open onOpenChange={setConfirmRemove} onRemoved={() => void navigate({ to: "/nodes" })} />}
       <RenameNodeDialog node={n} open={renaming} onOpenChange={setRenaming} />
       {confirmDrain && (
         <Confirm
@@ -358,7 +377,7 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
     <div className="grid gap-4 xl:grid-cols-12">
       <div className="space-y-4 xl:col-span-4">
         <Panel title="Identity">
-          <dl className="divide-y divide-line px-4 text-[13px]">
+          <dl className="divide-y divide-line px-4 text-sm-dense">
             <Row k="Node id" v={<Mono>{n.id}</Mono>} />
             <Row k="Role" v={n.role === "control" ? "Control plane (hosts Forge)" : "Worker"} />
             <Row k="Last heartbeat" v={ago(n.last_seen_at)} />
@@ -431,7 +450,7 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
               <Field label="Service">
                 <Input value={service} onChange={(e) => setService(e.target.value)} placeholder={n.os === "windows" ? "W3SVC" : "sshd"} pattern="[A-Za-z0-9@._:\-]+" required />
               </Field>
-              <Button disabled={!online} title={online ? undefined : "The agent must be online"}>
+              <Button type="submit" disabled={!online} title={online ? undefined : "The agent must be online"}>
                 <Activity className="size-4" /> Check status
               </Button>
             </form>
@@ -445,7 +464,7 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
 
         <Panel title="System facts" description={lastFacts ? `Collected ${ago(lastFacts.updated_at)}` : "Run “Collect facts” to populate."}>
           {facts ? (
-            <dl className="grid gap-x-8 px-4 py-2 text-[13px] sm:grid-cols-2">
+            <dl className="grid gap-x-8 px-4 py-2 text-sm-dense sm:grid-cols-2">
               {Object.entries(facts).map(([k, v]) => (
                 <Row key={k} k={k.replace(/_/g, " ")} v={String(v ?? "—")} />
               ))}
@@ -455,7 +474,7 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
           )}
         </Panel>
 
-        <MoveClusterDialog node={n} open={moving} onOpenChange={setMoving} />
+        {moving && <MoveClusterDialog node={n} open onOpenChange={setMoving} />}
         <Panel title="Recent jobs on this node">
           <ul className="divide-y divide-line">
             {nodeJobs.slice(0, 10).map((j) => (
@@ -463,8 +482,8 @@ function NodeDetails({ nodeId }: { nodeId: string }) {
                 <button className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left hover:bg-panel-2" onClick={() => setLastJob(j.id)}>
                   <span className="flex min-w-0 items-center gap-2">
                     <Boxes className="size-3.5 text-faint" />
-                    <span className="truncate text-[13px]">{jobTitle(j, names)}</span>
-                    <span className="font-mono text-[11px] whitespace-nowrap text-faint">{ago(j.created_at)}</span>
+                    <span className="truncate text-sm-dense">{jobTitle(j, names)}</span>
+                    <span className="font-mono text-2xs whitespace-nowrap text-faint">{ago(j.created_at)}</span>
                   </span>
                   <Status value={j.status} />
                 </button>

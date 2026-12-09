@@ -147,7 +147,7 @@ export function TimeSeries({
         const at = (x(ht) / W) * 100;
         const side = at > 50 ? { right: `calc(${100 - at}% + 8px)` } : { left: `calc(${at}% + 8px)` };
         return (
-          <div className="pointer-events-none absolute top-1 z-10 max-w-[min(320px,90%)] rounded-md border border-line bg-panel px-2 py-1 text-[11px] whitespace-nowrap shadow-md" style={side}>
+          <div className="pointer-events-none absolute top-1 z-10 max-w-[min(320px,90%)] rounded-md border border-line bg-panel px-2 py-1 text-2xs whitespace-nowrap shadow-md" style={side}>
             <div className="text-faint">{clock(ht)}</div>
             {series.map((s) => {
               const v = s.values[hover];
@@ -187,15 +187,4 @@ export function Sparkline({ values, color = "var(--color-accent)", width = 96, h
   );
 }
 
-export const fmtBytes = (b: number) => {
-  const u = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0;
-  let v = b;
-  while (v >= 1024 && i < u.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${u[i]}`;
-};
-export const fmtRate = (b: number) => `${fmtBytes(b)}/s`;
 export const fmtPct = (v: number) => `${v.toFixed(v < 10 && v > 0 ? 1 : 0)}%`;

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Loader2, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { useServices, useAssignServer, useClusters } from "../../api/hooks";
@@ -13,6 +13,7 @@ import { Badge, Button, Field, Modal, Select } from "../ui";
  * then "Move node". The server refuses (409) while the node still holds a
  * role in the old cluster (ingress edge); that
  * message is shown as a blocker, with links to where the role is moved.
+ * Mount it only while open, so each opening starts from a blank form.
  */
 export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; open: boolean; onOpenChange: (o: boolean) => void }) {
   const clusters = useClusters().data ?? [];
@@ -27,14 +28,6 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
   // Services in the old cluster that run on this node.
   const apps = useServices(undefined, from, open && !!from);
   const dependents = open && from ? (Array.isArray(apps.data) ? apps.data : []).filter((a) => (a.instances ?? []).some((i) => i?.server_id === node.id)) : [];
-
-  useEffect(() => {
-    if (!open) return;
-    setTo("");
-    setBlocker(undefined);
-    assign.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
 
   const target = to === "none" ? null : to || undefined;
   const fromName = fromCluster?.name ?? (from ? from.slice(0, 8) : "No cluster");
@@ -61,7 +54,7 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
 
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={`Move ${name} to another cluster`} description="The node keeps its agent, packages and data; its cluster membership and network change.">
-      <div className="space-y-4 text-[13px]">
+      <div className="space-y-4 text-sm-dense">
         <Field label="Move to">
           <Select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Target cluster">
             <option value="">Choose a cluster…</option>
@@ -117,7 +110,7 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
 
         {blocker && (
           <div role="alert" className="rounded-md border border-bad/40 bg-bad-soft px-3 py-2 text-bad">
-            <div className="flex items-center gap-1.5 text-[13px] font-medium">
+            <div className="flex items-center gap-1.5 text-sm-dense font-medium">
               <TriangleAlert className="size-3.5" /> Can&apos;t move yet
             </div>
             <p className="mt-1 text-xs break-words">{blocker}</p>
@@ -134,7 +127,7 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
           </div>
         )}
 
-        <p className="text-[11px] text-faint">Moving a node is a sensitive action: you may be asked for an authenticator code.</p>
+        <p className="text-2xs text-faint">Moving a node is a sensitive action: you may be asked for an authenticator code.</p>
 
         <div className="flex justify-end gap-2">
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>

@@ -150,7 +150,9 @@ async fn unauthorized_users_cannot_command_servers() {
 
 #[tokio::test]
 async fn revoked_agent_is_cut_off() {
-    let h = start().await;
+    // MFA not required: the hostname alone confirms the revoke (the code
+    // asked where MFA is required is covered in api_authz::nodes).
+    let h = start_with(|c| c.security.require_mfa = false).await;
     let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     let a = enroll_and_run(&h, &admin, "compromised", None).await;
     let (s, _) = admin

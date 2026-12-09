@@ -57,7 +57,7 @@ export function Pager<T>({ paged, className = "" }: { paged: Paged<T>; className
       <label className="inline-flex items-center gap-1.5">
         Rows
         <select
-          className="rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] tabular-nums outline-none focus:border-accent"
+          className="rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-2xs tabular-nums outline-none focus:border-accent"
           value={pageSize}
           onChange={(e) => setPageSize(Number(e.target.value))}
           aria-label="Rows per page"
@@ -70,7 +70,7 @@ export function Pager<T>({ paged, className = "" }: { paged: Paged<T>; className
         </select>
       </label>
       <div className="flex items-center gap-1">
-        <span className="font-mono text-[11px] tabular-nums">
+        <span className="font-mono text-2xs tabular-nums">
           {fmt(from)}–{fmt(to)} of {fmt(total)}
         </span>
         <button type="button" className={btn} disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Previous page">

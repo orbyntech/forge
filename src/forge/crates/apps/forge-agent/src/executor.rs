@@ -7,6 +7,7 @@ use forge_proto::Command;
 use forge_proto::messages::{RefusalCode, SignedCommand};
 use serde_json::{Value, json};
 
+use crate::error::AgentError;
 use crate::helper::{HelperRequest, HelperResponse};
 use crate::service::ServiceManager;
 
@@ -27,6 +28,12 @@ pub struct CommandError {
 impl From<String> for CommandError {
     fn from(message: String) -> Self {
         Self { message, code: None }
+    }
+}
+
+impl From<crate::error::AgentError> for CommandError {
+    fn from(e: crate::error::AgentError) -> Self {
+        Self { message: e.to_string(), code: None }
     }
 }
 
@@ -68,18 +75,18 @@ pub fn refusal_code(r: &HelperResponse) -> Option<RefusalCode> {
 pub trait CommandExecutor: Send + Sync + std::fmt::Debug {
     /// Runs a verified command. `signed` is the command as Forge signed it:
     /// privileged work is sent to the helper in that form (D-068).
-    async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, String>;
+    async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, CommandError>;
 
     /// Like [`execute`](Self::execute), keeping a refusal code. The agent
     /// uses it for commands whose refusals the control plane tells apart
     /// (agent updates).
     async fn execute_coded(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, CommandError> {
-        self.execute(cmd, signed).await.map_err(CommandError::from)
+        self.execute(cmd, signed).await
     }
 
     /// Asks the root helper for a container shell with the command as Forge
     /// signed it (D-114). Tests replace it with an in-memory helper.
-    async fn open_exec(&self, signed: &SignedCommand) -> Result<crate::container_exec::ExecPipe, String> {
+    async fn open_exec(&self, signed: &SignedCommand) -> crate::error::AgentResult<crate::container_exec::ExecPipe> {
         crate::container_exec::open_helper(signed).await
     }
 }
@@ -101,7 +108,7 @@ impl LocalExecutor {
 
 #[cfg(unix)]
 async fn forge_dns_status() -> &'static str {
-    crate::fabric::dns::status().await
+    crate::fabric::mesh::dns::status().await
 }
 
 #[cfg(not(unix))]
@@ -129,11 +136,18 @@ impl CommandExecutor for LocalExecutor {
             // Fabric refusals (an old or missing Docker for the container
             // network) are told apart too, so the server does not retry them.
             Command::AgentUpdate(_) | Command::FabricAction(_) => helper_coded(cmd, signed).await,
-            _ => self.execute(cmd, signed).await.map_err(CommandError::from),
+            _ => self.execute(cmd, signed).await,
         }
     }
 
-    async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, String> {
+    async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, CommandError> {
+        self.run(cmd, signed).await.map_err(CommandError::from)
+    }
+}
+
+impl LocalExecutor {
+    /// Runs a command that needs no refusal code.
+    async fn run(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, String> {
         match cmd {
             Command::Ping(_) => Ok(json!({ "pong": true, "uptime_secs": self.started.elapsed().as_secs() })),
             Command::CollectFacts(_) => {
@@ -198,14 +212,14 @@ impl CommandExecutor for LocalExecutor {
                 let state = self.services.status(&s.name).await?;
                 Ok(json!({ "name": s.name, "state": state }))
             }
-            Command::NetProbe(p) => crate::probe::run(&p.targets, p.count).await,
+            Command::NetProbe(p) => Ok(crate::fabric::probe::run(&p.targets, p.count).await?),
             // Handled by the agent loop, which owns the running operations.
             Command::CancelAction(_) => Err("cancel is handled by the agent, not the executor".into()),
             Command::ProcessList(p) => {
                 let (sort, limit, filter) = (p.sort.clone(), p.limit, p.filter.chars().take(100).collect::<String>());
-                tokio::task::spawn_blocking(move || crate::processes::snapshot(&sort, limit, &filter))
+                Ok(tokio::task::spawn_blocking(move || crate::telemetry::processes::snapshot(&sort, limit, &filter))
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(AgentError::from)?)
             }
             // A new health policy for a deployed app (D-085). The agent keeps
             // it for its own HTTP and TCP checks; the helper gets the signed
@@ -226,7 +240,7 @@ impl CommandExecutor for LocalExecutor {
                     }
                 }
 
-                crate::health::apply(&a.spec_json)
+                Ok(crate::health::apply(&a.spec_json)?)
             }
             _ => {
                 // Never forward anything the helper would refuse.

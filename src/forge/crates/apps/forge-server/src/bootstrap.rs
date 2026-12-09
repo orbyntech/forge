@@ -49,7 +49,7 @@ pub async fn init_admin(
         scope: EntityRef::platform(),
         created_at: state.clock.now(),
     };
-    state.grant(&binding).await?;
+    state.tenancy.grant(&binding).await?;
     let org = Workspace {
         id: WorkspaceId::new(),
         name: "Default".into(),
@@ -60,8 +60,13 @@ pub async fn init_admin(
     state
         .audit
         .append(
-            AuditEvent::new(format!("user:{}", user.id), "platform.init", EntityRef::platform(), AuditOutcome::Success)
-                .with_details(json!({ "admin": user.login(), "default_org": org.id })),
+            AuditEvent::new(
+                format!("user:{}", user.id),
+                forge_core::audit_actions::PLATFORM_INIT,
+                EntityRef::platform(),
+                AuditOutcome::Success,
+            )
+            .with_details(json!({ "admin": user.login(), "default_org": org.id })),
         )
         .await?;
 
@@ -70,21 +75,21 @@ pub async fn init_admin(
 
 /// Deletes the installer's saved password once `user` (the administrator it
 /// belongs to) has chosen a new one.
-pub async fn forget_initial_password(state: &AppState, user: UserId) {
-    let Ok(settings) = state.store.all_settings().await else { return };
+pub async fn forget_initial_password(settings_repo: &dyn SettingsRepository, data_dir: &std::path::Path, user: UserId) {
+    let Ok(settings) = settings_repo.all_settings().await else { return };
     let ours = settings.iter().any(|(k, v)| k == INITIAL_PASSWORD_USER && *v == user.to_string());
     if !ours {
         return;
     }
 
-    let path = state.config.data_dir.join(INITIAL_PASSWORD_FILE);
+    let path = data_dir.join(INITIAL_PASSWORD_FILE);
     match std::fs::remove_file(&path) {
         Ok(()) => tracing::info!(path = %path.display(), "removed the installer's initial administrator password"),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => tracing::warn!(path = %path.display(), error = %e, "could not remove the initial password file"),
     }
 
-    let _ = state.store.delete_setting(INITIAL_PASSWORD_USER).await;
+    let _ = settings_repo.delete_setting(INITIAL_PASSWORD_USER).await;
 }
 
 /// `forge-server enroll-token` (D-099): an enrollment token made on the
@@ -158,7 +163,7 @@ pub async fn local_enroll_token(
             state.store.create_cluster(&c).await?;
             state
                 .audit_system(
-                    "cluster.create",
+                    forge_core::audit_actions::CLUSTER_CREATE,
                     json!({ "cluster_id": c.id, "name": c.name, "via": "forge-server enroll-token" }),
                 )
                 .await;
@@ -182,7 +187,7 @@ pub async fn local_enroll_token(
     state.store.put_enrollment_target(&token.id, Some(cluster_id), Some(hostname), state.clock.now()).await?;
     state
         .audit_system(
-            "server.enrollment_token.create",
+            forge_core::audit_actions::SERVER_ENROLLMENT_TOKEN_CREATE,
             json!({
                 "token_id": token.id, "ttl_minutes": ttl, "cluster_id": cluster_id, "cluster_created": created,
                 "hostname": hostname, "filed_under": owner, "via": "forge-server enroll-token",
@@ -237,7 +242,7 @@ pub async fn local_reset_password(
 
     let api_keys_revoked = if revoke_api_keys { Some(state.store.delete_user_api_keys(user.id).await?) } else { None };
 
-    forget_initial_password(state, user.id).await;
+    forget_initial_password(&state.store, &state.config.data_dir, user.id).await;
     let report = LocalReset {
         user_id: user.id,
         disabled: user.disabled,
@@ -246,7 +251,7 @@ pub async fn local_reset_password(
     };
     let ev = AuditEvent::new(
         "system:forge",
-        crate::password_recovery::AUDIT_RESET,
+        forge_identity::password_recovery::AUDIT_RESET,
         EntityRef::new(EntityKind::User, user.id),
         AuditOutcome::Success,
     )

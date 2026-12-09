@@ -8,7 +8,8 @@ import type { Cluster, Server as Node } from "../api/types";
 import { useTerminals } from "../app/terminals";
 import { errorText, useToast } from "../app/toast";
 import { ClusterWizard } from "../components/setup/ClusterWizard";
-import { NodeTrafficCell, bytesRate, useTraffic } from "../components/Traffic";
+import { useTraffic } from "../api/traffic";
+import { NodeTrafficCell, bytesRate } from "../components/Traffic";
 import { Button, RowMenu, type RowAction, Empty, Mono, PageHeader, Panel, Stat, Status, Table, Td, ago, useRowMenu } from "../components/ui";
 
 const DAY = 86_400_000;
@@ -128,14 +129,14 @@ export function Overview() {
           <Sparkles className="size-6 text-accent" />
           <div className="flex-1">
             <div className="font-semibold">Set up your first cluster</div>
-            <p className="text-[13px] text-muted">Pick the members, the cluster network and how Nginx takes traffic in (single edge, active-standby or active-active).</p>
+            <p className="text-sm-dense text-muted">Pick the members, the cluster network and how Nginx takes traffic in (single edge, active-standby or active-active).</p>
           </div>
           <Button variant="primary" onClick={() => setWizard(true)}>
             Start setup
           </Button>
         </div>
       )}
-      <ClusterWizard open={wizard} onOpenChange={setWizard} onDone={() => void navigate({ to: "/ingress" })} />
+      {wizard && <ClusterWizard open onOpenChange={setWizard} onDone={() => void navigate({ to: "/ingress" })} />}
 
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
         <Stat label="Nodes online" value={<>{online}<span className="text-sm text-faint"> / {nodes.length}</span></>} hint="Agents connected over mTLS" icon={<Server className="size-4" />} tone={online === nodes.length ? "ok" : "warn"} onClick={() => void navigate({ to: "/nodes" })} />

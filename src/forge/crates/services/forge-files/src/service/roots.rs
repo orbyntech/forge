@@ -176,7 +176,14 @@ impl FileService {
             .filter(|r| r.server_id == server_id)
             .ok_or_else(|| FileError::NotFound(format!("unknown root `{id}`")))?;
         self.repo.delete_root(&root.id).await.map_err(|e| FileError::Internal(e.to_string()))?;
-        self.record(actor, "file.root.delete", &server, AuditOutcome::Success, json!({ "root": root.id })).await;
+        self.record(
+            actor,
+            forge_core::audit_actions::FILE_ROOT_DELETE,
+            &server,
+            AuditOutcome::Success,
+            json!({ "root": root.id }),
+        )
+        .await;
 
         Ok(())
     }

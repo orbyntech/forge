@@ -48,7 +48,7 @@ export function CreateRoleDialog({ onClose, onCreated }: { onClose: () => void; 
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={create.isPending || !f.name.trim() || f.actions.size === 0} title={f.actions.size === 0 ? "Pick at least one permission" : undefined}>
+          <Button type="submit" variant="primary" disabled={create.isPending || !f.name.trim() || f.actions.size === 0} title={f.actions.size === 0 ? "Pick at least one permission" : undefined}>
             {create.isPending && <Loader2 className="size-4 animate-spin" />} Create role
           </Button>
         </div>
@@ -86,7 +86,7 @@ export function DuplicateRoleDialog({ role, onClose, onCreated }: { role: Profil
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={dup.isPending || !name.trim()}>
+          <Button type="submit" variant="primary" disabled={dup.isPending || !name.trim()}>
             {dup.isPending && <Loader2 className="size-4 animate-spin" />} Duplicate
           </Button>
         </div>
@@ -130,7 +130,7 @@ export function GroupDialog({ group, onClose, onSaved }: { group?: Group; onClos
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !f.name.trim()}>
+          <Button type="submit" variant="primary" disabled={busy || !f.name.trim()}>
             {busy && <Loader2 className="size-4 animate-spin" />} {group ? "Save" : "Create group"}
           </Button>
         </div>

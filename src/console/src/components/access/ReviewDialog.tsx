@@ -17,11 +17,11 @@ export interface ChangeText {
 
 function Impact({ c }: { c: Extract<AccessChange, { type: "publish" }> }) {
   const q = usePublishImpact(c.profile_id, c.actions, c.expected_revision);
-  if (q.isPending) return <span className="text-[11px] text-faint">Checking impact…</span>;
-  if (q.isError) return <span className="text-[11px] text-warn">Impact unavailable: {errorText(q.error)}</span>;
+  if (q.isPending) return <span className="text-2xs text-faint">Checking impact…</span>;
+  if (q.isError) return <span className="text-2xs text-warn">Impact unavailable: {errorText(q.error)}</span>;
   const i = q.data;
   return (
-    <span className="block text-[11px] text-muted">
+    <span className="block text-2xs text-muted">
       <span className="font-mono font-semibold text-grant-add tabular-nums">+{i.added.length}</span> <span className="font-mono font-semibold text-grant-remove tabular-nums">−{i.removed.length}</span> actions · affects{" "}
       <span className="font-mono tabular-nums">{i.assignments}</span> assignment{i.assignments === 1 ? "" : "s"}, <span className="font-mono tabular-nums">{i.users}</span> user
       {i.users === 1 ? "" : "s"}
@@ -91,7 +91,7 @@ export function ReviewDialog({ staging, describe, onClose }: { staging: Staging;
                     <Icon className="size-3.5" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold" title={t.title}>
+                    <span className="block truncate text-sm-dense font-semibold" title={t.title}>
                       {t.title}
                     </span>
                     <span className="block text-xs text-muted">{t.detail}</span>

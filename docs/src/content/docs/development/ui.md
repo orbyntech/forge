@@ -13,20 +13,48 @@ cd src/console
 npm ci
 npm run dev        # http://localhost:55132, proxies /api and /oauth to :55130 (FORGE_API and FORGE_UI_PORT override)
 npm run build      # dist/ — serve with ui_dir in forge.toml
+npm run lint       # ESLint, then the unused-exports check
+npm test           # Vitest unit tests
 ```
+
+`npm run lint` runs ESLint from `src/console/lint/`, a separate package with
+its own `package.json`: typescript-eslint needs TypeScript 6, while the
+console builds with TypeScript 7. The first run installs it. The rules are
+the recommended JavaScript and typescript-eslint sets plus React's
+`rules-of-hooks` and `exhaustive-deps`, all as errors. A suppression names
+its reason after `--`:
+
+```ts
+// eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the dialog opens
+```
+
+The unused-exports check (`lint/unused-exports.mjs`) fails on an export that
+no other module imports. `lint/unused-exports.baseline` lists the ones that
+were there when the check came in; it only shrinks. When your change makes
+one of them used or removes it, delete its line (or run
+`node lint/unused-exports.mjs --update`).
+
+`npm test` runs Vitest. Tests sit next to the code as `*.test.ts` and cover
+pure logic: formatters, the compose and health-policy codecs, the API
+client's step-up retry, chunked uploads and the live-events socket. They run
+in Node, without a browser; stub `fetch`, `document` or `WebSocket` with
+`vi.stubGlobal` where the code needs them.
 
 ## Structure
 
 | Path | Purpose |
 | --- | --- |
 | `src/api/client.ts` | `fetch` wrapper: same-origin cookies, CSRF header, problem-details errors, MFA step-up retry |
-| `src/api/hooks.ts` | Query and mutation hooks, and the live-events WebSocket |
+| `src/api/hooks.ts` | Query and mutation hooks shared across areas, and the live-events WebSocket. Each area has its own module next to it (`ingress.ts`, `files.ts`, `stacks.ts`, `passkeys.ts`, `traffic.ts`, …) |
+| `src/api/keys.ts` | `keys`, the query keys several areas share and the live-events socket invalidates (`keys.jobs`, `keys.server(id)`, `keys.me`, …). Area-only keys sit in their module's `…Keys` object (`ingressKeys`, `fileKeys`, `stackKeys`). Components never write a key array |
 | `src/api/types.ts` | API types, including `ConsoleLine` and `OnboardingNode` |
 | `src/app/` | Router (typed `validateSearch` per route), layout, toasts, per-user preferences, step-up, terminals |
-| `src/components/ui.tsx` | Primitives: buttons, `CopyIcon`, `CopyButton`, `CopyValue` (click-to-copy value with a trailing copy icon), `Status`, `Badge`, tables, forms, `Modal`, `Drawer`, `Confirm`, `RowMenu`, `PointerMenu` and `useRowMenu` (right-click), `PageCrumb` and `ActionBar` (full-page forms); `ago`, `time`, `duration`, `bytes` |
+| `src/components/ui/` | Primitives, one file per kind (`buttons`, `status`, `layout`, `table`, `form`, `dialogs`, `views`) re-exported by `index.ts`, so imports name `components/ui`: buttons, `CopyIcon`, `CopyButton`, `CopyValue` (click-to-copy value with a trailing copy icon), `Status`, `Badge`, tables, forms, `Modal`, `Drawer`, `Confirm`, `RowMenu`, `PointerMenu` and `useRowMenu` (right-click), `PageCrumb` and `ActionBar` (full-page forms); `ago`, `time`, `duration`, `bytes` |
+| `src/components/QueryState.tsx` | `<QueryState q={query} rows={n}>`: the query's `ErrorNote` when it failed, a `Skeleton` of `rows` lines while it loads, else the children (the empty state or the list) |
+| `src/components/Boundary.tsx` | `<Boundary label="the files tab" resetKey={…}>` contains a render error to one part: a one-line note with **Try again** instead of the route error. Wraps tab panels and shell drawers; a new `resetKey` clears it |
 | `src/components/Pager.tsx` | Client-side paging for long lists: `usePaged(items, { reset })` returns `{ rows, page, pages, pageSize, total, setPage, setPageSize }`; `<Pager paged={…} />` shows **Rows** 10 / 20 / 50, the range (`1–10 of 1,234`) and previous / next, and hides itself at 10 rows or fewer. Pass the filter as `reset` so a new filter returns to page 1. Every table that lists nodes uses it |
 | `src/lib/clipboard.ts` | `copyText()`: the only way the console writes to the clipboard. Uses the Clipboard API on secure origins and falls back to `execCommand("copy")` on plain HTTP; returns `false` when blocked so callers can show `COPY_BLOCKED`. Never call `navigator.clipboard.writeText` directly |
-| `src/components/SearchSelect.tsx` | Searchable dropdown with the `<select>` props contract; `Select` in `ui.tsx` is this component |
+| `src/components/SearchSelect.tsx` | Searchable dropdown with the `<select>` props contract; `Select` in `ui/` is this component |
 | `src/components/TreeMultiSelect.tsx` | Searchable two-level multi-select (group → leaf, e.g. service → node) with tri-state checkboxes, ARIA tree keyboard support and a `{ groups, leaves }` selection; used by the Logs **Service** filter |
 | `src/pages/Projects.tsx`, `src/pages/explorer/ProjectExplorer.tsx`, `src/lib/explorerTree.ts`, `src/components/ProjectDialogs.tsx` | The project explorer at `/projects` (search `sel`, `q`, `cluster`, `runtime`, `health`): the project → environment → service tree, the project and environment panes, and the project create/edit/delete dialogs |
 | `src/components/ServiceTable.tsx` | Shared service rows used by **Services** (list and **By environment** layouts) |
@@ -48,7 +76,7 @@ npm run build      # dist/ — serve with ui_dir in forge.toml
 | `src/components/JobLog.tsx` | `NodeJobTabs`: one tab per node for multi-node installs |
 | `src/app/nav.ts` | Fleet navigation (`NAV_SECTIONS`): headed sections (Workloads, Infrastructure, Operations, Admin) of items and collapsible groups, at most two group levels. Items take an optional `cap` (a field of the console capabilities), `badge` (a `NavBadgeKey` from `api/navBadges.ts`) and `tag` (`new`, `beta`). `visibleSections(caps)` / `visibleNav(caps)` drop items whose flag is not `true`, drop empty groups and sections, and render a group with one visible child as that child. `NAV` is the flat list of top-level entries. `gateOf(path)` finds the gate of a route. `flatItems` feeds the header title and the command palette. See [Navigation gating](#navigation-gating) |
 | `src/api/access.ts` | `useMyCapabilities()` (`GET /api/v1/me/capabilities`, key `accessKeys.capabilities` under `["me"]`, `staleTime` 60 s) and the `ConsoleCapabilities` type |
-| `src/app/RouteGate.tsx` | Wraps every page in the shell: a gated route the user may not open shows `NoAccess` (from `ui.tsx`) instead of the page |
+| `src/app/RouteGate.tsx` | Wraps every page in the shell: a gated route the user may not open shows `NoAccess` (from `ui/`) instead of the page |
 | `src/components/FleetNav.tsx` | Renders the sections in the sidebar: headings, counters from `useNavBadges` (`src/api/navBadges.ts`, built on the existing queries and fetched only with the matching capability), tags, tree keyboard navigation, expanded state in `localStorage` (`forge.nav.open`), the active page's groups open by themselves, flyout menus and icon dots when the sidebar is collapsed |
 | `src/components/Pins.tsx` | Pinned items: the **Pinned** sidebar section and collapsed flyout, `PinToggle` for detail headers and `usePinAction` for row menus. Hooks and types in `src/api/pins.ts` (`GET/PUT/DELETE /api/v1/me/pins`, optimistic through `useAction`); a missing endpoint hides everything |
 | `src/components/CommandPalette.tsx` | <kbd>Ctrl</kbd>+<kbd>K</kbd>: pages, actions, and nodes, services and clusters from the cached list queries (services and local names load only while it is open) |
@@ -93,8 +121,8 @@ item, extend the test in `tests/it/console_access.rs` and document the field.
 - Server state lives in TanStack Query; WebSocket events invalidate queries.
 - Hooks return complete, normalized objects. An older server without the
   endpoint, or a failed request, gives empty defaults rather than a crash
-  (see `useTraffic`, `useOnboardingNodes`, `useOnboardingConsole`,
-  `useForgeUpdate`).
+  (see `useTraffic` in `src/api/traffic.ts`, `useOnboardingNodes`,
+  `useOnboardingConsole`, `useForgeUpdate`).
 - Unsupported actions explain why (`title`) instead of disappearing.
 - Light and dark themes come from the tokens in `styles.css`; never use
   hard-coded colours. Terminal and console panels use the `term-*` tokens
@@ -172,8 +200,11 @@ item, extend the test in `tests/it/console_access.rs` and document the field.
   scale to 0.97 when pressed, and dialogs and drawers fade by `data-state`.
   Everything is off under `prefers-reduced-motion` (spinners keep turning).
 - Lists show `Skeleton` while loading, `ErrorNote` on failure and `Empty`
-  with a next step when there is nothing; mutations toast success and
-  `errorText(e)` on failure.
+  with a next step when there is nothing (`QueryState` wraps the first two);
+  mutations toast success and `errorText(e)` on failure.
+- Dense text uses the size tokens `text-2xs` (11 px: labels, ids, numbers)
+  and `text-sm-dense` (13 px: table and list text), not `text-[11px]` or
+  `text-[13px]`.
 - On solid `accent`, `ok` or `bad` fills use `text-bg`, not `text-white`: those
   colours are light in the dark theme.
 - Budget: under 200 KB of gzipped initial JavaScript (about 185 KB today);

@@ -131,7 +131,7 @@ function MergedLogs({ service, placements }: { service: TreeService; placements:
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
-        <span className="font-mono text-[11px] text-faint tabular-nums" title={`Keeps the newest ${MAX_LOG_LINES} lines`}>
+        <span className="font-mono text-2xs text-faint tabular-nums" title={`Keeps the newest ${MAX_LOG_LINES} lines`}>
           {needle ? `${shown.length}/${merged.length}` : merged.length || "—"}
         </span>
         <IconButton label="Copy" disabled={!shown.length} onClick={() => void copyText(shown.map((t) => `[${t.node}] ${stripAnsi(t.line)}`).join("\n")).then((ok) => !ok && toast(COPY_BLOCKED, "error"))}>

@@ -66,7 +66,7 @@ fn fail(msg: impl Into<String>) -> CliError {
 /// Serves one accepted connection until either side closes it.
 pub async fn connect(api: &Arc<Mutex<Api>>, tunnel_id: &str, mut sock: TcpStream) -> Result<()> {
     let _ = sock.set_nodelay(true);
-    let path = format!("/api/v1/tunnels/{}/ssh-cert", crate::admincmd::enc(tunnel_id));
+    let path = format!("/api/v1/tunnels/{}/ssh-cert", crate::support::lookup::enc(tunnel_id));
     let v = api.lock().await.post(&path, &json!({})).await?;
     let c: DirectCert =
         serde_json::from_value(v).map_err(|e| fail(format!("unexpected answer from the server: {e}")))?;

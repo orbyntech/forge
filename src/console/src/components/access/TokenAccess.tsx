@@ -65,7 +65,7 @@ export function TokenAccess({ value, onChange }: { value: ScopeGrant[]; onChange
                 <span className="min-w-0 flex-1">
                   <ScopeLabel idx={idx} scope={toRef(g.scope)} />
                 </span>
-                <span className={`shrink-0 font-mono text-[11px] tabular-nums ${g.actions.size ? "text-muted" : "text-warn"}`} title={g.actions.size ? undefined : "Pick at least one action"}>
+                <span className={`shrink-0 font-mono text-2xs tabular-nums ${g.actions.size ? "text-muted" : "text-warn"}`} title={g.actions.size ? undefined : "Pick at least one action"}>
                   {g.actions.size} action{g.actions.size === 1 ? "" : "s"}
                 </span>
                 <button type="button" onClick={() => onChange(value.filter((x) => x.scope !== g.scope))} aria-label="Remove scope" title="Remove scope" className="grid size-5 shrink-0 place-items-center rounded text-faint hover:text-bad">
@@ -101,7 +101,7 @@ function HeldActions({ user, scope, catalog, selected, onChange }: { user: strin
   if (offered.length === 0) return <p className="text-xs text-muted">You hold no actions here, so a token can't get any either. Remove this scope.</p>;
   return (
     <>
-      <p className="mb-2 text-[11px] text-faint">
+      <p className="mb-2 text-2xs text-faint">
         Only the {offered.length} action{offered.length === 1 ? "" : "s"} you hold here are offered.
       </p>
       <PermissionPicker catalog={offered} selected={selected} onChange={onChange} />

@@ -77,7 +77,8 @@ To go back to the suffix in `forge.toml`, select **Reset** or run
 `forge dns suffix reset`.
 
 :::caution
-All names change on every node within one sync pass (30 seconds). The old
+All names change on every node within one sync pass (30 seconds) and the
+10 seconds the pass spreads its sends over. The old
 names stop resolving at once. Forge containers follow on their next sync.
 Update anything that still uses the old names.
 :::

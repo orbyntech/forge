@@ -13,62 +13,13 @@
  * class on Windows (D-080). The server asks for MFA step-up and the node
  * refuses protected processes and reused PIDs.
  */
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowDown, Gauge, RefreshCw, Search, Skull, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { get, post } from "../api/client";
+import { useProcesses, useSetProcessPriority, useSignalProcess, type Proc, type SortKey } from "../api/processes";
 import { errorText, useToast } from "../app/toast";
 import { Button, Confirm, Field, Input, Modal, RowMenu, Select, Switch, type RowAction } from "./ui";
-
-type SortKey = "cpu" | "mem" | "pid" | "time" | "name";
-
-interface Proc {
-  pid: number;
-  ppid: number | null;
-  user: string;
-  /** htop letter on Linux; null on Windows. */
-  state: string | null;
-  cpu: number;
-  mem: number;
-  virt: number;
-  mem_pct: number;
-  time: number;
-  /** Start time, epoch seconds: actions name it so a reused PID is never hit. */
-  started: number;
-  /** Linux only. */
-  nice?: number | null;
-  name: string;
-  cmd: string;
-}
-
-/** What the node can do to a process (absent on older agents). */
-interface Capabilities {
-  signals: string[];
-  tree: boolean;
-  nice: boolean;
-  priority_classes: string[];
-}
-
-interface Snapshot {
-  summary: {
-    os?: string;
-    cpus: number[];
-    cpu_total: number;
-    /** Null on Windows, which has no load average. */
-    load: [number, number, number] | null;
-    mem_total: number;
-    mem_used: number;
-    swap_total: number;
-    swap_used: number;
-    tasks: number;
-    running: number;
-    uptime: number;
-  };
-  matched: number;
-  processes: Proc[];
-  actions?: Capabilities;
-}
+import { readPref, writePref } from "../app/prefs";
 
 const SIGNAL_LABEL: Record<string, string> = { term: "Send SIGTERM", kill: "Send SIGKILL", hup: "Send SIGHUP", int: "Send SIGINT" };
 const CLASS_LABEL: Record<string, string> = {
@@ -90,7 +41,8 @@ const INTERVALS: { label: string; ms: number }[] = [
 
 const KEY = "forge-proc-interval";
 
-function bytes(n: number): string {
+/** htop's compact size, `12.4K`; the panel mimics htop, so it keeps htop's units. */
+function htopBytes(n: number): string {
   const u = ["B", "K", "M", "G", "T"];
   let i = 0;
   let v = n;
@@ -108,7 +60,8 @@ function clock(secs: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function uptime(secs: number): string {
+/** htop's uptime, `3 days, 04:12:33`. */
+function htopUptime(secs: number): string {
   const d = Math.floor(secs / 86400);
   return `${d > 0 ? `${d} day${d === 1 ? "" : "s"}, ` : ""}${clock(secs % 86400)}`;
 }
@@ -148,8 +101,7 @@ function SignalDialog({ pending, windows, onClose, onDone, serverId }: { pending
   const toast = useToast();
   const [tree, setTree] = useState(pending.tree);
   const p = pending.proc;
-  const m = useMutation({
-    mutationFn: () => post<{ affected?: number[] }>(`/api/v1/servers/${serverId}/processes/${p.pid}/signal`, { start_time: p.started, signal: pending.signal, tree }),
+  const m = useSignalProcess(serverId, {
     onSuccess: (r) => {
       const n = r.affected?.length ?? 1;
       toast(windows ? `${pending.signal === "kill" ? "Ended" : "Asked to close"} ${n === 1 ? p.name : `${n} processes`}` : `Sent SIG${pending.signal.toUpperCase()} to ${n === 1 ? p.name : `${n} processes`}`);
@@ -165,7 +117,7 @@ function SignalDialog({ pending, windows, onClose, onDone, serverId }: { pending
       title={title}
       confirmLabel={title}
       busy={m.isPending}
-      onConfirm={() => m.mutate()}
+      onConfirm={() => m.mutate({ pid: p.pid, body: { start_time: p.started, signal: pending.signal, tree } })}
       body={
         <div className="space-y-3">
           <p>
@@ -193,8 +145,7 @@ function PriorityDialog({ proc, windows, classes, onClose, onDone, serverId }: {
   const [cls, setCls] = useState("normal");
   const n = Number(nice);
   const valid = windows ? classes.includes(cls) : Number.isInteger(n) && n >= -20 && n <= 19 && nice.trim() !== "";
-  const m = useMutation({
-    mutationFn: () => post(`/api/v1/servers/${serverId}/processes/${proc.pid}/priority`, windows ? { start_time: proc.started, class: cls } : { start_time: proc.started, nice: n }),
+  const m = useSetProcessPriority(serverId, {
     onSuccess: () => {
       toast(windows ? `${proc.name}: priority ${CLASS_LABEL[cls] ?? cls}` : `${proc.name}: nice ${n}`);
       onDone();
@@ -224,7 +175,7 @@ function PriorityDialog({ proc, windows, classes, onClose, onDone, serverId }: {
         )}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!valid || m.isPending} onClick={() => m.mutate()}>
+          <Button variant="primary" disabled={!valid || m.isPending} onClick={() => m.mutate({ pid: proc.pid, body: windows ? { start_time: proc.started, class: cls } : { start_time: proc.started, nice: n } })}>
             Apply
           </Button>
         </div>
@@ -236,7 +187,7 @@ function PriorityDialog({ proc, windows, classes, onClose, onDone, serverId }: {
 export function ProcessPanel({ serverId, online, canManage = false }: { serverId: string; online: boolean; canManage?: boolean }) {
   const [sort, setSort] = useState<SortKey>("cpu");
   const [interval, setIntervalMs] = useState<number>(() => {
-    const v = Number(typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : NaN);
+    const v = Number(readPref(KEY) ?? NaN);
     return INTERVALS.some((i) => i.ms === v) ? v : 5000;
   });
   const [filter, setFilter] = useState("");
@@ -255,22 +206,10 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
     return () => clearTimeout(t);
   }, [filter]);
   useEffect(() => {
-    try {
-      localStorage.setItem(KEY, String(interval));
-    } catch {
-      /* not persisted */
-    }
+    writePref(KEY, String(interval));
   }, [interval]);
 
-  const q = useQuery({
-    queryKey: ["processes", serverId, sort, remoteFilter],
-    queryFn: () =>
-      get<Snapshot>(`/api/v1/servers/${serverId}/processes?sort=${sort}&limit=150&filter=${encodeURIComponent(remoteFilter)}`),
-    enabled: online && visible,
-    refetchInterval: online && visible ? interval : false,
-    placeholderData: (prev) => prev,
-    retry: false,
-  });
+  const q = useProcesses(serverId, sort, remoteFilter, online && visible ? interval : false);
   const data = q.data;
 
   const rows = useMemo(() => {
@@ -330,8 +269,8 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
         <div>
           {s && (
             <>
-              <Meter label="Mem" pct={s.mem_total ? (s.mem_used * 100) / s.mem_total : 0} text={`${bytes(s.mem_used)}/${bytes(s.mem_total)}`} />
-              <Meter label="Swp" pct={s.swap_total ? (s.swap_used * 100) / s.swap_total : 0} text={`${bytes(s.swap_used)}/${bytes(s.swap_total)}`} />
+              <Meter label="Mem" pct={s.mem_total ? (s.mem_used * 100) / s.mem_total : 0} text={`${htopBytes(s.mem_used)}/${htopBytes(s.mem_total)}`} />
+              <Meter label="Swp" pct={s.swap_total ? (s.swap_used * 100) / s.swap_total : 0} text={`${htopBytes(s.swap_used)}/${htopBytes(s.swap_total)}`} />
               <div className="mt-1 space-y-0.5 pl-9 font-mono text-[11.5px] leading-5">
                 <div>
                   <span className="text-accent">Tasks:</span> <b>{s.tasks}</b>; <span className="text-ok">{s.running}</span> running
@@ -346,7 +285,7 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
                   </div>
                 )}
                 <div>
-                  <span className="text-accent">Uptime:</span> {uptime(s.uptime)}
+                  <span className="text-accent">Uptime:</span> {htopUptime(s.uptime)}
                 </div>
               </div>
             </>
@@ -363,7 +302,7 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter by name, command or user"
             aria-label="Filter processes"
-            data-bare className="h-8 w-full bg-transparent text-[13px] outline-none placeholder:text-faint"
+            data-bare className="h-8 w-full bg-transparent text-sm-dense outline-none placeholder:text-faint"
           />
         </div>
         <div className="w-32">
@@ -419,8 +358,8 @@ export function ProcessPanel({ serverId, online, canManage = false }: { serverId
                 {has("state") && <td className={`px-1.5 py-0.5 text-center ${p.state === "R" ? "text-ok" : p.state === "D" || p.state === "Z" ? "text-bad" : "text-muted"}`}>{p.state ?? ""}</td>}
                 <td className={`px-1.5 py-0.5 text-right tabular-nums ${p.cpu >= 50 ? "text-bad" : p.cpu >= 10 ? "text-warn" : ""}`}>{p.cpu.toFixed(1)}</td>
                 <td className="px-1.5 py-0.5 text-right tabular-nums">{p.mem_pct.toFixed(1)}</td>
-                <td className="px-1.5 py-0.5 text-right tabular-nums text-muted">{bytes(p.virt)}</td>
-                <td className="px-1.5 py-0.5 text-right tabular-nums">{bytes(p.mem)}</td>
+                <td className="px-1.5 py-0.5 text-right tabular-nums text-muted">{htopBytes(p.virt)}</td>
+                <td className="px-1.5 py-0.5 text-right tabular-nums">{htopBytes(p.mem)}</td>
                 <td className="px-1.5 py-0.5 text-right tabular-nums text-muted">{clock(p.time)}</td>
                 <td className="max-w-0 truncate px-1.5 py-0.5" title={p.cmd}>
                   <span className="font-semibold">{p.name}</span>

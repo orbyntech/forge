@@ -243,6 +243,11 @@ Sites, all under `src/forge/crates/apps/forge-server/src/`:
 - `api/passkeys.rs:201`
 - `api/storage.rs` is gone (Object Storage removed, D-180).
 
+The agent has the same pattern: `src/forge/crates/apps/forge-agent/src/processes.rs:41`
+keeps one process-wide `Mutex<Sampler>` for the process list. Every agent in
+one process (fleet-sim runs hundreds) shares it, so their scans queue behind
+each other. It belongs on the agent, like `metrics::Sampler`.
+
 ### Example
 
 Two test servers in one binary both write node facts into the map in
@@ -256,7 +261,8 @@ Move each registry into a field on `Services`, as `telemetry`, `tunnels` and
 ### Done when
 
 `grep -rn "static .*OnceLock" src/forge/crates/apps/forge-server/src` shows no per-server
-state (constants and compiled regexes may stay).
+state (constants and compiled regexes may stay), and the agent's process
+sampler is a field of `Agent`.
 
 ---
 
@@ -449,10 +455,24 @@ sampled otherwise.
 - The `Ws` extractor runs `list_workspaces` on every request (`auth.rs:401`).
 - Many handlers return ad hoc `serde_json::Value` (`clusters.rs:40-44`),
   which weakens the typed OpenAPI work (D-077). See R3.
+- **`GET /api/v1/servers` has no limit** (measured 2026-12-05, `develop` at
+  `019d02d`, 1,000 `fleet-sim` agents on the P1 machine). One call returns
+  every node, 1.1 MB, and takes about 430 ms with 1.4 cores busy, whether
+  `fleet-sim` or a separate client calls it. The cost is linear in the fleet
+  (p50 25 ms at 50 agents, 439 ms at 1,000). Of the handler's time, about half
+  is Cedar (`Caller::can_many`: `evaluate_many`, the merged entity set and
+  `resolve_many`), about 28 % `list_servers` (row decoding through sqlx's
+  `Any` driver), 13 % `all_facts`, and the rest live facts and serialising.
+  No query runs per row and no index is missing. The console's sidebar polls
+  this endpoint, so a real fleet pays it continually.
+- The per-row authorization check stays (maintainer, 2026-12-06): every node
+  in the answer is checked. Paging makes it cheap, because only one page of
+  rows is checked per call.
 
 ### Fix
 
-- One `Page` query type and one response envelope.
+- One `Page` query type and one response envelope. `/servers` takes it too,
+  with the console asking for one page.
 - Cache the workspace id in `Services`.
 - Add a test that walks `openapi::ROUTES` and asserts each mutating route
   writes an audit row.
@@ -508,6 +528,13 @@ CI runs the store tests on both SQLite and PostgreSQL.
   `src/forge/crates/adapters/forge-ssh/src/ca.rs:88` read the system time
   directly (the `forge-s3` case is gone). Elsewhere the server uses
   `clock.now()` 298 times. See also R6 (`now_ms`).
+  The sign-in limiters read `Instant` too, so their windows cannot be
+  tested: `LoginThrottle` (`throttle.rs`: sign-in, device codes, step-up),
+  `rate_limit::Windows` (`rate_limit.rs`: password-reset requests and
+  system-email test sends) and the failure counters in `challenge.rs` and
+  `captcha.rs`. They take the `Clock` port in C5, not during S5's moves.
+  Per-session limits, such as one step-up throttle per user across
+  sessions, can then be unit tested with `ManualClock`.
 - **Large pure module.** `forge-core/src/files.rs` is 1,532 lines of path
   policy. It is pure, so acceptable; it could become a module tree.
 
@@ -561,6 +588,14 @@ For the module you migrated: no `Result<_, String>` remains, and the server
 returns a specific error code for at least not-found and denied.
 
 Count with: `grep -rn "Result<[^>]*, String>" src --include=*.rs --exclude-dir=target | wc -l`.
+
+**Status (track 2, 2026-12-08):** agent part done in code: `forge-agent`
+has `AgentError` (`error.rs`) with the kinds of step 1, and every module
+uses it (#260, #267, #274, #279, #283, #286 and the follow-up). What is left
+keeps `String` on purpose: the `CommandExecutor` trait (`forge-server`'s
+tests implement it) and the wire text. Open: step 2 (a not-found and denied
+`RefusalCode` in `forge-proto`, mapped by the server), which is track 1's,
+and the `forge-catalog` validators, whose callers are in `forge-server`.
 
 ---
 
@@ -650,6 +685,15 @@ appears once.
   crate or a module of `forge-core`. Ask before adding a crate.
 - In the CLI, treat a missing required field as an error.
 
+### Status (Dec 2026, CLI side)
+
+The CLI builds about 60 request bodies from shared `forge-api-types` structs
+(D-216), each pinned by a test first; `json!` in `forge-cli` fell from 367 to
+296. Bodies with user-typed ids wait for the maintainer
+(`refactor-parked.md`, "Track 2: R3 CLI bodies with typed ids"); bodies with
+forge-catalog types, two shapes or non-plain data are listed there too.
+Response types are not shared yet.
+
 ### Done when
 
 For the endpoint group you converted: handlers return `Json<T>`, the OpenAPI
@@ -732,25 +776,20 @@ Largest files (lines):
 
 | Lines | File |
 | --- | --- |
-| 2112 | `src/forge/crates/apps/forge-agent/src/apps.rs` |
-| 2043 | `src/forge/crates/protocol/forge-catalog/src/sites.rs` |
-| 2035 | `src/forge/crates/apps/forge-cli/src/notifycmd.rs` |
-| 1941 | `src/forge/crates/services/forge-alerts/src/notify.rs` |
-| 1933 | `src/forge/crates/protocol/forge-catalog/src/compose_native.rs` |
-| 1601 | `src/forge/crates/apps/forge-agent/src/self_update.rs` |
-| 1558 | `src/forge/crates/apps/forge-agent/src/health.rs` |
-| 1540 | `src/forge/crates/protocol/forge-catalog/src/apps.rs` |
 | 1532 | `src/forge/crates/domain/forge-core/src/files.rs` |
-| 1521 | `src/forge/crates/apps/forge-agent/src/health_exec.rs` |
-| 1511 | `src/forge/crates/apps/forge-cli/src/cmds.rs` |
 
 `forge-files/src/lib.rs` (1,456) was split into a folder per use case in
 refactor step C1.
 
 The files in the review's table that dropped out are still large:
-`filescmd.rs` 1,355, `agent/files/mod.rs` 1,380, `api/files.rs` 1,281,
-`forge-catalog/src/lib.rs` 1,259, `api/tunnels.rs` 1,357, `tunnelcmd.rs`
-1,279, `api/mcp.rs` 1,190. `api/storage.rs` is gone (D-180).
+`filescmd.rs` 1,355, `agent/files/mod.rs` 1,380,
+`forge-catalog/src/lib.rs` 1,259, `tunnelcmd.rs` 1,279, `api/mcp.rs` 1,190. `api/storage.rs` is gone (D-180).
+
+Done in C2 (track 2, Dec 2026): `forge-cli`, `forge-catalog` and
+`forge-file-gateway` have no file over 500 production lines; each oversized
+file is a folder with one file per concern. `filescmd::run` now dispatches the
+`roots`, `trash` and `sftp` arms to their own files, and `integration` is one
+match per group file. `forge-agent`'s files are split in S14.
 
 Longest functions (approximate):
 
@@ -762,9 +801,9 @@ Longest functions (approximate):
 | 434 | `forge-cli/src/rescmd.rs:947 services` | Not read (the review's `rescmd.rs apps` no longer exists) |
 | 393 | `forge-server/src/api/mod.rs:140 router` | Route table; leave |
 | 335 | `forge-server/src/install/mod.rs:237 render_script` | Not read |
-| 311 | `forge-server/src/main.rs:311 main` | Not read |
+| 311 | `forge-server/src/main.rs:46 main` | Not read |
 | 263 | `forge-catalog/src/apps.rs:650 validate` | Not read |
-| 209 | `forge-cli/src/cmds.rs:591 nodes` | Not read |
+| 209 | `forge-cli/src/cmds/nodes.rs:133 nodes` | Not read |
 | 199 | `forge-cli/src/tunnelcmd.rs:385 resolve` | Not read |
 | 198 | `forge-server/src/service_ports.rs:115 catalogue` | Not read |
 
@@ -844,6 +883,33 @@ removes that class of mistake.
 - Replace `now_ms` with the `Clock` port in the server; in the agent and CLI,
   keep one helper per crate.
 
+### Progress
+
+- `server_ref`, `ws_ref` and `cluster_ref`: replaced by `EntityRef::server`,
+  `EntityRef::workspace` and `EntityRef::cluster` (`forge-core/src/entity_refs.rs`).
+- `enc`: one definition in `forge-cli/src/encode.rs` (not `api.rs`, which is
+  over the size limit); the agent keeps its own.
+- `write_private`: one per crate. The agent's two copies (`fabric.rs`, the
+  stricter `stacks.rs` one) became `forge-agent/src/private_file.rs`, which
+  every agent caller uses. The other crates keep their own: their contracts
+  differ (`create_new` for keys, truncate for config), and sharing one would
+  point adapters at a service crate.
+- `sha256_hex`: forge-server's wrapper is gone; it calls `forge_sdk` directly.
+- `valid_name`: renamed by what each checks: `valid_cluster_name`,
+  `valid_tenancy_name` (tenants and environments), `valid_project_name`,
+  `valid_service_account_name`, `valid_context_name` (CLI),
+  `valid_dns_name` and `valid_check_name` (catalog), `valid_windows_name`
+  (agent). The rules differ on purpose, so none are shared.
+- `now_ms`: one per crate (`forge-agent/src/node_analytics.rs`,
+  `forge-cli/src/api.rs`). The server's onboarding log takes the time from the
+  `Clock` port, as does the node bootstrap job's log, which read the system
+  clock inline.
+- `internal`: `ApiError::internal` (logs, answers "internal error") replaces the
+  `service_ports` and `tunnels/targets` copies; `access.rs` calls
+  `DomainError::internal`. The stacks API's helper shows the error to the
+  client, a different contract, so it is now `internal_with_detail`.
+- `load_or_create`: already one per crate (seven crates).
+
 ### Done when
 
 Each helper in the table has one definition per crate at most, and
@@ -906,10 +972,10 @@ counted.
   108 workarounds across 37 files of the form
   `.unwrap_or_else(|e| panic!("{e}"))` or `.unwrap_or_else(|| unreachable!())`
   (search `unwrap_or_else\(\|[a-z_]*\| *(panic|unreachable)!`; every
-  sampled hit is test code). Most are in `forge-cli/src/notifycmd.rs` (24),
+  sampled hit is test code). Most are in `forge-cli/src/notifycmd/tests.rs` (24),
   `forge-server/src/install/mod.rs:765-946` (15), `forge-cli/src/silencecmd.rs`
   (8), `forge-server/src/challenge.rs:141-195` (7),
-  `api/schema_types.rs:237-276` (4) and `api/mcp.rs:1112-1165` (4).
+  `api/schema_types.rs:237-276` (4) and `api/mcp/tests.rs:39-84` (4).
 
 ### Fix
 
@@ -1009,6 +1075,17 @@ log misses half.
 - `ApiError::throttled()` and `ApiError::step_up_required()` constructors
   beside the existing `bad_request` and `not_found`.
 
+### Progress
+
+- Done in C3. `forge-core/src/audit_actions.rs` holds the 176 audit action
+  names used by `forge-server`, `forge-files`, `forge-file-gateway` and
+  `forge-plugin-host`; every call site uses the constant. The two older
+  constants for the same strings (`AUDIT_REMOVED`, `AUDIT_DEPLOY`) are now
+  aliases of it.
+- `forge-server/src/error_codes.rs` holds the 50 API error codes;
+  `ApiError::throttled` and `ApiError::step_up_required` replace the repeated
+  `ApiError::new(…, "throttled" | "step_up_required", …)` calls.
+
 ### Done when
 
 Audit action names and error codes are each defined once.
@@ -1025,7 +1102,7 @@ Audit action names and error codes are each defined once.
 `api/idempotency.rs:272` checks `"/api/v1/api-keys/token"`. The real routes
 are `/api-keys` and `/api-keys/{id}` (`api/mod.rs:361-362`). The test passes
 only because the path contains the substring `token`. Secret-bearing routes
-are identified by substring (`"token"`, `"grant"`, `"reveal"`), not by a
+were identified by substring (`"token"`, `"grant"`, `"reveal"`), not by a
 marker on the route.
 
 ### Fix
@@ -1036,8 +1113,26 @@ the same change.
 
 ### Done when
 
-The test fails if a route that returns a `secret` field is replayable or
-compressible.
+The test fails if a route that returns a `secret` field is compressible, or
+if a reveal, sign-in or token path is stored for `Idempotency-Key` replays.
+A one-time secret returned at creation (a new API, log or webhook key, an SSH
+certificate) is still stored, sealed with the vault key, for its owner's
+replay (D-074).
+
+### Progress
+
+Done. `secret_bearing_routes_are_never_compressed` walks every route in the
+OpenAPI document, follows typed answers into their schemas for secret field
+names, and checks a declared `SECRET_ROUTES` list (each entry must be a real
+route) for answers the schema does not show. It found four routes sent
+compressed: `POST /api-keys`, `POST /webhooks`, `POST /webhooks/{id}/rotate`
+and `POST /tunnels/{id}/ssh-cert`. They (and `/log-keys`) are now never
+compressed (`NO_COMPRESSION_REPLAYABLE`). They stay replayable: a one-time
+secret is stored sealed for its owner by design (D-074, covered by the
+`idempotency` integration test); the Done-when above says so.
+`secret_bearing_paths_are_not_stored` now names real routes. A marker in
+`build_routes.rs` was not added: most of these answers are untyped, so the
+list is the marker until C4 types them.
 
 ---
 
@@ -1117,6 +1212,32 @@ Fix when you are in the file.
   `container_exec.rs:293`). `ServiceAccount.created_by`
   (`forge-core/src/permissions.rs:144`) is a `String` where a typed id
   exists.
+
+### Progress
+
+Done for the items that are fixes; the rest are recorded here for later.
+
+- Fixed: the misplaced cancel comment in `agent.rs`; the cancel map
+  recovers a poisoned lock (`PoisonError::into_inner`) instead of reporting
+  `cancelled: false`; `u32_col` returns an error for an out-of-range value
+  instead of clamping; `org` parameters renamed `workspace` (ports, store,
+  `Caller::audit*`); `Tunnels::expect` renamed `expect_dial`.
+- Already done before R13: the dead-code allows carry reasons;
+  `NodeRole::parse` and `AgentStatus::parse` return `Option` and unknown
+  values are errors (`enum_col`).
+- Left for later, each needing more than a local edit: unbounded channels and
+  dropped `tokio::spawn` handles (behaviour under load; C4 or a later pass),
+  the legacy migration paths in `apps.rs` (retiring them needs a supported
+  upgrade floor), duplicated list queries per workspace filter (R12), typed
+  `ServiceAccount.created_by` (C4).
+- `revoke_token` keeps `UserManage` (maintainer, 2026-12-04): revoking a
+  token must not need MFA, and `access.manage` is under the MFA guardrail. A
+  comment on the authorize line says so. Built-in roles hold both actions
+  (platform and workspace admins). A custom access profile can hold
+  `access.manage` without `user.manage`, and can then issue a token it cannot
+  revoke. Reported; roles and policies unchanged.
+- The token audit details are tracked separately (`token` kept, the duplicate
+  `token_id` dropped from the create record).
 
 ---
 
@@ -1589,38 +1710,38 @@ Update this table in the pull request that finishes an item.
 | ID | Item | Severity | Status |
 | --- | --- | --- | --- |
 | A1 | Business logic in handlers; concrete store exposed | High | Open |
-| A2 | Typed `NodeCommand` | High | Open |
+| A2 | Typed `NodeCommand` | High | Partly done: the server builds every node command as a typed `NodeCommand` (same JSON); typed authorization, wait budgets and idempotent re-dispatch are parked (`refactor-parked.md`) |
 | A3 | Process-global state | Medium | Open |
-| A4 | Stringly-typed model and errors | Medium | Open |
+| A4 | Stringly-typed model and errors | Medium | In progress: `StepUpRequired` replaces the `mfa_required:` prefix, a typed `SignIn` replaces the `apikey:` prefix; typed `FabricSpec`/`SiteSpec` in the model wait for S13 |
 | A5 | Port gaps | Medium | Open |
 | A6 | Two grant models | Medium | Open |
 | A7 | Settings registry | Medium | Open |
 | A8 | Pagination and handler consistency | Medium | Open |
 | A9 | PostgreSQL tests in CI | Medium | Open |
 | A10 | Smaller structural items | Low | Open |
-| R1 | String errors in the agent | High | Open |
-| R2 | String actions, statuses, OS | High | Open |
-| R3 | Untyped JSON responses and CLI | High | Open |
-| R4 | Swallowed store errors | High | Open |
+| R1 | String errors in the agent | High | In progress: forge-agent `Result<_, String>` 367 to 4 and `map_err(to_string)` 115 to 0; the executor is typed; forge-catalog open; new refusal codes on the wire are parked until after the refactor (#294) |
+| R2 | String actions, statuses, OS | High | In progress: stack node status, stack job op and action, deploy slot state and update policy are serde enums with an `Other` fallback; view states are typed with their area in S7 to S9 |
+| R3 | Untyped JSON responses and CLI | High | In progress: no serialise-then-patch left outside `alerts.rs`; shared bodies in `forge-api-types` (D-216); the remaining `Json<Value>` handlers are typed in S7 to S12; the CLI side is in track 2 |
+| R4 | Swallowed store errors | High | Done (C3) |
 | R5 | Oversized functions | Medium | Open |
-| R6 | Duplicated helpers | Medium | Open |
+| R6 | Duplicated helpers | Medium | Done (C3) |
 | R7 | Blocking I/O in async | Medium | Open |
 | R8 | Lint policy | Medium | Done (the 108 `panic!`-style test workarounds remain; plain `unwrap()` now works in tests) |
 | R9 | Test sleeps and helpers | Medium | Open |
-| R10 | Audit and error-code constants | Medium | Open |
-| R11 | Idempotency test on a non-existent route | Medium | Open |
+| R10 | Audit and error-code constants | Medium | Done (C3) |
+| R11 | Idempotency test on a non-existent route | Medium | Done (C3) |
 | R12 | Per-row queries | Medium | Open |
-| R13 | Low-impact Rust items | Low | Open |
-| U1 | ESLint | High | Open |
-| U2 | UI tests | High | Open |
-| U3 | Data layer | High | Open |
-| U4 | Oversized components | High | Open |
-| U5 | Generated types | High | Open |
-| U6 | Loading and error states | Medium | Open |
-| U7 | Hook bugs | Medium | Open |
-| U8 | Interaction and accessibility | Medium | Open |
-| U9 | Duplicated UI helpers | Medium | Open |
-| U10 | Low-impact UI items | Low | Open |
+| R13 | Low-impact Rust items | Low | Done (C3) |
+| U1 | ESLint | High | Done; CI runs `npm run lint` and `npm test` (#307) |
+| U2 | UI tests | High | In progress: 77 tests (pure logic, live socket, DNS wire helpers, formats, fabric subnet maths, the New container draft); browser smoke tests open (need a browser runner and a lab) |
+| U3 | Data layer | High | Done: every query and mutation is a hook in `src/api/` (passkeys, routing, ingress profile save and apply, traffic, node runtime and the cluster Containers tab were the last); keys come from `src/api/keys.ts` or the area's `…Keys` object, and no component writes a key array; stack mutations on the shared `useAction` (`successOnly`) |
+| U4 | Oversized components | High | Done: FileExplorer 567 to 270 lines, `Dns.tsx` 371 to 226, NewContainer 497 to 344 with a `ContainerDraft`, AddNode's Assisted about 300 to 120 lines (step components on its `useForm` object in `components/onboarding/`), RenameNodeDialog without its reset effect, dialogs mount only while open; not checked in a running app (no lab) |
+| U5 | Generated types | High | Parked (`refactor-parked.md`); clashing type names renamed |
+| U6 | Loading and error states | Medium | In progress: list error notes, Endpoints lookup errors, shared `QueryState` (Plugins, Registries, Clusters, Endpoints, Vault, SFTP access; the other chains render differently and keep their markup); the retry default parked (`refactor-parked.md`) |
+| U7 | Hook bugs | Medium | Done |
+| U8 | Interaction and accessibility | Medium | Done: keyboard-openable rows, stable row keys, shared `TypedConfirm`, `Button`/`IconButton` default `type="button"` after marking the 54 submit buttons, `Boundary` around tab panels and shell drawers |
+| U9 | Duplicated UI helpers | Medium | Done: shared formatters, `errorText`, `usePref` and `Meter` (three bars with different markup stay) |
+| U10 | Low-impact UI items | Low | Done: tone type, js-yaml types, categories, sidebar width, `text-2xs`/`text-sm-dense` tokens, `ui/` folder, SettingsSections and AgentUpdates in feature folders, typed SearchSelect `onChange`; the agent file's text sizes parked |
 
 ## Container platform (feat/container-platform), left for later
 
@@ -1636,3 +1757,98 @@ Found by the branch's quality review. These are not bugs, just debt to pay down 
 - **Unbounded lists:** add clamped `limit` parameters to the registry and webhook lists.
 
 - **CODE-02, no compare-and-set on `put_service`:** `ServiceRepository::put_service` overwrites the whole row. Two writers (a webhook tag change and a console edit, or the webhook's compensating restore after a failed deploy) can lose each other's change. Add a version or `updated_at` precondition (`UPDATE … WHERE id = $1 AND updated_at = $2`) and return a conflict when it does not match.
+
+## Developer machines, left for later
+
+- **The docs build fails locally on CPUs without AVX2 (2026-12-06).**
+  `npm run build` in `docs/` stops at the search-index step: the prebuilt
+  `@pagefind/linux-x64` binary exits with `Illegal instruction` on an Intel
+  Xeon E5-2620 v2 (Ivy Bridge, no AVX2). CI's runners have AVX2, so the
+  published site and its search are built normally; only a local full build
+  on such a machine fails. Options when it matters: build the docs in CI
+  only on such machines, or skip the index locally (Pagefind's own
+  toolchain built from source would also work).
+
+## fleet-sim findings, left for later (2026-12-05)
+
+Found while getting `fleet-sim` to 1,000 agents on Linux. Not fixed yet:
+
+- **Server CPU grows faster than the fleet: diagnosed 2026-12-06.** With
+  1,000 agents, per-second CPU sat near 1 % and spiked to 100 to 340 % for
+  3 to 4 s every 25 s. Cause: a push to every node (the names sync, a
+  restart) ends all held polls at once, and a fixed 25 s hold kept the fleet
+  polling in step; spreading the agents' start did not help, turning the
+  names sync off did. The hub now holds each poll for a random 20 to 25 s
+  (D-214), and a names pass spreads its sends over the 10 s change gap and
+  each node's repair resend over 10 to 12 minutes (#188). Each node is still sent the whole fleet's list while a fleet
+  enrolls (O(N²)); the list is serialised once per pass, and signing once per
+  list is ruled out, because the signature binds the command to its node.
+- **Agent-side spreading, open (needs an agent release).** Two further ways
+  to keep a fleet from polling in step, both waiting for an agent release:
+  the agent waits a random 0 to 2 s before polling again after an answer that
+  carried commands (adds up to 2 s to the next command), and the agent
+  spreads its first reconnect after a failure over the hold instead of 0 to
+  1 s (helps only after a server restart).
+- **Heartbeat cost at scale (diagnosed 2026-12-06, not for now).** At
+  1,000 agents the server handles about 44 heartbeats a second (20 to 25 s
+  holds) at 40 to 45 % of one core: about 10 to 14 ms of CPU each. A 30 s
+  perf profile of a steady stretch, names sync off: SQLite 54 % (it runs on
+  sqlx's worker thread, so callers are not attributed), HTTP/2 16 %, TLS
+  5 %, the signed server-key announcement 3 %. Per heartbeat the handler
+  makes one or two revocation reads, one node-row read, one last-seen write,
+  one batched `latest_for` read of the node's seven measurements (5 % on the
+  async side) and usually one write transaction of up to 14 statements for
+  them (7 %). Counting over 678 heartbeats from 50 agents: `node.load.per_cpu`
+  passes its 1 % deadband on 90 % of beats, `node.cpu.percent` on 14 %, and
+  every key is rewritten for freshness about every second beat; uptime is
+  written only by that refresh. Load per CPU now has an absolute 0.05 band
+  (it came after the published benchmark). The other options, for later:
+  - stretch the freshness refresh (S): node measurements are fresh for three
+    holds and rewritten once less than half is left, so every key is written
+    about every second beat; a longer window, or a refresh closer to expiry,
+    writes less often. A node's values then go unknown later when it keeps
+    heartbeating without measurements (going offline still clears them at
+    once);
+  - keep each node's latest measurements in memory in the recorder (M): no
+    read before each write; assumes this server is the only writer of those
+    rows (this replaces the earlier `record_from_agent` item);
+  - batch the per-heartbeat writes (M to L): last-seen and measurement rows
+    for the whole fleet in one transaction a second instead of about 88; a
+    crash loses up to a second of them;
+  - cache revocation and node-row lookups in memory (M): two to three reads
+    fewer per heartbeat; a revocation must invalidate the cache at once, so
+    it needs a security review.
+- **The real agent's idle CPU rose (not investigated).** In the 2026-12-06
+  benchmark the real `forge-agent` process idled at 0.49 % of one core (three
+  runs, 0.46 to 0.54 %), against 0.12 to 0.14 % on 2026-12-05. Still below
+  the 1 % target. Recorded only, as performance work stopped.
+- **S4 cleared on the idle CPU peak; memory rose (2026-12-07, recorded
+  only).** The 1,000-agent idle peak after S4 was 175 % (144 to 182 %,
+  three runs), against 123 % in `BENCHMARKS.md`. An A/B on the same machine
+  and settings put the commit before S4 (`8ee9839`) at 151 % (141 to
+  192 %), so S4 did not change it: the busiest second is noisy, and the
+  published 123 % no longer reproduces on this machine. Resident memory did
+  move: 215 MB (210 to 220) after S4 against 201 MB (192 to 201) before,
+  every run above every earlier one. Not investigated, as performance work
+  stopped.
+- **Simulated agents fight over the node's fixed log ports.** Every agent in
+  the `fleet-sim` process tries to open the node log receivers (5514 and 12201,
+  UDP and TCP) and the log listener (5341). Only the first can bind, so a
+  500-agent run logs about 500 "address already in use" warnings per port.
+  Give simulated agents no fixed ports, as #177 did for the process list.
+
+## Product follow-ups, after the refactor
+
+These are features, not refactor debt. They wait until the refactor is
+finished (decided by the maintainer, 2026-12-08, D-215).
+
+- **Show elevated keys when MFA is turned on.** Turning `require_mfa` on
+  leaves existing elevated API keys and service-account tokens working
+  without a second factor, including ones made while MFA was off. When an
+  administrator turns MFA on, show them the elevated keys and tokens that
+  exist, and audit that they were shown.
+- **Recent step-up for every MFA-guarded action.** An MFA-verified session
+  (an authenticator code or a passkey at sign-in or step-up) passes
+  MFA-guarded actions for its whole lifetime; only node revoke and remove ask
+  an authenticator-app user for a fresh code. Require a recent step-up for
+  all MFA-guarded actions, for passkeys and authenticator apps alike.

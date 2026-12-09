@@ -28,11 +28,11 @@ export function ServiceTable({ apps, environments }: { apps: Service[]; environm
         return (
           <tr key={a.id} className="hover:bg-panel-2/60">
             <Td className="max-w-[360px] py-1.5">
-              <Link to="/services/$serviceId" params={{ serviceId: a.id }} className="block truncate text-[13px] font-medium hover:text-accent" title={a.name}>
+              <Link to="/services/$serviceId" params={{ serviceId: a.id }} className="block truncate text-sm-dense font-medium hover:text-accent" title={a.name}>
                 {a.name}
               </Link>
               {detail && (
-                <div className="truncate font-mono text-[11px] text-faint select-all" title={detail}>
+                <div className="truncate font-mono text-2xs text-faint select-all" title={detail}>
                   {detail}
                 </div>
               )}
@@ -67,7 +67,7 @@ export function ServiceTable({ apps, environments }: { apps: Service[]; environm
               ) : (
                 <span className="inline-flex items-center gap-2">
                   <Status value={up === inst.length ? "online" : up > 0 ? "running" : "offline"} />
-                  <span className="font-mono text-[11px] text-muted tabular-nums">
+                  <span className="font-mono text-2xs text-muted tabular-nums">
                     {up}/{inst.length} active
                   </span>
                 </span>

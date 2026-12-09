@@ -166,7 +166,7 @@ export function CreateBasics({
 export function EditBasics({ service, environment, project, cluster, nodeNameOf }: { service: Service; environment?: Environment; project?: Project; cluster?: Cluster; nodeNameOf: (id: string) => string }) {
   const placed = service.instances;
   return (
-    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
+    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm-dense">
       <dt className="text-muted">Name</dt>
       <dd className="min-w-0 truncate font-mono text-xs" title="Names are fixed: they are part of the unit, container and file names on the nodes.">
         {service.name}

@@ -1,25 +1,13 @@
 import { Link, useSearch } from "@tanstack/react-router";
-import { Activity, Box, Boxes, Code2, Database, GitBranch, Globe, HardDrive, LayoutGrid, List, MessagesSquare, Network, Sparkles, Wrench, type LucideIcon } from "lucide-react";
+import { Box, LayoutGrid, List, Sparkles, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useCatalog, useInstallations } from "../api/hooks";
 import type { CatalogPackage, PackageCategory } from "../api/types";
 import { InstallWizard } from "../components/InstallWizard";
+import { CATEGORIES, categoryIcon } from "../components/packageCategories";
 import { Badge, Button, Empty, ErrorNote, PageHeader, SearchInput, Skeleton } from "../components/ui";
-
-export const CATEGORIES: { id: PackageCategory; label: string; icon: LucideIcon }[] = [
-  { id: "runtimes", label: "Runtimes", icon: Code2 },
-  { id: "web", label: "Web servers", icon: Globe },
-  { id: "databases", label: "Databases", icon: Database },
-  { id: "storage", label: "Object storage", icon: HardDrive },
-  { id: "containers", label: "Containers", icon: Boxes },
-  { id: "messaging", label: "Messaging", icon: MessagesSquare },
-  { id: "monitoring", label: "Monitoring", icon: Activity },
-  { id: "devops", label: "DevOps", icon: GitBranch },
-  { id: "dns", label: "DNS", icon: Network },
-  { id: "tools", label: "Tools", icon: Wrench },
-];
-export const categoryIcon = (c: PackageCategory) => CATEGORIES.find((x) => x.id === c)?.icon ?? Box;
+import { usePref } from "../app/prefs";
 
 const VIEW_KEY = "forge.appstore.view";
 
@@ -29,7 +17,7 @@ function RailItem({ active, onClick, icon: Icon, label, n }: { active: boolean; 
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition lg:w-full ${active ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
+      className={`flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm-dense transition lg:w-full ${active ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
     >
       <Icon className="size-4 shrink-0" />
       <span className="flex-1 truncate">{label}</span>
@@ -47,22 +35,8 @@ export function AppStore() {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<PackageCategory | "all">("all");
   const [chosen, setChosen] = useState<CatalogPackage | null>(null);
-  const [view, setViewState] = useState<"list" | "cards">(() => {
-    try {
-      return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "list";
-    } catch {
-      return "list";
-    }
-  });
-  const setView = (v: "list" | "cards") => {
-    setViewState(v);
-    try {
-      localStorage.setItem(VIEW_KEY, v);
-    } catch {
-      /* private mode: keep it for this visit */
-    }
-  };
-  const packages = catalog.data?.packages ?? [];
+  const [view, setView] = usePref<"list" | "cards">(VIEW_KEY, (v) => (v === "cards" ? "cards" : "list"));
+  const packages = useMemo(() => catalog.data?.packages ?? [], [catalog.data]);
 
   const shown = useMemo(
     () =>
@@ -141,11 +115,11 @@ export function AppStore() {
                       </div>
                       <div className="truncate text-xs text-muted">{p.summary}</div>
                     </div>
-                    <div className="hidden w-44 shrink-0 text-[11px] text-faint md:block">
+                    <div className="hidden w-44 shrink-0 text-2xs text-faint md:block">
                       <div className="truncate">{p.versions.length > 1 ? `Versions ${p.versions.join(", ")}` : `Version ${p.versions[0]}`}</div>
                       {p.ports.length > 0 && <div className="truncate">ports {p.ports.join(", ")}</div>}
                     </div>
-                    <span className="hidden w-28 shrink-0 truncate text-[11px] text-faint lg:block" title={p.license}>
+                    <span className="hidden w-28 shrink-0 truncate text-2xs text-faint lg:block" title={p.license}>
                       {p.license}
                     </span>
                     <div className="flex shrink-0 gap-1.5">
@@ -186,8 +160,8 @@ export function AppStore() {
                         </div>
                       </div>
                     </div>
-                    <p className="mt-3 flex-1 text-[13px] text-muted">{p.summary}</p>
-                    <div className="mt-3 flex flex-wrap gap-1 text-[11px] text-faint">
+                    <p className="mt-3 flex-1 text-sm-dense text-muted">{p.summary}</p>
+                    <div className="mt-3 flex flex-wrap gap-1 text-2xs text-faint">
                       <span>{p.versions.length > 1 ? `Versions ${p.versions.join(", ")}` : `Version ${p.versions[0]}`}</span>
                       {p.ports.length > 0 && <span>· ports {p.ports.join(", ")}</span>}
                       {p.requires.length > 0 && <span>· needs {p.requires.join(", ")}</span>}
@@ -221,7 +195,7 @@ export function AppStore() {
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {catalog.data?.roadmap.map((r) => (
               <div key={r.name} className="rounded-lg border border-dashed border-line p-3">
-                <p className="text-[13px] font-medium">{r.name}</p>
+                <p className="text-sm-dense font-medium">{r.name}</p>
                 <p className="mt-0.5 text-xs text-muted">{r.description}</p>
               </div>
             ))}

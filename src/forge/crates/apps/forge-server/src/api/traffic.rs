@@ -16,13 +16,12 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Query, State};
-use forge_core::ports::ServerRepository;
 use forge_core::{Action, ClusterId, EntityKind, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 
+use crate::api::areas::IngressState;
 use crate::auth::Caller;
 use crate::error::ApiResult;
-use crate::state::AppState;
 
 /// Reports older than this are ignored (the agent sends one every 10–30 s).
 const FRESH_MS: i64 = 120_000;
@@ -69,8 +68,8 @@ fn ip_of(addr: &str) -> Option<IpAddr> {
     addr.parse::<std::net::SocketAddr>().map(|s| s.ip()).ok().or_else(|| addr.parse().ok())
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller, Query(q): Query<Q>) -> ApiResult<Json<Traffic>> {
-    let servers = state.store.list_servers(None).await?;
+pub async fn get(State(state): State<IngressState>, caller: Caller, Query(q): Query<Q>) -> ApiResult<Json<Traffic>> {
+    let servers = state.routing.servers.list_servers(None).await?;
     let in_scope: Vec<_> = servers.iter().filter(|s| q.cluster_id.is_none() || s.cluster_id == q.cluster_id).collect();
     let allowed = caller
         .can_many(Action::View, in_scope.iter().map(|s| EntityRef::new(EntityKind::Server, s.id)).collect())
@@ -79,7 +78,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller, Query(q): Query<
 
     // Every address a node may be reached at: its fabric / routing address,
     // its hostname, and what those resolve to.
-    let r = super::routing::Resolver::new(&state).await?;
+    let r = forge_ingress::routing::Resolver::new(&state.routing).await?;
     let mut by_ip: HashMap<IpAddr, ServerId> = HashMap::new();
     let lookups = visible.iter().flat_map(|s| {
         let mut names = vec![s.hostname.clone()];

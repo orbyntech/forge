@@ -218,7 +218,7 @@ async fn only_platform_admin_with_mfa_manages_plugins() {
     assert!(matches!(f.host.install(&f.operator, MFA, pkg(), all_requested()).await, Err(DomainError::Denied(_))));
     assert!(matches!(
         f.host.install(&f.admin, AuthzContext::default(), pkg(), all_requested()).await,
-        Err(DomainError::Denied(_))
+        Err(DomainError::StepUpRequired(_))
     ));
     assert!(f.host.install(&f.admin, MFA, pkg(), all_requested()).await.is_ok());
 

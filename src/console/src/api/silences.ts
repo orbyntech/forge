@@ -6,6 +6,7 @@ import { type QueryKey, useQuery } from "@tanstack/react-query";
 import type { Severity } from "./alerts";
 import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
+import { keys } from "./keys";
 import { notificationKeys } from "./notifications";
 
 export type SilenceState = "scheduled" | "active" | "expired";
@@ -167,7 +168,7 @@ export const useSilence = (id: string | null) =>
 // ------------------------------------------------------------------ mutations
 
 // A silence changes which alarms show as silenced and which deliveries are held back.
-const silenceInvalidates: QueryKey[] = [silenceKeys.all, ["alarms"], ["alarm"], notificationKeys.deliveries];
+const silenceInvalidates: QueryKey[] = [silenceKeys.all, keys.alarmsAll, keys.alarmAll, notificationKeys.deliveries];
 
 /** Needs `alert.manage` on everything the scope names. */
 export const useCreateSilence = () => useAction((b: SilenceBody) => post<unknown>("/api/v1/silences", b).then(normSilence), silenceInvalidates);

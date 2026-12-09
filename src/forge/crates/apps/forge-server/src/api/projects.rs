@@ -8,20 +8,20 @@ use axum::http::StatusCode;
 use forge_core::model::{Environment, Project};
 use forge_core::ports::{ProjectRepository, ServiceRepository, TenancyRepository};
 use forge_core::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 
+use crate::api::areas::TenancyState;
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 pub(crate) fn group_ref(id: ProjectId) -> EntityRef {
     EntityRef::new(EntityKind::Project, id)
 }
 
 /// Lower-case letters, digits and dashes, 1-63 characters.
-fn valid_name(name: &str) -> ApiResult<String> {
+fn valid_project_name(name: &str) -> ApiResult<String> {
     let n = name.trim();
     let ok =
         !n.is_empty() && n.len() <= 63 && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
@@ -76,7 +76,7 @@ fn summary(ns: &Environment) -> EnvironmentSummary {
 }
 
 /// The group with the environments the caller may view and its service count.
-async fn view(state: &AppState, caller: &Caller, g: Project) -> ApiResult<ProjectView> {
+async fn view(state: &TenancyState, caller: &Caller, g: Project) -> ApiResult<ProjectView> {
     let mut environments = Vec::new();
     let mut service_count = 0;
 
@@ -101,7 +101,7 @@ async fn view(state: &AppState, caller: &Caller, g: Project) -> ApiResult<Projec
 }
 
 /// `GET /projects`: the projects the caller may view, with their environments.
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<ProjectView>>> {
+pub async fn list(State(state): State<TenancyState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<ProjectView>>> {
     // Filtered per group, like `GET /environments`: a developer bound to one
     // project sees that group without `view` on the workspace.
     let mut out = Vec::new();
@@ -115,38 +115,32 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
     Ok(Json(out))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct CreateProject {
-    /// Lower-case letters, digits and dashes, 1-63 characters; unique per workspace.
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-}
-
 /// `POST /projects`: a new project in the workspace.
 pub async fn create(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<CreateProject>,
+    Json(req): Json<forge_api_types::project::CreateProject>,
 ) -> ApiResult<(StatusCode, Json<ProjectView>)> {
     caller.authorize(Action::WorkspaceManage, EntityRef::new(EntityKind::Workspace, ws)).await?;
     let g = Project {
         id: ProjectId::new(),
         workspace_id: ws,
-        name: valid_name(&req.name)?,
+        name: valid_project_name(&req.name)?,
         description: valid_description(&req.description),
         created_at: state.clock.now(),
     };
     state.store.create_project(&g).await.map_err(name_taken)?;
-    caller.audit("project.create", &group_ref(g.id), Some(ws), json!({ "name": g.name })).await;
+    caller
+        .audit(forge_core::audit_actions::PROJECT_CREATE, &group_ref(g.id), Some(ws), json!({ "name": g.name }))
+        .await;
 
     Ok((StatusCode::CREATED, Json(view(&state, &caller, g).await?)))
 }
 
 /// `GET /projects/{id}`: one project with its environments.
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<ProjectId>,
 ) -> ApiResult<Json<ProjectView>> {
@@ -156,27 +150,19 @@ pub async fn get(
     Ok(Json(view(&state, &caller, g).await?))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct UpdateProject {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-}
-
 /// `PUT /projects/{id}`: rename or describe a project.
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<TenancyState>,
     caller: Caller,
     Path(id): Path<ProjectId>,
-    Json(req): Json<UpdateProject>,
+    Json(req): Json<forge_api_types::project::UpdateProject>,
 ) -> ApiResult<Json<ProjectView>> {
     caller.authorize(Action::WorkspaceManage, group_ref(id)).await?;
     let mut g = state.store.get_project(id).await?;
     let from = g.name.clone();
 
     if let Some(n) = &req.name {
-        g.name = valid_name(n)?;
+        g.name = valid_project_name(n)?;
     }
 
     if let Some(d) = &req.description {
@@ -184,13 +170,24 @@ pub async fn update(
     }
 
     state.store.update_project(id, &g.name, &g.description).await.map_err(name_taken)?;
-    caller.audit("project.update", &group_ref(id), Some(g.workspace_id), json!({ "from": from, "name": g.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::PROJECT_UPDATE,
+            &group_ref(id),
+            Some(g.workspace_id),
+            json!({ "from": from, "name": g.name }),
+        )
+        .await;
 
     Ok(Json(view(&state, &caller, g).await?))
 }
 
 /// `DELETE /projects/{id}`: remove a project that has no environments.
-pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Path<ProjectId>) -> ApiResult<StatusCode> {
+pub async fn delete(
+    State(state): State<TenancyState>,
+    caller: Caller,
+    Path(id): Path<ProjectId>,
+) -> ApiResult<StatusCode> {
     caller.authorize(Action::WorkspaceManage, group_ref(id)).await?;
     let g = state.store.get_project(id).await?;
     let envs = state.store.list_environments_in_group(g.workspace_id, id).await?;
@@ -203,7 +200,14 @@ pub async fn delete(State(state): State<AppState>, caller: Caller, Path(id): Pat
     }
 
     state.store.delete_project(id).await?;
-    caller.audit("project.delete", &group_ref(id), Some(g.workspace_id), json!({ "name": g.name })).await;
+    caller
+        .audit(
+            forge_core::audit_actions::PROJECT_DELETE,
+            &group_ref(id),
+            Some(g.workspace_id),
+            json!({ "name": g.name }),
+        )
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -214,10 +218,10 @@ mod tests {
 
     #[test]
     fn names_are_lower_case_slugs() {
-        assert_eq!(valid_name(" shop-2 ").ok().as_deref(), Some("shop-2"));
+        assert_eq!(valid_project_name(" shop-2 ").ok().as_deref(), Some("shop-2"));
 
         for bad in ["", "Shop", "shop_2", "shop 2", "a.b", &"x".repeat(64)] {
-            assert!(valid_name(bad).is_err(), "{bad:?}");
+            assert!(valid_project_name(bad).is_err(), "{bad:?}");
         }
     }
 }

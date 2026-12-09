@@ -157,7 +157,7 @@ function Overview({ v, onAdd, onRotate }: { v: SwarmView; onAdd: () => void; onR
         <span className="text-muted">Swarm</span>
         {swarm ? (
           <>
-            <span className="max-w-40 truncate font-mono text-[11px] select-all" title={swarm.swarm_id}>
+            <span className="max-w-40 truncate font-mono text-2xs select-all" title={swarm.swarm_id}>
               {swarm.swarm_id}
             </span>
             <CopyIcon text={swarm.swarm_id} label="Copy swarm id" />
@@ -177,14 +177,14 @@ function Overview({ v, onAdd, onRotate }: { v: SwarmView; onAdd: () => void; onR
       </span>
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="text-muted">Address pools</span>
-        <span className="truncate font-mono text-[11px]" title={swarm?.default_addr_pool.join(", ")}>
+        <span className="truncate font-mono text-2xs" title={swarm?.default_addr_pool.join(", ")}>
           {swarm?.default_addr_pool.length ? swarm.default_addr_pool.join(", ") : "Docker default"}
         </span>
       </span>
       {swarm?.port !== undefined && (
         <span className="flex items-center gap-1.5">
           <span className="text-muted">Port</span>
-          <span className="font-mono text-[11px] tabular-nums">{swarm.port}</span>
+          <span className="font-mono text-2xs tabular-nums">{swarm.port}</span>
         </span>
       )}
       <span className="ml-auto flex gap-2">
@@ -205,7 +205,7 @@ function Visualizer({ v, servers }: { v: SwarmView; servers: Server[] }) {
   const memberByNode = new Map(v.members.filter((m) => m.node_id).map((m) => [m.node_id, m]));
   return (
     <section className="space-y-2">
-      <h3 className="text-[11px] font-medium tracking-wide text-muted uppercase">Nodes</h3>
+      <h3 className="text-2xs font-medium tracking-wide text-muted uppercase">Nodes</h3>
       {v.nodes_error && <ErrorNote error={new Error(`No manager answered: ${v.nodes_error}. Showing Forge's records.`)} />}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
         {v.nodes
@@ -244,8 +244,8 @@ function NodeCard({ node: n, member, server }: { node: SwarmNode; member?: Swarm
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-muted">
         <Badge tone={availTone[n.availability]}>{n.availability}</Badge>
-        <span className="font-mono text-[11px] tabular-nums">{n.engine_version ? `v${n.engine_version}` : "—"}</span>
-        {n.addr && <span className="truncate font-mono text-[11px]">{n.addr}</span>}
+        <span className="font-mono text-2xs tabular-nums">{n.engine_version ? `v${n.engine_version}` : "—"}</span>
+        {n.addr && <span className="truncate font-mono text-2xs">{n.addr}</span>}
         {member && member.state !== "joined" && <Badge tone={stateTone[member.state]}>{member.state}</Badge>}
       </div>
       {labels.length > 0 && (
@@ -273,7 +273,7 @@ function MemberCard({ m, server }: { m: SwarmMember; server?: Server }) {
       </div>
       <div className="mt-1 flex items-center gap-1.5 text-muted">
         <Badge tone={stateTone[m.state]}>{m.state}</Badge>
-        <span className="truncate font-mono text-[11px]">{m.advertise_addr ?? "—"}</span>
+        <span className="truncate font-mono text-2xs">{m.advertise_addr ?? "—"}</span>
       </div>
     </div>
   );
@@ -308,7 +308,7 @@ function Members({ v, clusterId, servers }: { v: SwarmView; clusterId: string; s
             const lastManager = m.role === "manager" && managers <= 1;
             const why = joined ? undefined : `Node is ${m.state}`;
             return (
-              <tr key={m.server_id} className="text-[13px]">
+              <tr key={m.server_id} className="text-sm-dense">
                 <Td className="max-w-56">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <NodeLink server={byId.get(m.server_id)} fallback={m.hostname ?? m.server_id} />
@@ -330,7 +330,7 @@ function Members({ v, clusterId, servers }: { v: SwarmView; clusterId: string; s
                   )}
                 </Td>
                 <Td>{n ? <Badge tone={availTone[n.availability]}>{n.availability}</Badge> : <span className="text-faint">—</span>}</Td>
-                <Td className="font-mono text-[11px] select-all">{m.advertise_addr ?? "—"}</Td>
+                <Td className="font-mono text-2xs select-all">{m.advertise_addr ?? "—"}</Td>
                 <Td className="text-xs whitespace-nowrap text-muted">
                   <span title={m.updated_at ? time(m.updated_at) : undefined}>{m.updated_at ? ago(m.updated_at) : "—"}</span>
                 </Td>
@@ -440,7 +440,7 @@ function LeaveDialog({ clusterId, m, name, v, onClose }: { clusterId: string; m:
         )
       }
       body={
-        <div className="space-y-2 text-[13px]">
+        <div className="space-y-2 text-sm-dense">
           <p>Swarm tasks on {name} stop and are rescheduled on the remaining nodes. The node stays in the cluster.</p>
           {m.role === "manager" && (
             <p className="text-warn">
@@ -510,7 +510,7 @@ function LabelsDialog({ clusterId, m, name, initial, onClose }: { clusterId: str
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={dup || update.isPending}>
+          <Button type="submit" variant="primary" disabled={dup || update.isPending}>
             {update.isPending && <Loader2 className="size-4 animate-spin" />} Save labels
           </Button>
         </div>
@@ -603,7 +603,7 @@ function AddNodeDialog({ v, clusterId, nodes, role, onClose }: { v: SwarmView; c
                   type="button"
                   onClick={() => setF({ ...f, advertise_addr: a.address })}
                   title={a.interface ? `${a.source} · ${a.interface}` : a.source}
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] focus-visible:outline-2 focus-visible:outline-accent ${advertise === a.address ? "border-accent text-accent" : "border-line text-muted hover:text-fg"}`}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-2xs focus-visible:outline-2 focus-visible:outline-accent ${advertise === a.address ? "border-accent text-accent" : "border-line text-muted hover:text-fg"}`}
                 >
                   {a.address}
                   <span className={`rounded px-1 font-sans text-[10px] ${a.source === "mesh" ? "bg-accent-soft text-accent" : "bg-panel-2 text-faint"}`}>{a.source}</span>
@@ -618,7 +618,7 @@ function AddNodeDialog({ v, clusterId, nodes, role, onClose }: { v: SwarmView; c
             <Field label="Address pools" hint={badPool ? <span className="text-bad">Not a CIDR: {badPool}</span> : "Optional. Overlay CIDRs, comma or newline separated, at most 8."}>
               <TextArea rows={2} value={f.pools} onChange={(e) => setF({ ...f, pools: e.target.value })} placeholder="10.20.0.0/16" className="font-mono" />
             </Field>
-            <label className="flex items-start gap-2 text-[13px]">
+            <label className="flex items-start gap-2 text-sm-dense">
               <input type="checkbox" className="mt-0.5" checked={f.autolock} onChange={(e) => setF({ ...f, autolock: e.target.checked })} />
               <span>
                 Autolock
@@ -631,7 +631,7 @@ function AddNodeDialog({ v, clusterId, nodes, role, onClose }: { v: SwarmView; c
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!ok || join.isPending}>
+          <Button type="submit" variant="primary" disabled={!ok || join.isPending}>
             {join.isPending && <Loader2 className="size-4 animate-spin" />}
             {first ? "Create swarm" : "Join"}
           </Button>
@@ -663,7 +663,7 @@ function RotateDialog({ clusterId, onClose }: { clusterId: string; onClose: () =
         })
       }
       body={
-        <div className="space-y-2 text-[13px]">
+        <div className="space-y-2 text-sm-dense">
           <p>Old tokens stop working at once. Nodes already in the swarm are not affected; joins in progress may fail and need a retry.</p>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={f.worker} onChange={(e) => setF({ ...f, worker: e.target.checked })} /> Worker token

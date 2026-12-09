@@ -6,15 +6,16 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::{Form, Json};
 use forge_core::model::{AuditEvent, AuditOutcome, SessionKind};
-use forge_core::ports::RoleBindingRepository;
 use forge_core::{EntityKind, EntityRef};
 use forge_identity::LoginOutcome;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::areas::ConnectorsState;
+use crate::api::areas::{SignIn, SignInState};
 use crate::auth::{Caller, SESSION_COOKIE, clear_cookies, cookie, session_cookies};
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
+use forge_identity::throttle::StepUpCode;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct LoginRequest {
@@ -47,7 +48,7 @@ pub struct ChallengeQuery {
 /// `GET /auth/challenge`: a proof-of-work challenge for the next sign-in
 /// (D-064). `{required: false}` when the server does not ask for one.
 pub async fn challenge(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<ChallengeQuery>,
@@ -56,10 +57,11 @@ pub async fn challenge(
         return Ok(Json(json!({ "required": false })));
     }
 
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
-    let c = state.login_challenges.issue(q.login.as_deref(), Some(ip)).ok_or_else(|| {
-        ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many sign-in attempts; try later")
-    })?;
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let c = state
+        .login_challenges
+        .issue(q.login.as_deref(), Some(ip))
+        .ok_or_else(|| ApiError::throttled("too many sign-in attempts; try later"))?;
     let expires_at = state.clock.now().0 + i64::try_from(c.expires_in.as_millis()).unwrap_or(120_000);
 
     Ok(Json(json!({
@@ -76,20 +78,18 @@ pub async fn challenge(
 /// address needs the image CAPTCHA and, if so, a new picture (a PNG data
 /// URL; the characters are never in the response as text).
 pub async fn captcha(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<ChallengeQuery>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     let threshold = state.config.security.captcha_after_failures;
     if !state.captchas.required(q.login.as_deref(), ip, threshold) {
         return Ok(Json(json!({ "required": false })));
     }
 
-    let c = state.captchas.issue(ip).ok_or_else(|| {
-        ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many sign-in attempts; try later")
-    })?;
+    let c = state.captchas.issue(ip).ok_or_else(|| ApiError::throttled("too many sign-in attempts; try later"))?;
     use base64::Engine as _;
     let image = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&c.png));
     let expires_at = state.clock.now().0 + i64::try_from(c.expires_in.as_millis()).unwrap_or(120_000);
@@ -98,14 +98,14 @@ pub async fn captcha(
         "required": true,
         "id": c.id,
         "image": image,
-        "length": crate::captcha::LEN,
+        "length": forge_identity::captcha::LEN,
         "expires_at": expires_at,
     })))
 }
 
 /// Checks the image CAPTCHA when this sign-in needs one. Every answer uses
 /// the picture up; the client fetches a new one.
-fn check_captcha(state: &AppState, req: &LoginRequest, key: &str, ip: std::net::IpAddr) -> ApiResult<()> {
+fn check_captcha(state: &SignIn, req: &LoginRequest, key: &str, ip: std::net::IpAddr) -> ApiResult<()> {
     if !state.captchas.required(Some(key), ip, state.config.security.captcha_after_failures) {
         return Ok(());
     }
@@ -120,7 +120,7 @@ fn check_captcha(state: &AppState, req: &LoginRequest, key: &str, ip: std::net::
     };
 
     state.captchas.verify(id, answer, ip).map_err(|r| match r {
-        crate::captcha::Refusal::Wrong => {
+        forge_identity::captcha::Refusal::Wrong => {
             refused("captcha_failed", "the characters did not match; try the new picture")
         }
         _ => refused("captcha_failed", "the picture expired or was used; try the new one"),
@@ -130,7 +130,7 @@ fn check_captcha(state: &AppState, req: &LoginRequest, key: &str, ip: std::net::
 /// Checks the login challenge of a password sign-in (also used by the
 /// forgot-password request): `answer` is the challenge id and its nonce.
 pub(super) fn check_challenge(
-    state: &AppState,
+    state: &SignIn,
     answer: (Option<&str>, Option<&str>),
     key: &str,
     ip: std::net::IpAddr,
@@ -142,19 +142,21 @@ pub(super) fn check_challenge(
     let (Some(id), Some(nonce)) = answer else {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "challenge_required",
+            crate::error_codes::CHALLENGE_REQUIRED,
             "solve a login challenge first (GET /api/v1/auth/challenge)",
         ));
     };
 
     state.login_challenges.verify(id, nonce, key, Some(ip)).map_err(|r| {
         let m = match r {
-            crate::challenge::Refusal::Invalid => "the login challenge expired or was used; get a new one",
-            crate::challenge::Refusal::TooEasy => "this sign-in needs a harder challenge; get a new one with ?login=",
-            crate::challenge::Refusal::Wrong => "the login challenge was not solved",
+            forge_identity::challenge::Refusal::Invalid => "the login challenge expired or was used; get a new one",
+            forge_identity::challenge::Refusal::TooEasy => {
+                "this sign-in needs a harder challenge; get a new one with ?login="
+            }
+            forge_identity::challenge::Refusal::Wrong => "the login challenge was not solved",
         };
 
-        ApiError::new(StatusCode::BAD_REQUEST, "challenge_failed", m)
+        ApiError::new(StatusCode::BAD_REQUEST, crate::error_codes::CHALLENGE_FAILED, m)
     })
 }
 
@@ -168,9 +170,9 @@ fn with_cookies(mut resp: Response, cookies: [String; 2]) -> Response {
     resp
 }
 
-async fn audit_login(state: &AppState, actor: &str, outcome: AuditOutcome, method: &str) {
-    let ev =
-        AuditEvent::new(actor, "auth.login", EntityRef::platform(), outcome).with_details(json!({ "method": method }));
+async fn audit_login(state: &SignIn, actor: &str, outcome: AuditOutcome, method: &str) {
+    let ev = AuditEvent::new(actor, forge_core::audit_actions::AUTH_LOGIN, EntityRef::platform(), outcome)
+        .with_details(json!({ "method": method }));
 
     if let Err(e) = state.audit.append(ev).await {
         tracing::error!(error = %e, "audit write failed");
@@ -178,7 +180,7 @@ async fn audit_login(state: &AppState, actor: &str, outcome: AuditOutcome, metho
 }
 
 pub async fn login(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     origin: crate::request_origin::RequestOrigin,
@@ -189,10 +191,10 @@ pub async fn login(
 
     // Limits per account-and-address, per address and per account (see
     // `throttle::login_keys`): spraying and lockouts of the real owner.
-    let ip = crate::throttle::client_ip(&headers, peer, &state.config.trusted_proxies());
-    let limits = crate::throttle::login_keys(&key, ip);
+    let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
+    let limits = forge_identity::throttle::login_keys(&key, ip);
     if !limits.iter().all(|l| state.login_throttle.allowed_up_to(&l.key, l.max)) {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "throttled", "too many failed attempts; try later"));
+        return Err(ApiError::throttled("too many failed attempts; try later"));
     }
 
     check_challenge(&state, (req.challenge_id.as_deref(), req.nonce.as_deref()), &key, ip)?;
@@ -215,7 +217,7 @@ pub async fn login(
         }
     };
 
-    crate::access::refuse_service_account(&state, user.id).await?;
+    forge_identity::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
 
     // The address-wide count stays: one success does not clear spraying.
     for l in limits.iter().filter(|l| l.clear_on_success) {
@@ -226,86 +228,22 @@ pub async fn login(
     state.captchas.succeeded(&key);
     let tokens = state.identity.create_web_session(user.id, mfa).await?;
     audit_login(&state, &format!("user:{}", user.id), AuditOutcome::Success, "password").await;
-    record_admin_address(&state, user.id, &origin).await;
+    crate::public_address::record_admin_address(
+        &state.admin_address,
+        state.authz.as_ref(),
+        &state.audit,
+        user.id,
+        &origin,
+    )
+    .await;
     let ttl = state.identity.config().web_session_ttl.as_secs();
     let body = Json(json!({ "user": user, "mfa": mfa, "csrf_token": tokens.csrf_token })).into_response();
 
     Ok(with_cookies(body, session_cookies(&tokens.session_token, &tokens.csrf_token, ttl, secure)))
 }
 
-/// Remembers the address a platform administrator signed in on, for links
-/// built without a request when no address is pinned (D-167). Never fails
-/// the sign-in: a store error is logged.
-pub(crate) async fn record_admin_address(
-    state: &AppState,
-    user: forge_core::UserId,
-    origin: &crate::request_origin::RequestOrigin,
-) {
-    let req = forge_core::AccessRequest::new(
-        forge_core::Principal::User(user),
-        forge_core::Action::SystemUpdate,
-        EntityRef::platform(),
-        forge_core::AuthzContext { mfa: true },
-    );
-
-    if !state.authz.is_allowed(&req).await {
-        return;
-    }
-
-    // Only a name this machine or its configuration vouches for: the Host
-    // header is the client's, and this address feeds emails and webhooks.
-    let local = match tokio::task::spawn_blocking(crate::public_address::LocalNames::read).await {
-        Ok(l) => l,
-        Err(e) => {
-            tracing::warn!(error = %e, "could not read this machine's addresses");
-            return;
-        }
-    };
-
-    let runtime = state.public_address.runtime();
-    let configured: Vec<&str> = state
-        .config
-        .agent_hostnames
-        .iter()
-        .map(String::as_str)
-        .chain(state.config.public_url.as_deref())
-        .chain(state.config.node_public_url.as_deref())
-        .chain(runtime.as_deref())
-        .collect();
-
-    if !crate::public_address::host_trusted(origin.host(), &local, &configured, &state.allowed_hosts) {
-        tracing::debug!(host = origin.host(), "not recording an administrator address on an unconfigured name");
-        return;
-    }
-
-    match crate::public_address::record_last_admin(
-        &state.store,
-        &state.public_address,
-        &origin.origin(),
-        state.clock.now(),
-    )
-    .await
-    {
-        Ok(Some(change)) => {
-            let ev = AuditEvent::new(
-                format!("user:{user}"),
-                crate::public_address::AUDIT_LAST_ADMIN_UPDATE,
-                EntityRef::platform(),
-                AuditOutcome::Success,
-            )
-            .with_details(json!({ "from": change.from, "to": change.to }));
-
-            if let Err(e) = state.audit.append(ev).await {
-                tracing::error!(error = %e, "audit write failed");
-            }
-        }
-        Ok(None) => {}
-        Err(e) => tracing::warn!(error = %e, "could not record the administrator's console address"),
-    }
-}
-
 pub async fn logout(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     caller: Caller,
     headers: HeaderMap,
@@ -323,13 +261,15 @@ pub async fn logout(
         kind = "bearer";
     }
 
-    caller.audit("auth.logout", &EntityRef::platform(), None, json!({ "session": kind })).await;
+    caller
+        .audit(forge_core::audit_actions::AUTH_LOGOUT, &EntityRef::platform(), None, json!({ "session": kind }))
+        .await;
 
     Ok(with_cookies(StatusCode::NO_CONTENT.into_response(), clear_cookies(secure)))
 }
 
-pub async fn me(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
-    let bindings = state.store.list_bindings_for_user(caller.session.user.id).await?;
+pub async fn me(State(state): State<SignInState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
+    let bindings = state.bindings.list_bindings_for_user(caller.session.user.id).await?;
     Ok(Json(json!({
         "user": caller.session.user,
         "mfa": caller.session.session.mfa,
@@ -355,7 +295,7 @@ pub struct UpdateProfile {
 /// `PATCH /me`: the signed-in user changes their own username, email and
 /// display name. Blank values clear a field; one of username/email must stay.
 pub async fn update_me(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     Json(req): Json<UpdateProfile>,
 ) -> ApiResult<Json<serde_json::Value>> {
@@ -381,14 +321,14 @@ pub async fn update_me(
     {
         Ok(u) => u,
         Err(e) => {
-            caller.audit_denied("user.profile.update", &target, None, &e.to_string()).await;
+            caller.audit_denied(forge_core::audit_actions::USER_PROFILE_UPDATE, &target, None, &e.to_string()).await;
             return Err(e.into());
         }
     };
 
     caller
         .audit(
-            "user.profile.update",
+            forge_core::audit_actions::USER_PROFILE_UPDATE,
             &target,
             None,
             json!({
@@ -410,7 +350,7 @@ pub struct ChangePassword {
 
 /// `POST /me/password`: the signed-in user changes their own password.
 pub async fn change_password(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     caller: Caller,
     Json(req): Json<ChangePassword>,
@@ -424,38 +364,38 @@ pub async fn change_password(
 
     let key = format!("password:{}", user.id);
     if !state.login_throttle.allowed(&key) {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "throttled",
-            "too many attempts; try again in 15 minutes",
-        ));
+        return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
     }
 
     if let Err(e) = state.identity.change_password(user, &req.current_password, &req.new_password).await {
         if matches!(e, forge_identity::IdentityError::InvalidCredentials) {
             state.login_throttle.record_failure(&key);
-            caller.audit_denied("user.password.change", &target, None, "wrong current password").await;
+            caller
+                .audit_denied(forge_core::audit_actions::USER_PASSWORD_CHANGE, &target, None, "wrong current password")
+                .await;
 
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
-                "invalid_password",
+                crate::error_codes::INVALID_PASSWORD,
                 "the current password is not correct",
             ));
         }
 
-        caller.audit_denied("user.password.change", &target, None, &e.to_string()).await;
+        caller.audit_denied(forge_core::audit_actions::USER_PASSWORD_CHANGE, &target, None, &e.to_string()).await;
 
         return Err(e.into());
     }
 
     state.login_throttle.reset(&key);
-    crate::bootstrap::forget_initial_password(&state, user.id).await;
+    crate::bootstrap::forget_initial_password(state.settings.as_ref(), &state.config.data_dir, user.id).await;
 
     // Every other sign-in ends: web sessions, app and connector tokens with
     // their refresh tokens. A browser session that made the change gets a
     // fresh session of the same kind (same MFA state); API keys stay.
     state.identity.revoke_all(user.id).await?;
-    caller.audit("user.password.change", &target, None, json!({ "other_sessions_ended": true })).await;
+    caller
+        .audit(forge_core::audit_actions::USER_PASSWORD_CHANGE, &target, None, json!({ "other_sessions_ended": true }))
+        .await;
 
     if caller.session.session.kind != SessionKind::Web {
         return Ok(StatusCode::NO_CONTENT.into_response());
@@ -482,7 +422,7 @@ pub struct StepUp {
 /// with a fresh authenticator code. The session is replaced (new cookies), the
 /// old one is ended.
 pub async fn step_up(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     caller: Caller,
     headers: HeaderMap,
@@ -500,29 +440,53 @@ pub async fn step_up(
         ));
     }
 
-    let key = format!("step-up:{}", user.id);
-    if !state.login_throttle.allowed(&key) {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "throttled",
-            "too many attempts; try again in 15 minutes",
-        ));
+    let verify = async { state.identity.verify_step_up(user, req.code.trim()).await.is_ok() };
+
+    match state.login_throttle.step_up_code(user.id, state.clock.now(), verify).await {
+        StepUpCode::Verified => {}
+        StepUpCode::Throttled { report } => {
+            // Once per person and window: refusals cannot flood the log.
+            if report {
+                caller
+                    .audit_denied(
+                        forge_core::audit_actions::AUTH_STEP_UP,
+                        &EntityRef::new(EntityKind::User, user.id),
+                        None,
+                        "too many wrong codes",
+                    )
+                    .await;
+            }
+
+            return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
+        }
+        StepUpCode::Wrong => {
+            caller
+                .audit_denied(
+                    forge_core::audit_actions::AUTH_STEP_UP,
+                    &EntityRef::new(EntityKind::User, user.id),
+                    None,
+                    "invalid code",
+                )
+                .await;
+
+            return Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                crate::error_codes::INVALID_MFA,
+                "that code is not valid",
+            ));
+        }
     }
-
-    if state.identity.verify_step_up(user, req.code.trim()).await.is_err() {
-        state.login_throttle.record_failure(&key);
-        caller.audit_denied("auth.step_up", &EntityRef::new(EntityKind::User, user.id), None, "invalid code").await;
-
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid_mfa", "that code is not valid"));
-    }
-
-    state.login_throttle.reset(&key);
 
     // Apps and the CLI: a new token pair with MFA replaces the bearer session.
     if caller.session.session.kind == SessionKind::Bearer {
         let tokens = state.identity.step_up_bearer(&caller.session.session).await?;
         caller
-            .audit("auth.step_up", &EntityRef::new(EntityKind::User, user.id), None, json!({ "session": "bearer" }))
+            .audit(
+                forge_core::audit_actions::AUTH_STEP_UP,
+                &EntityRef::new(EntityKind::User, user.id),
+                None,
+                json!({ "session": "bearer" }),
+            )
             .await;
         let mut resp = Json(tokens).into_response();
         resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -536,14 +500,16 @@ pub async fn step_up(
         state.identity.logout(old).await?;
     }
 
-    caller.audit("auth.step_up", &EntityRef::new(EntityKind::User, user.id), None, json!({})).await;
+    caller
+        .audit(forge_core::audit_actions::AUTH_STEP_UP, &EntityRef::new(EntityKind::User, user.id), None, json!({}))
+        .await;
     let ttl = state.identity.config().web_session_ttl.as_secs();
     let body = Json(json!({ "mfa": true, "csrf_token": tokens.csrf_token })).into_response();
 
     Ok(with_cookies(body, session_cookies(&tokens.session_token, &tokens.csrf_token, ttl, secure)))
 }
 
-pub async fn totp_begin(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
+pub async fn totp_begin(State(state): State<SignInState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
     let (secret, uri) = state.identity.new_totp_secret(&caller.session.user);
     Ok(Json(json!({ "secret": secret, "otpauth_uri": uri })))
 }
@@ -563,7 +529,7 @@ pub struct TotpConfirm {
 /// add one: with a factor already set up the session must be MFA-verified,
 /// otherwise the current password is required. API keys are refused.
 pub async fn totp_confirm(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     caller: Caller,
     Json(req): Json<TotpConfirm>,
 ) -> ApiResult<StatusCode> {
@@ -571,7 +537,9 @@ pub async fn totp_confirm(
     let user = &caller.session.user;
     let me = EntityRef::new(EntityKind::User, user.id);
     state.identity.confirm_totp(user.id, &req.secret, &req.code).await?;
-    caller.audit("auth.totp.enroll", &me, None, json!({ "replaced": user.mfa_enabled() })).await;
+    caller
+        .audit(forge_core::audit_actions::AUTH_TOTP_ENROLL, &me, None, json!({ "replaced": user.mfa_enabled() }))
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -595,7 +563,7 @@ pub struct AuthorizeQuery {
 /// `GET /oauth/authorize`. Uses the browser's web session; first-party
 /// clients get implicit consent. Without a session, sends the user to log in.
 pub async fn oauth_authorize(
-    State(state): State<AppState>,
+    State(state): State<ConnectorsState>,
     headers: HeaderMap,
     Query(q): Query<AuthorizeQuery>,
 ) -> ApiResult<Response> {
@@ -610,7 +578,11 @@ pub async fn oauth_authorize(
     }
 
     if q.resource.is_some() {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_target", "this client cannot request a resource"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            crate::error_codes::INVALID_TARGET,
+            "this client cannot request a resource",
+        ));
     }
 
     let session = match cookie(&headers, SESSION_COOKIE) {
@@ -678,7 +650,7 @@ pub struct TokenRequest {
 }
 
 /// `POST /oauth/token` (form-encoded, RFC 6749).
-pub async fn oauth_token(State(state): State<AppState>, Form(req): Form<TokenRequest>) -> ApiResult<Response> {
+pub async fn oauth_token(State(state): State<ConnectorsState>, Form(req): Form<TokenRequest>) -> ApiResult<Response> {
     let missing = |f: &str| ApiError::bad_request(format!("missing `{f}`"));
 
     let tokens = match req.grant_type.as_str() {
@@ -704,7 +676,13 @@ pub async fn oauth_token(State(state): State<AppState>, Form(req): Form<TokenReq
                 )
                 .await?
         }
-        _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "unsupported_grant_type", "unsupported grant_type")),
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                crate::error_codes::UNSUPPORTED_GRANT_TYPE,
+                "unsupported grant_type",
+            ));
+        }
     };
 
     let mut resp = Json(tokens).into_response();
@@ -735,7 +713,7 @@ fn oidc_state_bound(headers: &HeaderMap, state: &str) -> bool {
 }
 
 pub async fn oidc_login(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
 ) -> ApiResult<Response> {
     let provider = state.oidc.as_ref().ok_or_else(|| ApiError::not_found("SSO is not configured"))?;
@@ -758,7 +736,7 @@ pub struct OidcCallback {
 }
 
 pub async fn oidc_callback(
-    State(state): State<AppState>,
+    State(state): State<SignInState>,
     crate::auth::SecureCookies(secure): crate::auth::SecureCookies,
     headers: HeaderMap,
     Query(q): Query<OidcCallback>,
@@ -783,7 +761,7 @@ pub async fn oidc_callback(
         }
     };
 
-    crate::access::refuse_service_account(&state, user.id).await?;
+    forge_identity::access::refuse_service_account(state.accounts.as_ref(), user.id).await?;
 
     // Do not assume the IdP performed MFA: without verified `amr` evidence the
     // session is not MFA-verified, so sensitive actions still need step-up.

@@ -1,16 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
 import { KeyRound, Loader2, ShieldOff } from "lucide-react";
 import { useState } from "react";
 
-import { type FileRoot, type IssuedGrant, createGrant, listGrants, sftpInfo } from "../../api/files";
+import { type FileRoot, type IssuedGrant, createGrant, useNodeGrants, useSftpInfo } from "../../api/files";
 import { errorText } from "../../app/toast";
 import { Badge, Button, Drawer, Empty, ErrorNote, Field, Input, Skeleton } from "../ui";
 import { ConnectionCard, ExpiryPicker, GrantList, pickedMinutes } from "./GrantList";
 
 /** Temporary SFTP access: issue (shown once), list, change, reset, revoke. */
 export function AccessPanel({ serverId, roots, current, onClose }: { serverId: string; roots: FileRoot[]; current: FileRoot; onClose: () => void }) {
-  const info = useQuery({ queryKey: ["sftp-info", serverId], queryFn: () => sftpInfo(serverId), retry: false });
-  const grants = useQuery({ queryKey: ["file-grants", serverId], queryFn: () => listGrants(serverId), retry: false, enabled: !!info.data?.enabled });
+  const info = useSftpInfo(serverId);
+  const grants = useNodeGrants(serverId, !!info.data?.enabled);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>([current.id]);
   const [write, setWrite] = useState(false);

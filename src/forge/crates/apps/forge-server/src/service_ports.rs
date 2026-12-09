@@ -20,78 +20,8 @@ use forge_core::ports::{
 };
 use forge_core::stacks::StackRepository;
 use forge_core::tunnels::TunnelTargetKind;
+pub use forge_core::tunnels::{LOOPBACK, ServicePort, role_for_target};
 use forge_core::{EnvironmentId, ServerId, WorkspaceId};
-use serde::Serialize;
-
-use crate::state::AppState;
-
-/// Loopback, as the agent dials it when no address is given.
-pub const LOOPBACK: &str = "127.0.0.1";
-
-/// One listening port of one service on one node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ServicePort {
-    /// `app`, `stack`, `package` or `ssh`.
-    pub kind: TunnelTargetKind,
-    /// The target reference tunnels and grants store: the service id,
-    /// `<stack id>/<service>`, the installation id or the server id.
-    pub id: String,
-    /// The name people type: the app name, `<stack>/<service>`, the package
-    /// id (`postgresql`) or the node's label.
-    pub name: String,
-    /// Stack service: the stack's name.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stack: Option<String>,
-    /// Stack service: the compose service name.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub service: Option<String>,
-    /// Shown in lists: `web/site`, `web/seq-b/seq`, `postgresql on lab-b`, `ssh on lab-b`.
-    pub label: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<EnvironmentId>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment: Option<String>,
-    pub server_id: ServerId,
-    /// The node's label.
-    pub server: String,
-    pub online: bool,
-    pub port: u16,
-    /// `tcp` or `udp`.
-    pub proto: String,
-    /// `http`, `db`, `ssh` or `tcp`: what a client would speak to it.
-    pub role: String,
-    /// The address the agent dials on the node.
-    pub dial_ip: String,
-}
-
-impl ServicePort {
-    /// Whether `q` names this entry: its id, name, label, `<ns>/<name>` or,
-    /// for a stack service, `<stack>/<service>`.
-    #[must_use]
-    pub fn matches(&self, q: &str) -> bool {
-        let q = q.trim();
-        if q.is_empty() {
-            return false;
-        }
-
-        q == self.id
-            || q == self.name
-            || q == self.label
-            || self.environment.as_deref().is_some_and(|ns| q == format!("{ns}/{}", self.name))
-            || (self.kind == TunnelTargetKind::Ssh && q == self.server_id.to_string())
-    }
-}
-
-/// What a port most likely speaks, from the port inside the container.
-#[must_use]
-pub fn role_for_target(target: u16) -> &'static str {
-    match target {
-        80 | 443 | 8000 | 8008 | 8080 | 8443 | 3000 | 5000 | 5080 => "http",
-        3306 | 5432 | 6379 | 27017 | 1433 | 9200 | 11211 | 8086 => "db",
-        22 => "ssh",
-        _ => "tcp",
-    }
-}
 
 fn role_for_package(p: &forge_catalog::Package) -> &'static str {
     match p.category {
@@ -112,12 +42,18 @@ pub fn dial_address(host_ip: &str) -> String {
 }
 
 /// Builds the catalogue of one workspace.
-pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServicePort>, String> {
+/// `plans` plans each stack.
+pub async fn catalogue(
+    state: &crate::platform::Platform,
+    plans: &dyn forge_core::stacks::StackPlans,
+    ws: WorkspaceId,
+) -> Result<Vec<ServicePort>, String> {
     let e = |e: forge_core::DomainError| e.to_string();
     let mut servers = state.store.list_servers(Some(ws)).await.map_err(e)?;
     servers.retain(|s| s.status != AgentStatus::Revoked);
     let refs: Vec<&Server> = servers.iter().collect();
-    let labels = crate::names::node_labels(&refs, &crate::names::stored_labels(state, ws).await?);
+    let labels =
+        forge_nodes::names::node_labels(&refs, &forge_nodes::names::stored_labels(&state.store, ws).await.map_err(e)?);
     let label = |id: ServerId| labels.get(&id).map(|l| l.label.clone()).unwrap_or_default();
     let by_id: HashMap<ServerId, &Server> = servers.iter().map(|s| (s.id, s)).collect();
     let online = |id: ServerId| by_id.get(&id).is_some_and(|s| s.status == AgentStatus::Online);
@@ -129,9 +65,12 @@ pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServiceP
     let instances = state.store.list_all_instances(None).await.map_err(e)?;
     let mut apps = HashMap::new();
 
-    for i in instances.iter().filter(|i| i.role != "standby" && by_id.contains_key(&i.server_id)) {
+    for i in instances
+        .iter()
+        .filter(|i| i.role != forge_core::model::InstanceRole::Standby && by_id.contains_key(&i.server_id))
+    {
         if let std::collections::hash_map::Entry::Vacant(v) = apps.entry(i.service_id) {
-            v.insert(state.store.get_service(i.service_id).await.ok().flatten());
+            v.insert(state.store.get_service(i.service_id).await.map_err(e)?);
         }
 
         let Some(Some(app)) = apps.get(&i.service_id) else { continue };
@@ -171,43 +110,12 @@ pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServiceP
 
     // Compose stacks: the published ports of each node's part, from the plan
     // of the deployed revision (the latest one before the first deploy).
-    let deps = crate::stacks::Deps {
-        servers: &state.store,
-        clusters: &state.store,
-        fabrics: &state.store,
-        files: &state.store,
-        facts: &state.store,
-        forge_dns: state.config.dns.second_tier(),
-    };
-
     for stack in state.store.list_stacks(None).await.map_err(e)?.into_iter().filter(|s| s.workspace_id == ws) {
         let Some(ns) = environments.get(&stack.environment_id) else { continue };
         let rev_no = if stack.deployed_revision > 0 { stack.deployed_revision } else { stack.revision };
-        let Ok(Some(rev)) = state.store.get_revision(stack.id, rev_no).await else { continue };
-        let Ok(env) = crate::stacks::open_env(&state.envelope, stack.id, stack.env_sealed.as_deref()) else { continue };
-        let ns_slug = crate::stacks::ns_slug(&ns.name);
+        let Some(plan) = plans.published_ports(&stack, rev_no, &ns.name).await else { continue };
 
-        let plan = match crate::stacks::plan(
-            &deps,
-            ws,
-            stack.default_server,
-            &ns_slug,
-            &stack.name,
-            stack.dir.as_deref(),
-            &rev.content,
-            &env,
-            true,
-        )
-        .await
-        {
-            Ok(p) => p,
-            Err(err) => {
-                tracing::debug!(stack = %stack.name, error = %err, "stack not planned for the port catalogue");
-                continue;
-            }
-        };
-
-        let parts: HashMap<ServerId, String> = state
+        let parts: HashMap<ServerId, forge_core::model::StackNodeStatus> = state
             .store
             .list_nodes(stack.id)
             .await
@@ -216,8 +124,8 @@ pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServiceP
             .map(|n| (n.server_id, n.status))
             .collect();
 
-        for node in plan.nodes.iter().filter(|n| by_id.contains_key(&n.server_id)) {
-            if parts.get(&node.server_id).is_none_or(|s| s == "removing") {
+        for node in plan.iter().filter(|n| by_id.contains_key(&n.server_id)) {
+            if parts.get(&node.server_id).is_none_or(|s| *s == forge_core::model::StackNodeStatus::Removing) {
                 continue;
             }
 
@@ -253,7 +161,7 @@ pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServiceP
     // App Store packages: installed ones, with the port parameters they were
     // installed with, else the package's default ports.
     for inst in state.store.list_installations(None).await.map_err(e)? {
-        if inst.status != "installed" || !by_id.contains_key(&inst.server_id) {
+        if inst.status != forge_core::model::InstallationStatus::Installed || !by_id.contains_key(&inst.server_id) {
             continue;
         }
 
@@ -283,7 +191,7 @@ pub async fn catalogue(state: &AppState, ws: WorkspaceId) -> Result<Vec<ServiceP
 
     // SSH: every node, on its configured endpoint port (22 by default).
     for s in &servers {
-        let port = state.store.get_ssh_endpoint(s.id).await.ok().flatten().map_or(22, |ep| ep.port);
+        let port = state.store.get_ssh_endpoint(s.id).await.map_err(e)?.map_or(22, |ep| ep.port);
         out.push(ServicePort {
             kind: TunnelTargetKind::Ssh,
             id: s.id.to_string(),
@@ -336,38 +244,6 @@ pub fn package_ports(pkg: &forge_catalog::Package, params: &BTreeMap<String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn entry(kind: TunnelTargetKind, id: &str, name: &str, ns: Option<&str>, port: u16) -> ServicePort {
-        ServicePort {
-            kind,
-            id: id.into(),
-            name: name.into(),
-            stack: None,
-            service: None,
-            label: ns.map_or_else(|| name.to_owned(), |n| format!("{n}/{name}")),
-            environment_id: None,
-            environment: ns.map(str::to_owned),
-            server_id: ServerId::new(),
-            server: "lab-b".into(),
-            online: true,
-            port,
-            proto: "tcp".into(),
-            role: "http".into(),
-            dial_ip: LOOPBACK.into(),
-        }
-    }
-
-    #[test]
-    fn entries_match_ids_names_and_qualified_names() {
-        let app = entry(TunnelTargetKind::App, "app-1", "site", Some("web"), 3000);
-        assert!(app.matches("site") && app.matches("app-1") && app.matches("web/site"));
-        assert!(!app.matches("sites") && !app.matches("") && !app.matches("prod/site"));
-        let svc = entry(TunnelTargetKind::Stack, "stk-1/seq", "seq-b/seq", Some("web"), 80);
-        assert!(svc.matches("seq-b/seq") && svc.matches("web/seq-b/seq") && svc.matches("stk-1/seq"));
-        assert!(!svc.matches("seq-b"), "a stack alone is not a service");
-        let ssh = entry(TunnelTargetKind::Ssh, "n1", "lab-b", None, 22);
-        assert!(ssh.matches("lab-b") && ssh.matches(&ssh.server_id.to_string()));
-    }
 
     #[test]
     fn dial_addresses_and_roles() {

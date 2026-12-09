@@ -21,6 +21,8 @@ forge-analytics-duckdb = { path = "crates/adapters/forge-analytics-duckdb" }
 forge-jobs = { path = "crates/services/forge-jobs" }
 forge-audit = { path = "crates/services/forge-audit" }
 forge-rules = { path = "crates/services/forge-rules" }
+forge-telemetry = { path = "crates/services/forge-telemetry" }
+forge-nodes = { path = "crates/services/forge-nodes" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }
 forge-health = { path = "crates/services/forge-health" }
@@ -32,8 +34,12 @@ forge-analytics-proto = { path = "crates/protocol/forge-analytics-proto" }
 forge-analytics-worker = { path = "crates/apps/forge-analytics-worker" }
 forge-secrets = { path = "crates/services/forge-secrets" }
 forge-identity = { path = "crates/services/forge-identity" }
+forge-remote = { path = "crates/services/forge-remote" }
+forge-ingress = { path = "crates/services/forge-ingress" }
+forge-stacks = { path = "crates/services/forge-stacks" }
 forge-plugin-host = { path = "crates/services/forge-plugin-host" }
 forge-sdk = { path = "crates/protocol/forge-sdk" }
+forge-api-types = { path = "crates/protocol/forge-api-types" }
 forge-catalog = { path = "crates/protocol/forge-catalog" }
 forge-agent = { path = "crates/apps/forge-agent" }
 
@@ -60,7 +66,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 rustls-pki-types = "1"
 rustls-native-certs = "0.8"
-# SMTP for email notifications; server only, rustls on ring, no OpenSSL (D-113).
+# SMTP for email notifications; forge-alerts only (control plane), rustls on ring, no OpenSSL (D-113).
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "rustls-native-certs"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "x509-parser"] }
 x509-parser = "0.18"
@@ -90,10 +96,10 @@ russh = { version = "0.65", default-features = false, features = ["ring", "flate
 openidconnect = { version = "4", default-features = false, features = ["reqwest"] }
 
 # wasm
-wasmtime = { version = "49", default-features = false, features = ["runtime", "cranelift", "component-model", "wat", "std", "anyhow"] }
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "wat", "std", "anyhow"] }
 
 # platform
-zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
 windows-sys = { version = "0.61", features = ["Win32_System_Services", "Win32_Foundation"] }
 # Directory-relative, no-follow file access for the agent file explorer.
 # SFTP subsystem for the Forge-managed file gateway (Apache-2.0; D-051).

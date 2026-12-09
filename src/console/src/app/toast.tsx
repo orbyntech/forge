@@ -70,5 +70,4 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export const useToast = () => useContext(Ctx);
 
-/** Formats any thrown value for a toast. */
-export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export { errorText } from "../lib/errors";

@@ -1,9 +1,10 @@
 import { Lock, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { post } from "../../api/client";
+import { type FabricSuggestion, useFabricSuggest } from "../../api/fabric";
 import { errorText } from "../../app/toast";
 import { Input } from "../ui";
+import { layoutOf, overlaps, validSubnet } from "./subnet";
 
 /** Forge connects cluster nodes with an encrypted WireGuard mesh only. */
 export type FabricMode = "mesh";
@@ -54,75 +55,28 @@ export interface NodeSync {
   docker_version?: string;
 }
 
-/** Docker name of the cluster container network: `forge-` + the interface name (`forge` + first 6 alphanumerics of the cluster id). */
-export function meshNetworkName(clusterId: string): string {
-  return `forge-forge${clusterId.replace(/[^a-z0-9]/gi, "").slice(0, 6).toLowerCase()}`;
-}
-export interface Suggestion {
-  subnet: string;
-  pool: string;
-  domain: string;
-  taken: { subnet: string; by: string }[];
-}
-
-const CIDR = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
-export const validSubnet = (s: string) => {
-  const m = CIDR.exec(s.trim());
-  return !!m && m.slice(1, 5).every((o) => Number(o) <= 255) && Number(m[5]) >= 16 && Number(m[5]) <= 24;
-};
-
-const ip = (s: string) => s.split("/")[0]!.split(".").map(Number);
-const add = (base: number[], off: number) => {
-  const n = ((base[0]! << 24) >>> 0) + (base[1]! << 16) + (base[2]! << 8) + base[3]! + off;
-  return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
-};
-
-/** What each region of the subnet is for (mirrors forge_catalog::fabric::Layout). */
-export function layoutOf(subnet: string) {
-  const prefix = Number(subnet.split("/")[1]);
-  const base = ip(subnet);
-  const size = 2 ** (32 - prefix);
-  const large = prefix <= 20;
-  const blockSize = large ? 256 : 16;
-  const firstBlock = large ? 10 : 6;
-  const blocks = Math.max(0, size / blockSize - firstBlock);
-  const nodes: [number, number] = large ? [16, 254] : [16, 31];
-  const services: [number, number] = large ? [256, 511] : [32, 95];
-  return {
-    rows: [
-      { label: "Gateway & ingress VIPs", range: `${add(base, 1)} – ${add(base, 15)}`, tone: "bg-faint" },
-      { label: "Node addresses", range: `${add(base, nodes[0])} – ${add(base, nodes[1])}`, tone: "bg-accent" },
-      { label: "Service IPs", range: `${add(base, services[0])} – ${add(base, services[1])}`, tone: "bg-ok" },
-      { label: `Instance blocks (/${large ? 24 : 28} per node)`, range: `${add(base, firstBlock * blockSize)} onward · ${blocks} blocks`, tone: "bg-warn" },
-    ],
-    maxNodes: Math.min(blocks, nodes[1] - nodes[0] + 1),
-    services: services[1] - services[0] + 1,
-  };
-}
-
 /** Subnet size, subnet (with a suggestion), mesh mode and internal domain. */
 export function FabricForm({ value, onChange, clusterId, clusterName }: { value: FabricSpec; onChange: (v: FabricSpec) => void; clusterId?: string; clusterName: string }) {
-  const [hint, setHint] = useState<Suggestion>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [hint, setHint] = useState<FabricSuggestion>();
+  const request = useFabricSuggest(clusterId);
+  const busy = request.isPending;
+  const error = request.error ? errorText(request.error) : "";
   const prefix = Number(value.subnet.split("/")[1]) || 16;
 
-  const suggest = async (p = prefix, fill = true) => {
-    setBusy(true);
-    setError("");
-    try {
-      const s = await post<Suggestion>(clusterId ? `/api/v1/clusters/${clusterId}/fabric/suggest` : "/api/v1/fabric/suggest", { prefix: p, name: clusterName || "cluster" });
-      setHint(s);
-      if (fill) onChange({ ...value, subnet: s.subnet, domain: value.domain || s.domain });
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  // The result is applied only while the form is mounted.
+  const suggest = (p = prefix, fill = true) =>
+    request.mutate(
+      { prefix: p, name: clusterName || "cluster" },
+      {
+        onSuccess: (s) => {
+          setHint(s);
+          if (fill) onChange({ ...value, subnet: s.subnet, domain: value.domain || s.domain });
+        },
+      },
+    );
   useEffect(() => {
-    void suggest(prefix, !value.subnet);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    suggest(prefix, !value.subnet);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the first suggestion, once on mount
   }, []);
 
   const ok = validSubnet(value.subnet);
@@ -145,12 +99,12 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
                   role="radio"
                   aria-checked={on}
                   key={o.p}
-                  onClick={() => void suggest(o.p)}
+                  onClick={() => suggest(o.p)}
                   className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${on ? "border-accent bg-accent-soft ring-1 ring-accent/30" : "border-line bg-panel hover:border-accent/50"}`}
                 >
                   <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${on ? "border-accent" : "border-line"}`}>{on && <span className="size-2 rounded-full bg-accent" />}</span>
                   <span className="min-w-0">
-                    <span className="block text-[13px] font-medium">{o.title}</span>
+                    <span className="block text-sm-dense font-medium">{o.title}</span>
                     <span className="block text-xs text-muted">{o.body}</span>
                   </span>
                 </button>
@@ -162,7 +116,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
         <Step n={2} title="Subnet" note={hint ? `From the pool ${hint.pool}` : undefined}>
           <div className="flex gap-2">
             <Input aria-label="Subnet" className="min-w-0 flex-1 font-mono" value={value.subnet} onChange={(e) => onChange({ ...value, subnet: e.target.value.trim() })} placeholder="10.64.0.0/16" />
-            <button type="button" onClick={() => void suggest()} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-3 text-[13px] hover:border-accent" disabled={busy} title="Pick the next free range from the pool">
+            <button type="button" onClick={() => suggest()} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-3 text-sm-dense hover:border-accent" disabled={busy} title="Pick the next free range from the pool">
               <RefreshCw className={`size-3.5 ${busy ? "animate-spin" : ""}`} /> Next free
             </button>
           </div>
@@ -170,7 +124,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
           {clash && <p className="text-xs text-bad">Overlaps {clash.subnet} ({clash.by}).</p>}
           {error && <p className="text-xs text-bad">{error}</p>}
           {hint && hint.taken.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 text-2xs">
               <span className="text-faint">Already in use:</span>
               {hint.taken.map((t) => (
                 <span key={`${t.subnet}-${t.by}`} className="rounded-full border border-line bg-panel-2 px-2 py-0.5 text-muted">
@@ -192,7 +146,7 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
         <div className="flex items-start gap-3 rounded-lg border border-ok/30 bg-ok-soft p-3">
           <Lock className="mt-0.5 size-4 shrink-0 text-ok" />
           <div>
-            <div className="text-[13px] font-medium">Encrypted mesh (WireGuard)</div>
+            <div className="text-sm-dense font-medium">Encrypted mesh (WireGuard)</div>
             <div className="text-xs text-muted">Works across clouds, data centres and home labs behind NAT. Traffic between nodes is always encrypted.</div>
           </div>
         </div>
@@ -200,8 +154,8 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
 
       <aside className="min-w-0 self-start overflow-hidden rounded-lg border border-line bg-panel lg:sticky lg:top-4" aria-label="Address plan">
         <div className="border-b border-line bg-panel-2 px-4 py-2">
-          <div className="text-[11px] font-semibold tracking-wider text-faint uppercase">Address plan</div>
-          <div className="truncate font-mono text-[13px]">{ok ? value.subnet : "—"}</div>
+          <div className="text-2xs font-semibold tracking-wider text-faint uppercase">Address plan</div>
+          <div className="truncate font-mono text-sm-dense">{ok ? value.subnet : "—"}</div>
         </div>
         {plan ? (
           <div className="space-y-3 p-4">
@@ -221,11 +175,11 @@ export function FabricForm({ value, onChange, clusterId, clusterName }: { value:
             <div className="grid grid-cols-2 gap-2 border-t border-line pt-3 text-center">
               <div className="rounded-md bg-panel-2 py-1.5">
                 <div className="font-mono text-sm font-semibold tabular-nums">{plan.maxNodes}</div>
-                <div className="text-[11px] text-faint">max nodes</div>
+                <div className="text-2xs text-faint">max nodes</div>
               </div>
               <div className="rounded-md bg-panel-2 py-1.5">
                 <div className="font-mono text-sm font-semibold tabular-nums">{plan.services}</div>
-                <div className="text-[11px] text-faint">service IPs</div>
+                <div className="text-2xs text-faint">service IPs</div>
               </div>
             </div>
           </div>
@@ -242,27 +196,13 @@ function Step({ n, title, note, children }: { n: number; title: string; note?: s
   return (
     <section className="space-y-2">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">{n}</span>
-        <h3 className="text-[13px] font-semibold">{title}</h3>
-        {note && <span className="truncate text-[11px] text-faint">{note}</span>}
+        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft text-2xs font-semibold text-accent">{n}</span>
+        <h3 className="text-sm-dense font-semibold">{title}</h3>
+        {note && <span className="truncate text-2xs text-faint">{note}</span>}
       </div>
       <div className="space-y-2 pl-7">{children}</div>
     </section>
   );
-}
-
-function overlaps(a: string, b: string) {
-  const range = (s: string) => {
-    const p = Number(s.split("/")[1]);
-    const [o1, o2, o3, o4] = ip(s);
-    const n = (((o1! << 24) >>> 0) + (o2! << 16) + (o3! << 8) + o4!) >>> 0;
-    const size = 2 ** (32 - p);
-    const start = n - (n % size);
-    return [start, start + size - 1] as const;
-  };
-  const [a0, a1] = range(a);
-  const [b0, b1] = range(b);
-  return a0 <= b1 && b0 <= a1;
 }
 
 export const blankFabric = (): FabricSpec => ({ subnet: "", mode: "mesh", domain: "", port: 51820, endpoints: {} });

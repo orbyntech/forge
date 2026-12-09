@@ -44,6 +44,15 @@ function collect(children: ReactNode, group?: string, out: Opt[] = []): Opt[] {
   return out;
 }
 
+/** What `onChange` gets: the chosen value and the field name, where a native change event has them. */
+interface SelectChange {
+  target: { value: string; name?: string };
+  currentTarget: { value: string; name?: string };
+}
+
+/** `<select>` props, with an `onChange` that receives the chosen value. */
+type SearchSelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange"> & { onChange?: (e: SelectChange) => void };
+
 /**
  * Drop-in for `<select>`: same props (`value`, `onChange(e)` with
  * `e.target.value`, `<option>`/`<optgroup>` children, `disabled`,
@@ -56,7 +65,7 @@ function collect(children: ReactNode, group?: string, out: Opt[] = []): Opt[] {
  * modals block pointer events and trap focus outside their content, which a
  * hand-made portal cannot get through (options could not be clicked).
  */
-export function SearchSelect({ className = "", children, value, onChange, disabled, required, name, id, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+export function SearchSelect({ className = "", children, value, onChange, disabled, required, name, id, ...rest }: SearchSelectProps) {
   const opts = useMemo(() => collect(children), [children]);
   const current = String(value ?? "");
   const selected = opts.find((o) => o.value === current);
@@ -75,7 +84,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
     // Start on the chosen option; with nothing chosen, highlight nothing
     // (the placeholder row must not look selected).
     setActive(opts.findIndex((o) => o.value === current && o.value !== ""));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the list opens, not when the options or value change
   }, [open]);
   useEffect(() => {
     list.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
@@ -84,7 +93,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
   const pick = (o: Opt) => {
     if (o.disabled) return;
     setOpen(false);
-    if (o.value !== current) onChange?.({ target: { value: o.value, name }, currentTarget: { value: o.value, name } } as unknown as React.ChangeEvent<HTMLSelectElement>);
+    if (o.value !== current) onChange?.({ target: { value: o.value, name }, currentTarget: { value: o.value, name } });
   };
   const move = (d: number) => {
     if (!shown.length) return;
@@ -96,8 +105,8 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
     setActive(i);
   };
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") (e.preventDefault(), move(1));
-    else if (e.key === "ArrowUp") (e.preventDefault(), move(-1));
+    if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
     else if (e.key === "Enter") {
       e.preventDefault();
       const o = shown[active];
@@ -124,7 +133,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
                 setOpen(true);
               }
             }}
-            className="flex h-8 w-full items-center gap-2 rounded-md border border-line bg-panel px-2.5 text-left text-[13px] transition-[border-color,box-shadow] hover:border-faint/60 focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_18%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 aria-expanded:border-accent"
+            className="flex h-8 w-full items-center gap-2 rounded-md border border-line bg-panel px-2.5 text-left text-sm-dense transition-[border-color,box-shadow] hover:border-faint/60 focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_18%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 aria-expanded:border-accent"
           >
             <span className={`min-w-0 flex-1 truncate ${selected ? "" : "text-faint"}`}>{selected?.label ?? (opts[0]?.value === "" ? opts[0].label : "Select…")}</span>
             <ChevronDown className={`size-3.5 shrink-0 text-faint transition ${open ? "rotate-180" : ""}`} />
@@ -143,7 +152,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
               btn.current?.focus();
             }}
             style={{ width: "max(var(--radix-popover-trigger-width), 180px)" }}
-            className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-[13px] shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
+            className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-sm-dense shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
           >
             <div className="flex items-center gap-1.5 border-b border-line px-2.5">
               <Search className="size-3.5 text-faint" />
@@ -154,7 +163,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
                 onChange={(e) => (setQ(e.target.value), setActive(e.target.value.trim() ? 0 : -1))}
                 placeholder="Search…"
                 aria-label="Search options"
-                className="h-8 w-full bg-transparent text-[13px] outline-none placeholder:text-faint"
+                className="h-8 w-full bg-transparent text-sm-dense outline-none placeholder:text-faint"
               />
             </div>
             <div ref={list} role="listbox" className="max-h-64 overflow-y-auto py-1">

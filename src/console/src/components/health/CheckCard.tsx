@@ -5,7 +5,7 @@ import { ChevronRight, Copy, Info, Plus, ShieldAlert, Trash2, X } from "lucide-r
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { HealthHeader, HealthProbe, HealthProbeType, HealthPurpose, HttpProbe, TcpProbe } from "../../api/types";
-import { IconButton, Input, Select, Switch } from "../ui";
+import { IconButton, Input, Select, Switch, useRowKeys } from "../ui";
 import { type DraftCheck, MAX_ARGS, MAX_HEADERS, defaultProbe, isRemoteHost } from "./model";
 import { CodeField } from "../CodeField";
 
@@ -19,7 +19,7 @@ const TYPE_LABEL: Record<HealthProbeType, string> = { http: "HTTP endpoint", tcp
 export function FieldError({ text }: { text?: string }) {
   if (!text) return null;
   return (
-    <span role="alert" className="block text-[11px] leading-snug text-bad">
+    <span role="alert" className="block text-2xs leading-snug text-bad">
       {text}
     </span>
   );
@@ -28,9 +28,9 @@ export function FieldError({ text }: { text?: string }) {
 function F({ label, error, hint, className = "", children }: { label: string; error?: string; hint?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <label className={`block min-w-0 space-y-0.5 ${className}`}>
-      <span className="text-[11px] font-medium text-muted">{label}</span>
+      <span className="text-2xs font-medium text-muted">{label}</span>
       {children}
-      {hint && !error && <span className="block text-[11px] text-faint">{hint}</span>}
+      {hint && !error && <span className="block text-2xs text-faint">{hint}</span>}
       <FieldError text={error} />
     </label>
   );
@@ -65,7 +65,7 @@ function NumInput({ value, onChange, min, max, unit, error, disabled, title, lab
           onChange(Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0);
         }}
       />
-      {unit && <span className="text-[11px] text-faint">{unit}</span>}
+      {unit && <span className="text-2xs text-faint">{unit}</span>}
     </span>
   );
 }
@@ -101,7 +101,7 @@ const parseCodes = (t: string) =>
 
 function AddRow({ onClick, disabled, children, title }: { onClick: () => void; disabled?: boolean; children: ReactNode; title?: string }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} title={title} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-panel-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50">
+    <button type="button" onClick={onClick} disabled={disabled} title={title} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-2xs text-muted hover:bg-panel-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50">
       <Plus className="size-3.5" /> {children}
     </button>
   );
@@ -134,7 +134,7 @@ function Target({ p, set, err }: { p: HttpProbe | TcpProbe; set: (p: { host?: st
             <input type="checkbox" checked={!!p.allow_remote_host} onChange={(e) => set({ allow_remote_host: e.target.checked })} />
             Allow probing this host
           </label>
-          <p className="text-[11px] text-muted">
+          <p className="text-2xs text-muted">
             The node connects to <span className="font-mono">{p.host || "—"}</span> instead of the workload. Metadata, link-local and IPv6 transition addresses (6to4, Teredo, NAT64) and other nodes of the fleet are always refused, when you save and again on the node.
           </p>
           <FieldError text={err("probe.allow_remote_host")} />
@@ -165,7 +165,7 @@ function HttpFields({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProbe>
         </Select>
       </F>
       <div className="min-w-0 space-y-0.5">
-        <span className="text-[11px] font-medium text-muted">Expected status</span>
+        <span className="text-2xs font-medium text-muted">Expected status</span>
         <div className="flex flex-wrap items-center gap-1.5">
           {statuses.map((r, i) => (
             <span key={i} className="inline-flex items-center gap-0.5 rounded border border-line px-1 py-0.5">
@@ -188,15 +188,16 @@ function HttpFields({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProbe>
 function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProbe>) => void; err: ErrLookup }) {
   const headers = p.headers ?? [];
   const setH = (i: number, h: HealthHeader) => set({ headers: headers.map((x, j) => (j === i ? h : x)) });
+  const headerKeys = useRowKeys(headers.length);
   return (
     <div className="space-y-2">
       <div className="space-y-1">
-        <span className="text-[11px] font-medium text-muted">Headers</span>
+        <span className="text-2xs font-medium text-muted">Headers</span>
         {headers.map((h, i) => {
           const at = `probe.headers[${i}]`;
           const secret = h.secret !== undefined;
           return (
-            <div key={i} className="space-y-0.5">
+            <div key={headerKeys.keys[i]} className="space-y-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Input aria-label={`Header ${i + 1} name`} aria-invalid={!!err(`${at}.name`)} className={`${dense} w-40 font-mono ${bad(err(`${at}.name`))}`} placeholder="Accept" value={h.name} onChange={(e) => setH(i, { ...h, name: e.target.value })} spellCheck={false} />
                 <Select aria-label={`Header ${i + 1} kind`} className={`${dense} w-32`} value={secret ? "secret" : "value"} onChange={(e) => setH(i, e.target.value === "secret" ? { name: h.name, secret: "vault:" } : { name: h.name, value: "" })}>
@@ -208,7 +209,10 @@ function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProb
                 ) : (
                   <Input aria-label={`Header ${i + 1} value`} aria-invalid={!!err(`${at}.value`)} className={`${dense} min-w-[10rem] flex-1 font-mono ${bad(err(`${at}.value`))}`} placeholder="application/json" value={h.value ?? ""} onChange={(e) => setH(i, { name: h.name, value: e.target.value })} spellCheck={false} />
                 )}
-                <RemoveRow label={`Remove header ${i + 1}`} onClick={() => set({ headers: headers.filter((_, j) => j !== i) })} />
+                <RemoveRow label={`Remove header ${i + 1}`} onClick={() => {
+                    headerKeys.removed(i);
+                    set({ headers: headers.filter((_, j) => j !== i) });
+                  }} />
               </div>
               <FieldError text={err(`${at}.name`) ?? err(`${at}.value`) ?? err(`${at}.secret`) ?? err(at)} />
             </div>
@@ -218,7 +222,7 @@ function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProb
           <AddRow disabled={headers.length >= MAX_HEADERS} title={headers.length >= MAX_HEADERS ? `At most ${MAX_HEADERS} headers` : undefined} onClick={() => set({ headers: [...headers, { name: "", value: "" }] })}>
             Header
           </AddRow>
-          <span className="text-[11px] text-faint">Credentials (Authorization, Cookie, names with token, key, secret, password or auth) must be a vault secret. The node asks Forge for the value just before each probe and keeps it in memory only; if you lose the right to use the item, the check turns Unknown. To a host other than the workload, a vault secret is sent only over HTTPS with certificate verification.</span>
+          <span className="text-2xs text-faint">Credentials (Authorization, Cookie, names with token, key, secret, password or auth) must be a vault secret. The node asks Forge for the value just before each probe and keeps it in memory only; if you lose the right to use the item, the check turns Unknown. To a host other than the workload, a vault secret is sent only over HTTPS with certificate verification.</span>
         </div>
         <FieldError text={err("probe.headers")} />
       </div>
@@ -233,7 +237,7 @@ function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProb
           </F>
         </div>
       ) : (
-        <p className="text-[11px] text-faint">TLS verification and server name apply to https.</p>
+        <p className="text-2xs text-faint">TLS verification and server name apply to https.</p>
       )}
     </div>
   );
@@ -241,12 +245,13 @@ function HttpAdvanced({ p, set, err }: { p: HttpProbe; set: (p: Partial<HttpProb
 
 function ArgvEditor({ argv, set, error }: { argv: string[]; set: (a: string[]) => void; error?: string }) {
   const rows = argv.length ? argv : [""];
+  const rowKeys = useRowKeys(rows.length);
   return (
     <div className="space-y-1">
-      <span className="text-[11px] font-medium text-muted">Program and arguments</span>
+      <span className="text-2xs font-medium text-muted">Program and arguments</span>
       {rows.map((a, i) => (
-        <div key={i} className="flex items-center gap-1.5">
-          <span className="w-16 shrink-0 text-[11px] text-faint">{i === 0 ? "Program" : `Arg ${i}`}</span>
+        <div key={rowKeys.keys[i]} className="flex items-center gap-1.5">
+          <span className="w-16 shrink-0 text-2xs text-faint">{i === 0 ? "Program" : `Arg ${i}`}</span>
           <Input
             aria-label={i === 0 ? "Program" : `Argument ${i}`}
             aria-invalid={i === 0 && !!error}
@@ -256,14 +261,17 @@ function ArgvEditor({ argv, set, error }: { argv: string[]; set: (a: string[]) =
             onChange={(e) => set(rows.map((x, j) => (j === i ? e.target.value : x)))}
             spellCheck={false}
           />
-          {i > 0 && <RemoveRow label={`Remove argument ${i}`} onClick={() => set(rows.filter((_, j) => j !== i))} />}
+          {i > 0 && <RemoveRow label={`Remove argument ${i}`} onClick={() => {
+                rowKeys.removed(i);
+                set(rows.filter((_, j) => j !== i));
+              }} />}
         </div>
       ))}
       <div className="flex flex-wrap items-center gap-2">
         <AddRow disabled={rows.length >= MAX_ARGS} title={rows.length >= MAX_ARGS ? `At most ${MAX_ARGS - 1} arguments` : undefined} onClick={() => set([...rows, ""])}>
           Argument
         </AddRow>
-        <span className="text-[11px] text-faint">Run directly, never through a shell: no quoting or pipes.</span>
+        <span className="text-2xs text-faint">Run directly, never through a shell: no quoting or pipes.</span>
       </div>
       <FieldError text={error} />
     </div>
@@ -383,7 +391,7 @@ export function CheckCard({
           </div>
         )}
         {runs && (
-          <p className="flex items-start gap-1.5 rounded border border-warn/40 bg-warn-soft px-2 py-1 text-[11px] text-warn">
+          <p className="flex items-start gap-1.5 rounded border border-warn/40 bg-warn-soft px-2 py-1 text-2xs text-warn">
             <ShieldAlert className="mt-px size-3.5 shrink-0" />
             <span>
               Runs {container ? "inside the container, as its default user," : "as the app's own account"} every {check.period_secs || "—"} s on each node.{" "}
@@ -421,7 +429,7 @@ export function CheckCard({
         </div>
 
         <div>
-          <button type="button" aria-expanded={adv} onClick={() => setAdv((v) => !v)} className="inline-flex items-center gap-1 rounded text-[11px] font-medium text-muted hover:text-fg">
+          <button type="button" aria-expanded={adv} onClick={() => setAdv((v) => !v)} className="inline-flex items-center gap-1 rounded text-2xs font-medium text-muted hover:text-fg">
             <ChevronRight className={`size-3.5 transition-transform ${adv ? "rotate-90" : ""}`} />
             Advanced
             <span className="font-normal text-faint">{p.type === "http" ? "headers, TLS, initial delay" : p.type === "tcp" ? "initial delay" : "exit codes, initial delay"}</span>
@@ -442,7 +450,7 @@ export function CheckCard({
               {(p.type === "exec" || p.type === "shell") && (
                 <div className="grid gap-0.5">
                   <Switch checked={!!p.show_output} onChange={(show_output) => setProbe({ show_output })} label={<span className="text-xs">Show the output of failed runs</span>} />
-                  <span className="text-[11px] text-faint">
+                  <span className="text-2xs text-faint">
                     Off: a failed run reports its exit code only. On: the last 160 characters of its output are stored with the result and shown here. Leave it off if the command can print a secret.
                   </span>
                   <FieldError text={err("probe.show_output")} />

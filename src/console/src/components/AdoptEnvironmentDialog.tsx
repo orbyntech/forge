@@ -52,7 +52,7 @@ export function AdoptEnvironmentDialog({ onClose, clusterId, candidates }: { onC
           </p>
         )}
         <div className="flex justify-end">
-          <Button variant="primary" disabled={move.isPending || !id}>
+          <Button type="submit" variant="primary" disabled={move.isPending || !id}>
             {move.isPending && <Loader2 className="size-4 animate-spin" />}
             Add to cluster
           </Button>

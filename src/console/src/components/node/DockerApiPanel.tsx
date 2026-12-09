@@ -79,7 +79,7 @@ export function DockerApiPanel({ node }: { node: Server }) {
         <div className="space-y-2 border-t border-line px-4 py-3">
           <div className="flex items-center gap-2 text-xs">
             <span className="text-muted">Job</span>
-            <Link to="/jobs" className="font-mono text-[11px] text-accent hover:underline" title={jobId}>
+            <Link to="/jobs" className="font-mono text-2xs text-accent hover:underline" title={jobId}>
               {short(jobId)}
             </Link>
             <Status value={job.data?.status ?? "queued"} />
@@ -108,7 +108,7 @@ function EndpointFacts({ e }: { e: DockerEndpoint }) {
           <CopyValue text={addr} label="Address" />
         </Fact>
         <Fact k="Engine / API">
-          <span className="font-mono text-[11px] tabular-nums">
+          <span className="font-mono text-2xs tabular-nums">
             {e.engine_version ?? "—"} / {e.api_version ?? "—"}
           </span>
         </Fact>
@@ -129,7 +129,7 @@ function EndpointFacts({ e }: { e: DockerEndpoint }) {
         </Fact>
       </dl>
       {e.last_error && (
-        <p className="truncate font-mono text-[11px] text-bad select-text" title={e.last_error}>
+        <p className="truncate font-mono text-2xs text-bad select-text" title={e.last_error}>
           {e.last_error}
         </p>
       )}
@@ -192,7 +192,7 @@ function EnableDialog({ node, onClose, onStarted }: { node: Server; onClose: () 
         <Field label="Listen address (optional)" hint="Address dockerd binds; by default the host, when it is one of the node's addresses.">
           <Input value={form.listen} onChange={(ev) => setForm({ ...form, listen: ev.target.value })} placeholder="0.0.0.0" />
         </Field>
-        <label className="flex items-start gap-2 text-[13px]">
+        <label className="flex items-start gap-2 text-sm-dense">
           <input type="checkbox" className="mt-0.5" checked={form.ack} onChange={(ev) => setForm({ ...form, ack: ev.target.checked })} />
           <span>Restart Docker now; running containers stop briefly.</span>
         </label>
@@ -223,7 +223,7 @@ function DisableDialog({ node, host, onClose, onStarted }: { node: Server; host?
       confirmLabel="Disable"
       busy={disable.isPending}
       body={
-        <div className="space-y-3 text-[13px]">
+        <div className="space-y-3 text-sm-dense">
           <p>
             Removes dockerd's TCP listener{host ? ` on ${host}` : ""} and restarts Docker on {nodeName(node)}. Running containers stop briefly unless
             live-restore is on. Forge can no longer call this node's Engine API directly.

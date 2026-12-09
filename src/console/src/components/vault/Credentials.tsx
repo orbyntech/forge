@@ -3,7 +3,7 @@ import { Copy, Eye, EyeOff, KeyRound, Link2, Pencil, Plus, RefreshCw, Trash2, Wa
 import { useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, post } from "../../api/client";
-import { type VaultItem, useVaultItems } from "../../api/vault";
+import { type VaultItem, useVaultItems, vaultKeys } from "../../api/vault";
 import { useAllEnvironments,useServices, useClusters, useServers } from "../../api/hooks";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
@@ -142,7 +142,7 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
                 <tr key={i.id} {...rm.rowProps(actions, `Actions for ${i.name}`)}>
                   <Td>
                     <div className="font-medium">{i.name}</div>
-                    {i.url && <div className="max-w-[240px] truncate font-mono text-[11px] text-faint">{i.url}</div>}
+                    {i.url && <div className="max-w-[240px] truncate font-mono text-2xs text-faint">{i.url}</div>}
                   </Td>
                   <Td>
                     {i.username ? (
@@ -205,7 +205,7 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
           onClose={() => setEditing(undefined)}
           onSaved={() => {
             setEditing(undefined);
-            void qc.invalidateQueries({ queryKey: ["vault-items"] });
+            void qc.invalidateQueries({ queryKey: vaultKeys.items });
           }}
         />
       )}
@@ -221,7 +221,7 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
             await api("DELETE", `/api/v1/vault/items/${deleting.id}`);
             toast("Credential deleted");
             setDeleting(undefined);
-            void qc.invalidateQueries({ queryKey: ["vault-items"] });
+            void qc.invalidateQueries({ queryKey: vaultKeys.items });
           } catch (e) {
             toast(errorText(e), "error");
           }
@@ -233,10 +233,14 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
 
 function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; preset?: { kind: string; id: string }; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const nodes = useServers().data ?? [];
-  const clusters = useClusters().data ?? [];
-  const apps = useServices().data ?? [];
-  const environments = useAllEnvironments().data ?? [];
+  const nodesQ = useServers();
+  const nodes = useMemo(() => nodesQ.data ?? [], [nodesQ.data]);
+  const clustersQ = useClusters();
+  const clusters = useMemo(() => clustersQ.data ?? [], [clustersQ.data]);
+  const appsQ = useServices();
+  const apps = useMemo(() => appsQ.data ?? [], [appsQ.data]);
+  const environmentsQ = useAllEnvironments();
+  const environments = useMemo(() => environmentsQ.data ?? [], [environmentsQ.data]);
   const [f, setF] = useState({
     name: item?.name ?? "",
     username: item?.username ?? "",
@@ -384,13 +388,13 @@ function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; pres
           </div>
         </Field>
         <Field label="Notes" hint="Not encrypted: do not put secrets here.">
-          <TextArea rows={3} maxLength={4000} className="font-sans text-[13px]" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+          <TextArea rows={3} maxLength={4000} className="font-sans text-sm-dense" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
         </Field>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             {item ? (f.password ? <><RefreshCw className="size-4" /> Save and rotate</> : "Save") : "Save credential"}
           </Button>
         </div>

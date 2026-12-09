@@ -27,8 +27,8 @@ use forge_secrets::Envelope;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::node_rpc::{NodeRpc, RpcError};
 use crate::service_spec::{AppInput, EnvInput};
+use forge_nodes::node_rpc::{NodeRpc, RpcError};
 
 /// Audit action of an adoption.
 pub const AUDIT_ADOPT: &str = "service.adopt";
@@ -314,7 +314,7 @@ impl AdoptService {
         }
 
         let facts = self.facts.facts_of(server.id).await?;
-        if facts.as_ref().and_then(|(f, _)| f.get(crate::jobs::app::ADOPTED_FACT)).and_then(Value::as_bool)
+        if facts.as_ref().and_then(|(f, _)| f.get(forge_core::tags::ADOPTED_FACT)).and_then(Value::as_bool)
             != Some(true)
         {
             return Err(AdoptError::AgentTooOld);
@@ -394,7 +394,7 @@ impl AdoptService {
         }
 
         let facts = self.facts.facts_of(server.id).await?;
-        let fact = crate::jobs::app::ADOPTED_UNITS_FACT;
+        let fact = forge_core::tags::ADOPTED_UNITS_FACT;
         if facts.as_ref().and_then(|(f, _)| f.get(fact)).and_then(Value::as_bool) != Some(true) {
             return Err(AdoptError::AgentTooOld);
         }
@@ -457,7 +457,7 @@ impl AdoptService {
             workspace_id: ns.workspace_id,
             environment_id: ns.id,
             name: name.to_owned(),
-            runtime: String::new(),
+            runtime: forge_core::model::ServiceRuntime::from_name(""),
             spec: Value::Null,
             env: Vec::new(),
             created_by: principal.clone(),
@@ -473,7 +473,7 @@ impl AdoptService {
             &self.envelope,
             now,
             &mut service,
-            &crate::names::environment_slug(&ns.name),
+            &forge_nodes::names::environment_slug(&ns.name),
             input,
         )
         .map_err(|e| match e {
@@ -485,8 +485,8 @@ impl AdoptService {
         let instance = ServiceInstance {
             service_id: service.id,
             server_id: server,
-            role: "active".into(),
-            status: "deployed".into(),
+            role: forge_core::model::InstanceRole::Active,
+            status: forge_core::model::InstanceStatus::Deployed,
             state: Some(runtime.instance_state(status)),
             last_job_id: None,
             last_error: None,

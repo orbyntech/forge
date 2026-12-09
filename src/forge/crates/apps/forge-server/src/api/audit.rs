@@ -11,9 +11,9 @@ use forge_core::ports::AuditRepository;
 use forge_core::*;
 use serde::{Deserialize, Serialize};
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct AuditQuery {
@@ -135,7 +135,7 @@ async fn authorize(caller: &Caller, workspace: Option<WorkspaceId>) -> ApiResult
 
 /// Matching entries, newest first, as a plain array (the original shape).
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Query(q): Query<AuditQuery>,
     RawQuery(raw): RawQuery,
@@ -152,7 +152,7 @@ pub async fn list(
 
 /// One page of matching entries with a keyset cursor for the next page.
 pub async fn page(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Query(q): Query<AuditQuery>,
     RawQuery(raw): RawQuery,
@@ -178,7 +178,7 @@ pub async fn page(
 
 /// Matching entries over time by outcome, for the console chart.
 pub async fn histogram(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Query(q): Query<AuditQuery>,
     RawQuery(raw): RawQuery,
@@ -203,7 +203,7 @@ pub async fn histogram(
 
 /// Every distinct action in the log with its count, for filter pickers.
 pub async fn actions(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Query(q): Query<ActionsQuery>,
 ) -> ApiResult<Json<Vec<AuditActionCount>>> {
@@ -211,7 +211,7 @@ pub async fn actions(
     Ok(Json(state.store.distinct_actions(q.workspace).await?))
 }
 
-pub async fn verify(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<VerifyReport>> {
+pub async fn verify(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<VerifyReport>> {
     caller.authorize(Action::AuditRead, EntityRef::platform()).await?;
     Ok(Json(state.audit.verify().await?))
 }

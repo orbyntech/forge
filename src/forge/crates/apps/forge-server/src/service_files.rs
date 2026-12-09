@@ -56,7 +56,7 @@ pub const AUDIT_APPLY: &str = "services.apply";
 /// Audit: a service's node count changed.
 pub const AUDIT_SCALE: &str = "service.scale";
 /// Audit: a removed service was deleted after its instances were gone.
-pub const AUDIT_REMOVED: &str = "service.delete";
+pub const AUDIT_REMOVED: &str = forge_core::audit_actions::SERVICE_DELETE;
 
 /// What happens to one service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -177,9 +177,9 @@ pub struct ServiceFiles {
     /// Approved file roots per node: which volumes need `stack.privileged`.
     pub files: Arc<dyn FileRepository>,
     /// Live node totals (memory, CPUs) for reservations.
-    pub telemetry: Arc<crate::metrics::Telemetry>,
+    pub telemetry: Arc<forge_telemetry::metrics::Telemetry>,
     /// Swarm clusters run their services through Swarm, not files.
-    pub swarm: Arc<crate::swarm::SwarmService>,
+    pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub envelope: Envelope,
     pub clock: Arc<dyn Clock>,
     pub jobs: Arc<JobEngine>,
@@ -357,7 +357,7 @@ impl ServiceFiles {
         }
 
         Ok(Scene {
-            slug: crate::names::environment_slug(&env.name),
+            slug: forge_nodes::names::environment_slug(&env.name),
             services: self.services.list_services(Some(env.id)).await?,
             instances: self.services.list_all_instances(Some(env.id)).await?,
             env,
@@ -396,7 +396,7 @@ impl ServiceFiles {
             let spec = crate::jobs::app::build_spec(&app, None).map_err(DomainError::Invalid)?;
 
             for n in &deploy_on {
-                let roots = crate::stacks::bind_roots(self.files.as_ref(), *n).await;
+                let roots = forge_core::stacks::bind_roots(self.files.as_ref(), *n).await;
                 mounts.insert(*n, crate::jobs::app::privileged_mounts(&spec, &roots));
             }
         }
@@ -502,7 +502,7 @@ impl ServiceFiles {
         let mut busy = false;
 
         for i in instances {
-            busy |= i.status != "pending";
+            busy |= i.status != forge_core::model::InstanceStatus::Pending;
             self.take_off(app, i, who, jobs, &format!("services-apply:{}:remove:{}", app.id, i.server_id)).await?;
         }
 
@@ -533,7 +533,7 @@ impl ServiceFiles {
         jobs: &mut Vec<Job>,
         key: &str,
     ) -> DomainResult<()> {
-        if i.status == "pending" {
+        if i.status == forge_core::model::InstanceStatus::Pending {
             return self.services.delete_instance(app.id, i.server_id).await;
         }
 
@@ -571,7 +571,7 @@ fn empty_plan(scene: &Scene, source: &str) -> ServicesPlan {
 
 /// Refuses a service another file, a stack or Swarm manages.
 fn owned_by(existing: &Service, source: &str) -> DomainResult<()> {
-    if existing.runtime == forge_catalog::stacks::STACK_RUNTIME {
+    if existing.runtime == forge_core::model::ServiceRuntime::ComposeService {
         return Err(DomainError::Conflict(format!(
             "`{}` belongs to a compose stack; change it from the stack",
             existing.name
@@ -616,7 +616,7 @@ fn new_service(env: &Environment, name: &str, by: &Principal, now: forge_core::T
         workspace_id: env.workspace_id,
         environment_id: env.id,
         name: name.to_owned(),
-        runtime: String::new(),
+        runtime: forge_core::model::ServiceRuntime::from_name(""),
         spec: Value::Null,
         env: Vec::new(),
         created_by: by.clone(),
@@ -634,8 +634,8 @@ fn pending_instance(service: ServiceId, server: ServerId, now: forge_core::Times
     ServiceInstance {
         service_id: service,
         server_id: server,
-        role: "active".into(),
-        status: "pending".into(),
+        role: forge_core::model::InstanceRole::Active,
+        status: forge_core::model::InstanceStatus::Pending,
         state: None,
         last_job_id: None,
         last_error: None,
@@ -806,7 +806,7 @@ fn file_entry(app: &Service) -> DomainResult<FileService> {
     let env: Vec<(String, String)> =
         app.env.iter().filter(|e| !e.secret).map(|e| (e.key.clone(), e.value.clone().unwrap_or_default())).collect();
 
-    compose_native::from_stored(&app.name, &app.runtime, &app.spec, env).map_err(DomainError::Invalid)
+    compose_native::from_stored(&app.name, app.runtime.as_str(), &app.spec, env).map_err(DomainError::Invalid)
 }
 
 /// Deletes removed services whose instances are gone (the reconciler's

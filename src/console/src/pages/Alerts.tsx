@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import {
   type Alarm,
+  type AlarmState,
   type AlertRule,
   useAcknowledge,
   useAddNote,
@@ -23,9 +24,9 @@ import { PoliciesTab } from "../components/alerts/PoliciesTab";
 import { RuleDialog } from "../components/alerts/RuleDialog";
 import { SilenceDialog, type SilencePrefill, SilencedMarker, SilencesTab, prefillFromAlarm } from "../components/alerts/SilencesTab";
 import { DeliveryBadge, POLICY_ROLE_HINT, SEV_TONE, eventLabel, lastResult, useNotificationRights } from "../components/alerts/parts";
-import { Badge, Button, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, ago, short, time } from "../components/ui";
+import { Badge, Button, Confirm, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, type Tone, ago, short, time, rowOpen } from "../components/ui";
 
-const STATE_TONE: Record<string, string> = { firing: "bad", resolved: "ok", ended: "muted" };
+const STATE_TONE: Record<AlarmState, Tone> = { firing: "bad", resolved: "ok", ended: "muted" };
 const value = (a: Alarm) => (a.fired_value ? String(a.fired_value.value) : "—");
 
 const TABS: { id: AlertTab; label: string }[] = [
@@ -114,14 +115,14 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
       ) : (
         <Table head={["State", "Severity", "Alarm", "Resource", "Value", "Fired", ""]}>
           {(q.data ?? []).map((a) => (
-            <tr key={a.id} className="cursor-pointer hover:bg-panel-2" onClick={() => onOpen(a.id)}>
+            <tr key={a.id} {...rowOpen(() => onOpen(a.id), "cursor-pointer hover:bg-panel-2")}>
               <Td>
-                <Badge tone={STATE_TONE[a.state] as never}>{a.state}</Badge>
-                {a.acknowledged_at && a.state === "firing" && <Badge tone={"muted" as never}>acknowledged</Badge>}
+                <Badge tone={STATE_TONE[a.state]}>{a.state}</Badge>
+                {a.acknowledged_at && a.state === "firing" && <Badge tone="muted">acknowledged</Badge>}
                 {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
               </Td>
               <Td>
-                <Badge tone={SEV_TONE[a.severity] as never}>{a.severity}</Badge>
+                <Badge tone={SEV_TONE[a.severity]}>{a.severity}</Badge>
               </Td>
               <Td className="font-medium">
                 {/* The row opens on click; this button makes it reachable by keyboard. */}
@@ -163,9 +164,9 @@ function AlarmNotifications({ alarmId }: { alarmId: string }) {
       ) : q.isError ? (
         <ErrorNote error={q.error} />
       ) : list.length === 0 ? (
-        <p className="text-[13px] text-muted">No message was sent for this alarm. A policy that matches an alarm sends one to its channels.</p>
+        <p className="text-sm-dense text-muted">No message was sent for this alarm. A policy that matches an alarm sends one to its channels.</p>
       ) : (
-        <ul className="divide-y divide-line rounded-md border border-line text-[13px]">
+        <ul className="divide-y divide-line rounded-md border border-line text-sm-dense">
           {list.map((d) => (
             <li key={d.id} className="flex min-w-0 items-center gap-2 px-3 py-1.5">
               <DeliveryBadge status={d.status} />
@@ -207,9 +208,9 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
       ) : (
         <div className="space-y-4 p-4">
           <div className="flex flex-wrap gap-2">
-            <Badge tone={STATE_TONE[a.state] as never}>{a.state}</Badge>
-            <Badge tone={SEV_TONE[a.severity] as never}>{a.severity}</Badge>
-            {a.acknowledged_at && <Badge tone={"muted" as never}>acknowledged {ago(a.acknowledged_at)}</Badge>}
+            <Badge tone={STATE_TONE[a.state]}>{a.state}</Badge>
+            <Badge tone={SEV_TONE[a.severity]}>{a.severity}</Badge>
+            {a.acknowledged_at && <Badge tone="muted">acknowledged {ago(a.acknowledged_at)}</Badge>}
             {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
           </div>
           {a.silence?.reason && (
@@ -217,7 +218,7 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
               Notifications are held back until {time(a.silence.until)}: <span className="text-fg">{a.silence.reason}</span>
             </p>
           )}
-          <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-[13px]">
+          <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-sm-dense">
             <dt className="text-muted">Subject</dt>
             <dd>
               <Mono>{a.subject}</Mono>
@@ -227,12 +228,12 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
               <Mono>{value(a)}</Mono>
             </dd>
             <dt className="text-muted">Fired</dt>
-            <dd>{new Date(a.fired_at).toLocaleString()}</dd>
+            <dd><span title={time(a.fired_at)}>{ago(a.fired_at)}</span></dd>
             {a.resolved_at && (
               <>
                 <dt className="text-muted">{a.state === "ended" ? "Ended" : "Resolved"}</dt>
                 <dd>
-                  {new Date(a.resolved_at).toLocaleString()}
+                  <span title={time(a.resolved_at)}>{ago(a.resolved_at)}</span>
                   {a.end_reason && ` (${a.end_reason})`}
                 </dd>
               </>
@@ -266,10 +267,10 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
           </Button>
           <div>
             <h3 className="mb-2 text-xs font-semibold text-muted uppercase">Timeline</h3>
-            <ol className="space-y-2 text-[13px]">
+            <ol className="space-y-2 text-sm-dense">
               {(a.events ?? []).map((e, i) => (
                 <li key={i} className="border-l-2 border-line pl-3">
-                  <span className="font-medium">{e.kind}</span> <span className="text-xs text-muted">{new Date(e.at).toLocaleString()}</span>
+                  <span className="font-medium">{e.kind}</span> <span className="text-xs text-muted"><span title={time(e.at)}>{ago(e.at)}</span></span>
                   {e.actor && <span className="text-xs text-muted"> · {e.actor}</span>}
                   {e.detail?.note && <p className="whitespace-pre-wrap">{e.detail.note}</p>}
                   {e.detail?.reason && <p className="text-muted">{e.detail.reason}</p>}
@@ -289,6 +290,7 @@ function RulesTab() {
   const del = useDeleteRule();
   const toast = useToast();
   const [edit, setEdit] = useState<AlertRule | "new" | null>(null);
+  const [deleting, setDeleting] = useState<AlertRule | null>(null);
   return (
     <Panel
       title="Rules"
@@ -313,7 +315,7 @@ function RulesTab() {
             <tr key={r.id}>
               <Td className="font-medium">{r.name}</Td>
               <Td>
-                <Badge tone={SEV_TONE[r.severity] as never}>{r.severity}</Badge>
+                <Badge tone={SEV_TONE[r.severity]}>{r.severity}</Badge>
               </Td>
               <Td>
                 <Mono>{r.subject}</Mono>
@@ -324,13 +326,7 @@ function RulesTab() {
                 <IconButton label="Edit" onClick={() => setEdit(r)}>
                   <Pencil className="size-4" />
                 </IconButton>
-                <IconButton
-                  label="Delete"
-                  onClick={() => {
-                    if (confirm(`Delete the rule "${r.name}"? Its alarms stay as history.`))
-                      del.mutateAsync(r.id).then(() => toast("Rule deleted"), (e) => toast(errorText(e), "error"));
-                  }}
-                >
+                <IconButton label="Delete" onClick={() => setDeleting(r)}>
                   <Trash2 className="size-4" />
                 </IconButton>
               </Td>
@@ -339,6 +335,24 @@ function RulesTab() {
         </Table>
       )}
       {edit && <RuleDialog rule={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
+      <Confirm
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title="Delete rule"
+        body={`Delete the rule "${deleting?.name ?? ""}"? Its alarms stay as history.`}
+        confirmLabel="Delete"
+        busy={del.isPending}
+        onConfirm={() => {
+          if (!deleting) return;
+          del.mutateAsync(deleting.id).then(
+            () => {
+              toast("Rule deleted");
+              setDeleting(null);
+            },
+            (e) => toast(errorText(e), "error"),
+          );
+        }}
+      />
     </Panel>
   );
 }

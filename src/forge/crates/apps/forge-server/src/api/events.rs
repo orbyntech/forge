@@ -12,10 +12,10 @@ use axum::response::Response;
 use forge_core::{Action, EntityKind, EntityRef};
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::events::ServerEvent;
-use crate::state::AppState;
 
 /// How often the sign-in behind an open socket is checked.
 const RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
@@ -23,7 +23,7 @@ const RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
 const MAX_LIFETIME: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
 
 pub async fn subscribe(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     origin: crate::request_origin::RequestOrigin,
     headers: HeaderMap,
@@ -37,10 +37,10 @@ pub async fn subscribe(
     Ok(ws.max_message_size(64 * 1024).on_upgrade(move |socket| stream(state, caller, socket)))
 }
 
-async fn stream(state: AppState, caller: Caller, mut socket: WebSocket) {
+async fn stream(state: AdminState, caller: Caller, mut socket: WebSocket) {
     let mut jobs = state.jobs.subscribe();
     let mut servers = state.events.subscribe();
-    let mut signed_out = state.signed_out.subscribe();
+    let mut signed_out = state.tenancy.signed_out.subscribe();
     let me = caller.session.user.id;
     let deadline = tokio::time::Instant::now() + MAX_LIFETIME;
     let mut recheck = tokio::time::interval(RECHECK);

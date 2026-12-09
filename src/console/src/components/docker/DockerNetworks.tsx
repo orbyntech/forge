@@ -39,7 +39,7 @@ export function DockerNetworks({ server, runner }: { server: string; runner: Doc
       <Toolbar>
         <label className="flex min-w-0 flex-1 items-center gap-2">
           <Search className="size-3.5 shrink-0 text-faint" />
-          <input data-bare className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" placeholder="Filter by name, id, driver or subnet" aria-label="Filter networks" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input data-bare className="min-w-0 flex-1 bg-transparent text-sm-dense outline-none" placeholder="Filter by name, id, driver or subnet" aria-label="Filter networks" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
         {sel.length > 0 && (
           <Button variant="danger" disabled={runner.bulk} onClick={() => setDialog({ kind: "bulk" })}>
@@ -123,7 +123,7 @@ export function DockerNetworks({ server, runner }: { server: string; runner: Doc
                   {n.driver || "—"}
                   {n.scope && <span className="text-faint"> · {n.scope}</span>}
                 </Td>
-                <Td className="max-w-[200px] truncate font-mono text-[11px] text-muted" title={n.subnets.join("\n")}>
+                <Td className="max-w-[200px] truncate font-mono text-2xs text-muted" title={n.subnets.join("\n")}>
                   {n.subnets.length ? n.subnets.join(", ") : "—"}
                 </Td>
                 <Td>
@@ -133,7 +133,7 @@ export function DockerNetworks({ server, runner }: { server: string; runner: Doc
                     {!n.internal && !n.attachable && <span className="text-faint">—</span>}
                   </div>
                 </Td>
-                <Td className="font-mono text-[11px] text-muted tabular-nums">{n.containers}</Td>
+                <Td className="font-mono text-2xs text-muted tabular-nums">{n.containers}</Td>
                 <Td className="text-right">
                   <RowMenu actions={actions} label={`Actions for ${n.name}`} />
                 </Td>
@@ -187,7 +187,7 @@ export function DockerNetworks({ server, runner }: { server: string; runner: Doc
           body={
             <>
               <p>None of these has containers attached.</p>
-              <ul className="mt-2 max-h-40 overflow-auto font-mono text-[11px]">
+              <ul className="mt-2 max-h-40 overflow-auto font-mono text-2xs">
                 {sel.map((n) => (
                   <li key={n.id} className="truncate" title={n.name}>
                     {n.name}
@@ -276,7 +276,7 @@ function CreateNetwork({ runner, onClose }: { runner: DockerRunner; onClose: () 
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={runner.pending || !f.name.trim() || !!parsed.error || gatewayWithoutSubnet}>
+          <Button type="submit" variant="primary" disabled={runner.pending || !f.name.trim() || !!parsed.error || gatewayWithoutSubnet}>
             <Spin on={runner.pending}>
               <Plus className="size-4" />
             </Spin>{" "}
@@ -330,7 +330,7 @@ function WireDialog({ server, n, mode, runner, onClose }: { server: string; n: D
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant={connect ? "primary" : "danger"} disabled={runner.pending || !f.container}>
+          <Button type="submit" variant={connect ? "primary" : "danger"} disabled={runner.pending || !f.container}>
             <Spin on={runner.pending}>{connect ? <Link2 className="size-4" /> : <Unlink className="size-4" />}</Spin> {connect ? "Connect" : "Disconnect"}
           </Button>
         </div>

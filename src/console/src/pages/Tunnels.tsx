@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRevokeTunnelGrant, useTunnelGrants, useTunnelHistory, useTunnels } from "../api/hooks";
 import type { TunnelGrant } from "../api/types";
 import { errorText, useToast } from "../app/toast";
-import { useIsWorkspaceAdmin } from "../components/SettingsSections";
+import { useIsWorkspaceAdmin } from "../components/settings/SettingsSections";
 import { CreateGrantDialog } from "../components/tunnels/CreateGrant";
 import { CannotOpenNote, Expires, KindChip, TunnelTable, useTargetLinks } from "../components/tunnels/parts";
 import { Badge, Button, Confirm, Empty, ErrorNote, IconButton, Mono, PageHeader, Panel, Skeleton, Table, Td, ago, time } from "../components/ui";
@@ -48,10 +48,10 @@ export function Tunnels() {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`press -mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] focus-visible:outline-2 focus-visible:outline-accent ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}
+            className={`press -mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm-dense focus-visible:outline-2 focus-visible:outline-accent ${tab === id ? "border-accent text-accent" : "border-transparent text-muted hover:text-fg"}`}
           >
             {label}
-            {count !== undefined && <span className="font-mono text-[11px] text-faint tabular-nums">{count}</span>}
+            {count !== undefined && <span className="font-mono text-2xs text-faint tabular-nums">{count}</span>}
           </button>
         ))}
       </div>
@@ -125,7 +125,7 @@ function GrantsTab({ admin }: { admin: boolean }) {
           {rows.map((g) => {
             const dead = !!g.revoked_at || (!!g.expires_at && g.expires_at < Date.now());
             return (
-              <tr key={g.id} className={`text-[13px] ${dead ? "text-muted" : ""}`}>
+              <tr key={g.id} className={`text-sm-dense ${dead ? "text-muted" : ""}`}>
                 <Td className="max-w-[160px] truncate" title={g.user}>
                   {g.user || g.user_id.slice(0, 8) || "—"}
                 </Td>
@@ -134,7 +134,7 @@ function GrantsTab({ admin }: { admin: boolean }) {
                     <KindChip kind={g.target.kind} />
                     {links.target(g.target)}
                     {g.note && (
-                      <span className="truncate text-[11px] text-faint" title={g.note}>
+                      <span className="truncate text-2xs text-faint" title={g.note}>
                         · {g.note}
                       </span>
                     )}
@@ -142,7 +142,7 @@ function GrantsTab({ admin }: { admin: boolean }) {
                 </Td>
                 <Td>{links.nodeLink(g.server_id, g.server)}</Td>
                 <Td>
-                  <span className="font-mono text-[11px] tabular-nums">{g.ports === "*" ? "all" : g.ports}</span>
+                  <span className="font-mono text-2xs tabular-nums">{g.ports === "*" ? "all" : g.ports}</span>
                 </Td>
                 <Td>
                   {g.revoked_at ? (
@@ -177,7 +177,7 @@ function GrantsTab({ admin }: { admin: boolean }) {
         title="Revoke this grant?"
         body={
           revoking && (
-            <div className="space-y-2 text-[13px]">
+            <div className="space-y-2 text-sm-dense">
               <p>
                 <b className="text-fg">{revoking.user}</b> loses access to <b className="text-fg">{revoking.target.label}</b>
                 {revoking.server_id ? <> on <b className="text-fg">{links.nodeLabel(revoking.server_id, revoking.server)}</b></> : null}, unless a role on the environment still allows it.

@@ -17,13 +17,13 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use forge_core::{Action, EntityRef};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
 use crate::update;
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
@@ -39,11 +39,11 @@ pub struct View {
     pub feed_url: String,
 }
 
-fn public_key(state: &AppState) -> String {
+fn public_key(state: &AdminState) -> String {
     state.config.update.public_key.clone().unwrap_or_else(|| update::RELEASE_PUBLIC_KEY.to_owned())
 }
 
-pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<View>> {
+pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<View>> {
     let mut status = update::status();
     status.enabled = state.config.update.enabled;
     let can_update = caller.can(Action::SystemUpdate, EntityRef::platform()).await;
@@ -51,7 +51,7 @@ pub async fn get(State(state): State<AppState>, caller: Caller) -> ApiResult<Jso
     Ok(Json(View { status, can_update, target: update::target(), feed_url: state.config.update.feed_url.clone() }))
 }
 
-pub async fn check(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<View>> {
+pub async fn check(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<View>> {
     caller.authorize(Action::SystemUpdate, EntityRef::platform()).await?;
     let status = update::check(&state.config.update.feed_url, state.clock.now().0)
         .await
@@ -65,7 +65,7 @@ pub async fn check(State(state): State<AppState>, caller: Caller) -> ApiResult<J
     }))
 }
 
-fn list_url(state: &AppState) -> String {
+fn list_url(state: &AdminState) -> String {
     update::releases_url(&state.config.update.feed_url, state.config.update.releases_url.as_deref())
 }
 
@@ -94,27 +94,13 @@ fn release_views(list: Vec<update::Release>) -> Vec<ReleaseView> {
 
 /// `GET /system/update/releases`: `view` on the platform. Releases newer
 /// than or equal to this version, newest first.
-pub async fn releases(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<Value>> {
+pub async fn releases(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::platform()).await?;
     let list = update::list_releases(&list_url(&state))
         .await
         .map_err(|e| ApiError::bad_request(format!("cannot reach the release feed: {e}")))?;
 
     Ok(Json(json!({ "current": crate::VERSION, "releases": release_views(list) })))
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ApplyRequest {
-    /// The version to install: any listed release strictly newer than this one.
-    pub version: String,
-    /// `rollout` (default): after the new server serves, update outdated
-    /// Linux agents to it in canary batches; `none`: leave the agents.
-    #[serde(default)]
-    pub agents: Option<String>,
-    /// Nodes per batch for the agent rollout (1-100, default 1).
-    #[serde(default)]
-    pub batch: Option<usize>,
 }
 
 /// Whether `version` may be installed over `current`: upgrades only
@@ -129,7 +115,7 @@ fn upgrade_allowed(version: &str, current: &str) -> Result<(), String> {
 
 /// SQLite: a consistent copy with `VACUUM INTO`; other databases are left to
 /// their own backups.
-async fn backup(state: &AppState, from: &str) -> Result<Option<PathBuf>, String> {
+async fn backup(state: &AdminState, from: &str) -> Result<Option<PathBuf>, String> {
     let url = state.config.database_url();
     if !url.starts_with("sqlite:") {
         return Ok(None);
@@ -144,14 +130,14 @@ async fn backup(state: &AppState, from: &str) -> Result<Option<PathBuf>, String>
 }
 
 async fn refuse<T>(caller: &Caller, msg: String) -> ApiResult<T> {
-    caller.audit_denied("system.update", &EntityRef::platform(), None, &msg).await;
+    caller.audit_denied(forge_core::audit_actions::SYSTEM_UPDATE, &EntityRef::platform(), None, &msg).await;
     Err(ApiError::conflict(msg))
 }
 
 pub async fn apply(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
-    Json(req): Json<ApplyRequest>,
+    Json(req): Json<forge_api_types::system::ApplyRequest>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let platform = EntityRef::platform();
     caller.authorize(Action::SystemUpdate, platform.clone()).await?;
@@ -163,7 +149,7 @@ pub async fn apply(
         return Err(ApiError::bad_request("agents: `rollout` or `none`"));
     }
 
-    if batch == 0 || batch > crate::jobs::agent_rollout::MAX_BATCH {
+    if batch == 0 || batch > forge_nodes::jobs::agent_rollout::MAX_BATCH {
         return Err(ApiError::bad_request("batch: 1 to 100 nodes"));
     }
 
@@ -197,7 +183,7 @@ pub async fn apply(
     });
     caller
         .audit(
-            "system.update",
+            forge_core::audit_actions::SYSTEM_UPDATE,
             &platform,
             None,
             json!({ "from": from, "to": rel.version, "agents": agents, "batch": batch, "target": update::target() }),
@@ -236,14 +222,14 @@ pub async fn apply(
 
 /// Starts the agent follow-up recorded with a completed update (call after
 /// [`update::mark_serving`]). Runs in the background.
-pub fn start_agent_follow_up(state: &AppState, applied: &update::Applied) {
+pub fn start_agent_follow_up(state: &AdminState, applied: &update::Applied) {
     if let Some(f) = applied.agents.clone() {
-        tokio::spawn(super::agent_updates::update_follow_up(state.clone(), f));
+        tokio::spawn(super::agent_updates::update_follow_up(state.nodes.clone(), f));
     }
 }
 
 /// Checks the feed every six hours (first check a minute after start).
-pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn run(state: AdminState, mut shutdown: watch::Receiver<bool>) {
     if !state.config.update.enabled {
         return;
     }

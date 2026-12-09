@@ -255,3 +255,120 @@ async fn concurrent_saves_cannot_both_claim_a_domain() {
     got.sort();
     assert_eq!(got, [StatusCode::CREATED, StatusCode::CONFLICT]);
 }
+
+/// Uploading and deleting a certificate: bad input is a 400, a certificate
+/// an endpoint serves cannot be deleted (409), an unknown one is a 404, and
+/// the key never comes back.
+#[tokio::test]
+async fn certificate_upload_and_delete_answer_as_before() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let c = rcgen::generate_simple_self_signed(vec!["shop.example.com".to_owned()]).unwrap();
+    let (chain, key) = (c.cert.pem(), c.signing_key.serialize_pem());
+
+    let (s, e) = admin.post("/api/v1/certificates", json!({ "name": " ", "chain_pem": chain, "key_pem": key })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(e.to_string().contains("name: 1 to 100 characters"), "{e}");
+    let (s, e) =
+        admin.post("/api/v1/certificates", json!({ "name": "shop", "chain_pem": "nope", "key_pem": key })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+
+    let (s, cert) =
+        admin.post("/api/v1/certificates", json!({ "name": "shop", "chain_pem": chain, "key_pem": key })).await;
+    assert_eq!(s, StatusCode::CREATED, "{cert}");
+    assert_eq!(cert["domains"], json!(["shop.example.com"]), "{cert}");
+    assert!(!cert.to_string().contains("PRIVATE KEY"), "{cert}");
+    let id = cert["id"].as_str().unwrap().to_owned();
+    let (s, list) = admin.get("/api/v1/certificates").await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert_eq!(list[0]["used_by"], json!([]), "{list}");
+
+    // A site serving it holds it.
+    let edge = add_node(&h, "edge-1").await;
+    let site = on_node("shop", &edge, json!({ "tls": "uploaded", "cert_id": id }));
+    let (s, b) = admin.post("/api/v1/sites", site).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (s, e) = admin.call(reqwest::Method::DELETE, &format!("/api/v1/certificates/{id}"), None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e.to_string().contains("used by shop"), "{e}");
+
+    let unknown = forge_core::CertificateId::new();
+    let (s, _) = admin.call(reqwest::Method::DELETE, &format!("/api/v1/certificates/{unknown}"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = admin.call(reqwest::Method::DELETE, "/api/v1/certificates/not-an-id", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+/// The 400s for unusable targets: an unknown service (whatever the port),
+/// a bad service or cluster id, and a swarm without a joined node.
+#[tokio::test]
+async fn unresolvable_targets_answer_bad_request() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let edge = add_node(&h, "edge-1").await;
+    let service = forge_core::ServiceId::new();
+    let (_, c) = admin.post("/api/v1/clusters", json!({ "name": "lab" })).await;
+    let cases = [
+        (
+            json!({ "kind": "app", "service_id": service.to_string(), "port": 0 }),
+            format!("service {service} not found"),
+        ),
+        (json!({ "kind": "app", "service_id": "nope", "port": 80 }), "invalid service id".to_owned()),
+        (
+            json!({ "kind": "app", "service_id": service.to_string(), "port": 80 }),
+            format!("service {service} not found"),
+        ),
+        (json!({ "kind": "swarm", "cluster_id": "nope", "port": 80 }), "invalid cluster id".to_owned()),
+        (json!({ "kind": "swarm", "cluster_id": c["id"], "port": 80 }), "the swarm has no joined node yet".to_owned()),
+    ];
+
+    for (i, (target, message)) in cases.into_iter().enumerate() {
+        let mut body = on_node(&format!("t{i}"), &edge, json!({ "targets": [target] }));
+        body.as_object_mut().unwrap().remove("upstreams");
+        let (s, e) = admin.post("/api/v1/sites", body).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+        assert_eq!(e["detail"], json!(message), "{e}");
+    }
+}
+
+/// The 400s for targets and placements outside the workspace: an unknown
+/// node or cluster, a bad node id, and a cluster without an ingress profile.
+#[tokio::test]
+async fn unknown_nodes_and_clusters_answer_bad_request() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let edge = add_node(&h, "edge-1").await;
+    let node = forge_core::ServerId::new();
+    let cluster = forge_core::ClusterId::new();
+    let cases = [
+        (json!({ "kind": "node", "server_id": node.to_string(), "port": 80 }), format!("node {node} not found")),
+        (json!({ "kind": "node", "server_id": "nope", "port": 80 }), "invalid node id".to_owned()),
+        (
+            json!({ "kind": "swarm", "cluster_id": cluster.to_string(), "port": 80 }),
+            format!("cluster {cluster} not found"),
+        ),
+    ];
+
+    for (i, (target, message)) in cases.into_iter().enumerate() {
+        let mut body = on_node(&format!("t{i}"), &edge, json!({ "targets": [target] }));
+        body.as_object_mut().unwrap().remove("upstreams");
+        let (s, e) = admin.post("/api/v1/sites", body).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+        assert_eq!(e["detail"], json!(message), "{e}");
+    }
+
+    // A cluster placement: unknown, then known but without a profile.
+    let (_, c) = admin.post("/api/v1/clusters", json!({ "name": "lab" })).await;
+    let placements = [
+        (json!(cluster.to_string()), "cluster not found"),
+        (c["id"].clone(), "this cluster has no ingress profile yet (Ingress → Configure)"),
+    ];
+
+    for (i, (cluster_id, message)) in placements.into_iter().enumerate() {
+        let mut body = on_node(&format!("p{i}"), &edge, json!({}));
+        body["placement"] = json!({ "kind": "cluster", "cluster_id": cluster_id });
+        let (s, e) = admin.post("/api/v1/sites", body).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+        assert_eq!(e["detail"], json!(message), "{e}");
+    }
+}

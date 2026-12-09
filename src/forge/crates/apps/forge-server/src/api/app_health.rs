@@ -9,7 +9,7 @@
 //!   plus `health.command` (MFA) when a check runs code. Optimistic: send
 //!   `expected_updated_at` to refuse a stale write. Audited as
 //!   `service.health.update`. The saved policy is sent to every node
-//!   the service is placed on (`health_ingest::push`); a node that was
+//!   the service is placed on (`HealthIngest::push`); a node that was
 //!   offline gets it when it reports under the old revision.
 //!
 //! Probe targets are checked here as well as in the catalog: besides the
@@ -17,21 +17,19 @@
 //! be another node of the fleet (its host name or fabric address). The node
 //! checks the resolved address again when the probe connects.
 
-use std::collections::HashSet;
-
 use axum::Json;
 use axum::extract::{Path, State};
 use forge_catalog::health::{FieldError, HealthPolicy, Probe, Purpose, summary};
 use forge_core::model::Service;
-use forge_core::ports::{FabricRepository, ServerRepository, ServiceRepository};
 use forge_core::{Action, EntityKind, EntityRef, ServiceId, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::app_health_status::InstanceHealth;
+use crate::api::areas::{HealthArea, HealthState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::state::AppState;
+use forge_health::app_health_status::InstanceHealth;
+use forge_health::health_checks::HealthWarning;
 
 fn app_ref(id: ServiceId) -> EntityRef {
     EntityRef::new(EntityKind::Service, id)
@@ -94,16 +92,6 @@ fn default_summaries(app: &Service, p: &HealthPolicy) -> Vec<CheckSummary> {
     out
 }
 
-/// Something the operator should know about the checks.
-#[derive(Debug, Serialize)]
-pub struct HealthWarning {
-    /// `ambiguous_listen_port`: another app on the node declares the same
-    /// port, so the default TCP check is off there.
-    pub code: &'static str,
-    pub server_id: forge_core::ServerId,
-    pub message: String,
-}
-
 #[derive(Debug, Serialize)]
 pub struct HealthView {
     pub policy: HealthPolicy,
@@ -123,49 +111,7 @@ pub struct HealthView {
     pub warnings: Vec<HealthWarning>,
 }
 
-/// Apps on the same node that declare the same listening port (D-085): the
-/// default TCP check is off there, and nothing may be wired to that port.
-async fn warnings(state: &AppState, app: &Service) -> ApiResult<Vec<HealthWarning>> {
-    let Some(port) = app.spec.get("listen_port").and_then(Value::as_u64) else { return Ok(Vec::new()) };
-
-    if app.runtime != "systemd" {
-        return Ok(Vec::new());
-    }
-
-    let mine: Vec<forge_core::ServerId> =
-        state.store.list_instances(app.id).await?.iter().map(|i| i.server_id).collect();
-    let mut out = Vec::new();
-    let all = state.store.list_all_instances(None).await?;
-
-    for server in mine {
-        let mut others = Vec::new();
-
-        for i in all.iter().filter(|i| i.server_id == server && i.service_id != app.id) {
-            if let Some(o) = state.store.get_service(i.service_id).await?
-                && o.runtime == "systemd"
-                && o.spec.get("listen_port").and_then(Value::as_u64) == Some(port)
-            {
-                others.push(o.name);
-            }
-        }
-
-        if !others.is_empty() {
-            others.sort();
-            out.push(HealthWarning {
-                code: "ambiguous_listen_port",
-                server_id: server,
-                message: format!(
-                    "port {port} is also declared by {} on this node; the default TCP check is off there",
-                    others.join(", ")
-                ),
-            });
-        }
-    }
-
-    Ok(out)
-}
-
-async fn view(state: &AppState, caller: &Caller, app: &Service, policy: HealthPolicy) -> ApiResult<HealthView> {
+async fn view(state: &HealthArea, caller: &Caller, app: &Service, policy: HealthPolicy) -> ApiResult<HealthView> {
     let mut sums = summaries(&policy);
     sums.extend(default_summaries(app, &policy));
 
@@ -175,21 +121,20 @@ async fn view(state: &AppState, caller: &Caller, app: &Service, policy: HealthPo
         updated_at: app.updated_at,
         can_configure: caller.can(Action::HealthConfigure, app_ref(app.id)).await,
         can_command: caller.can(Action::HealthCommand, app_ref(app.id)).await,
-        instances: crate::app_health_status::instances(&state.store, &state.store, state.clock.now(), app, &policy)
-            .await?,
-        warnings: warnings(state, app).await?,
+        instances: state.checks.instances(app, &policy).await?,
+        warnings: state.checks.warnings(app).await?,
         policy,
     })
 }
 
 pub async fn get(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<HealthView>> {
-    let app = super::services::load_own(&state, id).await?;
+    let app = super::services::load_own_from(state.services.as_ref(), id).await?;
     caller.authorize(Action::HealthView, app_ref(id)).await?;
-    let policy = crate::app_health_status::policy_of(&app);
+    let policy = forge_health::app_health_status::policy_of(&app);
 
     Ok(Json(view(&state, &caller, &app, policy).await?))
 }
@@ -228,24 +173,25 @@ pub struct HealthSummaryList {
 /// service the caller may see health for (`health.view`), so a list or
 /// tree needs one request instead of one per service.
 pub async fn summary_list(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     axum::extract::Query(q): axum::extract::Query<SummaryQuery>,
 ) -> ApiResult<Json<HealthSummaryList>> {
-    let apps = state.store.list_services(q.environment_id).await?;
+    let apps = state.checks.services(q.environment_id).await?;
     let allowed = caller.can_many(Action::HealthView, apps.iter().map(|a| app_ref(a.id)).collect()).await;
     let visible: Vec<&Service> = apps.iter().zip(allowed).filter(|(_, ok)| *ok).map(|(a, _)| a).collect();
     let truncated = visible.len() > SUMMARY_MAX_APPS;
     let mut items = Vec::with_capacity(visible.len().min(SUMMARY_MAX_APPS));
 
     for app in visible.into_iter().take(SUMMARY_MAX_APPS) {
-        let policy = crate::app_health_status::policy_of(app);
-        let instances =
-            crate::app_health_status::instances(&state.store, &state.store, state.clock.now(), app, &policy)
-                .await?
-                .into_iter()
-                .map(|i| InstanceStatusView { server_id: i.server_id, status: i.status })
-                .collect();
+        let policy = forge_health::app_health_status::policy_of(app);
+        let instances = state
+            .checks
+            .instances(app, &policy)
+            .await?
+            .into_iter()
+            .map(|i| InstanceStatusView { server_id: i.server_id, status: i.status })
+            .collect();
         items.push(AppHealthSummary { service_id: app.id, instances });
     }
 
@@ -268,63 +214,13 @@ pub struct ValidateResult {
     pub runs_code: bool,
 }
 
-/// Host names and fabric addresses of every node: probes may not target them.
-async fn fleet_targets(state: &AppState) -> HashSet<String> {
-    let mut out = HashSet::new();
-
-    for s in state.store.list_servers(None).await.unwrap_or_default() {
-        out.insert(s.hostname.to_ascii_lowercase());
-
-        if let Some(d) = s.display_name {
-            out.insert(d.to_ascii_lowercase());
-        }
-    }
-
-    for f in state.store.list_fabrics(None).await.unwrap_or_default() {
-        for lease in f.leases.as_array().into_iter().flatten() {
-            if let Some(ip) = lease.get("cidr").and_then(Value::as_str).and_then(|c| c.split('/').next()) {
-                out.insert(ip.to_owned());
-            }
-        }
-    }
-
-    out
-}
-
-/// Catalog validation plus the fleet rule.
-async fn check(state: &AppState, p: &HealthPolicy) -> Vec<FieldError> {
-    let mut errs = p.validate();
-    let fleet = fleet_targets(state).await;
-
-    for (purpose, list) in
-        [(Purpose::Startup, &p.startup), (Purpose::Readiness, &p.readiness), (Purpose::Liveness, &p.liveness)]
-    {
-        for (i, c) in list.iter().enumerate() {
-            let Some(host) = c.probe.remote_host() else { continue };
-            let h = host.trim_end_matches('.').to_ascii_lowercase();
-
-            // `::ffff:<node-ip>` and NAT64 forms compare as the node's IPv4.
-            let h = h.parse::<std::net::IpAddr>().map_or(h, |ip| forge_catalog::health::canonical(ip).to_string());
-            let short = h.strip_suffix(".local").unwrap_or(&h);
-            if fleet.contains(&h) || fleet.contains(short) {
-                errs.push(FieldError {
-                    field: format!("{}[{i}].probe.host", purpose.as_str()),
-                    message: "another node of the fleet can't be probed from here".into(),
-                });
-            }
-        }
-    }
-
-    errs
-}
-
 pub async fn validate(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(input): Json<ValidateInput>,
 ) -> ApiResult<Json<ValidateResult>> {
-    super::services::load_own(&state, id).await?;
+    super::services::load_own_from(state.services.as_ref(), id).await?;
     caller.authorize(Action::HealthView, app_ref(id)).await?;
 
     let policy = match serde_json::from_value::<HealthPolicy>(input.policy) {
@@ -340,7 +236,7 @@ pub async fn validate(
     };
 
     let input = UpdateInput { policy, expected_updated_at: None };
-    let errors = check(&state, &input.policy).await;
+    let errors = state.checks.check(&input.policy).await?;
 
     Ok(Json(ValidateResult {
         valid: errors.is_empty(),
@@ -401,12 +297,12 @@ fn audit_view(p: &HealthPolicy) -> Value {
 }
 
 pub async fn update(
-    State(state): State<AppState>,
+    State(state): State<HealthState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
     Json(input): Json<UpdateInput>,
 ) -> ApiResult<Json<HealthView>> {
-    let mut app = super::services::load_own(&state, id).await?;
+    let mut app = super::services::load_own_from(state.services.as_ref(), id).await?;
     caller.authorize(Action::HealthConfigure, app_ref(id)).await?;
 
     if input.policy.runs_code() {
@@ -421,7 +317,7 @@ pub async fn update(
             .strip_prefix("vault:")
             .and_then(|s| s.parse::<forge_core::VaultItemId>().ok())
             .ok_or_else(|| ApiError::bad_request(format!("`{r}` is not a vault item reference")))?;
-        super::vault::authorize_item_use(&state, &caller, app.workspace_id, id, "service.health.update").await?;
+        state.vault_use.authorize_item_use(&caller, app.workspace_id, id, "service.health.update").await?;
     }
 
     if let Some(expected) = input.expected_updated_at
@@ -430,13 +326,17 @@ pub async fn update(
         return Err(ApiError::conflict("the service changed since you opened it; reload and apply again"));
     }
 
-    let errors = check(&state, &input.policy).await;
+    let errors = state.checks.check(&input.policy).await?;
     if !errors.is_empty() {
         let text: Vec<String> = errors.iter().map(|e| format!("{}: {}", e.field, e.message)).collect();
-        return Err(ApiError::new(axum::http::StatusCode::UNPROCESSABLE_ENTITY, "invalid", text.join("; ")));
+        return Err(ApiError::new(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            crate::error_codes::INVALID,
+            text.join("; "),
+        ));
     }
 
-    let before = crate::app_health_status::policy_of(&app);
+    let before = forge_health::app_health_status::policy_of(&app);
 
     let value = if input.policy.is_empty() {
         Value::Null
@@ -473,7 +373,7 @@ pub async fn update(
 
     caller
         .audit(
-            "service.health.update",
+            forge_core::audit_actions::SERVICE_HEALTH_UPDATE,
             &app_ref(id),
             Some(app.workspace_id),
             json!({ "service": app.name, "before": audit_view(&before), "after": audit_view(&input.policy) }),
@@ -481,8 +381,8 @@ pub async fn update(
         .await;
 
     // The nodes run the new policy without a redeploy.
-    for inst in state.store.list_instances(app.id).await? {
-        crate::health_ingest::push(&state, &app, inst.server_id, true);
+    for server in state.checks.placements(&app).await? {
+        state.ingest.push(&app, server, true);
     }
 
     let policy = input.policy;

@@ -185,14 +185,19 @@ container) are refused, never cut.
 
 Forge sends the list:
 
-- within 30 seconds of a change (about 2 seconds after a rename or
+- within 40 seconds of a change (about 2 to 12 seconds after a rename or
   enrollment; changes that arrive together, such as many nodes enrolling,
   make one rebuild);
 - at most once every 10 seconds per node while its list keeps changing,
   so a large fleet enrolling does not resend every list on every change;
 - when a node reconnects;
-- every 10 minutes, which repairs hand edits and containers that were
-  restarted since.
+- every 10 to 12 minutes, which repairs hand edits and containers that were
+  restarted since. Each node draws its own time after each send, so nodes
+  that were sent their lists together are not sent them again together.
+
+A rebuild that finds many nodes to send to spreads the sends over 10
+seconds. Each send ends a node's waiting heartbeat, and a fleet whose
+heartbeats all end at once would keep polling in step.
 
 Nodes that see the same names share one list: Forge builds one list per
 fabric, plus one for each node whose own address is a loopback address, and

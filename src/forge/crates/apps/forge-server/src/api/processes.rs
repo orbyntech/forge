@@ -19,13 +19,13 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_core::model::AgentStatus;
-use forge_core::ports::ServerRepository;
 use forge_core::{Action, EntityKind, EntityRef, ServerId};
 use forge_proto::Command;
 use forge_proto::messages::{ProcessAction, ProcessList};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -49,13 +49,13 @@ pub struct ProcQuery {
 
 /// Top processes and system meters of a node.
 pub async fn list(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Query(q): Query<ProcQuery>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerManage, EntityRef::new(EntityKind::Server, id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::conflict("the node is offline"));
     }
@@ -75,7 +75,11 @@ pub async fn list(
     );
     state.hub.enqueue(id, &body.operation_id, signed).map_err(|e| ApiError::conflict(e.to_string()))?;
     let r = state.hub.wait(&body.operation_id, Duration::from_secs(20)).await.ok_or_else(|| {
-        ApiError::new(axum::http::StatusCode::GATEWAY_TIMEOUT, "timeout", "the node did not answer in time")
+        ApiError::new(
+            axum::http::StatusCode::GATEWAY_TIMEOUT,
+            crate::error_codes::TIMEOUT,
+            "the node did not answer in time",
+        )
     })?;
 
     if !r.ok {
@@ -92,43 +96,16 @@ const WINDOWS_SIGNALS: [&str; 2] = ["term", "kill"];
 /// Windows priority classes Forge sets (never `realtime`).
 const PRIORITY_CLASSES: [&str; 5] = ["idle", "below_normal", "normal", "above_normal", "high"];
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SignalInput {
-    /// The process's `started` value from the list (seconds since the epoch).
-    /// The node refuses when the PID now belongs to another process.
-    pub start_time: u64,
-    /// Linux: `term`, `kill`, `hup` or `int`. Windows: `term` (End task, asks
-    /// the process to close) or `kill` (End process, forced).
-    pub signal: String,
-    /// The process's descendants too, after the process itself.
-    #[serde(default)]
-    pub tree: bool,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PriorityInput {
-    /// The process's `started` value from the list (seconds since the epoch).
-    pub start_time: u64,
-    /// Linux: the nice value, -20 (highest priority) to 19.
-    #[serde(default)]
-    pub nice: Option<i32>,
-    /// Windows: `idle`, `below_normal`, `normal`, `above_normal` or `high`.
-    #[serde(default)]
-    pub class: Option<String>,
-}
-
 /// Sends the action to the node, waits for its answer and audits it.
 async fn act(
-    state: &AppState,
+    state: &NodesArea,
     caller: &Caller,
     id: ServerId,
     event: &str,
     action: ProcessAction,
     details: Value,
 ) -> ApiResult<Json<Value>> {
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::conflict("the node is offline"));
     }
@@ -145,7 +122,11 @@ async fn act(
 
     let Some(r) = state.hub.wait(&body.operation_id, Duration::from_secs(30)).await else {
         caller.audit_failed(event, &target, Some(node.workspace_id), details, "the node did not answer in time").await;
-        return Err(ApiError::new(StatusCode::GATEWAY_TIMEOUT, "timeout", "the node did not answer in time"));
+        return Err(ApiError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            crate::error_codes::TIMEOUT,
+            "the node did not answer in time",
+        ));
     };
 
     if !r.ok {
@@ -166,13 +147,13 @@ async fn act(
 
 /// Ends a process, or with `tree` the process and its descendants.
 pub async fn signal(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, pid)): Path<(ServerId, u32)>,
-    Json(req): Json<SignalInput>,
+    Json(req): Json<forge_api_types::process::SignalInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ProcessManage, EntityRef::new(EntityKind::Server, id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let windows = node.os == "windows";
     let allowed: &[&str] = if windows { &WINDOWS_SIGNALS } else { &LINUX_SIGNALS };
     if !allowed.contains(&req.signal.as_str()) {
@@ -198,13 +179,13 @@ pub async fn signal(
 
 /// Changes a process's priority: `nice` on Linux, `class` on Windows.
 pub async fn priority(
-    State(state): State<AppState>,
+    State(state): State<NodesState>,
     caller: Caller,
     Path((id, pid)): Path<(ServerId, u32)>,
-    Json(req): Json<PriorityInput>,
+    Json(req): Json<forge_api_types::process::PriorityInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ProcessManage, EntityRef::new(EntityKind::Server, id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
 
     if pid == 0 {
         return Err(ApiError::bad_request("pid must not be 0"));

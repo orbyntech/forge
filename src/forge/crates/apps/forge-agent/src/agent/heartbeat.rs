@@ -1,0 +1,213 @@
+//! One heartbeat: report, long-poll and the container and stack state pushes.
+
+use std::time::{Duration, Instant};
+
+use forge_proto::messages::{CommandResult, Heartbeat, HeartbeatResponse};
+use forge_proto::paths;
+use prost::Message;
+
+use super::{Agent, CONTAINER_POLL, MAX_RESULTS, STACK_PUSH_GAP, jitter};
+
+impl Agent {
+    /// One heartbeat round trip. Returns how long to wait before the next one.
+    pub async fn heartbeat(&mut self) -> anyhow::Result<Duration> {
+        while let Ok(r) = self.background.1.try_recv() {
+            self.pending_results.push(r);
+        }
+
+        let results: Vec<CommandResult> = std::mem::take(&mut self.pending_results);
+        let containers = self.poll_containers().await;
+        let (stack_states, stack_hash) = self.poll_stack_states().await.unzip();
+        let (app_states, app_hash) = self.poll_app_states().await.unzip();
+        let mut metrics = self.sampler.sample().await;
+        let now = crate::telemetry::node_analytics::now_ms();
+
+        if let Some(a) = &mut self.analytics {
+            a.ensure_started();
+            a.record_node(&metrics, now).await;
+
+            if let Some(t) = &containers {
+                self.container_ack = a.record_containers(t, now).await;
+            }
+        }
+
+        // History, top processes and container data go to the spool; the
+        // heartbeat keeps the live sample only.
+        metrics.top_processes.clear();
+        let spool = self.analytics.as_ref().map(crate::telemetry::node_analytics::NodeAnalytics::status);
+        let hb = Heartbeat {
+            agent_version: crate::VERSION.into(),
+            uptime_secs: self.started.elapsed().as_secs(),
+            rss_bytes: current_rss(),
+            results: results.clone(),
+            metrics: Some(metrics),
+            progress: crate::progress::drain(),
+            streaming: crate::progress::active(),
+            health: {
+                // Checks with vault headers ask Forge over the same identity.
+                self.health.set_control(self.link.endpoint(), self.link.tls());
+                self.health.ensure_started();
+                self.health.drain()
+            },
+            container_logs: None,
+            spool,
+            pinned_server_keys: self.pins.fingerprints(),
+            stack_states,
+            app_states,
+        };
+
+        let body = match self.link.request(http::Method::POST, paths::HEARTBEAT, hb.encode_to_vec()).await {
+            Ok(b) => b,
+            Err(e) => {
+                // Keep results for the next attempt (bounded).
+                self.pending_results = results;
+                self.pending_results.truncate(MAX_RESULTS);
+
+                return Err(e);
+            }
+        };
+
+        // Only a delivered push counts: a failed heartbeat resends it
+        if let Some(h) = stack_hash {
+            self.stack_push = (h, Some(Instant::now()));
+        }
+
+        if let Some(h) = app_hash {
+            self.app_push = (h, Some(Instant::now()));
+        }
+
+        let resp = HeartbeatResponse::decode(body.as_slice())?;
+        if let Some(c) = &resp.container_telemetry {
+            self.containers = Some(c.clone());
+        }
+
+        if let Some(signed) = &resp.server_keys {
+            self.apply_server_keys(signed).await;
+        }
+
+        if let Some(a) = &mut self.analytics {
+            let cfg = resp.analytics.map(|mut c| {
+                c.url = crate::link::analytics_url(self.link.endpoint(), &c.url, c.port);
+                c
+            });
+            a.apply(cfg.as_ref());
+        }
+
+        for cmd in &resp.commands {
+            if let Some(result) = self.handle(cmd).await {
+                self.pending_results.push(result);
+            }
+        }
+
+        self.pending_results.truncate(MAX_RESULTS);
+
+        if resp.renew_certificate
+            && let Err(e) = self.renew().await
+        {
+            tracing::warn!(error = %e, "certificate renewal failed; will retry");
+        }
+
+        // Report results immediately; otherwise follow the server's pacing.
+        if !self.pending_results.is_empty() || crate::progress::active() {
+            return Ok(Duration::ZERO);
+        }
+
+        Ok(jitter(Duration::from_secs(u64::from(resp.next_interval_secs))))
+    }
+
+    /// The compose container rows to push with this heartbeat and their
+    /// hash, when they changed since the last delivered push and the gap
+    /// has passed. The caller records the hash once the heartbeat succeeds.
+    async fn poll_stack_states(&mut self) -> Option<(forge_proto::messages::StackStates, u64)> {
+        let (states_json, h) = poll_states(crate::helper::HelperRequest::StackStates {}, self.stack_push).await?;
+
+        Some((forge_proto::messages::StackStates { states_json }, h))
+    }
+
+    /// The native service container rows to push with this heartbeat and
+    /// their hash, on the same terms as [`Self::poll_stack_states`] (D-177).
+    async fn poll_app_states(&mut self) -> Option<(forge_proto::messages::AppStates, u64)> {
+        let (states_json, h) = poll_states(crate::helper::HelperRequest::AppStates {}, self.app_push).await?;
+
+        Some((forge_proto::messages::AppStates { states_json, names: true }, h))
+    }
+
+    /// Asks the helper for container lines and samples, acknowledging the
+    /// batch the spool holds. Nothing when the helper is not running or
+    /// cannot collect (no Docker, Windows): collection is best effort.
+    async fn poll_containers(&mut self) -> Option<crate::telemetry::container_telemetry::TelemetryResponse> {
+        use crate::telemetry::container_telemetry::{TelemetryRequest, TelemetryResponse};
+
+        let conf = self.containers.clone()?;
+
+        if cfg!(not(unix)) || !tokio::fs::try_exists(crate::helper::SOCKET).await.unwrap_or(false) {
+            return None;
+        }
+
+        let req = crate::helper::HelperRequest::ContainerTelemetry {
+            telemetry: TelemetryRequest {
+                enabled: conf.enabled,
+                exclude: conf.exclude,
+                log_apps: conf.per_service.then_some(conf.apps),
+                adopted: conf.adopted.into_iter().map(|a| (a.container, a.app)).collect(),
+                ack: std::mem::take(&mut self.container_ack),
+            },
+        };
+        let r = crate::helper::call(&req, CONTAINER_POLL).await;
+        let data = match (r.ok, r.data) {
+            (true, Some(d)) => d,
+            _ => {
+                tracing::debug!(error = ?r.error, "container telemetry unavailable");
+                return None;
+            }
+        };
+
+        match serde_json::from_value::<TelemetryResponse>(data) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "unreadable container telemetry from the helper");
+                None
+            }
+        }
+    }
+}
+
+/// Resident set size of this process, in bytes.
+fn current_rss() -> u64 {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let Ok(pid) = sysinfo::get_current_pid() else { return 0 };
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing().with_memory());
+
+    sys.process(pid).map_or(0, sysinfo::Process::memory)
+}
+
+/// Asks the helper for container rows (`req`) and returns them with their
+/// hash when they changed since `last` (hash, when pushed) and the push gap
+/// has passed. `None` without a helper, or when it cannot answer.
+async fn poll_states(req: crate::helper::HelperRequest, last: (u64, Option<Instant>)) -> Option<(String, u64)> {
+    if cfg!(not(unix)) || !tokio::fs::try_exists(crate::helper::SOCKET).await.unwrap_or(false) {
+        return None;
+    }
+
+    if last.1.is_some_and(|at| at.elapsed() < STACK_PUSH_GAP) {
+        return None;
+    }
+
+    let r = crate::helper::call(&req, CONTAINER_POLL).await;
+
+    let Some(data) = r.data.filter(|_| r.ok) else {
+        tracing::debug!(error = ?r.error, "container states unavailable");
+        return None;
+    };
+
+    let states_json = data.to_string();
+    let h =
+        states_json.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+
+    if h == last.0 {
+        return None;
+    }
+
+    Some((states_json, h))
+}

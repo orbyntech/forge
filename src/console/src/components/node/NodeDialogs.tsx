@@ -1,5 +1,6 @@
 import { AlertTriangle, ShieldCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { useCapabilities, useMe, useRemoveServer, useRenameServer, useRevokeServer, useServer, useSetDnsName } from "../../api/hooks";
@@ -9,7 +10,8 @@ import { Button, Field, Input, Modal } from "../ui";
 
 /**
  * Revoking and removing are permanent, so both ask for the node's hostname
- * and, when the user has an authenticator, a fresh code. The server enforces
+ * and, when the user has an authenticator, a fresh code (where MFA is
+ * required, a user without one is told to set one up). The server enforces
  * both. `remove` also deletes the node and its data; `onRemoved` runs after.
  */
 export function RevokeNodeDialog({
@@ -35,13 +37,6 @@ export function RevokeNodeDialog({
   const [typed, setTyped] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
-  useEffect(() => {
-    if (open) {
-      setTyped("");
-      setCode("");
-      setError(undefined);
-    }
-  }, [open]);
   const caps = useCapabilities().data?.capabilities ?? [];
   const mfaCap = caps.find((c) => c.id === "security.mfa_required");
   const devNoMfa = mfaCap ? !mfaCap.enabled : caps.some((c) => c.id === "dev.skip_mfa" && c.enabled);
@@ -70,7 +65,7 @@ export function RevokeNodeDialog({
           );
         }}
       >
-        <div className="flex gap-3 rounded-lg border border-bad/30 bg-bad-soft p-3 text-[13px] text-fg">
+        <div className="flex gap-3 rounded-lg border border-bad/30 bg-bad-soft p-3 text-sm-dense text-fg">
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-bad" />
           {remove ? (
             <ul className="list-disc space-y-1 pl-4">
@@ -93,6 +88,15 @@ export function RevokeNodeDialog({
         <Field label={`Type the node's hostname to confirm`} hint={<span className="font-mono">{node.hostname}</span>}>
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} placeholder={node.hostname} autoFocus />
         </Field>
+        {!devNoMfa && me && !me.mfa_enrolled && (
+          <p className="text-sm-dense text-muted">
+            MFA is required here: set up an authenticator app in{" "}
+            <Link to="/profile/$section" params={{ section: "security" }} className="text-accent hover:underline">
+              Profile → Password &amp; security
+            </Link>{" "}
+            before you {remove ? "remove" : "revoke"} a node. With a passkey, you are asked to verify it.
+          </p>
+        )}
         {needsCode && (
           <Field label="Authenticator code" hint={`${remove ? "Removing" : "Revoking"} a node needs a fresh code even in a verified session.`}>
             <div className="relative">
@@ -108,12 +112,12 @@ export function RevokeNodeDialog({
             </div>
           </Field>
         )}
-        {error && <p className="text-[13px] text-bad">{error}</p>}
+        {error && <p className="text-sm-dense text-bad">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={!ready || revoke.isPending}>
+          <Button type="submit" variant="danger" disabled={!ready || revoke.isPending}>
             {revoke.isPending ? (remove ? "Removing…" : "Revoking…") : `${verb} node`}
           </Button>
         </div>
@@ -137,12 +141,18 @@ export function RenameNodeDialog({ node, open, onOpenChange }: { node: Server; o
   const toast = useToast();
   const [name, setName] = useState("");
   const [label, setLabel] = useState("");
-  useEffect(() => {
+
+  // Opening the dialog, or the node or its DNS name changing while it is
+  // open, starts the fields from the node again (adjusted during render).
+  const deps = [open, node, dns?.label_set, dns?.label];
+  const [seen, setSeen] = useState<unknown[]>();
+  if (!seen || deps.some((d, i) => d !== seen[i])) {
+    setSeen(deps);
     if (open) {
       setName(nodeName(node));
       setLabel(dns?.label_set ? (dns.label ?? "") : "");
     }
-  }, [open, node, dns?.label_set, dns?.label]);
+  }
   const labelOk = label === "" || (LABEL_RE.test(label) && label !== "localhost" && label !== "local");
   const suffix = dns?.name && dns.label ? dns.name.slice(dns.label.length) : ".local";
   const busy = rename.isPending || setDns.isPending;
@@ -181,7 +191,7 @@ export function RenameNodeDialog({ node, open, onOpenChange }: { node: Server; o
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !labelOk}>
+          <Button type="submit" variant="primary" disabled={busy || !labelOk}>
             Save
           </Button>
         </div>

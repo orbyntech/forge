@@ -29,6 +29,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use super::{AppWorkerError as W, FilesError, FilesResult};
+use crate::error::{AgentError, AgentResult};
+
 /// Workers running at once on this node.
 pub const WORKERS: usize = 8;
 /// Largest request a worker reads (an upload chunk is the biggest).
@@ -83,18 +86,18 @@ fn note_confinement(level: Option<&str>) {
 
 /// What an app root never allows, and the operation as the worker runs it:
 /// on the app's folder as a plain directory.
-pub(crate) fn prepare(op: FileOp, base: &FilePath) -> Result<FileOp, String> {
+pub(crate) fn prepare(op: FileOp, base: &FilePath) -> FilesResult<FileOp> {
     if matches!(op, FileOp::SetOwner { .. }) {
-        return Err("files in an app's folder belong to the app's account; changing the owner is not allowed".into());
+        return Err(W::OwnerChange.into());
     }
 
     let launcher = |p: &FilePath| p.components().first().is_some_and(|c| c == ".forge");
     if op.paths().into_iter().any(launcher) {
-        return Err("`.forge` holds the app's launcher, which Forge manages; it cannot be changed here".into());
+        return Err(W::Launcher.into());
     }
 
     if op.subtrees().into_iter().any(FilePath::is_root) {
-        return Err("the app's folder itself cannot be moved or removed here".into());
+        return Err(W::AppFolderItself.into());
     }
 
     let op = match op {
@@ -109,9 +112,13 @@ pub(crate) fn prepare(op: FileOp, base: &FilePath) -> Result<FileOp, String> {
 }
 
 /// Runs `op` (an app root) as the app's account. Called by the root helper.
-pub async fn run(op: FileOp) -> Result<Value, String> {
+pub async fn run(op: FileOp) -> AgentResult<Value> {
+    run_app(op).await.map_err(AgentError::from)
+}
+
+async fn run_app(op: FileOp) -> FilesResult<Value> {
     let RootSpec::App { environment, app } = op.root().clone() else {
-        return Err("not an app root".into());
+        return Err(W::NotAnAppRoot.into());
     };
 
     let (account, uid, gid) = crate::apps::app_account(&environment, &app).await?;
@@ -119,17 +126,17 @@ pub async fn run(op: FileOp) -> Result<Value, String> {
     let search = matches!(op, FileOp::Search { .. });
     let op = prepare(op, &base)?;
     let store = crate::apps::ensure_app_store(&environment, &app, uid, gid)?;
-    let input = serde_json::to_vec(&op).map_err(|e| e.to_string())?;
+    let input = serde_json::to_vec(&op)?;
     if input.len() > MAX_INPUT {
-        return Err("the request is too large".into());
+        return Err(W::RequestTooLarge.into());
     }
 
-    let _slot = slots().acquire().await.map_err(|_| "the file service is shutting down".to_owned())?;
+    let _slot = slots().acquire().await.map_err(|_| W::ShuttingDown)?;
 
     // This binary, by its absolute path: never a PATH lookup.
     let exe = match WORKER_EXE.get() {
         Some(p) => p.clone(),
-        None => std::env::current_exe().map_err(|e| format!("cannot find the helper binary: {e}"))?,
+        None => std::env::current_exe().map_err(W::NoHelperBinary)?,
     };
 
     let mut child = tokio::process::Command::new(exe)
@@ -143,17 +150,17 @@ pub async fn run(op: FileOp) -> Result<Value, String> {
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("cannot start the file worker: {e}"))?;
-    let mut stdin = child.stdin.take().ok_or("no worker input")?;
-    let mut stdout = child.stdout.take().ok_or("no worker output")?;
+        .map_err(W::WorkerStart)?;
+    let mut stdin = child.stdin.take().ok_or(W::NoInput)?;
+    let mut stdout = child.stdout.take().ok_or(W::NoOutput)?;
     let exchange = async {
-        stdin.write_all(&input).await.map_err(|e| e.to_string())?;
+        stdin.write_all(&input).await?;
         drop(stdin);
         let mut out = Vec::new();
-        (&mut stdout).take(MAX_OUTPUT as u64 + 1).read_to_end(&mut out).await.map_err(|e| e.to_string())?;
+        (&mut stdout).take(MAX_OUTPUT as u64 + 1).read_to_end(&mut out).await?;
 
         if out.len() > MAX_OUTPUT {
-            return Err("the file worker's answer is too large".to_owned());
+            return Err(FilesError::from(W::AnswerTooLarge));
         }
 
         let _ = child.wait().await;
@@ -163,11 +170,10 @@ pub async fn run(op: FileOp) -> Result<Value, String> {
     let out = match tokio::time::timeout(limit, exchange).await {
         Ok(r) => r?,
         // Dropping the child (kill_on_drop) ends the worker.
-        Err(_) => return Err(format!("the operation did not finish within {} s", limit.as_secs())),
+        Err(_) => return Err(W::TimedOut { secs: limit.as_secs() }.into()),
     };
 
-    let answer: Answer =
-        serde_json::from_slice(&out).map_err(|_| "the file worker sent an invalid answer".to_owned())?;
+    let answer: Answer = serde_json::from_slice(&out).map_err(|_| W::InvalidAnswer)?;
     note_confinement(answer.confined.as_deref());
 
     match (answer.ok, answer.data, answer.error) {
@@ -183,8 +189,8 @@ pub async fn run(op: FileOp) -> Result<Value, String> {
 
             Ok(data)
         }
-        (false, None, Some(e)) => Err(e.chars().take(2000).collect()),
-        _ => Err("the file worker sent an invalid answer".into()),
+        (false, None, Some(e)) => Err(W::Worker(e.chars().take(2000).collect()).into()),
+        _ => Err(W::InvalidAnswer.into()),
     }
 }
 
@@ -195,7 +201,7 @@ pub fn worker_main(args: &[String]) -> i32 {
     let mut confined = None;
     let answer = match worker(args, &mut confined) {
         Ok(data) => Answer { ok: true, data: Some(data), error: None, confined },
-        Err(e) => Answer { ok: false, data: None, error: Some(e), confined },
+        Err(e) => Answer { ok: false, data: None, error: Some(e.to_string()), confined },
     };
 
     match serde_json::to_string(&answer) {
@@ -207,33 +213,35 @@ pub fn worker_main(args: &[String]) -> i32 {
     }
 }
 
-fn worker(args: &[String], confined: &mut Option<String>) -> Result<Value, String> {
-    let [uid, gid, base, store] = args else { return Err("usage: file-worker <uid> <gid> <base> <store>".into()) };
-    let uid: u32 = uid.parse().map_err(|_| "bad uid")?;
-    let gid: u32 = gid.parse().map_err(|_| "bad gid")?;
-    check_identity(&std::fs::read_to_string("/proc/self/status").map_err(|e| e.to_string())?, uid, gid)?;
+fn worker(args: &[String], confined: &mut Option<String>) -> FilesResult<Value> {
+    let [uid, gid, base, store] = args else {
+        return Err(W::Usage.into());
+    };
+
+    let uid: u32 = uid.parse().map_err(|_| W::BadUid)?;
+    let gid: u32 = gid.parse().map_err(|_| W::BadGid)?;
+    identity(&std::fs::read_to_string("/proc/self/status")?, uid, gid)?;
     limit_resources();
 
     // Before any thread exists: Landlock binds this thread and its children.
     *confined = Some(confine(base, store));
-    let base = FilePath::parse(base)?;
+    let base = FilePath::parse(base).map_err(W::BadBase)?;
     super::store_override(std::path::Path::new(store));
     let mut input = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(std::io::stdin(), MAX_INPUT as u64 + 1), &mut input)
-        .map_err(|e| e.to_string())?;
+    std::io::Read::read_to_end(&mut std::io::Read::take(std::io::stdin(), MAX_INPUT as u64 + 1), &mut input)?;
 
     if input.len() > MAX_INPUT {
-        return Err("the request is too large".into());
+        return Err(W::RequestTooLarge.into());
     }
 
-    let op: FileOp = serde_json::from_slice(&input).map_err(|e| format!("invalid request: {e}"))?;
+    let op: FileOp = serde_json::from_slice(&input).map_err(W::InvalidRequest)?;
 
     // Only the operation the helper prepared: on this folder, never an owner change.
     if op.root() != &(RootSpec::Dir { base }) || matches!(op, FileOp::SetOwner { .. }) {
-        return Err("refused: not the app's folder".into());
+        return Err(W::NotTheAppsFolder.into());
     }
 
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
 
     rt.block_on(super::run_local(op))
 }
@@ -241,9 +249,13 @@ fn worker(args: &[String], confined: &mut Option<String>) -> Result<Value, Strin
 /// Refuses to run unless every user and group id of this process is the
 /// app's: real, effective, saved and filesystem ids, and no supplementary
 /// group but its own.
-pub(crate) fn check_identity(status: &str, uid: u32, gid: u32) -> Result<(), String> {
+pub(crate) fn check_identity(status: &str, uid: u32, gid: u32) -> AgentResult<()> {
+    identity(status, uid, gid).map_err(AgentError::from)
+}
+
+fn identity(status: &str, uid: u32, gid: u32) -> FilesResult<()> {
     if uid == 0 || gid == 0 {
-        return Err("refused: a worker never runs as root".into());
+        return Err(W::AsRoot.into());
     }
 
     let ids = |key: &str| -> Option<Vec<u32>> {
@@ -254,11 +266,11 @@ pub(crate) fn check_identity(status: &str, uid: u32, gid: u32) -> Result<(), Str
         |v: Option<Vec<u32>>, want: u32, n: usize| v.is_some_and(|v| v.len() == n && v.iter().all(|x| *x == want));
 
     if !all(ids("Uid:"), uid, 4) || !all(ids("Gid:"), gid, 4) {
-        return Err("refused: the worker does not run as the app's account".into());
+        return Err(W::WrongAccount.into());
     }
 
     if !ids("Groups:").is_some_and(|g| g.iter().all(|x| *x == gid)) {
-        return Err("refused: the worker holds other groups".into());
+        return Err(W::OtherGroups.into());
     }
 
     Ok(())
@@ -338,15 +350,18 @@ mod tests {
         };
         assert!(prepare(own, &base).is_err());
         let launcher = FileOp::Delete { root: app(), path: p("/.forge"), permanent: false };
-        assert!(prepare(launcher, &base).is_err_and(|e| e.contains(".forge")));
+        assert!(prepare(launcher, &base).is_err_and(|e| e.to_string().contains(".forge")));
         let inside = FileOp::Read { root: app(), path: p("/.forge/run.sh"), offset: 0, length: 10, version: None };
         assert!(prepare(inside, &base).is_err());
         let onto = FileOp::Rename { root: app(), from: p("/x"), to: p("/.forge"), overwrite: true };
-        assert!(prepare(onto, &base).is_err_and(|e| e.contains(".forge")), "a rename onto the launcher folder");
+        assert!(
+            prepare(onto, &base).is_err_and(|e| e.to_string().contains(".forge")),
+            "a rename onto the launcher folder"
+        );
         let whole = FileOp::Delete { root: app(), path: p("/"), permanent: false };
         assert!(prepare(whole, &base).is_err());
         let ok = FileOp::List { root: app(), path: p("/public"), offset: 0, limit: 100, hidden: false };
-        assert_eq!(prepare(ok, &base).map(|o| o.root().clone()), Ok(RootSpec::Dir { base: base.clone() }));
+        assert_eq!(prepare(ok, &base).ok().map(|o| o.root().clone()), Some(RootSpec::Dir { base: base.clone() }));
     }
 
     #[test]
@@ -375,8 +390,49 @@ mod tests {
         let saved_root = "Uid:\t998\t998\t0\t998\nGid:\t997\t997\t997\t997\nGroups:\t\n";
         assert!(check_identity(saved_root, 998, 997).is_err());
         let extra_group = "Uid:\t998\t998\t998\t998\nGid:\t997\t997\t997\t997\nGroups:\t997 27\n";
-        assert!(check_identity(extra_group, 998, 997).is_err_and(|e| e.contains("other groups")));
+        assert!(check_identity(extra_group, 998, 997).is_err_and(|e| e.to_string().contains("other groups")));
         assert!(check_identity(good, 0, 0).is_err());
         assert!(check_identity("garbage", 998, 997).is_err());
+    }
+
+    /// Pins the refusals' kinds and texts before they become `FilesError`
+    /// variants (refactor S14).
+    #[test]
+    fn refusals_keep_their_kind_and_text() {
+        use crate::error::seen;
+
+        let base = RootSpec::app_base("staging", "api");
+        let s = String::from;
+        let refused = |op: FileOp| seen(prepare(op, &base).err().unwrap_or_else(|| panic!("accepted")));
+
+        let own =
+            FileOp::SetOwner { root: app(), path: p("/x"), owner: None, group: None, recursive: false, dry_run: false };
+        assert_eq!(
+            refused(own),
+            ("Denied", s("files in an app's folder belong to the app's account; changing the owner is not allowed"))
+        );
+        let launcher = FileOp::Delete { root: app(), path: p("/.forge"), permanent: false };
+        assert_eq!(
+            refused(launcher),
+            ("Denied", s("`.forge` holds the app's launcher, which Forge manages; it cannot be changed here"))
+        );
+        let whole = FileOp::Delete { root: app(), path: p("/"), permanent: false };
+        assert_eq!(refused(whole), ("Denied", s("the app's folder itself cannot be moved or removed here")));
+
+        let identity = |status: &str, uid: u32, gid: u32| seen(check_identity(status, uid, gid).unwrap_err());
+        let extra_group = "Uid:\t998\t998\t998\t998\nGid:\t997\t997\t997\t997\nGroups:\t997 27\n";
+        assert_eq!(identity(extra_group, 0, 997), ("Denied", s("refused: a worker never runs as root")));
+        assert_eq!(
+            identity("garbage", 998, 997),
+            ("Denied", s("refused: the worker does not run as the app's account"))
+        );
+        assert_eq!(identity(extra_group, 998, 997), ("Denied", s("refused: the worker holds other groups")));
+
+        let usage = seen(worker(&[], &mut None).unwrap_err());
+        assert_eq!(usage, ("Failed", s("usage: file-worker <uid> <gid> <base> <store>")));
+        let bad_uid = [s("x"), s("1"), s("/b"), s("/s")];
+        assert_eq!(seen(worker(&bad_uid, &mut None).unwrap_err()), ("Failed", s("bad uid")));
+        let bad_gid = [s("1"), s("x"), s("/b"), s("/s")];
+        assert_eq!(seen(worker(&bad_gid, &mut None).unwrap_err()), ("Failed", s("bad gid")));
     }
 }

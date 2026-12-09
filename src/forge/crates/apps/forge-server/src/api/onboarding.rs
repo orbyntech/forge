@@ -29,6 +29,7 @@ use forge_core::{Action, EntityKind, EntityRef, JobId, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::api::areas::AdminState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -59,10 +60,10 @@ fn consoles() -> &'static Mutex<HashMap<String, Console>> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
+/// Shows a job's new lines in its live console (the onboarding job's
+/// [`forge_nodes::jobs::node_bootstrap::OnboardingConsole`]).
+pub fn push_job(id: JobId, step: &str, lines: &[String], t: u64) {
+    push(&job_key(id), step, lines, t);
 }
 
 /// Console key of a job.
@@ -76,7 +77,7 @@ fn token_key(id: &str) -> String {
 }
 
 /// Appends lines (already masked) to a console.
-pub fn push(key: &str, step: &str, lines: &[String]) {
+pub fn push(key: &str, step: &str, lines: &[String], t: u64) {
     let Ok(mut all) = consoles().lock() else { return };
     if all.len() >= MAX_CONSOLES && !all.contains_key(key) {
         // Drop the oldest consoles.
@@ -90,7 +91,6 @@ pub fn push(key: &str, step: &str, lines: &[String]) {
     }
 
     let c = all.entry(key.to_owned()).or_default();
-    let t = now_ms();
 
     for l in lines {
         c.lines.push(Line { t, step: step.to_owned(), line: l.chars().take(400).collect() });
@@ -115,7 +115,7 @@ pub fn routes() -> Router<AppState> {
 /// `POST /api/v1/enroll/progress`: one line from an installer, authenticated
 /// by its enrollment token (`Authorization: Bearer <token>`; used or not,
 /// until an hour after it expires).
-pub async fn progress(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> StatusCode {
+pub async fn progress(State(state): State<AdminState>, headers: HeaderMap, body: Bytes) -> StatusCode {
     let Some(token) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -146,7 +146,7 @@ pub async fn progress(State(state): State<AppState>, headers: HeaderMap, body: B
         return StatusCode::TOO_MANY_REQUESTS;
     }
 
-    push(&key, "installer", &clean);
+    push(&key, "installer", &clean, u64::try_from(state.clock.now().0).unwrap_or(0));
 
     StatusCode::NO_CONTENT
 }
@@ -162,7 +162,7 @@ pub struct ConsoleQuery {
 
 /// The console of an onboarding job or a manual install's token.
 pub async fn console(
-    State(state): State<AppState>,
+    State(state): State<AdminState>,
     caller: Caller,
     Ws(ws): Ws,
     Query(q): Query<ConsoleQuery>,
@@ -208,12 +208,14 @@ pub async fn console(
 }
 
 /// Nodes being onboarded: assisted jobs and manual installs that reported.
-pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
+pub async fn list(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
     let since = state.clock.now().0 - 24 * 3_600_000;
     let jobs = state.store.list_jobs(&JobFilter { workspace_id: Some(ws), status: None, limit: 500 }).await?;
     let mut out = Vec::new();
-    let bootstrap: Vec<_> =
-        jobs.into_iter().filter(|j| j.kind == "node.bootstrap" && j.created_at.0 >= since).collect();
+    let bootstrap: Vec<_> = jobs
+        .into_iter()
+        .filter(|j| j.kind == forge_nodes::jobs::node_bootstrap::KIND && j.created_at.0 >= since)
+        .collect();
     let refs = bootstrap.iter().map(|j| EntityRef::new(EntityKind::Job, j.id)).collect();
     let visible = caller.can_many(Action::View, refs).await;
 
@@ -256,7 +258,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller, Ws(ws): Ws) -> 
                 continue;
             }
 
-            let target = state.store.get_enrollment_target(&tid).await.ok().flatten();
+            let target = state.store.get_enrollment_target(&tid).await?;
             let l = lines(&token_key(&tid)).unwrap_or_default();
             let failed = l.iter().any(|x| x.line.starts_with("installer failed") || x.line.starts_with("error: "));
             let done = l.iter().any(|x| x.line == "installer finished");

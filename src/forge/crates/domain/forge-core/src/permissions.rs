@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Action, DomainError, DomainResult, EntityKind, EntityRef, GroupId, PermissionProfileId, ProfileAssignmentId,
+    Action, DomainError, DomainResult, EntityKind, EntityRef, GroupId, PermissionProfileId, ProfileAssignmentId, Role,
     Timestamp, UserId,
 };
 
@@ -236,6 +236,39 @@ pub fn parse_scope(s: &str) -> DomainResult<EntityRef> {
     }
 
     Ok(r)
+}
+
+/// The policy engine's side of access profiles: role action lists, one
+/// template per profile revision, one link per assignment and the group
+/// memberships links resolve through. Implemented by
+/// `forge_authz::PolicyEngine`; it has no I/O.
+pub trait AccessPolicy: Send + Sync + std::fmt::Debug {
+    /// The actions a built-in role grants.
+    fn role_actions(&self, role: Role) -> DomainResult<Vec<Action>>;
+
+    /// Adds the template of `profile`'s `revision`; refused when `actions`
+    /// is empty.
+    fn add_profile_revision(&self, profile: PermissionProfileId, revision: u32, actions: &[Action])
+    -> DomainResult<()>;
+
+    /// Links `assignment` to the template of `revision` (replacing an
+    /// earlier link of the same assignment).
+    fn link_assignment(&self, assignment: &ProfileAssignment, revision: u32) -> DomainResult<()>;
+
+    /// Removes an assignment's link.
+    fn unlink_assignment(&self, id: ProfileAssignmentId) -> DomainResult<()>;
+
+    /// Replaces every group membership.
+    fn set_memberships(&self, pairs: &[(GroupId, UserId)]);
+
+    /// Adds one membership.
+    fn add_member(&self, group: GroupId, user: UserId);
+
+    /// Removes one membership.
+    fn remove_member(&self, group: GroupId, user: UserId);
+
+    /// Removes a group's memberships.
+    fn drop_group(&self, group: GroupId);
 }
 
 /// Storage for profiles, assignments and service accounts.

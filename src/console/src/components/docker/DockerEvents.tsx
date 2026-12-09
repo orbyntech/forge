@@ -24,7 +24,7 @@ export function DockerEvents({ server }: { server: string }) {
       <Toolbar>
         <label className="flex min-w-0 flex-1 items-center gap-2">
           <Search className="size-3.5 shrink-0 text-faint" />
-          <input data-bare className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" placeholder="Filter by type, action or name" aria-label="Filter events" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input data-bare className="min-w-0 flex-1 bg-transparent text-sm-dense outline-none" placeholder="Filter by type, action or name" aria-label="Filter events" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
         <Segmented label="Events since" value={String(since)} onChange={(v) => setSince(Number(v) as EventWindow)} options={EVENT_WINDOWS.map((w) => ({ id: String(w), label: WINDOW_LABEL[w] }))} />
         <IconButton label="Refresh events" onClick={() => void q.refetch()} disabled={q.isFetching}>
@@ -45,21 +45,21 @@ export function DockerEvents({ server }: { server: string }) {
             {rows.map((e, i) => (
               // Events have no id of their own; time + position is stable for a read-only list.
               <tr key={`${e.time ?? 0}-${i}`} className="hover:bg-panel-2/60">
-                <Td className="font-mono text-[11px] whitespace-nowrap text-muted tabular-nums" title={`${time(e.time)} · ${ago(e.time)}`}>
+                <Td className="font-mono text-2xs whitespace-nowrap text-muted tabular-nums" title={`${time(e.time)} · ${ago(e.time)}`}>
                   {stamp(e.time)}
                 </Td>
                 <Td className="text-xs text-muted">{e.type}</Td>
                 <Td>
                   <Badge tone={tone(e.action)}>{e.action}</Badge>
                 </Td>
-                <Td className="max-w-[360px] truncate font-mono text-[11px] select-text" title={[e.name, e.id].filter(Boolean).join("\n")}>
+                <Td className="max-w-[360px] truncate font-mono text-2xs select-text" title={[e.name, e.id].filter(Boolean).join("\n")}>
                   {e.name ?? "—"}
                   {e.id && <span className="ml-2 text-faint">{e.id.replace(/^sha256:/, "").slice(0, 12)}</span>}
                 </Td>
               </tr>
             ))}
           </Table>
-          <p className="border-t border-line px-4 py-1.5 font-mono text-[11px] text-faint tabular-nums">
+          <p className="border-t border-line px-4 py-1.5 font-mono text-2xs text-faint tabular-nums">
             {rows.length} of {all.length} events · newest first · at most 1000
           </p>
         </>

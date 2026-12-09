@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
+import { keys } from "./keys";
 
 const enc = encodeURIComponent;
 
@@ -287,10 +288,10 @@ export const useControlDeployment = () =>
 const started = (r: Partial<DeployStarted> | null | undefined): DeployStarted => ({ deployment: normDeployment(r?.deployment) });
 
 export const useRollback = () =>
-  useAction(({ appId, release }: { appId: string; release?: number }) => post<DeployStarted>(`/api/v1/services/${enc(appId)}/rollback`, release === undefined ? {} : { release }).then(started), [deployKeys.all, ["services"]]);
+  useAction(({ appId, release }: { appId: string; release?: number }) => post<DeployStarted>(`/api/v1/services/${enc(appId)}/rollback`, release === undefined ? {} : { release }).then(started), [deployKeys.all, keys.services]);
 
 export const useRedeployRelease = () =>
-  useAction(({ appId, release }: { appId: string; release: number }) => post<DeployStarted>(`/api/v1/services/${enc(appId)}/deployments`, { release }).then(started), [deployKeys.all, ["services"]]);
+  useAction(({ appId, release }: { appId: string; release: number }) => post<DeployStarted>(`/api/v1/services/${enc(appId)}/deployments`, { release }).then(started), [deployKeys.all, keys.services]);
 
 export const usePlanYaml = () =>
   useAction(
@@ -315,4 +316,4 @@ export const usePlanYaml = () =>
     [],
   );
 
-export const useApplyYaml = () => useAction((body: DeployYaml) => post<DeployStarted>("/api/v1/deployments", body).then(started), [deployKeys.all, ["services"]]);
+export const useApplyYaml = () => useAction((body: DeployYaml) => post<DeployStarted>("/api/v1/deployments", body).then(started), [deployKeys.all, keys.services]);

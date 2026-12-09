@@ -2,7 +2,7 @@ import { BellOff, ChevronRight, Loader2, Send } from "lucide-react";
 import { useState } from "react";
 
 import { DELIVERY_LIMIT, DELIVERY_STATUSES, type Delivery, type DeliveryFilter, type DeliveryStatus, type RecipientSkip, deliveryOpen, useChannels, useDeliveries, useDelivery } from "../../api/notifications";
-import { Badge, CopyIcon, Drawer, Empty, ErrorNote, IconButton, Mono, Panel, Select, Skeleton, Table, Td, ago, duration, short, time } from "../ui";
+import { Badge, CopyIcon, Drawer, Empty, ErrorNote, IconButton, Mono, Panel, Select, Skeleton, Table, Td, ago, duration, short, time, rowOpen } from "../ui";
 import { DeliveryBadge, attemptText, errorHelp, eventLabel, lastResult } from "./parts";
 
 const recipientCount = (n: number) => `${n} ${n === 1 ? "recipient" : "recipients"}`;
@@ -57,7 +57,7 @@ export function DeliveriesTab({ onOpenAlarm, onOpenSilence }: { onOpenAlarm: (id
         <>
           <Table head={["Time", "Event", "Alarm", "Channel", "Policy", "Status", "Attempts", "Last error", ""]}>
             {list.map((d) => (
-              <tr key={d.id} className="cursor-pointer hover:bg-panel-2" onClick={() => setOpen(d.id)}>
+              <tr key={d.id} {...rowOpen(() => setOpen(d.id), "cursor-pointer hover:bg-panel-2")}>
                 <Td className="text-xs whitespace-nowrap text-muted" title={time(d.created_at)}>
                   {ago(d.created_at)}
                 </Td>
@@ -89,8 +89,8 @@ export function DeliveriesTab({ onOpenAlarm, onOpenSilence }: { onOpenAlarm: (id
                   <DeliveryBadge status={d.status} />
                   {d.silence_id && <SilenceLink id={d.silence_id} after={d.after_silence} onOpen={onOpenSilence} />}
                 </Td>
-                <Td className="font-mono text-[11px] tabular-nums">{d.attempts}</Td>
-                <Td className="max-w-[200px] truncate font-mono text-[11px]" title={d.status === "cancelled" || d.status === "suppressed" ? d.detail : errorHelp(d.last_error)}>
+                <Td className="font-mono text-2xs tabular-nums">{d.attempts}</Td>
+                <Td className="max-w-[200px] truncate font-mono text-2xs" title={d.status === "cancelled" || d.status === "suppressed" ? d.detail : errorHelp(d.last_error)}>
                   {(d.status === "cancelled" || d.status === "suppressed") && d.detail ? <span className="font-sans text-xs text-muted">{d.detail}</span> : lastResult(d)}
                 </Td>
                 <Td className="text-right">
@@ -146,12 +146,12 @@ function DeliveryDrawer({ id, onClose, onOpenAlarm, onOpenSilence }: { id: strin
             {deliveryOpen(d) && <span className="text-xs text-muted">Not final yet; this view refreshes.</span>}
           </div>
           {d.status === "cancelled" && (
-            <p className="rounded-md bg-panel-2 px-3 py-2 text-[13px]">
+            <p className="rounded-md bg-panel-2 px-3 py-2 text-sm-dense">
               <span className="font-medium">Cancelled:</span> {d.detail ?? "no reason recorded"}
             </p>
           )}
           {(d.status === "suppressed" || d.after_silence) && (
-            <p className="rounded-md bg-panel-2 px-3 py-2 text-[13px]">
+            <p className="rounded-md bg-panel-2 px-3 py-2 text-sm-dense">
               {d.status === "suppressed" ? (
                 <>
                   <span className="font-medium">Held back by a silence</span>
@@ -167,7 +167,7 @@ function DeliveryDrawer({ id, onClose, onOpenAlarm, onOpenSilence }: { id: strin
               )}
             </p>
           )}
-          <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-y-1 text-[13px]">
+          <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-y-1 text-sm-dense">
             <dt className="text-muted">Alarm</dt>
             <dd className="min-w-0 truncate">
               {d.alarm_id ? (
@@ -195,7 +195,7 @@ function DeliveryDrawer({ id, onClose, onOpenAlarm, onOpenSilence }: { id: strin
                 <dt className="text-muted">Recipients</dt>
                 <dd className="min-w-0">
                   {recipientCount(d.recipients.count)}
-                  {d.recipients.to.length > 0 && <div className="break-all font-mono text-[11px]">{d.recipients.to.join(", ")}</div>}
+                  {d.recipients.to.length > 0 && <div className="break-all font-mono text-2xs">{d.recipients.to.join(", ")}</div>}
                   {d.recipients.skipped.length > 0 && (
                     <div className="text-xs text-muted">
                       Skipped:{" "}
@@ -234,24 +234,24 @@ function DeliveryDrawer({ id, onClose, onOpenAlarm, onOpenSilence }: { id: strin
           <div>
             <h3 className="mb-2 text-xs font-semibold text-muted uppercase">Attempts</h3>
             {d.attempts.length === 0 ? (
-              <p className="text-[13px] text-muted">{deliveryOpen(d) ? "No attempt yet; the first one is waiting to run." : "No attempt was made."}</p>
+              <p className="text-sm-dense text-muted">{deliveryOpen(d) ? "No attempt yet; the first one is waiting to run." : "No attempt was made."}</p>
             ) : (
               <div className="rounded-md border border-line">
                 <Table head={["#", "Time", "Result", "HTTP", "Error", "Duration"]}>
                   {d.attempts.map((a) => (
                     <tr key={a.number}>
-                      <Td className="font-mono text-[11px] tabular-nums">{a.number}</Td>
+                      <Td className="font-mono text-2xs tabular-nums">{a.number}</Td>
                       <Td className="text-xs whitespace-nowrap" title={time(a.at)}>
                         {ago(a.at)}
                       </Td>
                       <Td>
                         <Badge tone={a.ok ? "ok" : "bad"}>{a.ok ? "sent" : "failed"}</Badge>
                       </Td>
-                      <Td className="font-mono text-[11px] tabular-nums">{a.http_status ?? "—"}</Td>
+                      <Td className="font-mono text-2xs tabular-nums">{a.http_status ?? "—"}</Td>
                       <Td className="text-xs" title={errorHelp(a.error)}>
                         {a.error ? <Mono>{a.error}</Mono> : "—"}
                       </Td>
-                      <Td className="font-mono text-[11px] whitespace-nowrap tabular-nums">{duration(a.duration_ms)}</Td>
+                      <Td className="font-mono text-2xs whitespace-nowrap tabular-nums">{duration(a.duration_ms)}</Td>
                     </tr>
                   ))}
                 </Table>

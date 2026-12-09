@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
@@ -37,7 +37,6 @@ import type {
   ConsoleLine,
   Job,
   JobStep,
-  LiveEvent,
   OnboardingConsole,
   OnboardingNode,
   Me,
@@ -58,6 +57,8 @@ import type {
   TunnelGrant,
   TunnelTarget,
 } from "./types";
+import { errorText } from "../lib/errors";
+import { keys } from "./keys";
 
 const enc = encodeURIComponent;
 
@@ -68,18 +69,18 @@ const enc = encodeURIComponent;
 // (losing what was typed) every 30 s and on every window focus.
 export const useMe = () =>
   useQuery({
-    queryKey: ["me"],
+    queryKey: keys.me,
     queryFn: () => get<Me>("/api/v1/me"),
     retry: false,
     refetchInterval: (q) => (q.state.data ? 30_000 : false),
     refetchOnWindowFocus: (q) => q.state.data !== undefined,
   });
 export const useCapabilities = () =>
-  useQuery({ queryKey: ["caps"], queryFn: () => get<Capabilities>("/api/capabilities") });
-export const useVersion = () => useQuery({ queryKey: ["version"], queryFn: () => get<VersionInfo>("/api/version") });
+  useQuery({ queryKey: keys.caps, queryFn: () => get<Capabilities>("/api/capabilities") });
+export const useVersion = () => useQuery({ queryKey: keys.version, queryFn: () => get<VersionInfo>("/api/version") });
 /** The deployment's single, implicit workspace (one deployment = one workspace). */
 export const useWorkspace = () =>
-  useQuery({ queryKey: ["workspace"], queryFn: () => get<Workspace>("/api/v1/workspace"), retry: false });
+  useQuery({ queryKey: keys.workspace, queryFn: () => get<Workspace>("/api/v1/workspace"), retry: false });
 
 /**
  * Query keys of projects, environments and services. Mutations invalidate by
@@ -89,10 +90,10 @@ export const fleetKeys = {
   projects: ["projects"] as const,
   project: (id: string | undefined) => ["projects", id] as const,
   environments: ["environments"] as const,
-  services: ["services"] as const,
+  services: keys.services,
   serviceList: (environment: string | undefined, cluster: string | null | undefined) => ["services", environment ?? "all", cluster ?? "any"] as const,
   service: (id: string | undefined) => ["service", id] as const,
-  serviceAny: ["service"] as const,
+  serviceAny: keys.serviceAny,
   health: (id: string | undefined) => ["service-health", id] as const,
 };
 
@@ -181,7 +182,7 @@ export const useProject = (id: string | undefined) =>
 /** Tenants of the workspace (role binding scopes); `[]` when unavailable. */
 export const useTenants = () =>
   useQuery({
-    queryKey: ["tenants"],
+    queryKey: keys.tenants,
     queryFn: (): Promise<Tenant[]> =>
       get<unknown>(`/api/v1/tenants`)
         .then((r) => (Array.isArray(r) ? (r as Tenant[]).filter((t) => !!t && typeof t.id === "string" && typeof t.name === "string") : []))
@@ -190,13 +191,13 @@ export const useTenants = () =>
   });
 
 export const useClusters = () =>
-  useQuery({ queryKey: ["clusters"], queryFn: () => get<Cluster[]>(`/api/v1/clusters`) });
+  useQuery({ queryKey: keys.clusters, queryFn: () => get<Cluster[]>(`/api/v1/clusters`) });
 
 export const useServers = (enabled = true) =>
-  useQuery({ queryKey: ["servers"], enabled, queryFn: () => get<Server[]>(`/api/v1/servers`) });
+  useQuery({ queryKey: keys.servers, enabled, queryFn: () => get<Server[]>(`/api/v1/servers`) });
 
 export const useServer = (id: string) =>
-  useQuery({ queryKey: ["server", id], queryFn: () => get<Server>(`/api/v1/servers/${id}`) });
+  useQuery({ queryKey: keys.server(id), queryFn: () => get<Server>(`/api/v1/servers/${id}`) });
 
 /**
  * Tags in use for a kind, with counts (filters). Always an array: `[]` when
@@ -205,7 +206,7 @@ export const useServer = (id: string) =>
  */
 export const useTagCounts = (kind: "server" | "cluster" | "environment" | "service") =>
   useQuery({
-    queryKey: ["tags", kind, "counts"],
+    queryKey: keys.tagCounts(kind),
     queryFn: (): Promise<TagCount[]> =>
       get<unknown>(`/api/v1/tags?kind=${kind}`)
         .then((r) =>
@@ -221,7 +222,7 @@ const jobActive = (j?: Job) => !!j && (j.status === "queued" || j.status === "ru
 
 export const useJobs = (enabled = true) =>
   useQuery({
-    queryKey: ["jobs"],
+    queryKey: keys.jobs,
     enabled,
     queryFn: async () => {
       const r = await get<Job[]>(`/api/v1/jobs`);
@@ -233,7 +234,7 @@ export const useJobs = (enabled = true) =>
 
 export const useJob = (id?: string) =>
   useQuery({
-    queryKey: ["job", id],
+    queryKey: keys.job(id),
     queryFn: () => get<Job>(`/api/v1/jobs/${id}`),
     enabled: !!id,
     refetchInterval: (q) => (!q.state.data || jobActive(q.state.data) ? 2_000 : false),
@@ -241,21 +242,21 @@ export const useJob = (id?: string) =>
 
 export const useJobSteps = (id?: string) =>
   useQuery({
-    queryKey: ["steps", id],
+    queryKey: keys.steps(id),
     queryFn: () => get<JobStep[]>(`/api/v1/jobs/${id}/steps`),
     enabled: !!id,
     refetchInterval: (q) => (q.state.data?.some((s) => s.status === "running" || s.status === "retrying") || !q.state.data?.length ? 2_000 : false),
   });
 
-export const useUsers = () => useQuery({ queryKey: ["users"], queryFn: () => get<User[]>("/api/v1/users"), retry: false });
+export const useUsers = (enabled = true) => useQuery({ queryKey: keys.users, queryFn: () => get<User[]>("/api/v1/users"), retry: false, enabled });
 export const useBindings = () =>
-  useQuery({ queryKey: ["bindings"], queryFn: () => get<RoleBinding[]>("/api/v1/role-bindings") });
+  useQuery({ queryKey: keys.bindings, queryFn: () => get<RoleBinding[]>("/api/v1/role-bindings") });
 export const usePlugins = () =>
-  useQuery({ queryKey: ["plugins"], queryFn: () => get<Plugin[]>("/api/v1/plugins"), retry: false });
+  useQuery({ queryKey: keys.plugins, queryFn: () => get<Plugin[]>("/api/v1/plugins"), retry: false });
 
 export const useSecrets = () =>
   useQuery({
-    queryKey: ["secrets"],
+    queryKey: keys.secrets,
     queryFn: () => get<SecretMeta[]>(`/api/v1/secrets`),
     retry: false,
   });
@@ -269,7 +270,7 @@ export interface OnboardingInfo {
 
 export const useOnboardingInfo = () =>
   useQuery({
-    queryKey: ["onboarding"],
+    queryKey: keys.onboarding,
     queryFn: () => get<OnboardingInfo>(`/api/v1/onboarding`),
     retry: false,
   });
@@ -299,7 +300,7 @@ const CONSOLE_ACTIVE = new Set(["queued", "running"]);
 export function useOnboardingConsole(src: { jobId?: string | null; tokenId?: string | null }, enabled = true) {
   const q = src.jobId ? `job_id=${enc(src.jobId)}` : src.tokenId ? `token_id=${enc(src.tokenId)}` : "";
   return useQuery({
-    queryKey: ["onboarding-console", q],
+    queryKey: keys.onboardingConsole(q),
     enabled: enabled && !!q,
     queryFn: async (): Promise<OnboardingConsole> => {
       try {
@@ -322,7 +323,7 @@ export function useOnboardingConsole(src: { jobId?: string | null; tokenId?: str
 /** Nodes being onboarded (assisted jobs and manual installs); `[]` when unavailable. */
 export const useOnboardingNodes = (enabled = true) =>
   useQuery({
-    queryKey: ["onboarding-nodes"],
+    queryKey: keys.onboardingNodes,
     enabled,
     queryFn: async (): Promise<OnboardingNode[]> => {
       const r = await get<unknown>(`/api/v1/onboarding/nodes`).catch(() => []);
@@ -356,21 +357,32 @@ export const useOnboardingNodes = (enabled = true) =>
 
 // ------------------------------------------------------------------ mutations
 
-/** A mutation that invalidates the given query prefixes on success. */
-export function useAction<TArgs, TResult, TCtx = unknown>(
-  fn: (args: TArgs) => Promise<TResult>,
-  invalidate: QueryKey[],
-  /** Optimistic update: `onMutate` returns a context that `onError` uses to roll back. */
-  optimistic?: { onMutate: (args: TArgs) => Promise<TCtx | undefined> | TCtx | undefined; onError: (ctx: TCtx | undefined) => void },
-) {
+/** Options of `useAction`. */
+interface ActionOptions<TArgs, TCtx> {
+  /** Optimistic update: returns a context that `onError` uses to roll back. */
+  onMutate?: (args: TArgs) => Promise<TCtx | undefined> | TCtx | undefined;
+  /** Rolls an optimistic update back. */
+  onError?: (ctx: TCtx | undefined) => void;
+  /** Refresh only after a success; by default the keys refresh after a failure too. */
+  successOnly?: boolean;
+}
+
+/**
+ * A mutation that invalidates the given query prefixes once it settles (or
+ * only on success, with `successOnly`). The mutation stays pending until the
+ * refetches finish.
+ */
+export function useAction<TArgs, TResult, TCtx = unknown>(fn: (args: TArgs) => Promise<TResult>, invalidate: QueryKey[], opts?: ActionOptions<TArgs, TCtx>) {
   const qc = useQueryClient();
+  const refresh = async () => {
+    await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: k })));
+  };
   return useMutation({
     mutationFn: fn,
-    onMutate: optimistic?.onMutate,
-    onError: (_e, _args, ctx) => optimistic?.onError(ctx),
-    onSettled: async () => {
-      await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: k })));
-    },
+    onMutate: opts?.onMutate,
+    onError: (_e, _args, ctx) => opts?.onError?.(ctx),
+    onSuccess: opts?.successOnly ? refresh : undefined,
+    onSettled: opts?.successOnly ? undefined : refresh,
   });
 }
 
@@ -410,62 +422,62 @@ export const useSaveCluster = () =>
   useAction(
     ({ id, ...b }: { id?: string; name: string; description: string; environment_id: string | null; abbr?: string; icon?: string; mode?: ClusterMode }) =>
       id ? api<Cluster>("PUT", `/api/v1/clusters/${id}`, b) : post<Cluster>(`/api/v1/clusters`, b),
-    [["clusters"]],
+    [keys.clusters],
   );
 export const useDeleteCluster = () =>
-  useAction((id: string) => api<void>("DELETE", `/api/v1/clusters/${id}`), [["clusters"], ["servers"], fleetKeys.environments]);
+  useAction((id: string) => api<void>("DELETE", `/api/v1/clusters/${id}`), [keys.clusters, keys.servers, fleetKeys.environments]);
 
 export const useAssignServer = () =>
   useAction(
     ({ id, ...b }: { id: string; cluster_id: string | null; environment_id: string | null }) =>
       api<Server>("PATCH", `/api/v1/servers/${id}`, b),
-    [["servers"], ["server"], ["clusters"]],
+    [keys.servers, keys.serverAll, keys.clusters],
   );
 
 export const useServerCommand = () =>
   useAction(
     ({ server, command }: { server: string; command: Record<string, string> }) =>
       post<Job>(`/api/v1/servers/${server}/commands`, { command }),
-    [["jobs"]],
+    [keys.jobs],
   );
 
 export const useRevokeServer = () =>
   useAction(
     (b: { id: string; confirm_hostname: string; totp_code?: string }) =>
       post<void>(`/api/v1/servers/${b.id}/revoke`, { confirm_hostname: b.confirm_hostname, totp_code: b.totp_code }),
-    [["servers"], ["server"]],
+    [keys.servers, keys.serverAll],
   );
 /** Removes a node for good (revoke + delete); the name is free afterwards. */
 export const useRemoveServer = () =>
   useAction(
     (b: { id: string; confirm_hostname: string; totp_code?: string }) =>
       api<void>("DELETE", `/api/v1/servers/${b.id}`, { confirm_hostname: b.confirm_hostname, totp_code: b.totp_code }),
-    [["servers"], ["stacks"], ["names"]],
+    [keys.servers, keys.stacks, keys.names],
   );
 /** Drains (`drained: true`) or undrains a node (`node.drain`). */
 export const useDrainServer = () =>
   useAction(
     (b: { id: string; drained: boolean }) => api<Server>("POST", `/api/v1/servers/${b.id}/${b.drained ? "drain" : "undrain"}`),
-    [["servers"], ["server"]],
+    [keys.servers, keys.serverAll],
   );
 
 export const useRenameServer = () =>
-  useAction((b: { id: string; name: string }) => api<Server>("PUT", `/api/v1/servers/${b.id}/name`, { name: b.name }), [["servers"], ["server"]]);
+  useAction((b: { id: string; name: string }) => api<Server>("PUT", `/api/v1/servers/${b.id}/name`, { name: b.name }), [keys.servers, keys.serverAll]);
 
 /** Local names of nodes and services (D-084). */
 export const useLocalNames = (enabled = true) =>
-  useQuery({ queryKey: ["names"], enabled, queryFn: () => get<LocalNames>(`/api/v1/names`), refetchInterval: enabled ? 15_000 : false });
+  useQuery({ queryKey: keys.names, enabled, queryFn: () => get<LocalNames>(`/api/v1/names`), refetchInterval: enabled ? 15_000 : false });
 
 /** The suffix of every local name and where it comes from. */
-export const useNameSuffix = () => useQuery({ queryKey: ["names-suffix"], queryFn: () => get<NameSuffix>(`/api/v1/names/suffix`) });
+export const useNameSuffix = () => useQuery({ queryKey: keys.namesSuffix, queryFn: () => get<NameSuffix>(`/api/v1/names/suffix`) });
 
 /** Sets (empty: clears the runtime setting) the suffix of every local name. Platform admins, MFA. */
 export const useSetNameSuffix = () =>
-  useAction((suffix: string) => api<NameSuffix>("PUT", `/api/v1/names/suffix`, { suffix }), [["names-suffix"], ["names"]]);
+  useAction((suffix: string) => api<NameSuffix>("PUT", `/api/v1/names/suffix`, { suffix }), [keys.namesSuffix, keys.names]);
 
 /** Sets (empty: clears) a node's DNS label. */
 export const useSetDnsName = () =>
-  useAction((b: { id: string; label: string }) => api<NodeDns>("PUT", `/api/v1/servers/${b.id}/dns-name`, { label: b.label }), [["servers"], ["server"], ["names"]]);
+  useAction((b: { id: string; label: string }) => api<NodeDns>("PUT", `/api/v1/servers/${b.id}/dns-name`, { label: b.label }), [keys.servers, keys.serverAll, keys.names]);
 
 export interface EnrollmentToken {
   id: string;
@@ -477,7 +489,7 @@ export const useCreateEnrollmentToken = () =>
   useAction(
     (b: { ttl_minutes: number; environment_id?: string; cluster_id?: string; hostname?: string }) =>
       post<EnrollmentToken>(`/api/v1/enrollment-tokens`, b),
-    [["onboarding-nodes"]],
+    [keys.onboardingNodes],
   );
 
 export const useProbeNode = () =>
@@ -504,25 +516,25 @@ export interface OnboardRequest {
 export const useOnboardNode = () =>
   useAction(
     (b: OnboardRequest) => post<{ job: Job }>(`/api/v1/nodes/onboard`, b),
-    [["jobs"], ["secrets"], ["onboarding-nodes"]],
+    [keys.jobs, ["secrets"], keys.onboardingNodes],
   );
 
 export const useDeleteSecret = () =>
-  useAction((id: string) => api<void>("DELETE", `/api/v1/secrets/${id}`), [["secrets"]]);
+  useAction((id: string) => api<void>("DELETE", `/api/v1/secrets/${id}`), [keys.secrets]);
 
 export const useCancelJob = () =>
-  useAction((id: string) => post<void>(`/api/v1/jobs/${id}/cancel`), [["jobs"], ["job"], ["steps"], ["onboarding-nodes"], ["onboarding-console"]]);
+  useAction((id: string) => post<void>(`/api/v1/jobs/${id}/cancel`), [keys.jobs, keys.jobAll, keys.stepsAll, keys.onboardingNodes, keys.onboardingConsoleAll]);
 
 export const useCreateUser = () =>
   useAction(
     (b: { username?: string; email?: string; display_name: string; password: string }) => post<User>("/api/v1/users", b),
-    [["users"]],
+    [keys.users],
   );
 export const useUpdateProfile = () =>
   useAction(
     (b: { username: string; email: string; display_name: string; current_password?: string }) =>
       api<{ user: User }>("PATCH", "/api/v1/me", b),
-    [["me"], ["users"]],
+    [keys.me, keys.users],
   );
 export const useChangePassword = () =>
   useMutation({
@@ -532,78 +544,22 @@ export const useGrant = () =>
   useAction(
     (b: { email: string; role: string; scope: string }) => post<RoleBinding>("/api/v1/role-bindings", b),
     // ["me"] also refreshes the console capabilities when one's own roles change.
-    [["bindings"], ["me"]],
+    [keys.bindings, keys.me],
   );
 export const useRevokeBinding = () =>
-  useAction((id: string) => api<void>("DELETE", `/api/v1/role-bindings/${id}`), [["bindings"], ["me"]]);
+  useAction((id: string) => api<void>("DELETE", `/api/v1/role-bindings/${id}`), [keys.bindings, keys.me]);
 
 export const usePluginAction = () =>
   useAction(
     ({ id, action }: { id: string; action: "enable" | "disable" | "pin" | "unpin" }) =>
       post<Plugin>(`/api/v1/plugins/${enc(id)}/${action}`),
-    [["plugins"]],
+    [keys.plugins],
   );
 
 export const useBeginTotp = () =>
   useMutation({ mutationFn: () => post<{ secret: string; otpauth_uri: string }>("/api/v1/auth/totp") });
 export const useConfirmTotp = () =>
-  useAction((b: { secret: string; code: string; password?: string }) => post<void>("/api/v1/auth/totp/confirm", b), [["me"]]);
-
-// ------------------------------------------------------------------ live events
-
-/** One WebSocket per tab; events invalidate the affected queries. */
-export function useLiveEvents(enabled: boolean, onEvent?: (ev: LiveEvent) => void) {
-  const qc = useQueryClient();
-  const handler = useRef(onEvent);
-  handler.current = onEvent;
-  useEffect(() => {
-    if (!enabled) return;
-    let socket: WebSocket | undefined;
-    let retry = 0;
-    let closed = false;
-    const connect = () => {
-      const proto = location.protocol === "https:" ? "wss" : "ws";
-      socket = new WebSocket(`${proto}://${location.host}/api/v1/events`);
-      socket.onopen = () => (retry = 0);
-      socket.onmessage = (m) => {
-        const ev = JSON.parse(m.data as string) as LiveEvent;
-        handler.current?.(ev);
-        if (ev.type === "job") {
-          void qc.invalidateQueries({ queryKey: ["jobs"] });
-          void qc.invalidateQueries({ queryKey: ["job", ev.job_id] });
-          void qc.invalidateQueries({ queryKey: ["steps", ev.job_id] });
-          void qc.invalidateQueries({ queryKey: ["installations"] });
-          void qc.invalidateQueries({ queryKey: fleetKeys.services });
-          void qc.invalidateQueries({ queryKey: fleetKeys.serviceAny });
-          if (ev.kind === "app.action") void qc.invalidateQueries({ queryKey: ["cluster-routing"] });
-          if (typeof ev.kind === "string" && ev.kind.startsWith("stack.")) {
-            void qc.invalidateQueries({ queryKey: ["stacks"] });
-            void qc.invalidateQueries({ queryKey: ["stack"] });
-          }
-          if (ev.kind === "node.bootstrap") {
-            void qc.invalidateQueries({ queryKey: ["onboarding-nodes"] });
-            void qc.invalidateQueries({ queryKey: ["onboarding-console"] });
-          }
-        } else {
-          void qc.invalidateQueries({ queryKey: ["servers"] });
-          void qc.invalidateQueries({ queryKey: ["server", ev.server_id] });
-          void qc.invalidateQueries({ queryKey: ["clusters"] });
-          void qc.invalidateQueries({ queryKey: ["cluster-routing"] });
-        }
-      };
-      socket.onclose = () => {
-        if (closed) return;
-        // Exponential backoff with full jitter, like the agents.
-        setTimeout(connect, Math.random() * Math.min(30_000, 500 * 2 ** retry++));
-      };
-    };
-    connect();
-    return () => {
-      closed = true;
-      socket?.close();
-    };
-  }, [enabled, qc]);
-}
+  useAction((b: { secret: string; code: string; password?: string }) => post<void>("/api/v1/auth/totp/confirm", b), [keys.me]);
 
 // ------------------------------------------------------------------ SSH terminal
 
@@ -620,23 +576,23 @@ export interface SshInfo {
 }
 
 export const useSshInfo = (id?: string) =>
-  useQuery({ queryKey: ["ssh", id], queryFn: () => get<SshInfo>(`/api/v1/servers/${id}/ssh`), enabled: !!id, retry: false });
+  useQuery({ queryKey: keys.ssh(id), queryFn: () => get<SshInfo>(`/api/v1/servers/${id}/ssh`), enabled: !!id, retry: false });
 
 export const useSaveSsh = () =>
   useAction(
     ({ id, ...b }: { id: string; host: string; port: number; host_key_fingerprint: string }) =>
       api<SshEndpoint>("PUT", `/api/v1/servers/${id}/ssh`, b),
-    [["ssh"]],
+    [keys.sshAll],
   );
 
 // ------------------------------------------------------------------ App Store
 
 export const useCatalog = () =>
-  useQuery({ queryKey: ["catalog"], queryFn: () => get<Catalog>("/api/v1/catalog"), staleTime: 5 * 60_000 });
+  useQuery({ queryKey: keys.catalog, queryFn: () => get<Catalog>("/api/v1/catalog"), staleTime: 5 * 60_000 });
 
 export const useInstallations = (serverId?: string) =>
   useQuery({
-    queryKey: ["installations", serverId ?? "all"],
+    queryKey: keys.installations(serverId),
     queryFn: () => get<Installation[]>(`/api/v1/installations${serverId ? `?server_id=${enc(serverId)}` : ""}`),
     // Installs report through jobs; poll gently while anything is busy.
     refetchInterval: (q) => ((q.state.data ?? []).some((i) => i.status.endsWith("ing")) ? 3000 : false),
@@ -646,36 +602,36 @@ export const useInstallPackage = () =>
   useAction(
     (b: { package: string; version: string; params: Record<string, string>; server_ids: string[] }) =>
       post<{ server_id: string; installation: Installation; job: Job }[]>("/api/v1/packages/install", b),
-    [["installations"], ["jobs"]],
+    [keys.installationsAll, keys.jobs],
   );
 
 export const usePackageAction = () =>
   useAction(
     ({ id, action }: { id: string; action: "start" | "stop" | "restart" | "status" | "uninstall" | "install" }) =>
       post<Job>(`/api/v1/installations/${id}/actions`, { action }),
-    [["installations"], ["jobs"]],
+    [keys.installationsAll, keys.jobs],
   );
 
 export const usePackageUpdates = (enabled = true) =>
   useQuery({
-    queryKey: ["installations", "updates"],
+    queryKey: keys.installationUpdates,
     enabled,
     queryFn: () => get<UpdateRow[]>("/api/v1/package-updates"),
     refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status.endsWith("ing")) ? 3000 : 60_000),
   });
 
 export const usePackageReleases = () =>
-  useQuery({ queryKey: ["package-releases"], queryFn: () => get<PackageRelease[]>("/api/v1/package-releases"), staleTime: 60 * 60_000 });
+  useQuery({ queryKey: keys.packageReleases, queryFn: () => get<PackageRelease[]>("/api/v1/package-releases"), staleTime: 60 * 60_000 });
 
-export const useCheckUpdates = () => useAction(() => post<{ checks: number }>("/api/v1/package-updates/check", {}), [["jobs"]]);
+export const useCheckUpdates = () => useAction(() => post<{ checks: number }>("/api/v1/package-updates/check", {}), [keys.jobs]);
 
 export const useApplyUpdate = () =>
-  useAction(({ id, build }: { id: string; build: string }) => post<Job>(`/api/v1/installations/${id}/update`, { build }), [["installations"], ["jobs"]]);
+  useAction(({ id, build }: { id: string; build: string }) => post<Job>(`/api/v1/installations/${id}/update`, { build }), [keys.installationsAll, keys.jobs]);
 
 export const useUpdatePolicy = () =>
   useAction(
     ({ id, update_policy }: { id: string; update_policy: UpdatePolicy }) => api<Installation>("PUT", `/api/v1/installations/${id}/policy`, { update_policy }),
-    [["installations"]],
+    [keys.installationsAll],
   );
 
 // ------------------------------------------------------------------ containers
@@ -830,7 +786,7 @@ export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
  */
 export const useContainerInspect = (server: string, id: string, opts: { reveal?: boolean; enabled?: boolean } = {}) =>
   useQuery({
-    queryKey: ["containers", server, "inspect", id, opts.reveal ? "env" : "keys"],
+    queryKey: keys.containerInspect(server, id, !!opts.reveal),
     queryFn: async (): Promise<ContainerResult<ContainerInspect>> => {
       const r = await containerCall<unknown>(server, { op: "inspect", id, ...(opts.reveal ? { reveal_env: true } : {}) });
       return { ...r, result: r.result === undefined ? undefined : normInspect(r.result, id) };
@@ -845,7 +801,7 @@ export const useContainerInspect = (server: string, id: string, opts: { reveal?:
 /** Live CPU and memory of one container; `undefined` fields when the agent cannot tell. Never throws. */
 export const useContainerStats = (server: string, id: string, enabled = true) =>
   useQuery({
-    queryKey: ["containers", server, "stats", id],
+    queryKey: keys.containerStats(server, id),
     queryFn: async (): Promise<ContainerStats | null> => {
       const r = await containerCall<unknown>(server, { op: "stats", id }).catch(() => null);
       const v = r?.status === "succeeded" && isObj(r.result) ? r.result : null;
@@ -871,7 +827,7 @@ export function useCanRevealEnv(): boolean | undefined {
 /** Read-only container queries (refetched on demand). */
 export const useContainerQuery = <T,>(server: string, op: "info" | "list" | "images", enabled = true) =>
   useQuery({
-    queryKey: ["containers", server, op],
+    queryKey: keys.containerQuery(server, op),
     queryFn: () => containerCall<T>(server, { op }),
     enabled,
     retry: false,
@@ -886,7 +842,7 @@ export function useNodeContainers(servers: string[]): Map<string, ContainerSumma
   const ids = [...new Set(servers.filter(Boolean))].sort();
   const qs = useQueries({
     queries: ids.map((id) => ({
-      queryKey: ["containers", id, "list"],
+      queryKey: keys.containerQuery(id, "list"),
       queryFn: () => containerCall<ContainerSummary[]>(id, { op: "list" }),
       retry: false,
       staleTime: 30_000,
@@ -928,7 +884,7 @@ export function nodeBrowseHost(n: { role?: string; facts?: unknown }): string | 
 export const useContainerAction = (server: string) =>
   useAction(
     (b: ContainerCallBody) => containerCall<unknown>(server, b),
-    [["containers", server], ["jobs"]],
+    [keys.containers(server), keys.jobs],
   );
 
 // ------------------------------------------------------------------ services
@@ -972,7 +928,7 @@ export const useService = (id?: string) =>
 export const revealServiceEnv = (id: string, key: string) =>
   post<{ key: string; value: string }>(`/api/v1/services/${enc(id)}/env/${enc(key)}/reveal`).then((r) => r.value);
 
-const serviceKeys: QueryKey[] = [fleetKeys.services, fleetKeys.serviceAny, fleetKeys.projects, ["jobs"]];
+const serviceKeys: QueryKey[] = [fleetKeys.services, fleetKeys.serviceAny, fleetKeys.projects, keys.jobs];
 
 export const useSaveService = () =>
   useAction(
@@ -1065,7 +1021,7 @@ export function useValidateHealth(id: string | undefined, policy: HealthPolicy |
     return () => clearTimeout(t);
   }, [json, delay]);
   const q = useQuery({
-    queryKey: ["service-health-validate", id, debounced],
+    queryKey: keys.serviceHealthValidate(id, debounced),
     queryFn: () =>
       post<Partial<HealthValidation>>(`/api/v1/services/${id}/health/validate`, { policy: JSON.parse(debounced ?? "{}") }).then((r) => ({
         key: debounced ?? "",
@@ -1129,41 +1085,40 @@ export interface Volume {
 }
 
 export function useNodeMetrics(server: string, intervalMs: number, keepMs: number) {
-  const [samples, setSamples] = useState<MetricSample[]>([]);
-  const [volumes, setVolumes] = useState<Volume[]>([]);
-  const [error, setError] = useState<unknown>();
-  const last = useRef(0);
-  useEffect(() => {
-    last.current = 0;
-    setSamples([]);
-  }, [server]);
-  useEffect(() => {
-    let stop = false;
-    const tick = async () => {
-      try {
-        const r = await get<{ samples: MetricSample[]; volumes: Volume[] }>(`/api/v1/servers/${enc(server)}/metrics?since=${last.current}`);
-        if (stop) return;
-        setError(undefined);
-        setVolumes(r.volumes ?? []);
-        if (r.samples.length) {
-          last.current = r.samples[r.samples.length - 1]?.t ?? last.current;
-          const cutoff = Date.now() - keepMs;
-          setSamples((s) => [...s, ...r.samples].filter((x) => x.t >= cutoff));
-        }
-      } catch (e) {
-        if (!stop) setError(e);
-      }
-    };
-    void tick();
-    if (!intervalMs) return () => void (stop = true);
-    const id = setInterval(() => void tick(), intervalMs);
-    return () => {
-      stop = true;
-      clearInterval(id);
-    };
-  }, [server, intervalMs, keepMs]);
-  return { samples, volumes, error };
+  const qc = useQueryClient();
+  const key = ["node-metrics", server, keepMs];
+  const q = useQuery({
+    queryKey: key,
+    // Incremental: ask only for samples after the last one held, and keep
+    // `keepMs` of them. One request at a time (the query never overlaps).
+    queryFn: async (): Promise<NodeMetrics> => {
+      const prev = qc.getQueryData<NodeMetrics>(key);
+      const since = prev?.last ?? 0;
+      const r = await get<{ samples: MetricSample[]; volumes: Volume[] }>(`/api/v1/servers/${enc(server)}/metrics?since=${since}`);
+      const fresh = r.samples ?? [];
+      const cutoff = Date.now() - keepMs;
+      return {
+        samples: fresh.length ? [...(prev?.samples ?? []), ...fresh].filter((x) => x.t >= cutoff) : (prev?.samples ?? []),
+        volumes: r.volumes ?? [],
+        last: fresh[fresh.length - 1]?.t ?? since,
+      };
+    },
+    refetchInterval: intervalMs || false,
+    retry: false,
+    // Dropped on unmount, so the next visit starts a fresh window.
+    gcTime: 0,
+  });
+  return { samples: q.data?.samples ?? NO_SAMPLES, volumes: q.data?.volumes ?? NO_VOLUMES, error: q.error ?? undefined };
 }
+
+interface NodeMetrics {
+  samples: MetricSample[];
+  volumes: Volume[];
+  /** Time of the newest sample held, the next request's `since`. */
+  last: number;
+}
+const NO_SAMPLES: MetricSample[] = [];
+const NO_VOLUMES: Volume[] = [];
 
 export interface ProbeResult {
   server_id?: string;
@@ -1192,7 +1147,7 @@ export interface Peer {
 
 export const useConnectivity = (server: string) =>
   useQuery({
-    queryKey: ["connectivity", server],
+    queryKey: keys.connectivity(server),
     queryFn: () => get<{ peers: Peer[]; runs: ProbeRun[] }>(`/api/v1/servers/${enc(server)}/connectivity`),
   });
 
@@ -1201,7 +1156,7 @@ export function useRunProbe(server: string) {
   return useMutation({
     mutationFn: (count: number) =>
       post<{ status: string; error?: string; run?: ProbeRun }>(`/api/v1/servers/${enc(server)}/connectivity`, { count }),
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["connectivity", server] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.connectivity(server) }),
   });
 }
 
@@ -1269,7 +1224,7 @@ export function normForgeUpdate(raw: unknown, err?: unknown): ForgeUpdateStatus 
     target: asStr(r.target),
     feed_url: asOptStr(r.feed_url),
     error_status: err instanceof ApiError ? err.status : err ? 0 : null,
-    error: err ? (err instanceof Error ? err.message : String(err)) : null,
+    error: err ? errorText(err) : null,
   };
 }
 
@@ -1311,7 +1266,7 @@ export const useForgeReleases = (enabled = true) =>
           current: "",
           releases: [],
           supported: !(e instanceof ApiError && (e.status === 404 || e.status === 405)),
-          error: e instanceof ApiError && (e.status === 404 || e.status === 405) ? null : e instanceof Error ? e.message : String(e),
+          error: e instanceof ApiError && (e.status === 404 || e.status === 405) ? null : errorText(e),
         }),
       ),
   });
@@ -1347,7 +1302,6 @@ export const useApplyForgeUpdate = () => {
 // into `supported: false` / `error` and empty lists; the pages never crash.
 
 const missing = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 405);
-const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function normTarget(v: unknown, fallback: Raw): TunnelTarget {
   const r = asRec(v);
@@ -1397,12 +1351,12 @@ const tunnelList = (raw: unknown): TunnelList => {
   return { tunnels: list.map(normTunnel).filter((t): t is Tunnel => !!t), supported: hasList(raw, "tunnels", "history"), error: null };
 };
 
-const emptyTunnels = (e: unknown): TunnelList => ({ tunnels: [], supported: !missing(e), error: missing(e) ? null : errMsg(e) });
+const emptyTunnels = (e: unknown): TunnelList => ({ tunnels: [], supported: !missing(e), error: missing(e) ? null : errorText(e) });
 
 /** Open tunnels: the caller's own, or everyone's with `all`. Never throws. */
 export const useTunnels = (all = false) =>
   useQuery({
-    queryKey: ["tunnels", all ? "all" : "mine"],
+    queryKey: keys.tunnels(all),
     queryFn: (): Promise<TunnelList> =>
       get<unknown>(`/api/v1/tunnels${all ? "?all=true" : ""}`).then(tunnelList, emptyTunnels),
     refetchInterval: 10_000,
@@ -1413,7 +1367,7 @@ export const useTunnels = (all = false) =>
 /** Closed tunnels with their reason (`GET /tunnels?state=closed`; `all=true` = everyone's, for admins). */
 export const useTunnelHistory = (enabled = true) =>
   useQuery({
-    queryKey: ["tunnels", "history"],
+    queryKey: keys.tunnelHistory,
     enabled,
     queryFn: (): Promise<TunnelList> => get<unknown>("/api/v1/tunnels?all=true&state=closed").then(tunnelList, emptyTunnels),
     refetchInterval: 30_000,
@@ -1421,7 +1375,7 @@ export const useTunnelHistory = (enabled = true) =>
     retry: false,
   });
 
-export const useCloseTunnel = () => useAction((id: string) => api<void>("DELETE", `/api/v1/tunnels/${enc(id)}`), [["tunnels"]]);
+export const useCloseTunnel = () => useAction((id: string) => api<void>("DELETE", `/api/v1/tunnels/${enc(id)}`), [keys.tunnelsAll]);
 
 export function normGrant(raw: unknown): TunnelGrant | null {
   const r = asRec(raw);
@@ -1457,7 +1411,7 @@ export interface TunnelGrants {
 /** Explicit tunnel grants the caller may see. Never throws. */
 export const useTunnelGrants = (enabled = true) =>
   useQuery({
-    queryKey: ["tunnel-grants"],
+    queryKey: keys.tunnelGrants,
     enabled,
     queryFn: (): Promise<TunnelGrants> =>
       get<unknown>("/api/v1/tunnel-grants").then(
@@ -1472,7 +1426,7 @@ export const useTunnelGrants = (enabled = true) =>
             error: null,
           };
         },
-        (e: unknown) => ({ grants: [], allow_never_expiry: false, can_never_expire: false, supported: !missing(e), error: missing(e) ? null : errMsg(e) }),
+        (e: unknown) => ({ grants: [], allow_never_expiry: false, can_never_expire: false, supported: !missing(e), error: missing(e) ? null : errorText(e) }),
       ),
     refetchInterval: 30_000,
     staleTime: 10_000,
@@ -1488,8 +1442,8 @@ export interface TunnelGrantInput {
   note?: string;
 }
 
-export const useCreateTunnelGrant = () => useAction((b: TunnelGrantInput) => post<unknown>("/api/v1/tunnel-grants", b), [["tunnel-grants"]]);
-export const useRevokeTunnelGrant = () => useAction((id: string) => api<void>("DELETE", `/api/v1/tunnel-grants/${enc(id)}`), [["tunnel-grants"], ["tunnels"]]);
+export const useCreateTunnelGrant = () => useAction((b: TunnelGrantInput) => post<unknown>("/api/v1/tunnel-grants", b), [keys.tunnelGrants]);
+export const useRevokeTunnelGrant = () => useAction((id: string) => api<void>("DELETE", `/api/v1/tunnel-grants/${enc(id)}`), [keys.tunnelGrants, keys.tunnelsAll]);
 
 export function normServicePort(raw: unknown): ServicePort | null {
   const r = asRec(raw);
@@ -1518,7 +1472,7 @@ export interface ServicePorts {
 /** Ports a service listens on, per node (`GET /api/v1/service-ports?service=…&kind=…`). Never throws. */
 export const useServicePorts = (service: string | undefined, kind: "app" | "stack" | "package", enabled = true) =>
   useQuery({
-    queryKey: ["service-ports", kind, service ?? ""],
+    queryKey: keys.servicePorts(kind, service),
     enabled: enabled && !!service,
     queryFn: (): Promise<ServicePorts> =>
       get<unknown>(`/api/v1/service-ports?service=${enc(service ?? "")}&kind=${kind}`).then(
@@ -1527,17 +1481,39 @@ export const useServicePorts = (service: string | undefined, kind: "app" | "stac
           const list = Array.isArray(raw) ? raw : Array.isArray(r.entries) ? r.entries : Array.isArray(r.ports) ? r.ports : [];
           return { entries: list.map(normServicePort).filter((p): p is ServicePort => !!p), supported: hasList(raw, "entries", "ports"), error: null };
         },
-        (e: unknown) => ({ entries: [], supported: !missing(e), error: missing(e) ? null : errMsg(e) }),
+        (e: unknown) => ({ entries: [], supported: !missing(e), error: missing(e) ? null : errorText(e) }),
       ),
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: false,
   });
 
+/** Latest resource sample per node (refreshes with the list). */
+export const useLatestMetrics = () =>
+  useQuery({ queryKey: ["metrics-latest"], queryFn: () => get<Record<string, MetricSample>>("/api/v1/metrics/latest"), refetchInterval: 15_000 });
+
+/** A running job's live agent output, polled every 1.5 s while `active`; `null` output when there is none or the request fails. */
+export const useJobLive = (jobId: string, active: boolean) =>
+  useQuery({
+    queryKey: keys.jobLive(jobId),
+    queryFn: () =>
+      get<{ output?: string | null; status?: string }>(`/api/v1/jobs/${jobId}/live`)
+        .then((r) => ({ output: typeof r?.output === "string" ? r.output : null }))
+        .catch(() => ({ output: null })),
+    refetchInterval: active ? 1_500 : false,
+    enabled: active,
+  });
+
+/** Query key of a node's terminal logins. */
+export const serverLoginsKey = (server: string | undefined) => ["server-logins", server] as const;
+
+/** Replaces the logins saved for a node. */
+export const saveServerLogins = (server: string, logins: string[]) => api("PUT", `/api/v1/servers/${server}/logins`, { logins });
+
 /** Accounts a terminal can log in as on a node: saved for the node, and reported by it. */
 export const useServerLogins = (server: string | undefined) =>
   useQuery({
-    queryKey: ["server-logins", server],
+    queryKey: serverLoginsKey(server),
     queryFn: () => get<{ logins: string[]; saved?: string[]; discovered?: string[] }>(`/api/v1/servers/${server}/logins`),
     enabled: !!server,
   });

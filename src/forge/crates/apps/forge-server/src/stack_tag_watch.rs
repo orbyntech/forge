@@ -26,20 +26,18 @@
 //! submit holds the watch, and the idempotency key makes the next pass
 //! submit only the missing ones.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use forge_core::model::{AuditEvent, AuditOutcome, NewJob};
-use forge_core::ports::{AuditRecorder, ServerRepository, SettingsRepository, TenancyRepository};
-use forge_core::stacks::{Stack, StackRepository};
-use forge_core::{AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, JobId, StackId, Timestamp};
+use forge_core::model::{AuditEvent, AuditOutcome};
+use forge_core::ports::SettingsRepository;
+use forge_core::stacks::{Stack, StackRedeploy};
+use forge_core::{DomainError, DomainResult, EntityKind, EntityRef, JobId, StackId, Timestamp};
 use futures::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 
-use crate::stacks::{Deps, ns_slug, open_env, parse_compose, plan};
-use crate::state::AppState;
 use crate::tag_watch::{
-    ImageRef, MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Registry, Step, Watch, decide, due, follow_deploy,
-    registry_allowed, save_at, still_set,
+    ImageRef, MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Registry, Step, TagWatchPorts, Watch, decide, due,
+    follow_deploy, registry_allowed, save_at, still_set,
 };
 
 /// Settings key prefix: `stack.tag_watch.<stack>` holds a [`Watch`].
@@ -80,21 +78,6 @@ pub async fn remove(settings: &dyn SettingsRepository, id: StackId) -> DomainRes
     settings.delete_setting(&key(id)).await
 }
 
-/// The images of the stack's latest revision with its `.env` applied, one
-/// each, sorted.
-pub async fn images(state: &AppState, stack: &Stack) -> DomainResult<Vec<String>> {
-    let rev = state
-        .store
-        .get_revision(stack.id, stack.revision)
-        .await?
-        .ok_or_else(|| DomainError::NotFound("revision missing".into()))?;
-    let env = open_env(&state.envelope, stack.id, stack.env_sealed.as_deref()).map_err(DomainError::internal)?;
-    let tree = parse_compose(&rev.content).map_err(DomainError::Invalid)?;
-    let tree = forge_catalog::stacks::interpolate(&tree, &env).map_err(DomainError::Invalid)?;
-
-    Ok(images_of(&tree))
-}
-
 /// `images` when there are at most [`MAX_IMAGES`]: a revision uploaded after
 /// the watch was set may name more, and the watch then holds.
 fn within_limit(images: Vec<String>) -> DomainResult<Vec<String>> {
@@ -106,21 +89,6 @@ fn within_limit(images: Vec<String>) -> DomainResult<Vec<String>> {
     }
 
     Ok(images)
-}
-
-/// Every service's `image` in `tree`, one each, sorted.
-#[must_use]
-pub fn images_of(tree: &Value) -> Vec<String> {
-    let set: BTreeSet<String> = tree
-        .get("services")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flat_map(|m| m.values())
-        .filter_map(|s| s.get("image").and_then(Value::as_str))
-        .map(str::to_owned)
-        .collect();
-
-    set.into_iter().collect()
 }
 
 /// Checks a new watch: an interval in range, at least one image, each with
@@ -155,10 +123,10 @@ pub fn fingerprint(digests: &BTreeMap<String, String>) -> String {
 }
 
 /// One pass over the due stack watches.
-pub async fn pass(state: &AppState, http: &Registry) -> DomainResult<()> {
+pub async fn pass(state: &TagWatchPorts, http: &Registry) -> DomainResult<()> {
     let now = state.clock.now();
     let watches: Vec<(StackId, Watch)> = state
-        .store
+        .settings
         .all_settings()
         .await?
         .into_iter()
@@ -185,7 +153,7 @@ pub async fn pass(state: &AppState, http: &Registry) -> DomainResult<()> {
 /// registries are asked at once, and the whole stack has
 /// [`STACK_DEADLINE`], so one slow stack cannot hold up a pass.
 async fn read_digests(
-    state: &AppState,
+    state: &TagWatchPorts,
     http: &Registry,
     stack: &Stack,
     images: &[String],
@@ -213,7 +181,7 @@ async fn read_digests(
 
 /// The digest of one image's tag, or why it could not be read.
 async fn read_digest(
-    state: &AppState,
+    state: &TagWatchPorts,
     http: &Registry,
     stack: &Stack,
     image: &str,
@@ -231,20 +199,26 @@ async fn read_digest(
     Ok(http.digest(&r, creds.as_ref()).await)
 }
 
-async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch, now: Timestamp) -> DomainResult<()> {
+async fn check_one(
+    state: &TagWatchPorts,
+    http: &Registry,
+    id: StackId,
+    mut w: Watch,
+    now: Timestamp,
+) -> DomainResult<()> {
     // A deleted stack takes its watch with it.
-    let Some(stack) = state.store.get_stack(id).await? else { return remove(&state.store, id).await };
+    let Some(stack) = state.stacks.get_stack(id).await? else { return remove(state.settings.as_ref(), id).await };
     let k = key(id);
     let started_from = w.clone();
     w.checked_at = Some(now);
 
-    let images = match images(state, &stack).await.and_then(within_limit) {
+    let images = match state.stack_plans.images(&stack).await.and_then(within_limit) {
         Ok(i) => i,
         Err(DomainError::Invalid(e) | DomainError::NotFound(e)) => {
             w.last_error = Some(e);
             w.result = Some("held".into());
 
-            return save_at(&state.store, &k, &w, now).await;
+            return save_at(state.settings.as_ref(), &k, &w, now).await;
         }
         Err(e) => return Err(e),
     };
@@ -264,7 +238,7 @@ async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch,
 
             w.last_error = Some(e);
 
-            return save_at(&state.store, &k, &w, now).await;
+            return save_at(state.settings.as_ref(), &k, &w, now).await;
         }
     };
 
@@ -300,7 +274,7 @@ async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch,
     );
 
     // Turned off or set again while the registries were asked: deploy nothing.
-    if step == Step::Deploy && !still_set(&state.store, &k, &started_from).await? {
+    if step == Step::Deploy && !still_set(state.settings.as_ref(), &k, &started_from).await? {
         return Ok(());
     }
 
@@ -322,7 +296,7 @@ async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch,
         }
     }
 
-    save_at(&state.store, &k, &w, now).await
+    save_at(state.settings.as_ref(), &k, &w, now).await
 }
 
 /// Submits a pulling deploy of the stack's latest revision on every node
@@ -332,7 +306,7 @@ async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch,
 /// after a partial failure does not deploy twice. Everything is checked
 /// before anything starts.
 async fn redeploy(
-    state: &AppState,
+    state: &TagWatchPorts,
     stack: &Stack,
     w: &Watch,
     digest: &str,
@@ -342,78 +316,12 @@ async fn redeploy(
         return Err("a stack in a Swarm cluster is not watched".into());
     }
 
-    let rev = state
-        .store
-        .get_revision(stack.id, stack.revision)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("revision missing")?;
-    let env = open_env(&state.envelope, stack.id, stack.env_sealed.as_deref()).map_err(|e| e.to_string())?;
-    let ns = ns_slug(&state.store.get_environment(stack.environment_id).await.map_err(|e| e.to_string())?.name);
-    let deps = Deps {
-        servers: &state.store,
-        clusters: &state.store,
-        fabrics: &state.store,
-        files: &state.store,
-        facts: &state.store,
-        forge_dns: state.config.dns.second_tier(),
-    };
-    let p = plan(
-        &deps,
-        stack.workspace_id,
-        stack.default_server,
-        &ns,
-        &stack.name,
-        stack.dir.as_deref(),
-        &rev.content,
-        &env,
-        true,
-    )
-    .await?;
-    p.report.ensure(true)?;
+    let req = StackRedeploy { principal: &w.by, digest, attempt: w.deploy_failures, pins };
 
-    // No stored approval exists for stacks: privileged settings wait for
-    // an administrator with MFA.
-    if p.report.privileged {
-        return Err("the stack has privileged settings; an administrator with MFA must deploy it".into());
-    }
-
-    let mut jobs = Vec::new();
-
-    for n in &p.nodes {
-        // The node must still exist; the job checks the rest at every step.
-        state.store.get_server(n.server_id).await.map_err(|e| e.to_string())?;
-        let job = state
-            .jobs
-            .submit(NewJob {
-                kind: crate::jobs::stack::KIND.into(),
-                workspace_id: Some(stack.workspace_id),
-                resource: EntityRef::new(EntityKind::Environment, stack.environment_id),
-                principal: w.by.clone(),
-                context: AuthzContext::default(),
-                idempotency_key: Some(format!(
-                    "stack-tag-watch:{}:{}:{digest}:{}",
-                    stack.id, n.server_id, w.deploy_failures
-                )),
-                payload: json!({
-                    "stack_id": stack.id, "server_id": n.server_id, "op": "deploy", "revision": stack.revision,
-                    "services": [], "pull": true, "privileged": false, "pins": pins,
-                }),
-                max_attempts: 2,
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-        jobs.push(job.id);
-    }
-
-    if jobs.is_empty() {
-        return Err("the stack has no node to deploy on".into());
-    }
-
-    Ok(jobs)
+    state.stack_plans.redeploy(stack, req).await.map_err(|e| e.0)
 }
 
-async fn record(state: &AppState, stack: &Stack, action: &str, outcome: AuditOutcome, details: Value) {
+async fn record(state: &TagWatchPorts, stack: &Stack, action: &str, outcome: AuditOutcome, details: Value) {
     let ev = AuditEvent::new(ACTOR, action, EntityRef::new(EntityKind::Environment, stack.environment_id), outcome)
         .in_org(Some(stack.workspace_id))
         .with_details(details);
@@ -426,17 +334,6 @@ async fn record(state: &AppState, stack: &Stack, action: &str, outcome: AuditOut
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn images_are_read_once_each() {
-        let tree = json!({ "services": {
-            "web": { "image": "ghcr.io/acme/web:1.2" },
-            "worker": { "image": "ghcr.io/acme/web:1.2" },
-            "db": { "image": "postgres:16" },
-            "built": { "command": "x" },
-        }});
-        assert_eq!(images_of(&tree), vec!["ghcr.io/acme/web:1.2".to_owned(), "postgres:16".to_owned()]);
-    }
 
     #[test]
     fn any_image_moving_changes_the_fingerprint() {
