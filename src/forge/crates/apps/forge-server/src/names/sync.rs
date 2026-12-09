@@ -387,3 +387,25 @@ pub(super) fn resend_after_ms(r: u64) -> i64 {
 
     i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
+
+/// Background loop: a pass every [`TICK`], and [`DEBOUNCE`] after a
+/// [`poke`]. Pokes during the wait or the pass fold into one more pass, so
+/// a thousand nodes enrolling cause a pass every few seconds, not a
+/// thousand.
+pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
+    let mut tick = tokio::time::interval(TICK);
+
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            () = wake().notified() => {
+                tokio::select! {
+                    () = tokio::time::sleep(DEBOUNCE) => {}
+                    _ = shutdown.changed() => break,
+                }
+            }
+            _ = shutdown.changed() => break,
+        }
+        refresh(&state).await;
+    }
+}
