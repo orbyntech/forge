@@ -234,3 +234,86 @@ fn process_refusal_messages_are_pinned() {
         "process 7 is no longer the one listed: it exited and the PID was reused (refresh the list)"
     );
 }
+
+/// Each refusal of a process action, with the kind the control plane
+/// receives.
+#[test]
+fn process_refusal_kinds_are_pinned() {
+    use crate::error::seen;
+
+    let parsed = |a: ProcessAction| seen(ProcessOp::from_wire(&a).unwrap_err());
+    let invalid = |t: &str| ("Invalid", t.to_owned());
+    let unsupported = |t: &str| ("Unsupported", t.to_owned());
+    assert_eq!(parsed(ProcessAction { signal: "usr1".into(), ..wire("signal") }), invalid("unknown signal `usr1`"));
+    assert_eq!(
+        parsed(ProcessAction { class: "max".into(), ..wire("priority_class") }),
+        invalid("unknown priority class `max`")
+    );
+    assert_eq!(parsed(wire("pause")), invalid("unknown process action `pause`"));
+    assert_eq!(
+        parsed(ProcessAction { pid: 0, signal: "term".into(), ..wire("signal") }),
+        invalid("PID 0 is not a process Forge can act on")
+    );
+
+    let nice = |nice| ProcessOp::Nice { pid: 7, start_time: 1, nice };
+    let class = ProcessOp::PriorityClass { pid: 7, start_time: 1, class: PriorityClass::High };
+    let hup = ProcessOp::Signal { pid: 7, start_time: 1, signal: Signal::Hup, tree: false };
+    let checked = |op: &ProcessOp, windows| seen(op.validate_for(windows).unwrap_err());
+    assert_eq!(checked(&nice(40), false), invalid("nice must be -20 to 19, not 40"));
+    assert_eq!(checked(&nice(5), true), unsupported("Windows uses priority classes, not nice values"));
+    assert_eq!(checked(&class, false), unsupported("priority classes are for Windows; use nice"));
+    assert_eq!(
+        checked(&hup, true),
+        unsupported("Windows has no `hup` signal; use `term` (End task) or `kill` (End process)")
+    );
+
+    let stale = "process 7 is no longer the one listed: it exited and the PID was reused (refresh the list)";
+    assert_eq!(seen(stale_message(7)), ("NotFound", stale.to_owned()));
+}
+
+/// The refusals of running an action, with the kind the control plane
+/// receives.
+#[test]
+fn run_refusal_kinds_are_pinned() {
+    use crate::error::seen;
+
+    let me = std::process::id();
+    let wrong = ProcessOp::Signal { pid: me, start_time: 1, signal: Signal::Kill, tree: false };
+    let stale =
+        format!("process {me} is no longer the one listed: it exited and the PID was reused (refresh the list)");
+    assert_eq!(seen(run(&wrong).unwrap_err()), ("NotFound", stale));
+
+    let pid = u32::MAX - 7;
+    let missing = ProcessOp::Signal { pid, start_time: 1, signal: Signal::Kill, tree: false };
+    let gone = format!("process {pid} is not running (refresh the list)");
+    assert_eq!(seen(run(&missing).unwrap_err()), ("NotFound", gone));
+}
+
+/// Init is refused before any signal is sent, as a denial.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_protected_target_is_denied() {
+    use crate::error::seen;
+
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let Some(init) = sys.process(sysinfo::Pid::from_u32(1)) else { return };
+    let op = ProcessOp::Signal { pid: 1, start_time: init.start_time(), signal: Signal::Term, tree: false };
+    let e = run(&op).unwrap_err();
+
+    assert_eq!(seen(e), ("Denied", "refused: PID 1 is the init system".to_owned()));
+}
+
+/// The Linux platform's refusals, with the kind the control plane receives.
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_platform_refusals_are_pinned() {
+    use crate::error::seen;
+
+    let bad = format!("invalid PID {}", u32::MAX);
+    assert_eq!(seen(platform::signal(u32::MAX, 1, Signal::Term).unwrap_err()), ("Invalid", bad.clone()));
+    assert_eq!(seen(platform::nice(u32::MAX, 1, 0).unwrap_err()), ("Invalid", bad));
+
+    let e = platform::priority_class(7, 1, PriorityClass::High).unwrap_err();
+    assert_eq!(seen(e), ("Unsupported", "priority classes are for Windows; use nice".to_owned()));
+}

@@ -201,3 +201,21 @@ fn requests_are_bounded() {
     let empty = TelemetryRequest { exclude: vec![String::new()], ..ok };
     assert!(empty.validate().is_err());
 }
+
+/// The refusals of a telemetry poll, with the kind the agent reports.
+#[test]
+fn request_refusals_are_pinned() {
+    use crate::error::seen;
+
+    let ok =
+        TelemetryRequest { enabled: true, exclude: vec!["a".into()], log_apps: None, adopted: BTreeMap::new(), ack: 0 };
+    let many = TelemetryRequest { exclude: (0..65).map(|i| format!("c{i}")).collect(), ..ok.clone() };
+    assert_eq!(seen(many.validate().unwrap_err()), ("Invalid", "at most 64 exclude entries".to_owned()));
+
+    let long = TelemetryRequest { exclude: vec!["x".repeat(257)], ..ok.clone() };
+    let empty = TelemetryRequest { exclude: vec![String::new()], ..ok };
+
+    for bad in [long, empty] {
+        assert_eq!(seen(bad.validate().unwrap_err()), ("Invalid", "an exclude entry is 1 to 256 bytes".to_owned()));
+    }
+}
