@@ -14,8 +14,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use crate::error::{AgentError, AgentResult};
 use crate::telemetry::container_telemetry::{Labels, Line, LogApps, Meta, Stream};
+use crate::telemetry::error::{TelemetryError, TelemetryResult};
 
 /// Where deployed service specs live on the node.
 const SPECS_DIR: &str = "/etc/forge/apps";
@@ -145,7 +145,7 @@ async fn follow(
     since: Option<i64>,
     apps: &LogApps,
     push: &impl Fn(Line),
-) -> AgentResult<()> {
+) -> TelemetryResult<()> {
     let mut cmd = Command::new("journalctl");
     cmd.args(["--follow", "--output=json", "--no-pager"]);
 
@@ -160,14 +160,8 @@ async fn follow(
         cmd.arg(format!("--unit={u}"));
     }
 
-    let mut child = cmd
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(AgentError::from)?;
-    let stdout = child.stdout.take().ok_or_else(|| AgentError::failed("journalctl has no output"))?;
+    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null()).kill_on_drop(true).spawn()?;
+    let stdout = child.stdout.take().ok_or(TelemetryError::NoJournalOutput)?;
     let mut lines = BufReader::new(stdout).lines();
     let mut check = tokio::time::interval(RESCAN);
     check.tick().await;
@@ -182,7 +176,7 @@ async fn follow(
                         push(line);
                     }
                 }
-                Ok(None) => return Err(AgentError::failed("journalctl stopped")),
+                Ok(None) => return Err(TelemetryError::JournalStopped),
                 Err(e) => return Err(e.into()),
             },
             _ = check.tick() => {

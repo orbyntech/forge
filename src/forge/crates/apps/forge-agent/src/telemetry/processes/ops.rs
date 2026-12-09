@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentResult;
+use crate::telemetry::error::{TelemetryError, TelemetryResult};
 
 /// Signals the process view can send. Windows: `term` (End task, `taskkill`)
 /// and `kill` (End process, `taskkill /F`) only.
@@ -126,7 +127,7 @@ impl ProcessOp {
                 pid: a.pid,
                 start_time: a.start_time,
                 signal: Signal::parse(&a.signal)
-                    .ok_or_else(|| AgentError::invalid(format!("unknown signal `{}`", a.signal)))?,
+                    .ok_or_else(|| TelemetryError::UnknownSignal { signal: a.signal.clone() })?,
                 tree: a.tree,
             },
             "nice" => Self::Nice { pid: a.pid, start_time: a.start_time, nice: a.nice },
@@ -134,9 +135,9 @@ impl ProcessOp {
                 pid: a.pid,
                 start_time: a.start_time,
                 class: PriorityClass::parse(&a.class)
-                    .ok_or_else(|| AgentError::invalid(format!("unknown priority class `{}`", a.class)))?,
+                    .ok_or_else(|| TelemetryError::UnknownPriorityClass { class: a.class.clone() })?,
             },
-            other => return Err(AgentError::invalid(format!("unknown process action `{other}`"))),
+            other => return Err(TelemetryError::UnknownAction { op: other.to_owned() }.into()),
         };
 
         op.validate()?;
@@ -161,28 +162,24 @@ impl ProcessOp {
     }
 
     /// Checks the arguments and that this OS supports the action.
-    pub fn validate(&self) -> AgentResult<()> {
+    pub fn validate(&self) -> TelemetryResult<()> {
         self.validate_for(cfg!(windows))
     }
 
-    pub(super) fn validate_for(&self, windows: bool) -> AgentResult<()> {
+    pub(super) fn validate_for(&self, windows: bool) -> TelemetryResult<()> {
         if self.pid() == 0 {
-            return Err(AgentError::invalid("PID 0 is not a process Forge can act on"));
+            return Err(TelemetryError::PidZero);
         }
 
         match self {
-            Self::Signal { signal: s @ (Signal::Hup | Signal::Int), .. } if windows => Err(AgentError::unsupported(
-                format!("Windows has no `{}` signal; use `term` (End task) or `kill` (End process)", s.as_str()),
-            )),
+            Self::Signal { signal: s @ (Signal::Hup | Signal::Int), .. } if windows => {
+                Err(TelemetryError::NoSuchWindowsSignal { signal: s.as_str() })
+            }
             Self::Nice { nice, .. } if !NICE_RANGE.contains(nice) => {
-                Err(AgentError::invalid(format!("nice must be -20 to 19, not {nice}")))
+                Err(TelemetryError::NiceOutOfRange { nice: *nice })
             }
-            Self::Nice { .. } if windows => {
-                Err(AgentError::unsupported("Windows uses priority classes, not nice values"))
-            }
-            Self::PriorityClass { .. } if !windows => {
-                Err(AgentError::unsupported("priority classes are for Windows; use nice"))
-            }
+            Self::Nice { .. } if windows => Err(TelemetryError::NiceOnWindows),
+            Self::PriorityClass { .. } if !windows => Err(TelemetryError::ClassOffWindows),
             _ => Ok(()),
         }
     }

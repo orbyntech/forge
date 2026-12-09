@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{AgentError, AgentResult};
+use crate::telemetry::error::{TelemetryError, TelemetryResult};
 
 /// The agent's poll: node settings plus the batch to acknowledge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,15 +28,15 @@ pub struct TelemetryRequest {
 }
 
 impl TelemetryRequest {
-    pub fn validate(&self) -> AgentResult<()> {
+    pub fn validate(&self) -> TelemetryResult<()> {
         use forge_proto::messages::{MAX_CONTAINER_EXCLUDES, MAX_CONTAINER_FIELD_BYTES};
 
         if self.exclude.len() > MAX_CONTAINER_EXCLUDES {
-            return Err(AgentError::invalid(format!("at most {MAX_CONTAINER_EXCLUDES} exclude entries")));
+            return Err(TelemetryError::TooManyExcludes);
         }
 
         if self.exclude.iter().any(|e| e.is_empty() || e.len() > MAX_CONTAINER_FIELD_BYTES) {
-            return Err(AgentError::invalid("an exclude entry is 1 to 256 bytes"));
+            return Err(TelemetryError::BadExclude);
         }
 
         Ok(())

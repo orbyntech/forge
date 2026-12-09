@@ -5,7 +5,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, PidfdFlags, Signal as Sig};
 
 use super::Signal;
-use crate::error::{AgentError, AgentResult};
+use crate::telemetry::error::{TelemetryError, TelemetryResult};
 
 fn start_time_now(pid: u32) -> Option<u64> {
     let mut sys = sysinfo::System::new();
@@ -19,12 +19,12 @@ fn start_time_now(pid: u32) -> Option<u64> {
     sys.process(p).map(sysinfo::Process::start_time)
 }
 
-fn rpid(pid: u32) -> AgentResult<Pid> {
-    i32::try_from(pid).ok().and_then(Pid::from_raw).ok_or_else(|| AgentError::invalid(format!("invalid PID {pid}")))
+fn rpid(pid: u32) -> TelemetryResult<Pid> {
+    i32::try_from(pid).ok().and_then(Pid::from_raw).ok_or(TelemetryError::BadPid { pid })
 }
 
 /// `Ok(false)` when the process is gone.
-pub(super) fn signal(pid: u32, started: u64, signal: Signal) -> Result<bool, super::ActError> {
+pub(super) fn signal(pid: u32, started: u64, signal: Signal) -> TelemetryResult<bool> {
     let p = rpid(pid)?;
 
     let sig = match signal {
@@ -56,11 +56,11 @@ pub(super) fn signal(pid: u32, started: u64, signal: Signal) -> Result<bool, sup
     match r {
         Ok(()) => Ok(true),
         Err(Errno::SRCH) => Ok(false),
-        Err(e) => Err(AgentError::failed(format!("could not signal process {pid}: {e}")).into()),
+        Err(errno) => Err(TelemetryError::SignalFailed { pid, errno }),
     }
 }
 
-pub(super) fn nice(pid: u32, started: u64, nice: i32) -> Result<bool, super::ActError> {
+pub(super) fn nice(pid: u32, started: u64, nice: i32) -> TelemetryResult<bool> {
     let p = rpid(pid)?;
 
     match start_time_now(pid) {
@@ -72,10 +72,10 @@ pub(super) fn nice(pid: u32, started: u64, nice: i32) -> Result<bool, super::Act
     match rustix::process::setpriority_process(Some(p), nice) {
         Ok(()) => Ok(true),
         Err(Errno::SRCH) => Ok(false),
-        Err(e) => Err(AgentError::failed(format!("could not change the priority of process {pid}: {e}")).into()),
+        Err(errno) => Err(TelemetryError::NiceFailed { pid, errno }),
     }
 }
 
-pub(super) fn priority_class(_: u32, _: u64, _: super::PriorityClass) -> Result<bool, super::ActError> {
-    Err(AgentError::unsupported("priority classes are for Windows; use nice").into())
+pub(super) fn priority_class(_: u32, _: u64, _: super::PriorityClass) -> TelemetryResult<bool> {
+    Err(TelemetryError::ClassOffWindows)
 }

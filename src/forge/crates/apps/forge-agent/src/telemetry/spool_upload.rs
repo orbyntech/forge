@@ -16,8 +16,8 @@ use prost::Message;
 use rustls::ClientConfig;
 use tokio::sync::watch;
 
-use crate::error::{AgentError, AgentResult};
 use crate::link::{Endpoint, Link, Outgoing};
+use crate::telemetry::error::{TelemetryError, TelemetryResult};
 use crate::telemetry::spool::{ReadyFile, Spool};
 
 const BACKOFF: Backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60));
@@ -176,14 +176,13 @@ pub async fn run(
 }
 
 /// Sends one file and acts on the answer. `Err` means try later.
-async fn send_one(spool: &Arc<Spool>, sink: &mut dyn Sink, file: &ReadyFile) -> AgentResult<()> {
+async fn send_one(spool: &Arc<Spool>, sink: &mut dyn Sink, file: &ReadyFile) -> TelemetryResult<()> {
     let finish = |acked: bool| {
         let (spool, stem) = (spool.clone(), file.stem.clone());
         async move {
             tokio::task::spawn_blocking(move || if acked { spool.ack(&stem) } else { spool.reject(&stem) })
-                .await
-                .map_err(AgentError::from)?
-                .map_err(AgentError::from)
+                .await?
+                .map_err(TelemetryError::from)
         }
     };
 
@@ -202,6 +201,6 @@ async fn send_one(spool: &Arc<Spool>, sink: &mut dyn Sink, file: &ReadyFile) -> 
             tracing::warn!(file = %file.stem, %reason, "the analytics worker refused a spool file; dropped");
             finish(false).await
         }
-        Outcome::Retry(reason) => Err(AgentError::Failed(reason)),
+        Outcome::Retry(reason) => Err(TelemetryError::UploadDeferred { reason }),
     }
 }

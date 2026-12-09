@@ -3,6 +3,7 @@
 //! listeners and uploader.
 
 pub mod container_telemetry;
+pub mod error;
 #[cfg(unix)]
 pub mod file_tail;
 #[cfg(unix)]
