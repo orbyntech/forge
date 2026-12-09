@@ -209,37 +209,6 @@ pub async fn fabric_nodes(fabrics: &dyn FabricRepository, ws: WorkspaceId) -> Ha
     out
 }
 
-/// Names of the nodes whose cluster container network is `ok` in a
-/// fabric's status.
-pub async fn network_node_names(
-    servers: &dyn ServerRepository,
-    status: &Value,
-) -> forge_core::DomainResult<Vec<String>> {
-    let up: Vec<String> = status
-        .get("nodes")
-        .and_then(Value::as_object)
-        .map(|nodes| {
-            nodes
-                .iter()
-                .filter(|(_, ns)| ns.get("network").and_then(Value::as_str) == Some(forge_catalog::fabric::NETWORK_OK))
-                .map(|(id, _)| id.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-
-    if up.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    Ok(servers
-        .list_servers(None)
-        .await?
-        .into_iter()
-        .filter(|s| up.contains(&s.id.to_string()))
-        .map(|s| s.display_name.unwrap_or(s.hostname))
-        .collect())
-}
-
 /// The `dns` of a node's part on the cluster network: its own forge-dns on
 /// its mesh address first. Search domains are left to the node, which
 /// knows its zone from `names.json`. `dns:` replaces Docker's resolver, so

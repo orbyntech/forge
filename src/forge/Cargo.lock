@@ -2566,6 +2566,7 @@ dependencies = [
  "forge-catalog",
  "forge-core",
  "forge-identity",
+ "forge-ingress",
  "forge-jobs",
  "forge-pki",
  "forge-proto",

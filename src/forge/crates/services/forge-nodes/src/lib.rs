@@ -11,6 +11,7 @@ pub mod clusters;
 pub mod commands;
 pub mod enrolment;
 pub mod error;
+pub mod fabric;
 pub mod facts;
 pub mod install;
 pub mod jobs;

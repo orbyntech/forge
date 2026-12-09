@@ -21,7 +21,17 @@ mod docker;
 mod docker_resources;
 mod events;
 pub(crate) mod fabric;
-pub(crate) mod fabric_reconcile;
+/// What the nodes handlers still name here; the reconciler itself is
+/// [`forge_nodes::fabric::FabricReconciler`] (S9). Part of the nodes
+/// handlers' move; removed when they call the reconciler directly.
+pub(crate) mod fabric_reconcile {
+    pub use forge_core::node_jobs::AppliedBy;
+
+    /// [`forge_nodes::fabric::FabricReconciler::membership_changed`].
+    pub async fn membership_changed(state: &super::areas::NodesArea, clusters: &[forge_core::ClusterId]) {
+        state.fabric_reconciler.membership_changed(clusters).await;
+    }
+}
 mod files;
 mod hooks;
 pub(crate) mod idempotency;
@@ -86,6 +96,7 @@ use tower_http::trace::TraceLayer;
 use crate::state::AppState;
 
 pub use sites::NodeJobRunner;
+pub(crate) use sites::node_job_error;
 pub use terminal::PlatformReach;
 
 /// Plugin packages are the largest bodies.

@@ -30,7 +30,7 @@ pub async fn apply(
     let checked = authorize_edges(&state, &caller, &site, "apply").await?;
 
     // Certificate renewals run later as whoever applied the endpoint last.
-    site.edge_status["_applied_by"] = serde_json::to_value(super::fabric_reconcile::AppliedBy {
+    site.edge_status["_applied_by"] = serde_json::to_value(forge_core::node_jobs::AppliedBy {
         principal: caller.principal(),
         context: caller.ctx(),
         at: state.clock.now(),

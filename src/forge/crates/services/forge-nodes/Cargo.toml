@@ -20,6 +20,7 @@ forge-sdk.workspace = true
 forge-secrets.workspace = true
 forge-telemetry.workspace = true
 forge-remote.workspace = true
+forge-ingress.workspace = true
 reqwest.workspace = true
 async-trait.workspace = true
 rustls.workspace = true

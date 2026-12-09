@@ -131,7 +131,7 @@ pub(super) async fn enroll(
 
     // Existing members add the new node as soon as it reports its key (#24).
     if let Some(c) = cluster_id {
-        crate::api::fabric_reconcile::membership_changed(&state.nodes, &[c]).await;
+        state.nodes.fabric_reconciler.membership_changed(&[c]).await;
     }
 
     audit(

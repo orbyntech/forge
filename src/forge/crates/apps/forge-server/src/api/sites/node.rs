@@ -16,18 +16,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::jobs::agent_command::NodeCommand;
 use crate::platform::Platform;
 
-/// Runs one agent command as a job and waits up to `wait` for its result.
-pub async fn run_on_node(
-    state: &crate::platform::Platform,
-    caller: &Caller,
-    server: ServerId,
-    command: NodeCommand,
-    wait: Duration,
-) -> ApiResult<Value> {
-    run_as(state, caller.principal(), caller.ctx(), server, command, wait).await
-}
-
-/// [`run_on_node`] for a stored principal (background reconcilers). The job
+/// Runs one agent command as a job for a stored principal (background
+/// reconcilers) and waits up to `wait` for its result. The job
 /// runner re-authorizes the principal before every step, as for any job.
 pub async fn run_as(
     state: &crate::platform::Platform,
@@ -85,7 +75,7 @@ impl NodeJobRunner {
         Self { servers, job_reads, jobs, hub, link_window }
     }
 
-    /// [`run_on_node`] with this runner.
+    /// Runs one agent command as the caller and waits up to `wait` for it.
     pub async fn run(
         &self,
         caller: &Caller,

@@ -86,6 +86,10 @@ pub struct NodesArea {
     pub package_updates: Arc<forge_nodes::package_updates::PackageUpdates>,
     /// Quick commands on a node.
     pub commands: Arc<forge_nodes::commands::NodeCommands>,
+    /// The cluster fabric's plan: save, apply, resync and remove.
+    pub fabric: Arc<forge_nodes::fabric::Fabrics>,
+    /// Keeps every member on its fabric plan.
+    pub fabric_reconciler: Arc<forge_nodes::fabric::FabricReconciler>,
     pub audit: Arc<AuditLog>,
     pub authz: Arc<dyn forge_core::ports::Authorizer>,
     pub identity: IdentityService,

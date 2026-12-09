@@ -857,6 +857,35 @@ impl Services {
             jobs: platform.jobs.clone(),
             clock: platform.clock.clone(),
         });
+        let node_jobs: Arc<dyn forge_core::node_jobs::NodeJobs> = Arc::new(platform.node_job_runner());
+        let fabric_reconciler =
+            Arc::new(forge_nodes::fabric::FabricReconciler::new(forge_nodes::fabric::ReconcilerPorts {
+                fabrics: Arc::new(platform.store.clone()),
+                servers: Arc::new(platform.store.clone()),
+                clusters: Arc::new(platform.store.clone()),
+                tenancy: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+                addresses: platform.node_addresses(),
+                jobs: node_jobs.clone(),
+                error_message: |e| crate::api::node_job_error(e).message,
+                clock: platform.clock.clone(),
+            }));
+        let fabric = Arc::new(forge_nodes::fabric::Fabrics {
+            fabrics: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            settings: Arc::new(platform.store.clone()),
+            addresses: platform.node_addresses(),
+            suffix: forge_nodes::names::NameSuffix {
+                settings: Arc::new(platform.store.clone()),
+                configured: platform.config.names.suffix.clone(),
+            },
+            jobs: node_jobs,
+            clock: platform.clock.clone(),
+        });
         let nodes = crate::api::areas::NodesState::new(crate::api::areas::NodesArea {
             platform: platform.clone(),
             servers: Arc::new(platform.store.clone()),
@@ -927,6 +956,8 @@ impl Services {
                 servers: Arc::new(platform.store.clone()),
                 jobs: platform.jobs.clone(),
             }),
+            fabric,
+            fabric_reconciler,
             audit: audit.clone(),
             authz: authz.clone(),
             identity: identity.clone(),
