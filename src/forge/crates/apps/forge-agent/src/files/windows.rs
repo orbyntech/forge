@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use forge_core::files::RootSpec;
 
-use super::{FileIo, Fs, FsError, Kind, MAX_DIR_ENTRIES, Meta};
+use super::{FileIo, FilesError, FilesResult, Fs, Kind, MAX_DIR_ENTRIES, Meta};
 use crate::error::{AgentError, AgentResult};
 
 const ATTR_READONLY: u32 = 0x1;
@@ -336,31 +336,31 @@ impl Fs for Root {
         Ok(f)
     }
 
-    fn mkdir(&self, path: &[String]) -> Result<(), FsError> {
+    fn mkdir(&self, path: &[String]) -> FilesResult<()> {
         let p = self.resolve(path, false)?;
         std::fs::create_dir(&p).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => FsError::Exists,
-            _ => FsError::Other(io_err(path.last().map_or("/", String::as_str), &e)),
+            std::io::ErrorKind::AlreadyExists => FilesError::DestinationExists,
+            _ => FilesError::Agent(io_err(path.last().map_or("/", String::as_str), &e)),
         })
     }
 
-    fn rename(&self, from: &[String], to_root: &Self, to: &[String], replace: bool) -> Result<(), FsError> {
+    fn rename(&self, from: &[String], to_root: &Self, to: &[String], replace: bool) -> FilesResult<()> {
         let src = self.resolve(from, true)?;
         let dst = to_root.resolve(to, false)?;
         if !replace && std::fs::symlink_metadata(&dst).is_ok() {
-            return Err(FsError::Exists);
+            return Err(FilesError::DestinationExists);
         }
 
         // Replacing a directory is not atomic on Windows: refuse it.
         if replace && std::fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
-            return Err(FsError::Exists);
+            return Err(FilesError::DestinationExists);
         }
 
         std::fs::rename(&src, &dst).map_err(|e| {
             if e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE) {
-                FsError::CrossDevice
+                FilesError::CrossDevice
             } else {
-                FsError::Other(io_err(from.last().map_or("/", String::as_str), &e))
+                FilesError::Agent(io_err(from.last().map_or("/", String::as_str), &e))
             }
         })
     }

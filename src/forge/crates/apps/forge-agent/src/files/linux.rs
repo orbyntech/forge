@@ -11,7 +11,7 @@ use forge_core::files::RootSpec;
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, RenameFlags, Stat};
 use rustix::io::Errno;
 
-use super::{FileIo, Fs, FsError, Kind, MAX_DIR_ENTRIES, Meta};
+use super::{FileIo, FilesError, FilesResult, Fs, Kind, MAX_DIR_ENTRIES, Meta};
 use crate::error::{AgentError, AgentResult};
 
 /// Forge's private store for trash and revisions (protected path).
@@ -302,30 +302,30 @@ impl Fs for Root {
         Ok(f)
     }
 
-    fn mkdir(&self, path: &[String]) -> Result<(), FsError> {
+    fn mkdir(&self, path: &[String]) -> FilesResult<()> {
         let (parent, name) = self.split(path)?;
         fs::mkdirat(&parent, name, Mode::from_raw_mode(0o755)).map_err(|e| match e {
-            Errno::EXIST => FsError::Exists,
-            e => FsError::Other(errno(name, e)),
+            Errno::EXIST => FilesError::DestinationExists,
+            e => FilesError::Agent(errno(name, e)),
         })
     }
 
-    fn rename(&self, from: &[String], to_root: &Self, to: &[String], replace: bool) -> Result<(), FsError> {
+    fn rename(&self, from: &[String], to_root: &Self, to: &[String], replace: bool) -> FilesResult<()> {
         let (fp, fname) = self.split(from)?;
         let (tp, tname) = to_root.split(to)?;
         let flags = if replace { RenameFlags::empty() } else { RenameFlags::NOREPLACE };
 
         let map = |e: Errno| match e {
-            Errno::XDEV => FsError::CrossDevice,
-            Errno::EXIST | Errno::NOTEMPTY => FsError::Exists,
-            e => FsError::Other(errno(fname, e)),
+            Errno::XDEV => FilesError::CrossDevice,
+            Errno::EXIST | Errno::NOTEMPTY => FilesError::DestinationExists,
+            e => FilesError::Agent(errno(fname, e)),
         };
 
         match fs::renameat_with(&fp, fname, &tp, tname, flags) {
             // Filesystems without RENAME_NOREPLACE: check, then rename.
             Err(Errno::INVAL) if !replace => {
                 if fs::statat(&tp, tname, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
-                    return Err(FsError::Exists);
+                    return Err(FilesError::DestinationExists);
                 }
 
                 fs::renameat(&fp, fname, &tp, tname).map_err(map)

@@ -4,7 +4,7 @@ use forge_core::files::{UPLOAD_PREFIX, is_forge_internal};
 
 use crate::error::{AgentError, AgentResult};
 
-use super::{Budget, FileIo, Fs, FsError, Kind, MAX_COPY_ENTRIES, MAX_DELETE_ENTRIES, hex, random_id, with};
+use super::{Budget, FileIo, FilesError, Fs, Kind, MAX_COPY_ENTRIES, MAX_DELETE_ENTRIES, hex, random_id, with};
 
 pub(super) fn write_small<F: Fs>(fs: &F, path: &[String], data: &[u8]) -> AgentResult<()> {
     let f = fs.open_write(path, true, true)?;
@@ -119,7 +119,7 @@ pub(super) fn copy_file<F: Fs>(
 
         out.sync()?;
         out.chown_like(&m)?;
-        dst_fs.rename(&tmp, dst_fs, to, replace).map_err(FsError::into_error)
+        dst_fs.rename(&tmp, dst_fs, to, replace).map_err(AgentError::from)
     })();
 
     if result.is_err() {
@@ -162,8 +162,8 @@ pub(super) fn copy_tree<F: Fs>(
         Kind::Dir => {
             match dst_fs.mkdir(to) {
                 Ok(()) => dst_fs.inherit_owner(to)?,
-                Err(FsError::Exists) if replace => {}
-                Err(e) => return Err(e.into_error()),
+                Err(FilesError::DestinationExists) if replace => {}
+                Err(e) => return Err(AgentError::from(e)),
             }
 
             let (names, _, _) = src_fs.read_dir(from)?;

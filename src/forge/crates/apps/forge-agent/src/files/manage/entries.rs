@@ -2,15 +2,13 @@
 
 use forge_core::files::{ARCHIVE_MAX_BYTES, ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_RATIO, is_forge_internal};
 
-use crate::error::{AgentError, AgentResult};
+use crate::files::{FilesError, FilesResult};
 
 /// Checks an archive entry name and returns its components. Refuses
 /// absolute paths, drive letters, `..`, NUL and names Forge reserves.
-pub(crate) fn safe_entry(raw: &str) -> AgentResult<Vec<String>> {
+pub(crate) fn safe_entry(raw: &str) -> FilesResult<Vec<String>> {
     let name = raw.replace('\\', "/");
-    let bad = |why: &str| {
-        Err(AgentError::failed(format!("unsafe archive entry `{}`: {why}", raw.chars().take(200).collect::<String>())))
-    };
+    let bad = |why: &str| Err(FilesError::UnsafeEntry { entry: raw.chars().take(200).collect(), why: why.to_owned() });
 
     if name.starts_with('/') {
         return bad("absolute path");
@@ -44,7 +42,7 @@ pub(crate) fn safe_entry(raw: &str) -> AgentResult<Vec<String>> {
     #[cfg(windows)]
     for comp in &out {
         crate::files::windows::valid_windows_name(comp)
-            .map_err(|e| AgentError::failed(format!("unsafe archive entry `{raw}`: {e}")))?;
+            .map_err(|e| FilesError::UnsafeEntry { entry: raw.to_owned(), why: e.to_string() })?;
     }
     Ok(out)
 }
@@ -56,25 +54,25 @@ pub(super) struct Caps {
 }
 
 impl Caps {
-    pub(super) fn entry(&mut self) -> AgentResult<()> {
+    pub(super) fn entry(&mut self) -> FilesResult<()> {
         self.entries += 1;
 
         if self.entries > ARCHIVE_MAX_ENTRIES {
-            return Err(AgentError::failed(format!("the archive has more than {ARCHIVE_MAX_ENTRIES} entries")));
+            return Err(FilesError::TooManyEntries);
         }
 
         Ok(())
     }
 
-    pub(super) fn bytes(&mut self, n: u64, archive_size: u64) -> AgentResult<()> {
+    pub(super) fn bytes(&mut self, n: u64, archive_size: u64) -> FilesResult<()> {
         self.bytes = self.bytes.saturating_add(n);
 
         if self.bytes > ARCHIVE_MAX_BYTES {
-            return Err(AgentError::failed("the archive expands to more than 4 GiB"));
+            return Err(FilesError::ExpandsTooFar);
         }
 
         if self.bytes > 1024 * 1024 && self.bytes > archive_size.saturating_mul(ARCHIVE_MAX_RATIO) {
-            return Err(AgentError::failed("the archive expands more than 200 times its size (possible zip bomb)"));
+            return Err(FilesError::ZipBomb);
         }
 
         Ok(())

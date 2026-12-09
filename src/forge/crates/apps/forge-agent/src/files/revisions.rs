@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::error::{AgentError, AgentResult};
 
-use super::{FileIo, Fs, FsError, Ops, REVISION_DAYS, b64, c, copy_file, hex, now_ms, random_id, read_range, with};
+use super::{FileIo, FilesError, Fs, Ops, REVISION_DAYS, b64, c, copy_file, hex, now_ms, random_id, read_range, with};
 
 impl<'a, F: Fs> Ops<'a, F> {
     /// Directory in the revision store for one file of one root.
@@ -18,8 +18,8 @@ impl<'a, F: Fs> Ops<'a, F> {
         let store = self.fs.store("revisions")?;
         let key = self.revision_key(path);
         match store.mkdir(std::slice::from_ref(&key)) {
-            Ok(()) | Err(FsError::Exists) => {}
-            Err(e) => return Err(e.into_error()),
+            Ok(()) | Err(FilesError::DestinationExists) => {}
+            Err(e) => return Err(AgentError::from(e)),
         }
 
         copy_file(

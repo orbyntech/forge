@@ -2,8 +2,7 @@
 
 use std::io::{Read, Seek, SeekFrom, Write};
 
-use crate::error::{AgentError, AgentResult};
-use crate::files::FileIo;
+use crate::files::{FileIo, FilesError, FilesResult};
 
 /// `std::io` reader over a [`FileIo`].
 pub(super) struct Reader<'a, T: FileIo> {
@@ -70,8 +69,8 @@ impl<T: FileIo> Seek for Writer<'_, T> {
     }
 }
 
-pub(super) fn copy_into<T: FileIo>(f: Option<&T>, size: u64, w: &mut dyn Write) -> AgentResult<()> {
-    let f = f.ok_or_else(|| AgentError::failed("missing file"))?;
+pub(super) fn copy_into<T: FileIo>(f: Option<&T>, size: u64, w: &mut dyn Write) -> FilesResult<()> {
+    let f = f.ok_or(FilesError::MissingFile)?;
     let mut buf = vec![0u8; 256 * 1024];
     let mut off = 0u64;
 

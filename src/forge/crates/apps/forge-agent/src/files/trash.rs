@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use crate::error::{AgentError, AgentResult};
 
 use super::{
-    Budget, Fs, FsError, Kind, MAX_COPY_BYTES, Ops, PathLock, TRASH_BYTES, TRASH_DAYS, TrashMeta, c, copy_tree, now_ms,
-    protected, protected_tree, random_id, read_all, remove_tree, tree_size, with, write_small,
+    Budget, FilesError, Fs, Kind, MAX_COPY_BYTES, Ops, PathLock, TRASH_BYTES, TRASH_DAYS, TrashMeta, c, copy_tree,
+    now_ms, protected, protected_tree, random_id, read_all, remove_tree, tree_size, with, write_small,
 };
 
 impl<'a, F: Fs> Ops<'a, F> {
@@ -27,7 +27,7 @@ impl<'a, F: Fs> Ops<'a, F> {
 
         let trash = self.fs.store("trash")?;
         let id = format!("{}-{}", now_ms(), random_id());
-        trash.mkdir(std::slice::from_ref(&id)).map_err(FsError::into_error)?;
+        trash.mkdir(std::slice::from_ref(&id)).map_err(AgentError::from)?;
         let size = tree_size(self.fs, c(path));
         let meta =
             TrashMeta { root: self.spec.clone(), path: path.clone(), deleted_at: now_ms(), size, kind: m.kind.into() };
@@ -40,7 +40,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         let dest = with(std::slice::from_ref(&id), "item");
         match self.fs.rename(c(path), &trash, &dest, false) {
             Ok(()) => {}
-            Err(FsError::CrossDevice) => {
+            Err(FilesError::CrossDevice) => {
                 if size > MAX_COPY_BYTES {
                     return Err(undo(AgentError::invalid(
                         "too large to move to the trash from this filesystem; delete permanently instead",
@@ -51,7 +51,7 @@ impl<'a, F: Fs> Ops<'a, F> {
                 copy_tree(self.fs, c(path), &trash, &dest, false, &mut budget, &|_, _| Ok(())).map_err(undo)?;
                 remove_tree(self.fs, c(path), &mut 0)?;
             }
-            Err(e) => return Err(undo(e.into_error())),
+            Err(e) => return Err(undo(AgentError::from(e))),
         }
 
         prune_trash(&trash);
@@ -104,14 +104,16 @@ impl<'a, F: Fs> Ops<'a, F> {
 
         match trash.rename(&item, self.fs, c(&meta.path), overwrite) {
             Ok(()) => {}
-            Err(FsError::CrossDevice) => {
+            Err(FilesError::CrossDevice) => {
                 let mut budget = Budget::new();
                 copy_tree(&trash, &item, self.fs, c(&meta.path), overwrite, &mut budget, &|_, t| {
-                    protected(self.spec, &FilePath::from_components(t))
+                    protected(self.spec, &FilePath::from_components(t)).map_err(AgentError::from)
                 })?;
             }
-            Err(FsError::Exists) => return Err(AgentError::exists("something now exists at the original path")),
-            Err(e) => return Err(e.into_error()),
+            Err(FilesError::DestinationExists) => {
+                return Err(AgentError::exists("something now exists at the original path"));
+            }
+            Err(e) => return Err(AgentError::from(e)),
         }
 
         remove_tree(&trash, &[id.to_owned()], &mut 0)?;

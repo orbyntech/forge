@@ -5,13 +5,12 @@ use std::io::Read;
 use forge_core::files::{ArchiveFormat, FilePath, UPLOAD_PREFIX, is_forge_internal};
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
-use crate::files::{FileIo, Fs, FsError, Kind, Meta, Ops, c, protected, random_id, with};
+use crate::files::{FileIo, FilesError, FilesResult, Fs, Kind, Meta, Ops, c, protected, random_id, with};
 
 use super::{Caps, Reader, Writer, copy_into, prune_temp};
 
 /// Adds one directory or file to an archive being written.
-type AddEntry<'a, T> = dyn FnMut(&str, &Meta, Option<&T>) -> AgentResult<()> + 'a;
+type AddEntry<'a, T> = dyn FnMut(&str, &Meta, Option<&T>) -> FilesResult<()> + 'a;
 
 impl<F: Fs> Ops<'_, F> {
     pub(crate) fn compress(
@@ -19,9 +18,9 @@ impl<F: Fs> Ops<'_, F> {
         sources: &[FilePath],
         dest: Option<&FilePath>,
         format: ArchiveFormat,
-    ) -> AgentResult<Value> {
+    ) -> FilesResult<Value> {
         if cfg!(windows) && format != ArchiveFormat::Zip {
-            return Err(AgentError::unsupported("Windows nodes create .zip archives only"));
+            return Err(FilesError::ZipOnlyOnWindows);
         }
 
         let store;
@@ -29,7 +28,7 @@ impl<F: Fs> Ops<'_, F> {
         let (out_fs, tmp, temp_id): (&F, Vec<String>, Option<String>) = match dest {
             Some(d) => {
                 if self.fs.stat(c(d)).is_ok() {
-                    return Err(AgentError::exists("the archive already exists; choose another name"));
+                    return Err(FilesError::ArchiveExists);
                 }
 
                 (self.fs, with(c(&d.parent()), format!("{UPLOAD_PREFIX}{}.part", random_id())), None)
@@ -45,7 +44,7 @@ impl<F: Fs> Ops<'_, F> {
         let f = out_fs.open_write(&tmp, true, true)?;
         let mut caps = Caps { entries: 0, bytes: 0 };
         let mut skipped: Vec<Value> = Vec::new();
-        let result = (|| -> AgentResult<u64> {
+        let result = (|| -> FilesResult<u64> {
             let w = Writer { f: &f, pos: 0, end: 0 };
 
             match format {
@@ -59,7 +58,7 @@ impl<F: Fs> Ops<'_, F> {
                                 .unix_permissions(if m.kind == Kind::Dir { 0o755 } else { 0o644 });
 
                             if m.kind == Kind::Dir {
-                                z.add_directory(format!("{rel}/"), opts).map_err(AgentError::from)
+                                z.add_directory(format!("{rel}/"), opts).map_err(FilesError::from)
                             } else {
                                 z.start_file(rel, opts)?;
                                 copy_into(f, m.size, &mut z)
@@ -84,15 +83,15 @@ impl<F: Fs> Ops<'_, F> {
                                 h.set_mode(0o755);
                                 h.set_size(0);
                                 h.set_cksum();
-                                t.append_data(&mut h, format!("{rel}/"), std::io::empty()).map_err(AgentError::from)
+                                t.append_data(&mut h, format!("{rel}/"), std::io::empty()).map_err(FilesError::from)
                             } else {
                                 h.set_entry_type(tar::EntryType::Regular);
                                 h.set_mode(0o644);
                                 h.set_size(m.size);
                                 h.set_cksum();
-                                let file = f.ok_or_else(|| AgentError::failed("missing file"))?;
+                                let file = f.ok_or(FilesError::MissingFile)?;
                                 let r = Reader { f: file, pos: 0, len: m.size };
-                                t.append_data(&mut h, rel, r.take(m.size)).map_err(AgentError::from)
+                                t.append_data(&mut h, rel, r.take(m.size)).map_err(FilesError::from)
                             }
                         })?;
                     }
@@ -126,19 +125,19 @@ impl<F: Fs> Ops<'_, F> {
         match (dest, temp_id) {
             (Some(d), _) => {
                 out_fs.inherit_owner(&tmp)?;
-                out_fs.rename(&tmp, out_fs, c(d), false).map_err(FsError::into_error)?;
+                out_fs.rename(&tmp, out_fs, c(d), false)?;
                 Ok(
                     json!({ "dest": d.to_string(), "size": size, "entries": caps.entries, "bytes": caps.bytes, "skipped": skipped }),
                 )
             }
             (None, Some(id)) => {
                 let ext = if format == ArchiveFormat::Zip { "zip" } else { "tar.gz" };
-                out_fs.rename(&tmp, out_fs, &[format!("{id}.{ext}")], false).map_err(FsError::into_error)?;
+                out_fs.rename(&tmp, out_fs, &[format!("{id}.{ext}")], false)?;
                 Ok(
                     json!({ "temp_id": id, "ext": ext, "size": size, "entries": caps.entries, "bytes": caps.bytes, "skipped": skipped }),
                 )
             }
-            (None, None) => Err(AgentError::failed("internal: no destination")),
+            (None, None) => Err(FilesError::NoDestination),
         }
     }
 
@@ -150,7 +149,7 @@ impl<F: Fs> Ops<'_, F> {
         caps: &mut Caps,
         skipped: &mut Vec<Value>,
         add: &mut AddEntry<'_, F::File>,
-    ) -> AgentResult<()> {
+    ) -> FilesResult<()> {
         let parent_len = src.components().len().saturating_sub(1);
         let mut stack = vec![c(src).to_vec()];
 

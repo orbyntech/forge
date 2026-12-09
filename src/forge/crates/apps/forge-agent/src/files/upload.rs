@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 
 use crate::error::{AgentError, AgentResult};
 
-use super::{CommitError, FileIo, Fs, FsError, Kind, Meta, Ops, PathLock, b64, c, sha256_of, sweep_stale_parts, with};
+use super::{
+    CommitError, FileIo, FilesError, Fs, Kind, Meta, Ops, PathLock, b64, c, sha256_of, sweep_stale_parts, with,
+};
 
 impl<'a, F: Fs> Ops<'a, F> {
     /// `.forge-upload-<id>.part` next to the destination.
@@ -156,8 +158,10 @@ impl<'a, F: Fs> Ops<'a, F> {
         }
 
         self.fs.rename(&tmp, self.fs, c(path), existing.is_some()).map_err(|e| match e {
-            FsError::Exists => AgentError::exists("the destination was created by someone else meanwhile"),
-            e => e.into_error(),
+            FilesError::DestinationExists => {
+                AgentError::exists("the destination was created by someone else meanwhile")
+            }
+            e => AgentError::from(e),
         })?;
         let m = self.fs.stat(c(path))?;
 

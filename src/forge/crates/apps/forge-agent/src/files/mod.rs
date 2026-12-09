@@ -21,6 +21,7 @@
 #[cfg(target_os = "linux")]
 pub mod app_worker;
 mod config;
+mod error;
 mod fs;
 mod glob;
 mod io;
@@ -39,6 +40,7 @@ mod upload;
 mod windows;
 
 pub use config::*;
+pub(crate) use error::*;
 pub(crate) use fs::*;
 pub(crate) use io::*;
 #[cfg(unix)]

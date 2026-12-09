@@ -3,8 +3,7 @@
 use forge_core::files::{FilePath, RootSpec, is_forge_internal};
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
-use crate::files::{Fs, Ids, Kind, Meta, Ops, c, protected, with};
+use crate::files::{FilesError, FilesResult, Fs, Ids, Kind, Meta, Ops, c, protected, with};
 
 /// Changes listed in a permission/owner result (the rest are counted).
 const SAMPLE: usize = 50;
@@ -12,7 +11,7 @@ const SAMPLE: usize = 50;
 /// Describes an entry's current or target state (`"0644"`, `"www-data:www-data"`).
 type Describe<'a> = dyn Fn(&Meta) -> String + 'a;
 /// Applies a change to one entry.
-type Apply<'a> = dyn Fn(&[String], &Meta) -> AgentResult<()> + 'a;
+type Apply<'a> = dyn Fn(&[String], &Meta) -> FilesResult<()> + 'a;
 
 impl<F: Fs> Ops<'_, F> {
     // ---- permissions and owners ----------------------------------------------
@@ -27,7 +26,7 @@ impl<F: Fs> Ops<'_, F> {
         describe: &Describe<'_>,
         target: &Describe<'_>,
         apply: &Apply<'_>,
-    ) -> AgentResult<Value> {
+    ) -> FilesResult<Value> {
         let mut stack = vec![c(path).to_vec()];
         let (mut changed, mut unchanged, mut skipped, mut seen) = (0usize, 0usize, 0usize, 0usize);
         let mut sample = Vec::new();
@@ -36,7 +35,7 @@ impl<F: Fs> Ops<'_, F> {
             seen += 1;
 
             if seen > crate::files::MAX_DELETE_ENTRIES {
-                return Err(AgentError::failed("too many entries to change at once"));
+                return Err(FilesError::TooManyToChange);
             }
 
             let fp = FilePath::from_components(&p);
@@ -49,7 +48,7 @@ impl<F: Fs> Ops<'_, F> {
             // entries that vanish while walking below it are skipped.
             let m = match self.fs.stat(&p) {
                 Ok(m) => m,
-                Err(e) if p.len() == path.components().len() => return Err(e),
+                Err(e) if p.len() == path.components().len() => return Err(e.into()),
                 Err(_) => continue,
             };
 
@@ -90,10 +89,10 @@ impl<F: Fs> Ops<'_, F> {
         mode: u32,
         recursive: bool,
         dry_run: bool,
-    ) -> AgentResult<Value> {
+    ) -> FilesResult<Value> {
         let describe = |m: &Meta| format!("{:04o}", m.mode.unwrap_or(0) & 0o7777);
         let target = |_: &Meta| format!("{:04o}", mode & 0o7777);
-        let apply = |p: &[String], _: &Meta| self.fs.set_mode(p, mode & 0o7777);
+        let apply = |p: &[String], _: &Meta| self.fs.set_mode(p, mode & 0o7777).map_err(FilesError::from);
 
         self.walk_apply(path, recursive, dry_run, &describe, &target, &apply)
     }
@@ -105,7 +104,7 @@ impl<F: Fs> Ops<'_, F> {
         group: Option<&str>,
         recursive: bool,
         dry_run: bool,
-    ) -> AgentResult<Value> {
+    ) -> FilesResult<Value> {
         let ids = Ids::get();
 
         let uid = owner.map(|n| resolve_id(&ids.users, n, "user")).transpose()?;
@@ -116,12 +115,12 @@ impl<F: Fs> Ops<'_, F> {
         };
         let describe = |m: &Meta| format!("{}:{}", name(m.uid, &ids.users), name(m.gid, &ids.groups));
         let target = |m: &Meta| format!("{}:{}", name(uid.or(m.uid), &ids.users), name(gid.or(m.gid), &ids.groups));
-        let apply = |p: &[String], _: &Meta| self.fs.set_owner(p, uid, gid);
+        let apply = |p: &[String], _: &Meta| self.fs.set_owner(p, uid, gid).map_err(FilesError::from);
 
         self.walk_apply(path, recursive, dry_run, &describe, &target, &apply)
     }
 
-    pub(crate) fn acl(&self, path: &FilePath) -> AgentResult<Value> {
+    pub(crate) fn acl(&self, path: &FilePath) -> FilesResult<Value> {
         let m = self.fs.stat(c(path))?;
         let text = self.fs.acl(c(path))?;
 
@@ -138,10 +137,10 @@ pub(crate) fn supports_permissions(spec: &RootSpec) -> bool {
 /// Resolves an owner or group by name, or takes a numeric id as is.
 /// Container images run as ids with no account on the host (RustFS uses
 /// 10001), so a bare number needs no matching entry.
-pub(super) fn resolve_id(map: &std::collections::HashMap<u32, String>, n: &str, kind: &str) -> AgentResult<u32> {
+pub(super) fn resolve_id(map: &std::collections::HashMap<u32, String>, n: &str, kind: &str) -> FilesResult<u32> {
     if let Some((id, _)) = map.iter().find(|(_, v)| v.as_str() == n) {
         return Ok(*id);
     }
 
-    n.parse::<u32>().map_err(|_| AgentError::failed(format!("no {kind} `{n}` on this node")))
+    n.parse::<u32>().map_err(|_| FilesError::NoSuchId { kind: kind.to_owned(), name: n.to_owned() })
 }

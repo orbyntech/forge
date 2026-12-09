@@ -2,9 +2,7 @@
 
 use forge_core::files::{FilePath, NodeOs, RootSpec, protected_reason, protected_within};
 
-use crate::error::{AgentError, AgentResult};
-
-use super::OS;
+use super::{FilesError, FilesResult, OS};
 
 /// Inside a container the container's own system paths are protected.
 fn policy_os(root: &RootSpec) -> NodeOs {
@@ -12,26 +10,26 @@ fn policy_os(root: &RootSpec) -> NodeOs {
 }
 
 /// The policy check for every path an operation touches.
-pub(crate) fn protected(root: &RootSpec, path: &FilePath) -> AgentResult<()> {
+pub(crate) fn protected(root: &RootSpec, path: &FilePath) -> FilesResult<()> {
     match protected_reason(policy_os(root), &root.full_path(path)) {
-        Some(why) => Err(AgentError::denied(format!("protected path ({why})"))),
+        Some(why) => Err(FilesError::Protected { why: why.to_string() }),
         None => Ok(()),
     }
 }
 
 /// The check for a path moved, replaced or removed as a whole: nothing
 /// protected may lie below it either.
-pub(crate) fn protected_tree(root: &RootSpec, path: &FilePath) -> AgentResult<()> {
+pub(crate) fn protected_tree(root: &RootSpec, path: &FilePath) -> FilesResult<()> {
     protected(root, path)?;
 
     match protected_within(policy_os(root), &root.full_path(path)) {
-        Some(why) => Err(AgentError::denied(format!("protected path (it contains protected files: {why})"))),
+        Some(why) => Err(FilesError::ProtectedWithin { why: why.to_string() }),
         None => Ok(()),
     }
 }
 
 /// The error for a path on the way that exists but is no folder (a link
 /// included: links are never followed).
-pub(super) fn not_a_folder(p: &FilePath) -> AgentError {
-    AgentError::invalid(format!("`{p}` is a link or not a folder; Forge does not follow links"))
+pub(super) fn not_a_folder(p: &FilePath) -> FilesError {
+    FilesError::LinkOrNotFolder { path: p.to_string() }
 }

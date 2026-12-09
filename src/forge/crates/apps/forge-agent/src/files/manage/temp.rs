@@ -2,8 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
-use crate::files::{FileIo, Fs, Ops, b64, now_ms, read_range};
+use crate::files::{FileIo, FilesError, FilesResult, Fs, Ops, b64, now_ms, read_range};
 
 /// Temporary archives older than this are removed.
 const TEMP_MAX_AGE_MS: i64 = 60 * 60 * 1000;
@@ -19,21 +18,21 @@ impl<F: Fs> Ops<'_, F> {
         d.as_ref()[..6].iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    fn own_temp(&self, id: &str) -> AgentResult<()> {
+    fn own_temp(&self, id: &str) -> FilesResult<()> {
         match id.rsplit_once('-') {
             Some((_, tag)) if tag == self.temp_tag() => Ok(()),
-            _ => Err(AgentError::not_found("that archive is gone")),
+            _ => Err(FilesError::ArchiveGone),
         }
     }
 
-    pub(crate) fn temp_read(&self, id: &str, offset: u64, length: u32) -> AgentResult<Value> {
+    pub(crate) fn temp_read(&self, id: &str, offset: u64, length: u32) -> FilesResult<Value> {
         self.own_temp(id)?;
         let store = self.fs.store("tmp")?;
         let (names, _, _) = store.read_dir(&[])?;
         let name = names
             .into_iter()
             .find(|n| n.starts_with(&format!("{id}.")) && !n.ends_with(".part"))
-            .ok_or_else(|| AgentError::not_found("that archive is gone"))?;
+            .ok_or(FilesError::ArchiveGone)?;
         let ext = name.split_once('.').map_or("zip", |(_, e)| e).to_owned();
         let f = store.open_read(&[name])?;
         let m = f.meta()?;
@@ -49,7 +48,7 @@ impl<F: Fs> Ops<'_, F> {
         }))
     }
 
-    pub(crate) fn temp_delete(&self, id: &str) -> AgentResult<Value> {
+    pub(crate) fn temp_delete(&self, id: &str) -> FilesResult<Value> {
         self.own_temp(id)?;
         let store = self.fs.store("tmp")?;
         let (names, _, _) = store.read_dir(&[])?;

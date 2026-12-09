@@ -1,8 +1,10 @@
-//! The platform backend traits ([`Fs`], [`FileIo`]) with their metadata and error types.
+//! The platform backend traits ([`Fs`], [`FileIo`]) with their metadata and the upload commit error.
 
 use forge_core::files::EntryKind;
 
 use crate::error::{AgentError, AgentResult};
+
+use super::FilesResult;
 
 /// Metadata of one entry as the backends report it (links not followed).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -45,33 +47,6 @@ impl From<Kind> for EntryKind {
     }
 }
 
-/// Errors callers branch on.
-#[derive(Debug)]
-pub(crate) enum FsError {
-    /// Rename across filesystems: copy instead.
-    CrossDevice,
-    /// The destination exists.
-    Exists,
-    Other(AgentError),
-}
-
-impl From<AgentError> for FsError {
-    fn from(e: AgentError) -> Self {
-        Self::Other(e)
-    }
-}
-
-impl FsError {
-    /// The error reported when the caller does not branch on this one.
-    pub(super) fn into_error(self) -> AgentError {
-        match self {
-            Self::CrossDevice => AgentError::failed("the source and destination are on different filesystems"),
-            Self::Exists => AgentError::exists("the destination already exists"),
-            Self::Other(e) => e,
-        }
-    }
-}
-
 /// Why an upload commit failed, and whether its partial file stays.
 pub(super) enum CommitError {
     /// The client can resume or commit again: the partial file is kept.
@@ -109,10 +84,10 @@ pub(crate) trait Fs {
     /// Opens a file for writing; `create` makes it (mode `0600`) if missing,
     /// `truncate` empties it. Fails on links and non-regular files.
     fn open_write(&self, path: &[String], create: bool, truncate: bool) -> AgentResult<Self::File>;
-    fn mkdir(&self, path: &[String]) -> Result<(), FsError>;
+    fn mkdir(&self, path: &[String]) -> FilesResult<()>;
     /// Renames within this root, or into `to_root` (another root of this
     /// platform, such as the trash).
-    fn rename(&self, from: &[String], to_root: &Self, to: &[String], replace: bool) -> Result<(), FsError>;
+    fn rename(&self, from: &[String], to_root: &Self, to: &[String], replace: bool) -> FilesResult<()>;
     /// Swaps two entries of this root in one atomic step (Linux
     /// `RENAME_EXCHANGE`). `Ok(false)` when the platform or filesystem cannot,
     /// so the caller falls back to two renames.
