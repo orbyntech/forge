@@ -180,7 +180,8 @@ mod tests {
         let bad_json = json().to_string();
         let s = String::from;
         let stale = "process 9 is no longer the one listed: it exited and the PID was reused (refresh the list)";
-        let mut cases: Vec<(TelemetryError, &str, String)> = vec![
+
+        let cases: Vec<(TelemetryError, &str, String)> = vec![
             (TelemetryError::UnknownSignal { signal: s("usr1") }, "Invalid", s("unknown signal `usr1`")),
             (TelemetryError::UnknownPriorityClass { class: s("max") }, "Invalid", s("unknown priority class `max`")),
             (TelemetryError::UnknownAction { op: s("pause") }, "Invalid", s("unknown process action `pause`")),
@@ -246,18 +247,23 @@ mod tests {
         ];
 
         #[cfg(target_os = "linux")]
-        cases.extend([
-            (
-                TelemetryError::SignalFailed { pid: 9, errno: rustix::io::Errno::PERM },
-                "Failed",
-                format!("could not signal process 9: {}", rustix::io::Errno::PERM),
-            ),
-            (
-                TelemetryError::NiceFailed { pid: 9, errno: rustix::io::Errno::ACCESS },
-                "Failed",
-                format!("could not change the priority of process 9: {}", rustix::io::Errno::ACCESS),
-            ),
-        ]);
+        let cases = {
+            let mut all = cases;
+            all.extend([
+                (
+                    TelemetryError::SignalFailed { pid: 9, errno: rustix::io::Errno::PERM },
+                    "Failed",
+                    format!("could not signal process 9: {}", rustix::io::Errno::PERM),
+                ),
+                (
+                    TelemetryError::NiceFailed { pid: 9, errno: rustix::io::Errno::ACCESS },
+                    "Failed",
+                    format!("could not change the priority of process 9: {}", rustix::io::Errno::ACCESS),
+                ),
+            ]);
+
+            all
+        };
 
         for (e, kind, text) in cases {
             assert_eq!(e.to_string(), text);
