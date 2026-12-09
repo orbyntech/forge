@@ -193,7 +193,7 @@ impl SwarmServiceJob {
                 }
 
                 let mut def = def;
-                crate::swarm_stacks::resolve_objects(&self.swarm, p.cluster_id, principal, app, &mut def)
+                crate::swarm_objects::resolve_objects(&self.swarm, p.cluster_id, principal, app, &mut def)
                     .await
                     .map_err(fatal)?;
                 let registry_auth = self.registries.auth_for(app.workspace_id, &def.image).await.map_err(retry)?;

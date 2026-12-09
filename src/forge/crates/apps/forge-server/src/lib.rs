@@ -54,6 +54,7 @@ pub mod stack_tag_watch;
 pub mod stacks;
 pub mod state;
 pub mod store_upgrade;
+pub mod swarm_objects;
 pub mod swarm_stacks;
 pub mod system_audit;
 pub mod tag_watch;
