@@ -492,6 +492,8 @@ pub trait SiteRepository: Send + Sync + std::fmt::Debug {
     async fn claim_all_site_domains(&self) -> DomainResult<Vec<crate::model::DomainTaken>>;
     async fn get_site(&self, id: &str) -> DomainResult<Option<Site>>;
     async fn list_sites(&self) -> DomainResult<Vec<Site>>;
+    /// The sites of one workspace, by name.
+    async fn list_workspace_sites(&self, ws: crate::WorkspaceId) -> DomainResult<Vec<Site>>;
     async fn delete_site(&self, id: &str) -> DomainResult<()>;
 }
 
