@@ -55,7 +55,9 @@ pub struct SignIn {
     pub passkeys: PasskeyService,
     pub oidc: Option<Arc<dyn OidcProvider>>,
     pub oidc_pending: PendingLogins,
-    pub login_throttle: LoginThrottle,
+    /// Shared with the nodes area, whose revoke and remove codes count as
+    /// step-up attempts.
+    pub login_throttle: Arc<LoginThrottle>,
     /// Proof-of-work challenges for password sign-in (D-064).
     pub login_challenges: LoginChallenges,
     /// Image CAPTCHA after failed sign-ins (T01).
@@ -107,7 +109,7 @@ impl SignInState {
             passkeys: h.passkeys,
             oidc: h.oidc,
             oidc_pending: PendingLogins::default(),
-            login_throttle: LoginThrottle::default(),
+            login_throttle: Arc::default(),
             login_challenges: LoginChallenges::default(),
             captchas: Captchas::default(),
             password_recovery: h.password_recovery,

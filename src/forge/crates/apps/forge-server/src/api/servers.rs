@@ -1,12 +1,10 @@
 //! Servers, enrollment tokens, revocation and agent commands.
 
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use forge_api_types::node::RevokeRequest;
-use forge_core::model::{AgentStatus, EnrollmentToken, Job, NewJob, Server};
+use forge_core::model::{AgentStatus, Job, Server};
 use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,10 +13,10 @@ use super::views::ServerView;
 use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::auth::Ws;
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 use crate::events::ServerEvent;
-use crate::jobs::agent_command::parse_command;
-use forge_identity::throttle::StepUpCode;
+use forge_nodes::enrolment::TokenRequest;
+use forge_nodes::revocation::{Confirmation, Renamed, Revocation};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ServerQuery {
@@ -101,47 +99,26 @@ pub async fn create_enrollment_token(
     Ws(org): Ws,
     Json(req): Json<CreateToken>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let scope = match req.environment_id {
-        Some(env) => {
-            if state.tenancy.get_environment(env).await?.workspace_id != org {
-                return Err(ApiError::bad_request("environment belongs to another org"));
-            }
-
-            EntityRef::new(EntityKind::Environment, env)
-        }
-        None => EntityRef::new(EntityKind::Workspace, org),
-    };
-
+    let scope = state.enrolment.token_scope(org, req.environment_id).await?;
     caller.authorize(Action::ServerEnroll, scope.clone()).await?;
-    let ttl = req.ttl_minutes.unwrap_or(60).clamp(1, 1440);
-    let generated =
-        forge_pki::enrollment::generate(state.ca.fingerprint(), Some(&state.agent_keys.current_fingerprint()));
-    let token = EnrollmentToken {
-        id: forge_secrets::crypto::random_token::<9>(),
-        workspace_id: org,
-        environment_id: req.environment_id,
-        token_hash: generated.secret_hash,
-        created_by: caller.principal(),
-        expires_at: state.clock.now().plus(Duration::from_secs(u64::from(ttl) * 60)),
-        used_at: None,
-        server_id: None,
-    };
 
     if let Some(c) = req.cluster_id {
-        if state.clusters.get_cluster(c).await?.workspace_id != org {
-            return Err(ApiError::bad_request("cluster belongs to another workspace"));
-        }
-
+        state.enrolment.check_cluster(org, c).await?;
         caller.authorize(Action::ServerEnroll, EntityRef::new(EntityKind::Cluster, c)).await?;
     }
 
-    let hostname = req.hostname.as_deref().map(str::trim).filter(|h| !h.is_empty() && h.len() <= 253);
-    state.enrollment.create_token(&token).await?;
-
-    if req.cluster_id.is_some() || hostname.is_some() {
-        state.enrollment.put_enrollment_target(&token.id, req.cluster_id, hostname, state.clock.now()).await?;
-    }
-
+    let issued = state
+        .enrolment
+        .create_token(&TokenRequest {
+            workspace: org,
+            environment_id: req.environment_id,
+            ttl_minutes: req.ttl_minutes,
+            cluster_id: req.cluster_id,
+            hostname: req.hostname,
+            created_by: caller.principal(),
+        })
+        .await?;
+    let (token, ttl) = (&issued.token, issued.ttl_minutes);
     caller
         .audit(
             forge_core::audit_actions::SERVER_ENROLLMENT_TOKEN_CREATE,
@@ -159,7 +136,7 @@ pub async fn create_enrollment_token(
         StatusCode::CREATED,
         Json(json!({
             "id": token.id,
-            "token": generated.display,
+            "token": issued.display,
             "expires_at": token.expires_at,
             // The commands prompt for the token, so it never lands in argv,
             // shell history or the screen.
@@ -190,12 +167,8 @@ pub async fn revoke(
     let server = state.servers.get_server(id).await?;
     confirm(&state, &caller, &server, forge_core::audit_actions::SERVER_REVOKE, body.map(|b| b.0).unwrap_or_default())
         .await?;
+    state.revocation.revoke(&server).await?;
 
-    if let Some(serial) = &server.cert_serial {
-        state.enrollment.revoke_certificate(&forge_pki::canonical_serial(serial), id, state.clock.now()).await?;
-    }
-
-    state.servers.set_status(id, AgentStatus::Revoked).await?;
     state.publish(ServerEvent::server(id, AgentStatus::Revoked));
 
     // The analytics worker stops taking its uploads now (D-145).
@@ -230,21 +203,10 @@ pub async fn remove(
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
     let server = state.servers.get_server(id).await?;
-    if server.role == forge_core::model::NodeRole::Control {
-        return Err(ApiError::conflict("the control node cannot be removed"));
-    }
-
+    Revocation::check_removable(&server)?;
     confirm(&state, &caller, &server, forge_core::audit_actions::SERVER_REMOVE, body.map(|b| b.0).unwrap_or_default())
         .await?;
-    let now = state.clock.now();
-
-    // Revoked first: the serial stays on the revocation list after the
-    // node row is gone, so the old certificate can never reconnect.
-    if let Some(serial) = &server.cert_serial {
-        state.enrollment.revoke_certificate(&forge_pki::canonical_serial(serial), id, now).await?;
-    }
-
-    state.servers.delete_server(id, now).await?;
+    state.revocation.remove(&server).await?;
     state.publish(ServerEvent::server(id, AgentStatus::Revoked));
     state.analytics_maps.nudge();
 
@@ -274,11 +236,8 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Checks a revoke or remove confirmation: the exact hostname, an
-/// authenticator code when MFA is required and the person has one, an
-/// elevated token when the caller is a service account, and, when MFA is
-/// required, an authenticator (or a session that verified a passkey) for a
-/// person who has none. Failures are audited as `action`.
+/// Checks a revoke or remove confirmation (see
+/// [`Revocation::confirm`]). Refusals are audited as `action`.
 async fn confirm(
     state: &NodesArea,
     caller: &Caller,
@@ -286,66 +245,19 @@ async fn confirm(
     action: &str,
     req: RevokeRequest,
 ) -> ApiResult<()> {
-    let id = server.id;
+    let confirmation = Confirmation {
+        user: &caller.session.user,
+        session_mfa: caller.ctx().mfa,
+        confirm_hostname: &req.confirm_hostname,
+        totp_code: req.totp_code.as_deref(),
+    };
 
-    if req.confirm_hostname.trim() != server.hostname {
-        caller
-            .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "hostname confirmation mismatch")
-            .await;
-        return Err(ApiError::bad_request("type the node's hostname exactly to confirm"));
-    }
-
-    if caller.session.user.mfa_enabled() && state.config.mfa_required() {
-        let code = req.totp_code.as_deref().map(str::trim).unwrap_or_default();
-
-        // Same throttle as step-up: an inline code is no side door for guessing.
-        let verify =
-            async { !code.is_empty() && state.identity.verify_step_up(&caller.session.user, code).await.is_ok() };
-
-        match state.sign_in.login_throttle.step_up_code(caller.session.user.id, state.clock.now(), verify).await {
-            StepUpCode::Verified => {}
-            StepUpCode::Throttled { report } => {
-                // Once per person and window: refusals cannot flood the log.
-                if report {
-                    caller
-                        .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "too many wrong codes")
-                        .await;
-                }
-
-                return Err(ApiError::throttled("too many attempts; try again in 15 minutes"));
-            }
-            StepUpCode::Wrong => {
-                caller
-                    .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "invalid MFA code")
-                    .await;
-
-                return Err(ApiError::forbidden("a valid authenticator code is required to revoke or remove a node"));
-            }
+    if let Err(refused) = state.revocation.confirm(server, confirmation).await {
+        if let Some(reason) = refused.audit {
+            caller.audit_denied(action, &EntityRef::server(server.id), Some(server.workspace_id), reason).await;
         }
-    }
 
-    // A service account has no authenticator, so nothing above asks it for
-    // a second factor. Where MFA is required, its token must be elevated, as
-    // for the actions behind the MFA guardrail (D-097).
-    if !caller.ctx().mfa && state.sign_in.accounts.get_service_account(caller.session.user.id).await?.is_some() {
-        caller
-            .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "an elevated token is required")
-            .await;
-
-        return Err(ApiError::step_up_required("a service account needs an elevated token to revoke or remove a node"));
-    }
-
-    // A person with no authenticator has no code to give. Where MFA is
-    // required they are refused, as by the other MFA-guarded actions, unless
-    // the session already verified a factor (a passkey).
-    if state.config.mfa_required() && !caller.session.user.mfa_enabled() && !caller.ctx().mfa {
-        caller
-            .audit_denied(action, &EntityRef::server(id), Some(server.workspace_id), "an authenticator is required")
-            .await;
-
-        return Err(ApiError::step_up_required(
-            "set up an authenticator app in Profile → Password & security (/profile/security) before revoking or removing a node",
-        ));
+        return Err(refused.error.into());
     }
 
     Ok(())
@@ -365,36 +277,14 @@ pub async fn command(
     Path(id): Path<ServerId>,
     Json(req): Json<CommandRequest>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
-    parse_command(&req.command).map_err(ApiError::bad_request)?;
-
-    // Only applying an endpoint (POST /sites/{id}/apply) sends an uploaded
-    // certificate's key, to that endpoint's edges.
-    if req.command["type"] == "site" && req.command.pointer("/spec/tls").and_then(Value::as_str) == Some("uploaded") {
-        return Err(ApiError::bad_request("uploaded certificates are sent by applying the endpoint, not as a command"));
-    }
-
-    // An endpoint's logs and cache are reached through the endpoint.
-    if req.command["type"] == "site"
-        && matches!(req.command["action"].as_str(), Some("access_log" | "error_log" | "clear_cache"))
-    {
-        return Err(ApiError::bad_request("use the endpoint's Logs and Clear cache instead of a command"));
-    }
-
-    let server = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
-
-    // The job engine authorizes job.create and the command's action, and
-    // re-authorizes before every step.
     let job = state
-        .jobs
-        .submit(NewJob {
-            kind: crate::jobs::agent_command::KIND.into(),
-            workspace_id: Some(server.workspace_id),
-            resource: EntityRef::server(id),
+        .commands
+        .submit(forge_nodes::commands::CommandRequest {
+            server: id,
+            command: req.command,
+            idempotency_key: req.idempotency_key,
             principal: caller.principal(),
             context: caller.ctx(),
-            idempotency_key: req.idempotency_key,
-            payload: json!({ "server_id": id, "command": req.command }),
-            max_attempts: 3,
         })
         .await?;
 
@@ -410,14 +300,7 @@ pub async fn rename(
     Json(req): Json<forge_api_types::node::RenameRequest>,
 ) -> ApiResult<Json<Server>> {
     caller.authorize(Action::ServerRename, EntityRef::server(id)).await?;
-    let server = state.servers.get_server(id).await?;
-    let name = req.name.trim();
-    if name.chars().count() > 63 || name.chars().any(char::is_control) {
-        return Err(ApiError::bad_request("node names are at most 63 characters, without control characters"));
-    }
-
-    let new = (!name.is_empty() && name != server.hostname).then_some(name);
-    state.servers.rename_server(id, new).await?;
+    let Renamed { before: server, to: new } = state.revocation.rename(id, &req.name).await?;
     caller
         .audit(
             forge_core::audit_actions::SERVER_RENAME,

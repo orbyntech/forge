@@ -8,6 +8,8 @@ pub mod agent_keys;
 pub mod agent_update_overview;
 pub mod agent_update_policy;
 pub mod clusters;
+pub mod commands;
+pub mod enrolment;
 pub mod error;
 pub mod facts;
 pub mod install;
@@ -15,6 +17,7 @@ pub mod jobs;
 pub mod node_addresses;
 pub mod node_logins;
 pub mod node_rpc;
+pub mod revocation;
 pub mod swarm;
 
 pub use error::{NodesError, NodesResult};

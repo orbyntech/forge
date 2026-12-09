@@ -12,6 +12,7 @@ publish.workspace = true
 forge-core.workspace = true
 forge-analytics-proto.workspace = true
 forge-catalog.workspace = true
+forge-identity.workspace = true
 forge-jobs.workspace = true
 forge-pki.workspace = true
 forge-proto.workspace = true

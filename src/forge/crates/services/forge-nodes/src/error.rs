@@ -9,6 +9,9 @@ pub enum NodesError {
     /// The request is malformed or names something unusable: a 400.
     #[error("{0}")]
     BadRequest(String),
+    /// Too many attempts: a 429.
+    #[error("{0}")]
+    Throttled(String),
     #[error(transparent)]
     Domain(#[from] DomainError),
 }

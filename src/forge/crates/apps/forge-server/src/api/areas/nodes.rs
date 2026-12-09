@@ -74,6 +74,12 @@ pub struct NodesArea {
     pub resolver: Arc<dyn forge_core::ports::ResourceResolver>,
     /// Cluster create, update and delete.
     pub cluster_service: Arc<forge_nodes::clusters::Clusters>,
+    /// Enrolment tokens.
+    pub enrolment: Arc<forge_nodes::enrolment::Enrolment>,
+    /// Revoke, remove and rename, and the confirmation they need.
+    pub revocation: Arc<forge_nodes::revocation::Revocation>,
+    /// Quick commands on a node.
+    pub commands: Arc<forge_nodes::commands::NodeCommands>,
     pub audit: Arc<AuditLog>,
     pub authz: Arc<dyn forge_core::ports::Authorizer>,
     pub identity: IdentityService,

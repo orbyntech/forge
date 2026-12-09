@@ -2565,6 +2565,7 @@ dependencies = [
  "forge-analytics-proto",
  "forge-catalog",
  "forge-core",
+ "forge-identity",
  "forge-jobs",
  "forge-pki",
  "forge-proto",
