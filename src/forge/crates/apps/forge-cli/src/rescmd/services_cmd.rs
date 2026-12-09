@@ -9,10 +9,10 @@ use crate::out::{self};
 pub enum ServicesCmd {
     /// The service on Docker Swarm: status, scale, restart, rollback, logs.
     #[command(subcommand)]
-    Swarm(crate::containercmd::ServiceSwarmCmd),
+    Swarm(crate::commands::services::ServiceSwarmCmd),
     /// Log ingest keys: list, create, revoke and reveal.
     #[command(subcommand)]
-    LogKeys(crate::logscmd::LogKeysCmd),
+    LogKeys(crate::commands::logs::LogKeysCmd),
     /// Show what applying a Compose-format services file would create,
     /// change, move and remove. Changes nothing.
     Plan {

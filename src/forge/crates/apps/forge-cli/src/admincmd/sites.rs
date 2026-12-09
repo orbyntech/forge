@@ -5,9 +5,9 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::api::Api;
-use crate::cmds::confirm;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self};
+use crate::support::confirm;
 use crate::{Global, connect, target};
 
 use super::*;

@@ -3,12 +3,13 @@
 use clap::CommandFactory;
 
 use super::{Cli, Cmd};
+use crate::commands::{
+    agents, alerts, api, audit, auth, clusters, contexts, deploy, dns, docker, jobs, logs, nodes, plugins, projects,
+    registries, service_accounts, sessions, swarm, tunnel, update, version, webhooks,
+};
 use crate::error::Result;
 use crate::out::Format;
-use crate::{
-    admincmd, agentscmd, alertscmd, apicmd, cmds, containercmd, deploycmd, dockercmd, history, logscmd, out, parity,
-    profilescmd, projectcmd, rescmd, swarmcmd, termcmd, tunnelcmd, updatecmd,
-};
+use crate::{admincmd, history, out, parity, rescmd};
 
 pub(super) fn command_tree(c: &clap::Command) -> serde_json::Value {
     let args: Vec<serde_json::Value> = c
@@ -41,33 +42,33 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
     let g = &cli.global;
 
     match cli.cmd {
-        Cmd::Contexts(c) => cmds::contexts(g, c).await,
-        Cmd::Auth(c) => cmds::auth(g, c).await,
-        Cmd::Version => cmds::version(g).await,
-        Cmd::Capabilities => cmds::simple_get(g, "/api/capabilities").await,
-        Cmd::Nodes(c) => cmds::nodes(g, c).await,
-        Cmd::Clusters(c) => cmds::clusters(g, c).await,
-        Cmd::Dns(c) => cmds::dns(g, c).await,
-        Cmd::Alerts(c) => alertscmd::run(g, c).await,
-        Cmd::Tunnel(c) => tunnelcmd::run(g, c).await,
-        Cmd::Docker(c) => dockercmd::run(g, c).await,
-        Cmd::Registries(c) => containercmd::registries(g, c).await,
-        Cmd::Webhooks(c) => containercmd::webhooks(g, c).await,
-        Cmd::Deploy(c) => deploycmd::run(g, c).await,
-        Cmd::Agents(c) => agentscmd::run(g, c).await,
-        Cmd::Jobs(c) => cmds::jobs(g, c).await,
-        Cmd::Audit(c) => cmds::audit(g, c).await,
-        Cmd::Logs(a) => logscmd::run(g, a).await,
-        Cmd::Plugins(c) => cmds::plugins(g, c).await,
+        Cmd::Contexts(c) => contexts::contexts(g, c).await,
+        Cmd::Auth(c) => auth::auth(g, c).await,
+        Cmd::Version => version::version(g).await,
+        Cmd::Capabilities => version::simple_get(g, "/api/capabilities").await,
+        Cmd::Nodes(c) => nodes::nodes(g, c).await,
+        Cmd::Clusters(c) => clusters::clusters(g, c).await,
+        Cmd::Dns(c) => dns::dns(g, c).await,
+        Cmd::Alerts(c) => alerts::run(g, c).await,
+        Cmd::Tunnel(c) => tunnel::run(g, c).await,
+        Cmd::Docker(c) => docker::run(g, c).await,
+        Cmd::Registries(c) => registries::registries(g, c).await,
+        Cmd::Webhooks(c) => webhooks::webhooks(g, c).await,
+        Cmd::Deploy(c) => deploy::run(g, c).await,
+        Cmd::Agents(c) => agents::run(g, c).await,
+        Cmd::Jobs(c) => jobs::jobs(g, c).await,
+        Cmd::Audit(c) => audit::audit(g, c).await,
+        Cmd::Logs(a) => logs::run(g, a).await,
+        Cmd::Plugins(c) => plugins::plugins(g, c).await,
         Cmd::Stacks(c) => rescmd::stacks(g, c).await,
-        Cmd::Swarm(c) => swarmcmd::run(g, c).await,
-        Cmd::Projects(c) => projectcmd::run(g, c).await,
+        Cmd::Swarm(c) => swarm::run(g, c).await,
+        Cmd::Projects(c) => projects::run(g, c).await,
         Cmd::Services(c) => rescmd::services(g, *c).await,
         Cmd::Approvals(c) => admincmd::approvals(g, c).await,
         Cmd::Users(c) => admincmd::users(g, c).await,
         Cmd::Access(c) => admincmd::access(g, c).await,
         Cmd::ApiKeys(c) => admincmd::api_keys(g, c).await,
-        Cmd::ServiceAccounts(c) => profilescmd::service_accounts(g, c).await,
+        Cmd::ServiceAccounts(c) => service_accounts::service_accounts(g, c).await,
         Cmd::Connectors(c) => admincmd::connectors(g, c).await,
         Cmd::Settings(c) => admincmd::settings(g, c).await,
         Cmd::Tenants(c) => admincmd::tenants(g, c).await,
@@ -77,11 +78,11 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
         Cmd::Vault(c) => admincmd::vault(g, c).await,
         Cmd::System(c) => admincmd::system(g, c).await,
         Cmd::Packages(c) => admincmd::packages(g, c).await,
-        Cmd::Sessions(c) => termcmd::sessions(g, c).await,
+        Cmd::Sessions(c) => sessions::sessions(g, c).await,
         Cmd::History(a) => history::run(g, a).await,
-        Cmd::Update { check, allow_downgrade, yes } => updatecmd::run(g, check, yes, allow_downgrade).await,
+        Cmd::Update { check, allow_downgrade, yes } => update::run(g, check, yes, allow_downgrade).await,
         Cmd::Parity { gaps } => parity::run(g, gaps).await,
-        Cmd::Api(c) => apicmd::run(g, c).await,
+        Cmd::Api(c) => api::run(g, c).await,
         Cmd::Completion { shell } => {
             let mut buf = Vec::new();
             clap_complete::generate(shell, &mut Cli::command(), "forge", &mut buf);
@@ -95,11 +96,11 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
             out::result(Format::Json, &command_tree(&Cli::command()), None);
             Ok(())
         }
-        Cmd::Whoami => cmds::auth(g, cmds::AuthCmd::Whoami).await,
+        Cmd::Whoami => auth::auth(g, auth::AuthCmd::Whoami).await,
         Cmd::Servers => {
-            cmds::nodes(
+            nodes::nodes(
                 g,
-                cmds::NodesCmd::List {
+                nodes::NodesCmd::List {
                     cluster: None,
                     workspace: None,
                     paging: out::Paging { p: out::PageArgs { limit: 0, page: 1 }, all: true },
@@ -108,7 +109,8 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
             .await
         }
         Cmd::Command { server, kind, name } => {
-            cmds::nodes(g, cmds::NodesCmd::Command { node: server, kind, name, no_wait: false, timeout_secs: 25 }).await
+            nodes::nodes(g, nodes::NodesCmd::Command { node: server, kind, name, no_wait: false, timeout_secs: 25 })
+                .await
         }
     }
 }

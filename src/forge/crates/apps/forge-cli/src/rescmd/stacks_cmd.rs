@@ -17,7 +17,7 @@ pub(crate) const STACK_COLS: &[Col] = &[
 #[derive(Subcommand, Debug)]
 pub enum StacksCmd {
     #[command(flatten)]
-    Templates(crate::containercmd::TemplatesCmd),
+    Templates(crate::commands::stacks::TemplatesCmd),
     /// Compose stacks you can see.
     List {
         /// Only this environment (id or name).
@@ -148,7 +148,7 @@ pub enum StacksCmd {
     #[command(flatten)]
     Edit(StackEditCmd),
     #[command(flatten)]
-    Doc(crate::stackdoccmd::StackDocCmd),
+    Doc(crate::commands::stacks::StackDocCmd),
 }
 
 /// Creating and editing stacks from compose files (for CI pipelines).

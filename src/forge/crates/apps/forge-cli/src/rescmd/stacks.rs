@@ -5,9 +5,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::api::Api;
-use crate::cmds::{confirm, resolve_node, wait_jobs};
 use crate::error::{CliError, Result};
 use crate::out::{self};
+use crate::support::{confirm, resolve_node, wait_jobs};
 use crate::{Global, connect, target};
 
 use super::*;
@@ -97,11 +97,11 @@ pub(crate) async fn jobs_result(g: &Global, api: &mut Api, started: Value, wait:
 
 pub async fn stacks(g: &Global, cmd: StacksCmd) -> Result<()> {
     if let StacksCmd::Templates(c) = cmd {
-        return crate::containercmd::templates(g, c).await;
+        return crate::commands::stacks::templates(g, c).await;
     }
 
     if let StacksCmd::Doc(c) = cmd {
-        return crate::stackdoccmd::run(g, c).await;
+        return crate::commands::stacks::run(g, c).await;
     }
 
     let t = target(g)?;

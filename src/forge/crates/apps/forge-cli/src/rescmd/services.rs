@@ -3,20 +3,20 @@
 use serde_json::{Value, json};
 
 use crate::appspec::{self, Changes, Role};
-use crate::cmds::{confirm, resolve_node};
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self};
+use crate::support::{confirm, resolve_node};
 use crate::{Global, connect, target};
 
 use super::*;
 
 pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
     if let ServicesCmd::Swarm(c) = cmd {
-        return crate::containercmd::service_swarm(g, c).await;
+        return crate::commands::services::service_swarm(g, c).await;
     }
 
     if let ServicesCmd::LogKeys(c) = cmd {
-        return crate::logscmd::log_keys(g, c).await;
+        return crate::commands::logs::log_keys(g, c).await;
     }
 
     let t = target(g)?;
@@ -25,20 +25,20 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
     match cmd {
         ServicesCmd::Swarm(_) | ServicesCmd::LogKeys(_) => Ok(()),
         ServicesCmd::Plan { file, environment, no_prune } => {
-            let a = crate::servicefilecmd::FileArgs { file: &file, environment: &environment, prune: !no_prune };
-            crate::servicefilecmd::plan(g, &mut api, &a).await
+            let a = crate::commands::services::FileArgs { file: &file, environment: &environment, prune: !no_prune };
+            crate::commands::services::plan(g, &mut api, &a).await
         }
         ServicesCmd::Apply { file, environment, no_prune, wait, wait_timeout_secs, yes } => {
-            let a = crate::servicefilecmd::FileArgs { file: &file, environment: &environment, prune: !no_prune };
-            let w = crate::servicefilecmd::Wait { yes, wait, timeout_secs: wait_timeout_secs };
-            crate::servicefilecmd::apply(g, &mut api, &a, &w).await
+            let a = crate::commands::services::FileArgs { file: &file, environment: &environment, prune: !no_prune };
+            let w = crate::commands::services::Wait { yes, wait, timeout_secs: wait_timeout_secs };
+            crate::commands::services::apply(g, &mut api, &a, &w).await
         }
         ServicesCmd::Scale { app, replicas, environment, wait, wait_timeout_secs, yes } => {
-            let w = crate::servicefilecmd::Wait { yes, wait, timeout_secs: wait_timeout_secs };
-            crate::servicefilecmd::scale(g, &mut api, &app, environment.as_deref(), replicas, &w).await
+            let w = crate::commands::services::Wait { yes, wait, timeout_secs: wait_timeout_secs };
+            crate::commands::services::scale(g, &mut api, &app, environment.as_deref(), replicas, &w).await
         }
         ServicesCmd::Export { app, environment } => {
-            crate::servicefilecmd::export(&mut api, app.as_deref(), environment.as_deref()).await
+            crate::commands::services::export(&mut api, app.as_deref(), environment.as_deref()).await
         }
         ServicesCmd::List { environment, cluster, paging } => {
             let mut q = Vec::new();

@@ -6,9 +6,9 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::api::Api;
-use crate::cmds::confirm;
 use crate::error::Result;
 use crate::out::{self};
+use crate::support::confirm;
 use crate::{Global, connect, target};
 
 use super::*;
@@ -117,13 +117,13 @@ pub enum AccessCmd {
     Catalog,
     /// Access profiles: named, versioned sets of actions (D-086).
     #[command(subcommand)]
-    Profiles(crate::profilescmd::ProfilesCmd),
+    Profiles(crate::commands::access::ProfilesCmd),
     /// Profiles given to users, service accounts or groups at a scope.
     #[command(subcommand)]
-    Assignments(crate::profilescmd::AssignmentsCmd),
+    Assignments(crate::commands::access::AssignmentsCmd),
     /// User groups: assign a profile to a group to grant it to every member.
     #[command(subcommand)]
-    Groups(crate::profilescmd::GroupsCmd),
+    Groups(crate::commands::access::GroupsCmd),
     /// Every action a user may perform at a scope, and the assignments behind it.
     Effective {
         /// Username, email or id.
@@ -175,12 +175,12 @@ pub async fn access(g: &Global, cmd: AccessCmd) -> Result<()> {
             let v = api.call(Method::DELETE, &format!("/api/v1/role-bindings/{}", enc(&binding)), None).await?;
             show(g, &v, None)
         }
-        AccessCmd::Catalog => crate::profilescmd::catalog(g, &mut api).await,
-        AccessCmd::Profiles(c) => crate::profilescmd::profiles(g, &mut api, c).await,
-        AccessCmd::Assignments(c) => crate::profilescmd::assignments(g, &mut api, c).await,
-        AccessCmd::Groups(c) => crate::profilescmd::groups(g, &mut api, c).await,
+        AccessCmd::Catalog => crate::commands::access::catalog(g, &mut api).await,
+        AccessCmd::Profiles(c) => crate::commands::access::profiles(g, &mut api, c).await,
+        AccessCmd::Assignments(c) => crate::commands::access::assignments(g, &mut api, c).await,
+        AccessCmd::Groups(c) => crate::commands::access::groups(g, &mut api, c).await,
         AccessCmd::Effective { user, scope, allowed } => {
-            crate::profilescmd::effective(g, &mut api, &user, scope, allowed).await
+            crate::commands::access::effective(g, &mut api, &user, scope, allowed).await
         }
     }
 }

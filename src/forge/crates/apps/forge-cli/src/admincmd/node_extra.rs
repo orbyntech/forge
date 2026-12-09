@@ -5,9 +5,9 @@ use forge_api_types::process::{PriorityInput, SignalInput};
 use serde_json::{Value, json};
 
 use crate::api::Api;
-use crate::cmds::confirm;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self};
+use crate::support::confirm;
 use crate::{Global, connect, target};
 
 use super::*;
@@ -190,9 +190,9 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
     let cmd = match cmd {
         NodeExtraCmd::Metrics { node } => return metrics(g, node).await,
         NodeExtraCmd::Health { node, prefix, history, limit } => return health(g, node, prefix, history, limit).await,
-        NodeExtraCmd::Terminal { node, login } => return crate::termcmd::terminal(g, &node, login).await,
+        NodeExtraCmd::Terminal { node, login } => return crate::commands::sessions::terminal(g, &node, login).await,
         NodeExtraCmd::Exec { node, login, shell, propagate_exit_code, argv } => {
-            return crate::termcmd::exec(g, &node, login, shell, propagate_exit_code, argv).await;
+            return crate::commands::sessions::exec(g, &node, login, shell, propagate_exit_code, argv).await;
         }
         other => other,
     };

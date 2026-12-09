@@ -4,8 +4,8 @@ use serde_json::Value;
 
 use crate::Global;
 use crate::api::Api;
-use crate::cmds::resolve_node;
 use crate::error::{CliError, Exit, Result};
+use crate::support::resolve_node;
 
 use super::*;
 
@@ -31,7 +31,7 @@ pub(crate) async fn app_root(api: &mut Api, server: &str, app: &Value) -> Result
 /// `forge services files`: runs the file operation on each node with that
 /// node's app root.
 pub(crate) async fn app_files(g: &Global, api: &mut Api, app: &Value, nodes: &[String], op: AppFilesCmd) -> Result<()> {
-    use crate::filescmd::FilesCmd;
+    use crate::commands::nodes::files::FilesCmd;
     let name = app["name"].as_str().unwrap_or("?").to_owned();
     let mut targets: Vec<(String, String)> = Vec::new();
 
@@ -93,7 +93,7 @@ pub(crate) async fn app_files(g: &Global, api: &mut Api, app: &Value, nodes: &[S
             }
         };
 
-        if let Err(e) = Box::pin(crate::filescmd::run(g, cmd)).await {
+        if let Err(e) = Box::pin(crate::commands::nodes::files::run(g, cmd)).await {
             failed.push(format!("{label}: {}", e.message));
         }
     }

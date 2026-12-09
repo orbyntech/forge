@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 
 use crate::Global;
 use crate::api::Api;
-use crate::cmds::resolve_node;
 pub(crate) use crate::encode::enc;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
+use crate::support::resolve_node;
 
 pub(crate) fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);

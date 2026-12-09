@@ -5,9 +5,9 @@ use forge_api_types::package::{ActionRequest, PolicyRequest, UpdateRequest};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::cmds::confirm;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
+use crate::support::confirm;
 use crate::{Global, connect, target};
 
 use super::*;
@@ -112,7 +112,7 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
                 None => "/api/v1/installations".to_owned(),
             };
 
-            let mut rows = crate::cmds::rows_of(api.get(&path).await?);
+            let mut rows = crate::support::rows_of(api.get(&path).await?);
 
             if let Some(p) = &package {
                 rows.retain(|r| r["package"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(p)));

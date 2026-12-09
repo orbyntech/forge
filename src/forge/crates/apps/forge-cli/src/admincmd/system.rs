@@ -4,8 +4,8 @@ use clap::Subcommand;
 use forge_api_types::system::ApplyRequest;
 use serde_json::{Value, json};
 
-use crate::cmds::confirm;
 use crate::error::{CliError, Exit, Result};
+use crate::support::confirm;
 use crate::{Global, connect, target};
 
 use super::*;

@@ -3,9 +3,9 @@
 use clap::Subcommand;
 use serde_json::json;
 
-use crate::cmds::confirm;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
+use crate::support::confirm;
 use crate::{Global, connect, target};
 
 use super::*;

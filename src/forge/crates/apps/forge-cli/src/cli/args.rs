@@ -2,11 +2,12 @@
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::out::Format;
-use crate::{
-    VERSION, admincmd, agentscmd, alertscmd, apicmd, cmds, containercmd, deploycmd, dockercmd, history, logscmd, out,
-    profilescmd, projectcmd, rescmd, swarmcmd, termcmd, tunnelcmd,
+use crate::commands::{
+    agents, alerts, api, audit, auth, clusters, contexts, deploy, dns, docker, jobs, logs, nodes, plugins, projects,
+    registries, service_accounts, sessions, swarm, tunnel, webhooks,
 };
+use crate::out::Format;
+use crate::{VERSION, admincmd, history, out, rescmd};
 
 #[derive(Parser, Debug)]
 #[command(name = "forge", version = VERSION, about = "Orbyn Forge CLI", propagate_version = true)]
@@ -52,64 +53,64 @@ pub struct Global {
 pub enum Cmd {
     /// Manage local connection profiles (contexts).
     #[command(subcommand, alias = "context")]
-    Contexts(cmds::ContextsCmd),
+    Contexts(contexts::ContextsCmd),
     /// Sign in, sign out and show the current identity.
     #[command(subcommand)]
-    Auth(cmds::AuthCmd),
+    Auth(auth::AuthCmd),
     /// Client and server versions.
     Version,
     /// Server feature flags.
     Capabilities,
     /// Nodes (servers running the Forge agent).
     #[command(subcommand)]
-    Nodes(cmds::NodesCmd),
+    Nodes(nodes::NodesCmd),
     /// Agent versions and self-update.
     #[command(subcommand)]
-    Agents(agentscmd::AgentsCmd),
+    Agents(agents::AgentsCmd),
     /// Clusters.
     #[command(subcommand)]
-    Clusters(cmds::ClustersCmd),
+    Clusters(clusters::ClustersCmd),
     /// Port tunnels to services, databases and SSH on nodes (like ssh -L).
     #[command(subcommand)]
-    Tunnel(tunnelcmd::TunnelCmd),
+    Tunnel(tunnel::TunnelCmd),
     /// A node's Docker Engine API over mutual TLS: the endpoint, the call catalog and raw calls.
     #[command(subcommand)]
-    Docker(dockercmd::DockerCmd),
+    Docker(docker::DockerCmd),
     /// Container registries and their credentials (D-158).
     #[command(subcommand)]
-    Registries(containercmd::RegistriesCmd),
+    Registries(registries::RegistriesCmd),
     /// Deploy webhooks for CI/CD (D-159).
     #[command(subcommand)]
-    Webhooks(containercmd::WebhooksCmd),
+    Webhooks(webhooks::WebhooksCmd),
     /// Releases and rollouts of services from forge.deploy.yaml: validate, plan, apply, rollback.
     #[command(subcommand)]
-    Deploy(deploycmd::DeployCmd),
+    Deploy(deploy::DeployCmd),
     /// Alert rules and alarms.
     #[command(subcommand)]
-    Alerts(alertscmd::AlertsCmd),
+    Alerts(alerts::AlertsCmd),
     /// Local names (`<node>.local`) of nodes and services.
     #[command(subcommand)]
-    Dns(cmds::DnsCmd),
+    Dns(dns::DnsCmd),
     /// Durable jobs.
     #[command(subcommand)]
-    Jobs(cmds::JobsCmd),
+    Jobs(jobs::JobsCmd),
     /// Audit log.
     #[command(subcommand)]
-    Audit(cmds::AuditCmd),
+    Audit(audit::AuditCmd),
     /// Search service and container logs; `--follow` for new events.
-    Logs(logscmd::LogsArgs),
+    Logs(logs::LogsArgs),
     /// Plugins and publisher tooling.
     #[command(subcommand, alias = "plugin")]
-    Plugins(cmds::PluginsCmd),
+    Plugins(plugins::PluginsCmd),
     /// Compose stacks: list, show, deploy, roll back, take down.
     #[command(subcommand)]
     Stacks(rescmd::StacksCmd),
     /// Docker Swarm: nodes, stacks, secrets, configs, networks, volumes, services.
     #[command(subcommand)]
-    Swarm(swarmcmd::SwarmCmd),
+    Swarm(swarm::SwarmCmd),
     /// Projects: the products whose environments hold your services.
     #[command(subcommand)]
-    Projects(projectcmd::ProjectsCmd),
+    Projects(projects::ProjectsCmd),
     /// Services: what runs in an environment, as a systemd unit or a container.
     #[command(subcommand)]
     Services(Box<rescmd::ServicesCmd>),
@@ -127,7 +128,7 @@ pub enum Cmd {
     ApiKeys(admincmd::ApiKeysCmd),
     /// Service accounts: non-person identities with tokens, for CI and automation.
     #[command(subcommand, name = "service-accounts")]
-    ServiceAccounts(profilescmd::ServiceAccountsCmd),
+    ServiceAccounts(service_accounts::ServiceAccountsCmd),
     /// AI apps connected through MCP, and their OAuth clients.
     #[command(subcommand)]
     Connectors(admincmd::ConnectorsCmd),
@@ -157,7 +158,7 @@ pub enum Cmd {
     Packages(admincmd::PackagesCmd),
     /// Open terminal and exec sessions: list them, or end one.
     #[command(subcommand)]
-    Sessions(termcmd::SessionsCmd),
+    Sessions(sessions::SessionsCmd),
     /// This machine's record of forge commands and their output: list, follow, show, open as a page.
     History(history::HistoryArgs),
     /// Update this CLI to the latest signed release.
@@ -179,7 +180,7 @@ pub enum Cmd {
     },
     /// Any API operation, from the server's OpenAPI document (`forge api operations`).
     #[command(subcommand)]
-    Api(apicmd::ApiCmd),
+    Api(api::ApiCmd),
     /// Print a shell completion script (bash, zsh, fish, powershell, elvish).
     Completion { shell: clap_complete::Shell },
     /// Describe every command and argument as JSON (for scripts and LLM agents).

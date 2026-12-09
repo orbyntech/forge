@@ -16,46 +16,26 @@
 )]
 
 mod admincmd;
-mod agentscmd;
-mod alertscmd;
-mod alerttemplates;
 mod api;
-mod apicmd;
 mod appspec;
 mod cli;
-mod cmds;
-mod containercmd;
+mod commands;
 mod creds;
 mod ctx;
-mod deploycmd;
-mod dockercmd;
 #[cfg(test)]
 mod docs_sync;
 mod encode;
 mod error;
-mod filescmd;
 mod history;
-mod ingresscmd;
 mod login;
-mod logscmd;
-mod networkcmd;
-mod notifycmd;
 mod out;
 mod parity;
-mod profilescmd;
-mod projectcmd;
 #[cfg(test)]
 mod queryparity;
 mod rescmd;
 mod schemacheck;
-mod servicefilecmd;
-mod silencecmd;
-mod stackdoccmd;
-mod swarmcmd;
-mod termcmd;
+mod support;
 mod tunnel_direct;
-mod tunnelcmd;
-mod updatecmd;
 
 /// Version of this build: `FORGE_BUILD_VERSION` at compile time (releases and
 /// local test feeds), otherwise the crate version. `forge update` compares it.
