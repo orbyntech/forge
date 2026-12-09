@@ -245,7 +245,7 @@ fn worker(args: &[String], confined: &mut Option<String>) -> AgentResult<Value> 
 
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
 
-    rt.block_on(super::run_local(op))
+    Ok(rt.block_on(super::run_local(op))?)
 }
 
 /// Refuses to run unless every user and group id of this process is the

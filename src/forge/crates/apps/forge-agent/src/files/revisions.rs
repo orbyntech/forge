@@ -4,9 +4,10 @@ use base64::Engine as _;
 use forge_core::files::{FilePath, MAX_REVISIONS};
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
-
-use super::{FileIo, FilesError, Fs, Ops, REVISION_DAYS, b64, c, copy_file, hex, now_ms, random_id, read_range, with};
+use super::{
+    FileIo, FilesError, FilesResult, Fs, OpError, Ops, REVISION_DAYS, b64, c, copy_file, hex, now_ms, random_id,
+    read_range, with,
+};
 
 impl<'a, F: Fs> Ops<'a, F> {
     /// Directory in the revision store for one file of one root.
@@ -14,12 +15,12 @@ impl<'a, F: Fs> Ops<'a, F> {
         hex(ring::digest::digest(&ring::digest::SHA256, self.lock_key(path).as_bytes()).as_ref())
     }
 
-    pub(super) fn save_revision(&self, path: &FilePath) -> AgentResult<()> {
+    pub(super) fn save_revision(&self, path: &FilePath) -> FilesResult<()> {
         let store = self.fs.store("revisions")?;
         let key = self.revision_key(path);
         match store.mkdir(std::slice::from_ref(&key)) {
             Ok(()) | Err(FilesError::DestinationExists) => {}
-            Err(e) => return Err(AgentError::from(e)),
+            Err(e) => return Err(e),
         }
 
         copy_file(
@@ -43,7 +44,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         Ok(())
     }
 
-    pub(super) fn revisions(&self, path: &FilePath) -> AgentResult<Value> {
+    pub(super) fn revisions(&self, path: &FilePath) -> FilesResult<Value> {
         if self.container {
             return Ok(json!({ "path": path.to_string(), "revisions": [] }));
         }
@@ -64,11 +65,9 @@ impl<'a, F: Fs> Ops<'a, F> {
         Ok(json!({ "path": path.to_string(), "revisions": revs }))
     }
 
-    pub(super) fn revision_read(&self, path: &FilePath, rev: &str, offset: u64, length: u32) -> AgentResult<Value> {
+    pub(super) fn revision_read(&self, path: &FilePath, rev: &str, offset: u64, length: u32) -> FilesResult<Value> {
         let store = self.fs.store("revisions")?;
-        let f = store
-            .open_read(&with(&[self.revision_key(path)], rev))
-            .map_err(|_| AgentError::not_found("that revision does not exist"))?;
+        let f = store.open_read(&with(&[self.revision_key(path)], rev)).map_err(|_| OpError::NoSuchRevision)?;
         let m = f.meta()?;
         let data = read_range(&f, offset, m.size.saturating_sub(offset).min(u64::from(length)))?;
 

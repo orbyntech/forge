@@ -7,7 +7,7 @@ use crate::error::{AgentError, AgentResult};
 
 #[cfg(target_os = "linux")]
 use super::app_worker;
-use super::{OS, Ops, Root};
+use super::{FilesResult, OS, OpError, Ops, Root};
 
 /// Searches running on this node at once.
 const MAX_SEARCHES: usize = 2;
@@ -21,14 +21,14 @@ impl SearchSlot {
         &N
     }
 
-    pub(super) fn take() -> AgentResult<Self> {
+    pub(super) fn take() -> FilesResult<Self> {
         use std::sync::atomic::Ordering;
         let n = Self::count();
         let mut cur = n.load(Ordering::Acquire);
 
         loop {
             if cur >= MAX_SEARCHES {
-                return Err(AgentError::busy("the node is busy with other searches; try again shortly"));
+                return Err(OpError::SearchesBusy.into());
             }
 
             match n.compare_exchange(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire) {
@@ -57,7 +57,7 @@ fn lower_priority() {
 
 /// Runs a search on its own low-priority thread, so it neither slows
 /// management commands nor leaves a pool thread at low priority.
-async fn run_search(op: FileOp) -> AgentResult<Value> {
+async fn run_search(op: FileOp) -> FilesResult<Value> {
     let slot = SearchSlot::take()?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
@@ -68,21 +68,25 @@ async fn run_search(op: FileOp) -> AgentResult<Value> {
             let r = Root::open(op.root(), None).and_then(|root| Ops::new(&root, op.root(), false).run(&op));
             let _ = tx.send(r);
         })
-        .map_err(|e| AgentError::failed(format!("cannot start the search: {e}")))?;
+        .map_err(OpError::SearchStart)?;
 
-    rx.await.map_err(|_| AgentError::failed("the search stopped unexpectedly"))?
+    Ok(rx.await.map_err(|_| OpError::SearchStopped)??)
 }
 
 /// Runs one operation against this node's filesystem.
 pub async fn run_async(op: FileOp) -> AgentResult<Value> {
-    op.validate().map_err(AgentError::Invalid)?;
+    run_op(op).await.map_err(AgentError::from)
+}
+
+async fn run_op(op: FileOp) -> FilesResult<Value> {
+    op.validate().map_err(OpError::Rejected)?;
 
     // D-083: an app's folder is worked on as the app's account. A plain
     // directory on an app's folder (from an older control plane) is treated
     // as that app's root; one around or inside app folders is refused.
     let op = match op.root().clone() {
         RootSpec::Dir { .. } if OS == NodeOs::Linux => {
-            let spec = op.root().clone().for_linux_apps().map_err(AgentError::Invalid)?;
+            let spec = op.root().clone().for_linux_apps().map_err(OpError::Rejected)?;
             op.with_root(spec)
         }
         _ => op,
@@ -90,9 +94,9 @@ pub async fn run_async(op: FileOp) -> AgentResult<Value> {
 
     if matches!(op.root(), RootSpec::App { .. }) {
         #[cfg(target_os = "linux")]
-        return app_worker::run(op).await;
+        return Ok(app_worker::run(op).await?);
         #[cfg(not(target_os = "linux"))]
-        return Err(AgentError::unsupported("app roots need a Linux node"));
+        return Err(OpError::AppRootsNeedLinux.into());
     }
 
     run_local(op).await
@@ -100,7 +104,7 @@ pub async fn run_async(op: FileOp) -> AgentResult<Value> {
 
 /// Runs one validated operation in this process, as whoever runs it: root
 /// in the helper, or an app's account in its file worker.
-pub(crate) async fn run_local(op: FileOp) -> AgentResult<Value> {
+pub(crate) async fn run_local(op: FileOp) -> FilesResult<Value> {
     if matches!(op, FileOp::Search { .. }) && !matches!(op.root(), RootSpec::Container { .. }) {
         return run_search(op).await;
     }
@@ -116,45 +120,43 @@ pub(crate) async fn run_local(op: FileOp) -> AgentResult<Value> {
         Ops::new(&root, op.root(), pid.is_some()).run(&op)
     })
     .await
-    .map_err(|_| AgentError::failed("file operation panicked"))?;
+    .map_err(|_| OpError::Panicked)?;
 
     // A container replaced or restarted while the operation ran: say so
     // rather than report a result from another process's filesystem.
     if let (Some(before), RootSpec::Container { container, .. }) = (pid, &spec)
         && container_pid(container).await.ok() != Some(before)
     {
-        return Err(AgentError::failed(
-            "the container was restarted or replaced during the operation; check the result and retry",
-        ));
+        return Err(OpError::ContainerRestarted.into());
     }
 
-    result
+    Ok(result?)
 }
 
 /// Container roots need Docker on a Linux node.
 #[cfg(not(unix))]
-async fn container_pid(_id: &str) -> AgentResult<u32> {
-    Err(AgentError::unsupported("container files are not supported on Windows nodes"))
+async fn container_pid(_id: &str) -> FilesResult<u32> {
+    Err(OpError::ContainersNeedLinux.into())
 }
 
 /// The init process of a running container, by exact id.
 #[cfg(unix)]
-async fn container_pid(id: &str) -> AgentResult<u32> {
+async fn container_pid(id: &str) -> FilesResult<u32> {
     let v = crate::docker::api("GET", &format!("/containers/{id}/json"), None, std::time::Duration::from_secs(10))
         .await?
-        .ok_or_else(|| AgentError::not_found("the container was not found"))?;
+        .ok_or(OpError::ContainerNotFound)?;
 
     if v["Id"].as_str() != Some(id) {
-        return Err(AgentError::failed("the container was replaced; reopen it"));
+        return Err(OpError::ContainerReplaced.into());
     }
 
     if v.pointer("/State/Running").and_then(Value::as_bool) != Some(true) {
-        return Err(AgentError::failed("the container is not running; start it to browse its files"));
+        return Err(OpError::ContainerStopped.into());
     }
 
     v.pointer("/State/Pid")
         .and_then(Value::as_u64)
         .and_then(|p| u32::try_from(p).ok())
         .filter(|p| *p > 0)
-        .ok_or_else(|| AgentError::failed("the container has no running process"))
+        .ok_or_else(|| OpError::ContainerNoProcess.into())
 }

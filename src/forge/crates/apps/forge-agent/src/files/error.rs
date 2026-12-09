@@ -13,7 +13,10 @@ use std::io;
 use forge_core::files::ARCHIVE_MAX_ENTRIES;
 use zip::result::ZipError;
 
+pub(crate) use self::op::OpError;
 use crate::error::AgentError;
+
+mod op;
 
 /// A refused or failed file explorer operation on this node.
 #[derive(Debug, thiserror::Error)]
@@ -109,6 +112,12 @@ pub(crate) enum FilesError {
     /// A file or stream error without a path.
     #[error(transparent)]
     Io(#[from] io::Error),
+    /// A JSON value did not encode or decode.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// A condition of the operations themselves.
+    #[error(transparent)]
+    Op(#[from] OpError),
     /// A zip writer error.
     #[error(transparent)]
     Zip(#[from] ZipError),
@@ -132,6 +141,8 @@ impl From<FilesError> for AgentError {
             F::Agent(e) => e,
             F::Io(e) => Self::Io(e),
             F::Zip(e) => Self::Zip(e),
+            F::Json(e) => Self::Json(e),
+            F::Op(e) => e.into(),
             F::Protected { .. } | F::ProtectedWithin { .. } => Self::Denied(text),
             F::LinkOrNotFolder { .. } => Self::Invalid(text),
             F::DestinationExists | F::ExtractDestinationExists | F::EntryTwice { .. } | F::ArchiveExists => {

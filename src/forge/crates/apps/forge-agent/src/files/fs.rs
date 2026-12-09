@@ -4,7 +4,7 @@ use forge_core::files::EntryKind;
 
 use crate::error::{AgentError, AgentResult};
 
-use super::FilesResult;
+use super::{FilesError, FilesResult};
 
 /// Metadata of one entry as the backends report it (links not followed).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -50,14 +50,20 @@ impl From<Kind> for EntryKind {
 /// Why an upload commit failed, and whether its partial file stays.
 pub(super) enum CommitError {
     /// The client can resume or commit again: the partial file is kept.
-    Resumable(AgentError),
+    Resumable(FilesError),
     /// Anything else: the partial file is removed (F-08).
-    Final(AgentError),
+    Final(FilesError),
+}
+
+impl From<FilesError> for CommitError {
+    fn from(e: FilesError) -> Self {
+        Self::Final(e)
+    }
 }
 
 impl From<AgentError> for CommitError {
     fn from(e: AgentError) -> Self {
-        Self::Final(e)
+        Self::Final(e.into())
     }
 }
 

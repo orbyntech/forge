@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use crate::error::{AgentError, AgentResult};
 
 use super::{
-    Budget, FileIo, FilesError, Fs, Kind, Meta, OS, PathLock, b64, c, copy_tree, entry, manage, not_a_folder,
-    protected, protected_tree, read_range, remove_tree, search, sha256_of, with,
+    Budget, FileIo, FilesError, FilesResult, Fs, Kind, Meta, OS, OpError, PathLock, b64, c, copy_tree, entry, manage,
+    not_a_folder, protected, protected_tree, read_range, remove_tree, search, sha256_of, with,
 };
 
 /// Operations over one opened root.
@@ -24,7 +24,12 @@ impl<'a, F: Fs> Ops<'a, F> {
         Self { fs, spec, container }
     }
 
+    /// Runs one operation; the error is the one the control plane sees.
     pub(crate) fn run(&self, op: &FileOp) -> AgentResult<Value> {
+        self.op(op).map_err(AgentError::from)
+    }
+
+    fn op(&self, op: &FileOp) -> FilesResult<Value> {
         for p in op.paths() {
             protected(self.spec, p)?;
         }
@@ -44,7 +49,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             FileOp::Read { path, offset, length, version, .. } => {
                 let (f, m) = self.open_regular(c(path))?;
                 if version.as_ref().is_some_and(|x| *x != m.version) {
-                    return Err(AgentError::failed("source changed: the file was modified or replaced"));
+                    return Err(OpError::VersionChanged.into());
                 }
 
                 let data = read_range(&f, *offset, m.size.saturating_sub(*offset).min(u64::from(*length)))?;
@@ -97,31 +102,23 @@ impl<'a, F: Fs> Ops<'a, F> {
             FileOp::Search { path, spec, .. } => search::run(self.fs, self.spec, path, spec),
             FileOp::SetPermissions { path, mode, recursive, dry_run, .. } => {
                 if !manage::supports_permissions(self.spec) {
-                    return Err(AgentError::failed(
-                        "permissions can be changed on Linux node and directory roots only",
-                    ));
+                    return Err(OpError::PermissionsNeedLinux.into());
                 }
 
-                self.set_permissions(path, *mode, *recursive, *dry_run).map_err(AgentError::from)
+                self.set_permissions(path, *mode, *recursive, *dry_run)
             }
             FileOp::SetOwner { path, owner, group, recursive, dry_run, .. } => {
                 if !manage::supports_permissions(self.spec) {
-                    return Err(AgentError::failed("owners can be changed on Linux node and directory roots only"));
+                    return Err(OpError::OwnersNeedLinux.into());
                 }
 
-                self.set_owner(path, owner.as_deref(), group.as_deref(), *recursive, *dry_run).map_err(AgentError::from)
+                self.set_owner(path, owner.as_deref(), group.as_deref(), *recursive, *dry_run)
             }
-            FileOp::Acl { path, .. } => self.acl(path).map_err(AgentError::from),
-            FileOp::Compress { sources, dest, format, .. } => {
-                self.compress(sources, dest.as_ref(), *format).map_err(AgentError::from)
-            }
-            FileOp::Extract { archive, dest, replace, .. } => {
-                self.extract(archive, dest, *replace).map_err(AgentError::from)
-            }
-            FileOp::TempRead { id, offset, length, .. } => {
-                self.temp_read(id, *offset, *length).map_err(AgentError::from)
-            }
-            FileOp::TempDelete { id, .. } => self.temp_delete(id).map_err(AgentError::from),
+            FileOp::Acl { path, .. } => self.acl(path),
+            FileOp::Compress { sources, dest, format, .. } => self.compress(sources, dest.as_ref(), *format),
+            FileOp::Extract { archive, dest, replace, .. } => self.extract(archive, dest, *replace),
+            FileOp::TempRead { id, offset, length, .. } => self.temp_read(id, *offset, *length),
+            FileOp::TempDelete { id, .. } => self.temp_delete(id),
         }
     }
 
@@ -129,19 +126,19 @@ impl<'a, F: Fs> Ops<'a, F> {
         format!("{}\n{path}", serde_json::to_string(self.spec).unwrap_or_default())
     }
 
-    fn check_pair(&self, from: &[String], to: &[String]) -> AgentResult<()> {
+    fn check_pair(&self, from: &[String], to: &[String]) -> FilesResult<()> {
         protected(self.spec, &FilePath::from_components(from))?;
-        protected(self.spec, &FilePath::from_components(to)).map_err(AgentError::from)
+        protected(self.spec, &FilePath::from_components(to))
     }
 
-    fn list(&self, path: &FilePath, offset: u32, limit: u32, hidden: bool) -> AgentResult<Value> {
+    fn list(&self, path: &FilePath, offset: u32, limit: u32, hidden: bool) -> FilesResult<Value> {
         let dir = self.fs.stat(c(path))?;
         if dir.kind == Kind::Symlink {
-            return Err(AgentError::failed(format!("`{path}` is a link; Forge does not follow links")));
+            return Err(OpError::ListedLink { path: path.to_string() }.into());
         }
 
         if dir.kind != Kind::Dir {
-            return Err(AgentError::failed(format!("`{path}` is not a directory")));
+            return Err(OpError::NotADirectory { path: path.to_string() }.into());
         }
 
         let (names, skipped, truncated) = self.fs.read_dir(c(path))?;
@@ -183,18 +180,17 @@ impl<'a, F: Fs> Ops<'a, F> {
     }
 
     /// Opens a regular file, refusing hard links to protected files.
-    pub(crate) fn open_regular(&self, path: &[String]) -> AgentResult<(F::File, Meta)> {
+    pub(crate) fn open_regular(&self, path: &[String]) -> FilesResult<(F::File, Meta)> {
         let f = self.fs.open_read(path)?;
         let m = f.meta()?;
         if m.kind != Kind::File {
-            return Err(AgentError::failed(format!(
-                "`{}` is not a regular file",
-                path.last().map_or("/", String::as_str)
-            )));
+            let name = path.last().map_or("/", String::as_str).to_owned();
+
+            return Err(OpError::NotARegularFile { name }.into());
         }
 
         if m.nlink > 1 && self.fs.is_protected_inode(m.dev, m.ino) {
-            return Err(AgentError::denied("protected path (hard link to a protected file)"));
+            return Err(OpError::ProtectedHardLink.into());
         }
 
         Ok((f, m))
@@ -211,32 +207,34 @@ impl<'a, F: Fs> Ops<'a, F> {
     }
 
     /// The error for a folder that is missing below `dir`.
-    pub(crate) fn missing_folder(&self, what: &str, dir: &FilePath) -> AgentError {
+    pub(crate) fn missing_folder(&self, what: &'static str, dir: &FilePath) -> FilesError {
+        let shown = dir.to_string();
+
         match self.first_missing(dir) {
-            Some(m) if self.fs.stat(c(&m)).is_ok() => not_a_folder(&m).into(),
-            Some(m) if &m == dir => AgentError::not_found(format!("{what} {dir} does not exist")),
-            Some(m) => AgentError::not_found(format!("{what} {dir} does not exist (its parent folder {m} is missing)")),
-            None => AgentError::not_found(format!("{what} {dir} is not available")),
+            Some(m) if self.fs.stat(c(&m)).is_ok() => not_a_folder(&m),
+            Some(m) if &m == dir => OpError::FolderMissing { what, dir: shown }.into(),
+            Some(m) => OpError::FolderParentMissing { what, dir: shown, parent: m.to_string() }.into(),
+            None => OpError::FolderUnavailable { what, dir: shown }.into(),
         }
     }
 
     /// Creates `path`; with `parents`, every missing folder on the way.
-    pub(super) fn mkdir(&self, path: &FilePath, parents: bool) -> AgentResult<Value> {
+    pub(super) fn mkdir(&self, path: &FilePath, parents: bool) -> FilesResult<Value> {
         if !parents {
             if let Some(m) = self.first_missing(&path.parent()) {
                 return Err(if self.fs.stat(c(&m)).is_ok() {
-                    not_a_folder(&m).into()
+                    not_a_folder(&m)
                 } else {
-                    AgentError::not_found(format!("parent folder {m} does not exist; create it first or use `parents`"))
+                    OpError::ParentMissing { parent: m.to_string() }.into()
                 });
             }
 
             match self.fs.mkdir(c(path)) {
                 Ok(()) => {}
                 Err(FilesError::DestinationExists) => {
-                    return Err(AgentError::exists(format!("`{path}` already exists")));
+                    return Err(OpError::AlreadyExists { path: path.to_string() }.into());
                 }
-                Err(e) => return Err(AgentError::from(e)),
+                Err(e) => return Err(e),
             }
 
             self.fs.inherit_owner(c(path))?;
@@ -259,17 +257,17 @@ impl<'a, F: Fs> Ops<'a, F> {
                 }
                 Err(FilesError::DestinationExists) => {
                     if self.fs.stat(sub)?.kind != Kind::Dir {
-                        return Err(not_a_folder(&shown).into());
+                        return Err(not_a_folder(&shown));
                     }
                 }
-                Err(e) => return Err(AgentError::from(e)),
+                Err(e) => return Err(e),
             }
         }
 
         Ok(json!({ "path": path.to_string(), "created": created }))
     }
 
-    pub(super) fn rename(&self, from: &FilePath, to: &FilePath, overwrite: bool) -> AgentResult<Value> {
+    pub(super) fn rename(&self, from: &FilePath, to: &FilePath, overwrite: bool) -> FilesResult<Value> {
         let _lock = PathLock::take(self.lock_key(to))?;
         let src = self.fs.stat(c(from))?;
 
@@ -280,7 +278,7 @@ impl<'a, F: Fs> Ops<'a, F> {
                 copy_tree(self.fs, c(from), self.fs, c(to), overwrite, &mut budget, &|f, t| self.check_pair(f, t))?;
                 remove_tree(self.fs, c(from), &mut 0)?;
             }
-            Err(e) => return Err(AgentError::from(e)),
+            Err(e) => return Err(e),
         }
 
         Ok(json!({ "from": from.to_string(), "to": to.to_string(), "kind": EntryKind::from(src.kind) }))

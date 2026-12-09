@@ -31,7 +31,7 @@ impl<F: Fs> Ops<'_, F> {
 
         let parent = c(&dest.parent()).to_vec();
         if self.fs.stat(&parent).ok().map(|m| m.kind) != Some(Kind::Dir) {
-            return Err(self.missing_folder("the destination's folder", &dest.parent()).into());
+            return Err(self.missing_folder("the destination's folder", &dest.parent()));
         }
 
         let (src, am) = self.open_regular(c(archive))?;

@@ -3,15 +3,14 @@
 use forge_core::files::FilePath;
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
-
 use super::{
-    Budget, FilesError, Fs, Kind, MAX_COPY_BYTES, Ops, PathLock, TRASH_BYTES, TRASH_DAYS, TrashMeta, c, copy_tree,
-    now_ms, protected, protected_tree, random_id, read_all, remove_tree, tree_size, with, write_small,
+    Budget, FilesError, FilesResult, Fs, Kind, MAX_COPY_BYTES, OpError, Ops, PathLock, TRASH_BYTES, TRASH_DAYS,
+    TrashMeta, c, copy_tree, now_ms, protected, protected_tree, random_id, read_all, remove_tree, tree_size, with,
+    write_small,
 };
 
 impl<'a, F: Fs> Ops<'a, F> {
-    pub(super) fn delete(&self, path: &FilePath, permanent: bool) -> AgentResult<Value> {
+    pub(super) fn delete(&self, path: &FilePath, permanent: bool) -> FilesResult<Value> {
         let m = self.fs.stat(c(path))?;
 
         if permanent {
@@ -22,16 +21,16 @@ impl<'a, F: Fs> Ops<'a, F> {
         }
 
         if self.container {
-            return Err(AgentError::failed("containers have no trash; delete permanently instead"));
+            return Err(OpError::NoTrashInContainers.into());
         }
 
         let trash = self.fs.store("trash")?;
         let id = format!("{}-{}", now_ms(), random_id());
-        trash.mkdir(std::slice::from_ref(&id)).map_err(AgentError::from)?;
+        trash.mkdir(std::slice::from_ref(&id))?;
         let size = tree_size(self.fs, c(path));
         let meta =
             TrashMeta { root: self.spec.clone(), path: path.clone(), deleted_at: now_ms(), size, kind: m.kind.into() };
-        let undo = |e: AgentError| {
+        let undo = |e: FilesError| {
             let _ = remove_tree(&trash, std::slice::from_ref(&id), &mut 0);
             e
         };
@@ -42,16 +41,14 @@ impl<'a, F: Fs> Ops<'a, F> {
             Ok(()) => {}
             Err(FilesError::CrossDevice) => {
                 if size > MAX_COPY_BYTES {
-                    return Err(undo(AgentError::invalid(
-                        "too large to move to the trash from this filesystem; delete permanently instead",
-                    )));
+                    return Err(undo(OpError::TooLargeForTrash.into()));
                 }
 
                 let mut budget = Budget::new();
                 copy_tree(self.fs, c(path), &trash, &dest, false, &mut budget, &|_, _| Ok(())).map_err(undo)?;
                 remove_tree(self.fs, c(path), &mut 0)?;
             }
-            Err(e) => return Err(undo(AgentError::from(e))),
+            Err(e) => return Err(undo(e)),
         }
 
         prune_trash(&trash);
@@ -70,7 +67,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             .collect()
     }
 
-    pub(super) fn trash_list(&self) -> AgentResult<Value> {
+    pub(super) fn trash_list(&self) -> FilesResult<Value> {
         if self.container {
             return Ok(json!({ "entries": [] }));
         }
@@ -86,17 +83,14 @@ impl<'a, F: Fs> Ops<'a, F> {
         Ok(json!({ "entries": entries }))
     }
 
-    pub(super) fn trash_restore(&self, id: &str, overwrite: bool) -> AgentResult<Value> {
+    pub(super) fn trash_restore(&self, id: &str, overwrite: bool) -> FilesResult<Value> {
         let trash = self.fs.store("trash")?;
-        let (_, meta) = self
-            .trash_entries(&trash)
-            .into_iter()
-            .find(|(i, _)| i == id)
-            .ok_or_else(|| AgentError::not_found("that trash entry does not exist for this root"))?;
+        let (_, meta) =
+            self.trash_entries(&trash).into_iter().find(|(i, _)| i == id).ok_or(OpError::NoSuchTrashEntry)?;
         protected_tree(self.spec, &meta.path)?;
         let parent = self.fs.stat(c(&meta.path.parent()));
         if parent.ok().map(|m| m.kind) != Some(Kind::Dir) {
-            return Err(AgentError::not_found("the original folder no longer exists; recreate it first"));
+            return Err(OpError::OriginalFolderGone.into());
         }
 
         let item = with(&[id.to_owned()], "item");
@@ -107,13 +101,13 @@ impl<'a, F: Fs> Ops<'a, F> {
             Err(FilesError::CrossDevice) => {
                 let mut budget = Budget::new();
                 copy_tree(&trash, &item, self.fs, c(&meta.path), overwrite, &mut budget, &|_, t| {
-                    protected(self.spec, &FilePath::from_components(t)).map_err(AgentError::from)
+                    protected(self.spec, &FilePath::from_components(t))
                 })?;
             }
             Err(FilesError::DestinationExists) => {
-                return Err(AgentError::exists("something now exists at the original path"));
+                return Err(OpError::RestoreTargetExists.into());
             }
-            Err(e) => return Err(AgentError::from(e)),
+            Err(e) => return Err(e),
         }
 
         remove_tree(&trash, &[id.to_owned()], &mut 0)?;
@@ -121,7 +115,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         Ok(json!({ "path": meta.path.to_string(), "restored": true }))
     }
 
-    pub(super) fn trash_purge(&self, id: Option<&str>) -> AgentResult<Value> {
+    pub(super) fn trash_purge(&self, id: Option<&str>) -> FilesResult<Value> {
         let trash = self.fs.store("trash")?;
         let mut purged = 0usize;
 
@@ -133,7 +127,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         }
 
         if id.is_some() && purged == 0 {
-            return Err(AgentError::not_found("that trash entry does not exist for this root"));
+            return Err(OpError::NoSuchTrashEntry.into());
         }
 
         Ok(json!({ "purged": purged }))

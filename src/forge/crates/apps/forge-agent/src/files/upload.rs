@@ -4,10 +4,9 @@ use base64::Engine as _;
 use forge_core::files::{EDITABLE_BYTES, FilePath, Overwrite, UPLOAD_PREFIX};
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
-
 use super::{
-    CommitError, FileIo, FilesError, Fs, Kind, Meta, Ops, PathLock, b64, c, sha256_of, sweep_stale_parts, with,
+    CommitError, FileIo, FilesError, FilesResult, Fs, Kind, Meta, OpError, Ops, PathLock, b64, c, sha256_of,
+    sweep_stale_parts, with,
 };
 
 impl<'a, F: Fs> Ops<'a, F> {
@@ -16,8 +15,8 @@ impl<'a, F: Fs> Ops<'a, F> {
         with(c(&path.parent()), format!("{UPLOAD_PREFIX}{upload}.part"))
     }
 
-    pub(super) fn chunk(&self, path: &FilePath, upload: &str, offset: u64, data_b64: &str) -> AgentResult<Value> {
-        let data = b64().decode(data_b64).map_err(|_| AgentError::failed("chunk is not valid base64"))?;
+    pub(super) fn chunk(&self, path: &FilePath, upload: &str, offset: u64, data_b64: &str) -> FilesResult<Value> {
+        let data = b64().decode(data_b64).map_err(|_| OpError::BadChunk)?;
 
         if !matches!(self.fs.stat(c(&path.parent())), Ok(m) if m.kind == Kind::Dir) {
             return Err(self.missing_folder("the destination folder", &path.parent()));
@@ -29,10 +28,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             sweep_stale_parts(self.fs, c(&path.parent()));
             self.fs.open_write(&tmp, true, true)?
         } else {
-            let f = self
-                .fs
-                .open_write(&tmp, false, false)
-                .map_err(|_| AgentError::not_found("the upload was not started or has expired"))?;
+            let f = self.fs.open_write(&tmp, false, false).map_err(|_| OpError::UploadGone)?;
             let have = f.meta()?.size;
             if have == offset + data.len() as u64 {
                 // A retried chunk that was already written.
@@ -40,7 +36,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             }
 
             if have != offset {
-                return Err(AgentError::failed(format!("upload is at byte {have}, not {offset}; resume from there")));
+                return Err(OpError::UploadOffset { have, offset }.into());
             }
 
             f
@@ -52,7 +48,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             drop(f);
             let _ = self.fs.remove_file(&tmp);
 
-            return Err(e);
+            return Err(e.into());
         }
 
         Ok(json!({ "received": offset + data.len() as u64 }))
@@ -72,7 +68,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         size: u64,
         sha256: &str,
         overwrite: &Overwrite,
-    ) -> AgentResult<Value> {
+    ) -> FilesResult<Value> {
         let _lock = PathLock::take(self.lock_key(path))?;
 
         match self.commit_locked(path, upload, size, sha256, overwrite) {
@@ -95,43 +91,31 @@ impl<'a, F: Fs> Ops<'a, F> {
         overwrite: &Overwrite,
     ) -> Result<Value, CommitError> {
         let tmp = Self::partial(path, upload);
-        let f = self
-            .fs
-            .open_write(&tmp, false, false)
-            .map_err(|_| CommitError::Resumable(AgentError::not_found("the upload was not started or has expired")))?;
+        let f =
+            self.fs.open_write(&tmp, false, false).map_err(|_| CommitError::Resumable(OpError::UploadGone.into()))?;
         let have = f.meta()?.size;
         if have != size {
-            let e = AgentError::invalid(format!("upload incomplete: {have} of {size} bytes received"));
-
-            return Err(CommitError::Resumable(e));
+            return Err(CommitError::Resumable(OpError::UploadIncomplete { have, size }.into()));
         }
 
         if !sha256_of(&f, size)?.eq_ignore_ascii_case(sha256) {
-            let e = AgentError::invalid("checksum mismatch: the uploaded bytes differ from the source");
-
-            return Err(CommitError::Resumable(e));
+            return Err(CommitError::Resumable(OpError::ChecksumMismatch.into()));
         }
 
         f.sync()?;
         let existing = self.fs.stat(c(path)).ok();
         match (&existing, overwrite) {
             (Some(m), _) if m.kind != Kind::File => {
-                return Err(CommitError::Final(AgentError::failed(format!(
-                    "`{path}` exists and is not a regular file"
-                ))));
+                return Err(CommitError::Final(OpError::ExistsNotAFile { path: path.to_string() }.into()));
             }
             (Some(_), Overwrite::Never) => {
-                return Err(CommitError::Final(AgentError::exists("the destination already exists")));
+                return Err(CommitError::Final(FilesError::DestinationExists));
             }
             (Some(m), Overwrite::IfVersion { version }) if &m.version != version => {
-                return Err(CommitError::Final(AgentError::failed(
-                    "source changed: the file was modified since you opened it",
-                )));
+                return Err(CommitError::Final(OpError::ChangedSinceOpened.into()));
             }
             (None, Overwrite::IfVersion { .. }) => {
-                return Err(CommitError::Final(AgentError::failed(
-                    "source changed: the file was deleted since you opened it",
-                )));
+                return Err(CommitError::Final(OpError::DeletedSinceOpened.into()));
             }
             _ => {}
         }
@@ -158,10 +142,8 @@ impl<'a, F: Fs> Ops<'a, F> {
         }
 
         self.fs.rename(&tmp, self.fs, c(path), existing.is_some()).map_err(|e| match e {
-            FilesError::DestinationExists => {
-                AgentError::exists("the destination was created by someone else meanwhile")
-            }
-            e => AgentError::from(e),
+            FilesError::DestinationExists => OpError::CreatedMeanwhile.into(),
+            e => e,
         })?;
         let m = self.fs.stat(c(path))?;
 

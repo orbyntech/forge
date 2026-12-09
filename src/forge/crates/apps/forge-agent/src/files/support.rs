@@ -6,9 +6,7 @@ use std::sync::{Mutex, OnceLock};
 use forge_core::files::{EntryKind, FileEntry, FilePath, RootSpec, UPLOAD_PREFIX};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{AgentError, AgentResult};
-
-use super::{Fs, Kind, MAX_COPY_BYTES, MAX_COPY_ENTRIES, Meta, now_ms};
+use super::{FilesResult, Fs, Kind, MAX_COPY_BYTES, MAX_COPY_ENTRIES, Meta, OpError, now_ms};
 
 /// A partial upload file not written for this long is abandoned: upload
 /// sessions expire 24 hours after they start (`forge_files::UPLOAD_TTL_MS`),
@@ -58,10 +56,10 @@ impl PathLock {
         LOCKS.get_or_init(|| Mutex::new(HashSet::new()))
     }
 
-    pub(super) fn take(key: String) -> AgentResult<Self> {
-        let mut set = Self::set().lock().map_err(|_| AgentError::failed("lock poisoned"))?;
+    pub(super) fn take(key: String) -> FilesResult<Self> {
+        let mut set = Self::set().lock().map_err(|_| OpError::LockPoisoned)?;
         if !set.insert(key.clone()) {
-            return Err(AgentError::busy("another change to this path is in progress; try again"));
+            return Err(OpError::PathBusy.into());
         }
 
         Ok(Self(key))
@@ -168,7 +166,7 @@ impl Budget {
         Self { bytes: 0, entries: 0 }
     }
 
-    pub(super) fn take(&mut self, m: &Meta) -> AgentResult<()> {
+    pub(super) fn take(&mut self, m: &Meta) -> FilesResult<()> {
         self.entries += 1;
 
         if m.kind == Kind::File {
@@ -176,7 +174,7 @@ impl Budget {
         }
 
         if self.entries > MAX_COPY_ENTRIES || self.bytes > MAX_COPY_BYTES {
-            return Err(AgentError::failed("too large to copy at once (limit: 10,000 entries or 1 GiB)"));
+            return Err(OpError::TooLargeToCopy.into());
         }
 
         Ok(())
