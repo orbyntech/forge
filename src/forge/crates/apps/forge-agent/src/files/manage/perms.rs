@@ -127,8 +127,6 @@ impl<F: Fs> Ops<'_, F> {
 
         Ok(json!({ "path": path.to_string(), "acl": text, "mode": m.mode.map(|x| format!("{:04o}", x & 0o7777)) }))
     }
-
-    // ---- archives ------------------------------------------------------------
 }
 
 /// Root kinds that hold permissions Forge may change.
