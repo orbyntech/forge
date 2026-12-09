@@ -109,7 +109,7 @@ pub(crate) async fn reapply_for_app(
     let sites = state.store.list_sites().await?;
     let mut done = Vec::new();
 
-    for mut site in sites.into_iter().filter(|s| crate::deploy::site_targets(&s.config, app)) {
+    for mut site in sites.into_iter().filter(|s| forge_catalog::ingress::site_targets(&s.config, app)) {
         let Some(by) = site
             .edge_status
             .get("_applied_by")

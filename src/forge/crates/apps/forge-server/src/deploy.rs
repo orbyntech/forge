@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_catalog::deploy::{self as cat, DeploymentDoc, Plan, PlanInput, PlanNode, RolloutPolicy, Slot};
-use forge_catalog::ingress::Target;
+use forge_catalog::ingress::site_targets;
 use forge_catalog::placement::{Candidate, Count, PlaceError, Rules, select};
 use forge_core::deploy::{
     Deployment, DeploymentKind, DeploymentRepository, DeploymentState, Release, ReleaseRepository, serving,
@@ -74,24 +74,6 @@ pub fn parse_yaml(text: &str) -> Result<Value, String> {
 pub fn read_document(yaml: &str, environment: Option<&str>) -> DomainResult<DeploymentDoc> {
     let v = parse_yaml(yaml).map_err(DomainError::Invalid)?;
     cat::parse(v, environment).map_err(|e| DomainError::Invalid(e.to_string()))
-}
-
-/// Whether a site's typed targets include `app`.
-#[must_use]
-pub fn site_targets(config: &Value, app: forge_core::ServiceId) -> bool {
-    let id = app.to_string();
-    let routes = |v: &Value| {
-        ["targets", "standby_targets"].iter().any(|k| {
-            // A missing or foreign list routes nowhere.
-            serde_json::from_value::<Vec<Target>>(v[*k].clone())
-                .unwrap_or_default()
-                .iter()
-                .any(|t| matches!(t, Target::App { service_id, .. } if *service_id == id))
-        })
-    };
-
-    // The default rule's targets, then each path rule's (D-169).
-    routes(config) || config["spec"]["rules"].as_array().is_some_and(|rules| rules.iter().any(routes))
 }
 
 fn svc_ref(id: forge_core::ServiceId) -> EntityRef {
@@ -767,14 +749,5 @@ mod tests {
         assert!(parse_yaml(&"a: 1\n".repeat(cat::MAX_DOC_BYTES)).is_err());
         let v = parse_yaml("apiVersion: forge/v1\nkind: Deployment\nflag: yes\n").unwrap();
         assert_eq!(v["flag"], "yes", "YAML 1.2: yes is a string");
-    }
-
-    #[test]
-    fn sites_route_to_a_service_through_typed_targets() {
-        let app = forge_core::ServiceId::new();
-        let cfg = json!({ "targets": [{ "kind": "app", "service_id": app.to_string(), "port": 8080 }] });
-        assert!(site_targets(&cfg, app));
-        assert!(!site_targets(&cfg, forge_core::ServiceId::new()));
-        assert!(!site_targets(&json!({}), app));
     }
 }

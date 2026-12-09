@@ -1,5 +1,7 @@
 //! Tests of the ingress profile model and its validation.
 
+use serde_json::json;
+
 use super::*;
 
 fn edges(n: usize) -> Vec<Edge> {
@@ -133,4 +135,13 @@ fn targets() {
     assert_eq!(Target::Node { server_id: "n1".into(), port: 8080 }.resolve(addr).unwrap(), "192.168.1.5:8080");
     assert!(Target::Node { server_id: "n2".into(), port: 8080 }.resolve(addr).is_err());
     assert!(Target::App { service_id: "a".into(), port: 80 }.resolve(addr).is_err());
+}
+
+#[test]
+fn sites_route_to_a_service_through_typed_targets() {
+    let app = forge_core::ServiceId::new();
+    let cfg = json!({ "targets": [{ "kind": "app", "service_id": app.to_string(), "port": 8080 }] });
+    assert!(site_targets(&cfg, app));
+    assert!(!site_targets(&cfg, forge_core::ServiceId::new()));
+    assert!(!site_targets(&json!({}), app));
 }

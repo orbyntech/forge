@@ -1,6 +1,7 @@
 //! Typed upstreams for ingress endpoints.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// A typed upstream for an ingress endpoint, resolved to `host:port` by the
 /// control plane before the site is rendered.
@@ -43,4 +44,22 @@ impl Target {
             Self::External { address } => Ok(address.clone()),
         }
     }
+}
+
+/// Whether a site's typed targets include `app`.
+#[must_use]
+pub fn site_targets(config: &Value, app: forge_core::ServiceId) -> bool {
+    let id = app.to_string();
+    let routes = |v: &Value| {
+        ["targets", "standby_targets"].iter().any(|k| {
+            // A missing or foreign list routes nowhere.
+            serde_json::from_value::<Vec<Target>>(v[*k].clone())
+                .unwrap_or_default()
+                .iter()
+                .any(|t| matches!(t, Target::App { service_id, .. } if *service_id == id))
+        })
+    };
+
+    // The default rule's targets, then each path rule's (D-169).
+    routes(config) || config["spec"]["rules"].as_array().is_some_and(|rules| rules.iter().any(routes))
 }
