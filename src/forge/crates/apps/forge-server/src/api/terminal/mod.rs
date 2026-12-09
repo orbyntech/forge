@@ -34,7 +34,7 @@
 //!
 //! The container shell runs through the agent link by default (D-114): the
 //! node's root helper starts a Docker exec with a TTY as the image's default
-//! user, and the agent relays it back ([`crate::container_exec`]). No
+//! user, and the agent relays it back ([`forge_remote::container_exec`]). No
 //! terminal account or credential is needed; the node must run Linux and an
 //! agent that reports `container_exec`. With `login=` it uses the old path
 //! instead: Forge connects over SSH as that account and runs

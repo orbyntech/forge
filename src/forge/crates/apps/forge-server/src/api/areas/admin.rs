@@ -16,8 +16,8 @@ use tokio::sync::broadcast;
 use crate::api::areas::{NodesState, SignInState, TenancyState};
 use crate::events::ServerEvent;
 use crate::platform::Platform;
-use crate::remote_sessions::RemoteSessions;
 use crate::state::AppState;
+use forge_remote::remote_sessions::RemoteSessions;
 
 /// What the administration handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]

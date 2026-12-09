@@ -152,7 +152,7 @@ pub(crate) async fn auto_endpoint(
     caller: &Caller,
     server: &forge_core::model::Server,
 ) -> ApiResult<SshEndpoint> {
-    use crate::remote_nodes::Discovery;
+    use forge_remote::remote_nodes::Discovery;
 
     let endpoint = match state.nodes.discover(caller.principal(), caller.ctx(), server).await? {
         Ok(endpoint) => endpoint,

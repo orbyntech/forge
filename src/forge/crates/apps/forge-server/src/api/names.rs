@@ -31,7 +31,7 @@ pub struct NamesQuery {
 /// when `stack` is asked for. Authorizes `view` on its environment.
 async fn stack_filter(state: &NodesArea, caller: &Caller, stack: Option<StackId>) -> ApiResult<Option<String>> {
     let Some(id) = stack else { return Ok(None) };
-    let (environment, app) = crate::names::stack_app(&*state.stacks, &*state.tenancy, id)
+    let (environment, app) = forge_nodes::names::stack_app(&*state.stacks, &*state.tenancy, id)
         .await?
         .ok_or_else(|| ApiError::not_found("stack not found"))?;
     caller.authorize(Action::View, EntityRef::new(EntityKind::Environment, environment)).await?;
@@ -40,8 +40,8 @@ async fn stack_filter(state: &NodesArea, caller: &Caller, stack: Option<StackId>
 }
 
 /// Whether a row belongs to the asked stack (every row without a filter).
-fn in_stack(r: &crate::names::NameRow, app: Option<&str>) -> bool {
-    let stack_kind = r.kind == crate::names::KIND_STACK_SERVICE || r.kind == crate::names::KIND_REPLICA;
+fn in_stack(r: &forge_nodes::names::NameRow, app: Option<&str>) -> bool {
+    let stack_kind = r.kind == forge_nodes::names::KIND_STACK_SERVICE || r.kind == forge_nodes::names::KIND_REPLICA;
 
     app.is_none_or(|a| stack_kind && r.app.as_deref() == Some(a))
 }
@@ -76,7 +76,7 @@ pub async fn list(
                 "server_id": s.id,
                 "label": l.map(|l| l.label.clone()),
                 "label_set": l.is_some_and(|l| l.explicit),
-                "name": crate::names::node_name(&fleet, s.id).map(|r| r.name.clone()),
+                "name": forge_nodes::names::node_name(&fleet, s.id).map(|r| r.name.clone()),
                 "sync": state.names.node_sync(s.id),
             }));
         }
@@ -135,7 +135,7 @@ pub async fn of_node(state: &NodesArea, server: &forge_core::model::Server) -> V
     json!({
         "label": l.map(|l| l.label.clone()),
         "label_set": l.is_some_and(|l| l.explicit),
-        "name": crate::names::node_name(&fleet, server.id).map(|r| r.name.clone()),
+        "name": forge_nodes::names::node_name(&fleet, server.id).map(|r| r.name.clone()),
         "sync": state.names.node_sync(server.id),
     })
 }

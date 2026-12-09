@@ -10,7 +10,7 @@ use forge_core::{EntityKind, EntityRef, EnvironmentId, ServerId, StackId};
 use crate::api::areas::StacksArea;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::stacks::{Deps, Plan, ns_slug, plan};
+use forge_stacks::stacks::{Deps, Plan, ns_slug, plan};
 
 /// A 500 whose message is `e`, shown to the client.
 pub(crate) fn internal_with_detail(e: impl std::fmt::Display) -> ApiError {
@@ -83,9 +83,9 @@ pub(crate) async fn swarm_plan(
         return Ok(None);
     }
 
-    let draft = crate::swarm_stacks::Draft { environment, name, content, env: env.clone() };
+    let draft = forge_stacks::swarm_stacks::Draft { environment, name, content, env: env.clone() };
     let p = state.swarm_stacks.prepare_draft(draft, true, &caller.principal().to_string()).await?;
-    let tree = crate::stacks::parse_compose(content).map_err(ApiError::bad_request)?;
+    let tree = forge_stacks::stacks::parse_compose(content).map_err(ApiError::bad_request)?;
 
     Ok(Some(Plan { tree, interpolated: p.part.compose, nodes: Vec::new(), report: p.report }))
 }

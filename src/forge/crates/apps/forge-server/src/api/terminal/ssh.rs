@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::api::areas::RemoteState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::remote_nodes::Candidate;
+use forge_remote::remote_nodes::Candidate;
 
 /// Certificates outlive the handshake only briefly; the session itself is
 /// bounded by the idle timeout.

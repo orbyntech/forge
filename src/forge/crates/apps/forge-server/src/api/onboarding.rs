@@ -61,7 +61,7 @@ fn consoles() -> &'static Mutex<HashMap<String, Console>> {
 }
 
 /// Shows a job's new lines in its live console (the onboarding job's
-/// [`crate::jobs::node_bootstrap::OnboardingConsole`]).
+/// [`forge_nodes::jobs::node_bootstrap::OnboardingConsole`]).
 pub fn push_job(id: JobId, step: &str, lines: &[String], t: u64) {
     push(&job_key(id), step, lines, t);
 }
@@ -212,8 +212,10 @@ pub async fn list(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) -
     let since = state.clock.now().0 - 24 * 3_600_000;
     let jobs = state.store.list_jobs(&JobFilter { workspace_id: Some(ws), status: None, limit: 500 }).await?;
     let mut out = Vec::new();
-    let bootstrap: Vec<_> =
-        jobs.into_iter().filter(|j| j.kind == crate::jobs::node_bootstrap::KIND && j.created_at.0 >= since).collect();
+    let bootstrap: Vec<_> = jobs
+        .into_iter()
+        .filter(|j| j.kind == forge_nodes::jobs::node_bootstrap::KIND && j.created_at.0 >= since)
+        .collect();
     let refs = bootstrap.iter().map(|j| EntityRef::new(EntityKind::Job, j.id)).collect();
     let visible = caller.can_many(Action::View, refs).await;
 

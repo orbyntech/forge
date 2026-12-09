@@ -7,7 +7,7 @@ use forge_core::model::{ApiKey, Server};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::names::NameRow;
+use forge_nodes::names::NameRow;
 
 /// A node with its facts and tags; `dns` only on the single-node read.
 #[derive(Debug, Serialize)]

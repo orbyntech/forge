@@ -74,7 +74,7 @@ pub async fn create(
     };
     let items = crate::service_spec::new_vault_items(None, &input.secret_files);
     super::vault::authorize_item_names(&state, &caller, ns.workspace_id, &items, "service.create").await?;
-    apply(&state, &mut app, &crate::names::environment_slug(&ns.name), input)?;
+    apply(&state, &mut app, &forge_nodes::names::environment_slug(&ns.name), input)?;
     state.swarm.check_runtime(ns.id, app.runtime.as_str()).await?;
 
     if state.swarm.swarm_of_environment(app.environment_id).await?.is_some() {

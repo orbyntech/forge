@@ -10,7 +10,7 @@ use crate::api::areas::Remote;
 use crate::auth::{Caller, SignIn};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
-use crate::tunnels::{Limits, Refusal};
+use forge_remote::tunnels::{Limits, Refusal};
 
 /// How often a tunnel re-checks its owner's access.
 pub(crate) const RECHECK: Duration = Duration::from_secs(15);

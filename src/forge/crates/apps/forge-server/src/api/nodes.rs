@@ -16,8 +16,8 @@ use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
-use crate::install::{InstallParams, render_script};
 use crate::request_origin::{NodeUrls, RequestOrigin};
+use forge_nodes::install::{InstallParams, render_script};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ProbeRequest {
@@ -182,7 +182,7 @@ pub async fn download(
 /// `$env:FORGE_ENROLL_TOKEN` set.
 pub async fn install_ps1(State(state): State<NodesState>, origin: RequestOrigin) -> Response {
     let urls = NodeUrls::from_state(&state, &origin);
-    let body = crate::install::render_ps1(&state.dist, &urls.forge_url, &urls.agent_url);
+    let body = forge_nodes::install::render_ps1(&state.dist, &urls.forge_url, &urls.agent_url);
 
     ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], SCRIPT_CACHE_HEADERS, body).into_response()
 }

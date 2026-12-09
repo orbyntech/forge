@@ -16,12 +16,12 @@ use forge_identity::passkeys::PasskeyService;
 use crate::config::ServerConfig;
 use crate::public_address::AdminAddressSources;
 use crate::rate_limit::Windows;
-use crate::remote_sessions::RemoteSessions;
 use crate::state::AppState;
 use forge_identity::captcha::Captchas;
 use forge_identity::challenge::LoginChallenges;
 use forge_identity::password_recovery::PasswordRecovery;
 use forge_identity::throttle::LoginThrottle;
+use forge_remote::remote_sessions::RemoteSessions;
 
 /// What the sign-in handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]

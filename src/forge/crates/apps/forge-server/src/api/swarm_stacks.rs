@@ -1,6 +1,6 @@
 //! Docker Swarm beyond membership (D-171): stacks, secrets and configs,
 //! networks, advertise addresses and converting a cluster's mode. Logic lives
-//! in [`crate::swarm_stacks::SwarmStacks`]; these handlers parse, authorize,
+//! in [`forge_stacks::swarm_stacks::SwarmStacks`]; these handlers parse, authorize,
 //! call, audit and respond.
 //!
 //! * `GET  /clusters/{id}/swarm/stacks` · `GET /clusters/{id}/swarm/networks`
@@ -27,11 +27,11 @@ use super::stacks::ns_ref;
 use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::swarm_stack::{KIND, Payload, StackAction};
-use crate::node_addresses::AddressChoice;
 use crate::state::AppState;
-use crate::swarm_stacks::ConvertCheck;
 use forge_core::EntityRef;
+use forge_nodes::node_addresses::AddressChoice;
+use forge_stacks::jobs::swarm_stack::{KIND, Payload, StackAction};
+use forge_stacks::swarm_stacks::ConvertCheck;
 
 pub const AUDIT_STACK: &str = "swarm.stack";
 pub const AUDIT_STACK_SERVICE: &str = "swarm.stack.service";
@@ -294,7 +294,7 @@ pub async fn task_stats(
         .split(',')
         .map(str::trim)
         .filter(|n| !n.is_empty())
-        .take(crate::swarm_stacks::MAX_STATS_NODES)
+        .take(forge_stacks::swarm_stacks::MAX_STATS_NODES)
         .map(str::to_owned)
         .collect();
 

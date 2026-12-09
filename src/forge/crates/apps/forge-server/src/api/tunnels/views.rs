@@ -5,7 +5,7 @@ use forge_core::*;
 use serde_json::{Value, json};
 
 use crate::api::areas::Remote;
-use crate::tunnels::{Target, Tunnel};
+use forge_remote::tunnels::{Target, Tunnel};
 
 use super::*;
 

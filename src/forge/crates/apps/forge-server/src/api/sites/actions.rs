@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::agent_command::{NodeCommand, SiteCommand};
+use forge_nodes::jobs::agent_command::{NodeCommand, SiteCommand};
 
 use super::*;
 use forge_core::EntityRef;

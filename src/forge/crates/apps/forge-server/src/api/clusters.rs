@@ -186,7 +186,7 @@ pub async fn assign(
 
         if state.fabrics.get_fabric(old).await?.is_some() {
             tokio::spawn(async move {
-                let cmd = crate::jobs::agent_command::NodeCommand::Fabric {
+                let cmd = forge_nodes::jobs::agent_command::NodeCommand::Fabric {
                     op: forge_catalog::fabric::FabricOp::Remove { iface: iface.to_owned() },
                 };
 
@@ -202,7 +202,7 @@ pub async fn assign(
     // Every member of the old and the new fabric re-plans now (#24).
     if req.cluster_id != server.cluster_id {
         let affected: Vec<ClusterId> = leaving.into_iter().chain(req.cluster_id).collect();
-        super::fabric_reconcile::membership_changed(&state, &affected).await;
+        state.fabric_reconciler.membership_changed(&affected).await;
     }
 
     caller

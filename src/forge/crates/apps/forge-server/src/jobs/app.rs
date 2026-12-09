@@ -986,7 +986,7 @@ mod tests {
     #[test]
     fn the_adopted_containers_fact_is_kept() {
         let v = serde_json::json!({ forge_core::tags::ADOPTED_FACT: true });
-        let k = crate::facts::keep(&v);
+        let k = forge_nodes::facts::keep(&v);
 
         assert!(agent_takes_adopted(Some(&k)).is_ok());
     }

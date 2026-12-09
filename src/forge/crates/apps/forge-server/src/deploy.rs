@@ -189,7 +189,7 @@ pub struct DeployService {
     pub releases: Arc<dyn ReleaseRepository>,
     pub deploys: Arc<dyn DeploymentRepository>,
     /// Swarm clusters plan their rollouts differently (D-156).
-    pub swarm: Arc<crate::swarm::SwarmService>,
+    pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -209,7 +209,7 @@ impl DeployService {
             .list_environments(ws, None)
             .await?
             .into_iter()
-            .find(|n| crate::names::environment_slug(&n.name) == *env_slug)
+            .find(|n| forge_nodes::names::environment_slug(&n.name) == *env_slug)
             .ok_or_else(|| DomainError::NotFound(format!("environment `{env_slug}`")))?;
         let existing = self.apps.list_services(Some(ns.id)).await?.into_iter().find(|a| a.name == doc.metadata.name);
         let runtime = runtime_name(doc.spec.runtime);
@@ -243,7 +243,7 @@ impl DeployService {
         });
         let artifact = doc.spec.artifact.resolve(doc.spec.runtime).map_err(|e| DomainError::Invalid(e.to_string()))?;
         let policy = doc.policy().map_err(|e| DomainError::Invalid(e.to_string()))?;
-        let spec = release_spec(doc, &crate::names::environment_slug(&ns.name), &artifact, existing.as_ref())?;
+        let spec = release_spec(doc, &forge_nodes::names::environment_slug(&ns.name), &artifact, existing.as_ref())?;
         let env = release_env(doc, existing.as_ref())?;
         let release = Release {
             id: ReleaseId::new(),

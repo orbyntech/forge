@@ -149,7 +149,7 @@ pub async fn apply(
         return Err(ApiError::bad_request("agents: `rollout` or `none`"));
     }
 
-    if batch == 0 || batch > crate::jobs::agent_rollout::MAX_BATCH {
+    if batch == 0 || batch > forge_nodes::jobs::agent_rollout::MAX_BATCH {
         return Err(ApiError::bad_request("batch: 1 to 100 nodes"));
     }
 

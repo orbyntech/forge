@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::api::areas::RemoteState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::remote_sessions::Entry;
+use forge_remote::remote_sessions::Entry;
 
 fn view(id: &str, e: &Entry) -> Value {
     json!({

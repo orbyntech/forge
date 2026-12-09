@@ -47,8 +47,8 @@ pub struct Platform {
 impl Platform {
     /// Collects node facts through this control plane's agent link.
     #[must_use]
-    pub fn facts_collector(&self) -> crate::facts::FactsCollector {
-        crate::facts::FactsCollector {
+    pub fn facts_collector(&self) -> forge_nodes::facts::FactsCollector {
+        forge_nodes::facts::FactsCollector {
             hub: self.hub.clone(),
             signer: self.signer.clone(),
             facts: std::sync::Arc::new(self.store.clone()),
@@ -75,7 +75,7 @@ impl Platform {
         forge_ingress::node_addresses::NodeAddresses {
             endpoints: std::sync::Arc::new(self.store.clone()),
             facts: std::sync::Arc::new(self.store.clone()),
-            live_address: crate::facts::live_address,
+            live_address: forge_nodes::facts::live_address,
         }
     }
 

@@ -24,7 +24,7 @@ pub async fn create(
     caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     check_targets_ws(&state, ws, &input).await?;
     resolve(&state, ws, &mut input).await?;
-    crate::endpoints::prepare_basic_auth(&mut input.spec, None)?;
+    forge_ingress::endpoints::prepare_basic_auth(&mut input.spec, None)?;
     check(&input)?;
     check_certificate(&state, ws, &input).await?;
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
@@ -68,7 +68,7 @@ pub async fn update(
     input.spec.name.clone_from(&site.name);
     check_targets_ws(&state, ws, &input).await?;
     resolve(&state, ws, &mut input).await?;
-    crate::endpoints::prepare_basic_auth(&mut input.spec, spec_of(&site).ok().as_ref())?;
+    forge_ingress::endpoints::prepare_basic_auth(&mut input.spec, spec_of(&site).ok().as_ref())?;
     check(&input)?;
     check_certificate(&state, ws, &input).await?;
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;

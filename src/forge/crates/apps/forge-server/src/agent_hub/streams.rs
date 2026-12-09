@@ -32,16 +32,19 @@ pub(crate) async fn tunnel(
         Err(r) => return *r,
     };
 
-    let token = headers.get(crate::tunnels::TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let token = headers.get(forge_remote::tunnels::TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
 
     let Some((tx, _tunnel)) = state.remote.tunnels.accept(&conn, from, token) else {
         return StatusCode::FORBIDDEN.into_response();
     };
 
-    let (to_node, mut rx) = mpsc::channel::<Bytes>(crate::tunnels::QUEUE);
+    let (to_node, mut rx) = mpsc::channel::<Bytes>(forge_remote::tunnels::QUEUE);
 
     if tx
-        .send(crate::tunnels::NodeStream { from_node: body.into_data_stream().map_err(Into::into).boxed(), to_node })
+        .send(forge_remote::tunnels::NodeStream {
+            from_node: body.into_data_stream().map_err(Into::into).boxed(),
+            to_node,
+        })
         .is_err()
     {
         return StatusCode::GONE.into_response();
@@ -65,16 +68,17 @@ pub(crate) async fn exec(
         Err(r) => return *r,
     };
 
-    let token = headers.get(crate::container_exec::TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let token =
+        headers.get(forge_remote::container_exec::TOKEN_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
 
     let Some(tx) = state.remote.exec_streams.accept(&session, from, token) else {
         return StatusCode::FORBIDDEN.into_response();
     };
 
-    let (to_node, mut rx) = mpsc::channel::<Bytes>(crate::container_exec::QUEUE);
+    let (to_node, mut rx) = mpsc::channel::<Bytes>(forge_remote::container_exec::QUEUE);
 
     if tx
-        .send(crate::container_exec::NodeStream {
+        .send(forge_remote::container_exec::NodeStream {
             from_node: body.into_data_stream().map_err(Into::into).boxed(),
             to_node,
         })

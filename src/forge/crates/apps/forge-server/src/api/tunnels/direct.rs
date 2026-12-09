@@ -17,8 +17,8 @@ use crate::api::areas::{Remote, RemoteState};
 use crate::auth::{Caller, SignIn};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
-use crate::tunnel_links::{DialError, DirectCertificate, DirectError};
-use crate::tunnels::Tunnel;
+use forge_remote::tunnel_links::{DialError, DirectCertificate, DirectError};
+use forge_remote::tunnels::Tunnel;
 
 use super::*;
 
@@ -109,7 +109,7 @@ pub async fn ssh_cert(
         host: endpoint.host,
         port: endpoint.port,
         host_key_fingerprint: endpoint.host_key_fingerprint,
-        user: crate::tunnel_links::TUNNEL_USER.to_owned(),
+        user: forge_remote::tunnel_links::TUNNEL_USER.to_owned(),
         dial_ip: t.target.dial_ip.clone(),
         dial_port: t.port,
         key_openssh: cert.key_openssh,

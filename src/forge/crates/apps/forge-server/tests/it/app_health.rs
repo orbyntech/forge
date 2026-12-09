@@ -853,8 +853,8 @@ async fn a_policy_with_a_remote_target_carries_the_fleets_addresses() {
     let servers = forge_core::ports::ServerRepository::list_servers(&h.app.state.store, None).await.unwrap();
     let node = servers.iter().find(|s| s.hostname == "web-1").unwrap().id;
     let db = servers.iter().find(|s| s.hostname == "db-1").unwrap().id;
-    forge_server::facts::note_address(node, "10.9.0.1".parse().unwrap());
-    forge_server::facts::note_address(db, "10.9.0.2".parse().unwrap());
+    forge_nodes::facts::note_address(node, "10.9.0.1".parse().unwrap());
+    forge_nodes::facts::note_address(db, "10.9.0.2".parse().unwrap());
     let (s, app) = admin
         .post(
             "/api/v1/services",

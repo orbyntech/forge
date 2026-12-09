@@ -58,7 +58,7 @@ pub(crate) fn audit_value(v: &impl Serialize) -> serde_json::Value {
 
 impl AgentShell {
     pub(crate) async fn run(self, mut socket: WebSocket) {
-        use crate::container_exec::{OpenRequest, ShellEnd};
+        use forge_remote::container_exec::{OpenRequest, ShellEnd};
         let resource = EntityRef::server(self.server_id);
         let workspace = Some(self.target.workspace);
 
@@ -76,10 +76,10 @@ impl AgentShell {
         let (mine, on_node) =
             self.state.remote_sessions.count_open(SHELL_KIND, self.caller.session.user.id, self.server_id);
 
-        let over = if mine > crate::container_exec::MAX_PER_USER {
-            Some(crate::remote_sessions::Refusal::PerUser(crate::container_exec::MAX_PER_USER))
-        } else if on_node > crate::container_exec::MAX_PER_NODE {
-            Some(crate::remote_sessions::Refusal::PerNode(crate::container_exec::MAX_PER_NODE))
+        let over = if mine > forge_remote::container_exec::MAX_PER_USER {
+            Some(forge_remote::remote_sessions::Refusal::PerUser(forge_remote::container_exec::MAX_PER_USER))
+        } else if on_node > forge_remote::container_exec::MAX_PER_NODE {
+            Some(forge_remote::remote_sessions::Refusal::PerNode(forge_remote::container_exec::MAX_PER_NODE))
         } else {
             None
         };

@@ -1,7 +1,7 @@
 //! Docker Swarm in Swarm clusters (D-154): the swarm, its members, and node
 //! changes. Joins and leaves are `swarm.member` jobs; node changes and token
 //! rotation run through a manager at once. Logic lives in
-//! [`crate::swarm::SwarmService`]; these handlers parse, authorize, call,
+//! [`forge_nodes::swarm::SwarmService`]; these handlers parse, authorize, call,
 //! audit and respond.
 
 use std::collections::BTreeMap;
@@ -20,10 +20,10 @@ use serde_json::{Value, json};
 use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::swarm::{InitSettings, KIND, MemberAction, Payload};
 use crate::jobs::swarm_service::ServiceAction;
-use crate::swarm::{NodeChange, SwarmView, TokenRotation};
 use forge_core::EntityRef;
+use forge_nodes::jobs::swarm::{InitSettings, KIND, MemberAction, Payload};
+use forge_nodes::swarm::{NodeChange, SwarmView, TokenRotation};
 
 pub const AUDIT_JOIN: &str = "swarm.member.join";
 pub const AUDIT_LEAVE: &str = "swarm.member.leave";

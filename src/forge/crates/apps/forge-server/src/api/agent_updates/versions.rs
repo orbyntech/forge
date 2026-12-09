@@ -6,10 +6,10 @@ use forge_core::model::AgentStatus;
 use forge_core::{Action, EntityRef, ServerId};
 use serde::Serialize;
 
-use crate::agent_update_policy::{is_ahead, is_outdated};
 use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::error::ApiResult;
+use forge_nodes::agent_update_policy::{is_ahead, is_outdated};
 
 /// One node in `GET /agents/versions`.
 #[derive(Debug, Serialize)]
@@ -28,7 +28,7 @@ pub struct AgentVersionRow {
     /// Outdated Linux node (the per-node Update button).
     pub updatable: bool,
     #[serde(flatten)]
-    pub verdict: crate::agent_update_policy::NodeVerdict,
+    pub verdict: forge_nodes::agent_update_policy::NodeVerdict,
 }
 
 /// `GET /agents/versions`.

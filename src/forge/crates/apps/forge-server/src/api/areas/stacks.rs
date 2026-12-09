@@ -18,8 +18,8 @@ use forge_secrets::Envelope;
 
 use crate::api::vault::VaultUse;
 use crate::state::AppState;
-use crate::swarm::SwarmService;
-use crate::swarm_stacks::SwarmStacks;
+use forge_nodes::swarm::SwarmService;
+use forge_stacks::swarm_stacks::SwarmStacks;
 
 /// What the stacks handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]

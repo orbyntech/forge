@@ -19,7 +19,7 @@ pub struct PlatformReach(pub Arc<Platform>);
 #[async_trait]
 impl NodeReach for PlatformReach {
     fn live_address(&self, server: ServerId) -> Option<String> {
-        crate::facts::live_address(server)
+        forge_nodes::facts::live_address(server)
     }
 
     async fn node_address(&self, server: &Server) -> String {
@@ -37,7 +37,7 @@ impl NodeReach for PlatformReach {
             principal,
             context,
             server,
-            crate::jobs::agent_command::NodeCommand::CollectFacts,
+            forge_nodes::jobs::agent_command::NodeCommand::CollectFacts,
             Duration::from_secs(20),
         )
         .await

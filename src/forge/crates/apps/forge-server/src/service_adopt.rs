@@ -27,8 +27,8 @@ use forge_secrets::Envelope;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::node_rpc::{NodeRpc, RpcError};
 use crate::service_spec::{AppInput, EnvInput};
+use forge_nodes::node_rpc::{NodeRpc, RpcError};
 
 /// Audit action of an adoption.
 pub const AUDIT_ADOPT: &str = "service.adopt";
@@ -473,7 +473,7 @@ impl AdoptService {
             &self.envelope,
             now,
             &mut service,
-            &crate::names::environment_slug(&ns.name),
+            &forge_nodes::names::environment_slug(&ns.name),
             input,
         )
         .map_err(|e| match e {

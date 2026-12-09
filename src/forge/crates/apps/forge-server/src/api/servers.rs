@@ -51,7 +51,7 @@ pub async fn list(
             continue;
         }
 
-        let facts = crate::facts::with_live(&state.telemetry, s.id, facts.get(&s.id));
+        let facts = forge_nodes::facts::with_live(&state.telemetry, s.id, facts.get(&s.id));
         out.push(ServerView { server: s, facts, tags: t, dns: None });
     }
 
@@ -68,7 +68,7 @@ pub async fn get(
     caller.authorize(Action::View, EntityRef::server(id)).await?;
     let s = state.servers.get_server(id).await?;
     let facts = state.facts.all_facts().await?;
-    let facts = crate::facts::with_live(&state.telemetry, id, facts.get(&id));
+    let facts = forge_nodes::facts::with_live(&state.telemetry, id, facts.get(&id));
     let tags = state.tags.tags_of(TagKind::Server, &id.to_string()).await?;
     let dns = Some(super::names::of_node(&state, &s).await);
 
@@ -176,7 +176,7 @@ pub async fn revoke(
 
     // The other members drop the revoked node from their peers now (#24).
     if let Some(c) = server.cluster_id {
-        super::fabric_reconcile::membership_changed(&state, &[c]).await;
+        state.fabric_reconciler.membership_changed(&[c]).await;
     }
 
     caller
@@ -215,7 +215,7 @@ pub async fn remove(
             tracing::warn!(error = ?e, cluster = %c, "could not replan the fabric after removing a node");
         }
 
-        super::fabric_reconcile::membership_changed(&state, &[c]).await;
+        state.fabric_reconciler.membership_changed(&[c]).await;
     }
 
     state.names.poke();

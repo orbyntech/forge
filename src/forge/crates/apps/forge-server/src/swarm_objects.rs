@@ -7,7 +7,7 @@ use forge_catalog::swarm::{ObjectData, SwarmOp};
 use forge_catalog::swarm_stack::{ObjectKind, SwarmObject, newest};
 use forge_core::{ClusterId, DomainError, DomainResult};
 
-use crate::swarm::SwarmService;
+use forge_nodes::swarm::SwarmService;
 
 fn invalid(msg: impl Into<String>) -> DomainError {
     DomainError::Invalid(msg.into())

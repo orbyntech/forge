@@ -5,8 +5,8 @@ use forge_core::*;
 
 use crate::api::areas::Remote;
 use crate::auth::{Caller, SignIn};
-use crate::tunnel_service::Wanted;
-use crate::tunnels::Tunnel;
+use forge_remote::tunnel_service::Wanted;
+use forge_remote::tunnels::Tunnel;
 
 use super::*;
 

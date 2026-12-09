@@ -55,7 +55,7 @@ pub async fn get(State(state): State<AdminState>, caller: Caller, Path(id): Path
 fn redact_job(mut j: Job) -> Job {
     if let Some(spec) = j.payload.pointer_mut("/command/spec") {
         let mut wrapper = serde_json::json!({ "spec": spec.take() });
-        crate::endpoints::redact(&mut wrapper);
+        forge_ingress::endpoints::redact(&mut wrapper);
         *spec = wrapper["spec"].take();
     }
 
@@ -100,7 +100,7 @@ pub struct SubmitJob {
 }
 
 /// Generic submission for job kinds that accept direct submission.
-const DIRECT_KINDS: [&str; 1] = [crate::jobs::DIAGNOSTICS_KIND];
+const DIRECT_KINDS: [&str; 1] = [forge_nodes::jobs::diagnostics::KIND];
 
 pub async fn submit(
     State(state): State<AdminState>,

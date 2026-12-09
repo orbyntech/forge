@@ -105,7 +105,7 @@ async fn onboarding_saves_the_ssh_user_once_and_audits_it() {
     let ws = h.default_org.parse().unwrap();
     let server = id.parse().unwrap();
     let save = || {
-        forge_server::jobs::node_bootstrap::save_onboarding_login(
+        forge_nodes::jobs::node_bootstrap::save_onboarding_login(
             &state.store,
             state.audit.as_ref(),
             &who,

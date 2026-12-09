@@ -59,7 +59,7 @@ pub async fn console_urls(
     let mut out = Vec::new();
 
     for i in instances {
-        let host = match crate::facts::node_address(&state.store, i.server_id).await? {
+        let host = match forge_nodes::facts::node_address(&state.store, i.server_id).await? {
             Some(a) => a,
             None => ServerRepository::get_server(&state.store, i.server_id).await?.hostname,
         };

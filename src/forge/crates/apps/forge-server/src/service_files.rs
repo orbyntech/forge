@@ -179,7 +179,7 @@ pub struct ServiceFiles {
     /// Live node totals (memory, CPUs) for reservations.
     pub telemetry: Arc<forge_telemetry::metrics::Telemetry>,
     /// Swarm clusters run their services through Swarm, not files.
-    pub swarm: Arc<crate::swarm::SwarmService>,
+    pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub envelope: Envelope,
     pub clock: Arc<dyn Clock>,
     pub jobs: Arc<JobEngine>,
@@ -357,7 +357,7 @@ impl ServiceFiles {
         }
 
         Ok(Scene {
-            slug: crate::names::environment_slug(&env.name),
+            slug: forge_nodes::names::environment_slug(&env.name),
             services: self.services.list_services(Some(env.id)).await?,
             instances: self.services.list_all_instances(Some(env.id)).await?,
             env,

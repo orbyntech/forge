@@ -1,6 +1,6 @@
 //! The remote-access area's adapters over other parts of the control plane:
 //! the service-port [catalogue](crate::service_ports) and the node
-//! [labels](crate::names) that tunnel targets are chosen by.
+//! [labels](forge_nodes::names) that tunnel targets are chosen by.
 
 use std::sync::Arc;
 
@@ -40,12 +40,12 @@ impl NodeNames for StoredNodeNames {
 
         let refs: Vec<&Server> = servers.iter().collect();
 
-        Ok(crate::names::node_labels(&refs, &stored).into_iter().map(|(id, l)| (id, l.label)).collect())
+        Ok(forge_nodes::names::node_labels(&refs, &stored).into_iter().map(|(id, l)| (id, l.label)).collect())
     }
 
     async fn label(&self, ws: WorkspaceId, server: &Server) -> DomainResult<String> {
         let labels = forge_nodes::names::stored_labels(&self.0.store, ws).await.map_err(DomainError::internal)?;
 
-        Ok(labels.get(&server.id).map_or_else(|| crate::names::derived_label(server), |(l, _)| l.clone()))
+        Ok(labels.get(&server.id).map_or_else(|| forge_nodes::names::derived_label(server), |(l, _)| l.clone()))
     }
 }

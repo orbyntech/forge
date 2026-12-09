@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::api::areas::StacksState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::stacks::{open_env, plan, preview};
+use forge_stacks::stacks::{open_env, plan, preview};
 
 use super::*;
 
@@ -78,7 +78,7 @@ pub async fn get(State(state): State<StacksState>, caller: Caller, Path(id): Pat
     Ok(Json(json!({
         "stack": stack,
         "content": rev.content,
-        "dir": crate::stacks::stack_dir(stack.dir.as_deref(), &ns, &stack.name),
+        "dir": forge_stacks::stacks::stack_dir(stack.dir.as_deref(), &ns, &stack.name),
         "nodes": nodes,
         "preview": p,
     })))

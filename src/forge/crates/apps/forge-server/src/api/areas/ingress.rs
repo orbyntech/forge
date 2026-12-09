@@ -27,7 +27,7 @@ pub struct IngressArea {
     /// Opens sealed certificate keys.
     pub envelope: Envelope,
     /// Ingress endpoint checks: static roots and basic-auth users (D-169).
-    pub endpoints: Arc<crate::endpoints::EndpointService>,
+    pub endpoints: Arc<forge_ingress::endpoints::EndpointService>,
     /// Uploaded TLS certificates.
     pub certificates: Arc<Certificates>,
     /// Role bindings and the resource resolver, for the workspace-member

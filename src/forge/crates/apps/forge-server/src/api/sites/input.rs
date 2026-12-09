@@ -257,7 +257,7 @@ pub(crate) async fn authorize_static(
 
 /// A site as the console sees it: basic-auth hashes stay on the server.
 pub(crate) fn redacted(mut site: Site) -> Site {
-    crate::endpoints::redact(&mut site.config);
+    forge_ingress::endpoints::redact(&mut site.config);
     site
 }
 

@@ -76,9 +76,9 @@ pub struct DeployJob {
     /// Pause between probes and between looks at a request.
     pub tick: Duration,
     /// Rollouts in Docker Swarm clusters (D-156).
-    pub swarm: Arc<crate::swarm::SwarmService>,
+    pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub swarms: Arc<dyn forge_core::swarm::SwarmRepository>,
-    pub ops: super::node_op::NodeOps,
+    pub ops: forge_nodes::jobs::node_op::NodeOps,
     /// Credentials for private images, resolved per step (never stored).
     pub registries: Arc<crate::registries::RegistryService>,
 }

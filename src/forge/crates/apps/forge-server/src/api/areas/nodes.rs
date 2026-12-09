@@ -14,13 +14,13 @@ use forge_secrets::Envelope;
 use forge_ssh::SshUserCa;
 use tokio::sync::broadcast;
 
-use crate::agent_dist::AgentDist;
-use crate::agent_keys::AgentKeys;
 use crate::events::ServerEvent;
 use crate::platform::Platform;
 use crate::reconcile::ServiceReconciler;
 use crate::state::AppState;
-use crate::swarm::SwarmService;
+use forge_nodes::agent_dist::AgentDist;
+use forge_nodes::agent_keys::AgentKeys;
+use forge_nodes::swarm::SwarmService;
 use forge_telemetry::analytics_worker::MapsPublisher;
 use forge_telemetry::metrics::Telemetry;
 

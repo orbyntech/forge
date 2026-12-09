@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use crate::agent_hub::CommandQueue;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::agent_command::NodeCommand;
 use crate::platform::Platform;
+use forge_nodes::jobs::agent_command::NodeCommand;
 
 /// Runs one agent command as a job for a stored principal (background
 /// reconcilers) and waits up to `wait` for its result. The job
@@ -115,13 +115,13 @@ pub(crate) fn node_job_error(e: NodeJobError) -> ApiError {
 impl NodeJobs for NodeJobRunner {
     async fn run(&self, job: NodeJob) -> Result<NodeJobOutcome, NodeJobError> {
         let NodeJob { principal, context, server, command, wait, endpoint } = job;
-        crate::jobs::agent_command::parse_command(&command).map_err(NodeJobError::BadCommand)?;
+        forge_nodes::jobs::agent_command::parse_command(&command).map_err(NodeJobError::BadCommand)?;
         let node =
             self.servers.get_server(server).await.map_err(|_| DomainError::NotFound("server not found".into()))?;
         let job = self
             .jobs
             .submit(NewJob {
-                kind: crate::jobs::agent_command::KIND.into(),
+                kind: forge_nodes::jobs::agent_command::KIND.into(),
                 workspace_id: Some(node.workspace_id),
                 resource: EntityRef::server(server),
                 principal,
@@ -130,11 +130,11 @@ impl NodeJobs for NodeJobRunner {
                 payload: match endpoint {
                     Some(EndpointFlow { site, attach_certificate: true }) => json!({
                         "server_id": server, "command": command,
-                        crate::jobs::agent_command::ATTACH_CERTIFICATE: site,
-                        crate::jobs::agent_command::FROM_ENDPOINT: site,
+                        forge_nodes::jobs::agent_command::ATTACH_CERTIFICATE: site,
+                        forge_nodes::jobs::agent_command::FROM_ENDPOINT: site,
                     }),
                     Some(EndpointFlow { site, attach_certificate: false }) => {
-                        json!({ "server_id": server, "command": command, crate::jobs::agent_command::FROM_ENDPOINT: site })
+                        json!({ "server_id": server, "command": command, forge_nodes::jobs::agent_command::FROM_ENDPOINT: site })
                     }
                     None => json!({ "server_id": server, "command": command }),
                 },

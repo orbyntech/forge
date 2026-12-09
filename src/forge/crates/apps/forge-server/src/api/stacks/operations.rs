@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::stacks::{Plan, open_env};
+use forge_stacks::stacks::{Plan, open_env};
 
 use super::*;
 
@@ -23,7 +23,7 @@ pub(crate) async fn submit(state: &StacksArea, caller: &Caller, stack: &Stack, p
     Ok(state
         .jobs
         .submit(NewJob {
-            kind: crate::jobs::stack::KIND.into(),
+            kind: forge_stacks::jobs::stack::KIND.into(),
             workspace_id: Some(stack.workspace_id),
             resource: ns_ref(stack.environment_id),
             principal: caller.principal(),
@@ -116,7 +116,7 @@ pub async fn deploy(
 
     // A stack in a Swarm cluster is one `docker stack deploy` (D-171).
     if state.swarm.swarm_of_environment(stack.environment_id).await?.is_some() {
-        let action = crate::jobs::swarm_stack::StackAction::Deploy { revision };
+        let action = forge_stacks::jobs::swarm_stack::StackAction::Deploy { revision };
         return Ok((
             StatusCode::ACCEPTED,
             Json(vec![super::swarm_stacks::start(&state, &caller, &stack, action).await?]),
@@ -282,7 +282,7 @@ pub async fn down(
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
 
     if state.swarm.swarm_of_environment(stack.environment_id).await?.is_some() {
-        let action = crate::jobs::swarm_stack::StackAction::Remove;
+        let action = forge_stacks::jobs::swarm_stack::StackAction::Remove;
         return Ok((
             StatusCode::ACCEPTED,
             Json(vec![super::swarm_stacks::start(&state, &caller, &stack, action).await?]),

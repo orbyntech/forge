@@ -12,8 +12,8 @@ use crate::api::areas::RemoteState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 use crate::request_origin::RequestOrigin;
-use crate::tunnel_service::OpenError as TunnelOpenError;
-use crate::tunnels::{NewTunnel, Target};
+use forge_remote::tunnel_service::OpenError as TunnelOpenError;
+use forge_remote::tunnels::{NewTunnel, Target};
 
 use super::*;
 use forge_core::EntityRef;

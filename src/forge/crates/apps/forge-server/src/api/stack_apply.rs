@@ -31,9 +31,9 @@ use super::stacks::{
 use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::stack_rollout::{KIND as ROLLOUT_KIND, RolloutPayload};
-use crate::stack_apply::StackApplyPorts;
-use crate::stacks::{Plan, open_env, preview};
+use forge_stacks::jobs::stack_rollout::{KIND as ROLLOUT_KIND, RolloutPayload};
+use forge_stacks::stack_apply::StackApplyPorts;
+use forge_stacks::stacks::{Plan, open_env, preview};
 
 /// Audit action of a plan.
 const AUDIT_PLAN: &str = "stack.plan";
@@ -99,7 +99,7 @@ pub struct PlanView {
     pub health_timeout_s: u64,
     pub revision_next: i64,
     /// The nodes in rollout order.
-    pub nodes: Vec<crate::stacks::NodePlan>,
+    pub nodes: Vec<forge_stacks::stacks::NodePlan>,
     /// Nodes of the current revision that would be taken down.
     pub removes: Vec<ServerId>,
     pub mesh: MeshView,
@@ -148,11 +148,11 @@ fn invalid(e: impl std::fmt::Display) -> ApiError {
 /// Node ids in rollout order: the default node first, then the others in
 /// `placement.nodes` order, then the rest by name.
 fn rollout_order(plan: &Plan, default: ServerId, doc: &StackDoc) -> Vec<ServerId> {
-    let rank = |n: &crate::stacks::NodePlan| {
+    let rank = |n: &forge_stacks::stacks::NodePlan| {
         let listed = doc.spec.placement.nodes.iter().position(|x| *x == n.hostname || *x == n.server_id.to_string());
         (n.server_id != default, listed.unwrap_or(usize::MAX), n.hostname.clone())
     };
-    let mut nodes: Vec<&crate::stacks::NodePlan> = plan.nodes.iter().collect();
+    let mut nodes: Vec<&forge_stacks::stacks::NodePlan> = plan.nodes.iter().collect();
     nodes.sort_by_key(|n| rank(n));
 
     nodes.into_iter().map(|n| n.server_id).collect()
@@ -184,7 +184,8 @@ async fn prepare(
         .compose
         .or_else(|| doc.spec.compose.inline.clone())
         .ok_or_else(|| ApiError::bad_request("spec.compose.file: send the compose file's text as `compose`"))?;
-    let tree = crate::stacks::parse_compose(&compose).map_err(|e| ApiError::bad_request(format!("compose: {e}")))?;
+    let tree =
+        forge_stacks::stacks::parse_compose(&compose).map_err(|e| ApiError::bad_request(format!("compose: {e}")))?;
     doc.check_compose(&tree).map_err(invalid)?;
 
     if let Some(extra) = doc.compose_overlay(&tree).map_err(invalid)? {
@@ -228,7 +229,8 @@ async fn prepare(
 }
 
 fn view(p: &Prepared, revision_next: i64, order: RolloutOrder, health_timeout_s: u64) -> PlanView {
-    let ordered: Vec<crate::stacks::NodePlan> = p.order.iter().filter_map(|id| p.plan.node(*id).cloned()).collect();
+    let ordered: Vec<forge_stacks::stacks::NodePlan> =
+        p.order.iter().filter_map(|id| p.plan.node(*id).cloned()).collect();
     let (in_sync, not): (Vec<_>, Vec<_>) = ordered.iter().partition(|n| n.mesh_network.is_some());
 
     PlanView {

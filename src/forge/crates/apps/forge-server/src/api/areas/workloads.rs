@@ -12,7 +12,7 @@ use forge_secrets::Envelope;
 use crate::api::areas::{HealthState, NodesState, StacksState};
 use crate::platform::Platform;
 use crate::state::AppState;
-use crate::swarm::SwarmService;
+use forge_nodes::swarm::SwarmService;
 
 /// What the workloads handlers reach. Cheap to clone.
 #[derive(Debug, Clone)]

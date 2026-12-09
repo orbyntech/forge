@@ -85,7 +85,7 @@ pub(crate) async fn agent_key_upkeep(state: AppState, mut shutdown: watch::Recei
                 }
 
                 if let Some(r) = out.rotated {
-                    state.audit_system(crate::agent_keys::AUDIT_KEY_ROTATE, serde_json::json!(r)).await;
+                    state.audit_system(forge_nodes::agent_keys::AUDIT_KEY_ROTATE, serde_json::json!(r)).await;
                 }
             }
             Err(e) => tracing::warn!(error = %e, "agent key upkeep failed; trying again"),

@@ -8,8 +8,8 @@ use serde_json::json;
 
 use crate::error::ApiError;
 use crate::service_ports::ServicePort;
-use crate::tunnel_targets::TargetError;
-pub use crate::tunnel_targets::TargetSpec;
+use forge_remote::tunnel_targets::TargetError;
+pub use forge_remote::tunnel_targets::TargetSpec;
 
 impl From<TargetError> for ApiError {
     fn from(e: TargetError) -> Self {

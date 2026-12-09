@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::stacks::{ContainerForm, Plan, preview, seal_env};
+use forge_stacks::stacks::{ContainerForm, Plan, preview, seal_env};
 
 use super::*;
 

@@ -25,8 +25,8 @@ use serde_json::{Value, json};
 use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::node_logins::{MAX_LOGINS, save_login};
 use crate::state::AppState;
+use forge_nodes::node_logins::{MAX_LOGINS, save_login};
 
 pub fn routes() -> Router<AppState> {
     Router::new()

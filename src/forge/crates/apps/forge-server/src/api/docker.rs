@@ -49,8 +49,8 @@ use serde_json::{Value, json};
 use crate::api::areas::{Remote, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::docker_endpoint::{DISABLE_KIND, ENABLE_KIND};
 use crate::state::AppState;
+use forge_nodes::jobs::docker_endpoint::{DISABLE_KIND, ENABLE_KIND};
 
 /// Largest JSON body read for inspection (container create and friends).
 pub const MAX_INSPECTED: usize = 1024 * 1024;

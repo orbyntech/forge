@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::api::areas::RemoteState;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
-use crate::tunnel_service::Revoked;
+use forge_remote::tunnel_service::Revoked;
 
 use super::*;
 

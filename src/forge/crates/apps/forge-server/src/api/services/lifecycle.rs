@@ -87,7 +87,7 @@ pub async fn convert_to_stack(
             .await?;
     caller.audit(AUDIT_CONVERT, &target, Some(app.workspace_id), detail).await;
 
-    Ok((StatusCode::CREATED, Json(json!({ "stack": stack, "preview": crate::stacks::preview(&p) }))))
+    Ok((StatusCode::CREATED, Json(json!({ "stack": stack, "preview": forge_stacks::stacks::preview(&p) }))))
 }
 
 pub async fn delete(

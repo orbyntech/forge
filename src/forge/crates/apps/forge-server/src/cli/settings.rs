@@ -40,7 +40,7 @@ pub(crate) async fn allowed_hosts(config: ServerConfig, action: HostsAction) -> 
 
 /// `forge-server agent-key show|list|rotate [--now]` (D-167).
 pub(crate) async fn agent_key(config: ServerConfig, cmd: AgentKeyCmd) -> anyhow::Result<()> {
-    use forge_server::agent_keys::{
+    use forge_nodes::agent_keys::{
         AUDIT_KEY_REVOKE, AUDIT_KEY_ROTATE, AUDIT_KEY_ROTATE_REQUEST, LABEL_CURRENT, LABEL_NEXT, RotateMode,
     };
     let state = Services::build(config).await?;

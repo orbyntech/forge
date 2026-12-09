@@ -150,7 +150,7 @@ pub(super) async fn enroll(
     let account = req.terminal_account.trim();
     if !account.is_empty()
         && let Ok(Some(before)) =
-            crate::node_logins::save_login(&state.store, server_id, account, state.clock.now()).await
+            forge_nodes::node_logins::save_login(&state.store, server_id, account, state.clock.now()).await
     {
         let mut after = before.clone();
         after.push(account.to_owned());
@@ -249,7 +249,7 @@ pub(super) async fn heartbeat(
         state.publish(ServerEvent::server(server.id, AgentStatus::Online));
     }
 
-    crate::facts::note_address(server.id, peer_addr.0.ip());
+    forge_nodes::facts::note_address(server.id, peer_addr.0.ip());
 
     // The control-plane keys this agent pins: its acknowledgement of the
     // next key (D-167). Never fails the heartbeat.
@@ -266,13 +266,13 @@ pub(super) async fn heartbeat(
     if let Some(st) = &hb.stack_states {
         let (state, id, json) = (state.clone(), server.id, st.states_json.clone());
         tokio::spawn(async move {
-            let ports = crate::stack_states::StatePorts {
+            let ports = forge_stacks::stack_states::StatePorts {
                 stacks: &state.store,
                 tenancy: &state.store,
                 clock: state.clock.as_ref(),
             };
 
-            if crate::stack_states::ingest(ports, id, &json).await {
+            if forge_stacks::stack_states::ingest(ports, id, &json).await {
                 state.nodes.names.poke();
             }
         });

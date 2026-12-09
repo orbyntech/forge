@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::api::areas::IngressArea;
 use crate::auth::Caller;
 use crate::error::ApiResult;
-use crate::jobs::agent_command::NodeCommand;
+use forge_nodes::jobs::agent_command::NodeCommand;
 
 use super::EndpointFlow;
 

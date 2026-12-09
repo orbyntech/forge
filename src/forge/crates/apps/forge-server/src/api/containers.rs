@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::agent_command::{parse_command, required_action};
+use forge_nodes::jobs::agent_command::{parse_command, required_action};
 
 /// Container ids and names, as the node's helper accepts them:
 /// `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`.
@@ -53,7 +53,7 @@ pub async fn run(
         return Err(ApiError::bad_request("`reveal_env` applies to `inspect` only"));
     }
 
-    let command = crate::jobs::agent_command::NodeCommand::Container {
+    let command = forge_nodes::jobs::agent_command::NodeCommand::Container {
         op: req.op.clone(),
         id: req.id.clone(),
         image: req.image.clone(),
@@ -91,7 +91,7 @@ pub async fn run(
     let job = state
         .jobs
         .submit(NewJob {
-            kind: crate::jobs::agent_command::KIND.into(),
+            kind: forge_nodes::jobs::agent_command::KIND.into(),
             workspace_id: Some(server.workspace_id),
             resource: resource.clone(),
             principal: caller.principal(),
