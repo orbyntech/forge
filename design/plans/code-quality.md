@@ -685,6 +685,15 @@ appears once.
   crate or a module of `forge-core`. Ask before adding a crate.
 - In the CLI, treat a missing required field as an error.
 
+### Status (Dec 2026, CLI side)
+
+The CLI builds about 60 request bodies from shared `forge-api-types` structs
+(D-216), each pinned by a test first; `json!` in `forge-cli` fell from 367 to
+296. Bodies with user-typed ids wait for the maintainer
+(`refactor-parked.md`, "Track 2: R3 CLI bodies with typed ids"); bodies with
+forge-catalog types, two shapes or non-plain data are listed there too.
+Response types are not shared yet.
+
 ### Done when
 
 For the endpoint group you converted: handlers return `Json<T>`, the OpenAPI
