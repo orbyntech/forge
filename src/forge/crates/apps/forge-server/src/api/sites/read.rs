@@ -201,7 +201,7 @@ pub async fn preview(
     let mut checked = input.spec.clone();
     checked.custom.clear();
     checked.validate().map_err(ApiError::bad_request)?;
-    let r = super::routing::Resolver::new(&state.routing).await?.for_edges(&input.edges);
+    let r = forge_ingress::routing::Resolver::new(&state.routing).await?.for_edges(&input.edges);
     let mut targets = Vec::new();
 
     for (list, standby) in [(&input.targets, false), (&input.standby_targets, true)] {

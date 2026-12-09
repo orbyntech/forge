@@ -494,7 +494,7 @@ impl RolloutEffects for ApiEffects {
 
     async fn traffic(&self, app: ServiceId, copies: &[cat::Target], since: Timestamp) -> DomainResult<TrafficSample> {
         let state = self.state()?;
-        let resolver = super::routing::Resolver::new(&state.ingress.routing)
+        let resolver = forge_ingress::routing::Resolver::new(&state.ingress.routing)
             .await
             .map_err(|e| forge_core::DomainError::Internal(crate::error::ApiError::from(e).message))?;
         let slots = state.store.list_slots(app).await?;

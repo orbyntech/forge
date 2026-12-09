@@ -138,7 +138,7 @@ pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, in
         return Ok(());
     }
 
-    let r = super::routing::Resolver::new(&state.routing).await?.for_edges(&input.edges);
+    let r = forge_ingress::routing::Resolver::new(&state.routing).await?.for_edges(&input.edges);
 
     if !input.targets.is_empty() || !input.standby_targets.is_empty() {
         let (active, standby) = r.upstreams(&state.routing, &input.targets, &input.standby_targets).await?;

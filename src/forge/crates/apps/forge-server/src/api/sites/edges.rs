@@ -71,7 +71,7 @@ pub(crate) async fn refresh_upstreams(state: &IngressArea, site: &mut Site) -> A
     }
 
     let edges: Vec<String> = serde_json::from_value(site.config["edges"].clone()).unwrap_or_default();
-    let r = super::routing::Resolver::new(&state.routing).await?.for_edges(edges);
+    let r = forge_ingress::routing::Resolver::new(&state.routing).await?.for_edges(edges);
 
     if !targets.is_empty() || !standby.is_empty() {
         let resolved = r.resolve(&state.routing, &targets, &standby).await?;
@@ -183,7 +183,7 @@ pub(crate) async fn per_edge(
     edges: &[ServerId],
 ) -> ApiResult<Vec<(ServerId, SiteSpec)>> {
     let peers_of = if spec.tls == forge_catalog::sites::Tls::Acme && edges.len() > 1 {
-        let r = super::routing::Resolver::new(&state.routing).await?.for_edges(edges);
+        let r = forge_ingress::routing::Resolver::new(&state.routing).await?.for_edges(edges);
         edges.iter().map(|e| (*e, r.address_of(&e.to_string()))).collect::<Vec<_>>()
     } else {
         Vec::new()

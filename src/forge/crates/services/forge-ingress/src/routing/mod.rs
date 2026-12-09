@@ -1,6 +1,9 @@
 //! Routing: how an edge reaches a site's targets (node addresses, fabric
 //! addresses, service placements and Swarm routing meshes).
 
+mod resolver;
+mod table;
+
 use std::sync::Arc;
 
 use forge_core::deploy::DeploymentRepository;
@@ -11,6 +14,9 @@ use forge_core::ports::{
 use forge_core::swarm::SwarmRepository;
 
 use crate::node_addresses::NodeAddresses;
+
+pub use resolver::{Resolved, Resolver, Upstream, pick_address};
+pub use table::table;
 
 /// The routing ports: what a resolution pass and the cluster routing table
 /// read.
