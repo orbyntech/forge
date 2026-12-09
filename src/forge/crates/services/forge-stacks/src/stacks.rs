@@ -310,13 +310,19 @@ fn note_old_agent(node: &str) -> String {
     format!("{node}: update its agent to put services on the cluster network")
 }
 
+/// What [`decide_mesh`] knows about the node and the stack.
+#[derive(Debug, Clone, Copy)]
+pub struct MeshFlags {
+    /// The node's agent can put services on the cluster network.
+    pub capable: bool,
+    /// The stack turned the cluster network off.
+    pub stack_off: bool,
+}
+
 /// Decides a node's `mesh_network` and the note that explains a `None`.
-pub fn decide_mesh(
-    fabric: Option<&FabricNode>,
-    capable: bool,
-    stack_off: bool,
-    node: &str,
-) -> (Option<String>, Option<String>) {
+pub fn decide_mesh(fabric: Option<&FabricNode>, flags: MeshFlags, node: &str) -> (Option<String>, Option<String>) {
+    let MeshFlags { capable, stack_off } = flags;
+
     if stack_off {
         return (None, None);
     }
@@ -442,7 +448,7 @@ async fn plan_unredacted(
         let ports = cat::bind_ports(&mut bound, &internal_ip, &mut r);
         let name = server.display_name.clone().unwrap_or_else(|| server.hostname.clone());
         let caps = node_caps(deps.facts, id).await;
-        let (mesh_network, note) = decide_mesh(node_fabric, caps.mesh, stack_off, &name);
+        let (mesh_network, note) = decide_mesh(node_fabric, MeshFlags { capable: caps.mesh, stack_off }, &name);
 
         if let Some(n) = note {
             r.push("", Severity::Info, n);
@@ -980,15 +986,21 @@ mod tests {
         let up = FabricNode { ip: Some("10.64.0.2".into()), network: Some("forge-forgea1b2c3".into()) };
         let synced_without_net = FabricNode { ip: Some("10.64.0.2".into()), network: None };
 
-        assert_eq!(decide_mesh(Some(&up), true, false, "lab-b"), (Some("forge-forgea1b2c3".into()), None));
-        assert_eq!(decide_mesh(Some(&up), true, true, "lab-b"), (None, None));
-        assert_eq!(decide_mesh(None, true, false, "lab-b"), (None, Some(NOTE_NO_FABRIC.to_owned())));
         assert_eq!(
-            decide_mesh(Some(&synced_without_net), true, false, "lab-b").1.unwrap(),
+            decide_mesh(Some(&up), MeshFlags { capable: true, stack_off: false }, "lab-b"),
+            (Some("forge-forgea1b2c3".into()), None)
+        );
+        assert_eq!(decide_mesh(Some(&up), MeshFlags { capable: true, stack_off: true }, "lab-b"), (None, None));
+        assert_eq!(
+            decide_mesh(None, MeshFlags { capable: true, stack_off: false }, "lab-b"),
+            (None, Some(NOTE_NO_FABRIC.to_owned()))
+        );
+        assert_eq!(
+            decide_mesh(Some(&synced_without_net), MeshFlags { capable: true, stack_off: false }, "lab-b").1.unwrap(),
             "lab-b: cluster network not applied yet; services will join it on the next deploy after it is in sync"
         );
         assert_eq!(
-            decide_mesh(Some(&up), false, false, "lab-b"),
+            decide_mesh(Some(&up), MeshFlags { capable: false, stack_off: false }, "lab-b"),
             (None, Some("lab-b: update its agent to put services on the cluster network".to_owned()))
         );
     }
