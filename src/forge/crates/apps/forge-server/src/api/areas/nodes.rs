@@ -72,6 +72,8 @@ pub struct NodesArea {
     pub bindings: Arc<dyn forge_core::ports::RoleBindingRepository>,
     /// Resolves an entity's place in the hierarchy.
     pub resolver: Arc<dyn forge_core::ports::ResourceResolver>,
+    /// Cluster create, update and delete.
+    pub cluster_service: Arc<forge_nodes::clusters::Clusters>,
     pub audit: Arc<AuditLog>,
     pub authz: Arc<dyn forge_core::ports::Authorizer>,
     pub identity: IdentityService,

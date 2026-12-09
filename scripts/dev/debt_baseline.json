@@ -116,7 +116,7 @@
     "map_err_to_string": 7,
     "result_string": 4,
     "system_clock": 13,
-    "unwrap_or_default": 22
+    "unwrap_or_default": 23
   },
   "forge-plugin-host": {
     "allow_attributes": 1,
@@ -164,7 +164,7 @@
     "state_store_in_api": 234,
     "system_clock": 53,
     "too_many_arguments": 6,
-    "unwrap_or_default": 156
+    "unwrap_or_default": 155
   },
   "forge-ssh": {
     "allow_attributes": 1,

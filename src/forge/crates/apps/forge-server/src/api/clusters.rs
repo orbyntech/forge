@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use forge_core::model::{Cluster, ClusterMode, Server};
+use forge_core::model::{Cluster, Server};
 use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,25 +12,6 @@ use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::{ApiError, ApiResult};
-
-fn valid_cluster_name(name: &str) -> ApiResult<String> {
-    let n = name.trim();
-    let ok = !n.is_empty()
-        && n.len() <= 63
-        && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '));
-
-    if ok { Ok(n.to_owned()) } else { Err(ApiError::bad_request("cluster name: 1-63 letters, digits, space, - _ .")) }
-}
-
-async fn check_env(state: &NodesArea, workspace: WorkspaceId, env: Option<EnvironmentId>) -> ApiResult<()> {
-    if let Some(e) = env
-        && state.tenancy.get_environment(e).await?.workspace_id != workspace
-    {
-        return Err(ApiError::bad_request("environment belongs to another workspace"));
-    }
-
-    Ok(())
-}
 
 pub async fn list(
     State(state): State<NodesState>,
@@ -65,80 +46,14 @@ pub async fn list(
     Ok(Json(out))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ClusterInput {
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-    #[serde(default)]
-    #[schemars(with = "Option<String>")]
-    pub environment_id: Option<EnvironmentId>,
-    /// Up to 4 letters or digits; empty derives initials from the name.
-    #[serde(default)]
-    pub abbr: Option<String>,
-    /// Absent keeps the current image, `""` removes it, else a data URL.
-    #[serde(default)]
-    pub icon: Option<String>,
-    /// `default` or `swarm`; set at creation only. Absent means `default` on
-    /// create and "unchanged" on update.
-    #[serde(default)]
-    #[schemars(with = "Option<String>")]
-    pub mode: Option<ClusterMode>,
-}
-
-/// Largest accepted badge image (the data URL, base64 included).
-const ICON_MAX: usize = 128 * 1024;
-
-fn valid_abbr(s: &str) -> ApiResult<String> {
-    let s = s.trim().to_uppercase();
-    if s.chars().count() > 4 || !s.chars().all(|c| c.is_alphanumeric()) {
-        return Err(ApiError::bad_request("abbreviation: up to 4 letters or digits"));
-    }
-
-    Ok(s)
-}
-
-/// Accept only base64 data URLs of common image types. SVG is allowed: the UI
-/// renders badges with `<img>`, where scripts in an SVG never run.
-fn valid_icon(s: &str) -> ApiResult<Option<String>> {
-    if s.is_empty() {
-        return Ok(None);
-    }
-
-    if s.len() > ICON_MAX {
-        return Err(ApiError::bad_request("image is larger than 128 KB"));
-    }
-
-    let ok =
-        ["png", "jpeg", "webp", "gif", "svg+xml"].iter().any(|t| s.starts_with(&format!("data:image/{t};base64,")));
-    let body = s.split_once(',').map(|(_, b)| b).unwrap_or("");
-    if !ok || !body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=') {
-        return Err(ApiError::bad_request("image must be a PNG, JPEG, WebP, GIF or SVG data URL"));
-    }
-
-    Ok(Some(s.to_owned()))
-}
-
 pub async fn create(
     State(state): State<NodesState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<ClusterInput>,
+    Json(req): Json<forge_nodes::clusters::ClusterInput>,
 ) -> ApiResult<(StatusCode, Json<Cluster>)> {
     caller.authorize(Action::WorkspaceManage, EntityRef::new(EntityKind::Workspace, ws)).await?;
-    check_env(&state, ws, req.environment_id).await?;
-    let c = Cluster {
-        id: ClusterId::new(),
-        workspace_id: ws,
-        name: valid_cluster_name(&req.name)?,
-        description: req.description.chars().take(500).collect(),
-        environment_id: req.environment_id,
-        abbr: valid_abbr(req.abbr.as_deref().unwrap_or(""))?,
-        icon: valid_icon(req.icon.as_deref().unwrap_or(""))?,
-        mode: req.mode.unwrap_or_default(),
-        created_at: state.clock.now(),
-    };
-    state.clusters.create_cluster(&c).await?;
+    let c = state.cluster_service.create(ws, &req).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_CREATE,
@@ -164,28 +79,10 @@ pub async fn update(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
-    Json(req): Json<ClusterInput>,
+    Json(req): Json<forge_nodes::clusters::ClusterInput>,
 ) -> ApiResult<Json<Cluster>> {
     caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
-    let mut c = state.clusters.get_cluster(id).await?;
-    if req.mode.is_some_and(|m| m != c.mode) {
-        return Err(ApiError::bad_request("a cluster's mode cannot be changed after it is created"));
-    }
-
-    check_env(&state, c.workspace_id, req.environment_id).await?;
-    c.name = valid_cluster_name(&req.name)?;
-    c.description = req.description.chars().take(500).collect();
-    c.environment_id = req.environment_id;
-
-    if let Some(a) = &req.abbr {
-        c.abbr = valid_abbr(a)?;
-    }
-
-    if let Some(i) = &req.icon {
-        c.icon = valid_icon(i)?;
-    }
-
-    state.clusters.update_cluster(&c).await?;
+    let c = state.cluster_service.update(id, &req).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_UPDATE,
@@ -204,22 +101,7 @@ pub async fn delete(
     Path(id): Path<ClusterId>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
-    let c = state.clusters.get_cluster(id).await?;
-
-    // Environments always live in a cluster (D-056): they must move first.
-    let environments = state.tenancy.list_environments(c.workspace_id, Some(id)).await?;
-
-    if !environments.is_empty() {
-        let names: Vec<&str> = environments.iter().map(|n| n.name.as_str()).collect();
-        return Err(ApiError::conflict(format!(
-            "move this cluster's environments to another cluster first: {}",
-            names.join(", ")
-        )));
-    }
-
-    state.cluster_profiles.delete_cluster_profile(id).await?;
-    state.fabrics.delete_fabric(id).await?;
-    state.clusters.delete_cluster(id).await?;
+    let c = state.cluster_service.delete(id).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_DELETE,
@@ -266,7 +148,7 @@ pub async fn assign(
         caller.authorize(Action::ServerEnroll, EntityRef::cluster(c)).await?;
     }
 
-    check_env(&state, server.workspace_id, req.environment_id).await?;
+    state.cluster_service.check_environment(server.workspace_id, req.environment_id).await?;
 
     // Enrolling into an environment, and taking a node out of a cluster or
     // environment, need `server.enroll` there (as an enrollment token does).
@@ -387,21 +269,4 @@ async fn handover_blockers(state: &NodesArea, node: ServerId, cluster: ClusterId
         "the node is still the cluster's {}; move that role to another node first",
         roles.join(" and ")
     )))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn badge_inputs_are_validated() {
-        assert_eq!(valid_abbr(" la ").ok().as_deref(), Some("LA"));
-        assert!(valid_abbr("TOOLONG").is_err());
-        assert!(valid_abbr("A<B").is_err());
-        assert_eq!(valid_icon("").ok(), Some(None));
-        assert!(valid_icon("data:image/png;base64,iVBORw0KGgo=").is_ok());
-        assert!(valid_icon("data:text/html;base64,PGI+").is_err());
-        assert!(valid_icon("data:image/png;base64,<script>").is_err());
-        assert!(valid_icon("javascript:alert(1)").is_err());
-    }
 }

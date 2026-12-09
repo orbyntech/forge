@@ -874,6 +874,13 @@ impl Services {
             swarm_members: Arc::new(platform.store.clone()),
             bindings: Arc::new(platform.store.clone()),
             resolver: Arc::new(platform.store.clone()),
+            cluster_service: Arc::new(forge_nodes::clusters::Clusters {
+                clusters: Arc::new(platform.store.clone()),
+                cluster_profiles: Arc::new(platform.store.clone()),
+                fabrics: Arc::new(platform.store.clone()),
+                tenancy: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
             audit: audit.clone(),
             authz: authz.clone(),
             identity: identity.clone(),

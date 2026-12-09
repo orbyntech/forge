@@ -116,6 +116,15 @@ impl From<DomainError> for ApiError {
     }
 }
 
+impl From<forge_nodes::NodesError> for ApiError {
+    fn from(e: forge_nodes::NodesError) -> Self {
+        match e {
+            forge_nodes::NodesError::BadRequest(m) => Self::bad_request(m),
+            forge_nodes::NodesError::Domain(e) => e.into(),
+        }
+    }
+}
+
 impl From<forge_ingress::IngressError> for ApiError {
     fn from(e: forge_ingress::IngressError) -> Self {
         match e {

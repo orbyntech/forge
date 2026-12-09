@@ -13,8 +13,9 @@
 //! `Json<T>` answer are recorded. When the module itself defines `T` with
 //! `#[derive(… JsonSchema …)]`, the generated code asks `schemars` for its
 //! schema (`super::<module>::T`). A shared type from `forge-api-types`,
-//! written as `forge_api_types::<module>::T`, has one too; other types stay
-//! untyped.
+//! written as `forge_api_types::<module>::T`, or a service crate's input
+//! type, written as `forge_nodes::<module>::T`, has one too; other types
+//! stay untyped.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -124,6 +125,9 @@ fn has_schema(module_src: &str, name: &str) -> bool {
 /// Body types from other crates with a mirror in `api/schema_types.rs`.
 const FOREIGN_BODIES: &[&str] = &["NewGrant", "GrantChanges", "RegistrationResponse", "AssertionResponse"];
 
+/// Crates whose body types a handler may name by full path.
+const SCHEMA_CRATES: &[&str] = &["forge_api_types::", "forge_nodes::"];
+
 /// `super::<module>::T` (or `Vec<…>`) when `ty` is a type the module defines
 /// with a schema, or `super::schema_types::T` for a mirrored foreign body;
 /// `None` otherwise (untyped).
@@ -133,9 +137,10 @@ fn schema_expr(module: &str, module_src: &str, ty: &str) -> Option<String> {
         return Some(format!("super::schema_types::{last}"));
     }
 
-    // A shared API type written as `forge_api_types::<module>::T`: kept as
-    // is, so the build fails if that type has no schema.
-    if let Some(rest) = ty.strip_prefix("forge_api_types::")
+    // A shared API type written as `forge_api_types::<module>::T`, or a
+    // service crate's input type as `forge_nodes::<module>::T`: kept as is,
+    // so the build fails if that type has no schema.
+    if let Some(rest) = SCHEMA_CRATES.iter().find_map(|c| ty.strip_prefix(c))
         && let Some((m, t)) = rest.split_once("::")
         && m.chars().all(|c| c.is_ascii_lowercase() || c == '_')
         && t.chars().all(|c| c.is_alphanumeric() || c == '_')
