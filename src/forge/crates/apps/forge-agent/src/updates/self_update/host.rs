@@ -3,11 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use forge_proto::messages::RefusalCode;
 use serde_json::Value;
 
-use crate::error::{AgentError, AgentResult};
 use crate::executor::CommandError;
+use crate::updates::error::{UpdatesError, UpdatesResult};
 
 use super::*;
 
@@ -47,17 +46,17 @@ pub trait UpdateHost {
     ///
     /// # Errors
     /// When the download fails; `unsupported` without `curl`.
-    fn download(&self, url: &str, to: &Path) -> Result<(), CommandError>;
+    fn download(&self, url: &str, to: &Path) -> UpdatesResult<()>;
     /// What `<bin> --version` prints.
     ///
     /// # Errors
     /// When it does not run or fails.
-    fn report_version(&self, bin: &Path) -> AgentResult<String>;
+    fn report_version(&self, bin: &Path) -> UpdatesResult<String>;
     /// Restarts helper and agent a few seconds after this reply.
     ///
     /// # Errors
     /// When the restart cannot be scheduled.
-    fn restart(&self) -> AgentResult<()>;
+    fn restart(&self) -> UpdatesResult<()>;
     /// systemd's restart counter of the agent unit.
     fn agent_restarts(&self) -> Option<u32>;
 }
@@ -71,11 +70,11 @@ impl UpdateHost for SystemHost {
         Path::new("/run/systemd/system").exists()
     }
 
-    fn download(&self, url: &str, to: &Path) -> Result<(), CommandError> {
+    fn download(&self, url: &str, to: &Path) -> UpdatesResult<()> {
         download(url, to)
     }
 
-    fn report_version(&self, bin: &Path) -> AgentResult<String> {
+    fn report_version(&self, bin: &Path) -> UpdatesResult<String> {
         use std::io::Read as _;
 
         // A clean environment, the staging folder as working folder, and a
@@ -90,20 +89,17 @@ impl UpdateHost for SystemHost {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .map_err(|e| AgentError::failed(format!("dry run: {e}")))?;
+            .map_err(UpdatesError::DryRun)?;
         let deadline = std::time::Instant::now() + DRY_RUN_LIMIT;
 
         let status = loop {
-            match child.try_wait().map_err(|e| AgentError::failed(format!("dry run: {e}")))? {
+            match child.try_wait().map_err(UpdatesError::DryRun)? {
                 Some(st) => break st,
                 None if std::time::Instant::now() >= deadline => {
                     let _ = child.kill();
                     let _ = child.wait();
 
-                    return Err(AgentError::failed(format!(
-                        "dry run: {} did not answer within {DRY_RUN_LIMIT:?}",
-                        bin.display()
-                    )));
+                    return Err(UpdatesError::DryRunTimedOut { bin: bin.display().to_string() });
                 }
                 None => std::thread::sleep(Duration::from_millis(50)),
             }
@@ -118,11 +114,11 @@ impl UpdateHost for SystemHost {
         if status.success() {
             Ok(out)
         } else {
-            Err(AgentError::failed(format!("dry run: {} exited with {status}", bin.display())))
+            Err(UpdatesError::DryRunFailed { bin: bin.display().to_string(), status })
         }
     }
 
-    fn restart(&self) -> AgentResult<()> {
+    fn restart(&self) -> UpdatesResult<()> {
         restart_later()
     }
 
@@ -132,36 +128,36 @@ impl UpdateHost for SystemHost {
 }
 
 /// Checks the spec before anything touches the disk.
-pub fn validate(u: &UpdateSpec) -> AgentResult<()> {
+pub fn validate(u: &UpdateSpec) -> UpdatesResult<()> {
     let hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
     if !hex64(&u.agent_sha256) || !hex64(&u.helper_sha256) {
-        return Err(AgentError::invalid("invalid checksums"));
+        return Err(UpdatesError::BadChecksums);
     }
 
     if !matches!(u.arch.as_str(), "x86_64" | "aarch64") {
-        return Err(AgentError::unsupported("unsupported architecture"));
+        return Err(UpdatesError::UnsupportedArch);
     }
 
     if u.version.is_empty()
         || u.version.len() > 64
         || !u.version.bytes().all(|b| b.is_ascii_alphanumeric() || b"._+-~".contains(&b))
     {
-        return Err(AgentError::invalid("invalid version"));
+        return Err(UpdatesError::BadVersion);
     }
 
-    let base = url::Url::parse(&u.download_base).map_err(|_| AgentError::invalid("invalid download base"))?;
+    let base = url::Url::parse(&u.download_base).map_err(|_| UpdatesError::BadDownloadBase)?;
     if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() || base.query().is_some() {
-        return Err(AgentError::invalid("download base must be an http(s) URL without a query"));
+        return Err(UpdatesError::DownloadBaseNotHttp);
     }
 
     Ok(())
 }
 
-pub(crate) fn sha256_file(p: &Path) -> AgentResult<String> {
-    sha256_nofollow(p, MAX_BYTES).map(|(hex, _)| hex).map_err(|e| AgentError::io(p.display().to_string(), e))
+pub(crate) fn sha256_file(p: &Path) -> UpdatesResult<String> {
+    sha256_nofollow(p, MAX_BYTES).map(|(hex, _)| hex).map_err(|e| UpdatesError::file(p, e))
 }
 
-pub(crate) fn download(url: &str, to: &Path) -> Result<(), CommandError> {
+pub(crate) fn download(url: &str, to: &Path) -> UpdatesResult<()> {
     let out = std::process::Command::new("curl")
         .args([
             "-fsSL",
@@ -184,20 +180,18 @@ pub(crate) fn download(url: &str, to: &Path) -> Result<(), CommandError> {
         .arg(url)
         .output()
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => {
-                CommandError::refused(RefusalCode::Unsupported, "self-update needs curl on this node; install curl")
-            }
-            _ => CommandError::from(format!("curl: {e}")),
+            std::io::ErrorKind::NotFound => UpdatesError::NoCurl,
+            _ => UpdatesError::Curl(e),
         })?;
 
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("download failed: {}", String::from_utf8_lossy(&out.stderr).trim()).into())
+        Err(UpdatesError::DownloadFailed { stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned() })
     }
 }
 
-pub(crate) fn restart_later() -> AgentResult<()> {
+pub(crate) fn restart_later() -> UpdatesResult<()> {
     // After this reply: restart helper and agent outside this process.
     let out = std::process::Command::new("systemd-run")
         .args([
@@ -214,12 +208,12 @@ pub(crate) fn restart_later() -> AgentResult<()> {
             "forge-agent.service",
         ])
         .output()
-        .map_err(|e| AgentError::failed(format!("systemd-run: {e}")))?;
+        .map_err(UpdatesError::RestartSpawn)?;
 
     if out.status.success() {
         Ok(())
     } else {
-        Err(AgentError::tool(format!("systemd-run failed: {}", String::from_utf8_lossy(&out.stderr).trim())))
+        Err(UpdatesError::RestartFailed { stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned() })
     }
 }
 

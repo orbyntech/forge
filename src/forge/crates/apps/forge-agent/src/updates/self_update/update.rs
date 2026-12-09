@@ -3,33 +3,35 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use forge_proto::messages::RefusalCode;
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentResult;
 use crate::executor::CommandError;
+use crate::updates::error::{UpdatesError, UpdatesResult};
 
 use super::*;
 
 /// The version `<bin> --version` prints (`forge-agent 1.2.3`).
-pub(crate) fn reported_version(host: &dyn UpdateHost, bin: &Path, want: &str) -> Result<(), CommandError> {
-    let out = host.report_version(bin).map_err(CommandError::from)?;
+pub(crate) fn reported_version(host: &dyn UpdateHost, bin: &Path, want: &str) -> UpdatesResult<()> {
+    let out = host.report_version(bin)?;
     if out.split_whitespace().nth(1) == Some(want) {
         Ok(())
     } else {
         let name = bin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Err(format!("the new {name} reports `{}`, expected {want}: nothing was installed", out.trim()).into())
+        Err(UpdatesError::WrongVersion { name, reported: out.trim().to_owned(), want: want.to_owned() })
     }
 }
 
+/// [`apply`] on `l` through `host`; refusals carry their code.
 pub(crate) fn apply_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> Result<Value, CommandError> {
+    update_in(u, l, host).map_err(CommandError::from)
+}
+
+fn update_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> UpdatesResult<Value> {
     validate(u)?;
 
     if !host.supervised() {
-        return Err(CommandError::refused(
-            RefusalCode::Unsupported,
-            "self-update needs systemd on this node; reinstall the agent instead",
-        ));
+        return Err(UpdatesError::NoSystemd);
     }
 
     // Root-only staging: what is checked below is exactly what gets installed.
@@ -55,10 +57,7 @@ pub(crate) fn apply_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> Res
 
     if forge_sdk::release::compare_release(&u.version, crate::VERSION) == std::cmp::Ordering::Less && !u.allow_downgrade
     {
-        return Err(CommandError::refused(
-            RefusalCode::Downgrade,
-            format!("{} is older than {}: not installed without allow_downgrade", u.version, crate::VERSION),
-        ));
+        return Err(UpdatesError::Downgrade { version: u.version.clone(), current: crate::VERSION });
     }
 
     // A staging folder per request; earlier ones are left-overs.
@@ -86,20 +85,20 @@ pub(crate) fn stage_and_swap(
     host: &dyn UpdateHost,
     stage: &Path,
     (want_agent, want_helper): (&str, &str),
-) -> Result<Pending, CommandError> {
+) -> UpdatesResult<Pending> {
     let base = u.download_base.trim_end_matches('/');
     let (a, h) = (stage.join("forge-agent"), stage.join("forge-agent-helper"));
     host.download(&format!("{base}/agent/download/linux/{}/forge-agent", u.arch), &a)?;
     host.download(&format!("{base}/agent/download/linux/{}/forge-agent-helper", u.arch), &h)?;
 
     if sha256_file(&a)? != want_agent || sha256_file(&h)? != want_helper {
-        return Err("checksum mismatch: nothing was installed".into());
+        return Err(UpdatesError::ChecksumMismatch);
     }
 
     #[cfg(unix)]
     for p in [&a, &h] {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).map_err(AgentError::from)?;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755))?;
     }
     // Dry run: both new binaries must start and report the expected version;
     // a helper that cannot start would leave the node without its watchdog.
@@ -113,14 +112,14 @@ pub(crate) fn stage_and_swap(
             IntentFile { path: l.agent_bin.clone(), old: hash_of(&l.agent_bin)?, new: want_agent.to_owned() },
         ],
     };
-    write_nofollow(&l.state.join(INTENT), &serde_json::to_vec(&intent).map_err(AgentError::from)?)?;
+    write_nofollow(&l.state.join(INTENT), &serde_json::to_vec(&intent)?)?;
     sync_dir(&l.state)?;
 
     for (src, f) in [&h, &a].into_iter().zip(&intent.files) {
         if let Err(e) = install_file(src, &f.path, &f.new) {
             // Undo what was swapped; the intent marker goes with it.
             recover_in(l, host);
-            return Err(e.into());
+            return Err(e);
         }
     }
 
@@ -225,7 +224,9 @@ pub(crate) fn watchdog_start_in(l: &Layout, host: &dyn UpdateHost) -> Option<Dur
     let mut p = read_marker(&state.join(PENDING)).or_else(|| read_marker(&marker(agent_dir)))?;
     p.helper_starts += 1;
 
-    if let Err(e) = ensure_private_dir(state).and_then(|()| save_pending(&p, agent_dir, state)) {
+    if let Err(e) =
+        ensure_private_dir(state).map_err(UpdatesError::from).and_then(|()| save_pending(&p, agent_dir, state))
+    {
         eprintln!("forge-agent-helper: self-update marker: {e}");
     }
 

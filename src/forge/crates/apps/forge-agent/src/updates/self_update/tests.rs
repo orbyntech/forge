@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use forge_proto::messages::RefusalCode;
 
 use crate::executor::CommandError;
+use crate::updates::error::UpdatesResult;
 
 use super::*;
 
@@ -265,21 +266,21 @@ impl UpdateHost for FakeHost {
     fn supervised(&self) -> bool {
         !self.unsupervised
     }
-    fn download(&self, url: &str, to: &Path) -> Result<(), CommandError> {
+    fn download(&self, url: &str, to: &Path) -> UpdatesResult<()> {
         self.downloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let name = url.rsplit('/').next().unwrap_or_default();
-        let body = self.files.get(name).ok_or_else(|| CommandError::from(format!("404 {url}")))?;
+        let body = self.files.get(name).ok_or_else(|| crate::error::AgentError::failed(format!("404 {url}")))?;
 
-        std::fs::write(to, body).map_err(|e| CommandError::from(e.to_string()))
+        Ok(std::fs::write(to, body)?)
     }
-    fn report_version(&self, bin: &Path) -> crate::error::AgentResult<String> {
+    fn report_version(&self, bin: &Path) -> UpdatesResult<String> {
         let name = bin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.versions
             .get(name.as_str())
             .cloned()
-            .ok_or_else(|| crate::error::AgentError::failed(format!("{name} crashed")))
+            .ok_or_else(|| crate::error::AgentError::failed(format!("{name} crashed")).into())
     }
-    fn restart(&self) -> crate::error::AgentResult<()> {
+    fn restart(&self) -> UpdatesResult<()> {
         self.restarts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
@@ -384,7 +385,7 @@ fn a_helper_that_fails_its_dry_run_installs_nothing() {
 fn a_second_update_while_one_runs_is_busy() -> TestResult {
     let (_a, _r, l, host, u) = node();
     ensure_private_dir(&l.state)?;
-    let held = UpdateLock::acquire(&l.state).map_err(|e| e.message)?;
+    let held = UpdateLock::acquire(&l.state)?;
     let e = apply_in(&u, &l, &host).err();
     assert_eq!(e.and_then(|e| e.code), Some(RefusalCode::Busy));
     drop(held);
@@ -499,7 +500,7 @@ fn confirm_waits_while_a_swap_is_half_done_or_an_update_runs() -> TestResult {
     assert_eq!(confirm_in(&l)?["confirmed"], false);
     assert!(prev(&l.helper_bin).exists());
     assert_eq!(recover_in(&l, &host), Some("reverted"));
-    let held = UpdateLock::acquire(&l.state).map_err(|e| e.message)?;
+    let held = UpdateLock::acquire(&l.state)?;
     assert_eq!(confirm_in(&l)?["confirmed"], false);
     assert!(!rollback_in(&l, &host, "test"), "a rollback waits for the lock");
     drop(held);
