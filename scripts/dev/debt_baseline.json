@@ -49,7 +49,7 @@
     "json_macro": 98,
     "map_err_to_string": 1,
     "result_string": 80,
-    "unwrap_or_default": 38
+    "unwrap_or_default": 39
   },
   "forge-cli": {
     "allow_attributes": 6,
@@ -102,10 +102,10 @@
     "unwrap_or_default": 7
   },
   "forge-ingress": {
-    "json_macro": 28,
+    "json_macro": 32,
     "map_err_to_string": 1,
     "result_string": 2,
-    "unwrap_or_default": 13
+    "unwrap_or_default": 19
   },
   "forge-jobs": {
     "allow_attributes": 1,
@@ -157,15 +157,15 @@
   "forge-server": {
     "allow_attributes": 13,
     "files_over_limit": 29,
-    "json_macro": 647,
+    "json_macro": 643,
     "json_value": 155,
     "map_err_to_string": 46,
     "result_string": 55,
     "services_pub_fields": 42,
-    "state_store_in_api": 256,
+    "state_store_in_api": 239,
     "system_clock": 53,
     "too_many_arguments": 6,
-    "unwrap_or_default": 163
+    "unwrap_or_default": 156
   },
   "forge-ssh": {
     "allow_attributes": 1,

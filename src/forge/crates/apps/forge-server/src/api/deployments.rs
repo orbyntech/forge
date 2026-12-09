@@ -480,7 +480,7 @@ impl ApiEffects {
 #[async_trait]
 impl RolloutEffects for ApiEffects {
     async fn reapply_endpoints(&self, app: ServiceId) -> DomainResult<Vec<String>> {
-        super::sites::reapply_for_app(&self.state()?.ingress, app).await
+        self.state()?.ingress.sites.reapply_for_app(app).await
     }
 
     async fn push_health(&self, app: ServiceId, server: ServerId) {

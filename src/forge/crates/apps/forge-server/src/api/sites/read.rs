@@ -4,7 +4,6 @@ use axum::Json;
 use axum::extract::{Path, State};
 use forge_catalog::ingress::Target;
 use forge_core::model::Site;
-use forge_core::ports::{ServerRepository, SiteRepository};
 use forge_core::{Action, EntityRef, ServerId};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -48,7 +47,7 @@ pub(crate) async fn load_visible(
 /// when the caller may view its cluster or one of its edge nodes. Without
 /// any role here the request is refused (and recorded).
 pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Site>>> {
-    let sites = state.store.list_workspace_sites(ws).await?;
+    let sites = state.sites.list_workspace(ws).await?;
 
     // `view` on the workspace shows every endpoint, those on no cluster or
     // edge included.
@@ -56,7 +55,9 @@ pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws)
         return Ok(Json(sites.into_iter().map(redacted).collect()));
     }
 
-    if !forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
+    if !forge_identity::console_access::is_member(&*state.bindings, &*state.resolver, caller.session.user.id, ws)
+        .await?
+    {
         caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 
@@ -67,12 +68,7 @@ pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws)
 
 /// A site of workspace `ws`; sites of other workspaces are not found.
 pub(crate) async fn load(state: &IngressArea, ws: forge_core::WorkspaceId, id: &str) -> ApiResult<Site> {
-    state
-        .store
-        .get_site(id)
-        .await?
-        .filter(|s| s.workspace_id == ws)
-        .ok_or_else(|| ApiError::not_found("site not found"))
+    Ok(state.sites.load(ws, id).await?)
 }
 
 /// Returns one endpoint.
@@ -92,54 +88,13 @@ pub(crate) async fn check_targets_ws(
     ws: forge_core::WorkspaceId,
     input: &SiteInput,
 ) -> ApiResult<()> {
-    use forge_core::ports::ServiceRepository;
     let mut all: Vec<&Target> = input.targets.iter().chain(&input.standby_targets).collect();
 
     for r in &input.spec.rules {
         all.extend(r.targets.iter().chain(&r.standby_targets));
     }
 
-    for t in all {
-        match t {
-            Target::Node { server_id, .. } => {
-                let id: ServerId = server_id.parse().map_err(|_| ApiError::bad_request("invalid node id"))?;
-                let found = match state.store.get_server(id).await {
-                    Ok(s) => s.workspace_id == ws,
-                    Err(forge_core::DomainError::NotFound(_)) => false,
-                    Err(e) => return Err(e.into()),
-                };
-
-                if !found {
-                    return Err(ApiError::bad_request(format!("node {server_id} not found")));
-                }
-            }
-            Target::App { service_id, .. } => {
-                let id: forge_core::ServiceId =
-                    service_id.parse().map_err(|_| ApiError::bad_request("invalid service id"))?;
-                let found = state.store.get_service(id).await?.is_some_and(|a| a.workspace_id == ws);
-                if !found {
-                    return Err(ApiError::bad_request(format!("service {service_id} not found")));
-                }
-            }
-            Target::Swarm { cluster_id, .. } => {
-                let id: forge_core::ClusterId =
-                    cluster_id.parse().map_err(|_| ApiError::bad_request("invalid cluster id"))?;
-
-                let found = match forge_core::ports::ClusterRepository::get_cluster(&state.store, id).await {
-                    Ok(c) => c.workspace_id == ws,
-                    Err(forge_core::DomainError::NotFound(_)) => false,
-                    Err(e) => return Err(e.into()),
-                };
-
-                if !found {
-                    return Err(ApiError::bad_request(format!("cluster {cluster_id} not found")));
-                }
-            }
-            Target::External { .. } => {}
-        }
-    }
-
-    Ok(())
+    Ok(state.sites.check_targets_ws(ws, &all).await?)
 }
 
 /// One typed target of a preview with the addresses it resolves to.

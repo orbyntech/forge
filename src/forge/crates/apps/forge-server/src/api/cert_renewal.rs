@@ -26,10 +26,11 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::fabric_reconcile::AppliedBy;
-use super::sites::{edges_now, per_edge, run_as, spec_of_site};
+use super::sites::run_as;
 use crate::api::areas::{IngressArea, IngressState};
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
+use forge_ingress::sites::spec_of;
 
 /// Renew when this many days or fewer are left.
 pub const RENEW_AT_DAYS: i64 = 5;
@@ -56,13 +57,13 @@ async fn check_site(
     ctx: AuthzContext,
     force: bool,
 ) -> bool {
-    let Ok(spec) = spec_of_site(site) else { return false };
+    let Ok(spec) = spec_of(site) else { return false };
     if spec.tls != Tls::Acme {
         return false;
     }
 
-    let Ok(edges) = edges_now(state, site).await else { return false };
-    let Ok(per) = per_edge(state, &spec, &edges).await else { return false };
+    let Ok(edges) = state.sites.current_edges(site).await else { return false };
+    let Ok(per) = state.sites.per_edge(&spec, &edges).await else { return false };
     let mut failed = false;
 
     for (edge, spec) in per {
@@ -219,7 +220,7 @@ pub async fn renew_now(
         ));
     }
 
-    let edges = edges_now(&state, &site).await?;
+    let edges = state.sites.current_edges(&site).await?;
     if edges.is_empty() {
         return Err(ApiError::bad_request("this endpoint has no edge nodes"));
     }

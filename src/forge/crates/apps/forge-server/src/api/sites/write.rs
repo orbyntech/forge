@@ -5,7 +5,6 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_catalog::SiteSpec;
 use forge_core::model::Site;
-use forge_core::ports::SiteRepository;
 use forge_core::{Action, ServerId, WorkspaceId};
 use serde_json::{Value, json};
 
@@ -31,7 +30,7 @@ pub async fn create(
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
 
-    let sites = state.store.list_sites().await?;
+    let sites = state.sites.list().await?;
     if sites.iter().any(|s| s.name == input.spec.name) {
         return Err(ApiError::conflict(format!("a site named `{}` exists", input.spec.name)));
     }
@@ -74,7 +73,7 @@ pub async fn update(
     check_certificate(&state, ws, &input).await?;
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
-    check_domains_free(&state.store.list_sites().await?, ws, Some(&site.id), &input.spec.domains)?;
+    check_domains_free(&state.sites.list().await?, ws, Some(&site.id), &input.spec.domains)?;
     site.config = config_of(&input)?;
     site.updated_at = state.clock.now();
     save_claiming(&state, &site).await?;
@@ -118,7 +117,7 @@ pub async fn delete(
         )));
     }
 
-    state.store.delete_site(&id).await?;
+    state.sites.delete(&id).await?;
     caller
         .audit(
             forge_core::audit_actions::SITE_DELETE,
@@ -137,13 +136,12 @@ use forge_core::model::domain_key;
 /// Writes `site` and claims its domains in one transaction (D-203): the
 /// database refuses a domain another save claimed after the check above.
 pub(crate) async fn save_claiming(state: &IngressArea, site: &Site) -> ApiResult<()> {
-    let Err(taken) = state.store.save_site_claiming(site).await? else { return Ok(()) };
-    let owner = state.store.get_site(&taken.site_id).await?.map_or(taken.site_id.clone(), |s| s.name);
+    let Some((owner, domain)) = state.sites.save_claiming(site).await? else { return Ok(()) };
 
     Err(ApiError::new(
         StatusCode::CONFLICT,
         crate::error::ERR_DOMAIN_TAKEN,
-        format!("the site `{owner}` already serves `{}`", taken.domain),
+        format!("the site `{owner}` already serves `{domain}`"),
     ))
 }
 
@@ -186,24 +184,7 @@ pub(crate) fn check_domains_free(
     ))
 }
 
-pub(crate) fn spec_of(site: &Site) -> ApiResult<SiteSpec> {
-    let mut v = site.config["spec"].clone();
-    v["name"] = json!(site.name);
-
-    serde_json::from_value(v).map_err(|e| ApiError::bad_request(format!("stored site is invalid: {e}")))
-}
-
-pub(crate) fn edges_of(site: &Site) -> Vec<ServerId> {
-    serde_json::from_value(site.config["edges"].clone()).unwrap_or_default()
-}
-
-/// Current edges: the cluster profile's when the site belongs to a cluster.
-pub(crate) async fn current_edges(state: &IngressArea, site: &Site) -> ApiResult<Vec<ServerId>> {
-    let Some(c) = site.config["cluster_id"].as_str().and_then(|c| c.parse().ok()) else { return Ok(edges_of(site)) };
-    let Some((profile, _)) = state.profiles.load(c).await? else { return Ok(edges_of(site)) };
-
-    Ok(profile.ingress.map(|i| i.edges.iter().filter_map(|e| e.server_id.parse().ok()).collect()).unwrap_or_default())
-}
+pub(crate) use forge_ingress::sites::spec_of;
 
 /// Authorizes taking `site` on or off its edges. Nothing is changed before
 /// every check passed; a site without edges is refused.
@@ -214,7 +195,7 @@ pub(crate) async fn authorize_edges(
     action: &str,
 ) -> ApiResult<(SiteSpec, Vec<ServerId>)> {
     let spec = spec_of(site)?;
-    let edges = current_edges(state, site).await?;
+    let edges = state.sites.current_edges(site).await?;
     if edges.is_empty() {
         return Err(ApiError::bad_request("this endpoint has no edge nodes"));
     }

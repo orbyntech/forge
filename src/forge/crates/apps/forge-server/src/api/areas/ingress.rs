@@ -40,6 +40,8 @@ pub struct IngressArea {
     pub profiles: Arc<forge_ingress::profiles::Profiles>,
     /// Routing: how edges reach a site's targets.
     pub routing: Arc<forge_ingress::routing::Routing>,
+    /// Sites: their storage, edges, upstreams and node commands.
+    pub sites: Arc<forge_ingress::sites::Sites>,
 }
 
 impl IngressArea {

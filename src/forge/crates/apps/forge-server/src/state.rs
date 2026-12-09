@@ -892,6 +892,40 @@ impl Services {
             reconciler: reconciler.clone(),
             sign_in: sign_in.clone(),
         });
+        let ingress_profiles = Arc::new(forge_ingress::profiles::Profiles {
+            servers: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            profiles: Arc::new(platform.store.clone()),
+            sites: Arc::new(platform.store.clone()),
+            node_jobs: Arc::new(crate::api::NodeJobRunner::from_platform(&platform)),
+            addresses: platform.node_addresses(),
+            audit: audit.clone(),
+            clock: platform.clock.clone(),
+            error_message: |e| crate::error::ApiError::from(e).message,
+        });
+        let ingress_routing = Arc::new(forge_ingress::routing::Routing {
+            fabrics: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            addresses: platform.node_addresses(),
+            deployments: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            swarms: Arc::new(platform.store.clone()),
+            sites: Arc::new(platform.store.clone()),
+            profiles: Arc::new(platform.store.clone()),
+        });
+        let sites = Arc::new(forge_ingress::sites::Sites {
+            sites: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            routing: ingress_routing.clone(),
+            profiles: ingress_profiles.clone(),
+            endpoints: endpoints.clone(),
+            node_jobs: Arc::new(crate::api::NodeJobRunner::from_platform(&platform)),
+            clock: platform.clock.clone(),
+        });
         let ingress = crate::api::areas::IngressState::new(crate::api::areas::IngressArea {
             platform: platform.clone(),
             audit: audit.clone(),
@@ -906,29 +940,9 @@ impl Services {
             bindings: Arc::new(platform.store.clone()),
             resolver: Arc::new(platform.store.clone()),
             telemetry: telemetry.clone(),
-            profiles: Arc::new(forge_ingress::profiles::Profiles {
-                servers: Arc::new(platform.store.clone()),
-                clusters: Arc::new(platform.store.clone()),
-                profiles: Arc::new(platform.store.clone()),
-                sites: Arc::new(platform.store.clone()),
-                node_jobs: Arc::new(crate::api::NodeJobRunner::from_platform(&platform)),
-                addresses: platform.node_addresses(),
-                audit: audit.clone(),
-                clock: platform.clock.clone(),
-                error_message: |e| crate::error::ApiError::from(e).message,
-            }),
-            routing: Arc::new(forge_ingress::routing::Routing {
-                fabrics: Arc::new(platform.store.clone()),
-                servers: Arc::new(platform.store.clone()),
-                addresses: platform.node_addresses(),
-                deployments: Arc::new(platform.store.clone()),
-                services: Arc::new(platform.store.clone()),
-                tenancy: Arc::new(platform.store.clone()),
-                clusters: Arc::new(platform.store.clone()),
-                swarms: Arc::new(platform.store.clone()),
-                sites: Arc::new(platform.store.clone()),
-                profiles: Arc::new(platform.store.clone()),
-            }),
+            profiles: ingress_profiles,
+            routing: ingress_routing,
+            sites,
         });
         let stacks = crate::api::areas::StacksState::new(crate::api::areas::StacksArea {
             platform: platform.clone(),

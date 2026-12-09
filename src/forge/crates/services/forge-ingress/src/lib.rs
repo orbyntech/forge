@@ -8,6 +8,7 @@ pub mod error;
 pub mod node_addresses;
 pub mod profiles;
 pub mod routing;
+pub mod sites;
 pub mod tls_certificates;
 
 pub use error::{IngressError, IngressResult};

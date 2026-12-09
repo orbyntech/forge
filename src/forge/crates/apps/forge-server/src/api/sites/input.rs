@@ -109,11 +109,7 @@ pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, in
     }
 
     if let Some(c) = input.cluster_id {
-        use forge_core::ports::ClusterRepository;
-        let cluster = state.store.get_cluster(c).await.map_err(|_| ApiError::bad_request("cluster not found"))?;
-        if cluster.workspace_id != ws {
-            return Err(ApiError::bad_request("cluster not found"));
-        }
+        let cluster = state.sites.workspace_cluster(c, ws).await?;
 
         let (profile, _) =
             state.profiles.load(c).await?.ok_or_else(|| {

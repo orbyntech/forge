@@ -6,7 +6,6 @@ use axum::Json;
 use axum::extract::{Path, State};
 use forge_catalog::SiteSpec;
 use forge_core::model::Site;
-use forge_core::ports::ServerRepository;
 use forge_core::{Action, ServerId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,7 +26,7 @@ pub async fn apply(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let mut site = load_visible(&state, &caller, ws, &id).await?;
-    refresh_upstreams(&state, &mut site).await?;
+    state.sites.refresh_upstreams(&mut site).await?;
     let checked = authorize_edges(&state, &caller, &site, "apply").await?;
 
     // Certificate renewals run later as whoever applied the endpoint last.
@@ -37,7 +36,7 @@ pub async fn apply(
         at: state.clock.now(),
     })
     .map_err(forge_core::DomainError::internal)?;
-    let edges = on_edges(&state, &caller, &mut site, SiteCommand::Apply, checked).await?;
+    let edges = state.sites.on_edges(&actor(&caller), &mut site, SiteCommand::Apply, checked).await?;
     caller
         .audit(
             forge_core::audit_actions::SITE_APPLY,
@@ -70,7 +69,7 @@ pub async fn remove(
 ) -> ApiResult<Json<Value>> {
     let mut site = load_visible(&state, &caller, ws, &id).await?;
     let checked = authorize_edges(&state, &caller, &site, "remove").await?;
-    let edges = on_edges(&state, &caller, &mut site, SiteCommand::Remove, checked).await?;
+    let edges = state.sites.on_edges(&actor(&caller), &mut site, SiteCommand::Remove, checked).await?;
     caller
         .audit(
             forge_core::audit_actions::SITE_REMOVE,
@@ -99,10 +98,9 @@ pub async fn clear_cache(
     let mut results = Vec::new();
 
     for e in edges {
-        let r = submit_and_wait(
+        let r = run_for(
             &state,
-            caller.principal(),
-            caller.ctx(),
+            &caller,
             e,
             NodeCommand::Site { action: SiteCommand::ClearCache, spec: Box::new(spec.clone()) },
             Duration::from_secs(60),
@@ -156,7 +154,7 @@ pub async fn logs(
     let mut spec = spec_of(&site)?;
     spec.access.basic_auth = None;
 
-    if !current_edges(&state, &site).await?.contains(&q.server_id) {
+    if !state.sites.current_edges(&site).await?.contains(&q.server_id) {
         return Err(ApiError::bad_request("that node is not one of this endpoint's edges"));
     }
 
@@ -167,12 +165,13 @@ pub async fn logs(
         LogKind::Error => SiteCommand::ErrorLog,
     };
 
-    let r = run_on_node(
+    let r = run_for(
         &state,
         &caller,
         q.server_id,
         NodeCommand::Site { action, spec: Box::new(spec) },
         Duration::from_secs(20),
+        None,
     )
     .await?;
     caller
@@ -215,7 +214,7 @@ pub(crate) async fn publish_dns(
             }
 
             let op = json!({ "op": "set_records", "zone": d.zone, "name": format!("{domain}."), "rtype": rtype, "ttl": d.ttl, "contents": contents });
-            let r = run_on_node(state, caller, d.server_id, NodeCommand::Dns { op }, Duration::from_secs(30)).await?;
+            let r = run_for(state, caller, d.server_id, NodeCommand::Dns { op }, Duration::from_secs(30), None).await?;
             out.push(json!({ "name": domain, "type": rtype, "status": r["status"], "error": r["error"] }));
         }
     }
@@ -230,10 +229,11 @@ pub async fn dns(
     Path(server): Path<ServerId>,
     Json(op): Json<Value>,
 ) -> ApiResult<Json<Value>> {
-    let r = run_on_node(&state, &caller, server, NodeCommand::Dns { op: op.clone() }, Duration::from_secs(25)).await?;
+    let r =
+        run_for(&state, &caller, server, NodeCommand::Dns { op: op.clone() }, Duration::from_secs(25), None).await?;
 
     if op["op"] != "zones" && op["op"] != "records" {
-        let node = state.store.get_server(server).await?;
+        let node = state.sites.server(server).await?;
         caller
             .audit(
                 forge_core::audit_actions::DNS_CHANGE,
