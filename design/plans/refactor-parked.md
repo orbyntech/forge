@@ -133,3 +133,7 @@ ingress handlers that predate S10 and that the refactor did not change
 (behaviour stays identical). The details went to the maintainer directly.
 Needed from the maintainer: decide whether to tighten them in a separate
 change after the refactor.
+
+## Track 1: S9 dns-name refusals are not audited
+
+`PUT /api/v1/servers/{id}/dns-name` answers a bad label (400) and a label in use (409) without an audit record, while `PUT /api/v1/names/suffix` audits its refusals with `audit_denied`. Adding the records changes the audit log, so the S9 move kept the behaviour. Needed: `caller.audit_denied(SERVER_DNS_RENAME, ..)` on those two answers in `api/names.rs`, with a test.

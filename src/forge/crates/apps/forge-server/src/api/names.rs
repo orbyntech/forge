@@ -64,7 +64,7 @@ pub async fn list(
     let mut nodes = Vec::new();
 
     for ws in workspaces.iter().filter_map(|w| w.parse::<WorkspaceId>().ok()) {
-        let fleet = crate::names::fleet(&state, ws).await.map_err(|e| ApiError::from(DomainError::internal(e)))?;
+        let fleet = state.names.fleet(ws).await.map_err(|e| ApiError::from(DomainError::internal(e)))?;
 
         for r in fleet.rows.iter().filter(|r| visible.contains_key(&r.server_id) && in_stack(r, app.as_deref())) {
             names.push(WorkspaceName { row: r.clone(), workspace_id: ws });
@@ -77,12 +77,12 @@ pub async fn list(
                 "label": l.map(|l| l.label.clone()),
                 "label_set": l.is_some_and(|l| l.explicit),
                 "name": crate::names::node_name(&fleet, s.id).map(|r| r.name.clone()),
-                "sync": crate::names::node_sync(s.id),
+                "sync": state.names.node_sync(s.id),
             }));
         }
     }
 
-    let (suffix, suffix_source) = crate::names::suffix_with_source(&state).await?;
+    let (suffix, suffix_source) = state.names.suffix().with_source().await?;
 
     Ok(Json(json!({
         "enabled": state.config.names.enabled,
@@ -103,95 +103,47 @@ pub async fn set_dns_name(
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerRename, EntityRef::server(id)).await?;
     let server = state.servers.get_server(id).await?;
-    let label = req.label.trim();
-    if !label.is_empty() {
-        forge_catalog::names::check_label(label).map_err(ApiError::bad_request)?;
-    }
-
-    let before =
-        crate::names::fleet(&state, server.workspace_id).await.map_err(|e| ApiError::from(DomainError::internal(e)))?;
-    let old = before.labels.get(&id).cloned();
-    let new = (!label.is_empty()).then_some(label);
-    let stored = crate::names::stored_labels(&state, server.workspace_id)
-        .await
-        .map_err(|e| ApiError::from(DomainError::internal(e)))?;
-
-    // Set and derived labels share one environment: never take another node's.
-    let holder = |l: &str| stored.iter().find(|(o, (sl, _))| **o != id && sl == l).map(|(o, _)| *o);
-    let in_use = |l: &str, other: ServerId| {
-        let shown = before
-            .servers
-            .iter()
-            .find(|s| s.id == other)
-            .map_or_else(|| other.to_string(), |s| s.display_name.clone().unwrap_or_else(|| s.hostname.clone()));
-        ApiError::conflict(format!("`{l}` is in use by node {shown}; rename that node first"))
-    };
-
-    let (chosen, explicit) = match new {
-        Some(l) => {
-            if let Some(other) = holder(l) {
-                return Err(in_use(l, other));
-            }
-
-            (l.to_owned(), true)
-        }
-        // Back to a derived label that no other node holds.
-        None => {
-            let taken = stored.iter().filter(|(o, _)| **o != id).map(|(_, (l, _))| l.clone()).collect();
-            (crate::names::free_label(&server, &taken), false)
-        }
-    };
-
-    match state.servers.set_node_label(id, server.workspace_id, &chosen, explicit, state.clock.now()).await {
-        Err(DomainError::Conflict(_)) => {
-            return Err(ApiError::conflict(format!("another node of this workspace is already named `{chosen}`")));
-        }
-        r => r?,
-    }
-
-    let after =
-        crate::names::fleet(&state, server.workspace_id).await.map_err(|e| ApiError::from(DomainError::internal(e)))?;
-    let name = crate::names::node_name(&after, id).map(|r| r.name.clone());
+    let change = state.names.set_label(&server, &req.label).await?;
     caller
         .audit(
             forge_core::audit_actions::SERVER_DNS_RENAME,
             &EntityRef::server(id),
             Some(server.workspace_id),
             json!({
-                "from": old.as_ref().map(|l| &l.label),
-                "to": after.labels.get(&id).map(|l| &l.label),
-                "set": explicit,
-                "name": name,
+                "from": change.old.as_ref().map(|l| &l.label),
+                "to": change.label,
+                "set": change.explicit,
+                "name": change.name,
             }),
         )
         .await;
-    crate::names::poke();
+    state.names.poke();
 
     Ok(Json(json!({
         "server_id": id,
-        "label": after.labels.get(&id).map(|l| l.label.clone()),
-        "label_set": explicit,
-        "name": name,
+        "label": change.label,
+        "label_set": change.explicit,
+        "name": change.name,
     })))
 }
 
 /// DNS details for one node (`GET /servers/{id}`).
 pub async fn of_node(state: &NodesArea, server: &forge_core::model::Server) -> Value {
-    let Ok(fleet) = crate::names::fleet(state, server.workspace_id).await else { return Value::Null };
+    let Ok(fleet) = state.names.fleet(server.workspace_id).await else { return Value::Null };
     let l = fleet.labels.get(&server.id);
 
     json!({
         "label": l.map(|l| l.label.clone()),
         "label_set": l.is_some_and(|l| l.explicit),
         "name": crate::names::node_name(&fleet, server.id).map(|r| r.name.clone()),
-        "sync": crate::names::node_sync(server.id),
+        "sync": state.names.node_sync(server.id),
     })
 }
 
 /// The suffix answer: the one in use, where it comes from, and the config
 /// file's value (what clearing the setting goes back to).
 async fn suffix_view(state: &NodesArea) -> ApiResult<Value> {
-    let (suffix, source) = crate::names::suffix_with_source(state).await?;
+    let (suffix, source) = state.names.suffix().with_source().await?;
 
     Ok(json!({
         "suffix": suffix,
@@ -244,13 +196,9 @@ pub async fn put_suffix(
         return Err(ApiError::bad_request(e));
     }
 
-    let (old, old_source) = crate::names::suffix_with_source(&state).await?;
+    let (old, old_source) = state.names.suffix().with_source().await?;
 
-    if new.is_empty() {
-        state.settings.delete_setting(crate::names::SUFFIX_KEY).await?;
-    } else {
-        state.settings.put_setting(crate::names::SUFFIX_KEY, &new, state.clock.now()).await?;
-    }
+    state.names.set_suffix(&new).await?;
 
     let view = suffix_view(&state).await?;
     caller
@@ -261,7 +209,7 @@ pub async fn put_suffix(
             json!({ "from": old, "from_source": old_source, "to": view["suffix"], "source": view["source"] }),
         )
         .await;
-    crate::names::poke();
+    state.names.poke();
 
     Ok(Json(view))
 }

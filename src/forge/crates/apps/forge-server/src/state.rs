@@ -886,6 +886,32 @@ impl Services {
             jobs: node_jobs,
             clock: platform.clock.clone(),
         });
+        let names = Arc::new(forge_nodes::names::Names::new(
+            forge_nodes::names::NamesPorts {
+                servers: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+                stacks: Arc::new(platform.store.clone()),
+                clusters: Arc::new(platform.store.clone()),
+                tenancy: Arc::new(platform.store.clone()),
+                fabrics: Arc::new(platform.store.clone()),
+                compose: Arc::new(crate::names::StackCompose),
+                hub: platform.hub.clone(),
+                signer: platform.signer.clone(),
+                clock: platform.clock.clone(),
+                live_address: crate::facts::live_address,
+            },
+            forge_nodes::names::NamesConfig {
+                enabled: platform.config.names.enabled,
+                containers: platform.config.names.containers,
+                upstream_forge_dns: platform.config.dns.second_tier().iter().map(ToString::to_string).collect(),
+                records_path: (!platform.config.dns.listen.is_empty()).then(|| platform.config.dns.records_path()),
+            },
+            forge_nodes::names::NameSuffix {
+                settings: Arc::new(platform.store.clone()),
+                configured: platform.config.names.suffix.clone(),
+            },
+        ));
         let nodes = crate::api::areas::NodesState::new(crate::api::areas::NodesArea {
             platform: platform.clone(),
             servers: Arc::new(platform.store.clone()),
@@ -958,6 +984,7 @@ impl Services {
             }),
             fabric,
             fabric_reconciler,
+            names,
             audit: audit.clone(),
             authz: authz.clone(),
             identity: identity.clone(),

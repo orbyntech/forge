@@ -88,6 +88,8 @@ pub struct NodesArea {
     pub commands: Arc<forge_nodes::commands::NodeCommands>,
     /// The cluster fabric's plan: save, apply, resync and remove.
     pub fabric: Arc<forge_nodes::fabric::Fabrics>,
+    /// Fleet-wide local names and their sync to every node.
+    pub names: Arc<forge_nodes::names::Names>,
     /// Keeps every member on its fabric plan.
     pub fabric_reconciler: Arc<forge_nodes::fabric::FabricReconciler>,
     pub audit: Arc<AuditLog>,

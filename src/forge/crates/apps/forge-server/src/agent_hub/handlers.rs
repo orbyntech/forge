@@ -273,7 +273,7 @@ pub(super) async fn heartbeat(
             };
 
             if crate::stack_states::ingest(ports, id, &json).await {
-                crate::names::poke();
+                state.nodes.names.poke();
             }
         });
     }
@@ -286,7 +286,7 @@ pub(super) async fn heartbeat(
     }
 
     // The fleet's names (D-084): on change, on reconnect and every few minutes.
-    crate::names::on_heartbeat(&state, server.id, server.status != AgentStatus::Online);
+    state.nodes.names.on_heartbeat(server.id, server.status != AgentStatus::Online);
 
     if let Some(m) = &hb.metrics {
         state.telemetry.record(server.id, forge_telemetry::metrics::Sample::from_wire(now, m));

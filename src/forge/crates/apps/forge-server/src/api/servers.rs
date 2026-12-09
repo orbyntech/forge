@@ -218,7 +218,7 @@ pub async fn remove(
         super::fabric_reconcile::membership_changed(&state, &[c]).await;
     }
 
-    crate::names::poke();
+    state.names.poke();
     caller
         .audit(
             forge_core::audit_actions::SERVER_REMOVE,
@@ -311,7 +311,7 @@ pub async fn rename(
         .await;
 
     // A node that has no local name yet takes one from this name (D-084).
-    crate::names::poke();
+    state.names.poke();
 
     Ok(Json(state.servers.get_server(id).await?))
 }

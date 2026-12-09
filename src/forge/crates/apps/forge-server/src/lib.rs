@@ -150,7 +150,7 @@ impl App {
         tasks.push(tokio::spawn(state.reconciler.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.store_upgrade.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.nodes.fabric_reconciler.clone().run(rx.clone())));
-        tasks.push(tokio::spawn(names::run(state.clone(), rx.clone())));
+        tasks.push(tokio::spawn(state.nodes.names.clone().run(rx.clone())));
         let store = std::sync::Arc::new(state.store.clone());
         let alerts = forge_alerts::alerting::AlertLoop {
             evaluator: forge_alerts::Evaluator {

@@ -35,7 +35,7 @@ pub struct StoredNodeNames(pub Arc<Platform>);
 impl NodeNames for StoredNodeNames {
     async fn labels(&self, ws: Option<WorkspaceId>, servers: &[Server]) -> DomainResult<NodeLabels> {
         let stored = match ws {
-            Some(ws) => crate::names::stored_labels(&self.0, ws).await.map_err(DomainError::internal)?,
+            Some(ws) => forge_nodes::names::stored_labels(&self.0.store, ws).await.map_err(DomainError::internal)?,
             None => Default::default(),
         };
 
@@ -45,7 +45,7 @@ impl NodeNames for StoredNodeNames {
     }
 
     async fn label(&self, ws: WorkspaceId, server: &Server) -> DomainResult<String> {
-        let labels = crate::names::stored_labels(&self.0, ws).await.map_err(DomainError::internal)?;
+        let labels = forge_nodes::names::stored_labels(&self.0.store, ws).await.map_err(DomainError::internal)?;
 
         Ok(labels.get(&server.id).map_or_else(|| crate::names::derived_label(server), |(l, _)| l.clone()))
     }

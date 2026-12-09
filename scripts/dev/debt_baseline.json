@@ -116,7 +116,7 @@
     "map_err_to_string": 7,
     "result_string": 4,
     "system_clock": 13,
-    "unwrap_or_default": 36
+    "unwrap_or_default": 42
   },
   "forge-plugin-host": {
     "allow_attributes": 1,
@@ -158,13 +158,13 @@
     "files_over_limit": 23,
     "json_macro": 571,
     "json_value": 155,
-    "map_err_to_string": 39,
-    "result_string": 42,
+    "map_err_to_string": 34,
+    "result_string": 36,
     "services_pub_fields": 42,
     "state_store_in_api": 193,
     "system_clock": 48,
     "too_many_arguments": 3,
-    "unwrap_or_default": 130
+    "unwrap_or_default": 124
   },
   "forge-ssh": {
     "allow_attributes": 1,

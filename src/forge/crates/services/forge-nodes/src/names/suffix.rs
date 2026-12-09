@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use forge_core::DomainResult;
 use forge_core::ports::SettingsRepository;
+use forge_core::{DomainResult, Timestamp};
 use serde::Serialize;
 
 /// Settings key of the suffix set at runtime (`PUT /api/v1/names/suffix`).
@@ -60,5 +60,15 @@ impl NameSuffix {
     /// The suffix in use.
     pub async fn get(&self) -> DomainResult<String> {
         Ok(self.with_source().await?.0)
+    }
+
+    /// Sets the runtime suffix (already checked); an empty one clears it,
+    /// back to the config file's.
+    pub async fn set(&self, suffix: &str, now: Timestamp) -> DomainResult<()> {
+        if suffix.is_empty() {
+            return self.settings.delete_setting(SUFFIX_KEY).await;
+        }
+
+        self.settings.put_setting(SUFFIX_KEY, suffix, now).await
     }
 }

@@ -52,7 +52,8 @@ pub async fn catalogue(
     let mut servers = state.store.list_servers(Some(ws)).await.map_err(e)?;
     servers.retain(|s| s.status != AgentStatus::Revoked);
     let refs: Vec<&Server> = servers.iter().collect();
-    let labels = crate::names::node_labels(&refs, &crate::names::stored_labels(state, ws).await?);
+    let labels =
+        crate::names::node_labels(&refs, &forge_nodes::names::stored_labels(&state.store, ws).await.map_err(e)?);
     let label = |id: ServerId| labels.get(&id).map(|l| l.label.clone()).unwrap_or_default();
     let by_id: HashMap<ServerId, &Server> = servers.iter().map(|s| (s.id, s)).collect();
     let online = |id: ServerId| by_id.get(&id).is_some_and(|s| s.status == AgentStatus::Online);
