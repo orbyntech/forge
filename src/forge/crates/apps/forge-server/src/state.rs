@@ -890,6 +890,17 @@ impl Services {
             bindings: Arc::new(platform.store.clone()),
             resolver: Arc::new(platform.store.clone()),
             telemetry: telemetry.clone(),
+            profiles: Arc::new(forge_ingress::profiles::Profiles {
+                servers: Arc::new(platform.store.clone()),
+                clusters: Arc::new(platform.store.clone()),
+                profiles: Arc::new(platform.store.clone()),
+                sites: Arc::new(platform.store.clone()),
+                node_jobs: Arc::new(crate::api::NodeJobRunner::from_platform(&platform)),
+                addresses: platform.node_addresses(),
+                audit: audit.clone(),
+                clock: platform.clock.clone(),
+                error_message: |e| crate::error::ApiError::from(e).message,
+            }),
             routing: Arc::new(forge_ingress::routing::Routing {
                 fabrics: Arc::new(platform.store.clone()),
                 servers: Arc::new(platform.store.clone()),

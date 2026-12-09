@@ -26,7 +26,6 @@ mod files;
 mod hooks;
 pub(crate) mod idempotency;
 mod ingress;
-pub(crate) mod ingress_dns;
 mod jobs;
 mod log_signals;
 pub(crate) mod logins;

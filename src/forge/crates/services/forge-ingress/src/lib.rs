@@ -6,6 +6,7 @@ pub mod certificates;
 pub mod endpoints;
 pub mod error;
 pub mod node_addresses;
+pub mod profiles;
 pub mod routing;
 pub mod tls_certificates;
 

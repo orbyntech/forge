@@ -208,7 +208,7 @@ pub(crate) async fn per_edge(
 pub(crate) async fn profile_access_log(state: &IngressArea, e: ServerId) -> String {
     let Ok(server) = state.store.get_server(e).await else { return String::new() };
     let Some(c) = server.cluster_id else { return String::new() };
-    let Ok(Some((profile, _))) = super::ingress::load_profile(state, c).await else { return String::new() };
+    let Ok(Some((profile, _))) = state.profiles.load(c).await else { return String::new() };
     let id = e.to_string();
 
     profile

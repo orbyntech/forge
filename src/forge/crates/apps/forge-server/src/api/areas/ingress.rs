@@ -36,6 +36,8 @@ pub struct IngressArea {
     pub resolver: Arc<dyn ResourceResolver>,
     /// Edge traffic samples, for site traffic.
     pub telemetry: Arc<Telemetry>,
+    /// Cluster ingress profiles and their DNS.
+    pub profiles: Arc<forge_ingress::profiles::Profiles>,
     /// Routing: how edges reach a site's targets.
     pub routing: Arc<forge_ingress::routing::Routing>,
 }

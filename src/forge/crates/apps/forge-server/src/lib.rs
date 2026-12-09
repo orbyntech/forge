@@ -192,7 +192,7 @@ impl App {
             state.analytics_client.clone(),
             rx.clone(),
         )));
-        tasks.push(tokio::spawn(api::ingress_dns::run(state.ingress.clone(), rx.clone())));
+        tasks.push(tokio::spawn(state.ingress.profiles.clone().run_dns_health(rx.clone())));
         tasks.push(tokio::spawn(api::cert_renewal::run(state.ingress.clone(), rx.clone())));
         tasks.push(tokio::spawn(api::package_updates::run(state.nodes.clone(), rx.clone())));
         tasks.push(tokio::spawn(api::system_update::run(state.admin.clone(), rx.clone())));

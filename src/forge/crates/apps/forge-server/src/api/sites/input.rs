@@ -115,9 +115,10 @@ pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, in
             return Err(ApiError::bad_request("cluster not found"));
         }
 
-        let (profile, _) = super::ingress::load_profile(state, c)
-            .await?
-            .ok_or_else(|| ApiError::bad_request("this cluster has no ingress profile yet (Ingress → Configure)"))?;
+        let (profile, _) =
+            state.profiles.load(c).await?.ok_or_else(|| {
+                ApiError::bad_request("this cluster has no ingress profile yet (Ingress → Configure)")
+            })?;
         let ingress = profile.ingress.ok_or_else(|| ApiError::bad_request("this cluster's profile has no ingress"))?;
         input.edges = ingress
             .edges

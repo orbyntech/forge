@@ -10,61 +10,47 @@
 //!
 //! Node operations are audited `agent.command` jobs that need `proxy.manage`
 //! on that node. A non-empty global custom block also needs `server.command`
-//! (MFA) on every edge, to save and to apply: nginx runs it as root.
-
-use std::time::Duration;
+//! (MFA) on every edge, to save and to apply: nginx runs it as root. The use
+//! cases are in [`forge_ingress::profiles`].
 
 use axum::Json;
 use axum::extract::{Path, State};
-use forge_catalog::ingress::{ClusterProfile, IngressOp, KeepalivedNode};
-use forge_core::model::{ClusterProfileRecord, NodeRole, Server};
-use forge_core::ports::{ClusterProfileRepository, ClusterRepository, ServerRepository};
-use forge_core::{Action, ClusterId, EntityRef, ServerId};
+use forge_catalog::ingress::ClusterProfile;
+use forge_core::{Action, ClusterId, EntityRef};
+use forge_ingress::profiles::{Actor, Profiles, custom_edges, edge_ids};
 use serde_json::{Value, json};
 
-use super::sites::run_on_node;
-use crate::api::areas::{IngressArea, IngressState};
+use crate::api::areas::IngressState;
 use crate::auth::Caller;
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 
-/// Cluster members plus the control node (which takes part in every cluster).
-async fn members(state: &IngressArea, cluster: ClusterId) -> ApiResult<Vec<Server>> {
-    Ok(state
-        .store
-        .list_servers(None)
-        .await?
-        .into_iter()
-        .filter(|s| s.cluster_id == Some(cluster) || s.role == NodeRole::Control)
-        .collect())
-}
-
-pub async fn load_profile(state: &IngressArea, cluster: ClusterId) -> ApiResult<Option<(ClusterProfile, Value)>> {
-    let Some(rec) = state.store.get_cluster_profile(cluster).await? else { return Ok(None) };
-    let p = serde_json::from_value(rec.profile)
-        .map_err(|e| ApiError::bad_request(format!("stored cluster profile is invalid: {e}")))?;
-
-    Ok(Some((p, rec.status)))
+fn actor(caller: &Caller) -> Actor {
+    Actor { principal: caller.principal(), context: caller.ctx() }
 }
 
 /// A non-empty global custom block runs as root inside nginx on every edge.
 async fn authorize_custom(caller: &Caller, profile: &ClusterProfile) -> ApiResult<()> {
-    let custom = profile.ingress.as_ref().is_some_and(|i| !i.nginx.custom.trim().is_empty());
-    if custom {
-        for e in edge_ids(profile)? {
-            caller.authorize(Action::ServerCommand, EntityRef::server(e)).await?;
-        }
+    for e in custom_edges(profile)? {
+        caller.authorize(Action::ServerCommand, EntityRef::server(e)).await?;
     }
 
     Ok(())
 }
 
-fn edge_ids(p: &ClusterProfile) -> ApiResult<Vec<ServerId>> {
-    p.ingress
-        .as_ref()
-        .map(|i| {
-            i.edges.iter().map(|e| e.server_id.parse().map_err(|_| ApiError::bad_request("invalid edge id"))).collect()
-        })
-        .unwrap_or_else(|| Ok(Vec::new()))
+/// Authorizes the edges an apply or remove runs on for `proxy.manage` (and
+/// `server.command` for a custom block when applying).
+async fn authorize_edges(caller: &Caller, profile: &ClusterProfile, remove: bool) -> ApiResult<()> {
+    let ids = Profiles::edges_to_operate(profile)?;
+
+    for e in &ids {
+        caller.authorize(Action::ProxyManage, EntityRef::server(*e)).await?;
+    }
+
+    if !remove {
+        authorize_custom(caller, profile).await?;
+    }
+
+    Ok(())
 }
 
 pub async fn get(
@@ -73,34 +59,8 @@ pub async fn get(
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
-    let cluster = state.store.get_cluster(id).await?;
-    let mut out_members = Vec::new();
 
-    for s in members(&state, id).await? {
-        out_members.push(json!({
-            "id": s.id,
-            "name": s.display_name.clone().unwrap_or_else(|| s.hostname.clone()),
-            "hostname": s.hostname,
-            "role": s.role,
-            "status": s.status,
-            "os": s.os,
-            "address": state.node_addresses().of(&s).await,
-        }));
-    }
-
-    let (profile, status) = match load_profile(&state, id).await? {
-        Some((p, mut st)) => {
-            if let Some(o) = st.as_object_mut() {
-                o.remove("vrrp_auth");
-                o.remove("applied_by");
-            }
-
-            (Some(p), st)
-        }
-        None => (None, json!({})),
-    };
-
-    Ok(Json(json!({ "cluster": cluster, "profile": profile, "status": status, "members": out_members })))
+    Ok(Json(state.profiles.view(id).await?))
 }
 
 pub async fn put(
@@ -110,29 +70,9 @@ pub async fn put(
     Json(profile): Json<ClusterProfile>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
-    let cluster = state.store.get_cluster(id).await?;
-    profile.validate().map_err(ApiError::bad_request)?;
-    let ids: Vec<ServerId> = members(&state, id).await?.iter().map(|s| s.id).collect();
-    if let Some(bad) = edge_ids(&profile)?.into_iter().find(|e| !ids.contains(e)) {
-        return Err(ApiError::bad_request(format!("node {bad} is not a member of this cluster")));
-    }
-
+    let cluster = state.profiles.check(id, &profile).await?;
     authorize_custom(&caller, &profile).await?;
-    let mut status = state.store.get_cluster_profile(id).await?.map_or_else(|| json!({}), |r| r.status);
-    if status.get("vrrp_auth").and_then(Value::as_str).is_none() {
-        status["vrrp_auth"] = json!(forge_secrets::crypto::random_token::<6>());
-    }
-
-    status["dirty"] = json!(true);
-    state
-        .store
-        .put_cluster_profile(&ClusterProfileRecord {
-            cluster_id: id,
-            profile: serde_json::to_value(&profile).map_err(forge_core::DomainError::internal)?,
-            status,
-            updated_at: state.clock.now(),
-        })
-        .await?;
+    state.profiles.save(id, &profile).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_PROFILE_UPDATE,
@@ -145,113 +85,16 @@ pub async fn put(
     Ok(Json(json!({ "saved": true })))
 }
 
-async fn edges_op(
-    state: &IngressArea,
-    caller: &Caller,
-    profile: &ClusterProfile,
-    auth: &str,
-    remove: bool,
-) -> ApiResult<Value> {
-    let Some(ingress) = &profile.ingress else { return Err(ApiError::bad_request("this profile has no edge nodes")) };
-    let ids = edge_ids(profile)?;
-    if ids.is_empty() {
-        return Err(ApiError::bad_request("this profile has no edge nodes"));
-    }
-
-    for e in &ids {
-        caller.authorize(Action::ProxyManage, EntityRef::server(*e)).await?;
-    }
-
-    if !remove {
-        authorize_custom(caller, profile).await?;
-    }
-
-    let mut out = serde_json::Map::new();
-
-    for (index, e) in ids.iter().enumerate() {
-        let op = if remove {
-            IngressOp::Remove
-        } else {
-            IngressOp::Apply {
-                nginx: Box::new(ingress.nginx.clone()),
-                keepalived: ingress
-                    .uses_vrrp()
-                    .then(|| Box::new(KeepalivedNode { spec: ingress.clone(), index, auth: auth.to_owned() })),
-            }
-        };
-
-        let r = run_on_node(
-            state,
-            caller,
-            *e,
-            crate::jobs::agent_command::NodeCommand::Ingress { op },
-            Duration::from_secs(120),
-        )
-        .await?;
-
-        let status = match (remove, r["status"].as_str()) {
-            (_, Some("failed")) => "failed",
-            (false, Some("succeeded")) => "applied",
-            (true, Some("succeeded")) => "removed",
-            _ => "pending",
-        };
-
-        out.insert(
-            e.to_string(),
-            json!({ "status": status, "error": r["error"], "job_id": r["job_id"], "updated_at": state.clock.now().0 }),
-        );
-    }
-
-    Ok(Value::Object(out))
-}
-
-pub(crate) async fn save_status(
-    state: &IngressArea,
-    id: ClusterId,
-    profile: &ClusterProfile,
-    status: Value,
-) -> ApiResult<()> {
-    state
-        .store
-        .put_cluster_profile(&ClusterProfileRecord {
-            cluster_id: id,
-            profile: serde_json::to_value(profile).map_err(forge_core::DomainError::internal)?,
-            status,
-            updated_at: state.clock.now(),
-        })
-        .await?;
-    Ok(())
-}
-
 pub async fn apply(
     State(state): State<IngressState>,
     caller: Caller,
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
-    let cluster = state.store.get_cluster(id).await?;
-    let (profile, mut status) =
-        load_profile(&state, id).await?.ok_or_else(|| ApiError::bad_request("save a profile first"))?;
-    let auth = status["vrrp_auth"].as_str().unwrap_or_default().to_owned();
-    let edges = edges_op(&state, &caller, &profile, &auth, false).await?;
-    status["edges"] = edges.clone();
-    status["dirty"] = json!(false);
-    status["applied_at"] = json!(state.clock.now().0);
-
-    // DNS: publish now; the health loop keeps it current as this caller.
-    let mut dns = Value::Null;
-    if profile.ingress.as_ref().is_some_and(|i| i.dns.is_some()) {
-        let by = super::fabric_reconcile::AppliedBy {
-            principal: caller.principal(),
-            context: caller.ctx(),
-            at: state.clock.now(),
-        };
-        status["applied_by"] = serde_json::to_value(&by).map_err(forge_core::DomainError::internal)?;
-        dns = super::ingress_dns::publish(&state, id, &profile, &status, &by).await;
-        status["dns"] = dns.clone();
-    }
-
-    save_status(&state, id, &profile, status).await?;
+    let stored = state.profiles.stored(id, "save a profile first").await?;
+    authorize_edges(&caller, &stored.profile, false).await?;
+    let cluster = stored.cluster.clone();
+    let out = state.profiles.apply(&actor(&caller), id, stored).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_PROFILE_APPLY,
@@ -261,18 +104,7 @@ pub async fn apply(
         )
         .await;
 
-    Ok(Json(json!({ "edges": edges, "dns": dns })))
-}
-
-/// The profile without the edges that report `removed`. Everything else
-/// (mode, Nginx, VRRP, DNS) is kept, so adding an edge again restores it; an
-/// empty edge list means the cluster has no edge.
-fn release_removed(mut profile: ClusterProfile, results: &Value) -> ClusterProfile {
-    if let Some(ingress) = profile.ingress.as_mut() {
-        ingress.edges.retain(|e| results[&e.server_id]["status"].as_str() != Some("removed"));
-    }
-
-    profile
+    Ok(Json(out))
 }
 
 pub async fn remove(
@@ -281,18 +113,10 @@ pub async fn remove(
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
-    let cluster = state.store.get_cluster(id).await?;
-    let (profile, mut status) =
-        load_profile(&state, id).await?.ok_or_else(|| ApiError::bad_request("this cluster has no profile"))?;
-    let edges = edges_op(&state, &caller, &profile, "", true).await?;
-
-    // Issue #25: an edge the profile was taken off holds no ingress role any
-    // more, so it can leave the cluster. Edges whose removal failed or is
-    // still pending keep the role, so the operator can retry the removal.
-    let profile = release_removed(profile, &edges);
-    status["edges"] = edges.clone();
-    status["dirty"] = json!(true);
-    save_status(&state, id, &profile, status).await?;
+    let stored = state.profiles.stored(id, "this cluster has no profile").await?;
+    authorize_edges(&caller, &stored.profile, true).await?;
+    let cluster = stored.cluster.clone();
+    let out = state.profiles.remove(&actor(&caller), id, stored).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_PROFILE_REMOVE,
@@ -302,7 +126,7 @@ pub async fn remove(
         )
         .await;
 
-    Ok(Json(json!({ "edges": edges })))
+    Ok(Json(out))
 }
 
 /// Live state. Read-only commands; nodes the caller cannot manage are skipped.
@@ -313,55 +137,17 @@ pub async fn live(
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
 
-    let Some((profile, _)) = load_profile(&state, id).await? else {
+    let Some((profile, _)) = state.profiles.load(id).await? else {
         return Ok(Json(json!({ "edges": {} })));
     };
 
-    let vips: Vec<String> =
-        profile.ingress.as_ref().and_then(|i| i.vrrp.as_ref()).map(|v| v.vips.clone()).unwrap_or_default();
-    let mut edges = serde_json::Map::new();
+    let mut allowed = Vec::new();
 
     for e in edge_ids(&profile)? {
-        if !caller.can(Action::ServerManage, EntityRef::server(e)).await {
-            continue;
+        if caller.can(Action::ServerManage, EntityRef::server(e)).await {
+            allowed.push(e);
         }
-
-        let op = IngressOp::Status { vips: vips.clone() };
-        let r = run_on_node(
-            &state,
-            &caller,
-            e,
-            crate::jobs::agent_command::NodeCommand::Ingress { op },
-            Duration::from_secs(15),
-        )
-        .await?;
-        edges.insert(e.to_string(), json!({ "status": r["status"], "error": r["error"], "state": r["result"] }));
     }
 
-    Ok(Json(json!({ "edges": edges })))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn profile(edges: &[&str]) -> ClusterProfile {
-        let edges: Vec<Value> = edges.iter().map(|e| json!({ "server_id": e })).collect();
-        serde_json::from_value(json!({ "ingress": { "mode": "standalone", "edges": edges } })).unwrap_or_default()
-    }
-
-    /// Issue #25: removed edges lose the role; failed or pending ones keep it.
-    #[test]
-    fn removing_the_profile_releases_only_removed_edges() {
-        let results =
-            json!({ "a": { "status": "removed" }, "b": { "status": "failed" }, "c": { "status": "pending" } });
-        let left = release_removed(profile(&["a", "b", "c"]), &results);
-        let ids: Vec<&str> = left.ingress.iter().flat_map(|i| i.edges.iter().map(|e| e.server_id.as_str())).collect();
-        assert_eq!(ids, ["b", "c"]);
-        let all = json!({ "a": { "status": "removed" } });
-        let left = release_removed(profile(&["a"]), &all);
-        let ingress = left.ingress.expect("settings are kept");
-        assert!(ingress.edges.is_empty(), "no edge left");
-        assert_eq!(ingress.mode, profile(&["a"]).ingress.expect("profile").mode);
-    }
+    Ok(Json(state.profiles.live(&actor(&caller), &profile, &allowed).await?))
 }

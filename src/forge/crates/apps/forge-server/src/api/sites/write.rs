@@ -200,7 +200,7 @@ pub(crate) fn edges_of(site: &Site) -> Vec<ServerId> {
 /// Current edges: the cluster profile's when the site belongs to a cluster.
 pub(crate) async fn current_edges(state: &IngressArea, site: &Site) -> ApiResult<Vec<ServerId>> {
     let Some(c) = site.config["cluster_id"].as_str().and_then(|c| c.parse().ok()) else { return Ok(edges_of(site)) };
-    let Some((profile, _)) = super::ingress::load_profile(state, c).await? else { return Ok(edges_of(site)) };
+    let Some((profile, _)) = state.profiles.load(c).await? else { return Ok(edges_of(site)) };
 
     Ok(profile.ingress.map(|i| i.edges.iter().filter_map(|e| e.server_id.parse().ok()).collect()).unwrap_or_default())
 }

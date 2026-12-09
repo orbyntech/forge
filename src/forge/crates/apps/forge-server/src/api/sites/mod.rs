@@ -17,7 +17,7 @@
 //! file root on every edge and needs `file.read` there. Sites are scoped to
 //! the caller's workspace.
 
-use super::{certificates, fabric_reconcile, ingress};
+use super::{certificates, fabric_reconcile};
 
 mod actions;
 mod edges;

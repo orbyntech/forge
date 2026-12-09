@@ -190,7 +190,7 @@ pub async fn logs(
 /// The DNS server of the site's cluster profile, if the profile publishes DNS.
 pub(crate) async fn profile_dns_zone_server(state: &IngressArea, site: &Site) -> Option<String> {
     let cluster = site.config["cluster_id"].as_str()?.parse().ok()?;
-    let (profile, _) = super::ingress::load_profile(state, cluster).await.ok()??;
+    let (profile, _) = state.profiles.load(cluster).await.ok()??;
 
     profile.ingress.and_then(|i| i.dns).map(|d| d.server_id)
 }
