@@ -1947,6 +1947,13 @@ many of them read:
 **Notes.** Handlers name a shared type as `forge_api_types::<module>::T`, so `build_routes.rs` gives it a schema.
 Amended in the refactor: forge-api-types may use forge-core's id and value types; schemars stays behind the `schema` feature.
 
+## D-217 A service crate may depend on a lower service crate
+
+**Status.** In force (2026-12-09, refactor S9).
+**Decision.** Besides `forge-core` ports, a service crate may use a service crate below it in a fixed order: `forge-telemetry` and `forge-remote`, then `forge-nodes`, then `forge-workloads` and `forge-stacks`. Never upwards, never in a cycle, and never an adapter or `forge-server`.
+**Why.** The node command helpers (`NodeRpc`, `NodeOps`) need `forge-proto` and `forge-jobs`, which `forge-core` must not take. The workloads and stacks jobs use them too; a shared crate for two types would add a crate without removing a dependency.
+**Notes.** S6 and S9 already depend this way. Revisit if the order ever needs an exception.
+
 ## D-280 The console's linter runs from its own package, `src/console/lint`
 
 **Status.** In force.

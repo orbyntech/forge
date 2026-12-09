@@ -703,8 +703,10 @@ with about 70 public fields.
   its adapters.
 
 Feature logic moves into service crates, one per product area. A service
-crate depends on `forge-core` ports only, so it cannot name the store, Axum
-or the server's state.
+crate depends on `forge-core` ports, so it cannot name the store, Axum
+or the server's state. It may also use a lower service crate, never one above
+it (D-217): `forge-telemetry` and `forge-remote` sit below `forge-nodes`,
+which sits below `forge-workloads` and `forge-stacks`.
 
 | Service crate | Product area | `forge-server` modules that move into it |
 | --- | --- | --- |

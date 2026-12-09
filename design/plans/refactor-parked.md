@@ -125,19 +125,3 @@ deserializer, `ChannelBody` and `Upload` with a redacting `Debug`, stacks
 `UpdateInput` with a server-only field), and bodies the CLI sends from the
 user's file as they are.
 
-## Track 1: S9 node commands shared with other service crates
-
-- **What is parked.** `node_rpc::NodeRpc` (quick signed commands) and
-  `jobs::node_op::NodeOps` (resumable commands from job steps) moved into
-  `forge-nodes`, as the ARCHITECTURE map says. The workloads and stacks jobs
-  (`deploy`, `docker_op`, `swarm_service`, `swarm_stack`, `swarm_stacks`) use
-  them too, so once S10 and S11 extract those areas, `forge-workloads` and
-  `forge-stacks` would depend on `forge-nodes`.
-- **Why it needs the maintainer.** ARCHITECTURE section 7 says a service crate
-  depends on `forge-core` ports only, while S6 already let `forge-nodes`
-  depend on `forge-telemetry` (and S9 on `forge-remote`). Either service crates
-  may depend on lower service crates without a cycle (and the section says
-  so), or the two helpers move to a small shared crate (they need
-  `forge-proto` and `forge-jobs`, which `forge-core` must not).
-- **Needed.** Choose: allow `forge-workloads`/`forge-stacks` to depend on
-  `forge-nodes`, or a shared node-commands crate. Nothing breaks until S10.
