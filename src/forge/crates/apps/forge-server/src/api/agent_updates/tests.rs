@@ -1,41 +1,11 @@
+//! The automatic update loop against a full control plane; the pure rules
+//! are tested in `forge_nodes::agent_updates`.
+
 use forge_core::ServerId;
 use forge_core::model::AgentStatus;
-
-use super::auto::{AutoUpdate, auto_refusal, auto_tick, load_auto, save_auto};
-use super::*;
-
-fn at(day: i64, h: i64, m: i64) -> i64 {
-    // 2026-11-16 is a Monday.
-    let monday = 1_794_787_200_000_i64;
-    monday + day * 86_400_000 + h * 3_600_000 + m * 60_000
-}
-
-#[test]
-fn windows_follow_days_and_midnight() {
-    let w = AutoUpdate {
-        start: "02:00".into(),
-        end: "05:00".into(),
-        days: vec!["tue".into()],
-        batch: 1,
-        ..AutoUpdate::default()
-    };
-    assert!(w.validate().is_ok());
-    assert!(w.in_window(at(1, 3, 0)), "Tuesday 03:00");
-    assert!(!w.in_window(at(0, 3, 0)), "Monday");
-    assert!(!w.in_window(at(1, 5, 0)), "end is exclusive");
-    let night = AutoUpdate {
-        start: "23:00".into(),
-        end: "01:00".into(),
-        days: vec!["sat".into()],
-        batch: 1,
-        ..AutoUpdate::default()
-    };
-    assert!(night.in_window(at(5, 23, 30)), "Saturday 23:30");
-    assert!(night.in_window(at(6, 0, 30)), "Sunday 00:30 belongs to Saturday's window");
-    assert!(!night.in_window(at(6, 23, 30)), "Sunday night");
-    let bad = AutoUpdate { start: "25:00".into(), end: "01:00".into(), batch: 1, ..AutoUpdate::default() };
-    assert!(bad.validate().is_err());
-}
+use forge_core::node_jobs::AppliedBy;
+use forge_core::ports::AuditRepository;
+use forge_nodes::agent_updates::AutoUpdate;
 
 fn person(disabled: bool) -> forge_core::model::User {
     forge_core::model::User {
@@ -51,25 +21,12 @@ fn person(disabled: bool) -> forge_core::model::User {
     }
 }
 
-fn applied(u: &forge_core::model::User, at: i64) -> crate::api::fabric_reconcile::AppliedBy {
-    crate::api::fabric_reconcile::AppliedBy {
+fn applied(u: &forge_core::model::User, at: i64) -> AppliedBy {
+    AppliedBy {
         principal: forge_core::Principal::User(u.id),
         context: forge_core::AuthzContext { mfa: true },
         at: forge_core::Timestamp(at),
     }
-}
-
-#[test]
-fn automatic_rollouts_need_an_enabled_person_with_recent_mfa() {
-    let now = forge_core::Timestamp(200 * 86_400_000);
-    let ok = person(false);
-    let fresh = now.0 - 89 * 86_400_000;
-    assert_eq!(auto_refusal(Some(&ok), &applied(&ok, fresh), now), None);
-    let stale = auto_refusal(Some(&ok), &applied(&ok, now.0 - 91 * 86_400_000), now).unwrap();
-    assert!(stale.contains("90 days"), "{stale}");
-    let off = person(true);
-    assert!(auto_refusal(Some(&off), &applied(&off, fresh), now).unwrap().contains("disabled"));
-    assert!(auto_refusal(None, &applied(&ok, fresh), now).unwrap().contains("no longer exists"));
 }
 
 /// A window around `now` (UTC), every day.
@@ -80,14 +37,17 @@ fn window_now(now_ms: i64) -> (String, String) {
     (f(m - 60), f(m + 60))
 }
 
-async fn last_audit(state: &NodesState) -> forge_core::model::AuditEntry {
-    use forge_core::ports::AuditRepository;
-    state.store.last_entry().await.unwrap().unwrap()
+/// The audit log as the audit API reads it (the nodes area only writes it).
+fn audit_log(state: &crate::state::AppState) -> &dyn AuditRepository {
+    &state.platform.store
+}
+
+async fn last_audit(state: &crate::state::AppState) -> forge_core::model::AuditEntry {
+    audit_log(state).last_entry().await.unwrap().unwrap()
 }
 
 #[tokio::test]
 async fn auto_tick_refuses_and_audits_as_the_person_and_retries_a_failed_submit() {
-    use forge_core::ports::{ServerRepository, UserRepository};
     let dir = tempfile::tempdir().unwrap();
 
     // Agent builds to hand out: without them no node is eligible.
@@ -111,6 +71,7 @@ async fn auto_tick_refuses_and_audits_as_the_person_and_retries_a_failed_submit(
             .await
             .unwrap();
     let now = state.clock.now();
+    let updates = &state.nodes.agent_updates;
 
     // One outdated, online Linux node.
     let node = forge_core::model::Server {
@@ -131,7 +92,7 @@ async fn auto_tick_refuses_and_audits_as_the_person_and_retries_a_failed_submit(
         drained: false,
         created_at: now,
     };
-    state.store.create_server(&node).await.unwrap();
+    state.nodes.servers.create_server(&node).await.unwrap();
     let (start, end) = window_now(now.0);
     let setting = |by| AutoUpdate {
         enabled: true,
@@ -144,37 +105,36 @@ async fn auto_tick_refuses_and_audits_as_the_person_and_retries_a_failed_submit(
 
     // A disabled person: refused, audited as them, nothing recorded as tried.
     let off = person(true);
-    state.store.create_user(&off).await.unwrap();
-    save_auto(&state.nodes, &setting(applied(&off, now.0))).await.unwrap();
-    auto_tick(&state.nodes).await.unwrap();
-    let a = load_auto(&state.nodes).await.unwrap();
+    state.nodes.users.create_user(&off).await.unwrap();
+    updates.save_auto(&setting(applied(&off, now.0))).await.unwrap();
+    updates.auto_tick().await.unwrap();
+    let a = updates.load_auto().await.unwrap();
     assert!(a.last_error.as_deref().unwrap().contains("disabled"), "{a:?}");
     assert_eq!(a.last_target, None);
-    let e = last_audit(&state.nodes).await;
+    let e = last_audit(&state).await;
     assert_eq!((e.action.as_str(), e.outcome), ("agent.auto_update.refused", forge_core::model::AuditOutcome::Denied));
     assert_eq!(e.details["as"], format!("user:{}", off.id));
 
     // MFA captured more than 90 days ago: refused.
     let on = person(false);
-    state.store.create_user(&on).await.unwrap();
-    save_auto(&state.nodes, &setting(applied(&on, now.0 - 91 * 86_400_000))).await.unwrap();
-    auto_tick(&state.nodes).await.unwrap();
-    let a = load_auto(&state.nodes).await.unwrap();
+    state.nodes.users.create_user(&on).await.unwrap();
+    updates.save_auto(&setting(applied(&on, now.0 - 91 * 86_400_000))).await.unwrap();
+    updates.auto_tick().await.unwrap();
+    let a = updates.load_auto().await.unwrap();
     assert!(a.last_error.as_deref().unwrap().contains("90 days"), "{a:?}");
 
     // Recent MFA, but no right to command the node: each refused node and
     // the failed attempt are audited as Denied, naming the person; the
     // version is not marked as tried, so the next tick tries again.
-    save_auto(&state.nodes, &setting(applied(&on, now.0))).await.unwrap();
-    auto_tick(&state.nodes).await.unwrap();
-    let a = load_auto(&state.nodes).await.unwrap();
+    updates.save_auto(&setting(applied(&on, now.0))).await.unwrap();
+    updates.auto_tick().await.unwrap();
+    let a = updates.load_auto().await.unwrap();
     assert!(a.last_error.is_some(), "{a:?}");
     assert_eq!(a.last_target, None, "a refused submit is retried");
-    let e = last_audit(&state.nodes).await;
+    let e = last_audit(&state).await;
     assert_eq!((e.action.as_str(), e.outcome), ("agent.auto_update.failed", forge_core::model::AuditOutcome::Denied));
     assert_eq!(e.details["as"], format!("user:{}", on.id));
-    use forge_core::ports::AuditRepository;
-    let recent = state.store.recent_entries(None, 20).await.unwrap();
+    let recent = audit_log(&state).recent_entries(None, 20).await.unwrap();
     assert!(
         recent.iter().any(|e| e.action == "agent.auto_update.node_refused"
             && e.details["server_id"] == node.id.to_string()

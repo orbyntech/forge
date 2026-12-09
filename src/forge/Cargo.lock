@@ -2563,6 +2563,7 @@ version = "0.0.3"
 dependencies = [
  "async-trait",
  "forge-analytics-proto",
+ "forge-api-types",
  "forge-catalog",
  "forge-core",
  "forge-identity",

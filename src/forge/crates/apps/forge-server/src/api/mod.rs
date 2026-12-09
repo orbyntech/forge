@@ -25,8 +25,6 @@ pub(crate) mod fabric;
 /// [`forge_nodes::fabric::FabricReconciler`] (S9). Part of the nodes
 /// handlers' move; removed when they call the reconciler directly.
 pub(crate) mod fabric_reconcile {
-    pub use forge_core::node_jobs::AppliedBy;
-
     /// [`forge_nodes::fabric::FabricReconciler::membership_changed`].
     pub async fn membership_changed(state: &super::areas::NodesArea, clusters: &[forge_core::ClusterId]) {
         state.fabric_reconciler.membership_changed(clusters).await;

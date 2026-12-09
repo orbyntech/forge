@@ -1,4 +1,5 @@
-//! Agent self-update (GitHub issue #4).
+//! Agent self-update (GitHub issue #4); the use cases are
+//! [`forge_nodes::agent_updates::AgentUpdates`].
 //!
 //! * `GET  /agents/versions`: every visible node's agent version vs. the
 //!   control plane's, with an `outdated` flag.
@@ -20,22 +21,15 @@ mod versions;
 use axum::Router;
 use axum::routing::{get, post};
 
-pub(crate) use auto::auto_run;
 pub use auto::{auto_get, auto_put};
 pub use rollout::rollout;
 pub(crate) use rollout::update_follow_up;
 pub use update::{update_many, update_one};
 pub use versions::versions;
 
-use crate::api::areas::NodesState;
 use crate::state::AppState;
 
-/// The agent version this control plane hands out (`MANIFEST.json` in the
-/// agent folder, else this server's version).
-fn target_version(state: &NodesState) -> &str {
-    state.dist.version()
-}
-
+/// The agent update routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/agents/versions", get(versions))

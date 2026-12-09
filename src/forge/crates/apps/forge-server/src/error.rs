@@ -121,6 +121,12 @@ impl From<forge_nodes::NodesError> for ApiError {
         match e {
             forge_nodes::NodesError::BadRequest(m) => Self::bad_request(m),
             forge_nodes::NodesError::Throttled(m) => Self::throttled(m),
+            forge_nodes::NodesError::NodesRefused { cause, refused, of } => {
+                let mut err = Self::from(cause);
+                err.message = format!("{} ({refused} of {of} nodes refused)", err.message);
+
+                err
+            }
             forge_nodes::NodesError::Domain(e) => e.into(),
         }
     }

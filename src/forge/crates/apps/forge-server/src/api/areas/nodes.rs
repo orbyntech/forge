@@ -16,7 +16,6 @@ use tokio::sync::broadcast;
 
 use crate::agent_dist::AgentDist;
 use crate::agent_keys::AgentKeys;
-use crate::agent_update_overview::AgentUpdateOverview;
 use crate::events::ServerEvent;
 use crate::platform::Platform;
 use crate::reconcile::ServiceReconciler;
@@ -105,7 +104,8 @@ pub struct NodesArea {
     pub dist: Arc<AgentDist>,
     /// Limits concurrent agent package downloads.
     pub downloads: Arc<tokio::sync::Semaphore>,
-    pub agent_updates: Arc<AgentUpdateOverview>,
+    /// Agent updates, rollouts and the automatic updates.
+    pub agent_updates: Arc<forge_nodes::agent_updates::AgentUpdates>,
     pub ssh: Arc<dyn RemoteConnector>,
     pub ssh_ca: Arc<SshUserCa>,
     /// Latest node metrics in memory, for live facts.

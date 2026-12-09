@@ -196,7 +196,9 @@ impl App {
         let stop = rx.clone();
         tasks.push(tokio::spawn(async move { updates.run(stop).await }));
         tasks.push(tokio::spawn(api::system_update::run(state.admin.clone(), rx.clone())));
-        tasks.push(tokio::spawn(api::agent_updates::auto_run(state.nodes.clone(), rx.clone())));
+        let agent_updates = state.nodes.agent_updates.clone();
+        let stop = rx.clone();
+        tasks.push(tokio::spawn(async move { agent_updates.run(stop).await }));
 
         // Forge-managed SFTP gateway (temporary file access).
         let mut sftp_addr = None;

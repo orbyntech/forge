@@ -7,6 +7,7 @@ pub mod agent_dist;
 pub mod agent_keys;
 pub mod agent_update_overview;
 pub mod agent_update_policy;
+pub mod agent_updates;
 pub mod clusters;
 pub mod commands;
 pub mod enrolment;

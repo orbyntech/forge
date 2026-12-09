@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 forge-core.workspace = true
 forge-analytics-proto.workspace = true
+forge-api-types.workspace = true
 forge-catalog.workspace = true
 forge-identity.workspace = true
 forge-jobs.workspace = true

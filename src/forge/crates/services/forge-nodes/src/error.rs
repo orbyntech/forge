@@ -12,6 +12,10 @@ pub enum NodesError {
     /// Too many attempts: a 429.
     #[error("{0}")]
     Throttled(String),
+    /// Some nodes of a batch were refused: `cause` is the first refusal,
+    /// answered with its own status and the count added to its text.
+    #[error("{cause} ({refused} of {of} nodes refused)")]
+    NodesRefused { cause: DomainError, refused: usize, of: usize },
     #[error(transparent)]
     Domain(#[from] DomainError),
 }

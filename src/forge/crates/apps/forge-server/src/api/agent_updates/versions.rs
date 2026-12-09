@@ -44,7 +44,7 @@ pub struct VersionsView {
 
 /// Agent versions of the nodes you can see, with what an update would do.
 pub async fn versions(State(state): State<NodesState>, caller: Caller) -> ApiResult<Json<VersionsView>> {
-    let all = state.agent_updates.nodes().await?;
+    let all = state.agent_updates.overview.nodes().await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|n| EntityRef::server(n.server.id)).collect()).await;
     let target = state.agent_updates.target().to_owned();
     let nodes: Vec<AgentVersionRow> = all
