@@ -81,7 +81,7 @@ pub struct StackJob {
     pub envelope: Envelope,
     pub clock: Arc<dyn Clock>,
     /// Credentials for the registries serving the stack's images (D-158).
-    pub registries: Arc<crate::registries::RegistryService>,
+    pub registries: Arc<dyn forge_core::registries::RegistryAccess>,
 }
 
 /// The `image` of each service of `tree` that `keep` accepts.
@@ -109,7 +109,7 @@ fn pin_images(compose: &mut Value, interpolated: &Value, pins: &std::collections
         let Some(image) = interpolated["services"][name]["image"].as_str() else { continue };
         let Some(digest) = pins.get(image) else { continue };
 
-        svc["image"] = json!(crate::tag_watch::pin_image(image, digest));
+        svc["image"] = json!(forge_core::registries::pin_image(image, digest));
     }
 }
 
@@ -163,8 +163,8 @@ impl StackJob {
                 continue;
             }
 
-            if let Some(a) = self.registries.auth_for(ws, image).await.map_err(retry)? {
-                auths.push(a);
+            if let Some(a) = self.registries.auth_header(ws, image).await.map_err(retry)? {
+                auths.push(RegistryAuth(a.0));
             }
         }
 
@@ -322,7 +322,7 @@ impl StackJob {
                 let all: Vec<String> = node.services.iter().cloned().collect();
                 let images: Vec<String> = images_of(&pl.interpolated, |s| node.services.contains(s))
                     .into_iter()
-                    .map(|i| p.pins.get(&i).map_or(i.clone(), |d| crate::tag_watch::pin_image(&i, d)))
+                    .map(|i| p.pins.get(&i).map_or(i.clone(), |d| forge_core::registries::pin_image(&i, d)))
                     .collect();
                 let registry_auths = self.registry_auths(stack.workspace_id, &images).await?;
                 let op = StackOp::Deploy { part: Box::new(part), services: selected, pull: p.pull, registry_auths };

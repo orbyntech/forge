@@ -58,7 +58,7 @@ pub struct StacksArea {
     /// Cross-area: Swarm membership (nodes), to find a cluster's managers.
     pub swarm: Arc<SwarmService>,
     /// Cross-area: registry access (workloads), one of the four S11 ports.
-    pub registries: Arc<crate::registries::RegistryService>,
+    pub registries: Arc<dyn forge_core::registries::RegistryAccess>,
     /// Cross-area: ingress, for exposing a stack's port as a site.
     pub ingress: crate::api::areas::IngressState,
 }

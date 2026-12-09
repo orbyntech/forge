@@ -265,7 +265,17 @@ pub(super) async fn heartbeat(
     // names follow them between deploys (D-172).
     if let Some(st) = &hb.stack_states {
         let (state, id, json) = (state.clone(), server.id, st.states_json.clone());
-        tokio::spawn(async move { crate::stack_states::ingest(&state, id, &json).await });
+        tokio::spawn(async move {
+            let ports = crate::stack_states::StatePorts {
+                stacks: &state.store,
+                tenancy: &state.store,
+                clock: state.clock.as_ref(),
+            };
+
+            if crate::stack_states::ingest(ports, id, &json).await {
+                crate::names::poke();
+            }
+        });
     }
 
     // Native service containers that changed since the last push: the

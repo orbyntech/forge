@@ -137,7 +137,7 @@ pub async fn set_watch(
     let mut known = BTreeMap::new();
 
     for image in &images {
-        known.insert(image.clone(), state.registries.for_image(stack.workspace_id, image).await?.is_some());
+        known.insert(image.clone(), state.registries.registry_for(stack.workspace_id, image).await?.is_some());
     }
 
     let is_known = |i: &str| known.get(i).copied().unwrap_or(false);

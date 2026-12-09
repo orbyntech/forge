@@ -41,6 +41,8 @@ use tokio::sync::watch;
 
 use crate::state::AppState;
 
+pub use forge_core::registries::pin_image;
+
 /// Settings key prefix: `service.tag_watch.<service>` holds a [`Watch`].
 const KEY_PREFIX: &str = "service.tag_watch.";
 /// How often the loop looks for due watches.
@@ -642,21 +644,6 @@ async fn check_one(state: &AppState, http: &Registry, id: ServiceId, mut w: Watc
     save(&state.store, id, &w, now).await
 }
 
-/// `image` pinned to `digest` (`app:1.2@sha256:…`), so the node pulls
-/// exactly what the check read even if the tag moves meanwhile. An image
-/// already pinned, or a digest that is not `sha256:<64 hex>`, is left as is.
-#[must_use]
-pub fn pin_image(image: &str, digest: &str) -> String {
-    let hex = digest.strip_prefix("sha256:").unwrap_or_default();
-    let valid = hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
-
-    if image.is_empty() || image.contains('@') || !valid {
-        return image.to_owned();
-    }
-
-    format!("{image}@{digest}")
-}
-
 /// Follows the deploy jobs the watch started last. Returns whether one is
 /// still running. When one failed (or was cancelled), the digest is no
 /// longer counted as deployed, so the next check tries it again.
@@ -839,14 +826,6 @@ mod tests {
             ("registry.example.test:5000", "team/app", "v2")
         );
         assert!(ImageRef::parse("app@sha256:abc").is_err(), "a pinned digest never moves");
-    }
-
-    #[test]
-    fn pins_add_the_digest_once() {
-        let d = format!("sha256:{}", "a".repeat(64));
-        assert_eq!(pin_image("ghcr.io/acme/api:1.2", &d), format!("ghcr.io/acme/api:1.2@{d}"));
-        assert_eq!(pin_image(&format!("api@{d}"), &d), format!("api@{d}"), "already pinned");
-        assert_eq!(pin_image("api:1", "sha256:nothex"), "api:1", "a bad digest is not used");
     }
 
     #[test]

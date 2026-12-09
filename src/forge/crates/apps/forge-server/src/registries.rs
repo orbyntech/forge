@@ -6,7 +6,9 @@
 use std::sync::Arc;
 
 use forge_catalog::swarm::RegistryAuth;
-use forge_core::registries::{Registry, RegistryKind, RegistryRepository, image_host, normalize_host};
+use forge_core::registries::{
+    Registry, RegistryAccess, RegistryAuthHeader, RegistryKind, RegistryRepository, image_host, normalize_host,
+};
 use forge_core::{Clock, DomainError, DomainResult, Principal, RegistryId, WorkspaceId};
 use forge_secrets::Envelope;
 
@@ -163,6 +165,17 @@ impl RegistryService {
         let secret = String::from_utf8(secret).map_err(DomainError::internal)?;
 
         Ok(Some((r.username, secret)))
+    }
+}
+
+#[async_trait::async_trait]
+impl RegistryAccess for RegistryService {
+    async fn registry_for(&self, ws: WorkspaceId, image: &str) -> DomainResult<Option<Registry>> {
+        self.for_image(ws, image).await
+    }
+
+    async fn auth_header(&self, ws: WorkspaceId, image: &str) -> DomainResult<Option<RegistryAuthHeader>> {
+        Ok(self.auth_for(ws, image).await?.map(|a| RegistryAuthHeader(a.0)))
     }
 }
 

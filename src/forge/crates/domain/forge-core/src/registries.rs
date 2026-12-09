@@ -101,6 +101,21 @@ pub fn normalize_host(host: &str) -> Result<String, DomainError> {
     }
 }
 
+/// `image` pinned to `digest` (`app:1.2@sha256:…`), so the node pulls
+/// exactly what the check read even if the tag moves meanwhile. An image
+/// already pinned, or a digest that is not `sha256:<64 hex>`, is left as is.
+#[must_use]
+pub fn pin_image(image: &str, digest: &str) -> String {
+    let hex = digest.strip_prefix("sha256:").unwrap_or_default();
+    let valid = hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+
+    if image.is_empty() || image.contains('@') || !valid {
+        return image.to_owned();
+    }
+
+    format!("{image}@{digest}")
+}
+
 #[async_trait]
 pub trait RegistryRepository: Send + Sync + std::fmt::Debug {
     async fn list_registries(&self, ws: WorkspaceId) -> DomainResult<Vec<Registry>>;
@@ -113,9 +128,40 @@ pub trait RegistryRepository: Send + Sync + std::fmt::Debug {
     async fn delete_registry(&self, id: RegistryId) -> DomainResult<()>;
 }
 
+/// Registry access for features that run images (stacks, services): the
+/// registry Forge holds for an image's host, and its credential as the
+/// `X-Registry-Auth` value a node passes to Docker (D-158).
+#[async_trait]
+pub trait RegistryAccess: Send + Sync + std::fmt::Debug {
+    /// The registry of `image`'s host in workspace `ws`, if Forge holds one.
+    async fn registry_for(&self, ws: WorkspaceId, image: &str) -> DomainResult<Option<Registry>>;
+    /// The `X-Registry-Auth` value for `image` in `ws`, or `None` (public
+    /// image, no registry in Forge). A credential: never logged.
+    async fn auth_header(&self, ws: WorkspaceId, image: &str) -> DomainResult<Option<RegistryAuthHeader>>;
+}
+
+/// An `X-Registry-Auth` value: base64 JSON holding a registry user name and
+/// secret. Its `Debug` hides the value.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RegistryAuthHeader(pub String);
+
+impl std::fmt::Debug for RegistryAuthHeader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RegistryAuthHeader(***)")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pins_add_the_digest_once() {
+        let d = format!("sha256:{}", "a".repeat(64));
+        assert_eq!(pin_image("ghcr.io/acme/api:1.2", &d), format!("ghcr.io/acme/api:1.2@{d}"));
+        assert_eq!(pin_image(&format!("api@{d}"), &d), format!("api@{d}"), "already pinned");
+        assert_eq!(pin_image("api:1", "sha256:nothex"), "api:1", "a bad digest is not used");
+    }
 
     #[test]
     fn image_hosts() {

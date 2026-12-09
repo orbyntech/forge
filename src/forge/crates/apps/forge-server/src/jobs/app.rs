@@ -726,7 +726,7 @@ impl AppJob {
 
         // A tag watch's deploy runs the digest it read, on every node.
         if let (true, Some(d)) = (p.action == "deploy", p.pinned_digest.as_deref()) {
-            spec.image = crate::tag_watch::pin_image(&spec.image, d);
+            spec.image = forge_core::registries::pin_image(&spec.image, d);
         }
 
         if p.action == "deploy" {

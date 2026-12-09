@@ -4,12 +4,18 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use forge_core::ServerId;
 use forge_core::ports::TenancyRepository;
 use forge_core::stacks::StackRepository;
+use forge_core::{Clock, ServerId};
 use serde_json::{Value, json};
 
-use crate::state::AppState;
+/// What recording a push reads and writes.
+#[derive(Debug, Clone, Copy)]
+pub struct StatePorts<'a> {
+    pub stacks: &'a dyn StackRepository,
+    pub tenancy: &'a dyn TenancyRepository,
+    pub clock: &'a dyn Clock,
+}
 
 /// Fields a push owns in a row; the rest (ports, image) comes from the
 /// last deploy and stays.
@@ -39,30 +45,39 @@ pub fn merge_rows(stored: &Value, pushed: &[Value]) -> Value {
 }
 
 /// Applies one node's push. Stacks are matched by their label
-/// (`<environment slug>/<stack>`); unknown labels are ignored. Pokes the
-/// names when anything changed. Errors are logged: a heartbeat never fails
-/// on it.
-pub async fn ingest(state: &AppState, server: ServerId, states_json: &str) {
+/// (`<environment slug>/<stack>`); unknown labels are ignored. Returns
+/// whether any row changed (the caller then pokes the names). Errors are
+/// logged: a heartbeat never fails on it.
+pub async fn ingest(ports: StatePorts<'_>, server: ServerId, states_json: &str) -> bool {
     let pushed: BTreeMap<String, Vec<Value>> = match serde_json::from_str(states_json) {
         Ok(p) => p,
-        Err(e) => return tracing::debug!(%server, error = %e, "malformed stack states"),
+        Err(e) => {
+            tracing::debug!(%server, error = %e, "malformed stack states");
+
+            return false;
+        }
     };
 
-    if let Err(e) = apply(state, server, &pushed).await {
-        tracing::warn!(%server, error = %e, "recording stack states failed");
+    match apply(ports, server, &pushed).await {
+        Ok(changed) => changed,
+        Err(e) => {
+            tracing::warn!(%server, error = %e, "recording stack states failed");
+
+            false
+        }
     }
 }
 
 async fn apply(
-    state: &AppState,
+    ports: StatePorts<'_>,
     server: ServerId,
     pushed: &BTreeMap<String, Vec<Value>>,
-) -> forge_core::DomainResult<()> {
+) -> forge_core::DomainResult<bool> {
     let mut changed = false;
 
-    for mut node in state.store.nodes_on_server(server).await? {
-        let Some(stack) = state.store.get_stack(node.stack_id).await? else { continue };
-        let env = state.store.get_environment(stack.environment_id).await?;
+    for mut node in ports.stacks.nodes_on_server(server).await? {
+        let Some(stack) = ports.stacks.get_stack(node.stack_id).await? else { continue };
+        let env = ports.tenancy.get_environment(stack.environment_id).await?;
         let label = format!("{}/{}", crate::stacks::ns_slug(&env.name), stack.name);
         let rows = pushed.get(&label).map_or(&[][..], Vec::as_slice);
         let merged = merge_rows(&node.state, rows);
@@ -72,16 +87,12 @@ async fn apply(
         }
 
         node.state = merged;
-        node.updated_at = state.clock.now();
-        state.store.put_node(&node).await?;
+        node.updated_at = ports.clock.now();
+        ports.stacks.put_node(&node).await?;
         changed = true;
     }
 
-    if changed {
-        crate::names::poke();
-    }
-
-    Ok(())
+    Ok(changed)
 }
 
 #[cfg(test)]

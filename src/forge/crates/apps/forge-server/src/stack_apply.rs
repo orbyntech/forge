@@ -33,7 +33,7 @@ impl StackApplyPorts<'_> {
             .list_environments(ws, None)
             .await?
             .into_iter()
-            .find(|n| crate::names::environment_slug(&n.name) == slug)
+            .find(|n| crate::stacks::ns_slug(&n.name) == slug)
             .ok_or_else(|| DomainError::NotFound(format!("metadata.environment: no environment `{slug}`")))
     }
 
