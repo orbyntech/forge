@@ -181,7 +181,7 @@ impl App {
             audit: state.audit.clone(),
         };
         tasks.push(tokio::spawn(forge_identity::access::run(sweeper, rx.clone())));
-        tasks.push(tokio::spawn(tag_watch::run(state.clone(), rx.clone())));
+        tasks.push(tokio::spawn(tag_watch::run(state.workloads.tag_watch.clone(), rx.clone())));
 
         // The analytics worker (D-141) and the maps it is fed.
         tasks.push(tokio::spawn(state.analytics_worker.clone().run(rx.clone())));

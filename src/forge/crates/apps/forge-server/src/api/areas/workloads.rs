@@ -42,6 +42,8 @@ pub struct WorkloadsArea {
     /// Stack planning: the ports stacks publish and the stack tag watch's
     /// redeploys (implemented by `forge-stacks`).
     pub stack_plans: Arc<dyn forge_core::stacks::StackPlans>,
+    /// The service and stack tag watches' ports; the loop runs on them.
+    pub tag_watch: crate::tag_watch::TagWatchPorts,
     /// Cross-area: Swarm membership (nodes), to deploy through a manager.
     pub swarm: Arc<SwarmService>,
     /// Cross-area: the analytics maps (telemetry), refreshed after an edit.
