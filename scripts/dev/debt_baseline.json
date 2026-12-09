@@ -1,7 +1,7 @@
 {
   "forge-agent": {
     "allow_attributes": 20,
-    "files_over_limit": 14,
+    "files_over_limit": 8,
     "json_macro": 269,
     "result_string": 4,
     "system_clock": 45,
