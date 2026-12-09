@@ -15,10 +15,14 @@ use zip::result::ZipError;
 
 pub(crate) use self::backend::BackendError;
 pub(crate) use self::op::OpError;
+#[cfg(target_os = "linux")]
+pub(crate) use self::worker::AppWorkerError;
 use crate::error::AgentError;
 
 mod backend;
 mod op;
+#[cfg(target_os = "linux")]
+mod worker;
 
 /// A refused or failed file explorer operation on this node.
 #[derive(Debug, thiserror::Error)]
@@ -124,13 +128,18 @@ pub(crate) enum FilesError {
     /// A condition the platform backend reports.
     #[error(transparent)]
     Backend(#[from] BackendError),
+    /// A condition of an app root's file worker.
+    #[cfg(target_os = "linux")]
+    #[error(transparent)]
+    AppWorker(#[from] AppWorkerError),
     /// A condition of the operations themselves.
     #[error(transparent)]
     Op(#[from] OpError),
     /// A zip writer error.
     #[error(transparent)]
     Zip(#[from] ZipError),
-    /// An error from the backend or another part of the agent, as it was.
+    /// An error from another part of the agent (Docker, app accounts and
+    /// stores), as it was.
     #[error(transparent)]
     Agent(#[from] AgentError),
 }
@@ -153,6 +162,8 @@ impl From<FilesError> for AgentError {
             F::Json(e) => Self::Json(e),
             F::Op(e) => e.into(),
             F::Backend(e) => e.into(),
+            #[cfg(target_os = "linux")]
+            F::AppWorker(e) => e.into(),
             #[cfg(unix)]
             F::Os(e) => Self::Os(e),
             F::Protected { .. } | F::ProtectedWithin { .. } => Self::Denied(text),

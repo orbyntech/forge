@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use super::{AppWorkerError as W, FilesError, FilesResult};
 use crate::error::{AgentError, AgentResult};
 
 /// Workers running at once on this node.
@@ -85,22 +86,18 @@ fn note_confinement(level: Option<&str>) {
 
 /// What an app root never allows, and the operation as the worker runs it:
 /// on the app's folder as a plain directory.
-pub(crate) fn prepare(op: FileOp, base: &FilePath) -> AgentResult<FileOp> {
+pub(crate) fn prepare(op: FileOp, base: &FilePath) -> FilesResult<FileOp> {
     if matches!(op, FileOp::SetOwner { .. }) {
-        return Err(AgentError::denied(
-            "files in an app's folder belong to the app's account; changing the owner is not allowed",
-        ));
+        return Err(W::OwnerChange.into());
     }
 
     let launcher = |p: &FilePath| p.components().first().is_some_and(|c| c == ".forge");
     if op.paths().into_iter().any(launcher) {
-        return Err(AgentError::denied(
-            "`.forge` holds the app's launcher, which Forge manages; it cannot be changed here",
-        ));
+        return Err(W::Launcher.into());
     }
 
     if op.subtrees().into_iter().any(FilePath::is_root) {
-        return Err(AgentError::denied("the app's folder itself cannot be moved or removed here"));
+        return Err(W::AppFolderItself.into());
     }
 
     let op = match op {
@@ -116,8 +113,12 @@ pub(crate) fn prepare(op: FileOp, base: &FilePath) -> AgentResult<FileOp> {
 
 /// Runs `op` (an app root) as the app's account. Called by the root helper.
 pub async fn run(op: FileOp) -> AgentResult<Value> {
+    run_app(op).await.map_err(AgentError::from)
+}
+
+async fn run_app(op: FileOp) -> FilesResult<Value> {
     let RootSpec::App { environment, app } = op.root().clone() else {
-        return Err(AgentError::failed("not an app root"));
+        return Err(W::NotAnAppRoot.into());
     };
 
     let (account, uid, gid) = crate::apps::app_account(&environment, &app).await?;
@@ -127,17 +128,15 @@ pub async fn run(op: FileOp) -> AgentResult<Value> {
     let store = crate::apps::ensure_app_store(&environment, &app, uid, gid)?;
     let input = serde_json::to_vec(&op)?;
     if input.len() > MAX_INPUT {
-        return Err(AgentError::failed("the request is too large"));
+        return Err(W::RequestTooLarge.into());
     }
 
-    let _slot = slots().acquire().await.map_err(|_| AgentError::failed("the file service is shutting down"))?;
+    let _slot = slots().acquire().await.map_err(|_| W::ShuttingDown)?;
 
     // This binary, by its absolute path: never a PATH lookup.
     let exe = match WORKER_EXE.get() {
         Some(p) => p.clone(),
-        None => {
-            std::env::current_exe().map_err(|e| AgentError::failed(format!("cannot find the helper binary: {e}")))?
-        }
+        None => std::env::current_exe().map_err(W::NoHelperBinary)?,
     };
 
     let mut child = tokio::process::Command::new(exe)
@@ -151,9 +150,9 @@ pub async fn run(op: FileOp) -> AgentResult<Value> {
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| AgentError::failed(format!("cannot start the file worker: {e}")))?;
-    let mut stdin = child.stdin.take().ok_or_else(|| AgentError::failed("no worker input"))?;
-    let mut stdout = child.stdout.take().ok_or_else(|| AgentError::failed("no worker output"))?;
+        .map_err(W::WorkerStart)?;
+    let mut stdin = child.stdin.take().ok_or(W::NoInput)?;
+    let mut stdout = child.stdout.take().ok_or(W::NoOutput)?;
     let exchange = async {
         stdin.write_all(&input).await?;
         drop(stdin);
@@ -161,7 +160,7 @@ pub async fn run(op: FileOp) -> AgentResult<Value> {
         (&mut stdout).take(MAX_OUTPUT as u64 + 1).read_to_end(&mut out).await?;
 
         if out.len() > MAX_OUTPUT {
-            return Err(AgentError::failed("the file worker's answer is too large"));
+            return Err(FilesError::from(W::AnswerTooLarge));
         }
 
         let _ = child.wait().await;
@@ -171,11 +170,10 @@ pub async fn run(op: FileOp) -> AgentResult<Value> {
     let out = match tokio::time::timeout(limit, exchange).await {
         Ok(r) => r?,
         // Dropping the child (kill_on_drop) ends the worker.
-        Err(_) => return Err(AgentError::failed(format!("the operation did not finish within {} s", limit.as_secs()))),
+        Err(_) => return Err(W::TimedOut { secs: limit.as_secs() }.into()),
     };
 
-    let answer: Answer =
-        serde_json::from_slice(&out).map_err(|_| AgentError::failed("the file worker sent an invalid answer"))?;
+    let answer: Answer = serde_json::from_slice(&out).map_err(|_| W::InvalidAnswer)?;
     note_confinement(answer.confined.as_deref());
 
     match (answer.ok, answer.data, answer.error) {
@@ -191,8 +189,8 @@ pub async fn run(op: FileOp) -> AgentResult<Value> {
 
             Ok(data)
         }
-        (false, None, Some(e)) => Err(AgentError::Failed(e.chars().take(2000).collect())),
-        _ => Err(AgentError::failed("the file worker sent an invalid answer")),
+        (false, None, Some(e)) => Err(W::Worker(e.chars().take(2000).collect()).into()),
+        _ => Err(W::InvalidAnswer.into()),
     }
 }
 
@@ -215,45 +213,49 @@ pub fn worker_main(args: &[String]) -> i32 {
     }
 }
 
-fn worker(args: &[String], confined: &mut Option<String>) -> AgentResult<Value> {
+fn worker(args: &[String], confined: &mut Option<String>) -> FilesResult<Value> {
     let [uid, gid, base, store] = args else {
-        return Err(AgentError::failed("usage: file-worker <uid> <gid> <base> <store>"));
+        return Err(W::Usage.into());
     };
 
-    let uid: u32 = uid.parse().map_err(|_| AgentError::failed("bad uid"))?;
-    let gid: u32 = gid.parse().map_err(|_| AgentError::failed("bad gid"))?;
-    check_identity(&std::fs::read_to_string("/proc/self/status")?, uid, gid)?;
+    let uid: u32 = uid.parse().map_err(|_| W::BadUid)?;
+    let gid: u32 = gid.parse().map_err(|_| W::BadGid)?;
+    identity(&std::fs::read_to_string("/proc/self/status")?, uid, gid)?;
     limit_resources();
 
     // Before any thread exists: Landlock binds this thread and its children.
     *confined = Some(confine(base, store));
-    let base = FilePath::parse(base).map_err(AgentError::Invalid)?;
+    let base = FilePath::parse(base).map_err(W::BadBase)?;
     super::store_override(std::path::Path::new(store));
     let mut input = Vec::new();
     std::io::Read::read_to_end(&mut std::io::Read::take(std::io::stdin(), MAX_INPUT as u64 + 1), &mut input)?;
 
     if input.len() > MAX_INPUT {
-        return Err(AgentError::failed("the request is too large"));
+        return Err(W::RequestTooLarge.into());
     }
 
-    let op: FileOp = serde_json::from_slice(&input).map_err(|e| AgentError::failed(format!("invalid request: {e}")))?;
+    let op: FileOp = serde_json::from_slice(&input).map_err(W::InvalidRequest)?;
 
     // Only the operation the helper prepared: on this folder, never an owner change.
     if op.root() != &(RootSpec::Dir { base }) || matches!(op, FileOp::SetOwner { .. }) {
-        return Err(AgentError::denied("refused: not the app's folder"));
+        return Err(W::NotTheAppsFolder.into());
     }
 
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
 
-    Ok(rt.block_on(super::run_local(op))?)
+    rt.block_on(super::run_local(op))
 }
 
 /// Refuses to run unless every user and group id of this process is the
 /// app's: real, effective, saved and filesystem ids, and no supplementary
 /// group but its own.
 pub(crate) fn check_identity(status: &str, uid: u32, gid: u32) -> AgentResult<()> {
+    identity(status, uid, gid).map_err(AgentError::from)
+}
+
+fn identity(status: &str, uid: u32, gid: u32) -> FilesResult<()> {
     if uid == 0 || gid == 0 {
-        return Err(AgentError::denied("refused: a worker never runs as root"));
+        return Err(W::AsRoot.into());
     }
 
     let ids = |key: &str| -> Option<Vec<u32>> {
@@ -264,11 +266,11 @@ pub(crate) fn check_identity(status: &str, uid: u32, gid: u32) -> AgentResult<()
         |v: Option<Vec<u32>>, want: u32, n: usize| v.is_some_and(|v| v.len() == n && v.iter().all(|x| *x == want));
 
     if !all(ids("Uid:"), uid, 4) || !all(ids("Gid:"), gid, 4) {
-        return Err(AgentError::denied("refused: the worker does not run as the app's account"));
+        return Err(W::WrongAccount.into());
     }
 
     if !ids("Groups:").is_some_and(|g| g.iter().all(|x| *x == gid)) {
-        return Err(AgentError::denied("refused: the worker holds other groups"));
+        return Err(W::OtherGroups.into());
     }
 
     Ok(())

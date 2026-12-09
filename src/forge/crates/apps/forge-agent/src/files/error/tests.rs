@@ -300,3 +300,58 @@ fn a_raw_errno_keeps_its_kind_and_text() {
     let text = sys_err().to_string();
     assert_eq!(seen(FilesError::Os(sys_err())), ("Other", text));
 }
+
+/// Every app-worker condition with the kind and text the agent reported
+/// before it was a variant.
+#[cfg(target_os = "linux")]
+fn worker_cases() -> Vec<(AppWorkerError, &'static str, String)> {
+    let s = String::from;
+    let gone = io_err().to_string();
+    let json = serde_json::from_str::<u8>("x").err().unwrap_or_else(|| panic!("parsed"));
+    let bad_json = format!("invalid request: {json}");
+
+    vec![
+        (
+            AppWorkerError::OwnerChange,
+            "Denied",
+            s("files in an app's folder belong to the app's account; changing the owner is not allowed"),
+        ),
+        (
+            AppWorkerError::Launcher,
+            "Denied",
+            s("`.forge` holds the app's launcher, which Forge manages; it cannot be changed here"),
+        ),
+        (AppWorkerError::AppFolderItself, "Denied", s("the app's folder itself cannot be moved or removed here")),
+        (AppWorkerError::NotAnAppRoot, "Failed", s("not an app root")),
+        (AppWorkerError::RequestTooLarge, "Failed", s("the request is too large")),
+        (AppWorkerError::ShuttingDown, "Failed", s("the file service is shutting down")),
+        (AppWorkerError::NoHelperBinary(io_err()), "Failed", format!("cannot find the helper binary: {gone}")),
+        (AppWorkerError::WorkerStart(io_err()), "Failed", format!("cannot start the file worker: {gone}")),
+        (AppWorkerError::NoInput, "Failed", s("no worker input")),
+        (AppWorkerError::NoOutput, "Failed", s("no worker output")),
+        (AppWorkerError::AnswerTooLarge, "Failed", s("the file worker's answer is too large")),
+        (AppWorkerError::TimedOut { secs: 30 }, "Failed", s("the operation did not finish within 30 s")),
+        (AppWorkerError::InvalidAnswer, "Failed", s("the file worker sent an invalid answer")),
+        (AppWorkerError::Worker(s("`x` was not found")), "Failed", s("`x` was not found")),
+        (AppWorkerError::Usage, "Failed", s("usage: file-worker <uid> <gid> <base> <store>")),
+        (AppWorkerError::BadUid, "Failed", s("bad uid")),
+        (AppWorkerError::BadGid, "Failed", s("bad gid")),
+        (AppWorkerError::BadBase(s("path must be absolute")), "Invalid", s("path must be absolute")),
+        (AppWorkerError::InvalidRequest(json), "Failed", bad_json),
+        (AppWorkerError::NotTheAppsFolder, "Denied", s("refused: not the app's folder")),
+        (AppWorkerError::AsRoot, "Denied", s("refused: a worker never runs as root")),
+        (AppWorkerError::WrongAccount, "Denied", s("refused: the worker does not run as the app's account")),
+        (AppWorkerError::OtherGroups, "Denied", s("refused: the worker holds other groups")),
+    ]
+}
+
+/// Every app-worker condition reaches the control plane with its old kind
+/// and text, directly and through `FilesError`.
+#[cfg(target_os = "linux")]
+#[test]
+fn each_worker_condition_keeps_its_kind_and_text() {
+    for (e, kind, text) in worker_cases() {
+        assert_eq!(e.to_string(), text);
+        assert_eq!(seen(FilesError::from(e)), (kind, text));
+    }
+}
