@@ -851,6 +851,12 @@ impl Services {
             health_secrets: health_secrets.clone(),
         });
         let downloads = Arc::new(tokio::sync::Semaphore::new(16));
+        let packages = Arc::new(forge_nodes::packages::Packages {
+            servers: Arc::new(platform.store.clone()),
+            installations: Arc::new(platform.store.clone()),
+            jobs: platform.jobs.clone(),
+            clock: platform.clock.clone(),
+        });
         let nodes = crate::api::areas::NodesState::new(crate::api::areas::NodesArea {
             platform: platform.clone(),
             servers: Arc::new(platform.store.clone()),
@@ -906,11 +912,16 @@ impl Services {
                 jobs: platform.jobs.clone(),
                 clock: platform.clock.clone(),
             }),
-            packages: Arc::new(forge_nodes::packages::Packages {
-                servers: Arc::new(platform.store.clone()),
+            packages: packages.clone(),
+            package_updates: Arc::new(forge_nodes::package_updates::PackageUpdates {
                 installations: Arc::new(platform.store.clone()),
-                jobs: platform.jobs.clone(),
+                settings: Arc::new(platform.store.clone()),
+                users: Arc::new(platform.store.clone()),
+                job_records: Arc::new(platform.store.clone()),
+                packages: packages.clone(),
+                audit: audit.clone(),
                 clock: platform.clock.clone(),
+                error_message: |e| crate::error::ApiError::from(e).message,
             }),
             commands: Arc::new(forge_nodes::commands::NodeCommands {
                 servers: Arc::new(platform.store.clone()),

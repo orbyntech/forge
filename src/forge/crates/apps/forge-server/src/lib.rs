@@ -192,7 +192,9 @@ impl App {
         )));
         tasks.push(tokio::spawn(state.ingress.profiles.clone().run_dns_health(rx.clone())));
         tasks.push(tokio::spawn(state.ingress.sites.clone().run_renewals(rx.clone())));
-        tasks.push(tokio::spawn(api::package_updates::run(state.nodes.clone(), rx.clone())));
+        let updates = state.nodes.package_updates.clone();
+        let stop = rx.clone();
+        tasks.push(tokio::spawn(async move { updates.run(stop).await }));
         tasks.push(tokio::spawn(api::system_update::run(state.admin.clone(), rx.clone())));
         tasks.push(tokio::spawn(api::agent_updates::auto_run(state.nodes.clone(), rx.clone())));
 

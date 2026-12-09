@@ -2573,6 +2573,7 @@ dependencies = [
  "forge-sdk",
  "forge-secrets",
  "forge-telemetry",
+ "reqwest",
  "rustls",
  "rustls-pki-types",
  "schemars 1.2.3",

@@ -83,21 +83,9 @@ pub struct InstallRequest {
     pub server_ids: Vec<ServerId>,
 }
 
-fn run_as(caller: &Caller) -> RunAs {
+/// Who a package job started by `caller` runs as.
+pub(crate) fn run_as(caller: &Caller) -> RunAs {
     RunAs { principal: caller.principal(), context: caller.ctx() }
-}
-
-/// Submits a `package.action` job for an installation as `principal`
-/// (see [`Packages::submit`]).
-pub(crate) async fn submit_as(
-    state: &NodesArea,
-    principal: forge_core::Principal,
-    context: forge_core::AuthzContext,
-    i: &Installation,
-    action: &str,
-    build: Option<&str>,
-) -> ApiResult<Job> {
-    Ok(state.packages.submit(i, action, build, RunAs { principal, context }).await?)
 }
 
 pub async fn install(
