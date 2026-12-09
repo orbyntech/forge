@@ -924,6 +924,7 @@ impl Services {
             profiles: ingress_profiles.clone(),
             endpoints: endpoints.clone(),
             node_jobs: Arc::new(platform.node_job_runner()),
+            audit: audit.clone(),
             clock: platform.clock.clone(),
         });
         let ingress = crate::api::areas::IngressState::new(crate::api::areas::IngressArea {

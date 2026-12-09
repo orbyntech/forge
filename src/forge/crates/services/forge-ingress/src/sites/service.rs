@@ -6,7 +6,7 @@ use forge_catalog::ingress::Target;
 use forge_core::clock::Clock;
 use forge_core::model::{Cluster, Site};
 use forge_core::node_jobs::{EndpointFlow, NodeJob, NodeJobs};
-use forge_core::ports::{ClusterRepository, ServerRepository, ServiceRepository, SiteRepository};
+use forge_core::ports::{AuditRecorder, ClusterRepository, ServerRepository, ServiceRepository, SiteRepository};
 use forge_core::{ClusterId, DomainError, DomainResult, ServerId, ServiceId, WorkspaceId};
 use serde_json::Value;
 
@@ -26,6 +26,7 @@ pub struct Sites {
     pub profiles: Arc<Profiles>,
     pub endpoints: Arc<EndpointService>,
     pub node_jobs: Arc<dyn NodeJobs>,
+    pub audit: Arc<dyn AuditRecorder>,
     pub clock: Arc<dyn Clock>,
 }
 
