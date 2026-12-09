@@ -40,7 +40,7 @@ pub async fn channels(g: &Global, server: &str, api: &mut Api, cmd: ChannelsCmd)
 
             let resolved = resolve_flags(api, &flags).await?;
             let body = channel_body(None, &flags, resolved)?;
-            let v = api.post(CHANNELS, &serde_json::to_value(&body)?).await?;
+            let v = api.post_json(CHANNELS, &body).await?;
             out::result(g.output, &v, None);
             Ok(())
         }
@@ -54,7 +54,7 @@ pub async fn channels(g: &Global, server: &str, api: &mut Api, cmd: ChannelsCmd)
             let body = channel_body(Some(stored("channel", &cur)?), &flags, resolved)?;
             confirm(g, yes, &format!("Update notification channel {} on {server}?", name_of(&cur, &channel)))?;
             let path = format!("{CHANNELS}/{}", enc(id_of(&cur)));
-            let v = api.call(Method::PUT, &path, Some(&serde_json::to_value(&body)?)).await?;
+            let v = api.put_json(&path, &body).await?;
             out::result(g.output, &v, None);
             Ok(())
         }
@@ -105,7 +105,7 @@ pub async fn policies(g: &Global, server: &str, api: &mut Api, cmd: PoliciesCmd)
             let people = people_ids(api, &flags).await?;
             let mut body = policy_body(None, &flags, &channels, &ids)?;
             apply_people(&mut body, &flags, &people)?;
-            let v = api.post(POLICIES, &serde_json::to_value(&body)?).await?;
+            let v = api.post_json(POLICIES, &body).await?;
             out::result(g.output, &v, None);
             Ok(())
         }
@@ -122,7 +122,7 @@ pub async fn policies(g: &Global, server: &str, api: &mut Api, cmd: PoliciesCmd)
             apply_people(&mut body, &flags, &people)?;
             confirm(g, yes, &format!("Update notification policy {} on {server}?", name_of(&cur, &policy)))?;
             let path = format!("{POLICIES}/{}", enc(id_of(&cur)));
-            let v = api.call(Method::PUT, &path, Some(&serde_json::to_value(&body)?)).await?;
+            let v = api.put_json(&path, &body).await?;
             out::result(g.output, &v, None);
             Ok(())
         }

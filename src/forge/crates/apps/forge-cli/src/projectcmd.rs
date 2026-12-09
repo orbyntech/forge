@@ -118,7 +118,7 @@ pub async fn run(g: &Global, cmd: ProjectsCmd) -> Result<()> {
             Ok(())
         }
         ProjectsCmd::Create { name, description } => {
-            let v = api.post(BASE, &serde_json::to_value(CreateProject { name, description })?).await?;
+            let v = api.post_json(BASE, &CreateProject { name, description }).await?;
             out::result(g.output, &v, None);
             Ok(())
         }

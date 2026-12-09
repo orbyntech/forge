@@ -1,6 +1,7 @@
 //! Sending requests: idempotency keys, step-up and retries with backoff.
 
 use reqwest::{Method, StatusCode};
+use serde::Serialize;
 use serde_json::Value;
 
 use super::{
@@ -188,6 +189,24 @@ impl Api {
 
     pub async fn post(&mut self, path: &str, body: &Value) -> Result<Value> {
         self.call(Method::POST, path, Some(body)).await
+    }
+
+    /// [`Api::call`] with a typed body, serialised with `serde_json::to_value`
+    /// so the request matches one built by hand.
+    pub async fn send_json<B: Serialize + ?Sized>(&mut self, method: Method, path: &str, body: &B) -> Result<Value> {
+        let body = serde_json::to_value(body)?;
+
+        self.call(method, path, Some(&body)).await
+    }
+
+    /// POSTs a typed body ([`Api::send_json`]).
+    pub async fn post_json<B: Serialize + ?Sized>(&mut self, path: &str, body: &B) -> Result<Value> {
+        self.send_json(Method::POST, path, body).await
+    }
+
+    /// PUTs a typed body ([`Api::send_json`]).
+    pub async fn put_json<B: Serialize + ?Sized>(&mut self, path: &str, body: &B) -> Result<Value> {
+        self.send_json(Method::PUT, path, body).await
     }
 
     /// Revokes the session server-side (best effort; reports the outcome).

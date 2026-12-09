@@ -58,12 +58,12 @@ pub async fn run(g: &Global, server: &str, api: &mut Api, cmd: SilencesCmd) -> R
             }
 
             let body = silence_body(&flags, nodes)?;
-            let v = api.post(SILENCES, &serde_json::to_value(&body)?).await?;
+            let v = api.post_json(SILENCES, &body).await?;
             show_one(g, &v)
         }
         SilencesCmd::Extend { id, flags } => {
             let body = extend_body(&flags)?;
-            let v = api.post(&format!("{SILENCES}/{}/extend", enc(&id)), &serde_json::to_value(&body)?).await?;
+            let v = api.post_json(&format!("{SILENCES}/{}/extend", enc(&id)), &body).await?;
             show_one(g, &v)
         }
         SilencesCmd::End { id, yes } => {
