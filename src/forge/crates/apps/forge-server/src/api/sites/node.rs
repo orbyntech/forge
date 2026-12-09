@@ -56,7 +56,7 @@ pub(crate) async fn submit_and_wait(
     wait: Duration,
     endpoint: Option<EndpointFlow>,
 ) -> ApiResult<Value> {
-    NodeJobRunner::from_platform(state).submit_and_wait(principal, context, server, command, wait, endpoint).await
+    state.node_job_runner().submit_and_wait(principal, context, server, command, wait, endpoint).await
 }
 
 /// What running a command on a node as a job needs, without the rest of
@@ -72,16 +72,17 @@ pub struct NodeJobRunner {
 }
 
 impl NodeJobRunner {
-    /// The runner over the platform's store, job engine and agent hub.
+    /// The runner over a server store, the job engine and the agent hub;
+    /// `link_window` is [`crate::agent_hub::link_window`].
     #[must_use]
-    pub fn from_platform(state: &Platform) -> Self {
-        Self {
-            servers: Arc::new(state.store.clone()),
-            job_reads: Arc::new(state.store.clone()),
-            jobs: state.jobs.clone(),
-            hub: state.hub.clone(),
-            link_window: crate::agent_hub::link_window(state.config.heartbeat_hold_secs),
-        }
+    pub fn new(
+        servers: Arc<dyn ServerRepository>,
+        job_reads: Arc<dyn JobRepository>,
+        jobs: Arc<JobEngine>,
+        hub: Arc<CommandQueue>,
+        link_window: Duration,
+    ) -> Self {
+        Self { servers, job_reads, jobs, hub, link_window }
     }
 
     /// [`run_on_node`] with this runner.

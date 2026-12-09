@@ -56,6 +56,19 @@ impl Platform {
         }
     }
 
+    /// The node-job runner over the platform's store, job engine and agent
+    /// hub.
+    #[must_use]
+    pub fn node_job_runner(&self) -> crate::api::NodeJobRunner {
+        crate::api::NodeJobRunner::new(
+            Arc::new(self.store.clone()),
+            Arc::new(self.store.clone()),
+            self.jobs.clone(),
+            self.hub.clone(),
+            crate::agent_hub::link_window(self.config.heartbeat_hold_secs),
+        )
+    }
+
     /// Picks the address a node is reached at.
     #[must_use]
     pub fn node_addresses(&self) -> forge_ingress::node_addresses::NodeAddresses {

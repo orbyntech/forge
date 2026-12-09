@@ -794,7 +794,7 @@ impl Services {
         let telemetry_area = crate::api::areas::TelemetryState::new(crate::api::areas::TelemetryArea {
             clock: platform.clock.clone(),
             hub: platform.hub.clone(),
-            node_jobs: crate::api::NodeJobRunner::from_platform(&platform),
+            node_jobs: platform.node_job_runner(),
             telemetry: telemetry.clone(),
             analytics: analytics_client.clone(),
             logs,
@@ -897,7 +897,7 @@ impl Services {
             clusters: Arc::new(platform.store.clone()),
             profiles: Arc::new(platform.store.clone()),
             sites: Arc::new(platform.store.clone()),
-            node_jobs: Arc::new(crate::api::NodeJobRunner::from_platform(&platform)),
+            node_jobs: Arc::new(platform.node_job_runner()),
             addresses: platform.node_addresses(),
             audit: audit.clone(),
             clock: platform.clock.clone(),
@@ -923,7 +923,7 @@ impl Services {
             routing: ingress_routing.clone(),
             profiles: ingress_profiles.clone(),
             endpoints: endpoints.clone(),
-            node_jobs: Arc::new(crate::api::NodeJobRunner::from_platform(&platform)),
+            node_jobs: Arc::new(platform.node_job_runner()),
             clock: platform.clock.clone(),
         });
         let ingress = crate::api::areas::IngressState::new(crate::api::areas::IngressArea {
