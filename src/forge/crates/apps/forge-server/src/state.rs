@@ -928,7 +928,7 @@ impl Services {
             clock: platform.clock.clone(),
         });
         let ingress = crate::api::areas::IngressState::new(crate::api::areas::IngressArea {
-            platform: platform.clone(),
+            clock: platform.clock.clone(),
             audit: audit.clone(),
             envelope: envelope.clone(),
             endpoints,

@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use axum::extract::FromRef;
 use forge_audit::AuditLog;
+use forge_core::Clock;
 use forge_core::ports::{ResourceResolver, RoleBindingRepository};
 use forge_ingress::tls_certificates::Certificates;
 use forge_secrets::Envelope;
 
-use crate::platform::Platform;
 use crate::state::AppState;
 use forge_telemetry::metrics::Telemetry;
 
@@ -18,11 +18,11 @@ use forge_telemetry::metrics::Telemetry;
 #[derive(Debug, Clone)]
 pub struct IngressState(Arc<IngressArea>);
 
-/// The ingress area. Dereferences to the shared [`Platform`], whose store
-/// access ends when the area moves into `forge-ingress` (S10).
+/// The ingress area: the `forge-ingress` services and what the handlers
+/// read beside them.
 #[derive(Debug)]
 pub struct IngressArea {
-    pub platform: Arc<Platform>,
+    pub clock: Arc<dyn Clock>,
     pub audit: Arc<AuditLog>,
     /// Opens sealed certificate keys.
     pub envelope: Envelope,
@@ -73,14 +73,6 @@ impl Deref for IngressState {
 
     fn deref(&self) -> &IngressArea {
         &self.0
-    }
-}
-
-impl Deref for IngressArea {
-    type Target = Platform;
-
-    fn deref(&self) -> &Platform {
-        &self.platform
     }
 }
 

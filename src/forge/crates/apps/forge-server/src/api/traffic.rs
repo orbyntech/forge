@@ -16,7 +16,6 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Query, State};
-use forge_core::ports::ServerRepository;
 use forge_core::{Action, ClusterId, EntityKind, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +69,7 @@ fn ip_of(addr: &str) -> Option<IpAddr> {
 }
 
 pub async fn get(State(state): State<IngressState>, caller: Caller, Query(q): Query<Q>) -> ApiResult<Json<Traffic>> {
-    let servers = state.store.list_servers(None).await?;
+    let servers = state.routing.servers.list_servers(None).await?;
     let in_scope: Vec<_> = servers.iter().filter(|s| q.cluster_id.is_none() || s.cluster_id == q.cluster_id).collect();
     let allowed = caller
         .can_many(Action::View, in_scope.iter().map(|s| EntityRef::new(EntityKind::Server, s.id)).collect())

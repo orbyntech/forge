@@ -162,7 +162,7 @@
     "map_err_to_string": 46,
     "result_string": 55,
     "services_pub_fields": 42,
-    "state_store_in_api": 235,
+    "state_store_in_api": 234,
     "system_clock": 53,
     "too_many_arguments": 6,
     "unwrap_or_default": 156
