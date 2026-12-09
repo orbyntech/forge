@@ -68,7 +68,7 @@ pub async fn expose(
                 && a.spec["service"] == json!(input.service)
         })
         .ok_or_else(|| ApiError::conflict("the service is not registered yet; refresh the stack"))?;
-    let ips = crate::stacks::fabric_ips(&*state.fabrics, stack.workspace_id).await;
+    let ips = forge_nodes::mesh::fabric_ips(&*state.fabrics, stack.workspace_id).await;
     let mesh = nodes.iter().all(|n| ips.contains_key(&n.server_id.to_string()));
     let target = if mesh {
         json!({ "kind": "app", "service_id": app.id.to_string(), "port": input.port })

@@ -369,7 +369,7 @@ impl SwarmStacks {
             return Err(invalid("the node is not in this cluster"));
         }
 
-        let mesh = crate::stacks::fabric_ips(self.fabrics.as_ref(), s.workspace_id).await;
+        let mesh = forge_nodes::mesh::fabric_ips(self.fabrics.as_ref(), s.workspace_id).await;
         let facts = self.facts.facts_of(server).await?.map(|(f, _)| f);
         let live = forge_nodes::facts::live_address(server);
 

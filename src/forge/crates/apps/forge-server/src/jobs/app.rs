@@ -535,11 +535,11 @@ impl AppJob {
         }
 
         let node = self.servers.get_server(server).await.map_err(retry)?;
-        let fabric = crate::stacks::fabric_nodes(self.fabrics.as_ref(), node.workspace_id).await;
-        let capable = crate::stacks::mesh_capable(self.facts.as_ref(), server).await;
-        let (net, _) = crate::stacks::decide_mesh(
+        let fabric = forge_nodes::mesh::fabric_nodes(self.fabrics.as_ref(), node.workspace_id).await;
+        let capable = forge_nodes::mesh::mesh_capable(self.facts.as_ref(), server).await;
+        let (net, _) = forge_nodes::mesh::decide_mesh(
             fabric.get(&server.to_string()),
-            crate::stacks::MeshFlags { capable, stack_off: false },
+            forge_nodes::mesh::MeshFlags { capable, stack_off: false },
             &node.hostname,
         );
         spec.mesh_network = net;

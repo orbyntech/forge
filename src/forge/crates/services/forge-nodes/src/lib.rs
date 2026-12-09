@@ -15,6 +15,7 @@ pub mod fabric;
 pub mod facts;
 pub mod install;
 pub mod jobs;
+pub mod mesh;
 pub mod names;
 pub mod node_addresses;
 pub mod node_logins;
