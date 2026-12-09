@@ -40,7 +40,6 @@ mod supervise;
 
 #[cfg(unix)]
 #[cfg(test)]
-#[cfg(unix)]
 mod tests;
 
 #[cfg(unix)]
