@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
-use crate::error::{AgentError, AgentResult};
+use super::error::{FabricError, FabricResult};
+use crate::error::AgentResult;
 
 /// Marks the rules Forge adds, so they can be told apart.
 const COMMENT: &str = "forge-node-port";
@@ -201,22 +202,22 @@ pub fn nft_blocking_tables(ruleset: &str, iptables: bool) -> Vec<String> {
     out
 }
 
-async fn iptables(args: &[&str]) -> AgentResult<String> {
+async fn iptables(args: &[&str]) -> FabricResult<String> {
     run("iptables", args).await
 }
 
-async fn nft(args: &[&str]) -> AgentResult<String> {
+async fn nft(args: &[&str]) -> FabricResult<String> {
     run("nft", args).await
 }
 
-async fn run(program: &str, args: &[&str]) -> AgentResult<String> {
+async fn run(program: &str, args: &[&str]) -> FabricResult<String> {
     let out = tokio::time::timeout(TIMEOUT, Command::new(program).args(args).output())
         .await
-        .map_err(|_| AgentError::tool(format!("{program} timed out")))?
-        .map_err(|e| AgentError::io(program, e))?;
+        .map_err(|_| FabricError::FirewallTimedOut { program: program.to_owned() })?
+        .map_err(|e| FabricError::spawn(program, e))?;
 
     if !out.status.success() {
-        return Err(AgentError::tool(String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(FabricError::ProgramFailed { output: String::from_utf8_lossy(&out.stderr).trim().to_owned() });
     }
 
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())

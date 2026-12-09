@@ -9,7 +9,8 @@ use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentResult;
+use crate::fabric::error::{FabricError, FabricResult};
 
 /// DNS operations against the node's local PowerDNS API.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,9 +39,11 @@ fn fqdn_ok(n: &str) -> bool {
 impl DnsOp {
     /// Checks the zone and record names before the operation runs.
     pub fn validate(&self) -> AgentResult<()> {
-        let zone_ok = |z: &str| {
-            if fqdn_ok(z) { Ok(()) } else { Err(AgentError::invalid(format!("invalid zone `{z}` (use example.com.)"))) }
-        };
+        Ok(self.check()?)
+    }
+
+    fn check(&self) -> FabricResult<()> {
+        let zone_ok = |z: &str| if fqdn_ok(z) { Ok(()) } else { Err(FabricError::BadZone { zone: z.to_owned() }) };
 
         match self {
             Self::Zones => Ok(()),
@@ -48,7 +51,7 @@ impl DnsOp {
                 zone_ok(zone)?;
 
                 if nameservers.iter().any(|n| !fqdn_ok(n)) {
-                    return Err(AgentError::invalid("name servers must be fully qualified (ns1.example.com.)"));
+                    return Err(FabricError::BadNameServers);
                 }
 
                 Ok(())
@@ -58,19 +61,19 @@ impl DnsOp {
                 zone_ok(zone)?;
 
                 if !fqdn_ok(name) || !name.ends_with(zone.as_str()) {
-                    return Err(AgentError::invalid(format!("`{name}` must be a fully qualified name inside {zone}")));
+                    return Err(FabricError::NameOutsideZone { name: name.clone(), zone: zone.clone() });
                 }
 
                 if !RTYPES.contains(&rtype.as_str()) {
-                    return Err(AgentError::invalid(format!("record type {rtype} is not supported")));
+                    return Err(FabricError::UnsupportedRecordType { rtype: rtype.clone() });
                 }
 
                 if *ttl < 30 || *ttl > 604_800 || contents.is_empty() || contents.len() > 50 {
-                    return Err(AgentError::invalid("ttl 30–604800 and 1–50 values"));
+                    return Err(FabricError::BadTtlOrValues);
                 }
 
                 if contents.iter().any(|c| c.is_empty() || c.len() > 1024 || c.contains(['\n', '\r', '\0'])) {
-                    return Err(AgentError::invalid("record values must be single lines"));
+                    return Err(FabricError::MultilineValue);
                 }
 
                 Ok(())
@@ -78,32 +81,27 @@ impl DnsOp {
             Self::DeleteRecords { zone, name, rtype } => {
                 zone_ok(zone)?;
 
-                if fqdn_ok(name) && RTYPES.contains(&rtype.as_str()) {
-                    Ok(())
-                } else {
-                    Err(AgentError::invalid("invalid record"))
-                }
+                if fqdn_ok(name) && RTYPES.contains(&rtype.as_str()) { Ok(()) } else { Err(FabricError::BadRecord) }
             }
         }
     }
 }
 
-fn pdns_env() -> AgentResult<(String, String)> {
-    let text = std::fs::read_to_string("/etc/forge/pkgs/powerdns.env")
-        .map_err(|_| AgentError::unsupported("PowerDNS is not installed on this node (App Store → PowerDNS)"))?;
+fn pdns_env() -> FabricResult<(String, String)> {
+    let text = std::fs::read_to_string("/etc/forge/pkgs/powerdns.env").map_err(|_| FabricError::NoPowerDns)?;
     let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{k}=")).map(str::to_owned));
-    let url = get("FORGE_PKG_POWERDNS_API_URL").ok_or_else(|| AgentError::failed("PowerDNS API URL missing"))?;
-    let key = get("FORGE_PKG_POWERDNS_API_KEY").ok_or_else(|| AgentError::failed("PowerDNS API key missing"))?;
+    let url = get("FORGE_PKG_POWERDNS_API_URL").ok_or(FabricError::NoPdnsUrl)?;
+    let key = get("FORGE_PKG_POWERDNS_API_KEY").ok_or(FabricError::NoPdnsKey)?;
 
     Ok((url.trim_start_matches("http://").to_owned(), key))
 }
 
-async fn pdns(method: &str, path: &str, body: Option<Value>) -> AgentResult<Value> {
+async fn pdns(method: &str, path: &str, body: Option<Value>) -> FabricResult<Value> {
     let (addr, key) = pdns_env()?;
     let run = async {
         let stream = tokio::net::TcpStream::connect(&addr)
             .await
-            .map_err(|e| AgentError::io(format!("PowerDNS API ({addr})"), e))?;
+            .map_err(|source| FabricError::PdnsConnect { addr: addr.clone(), source })?;
         let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(conn);
         let req = Request::builder()
@@ -121,20 +119,15 @@ async fn pdns(method: &str, path: &str, body: Option<Value>) -> AgentResult<Valu
         if (200..300).contains(&status) {
             Ok(v)
         } else {
-            Err(AgentError::tool(format!(
-                "PowerDNS: {} (HTTP {status})",
-                v["error"].as_str().unwrap_or("request failed")
-            )))
+            Err(FabricError::PdnsRefused { reason: v["error"].as_str().unwrap_or("request failed").to_owned(), status })
         }
     };
 
-    tokio::time::timeout(Duration::from_secs(20), run)
-        .await
-        .map_err(|_| AgentError::tool("PowerDNS did not respond"))?
+    tokio::time::timeout(Duration::from_secs(20), run).await.map_err(|_| FabricError::PdnsTimedOut)?
 }
 
-pub(super) async fn dns(op: &DnsOp) -> AgentResult<Value> {
-    op.validate()?;
+pub(super) async fn dns(op: &DnsOp) -> FabricResult<Value> {
+    op.check()?;
 
     match op {
         DnsOp::Zones => {
@@ -188,5 +181,5 @@ pub(super) async fn dns(op: &DnsOp) -> AgentResult<Value> {
 
 /// Runs one DNS operation for the helper.
 pub async fn dns_action(op: &DnsOp) -> AgentResult<Value> {
-    dns(op).await
+    Ok(dns(op).await?)
 }

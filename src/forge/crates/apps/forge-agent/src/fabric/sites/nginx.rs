@@ -5,22 +5,19 @@ use std::path::Path;
 use forge_catalog::sites::{CACHE_DIR, CUSTOM_DIR, HTPASSWD_DIR, LOG_DIR, SITES_DIR, TLS_DIR};
 use tokio::process::Command;
 
-use crate::error::{AgentError, AgentResult};
+use crate::fabric::error::{FabricError, FabricResult};
 
-pub(crate) async fn run(cmd: &str, args: &[&str]) -> AgentResult<String> {
-    let out = Command::new(cmd).args(args).output().await.map_err(|e| AgentError::io(cmd, e))?;
+pub(crate) async fn run(cmd: &str, args: &[&str]) -> FabricResult<String> {
+    let out = Command::new(cmd).args(args).output().await.map_err(|e| FabricError::spawn(cmd, e))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    if out.status.success() { Ok(text) } else { Err(AgentError::tool(text.trim())) }
+    if out.status.success() { Ok(text) } else { Err(FabricError::ProgramFailed { output: text.trim().to_owned() }) }
 }
 
-pub(crate) fn nginx_bin() -> AgentResult<&'static str> {
-    ["/usr/sbin/nginx", "/usr/bin/nginx"]
-        .into_iter()
-        .find(|p| Path::new(p).exists())
-        .ok_or_else(|| AgentError::unsupported("Nginx is not installed on this node (App Store → Nginx)"))
+pub(crate) fn nginx_bin() -> FabricResult<&'static str> {
+    ["/usr/sbin/nginx", "/usr/bin/nginx"].into_iter().find(|p| Path::new(p).exists()).ok_or(FabricError::NoNginx)
 }
 
-pub(crate) async fn reload(nginx: &str) -> AgentResult<()> {
+pub(crate) async fn reload(nginx: &str) -> FabricResult<()> {
     if Path::new("/run/systemd/system").is_dir() {
         run("systemctl", &["reload", "nginx"]).await.map(|_| ())
     } else if run("pgrep", &["-x", "nginx"]).await.is_ok() {
@@ -45,7 +42,7 @@ fn nginx_group() -> Option<u32> {
 
 /// Writes a file; certificates and keys under [`TLS_DIR`] are root-only
 /// (0600); `htpasswd` files are 0640, readable by nginx's worker group only.
-fn write_file(path: &str, content: &str) -> AgentResult<()> {
+fn write_file(path: &str, content: &str) -> FabricResult<()> {
     #[cfg(unix)]
     if path.starts_with(HTPASSWD_DIR) {
         use std::io::Write;
@@ -56,16 +53,14 @@ fn write_file(path: &str, content: &str) -> AgentResult<()> {
             .truncate(true)
             .mode(0o640)
             .open(path)
-            .map_err(|e| AgentError::io(path, e))?;
-        f.set_permissions(std::fs::Permissions::from_mode(0o640)).map_err(|e| AgentError::io(path, e))?;
+            .map_err(|e| FabricError::file(path, e))?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o640)).map_err(|e| FabricError::file(path, e))?;
 
         // Without nginx's group the workers could not read the file.
-        let gid = nginx_group().ok_or_else(|| {
-            AgentError::unsupported("neither the www-data nor the nginx group exists; is Nginx installed?")
-        })?;
-        std::os::unix::fs::fchown(&f, Some(0), Some(gid)).map_err(|e| AgentError::io(path, e))?;
+        let gid = nginx_group().ok_or(FabricError::NoNginxGroup)?;
+        std::os::unix::fs::fchown(&f, Some(0), Some(gid)).map_err(|e| FabricError::file(path, e))?;
 
-        return f.write_all(content.as_bytes()).map_err(|e| AgentError::io(path, e));
+        return f.write_all(content.as_bytes()).map_err(|e| FabricError::file(path, e));
     }
     #[cfg(unix)]
     if path.starts_with(TLS_DIR) {
@@ -77,14 +72,14 @@ fn write_file(path: &str, content: &str) -> AgentResult<()> {
             .truncate(true)
             .mode(0o600)
             .open(path)
-            .map_err(|e| AgentError::io(path, e))?;
+            .map_err(|e| FabricError::file(path, e))?;
 
         // An existing file keeps its mode on open: tighten it explicitly.
-        f.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|e| AgentError::io(path, e))?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|e| FabricError::file(path, e))?;
 
-        return f.write_all(content.as_bytes()).map_err(|e| AgentError::io(path, e));
+        return f.write_all(content.as_bytes()).map_err(|e| FabricError::file(path, e));
     }
-    std::fs::write(path, content).map_err(|e| AgentError::io(path, e))
+    std::fs::write(path, content).map_err(|e| FabricError::file(path, e))
 }
 
 /// The nginx binary and the directories a swap writes into.
@@ -97,12 +92,12 @@ pub(super) struct Nginx<'a> {
 
 /// Writes `files`, runs `nginx -t`, reloads. Restores the previous files when
 /// the test fails, so a bad custom configuration never takes the edge down.
-pub(super) async fn swap(files: &[(String, Option<String>)]) -> AgentResult<String> {
+pub(super) async fn swap(files: &[(String, Option<String>)]) -> FabricResult<String> {
     let dirs = [SITES_DIR, CUSTOM_DIR, TLS_DIR, HTPASSWD_DIR, LOG_DIR, CACHE_DIR];
     swap_with(&Nginx { bin: nginx_bin()?, dirs: &dirs, reload: true }, files).await
 }
 
-pub(super) async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String>)]) -> AgentResult<String> {
+pub(super) async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String>)]) -> FabricResult<String> {
     for d in nginx.dirs {
         std::fs::create_dir_all(d)?;
     }
@@ -114,7 +109,7 @@ pub(super) async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String
     }
     let previous: Vec<(String, Option<String>)> =
         files.iter().map(|(p, _)| (p.clone(), std::fs::read_to_string(p).ok())).collect();
-    let apply = |set: &[(String, Option<String>)]| -> AgentResult<()> {
+    let apply = |set: &[(String, Option<String>)]| -> FabricResult<()> {
         for (p, content) in set {
             match content {
                 Some(c) => write_file(p, c)?,
@@ -130,7 +125,7 @@ pub(super) async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String
 
     if let Err(e) = run(nginx.bin, &["-t"]).await {
         apply(&previous)?;
-        return Err(AgentError::tool(format!("nginx -t failed; previous configuration restored:\n{e}")));
+        return Err(FabricError::NginxTestFailed(Box::new(e)));
     }
 
     if nginx.reload {

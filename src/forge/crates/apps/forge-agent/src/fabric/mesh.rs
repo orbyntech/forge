@@ -11,13 +11,11 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use forge_catalog::fabric::{FabricOp, MeshConfig, valid_key};
-#[cfg(not(unix))]
-use forge_proto::messages::RefusalCode;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-use crate::error::{AgentError, AgentResult};
+use super::error::{FabricError, FabricResult};
 use crate::executor::CommandError;
 use crate::private_file::write_private;
 
@@ -28,44 +26,46 @@ mod network;
 
 const T: Duration = Duration::from_secs(120);
 
-async fn run(cmd: &str, args: &[&str]) -> AgentResult<String> {
+async fn run(cmd: &str, args: &[&str]) -> FabricResult<String> {
     let out =
         tokio::time::timeout(crate::apps::recipes::command_timeout(cmd, T), Command::new(cmd).args(args).output())
             .await
-            .map_err(|_| AgentError::tool(format!("{cmd}: timed out")))?
-            .map_err(|e| AgentError::io(cmd, e))?;
+            .map_err(|_| FabricError::CommandTimedOut { cmd: cmd.to_owned() })?
+            .map_err(|e| FabricError::spawn(cmd, e))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 
     if out.status.success() {
         Ok(text)
     } else {
-        Err(AgentError::tool(format!("{cmd} {}: {}", args.join(" "), text.trim())))
+        Err(FabricError::CommandFailed { command: format!("{cmd} {}", args.join(" ")), output: text.trim().to_owned() })
     }
 }
 
 /// Run with `input` on stdin (used for `wg pubkey`, so the key is never an argument).
-async fn run_stdin(cmd: &str, args: &[&str], input: &str) -> AgentResult<String> {
+async fn run_stdin(cmd: &str, args: &[&str], input: &str) -> FabricResult<String> {
     let mut child = Command::new(cmd)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| AgentError::io(cmd, e))?;
+        .map_err(|e| FabricError::spawn(cmd, e))?;
 
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(input.as_bytes()).await.map_err(|e| AgentError::io(cmd, e))?;
+        stdin.write_all(input.as_bytes()).await.map_err(|e| FabricError::spawn(cmd, e))?;
     }
 
     let out = tokio::time::timeout(T, child.wait_with_output())
         .await
-        .map_err(|_| AgentError::tool(format!("{cmd}: timed out")))?
-        .map_err(|e| AgentError::io(cmd, e))?;
+        .map_err(|_| FabricError::CommandTimedOut { cmd: cmd.to_owned() })?
+        .map_err(|e| FabricError::spawn(cmd, e))?;
 
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     } else {
-        Err(AgentError::tool(format!("{cmd}: {}", String::from_utf8_lossy(&out.stderr).trim())))
+        let output = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+
+        Err(FabricError::CommandFailed { command: cmd.to_owned(), output })
     }
 }
 
@@ -100,7 +100,7 @@ async fn installed() -> bool {
     }
 }
 
-async fn install() -> AgentResult<Value> {
+async fn install() -> FabricResult<Value> {
     if installed().await {
         return Ok(json!({ "installed": true, "changed": false }));
     }
@@ -120,7 +120,7 @@ async fn install() -> AgentResult<Value> {
             ],
         )
         .await
-        .map_err(|e| AgentError::tool(format!("installing WireGuard for Windows with winget failed: {e}")))?;
+        .map_err(|e| FabricError::Winget(Box::new(e)))?;
     }
     #[cfg(not(windows))]
     {
@@ -162,13 +162,11 @@ async fn install() -> AgentResult<Value> {
             }
         }
         if !done {
-            return Err(AgentError::tool(format!(
-                "could not install wireguard-tools: {last} (on RHEL-like nodes it may need the EPEL repository)"
-            )));
+            return Err(FabricError::WireGuardInstall { last });
         }
     }
     if !installed().await {
-        return Err(AgentError::tool("WireGuard was installed but `wg` is still not available"));
+        return Err(FabricError::WgStillMissing);
     }
 
     Ok(json!({ "installed": true, "changed": true }))
@@ -178,7 +176,7 @@ fn key_path(iface: &str) -> PathBuf {
     dir().join(format!("{iface}.key"))
 }
 
-async fn private_key(iface: &str) -> AgentResult<String> {
+async fn private_key(iface: &str) -> FabricResult<String> {
     let p = key_path(iface);
     if let Ok(k) = std::fs::read_to_string(&p) {
         let k = k.trim().to_owned();
@@ -193,14 +191,14 @@ async fn private_key(iface: &str) -> AgentResult<String> {
     Ok(k)
 }
 
-async fn key(iface: &str) -> AgentResult<Value> {
+async fn key(iface: &str) -> FabricResult<Value> {
     if !installed().await {
-        return Err(AgentError::unsupported("WireGuard is not installed yet"));
+        return Err(FabricError::WireGuardMissing);
     }
 
     let private = private_key(iface).await?;
     let public = run_stdin(&wg(), &["pubkey"], &private).await?;
-    valid_key(&public).map_err(AgentError::Failed)?;
+    valid_key(&public).map_err(FabricError::BadPublicKey)?;
 
     Ok(json!({ "public_key": public }))
 }
@@ -213,9 +211,9 @@ fn conf_path(iface: &str) -> PathBuf {
     }
 }
 
-async fn apply(c: &MeshConfig) -> AgentResult<Value> {
+async fn apply(c: &MeshConfig) -> FabricResult<Value> {
     if !installed().await {
-        return Err(AgentError::unsupported("WireGuard is not installed yet"));
+        return Err(FabricError::WireGuardMissing);
     }
     let private = private_key(&c.iface).await?;
     let text = c.render(&private);
@@ -239,7 +237,7 @@ async fn apply(c: &MeshConfig) -> AgentResult<Value> {
             run(WIREGUARD_EXE, &["/installtunnelservice", &path_s]).await?;
         }
         if c.forward {
-            return Err(AgentError::unsupported("this node was chosen as a relay, but relaying needs a Linux node"));
+            return Err(FabricError::RelayNeedsLinux);
         }
         Ok(json!({ "iface": c.iface, "changed": !(running && unchanged), "peers": c.peers.len() }))
     }
@@ -299,7 +297,7 @@ async fn open_firewalld(port: u16) {
 
 /// `wg show <iface> dump`: the interface line, then one line per peer:
 /// public-key, preshared, endpoint, allowed-ips, latest-handshake, rx, tx, keepalive.
-async fn status(iface: &str) -> AgentResult<Value> {
+async fn status(iface: &str) -> FabricResult<Value> {
     if !installed().await {
         return Ok(json!({ "installed": false, "up": false, "peers": [] }));
     }
@@ -329,7 +327,7 @@ async fn status(iface: &str) -> AgentResult<Value> {
     Ok(json!({ "installed": true, "up": true, "public_key": public, "peers": peers }))
 }
 
-async fn remove(iface: &str) -> AgentResult<Value> {
+async fn remove(iface: &str) -> FabricResult<Value> {
     #[cfg(windows)]
     {
         let _ = run(WIREGUARD_EXE, &["/uninstalltunnelservice", iface]).await;
@@ -346,7 +344,7 @@ async fn remove(iface: &str) -> AgentResult<Value> {
     for p in [conf_path(iface), key_path(iface)] {
         match std::fs::remove_file(&p) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(AgentError::io(p.display().to_string(), e));
+                return Err(FabricError::file(p.display().to_string(), e));
             }
             _ => {}
         }
@@ -358,18 +356,22 @@ async fn remove(iface: &str) -> AgentResult<Value> {
 /// Runs one fabric operation. Refusals the control plane tells apart (an
 /// old or missing Docker for the container network) keep their code.
 pub async fn run_op(op: &FabricOp) -> Result<Value, CommandError> {
-    op.validate()?;
+    Ok(mesh_op(op).await?)
+}
+
+async fn mesh_op(op: &FabricOp) -> FabricResult<Value> {
+    op.validate().map_err(FabricError::Rejected)?;
 
     match op {
-        FabricOp::Install => Ok(install().await?),
-        FabricOp::Key { iface } => Ok(key(iface).await?),
+        FabricOp::Install => install().await,
+        FabricOp::Key { iface } => key(iface).await,
         FabricOp::Apply { config } => {
             let mut out = apply(config).await?;
             out["hosts"] = json!(write_hosts(&config.iface, &config.hosts)?);
 
             Ok(out)
         }
-        FabricOp::Status { iface } => Ok(status(iface).await?),
+        FabricOp::Status { iface } => status(iface).await,
         FabricOp::Remove { iface } => {
             // The container network goes first: with containers still on
             // it, the fabric stays and the control plane reports the node.
@@ -384,35 +386,35 @@ pub async fn run_op(op: &FabricOp) -> Result<Value, CommandError> {
             Ok(out)
         }
         FabricOp::NetworkEnsure { iface, subnet, mtu } => network_ensure(iface, subnet, *mtu).await,
-        FabricOp::NetworkRemove { iface } => Ok(network_remove(iface).await?),
+        FabricOp::NetworkRemove { iface } => network_remove(iface).await,
     }
 }
 
 #[cfg(unix)]
-async fn network_ensure(iface: &str, subnet: &forge_catalog::fabric::Cidr, mtu: u16) -> Result<Value, CommandError> {
+async fn network_ensure(iface: &str, subnet: &forge_catalog::fabric::Cidr, mtu: u16) -> FabricResult<Value> {
     network::ensure(iface, subnet, mtu).await
 }
 
 #[cfg(not(unix))]
-async fn network_ensure(_: &str, _: &forge_catalog::fabric::Cidr, _: u16) -> Result<Value, CommandError> {
-    Err(CommandError::refused(RefusalCode::Unsupported, "container networks need a Linux node"))
+async fn network_ensure(_: &str, _: &forge_catalog::fabric::Cidr, _: u16) -> FabricResult<Value> {
+    Err(FabricError::NetworkNeedsLinux)
 }
 
 #[cfg(unix)]
-async fn network_remove(iface: &str) -> AgentResult<Value> {
+async fn network_remove(iface: &str) -> FabricResult<Value> {
     network::remove(iface).await
 }
 
 /// Windows nodes never get a container network, so there is nothing to remove.
 #[cfg(not(unix))]
-async fn network_remove(_: &str) -> AgentResult<Value> {
+async fn network_remove(_: &str) -> FabricResult<Value> {
     Ok(json!({ "removed": false }))
 }
 
 /// Rewrites this fabric's block in the hosts file (cluster names → mesh
 /// addresses), the same safe way as the fleet's names (D-084). Returns the
 /// number of names.
-fn write_hosts(iface: &str, hosts: &[forge_catalog::fabric::HostEntry]) -> AgentResult<usize> {
+fn write_hosts(iface: &str, hosts: &[forge_catalog::fabric::HostEntry]) -> FabricResult<usize> {
     let entries: Vec<forge_catalog::names::NameEntry> = hosts
         .iter()
         .map(|h| forge_catalog::names::NameEntry { name: h.name.clone(), ip: std::net::IpAddr::V4(h.ip) })

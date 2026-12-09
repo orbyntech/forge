@@ -7,12 +7,13 @@ use forge_catalog::sites::{ACME_ROOT, Tls};
 use serde_json::{Value, json};
 
 use super::nginx::*;
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentResult;
+use crate::fabric::error::{FabricError, FabricResult};
 
 /// The last lines (at most 1000 and 512 KiB) of one of the endpoint's own
 /// log files, and the file's size. Only the paths derived from the
 /// endpoint's validated name are read.
-pub(super) async fn tail(path: &str) -> AgentResult<Value> {
+pub(super) async fn tail(path: &str) -> FabricResult<Value> {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     const MAX: u64 = 512 * 1024;
 
@@ -21,13 +22,13 @@ pub(super) async fn tail(path: &str) -> AgentResult<Value> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Ok(json!({ "path": path, "size": 0, "log": "", "missing": true }));
         }
-        Err(e) => return Err(AgentError::io(path, e)),
+        Err(e) => return Err(FabricError::file(path, e)),
     };
 
-    let size = f.metadata().await.map_err(|e| AgentError::io(path, e))?.len();
-    f.seek(std::io::SeekFrom::Start(size.saturating_sub(MAX))).await.map_err(|e| AgentError::io(path, e))?;
+    let size = f.metadata().await.map_err(|e| FabricError::file(path, e))?.len();
+    f.seek(std::io::SeekFrom::Start(size.saturating_sub(MAX))).await.map_err(|e| FabricError::file(path, e))?;
     let mut buf = Vec::new();
-    f.take(MAX).read_to_end(&mut buf).await.map_err(|e| AgentError::io(path, e))?;
+    f.take(MAX).read_to_end(&mut buf).await.map_err(|e| FabricError::file(path, e))?;
     let text = String::from_utf8_lossy(&buf);
     let lines: Vec<&str> = text.lines().collect();
 
@@ -40,22 +41,22 @@ pub(super) async fn tail(path: &str) -> AgentResult<Value> {
 
 /// Empties the endpoint's cache directory (nginx keeps serving; entries are
 /// fetched again from the upstreams).
-pub(super) async fn clear_cache(dir: &str) -> AgentResult<Value> {
+pub(super) async fn clear_cache(dir: &str) -> FabricResult<Value> {
     let mut removed = 0u64;
 
     let mut entries = match tokio::fs::read_dir(dir).await {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({ "state": "cleared", "removed": 0 })),
-        Err(e) => return Err(AgentError::io(dir, e)),
+        Err(e) => return Err(FabricError::file(dir, e)),
     };
 
-    while let Some(e) = entries.next_entry().await.map_err(|e| AgentError::io(dir, e))? {
+    while let Some(e) = entries.next_entry().await.map_err(|e| FabricError::file(dir, e))? {
         let p = e.path();
-        let kind = e.file_type().await.map_err(|e| AgentError::io(p.display().to_string(), e))?;
+        let kind = e.file_type().await.map_err(|e| FabricError::file(p.display().to_string(), e))?;
         if kind.is_dir() {
-            tokio::fs::remove_dir_all(&p).await.map_err(|e| AgentError::io(p.display().to_string(), e))?;
+            tokio::fs::remove_dir_all(&p).await.map_err(|e| FabricError::file(p.display().to_string(), e))?;
         } else {
-            tokio::fs::remove_file(&p).await.map_err(|e| AgentError::io(p.display().to_string(), e))?;
+            tokio::fs::remove_file(&p).await.map_err(|e| FabricError::file(p.display().to_string(), e))?;
         }
 
         removed += 1;
@@ -65,9 +66,9 @@ pub(super) async fn clear_cache(dir: &str) -> AgentResult<Value> {
 }
 
 /// Issues (or, with `force`, renews) the Let's Encrypt certificate over HTTP-01.
-async fn issue(spec: &SiteSpec, force: bool) -> AgentResult<String> {
+async fn issue(spec: &SiteSpec, force: bool) -> FabricResult<String> {
     if !Path::new("/usr/bin/certbot").exists() {
-        return Err(AgentError::unsupported("TLS needs Certbot on this node (App Store → Certbot)"));
+        return Err(FabricError::NoCertbot);
     }
 
     let name = cert_name(spec);
@@ -93,9 +94,7 @@ async fn issue(spec: &SiteSpec, force: bool) -> AgentResult<String> {
         args.push(d);
     }
 
-    let out = run("certbot", &args)
-        .await
-        .map_err(|e| AgentError::tool(format!("certbot failed (is DNS pointing at this node?):\n{e}")))?;
+    let out = run("certbot", &args).await.map_err(|e| FabricError::CertbotFailed(Box::new(e)))?;
 
     Ok(out.lines().rev().take(4).collect::<Vec<_>>().join("\n"))
 }
@@ -128,8 +127,8 @@ pub(crate) fn parse_expiry(out: &str) -> Option<(String, i64)> {
     Some((date.trim().to_owned(), days))
 }
 
-pub(super) async fn site(action: &str, spec: &SiteSpec) -> AgentResult<Value> {
-    spec.validate().map_err(AgentError::Invalid)?;
+pub(super) async fn site(action: &str, spec: &SiteSpec) -> FabricResult<Value> {
+    spec.validate().map_err(FabricError::Rejected)?;
 
     match action {
         "apply" => {
@@ -138,10 +137,7 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> AgentResult<Value> {
             let htpasswd = (spec.htpasswd_path(), spec.access.htpasswd());
 
             if spec.tls == Tls::Uploaded {
-                let m = spec
-                    .material
-                    .as_ref()
-                    .ok_or_else(|| AgentError::invalid("the uploaded certificate was not sent with the command"))?;
+                let m = spec.material.as_ref().ok_or(FabricError::NoUploadedCertificate)?;
                 let (crt, key) = spec.cert_files();
                 let log = swap(&[
                     (crt, Some(m.chain_pem.clone())),
@@ -164,7 +160,7 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> AgentResult<Value> {
 
             if tls && !has_cert {
                 if !Path::new("/usr/bin/certbot").exists() {
-                    return Err(AgentError::unsupported("TLS needs Certbot on this node (App Store → Certbot)"));
+                    return Err(FabricError::NoCertbot);
                 }
 
                 log.push_str(&format!("\n{}", issue(spec, false).await?));
@@ -186,12 +182,12 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> AgentResult<Value> {
         }
         "renew" => {
             if spec.tls != Tls::Acme {
-                return Err(AgentError::invalid("only Let's Encrypt certificates are renewed by Forge"));
+                return Err(FabricError::NotAcme);
             }
 
             let mut log = issue(spec, true).await?;
             let nginx = nginx_bin()?;
-            run(nginx, &["-t"]).await.map_err(|e| AgentError::tool(format!("nginx -t failed after renewal:\n{e}")))?;
+            run(nginx, &["-t"]).await.map_err(|e| FabricError::NginxTestAfterRenewal(Box::new(e)))?;
             reload(nginx).await?;
             log.push_str("\nnginx reloaded");
             Ok(json!({ "state": "renewed", "certificate": certificate(spec).await, "log": log }))
@@ -204,11 +200,11 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> AgentResult<Value> {
         "clear_cache" => clear_cache(&spec.cache_path()).await,
         "access_log" => tail(&spec.access_log_path()).await,
         "error_log" => tail(&spec.error_log_path()).await,
-        other => Err(AgentError::invalid(format!("unknown site action `{other}`"))),
+        other => Err(FabricError::UnknownSiteAction { action: other.to_owned() }),
     }
 }
 
 /// Entry points for the helper.
 pub async fn site_action(action: &str, spec: &SiteSpec) -> AgentResult<Value> {
-    site(action, spec).await
+    Ok(site(action, spec).await?)
 }

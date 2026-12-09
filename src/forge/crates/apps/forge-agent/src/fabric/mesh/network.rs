@@ -8,14 +8,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use forge_catalog::fabric::{Cidr, network_bridge, network_name};
-use forge_proto::messages::RefusalCode;
 use serde_json::{Value, json};
 
 use super::run;
 use crate::apps::docker_ops::{call, enc, get};
 use crate::docker::SOCKET;
-use crate::error::{AgentError, AgentResult};
-use crate::executor::CommandError;
+use crate::fabric::error::{FabricError, FabricResult};
 
 const QUICK: Duration = Duration::from_secs(30);
 const MIN_DOCKER: (u64, u64, u64) = (28, 0, 0);
@@ -46,13 +44,10 @@ pub(crate) fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// Refuses Docker older than 28.0 (no routed gateway mode).
-pub(crate) fn version_gate(version: &str) -> Result<(), CommandError> {
+pub(crate) fn version_gate(version: &str) -> FabricResult<()> {
     match parse_version(version) {
         Some(v) if v >= MIN_DOCKER => Ok(()),
-        _ => Err(CommandError::refused(
-            RefusalCode::Unsupported,
-            format!("docker 28.0 or newer is needed for the cluster container network (found {version})"),
-        )),
+        _ => Err(FabricError::DockerTooOld { version: version.to_owned() }),
     }
 }
 
@@ -90,16 +85,14 @@ pub(crate) fn plan_ensure(
     mtu: u16,
     current: Option<&Value>,
     others: &[Value],
-) -> AgentResult<EnsureStep> {
+) -> FabricResult<EnsureStep> {
     let name = network_name(iface);
 
     for n in others {
         if let Some(s) = subnets(n).iter().find(|s| s.overlaps(subnet)) {
             let other = n["Name"].as_str().unwrap_or("?");
 
-            return Err(AgentError::failed(format!(
-                "Docker network {other} already uses {s}, which overlaps {subnet}"
-            )));
+            return Err(FabricError::SubnetOverlap { other: other.to_owned(), used: *s, subnet: *subnet });
         }
     }
 
@@ -114,10 +107,7 @@ pub(crate) fn plan_ensure(
     if !users.is_empty() {
         let old = subnets(n).iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
 
-        return Err(AgentError::failed(format!(
-            "network {name} has {} containers on subnet {old}; redeploy stacks to move to {subnet}",
-            users.len()
-        )));
+        return Err(FabricError::SubnetInUse { name, count: users.len(), old, subnet: *subnet });
     }
 
     Ok(EnsureStep::Recreate(n["Id"].as_str().unwrap_or(&name).to_owned()))
@@ -142,17 +132,17 @@ pub(crate) fn create_body(iface: &str, subnet: &Cidr, mtu: u16) -> Value {
 
 /// Refuses when Docker is not installed: like an old Docker, only the
 /// operator changes that, so the control plane must not retry.
-fn docker_present() -> Result<(), CommandError> {
+fn docker_present() -> FabricResult<()> {
     if Path::new(SOCKET).exists() {
         return Ok(());
     }
 
-    Err(CommandError::refused(RefusalCode::Unsupported, "Docker is not installed on this node"))
+    Err(FabricError::NoDocker)
 }
 
 /// The inspected network named for `iface`, if it exists. The name filter
 /// matches substrings, so the exact name is picked from the list.
-async fn find(iface: &str) -> AgentResult<(Option<Value>, Vec<Value>)> {
+async fn find(iface: &str) -> FabricResult<(Option<Value>, Vec<Value>)> {
     let name = network_name(iface);
     let all = get("/networks").await?;
     let list = all.as_array().cloned().unwrap_or_default();
@@ -166,9 +156,10 @@ async fn find(iface: &str) -> AgentResult<(Option<Value>, Vec<Value>)> {
 
 /// Checks that `subnet` lies inside the address prefix of `iface`, so the
 /// mesh routes it to this node. Returns the node's mesh address.
-async fn inside_interface(iface: &str, subnet: &Cidr) -> AgentResult<std::net::Ipv4Addr> {
+async fn inside_interface(iface: &str, subnet: &Cidr) -> FabricResult<std::net::Ipv4Addr> {
     let text = run("ip", &["-j", "addr", "show", iface]).await?;
-    let links: Value = serde_json::from_str(&text).map_err(|e| AgentError::failed(format!("ip addr {iface}: {e}")))?;
+    let links: Value =
+        serde_json::from_str(&text).map_err(|source| FabricError::IpAddrJson { iface: iface.to_owned(), source })?;
     let addrs = links.pointer("/0/addr_info").and_then(Value::as_array).cloned().unwrap_or_default();
 
     let inside = addrs.iter().find_map(|a| {
@@ -182,15 +173,13 @@ async fn inside_interface(iface: &str, subnet: &Cidr) -> AgentResult<std::net::I
         return Ok(ip);
     }
 
-    Err(AgentError::failed(format!("{subnet} is not inside the addresses of {iface}")))
+    Err(FabricError::OutsideInterface { subnet: *subnet, iface: iface.to_owned() })
 }
 
 /// Turns on IPv4 forwarding when it is off and keeps it on across reboots,
 /// as relays do: containers on the routed bridge are reached through it.
-async fn ensure_forwarding() -> AgentResult<()> {
-    let now = tokio::fs::read_to_string("/proc/sys/net/ipv4/ip_forward")
-        .await
-        .map_err(|e| AgentError::failed(format!("ip_forward: {e}")))?;
+async fn ensure_forwarding() -> FabricResult<()> {
+    let now = tokio::fs::read_to_string("/proc/sys/net/ipv4/ip_forward").await.map_err(FabricError::IpForward)?;
 
     if now.trim() == "1" {
         return Ok(());
@@ -198,11 +187,12 @@ async fn ensure_forwarding() -> AgentResult<()> {
 
     run("sysctl", &["-w", "net.ipv4.ip_forward=1"]).await?;
 
-    tokio::task::spawn_blocking(|| super::write_private(Path::new(FORWARD_CONF), "net.ipv4.ip_forward = 1\n")).await?
+    Ok(tokio::task::spawn_blocking(|| super::write_private(Path::new(FORWARD_CONF), "net.ipv4.ip_forward = 1\n"))
+        .await??)
 }
 
 /// [`forge_catalog::fabric::FabricOp::NetworkEnsure`].
-pub async fn ensure(iface: &str, subnet: &Cidr, mtu: u16) -> Result<Value, CommandError> {
+pub async fn ensure(iface: &str, subnet: &Cidr, mtu: u16) -> FabricResult<Value> {
     docker_present()?;
 
     let version = get("/version").await?;
@@ -239,7 +229,7 @@ pub async fn ensure(iface: &str, subnet: &Cidr, mtu: u16) -> Result<Value, Comma
 
 /// [`forge_catalog::fabric::FabricOp::NetworkRemove`]. A node without Docker
 /// has nothing to remove.
-pub async fn remove(iface: &str) -> AgentResult<Value> {
+pub async fn remove(iface: &str) -> FabricResult<Value> {
     let name = network_name(iface);
 
     if !Path::new(SOCKET).exists() {
@@ -251,7 +241,7 @@ pub async fn remove(iface: &str) -> AgentResult<Value> {
     let users = attached(&n);
 
     if !users.is_empty() {
-        return Err(AgentError::failed(format!("network {name} still has containers attached: {}", users.join(", "))));
+        return Err(FabricError::NetworkInUse { name, containers: users.join(", ") });
     }
 
     let id = n["Id"].as_str().unwrap_or(&name);
@@ -291,8 +281,8 @@ mod tests {
         assert!(version_gate("28.0.4+dfsg1").is_ok());
         assert!(version_gate("").is_err());
 
-        let e = version_gate("27.5.1").unwrap_err();
-        assert_eq!(e.code, Some(RefusalCode::Unsupported));
+        let e = crate::executor::CommandError::from(version_gate("27.5.1").unwrap_err());
+        assert_eq!(e.code, Some(forge_proto::messages::RefusalCode::Unsupported));
         assert_eq!(e.message, "docker 28.0 or newer is needed for the cluster container network (found 27.5.1)");
     }
 

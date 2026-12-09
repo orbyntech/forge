@@ -21,7 +21,8 @@ use std::sync::Mutex;
 use forge_catalog::names::{BLOCK_TAG, NameEntry, check_suffix, render_block, validate_entries};
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
+use super::error::{FabricError, FabricResult};
+use crate::error::AgentResult;
 
 /// Serializes every hosts-file write of this process (names and fabric).
 static HOSTS_LOCK: Mutex<()> = Mutex::new(());
@@ -48,18 +49,22 @@ pub fn hosts_path() -> PathBuf {
 
 /// Replaces the `tag` block of the node's hosts file with `entries`.
 /// Returns whether the file changed.
-pub fn write_block(tag: &str, entries: &[NameEntry]) -> AgentResult<bool> {
-    let _guard = HOSTS_LOCK.lock().map_err(|_| AgentError::failed("hosts file lock poisoned"))?;
+pub fn write_block(tag: &str, entries: &[NameEntry]) -> FabricResult<bool> {
+    let _guard = HOSTS_LOCK.lock().map_err(|_| FabricError::HostsLockPoisoned)?;
     rewrite_in_place(&hosts_path(), tag, entries, MAX_HOSTS)
 }
 
 /// Checks a `names` list: a valid suffix and every name inside it.
 pub fn check_list(suffix: &str, entries: &[NameEntry]) -> AgentResult<()> {
-    check_suffix(suffix).map_err(AgentError::Invalid)?;
-    validate_entries(entries).map_err(AgentError::Invalid)?;
+    Ok(check_names(suffix, entries)?)
+}
+
+fn check_names(suffix: &str, entries: &[NameEntry]) -> FabricResult<()> {
+    check_suffix(suffix).map_err(FabricError::Rejected)?;
+    validate_entries(entries).map_err(FabricError::Rejected)?;
     let tail = format!(".{suffix}");
     if let Some(e) = entries.iter().find(|e| !e.name.ends_with(&tail)) {
-        return Err(AgentError::invalid(format!("`{}` does not end in `{tail}`", e.name)));
+        return Err(FabricError::NameOutsideSuffix { name: e.name.clone(), tail });
     }
 
     Ok(())
@@ -68,20 +73,24 @@ pub fn check_list(suffix: &str, entries: &[NameEntry]) -> AgentResult<()> {
 /// Checks a record set before it is written: every record and zone under
 /// the suffix (or a reverse zone), and no more records than a names list.
 pub fn check_records(suffix: &str, r: &forge_catalog::names::Records) -> AgentResult<()> {
-    check_suffix(suffix).map_err(AgentError::Invalid)?;
+    Ok(check_record_set(suffix, r)?)
+}
+
+fn check_record_set(suffix: &str, r: &forge_catalog::names::Records) -> FabricResult<()> {
+    check_suffix(suffix).map_err(FabricError::Rejected)?;
 
     let under = |n: &str| n == suffix || n.ends_with(&format!(".{suffix}")) || n.ends_with(".in-addr.arpa");
 
     if let Some(z) = r.zones.iter().find(|z| !under(z)) {
-        return Err(AgentError::invalid(format!("zone {z} is outside .{suffix}")));
+        return Err(FabricError::ZoneOutsideSuffix { zone: z.clone(), suffix: suffix.to_owned() });
     }
 
     if r.records.len() > forge_catalog::names::MAX_ENTRIES * 3 {
-        return Err(AgentError::invalid("too many records"));
+        return Err(FabricError::TooManyRecords);
     }
 
     if let Some(rec) = r.records.iter().find(|x| !under(x.name())) {
-        return Err(AgentError::invalid(format!("record {} is outside .{suffix}", rec.name())));
+        return Err(FabricError::RecordOutsideSuffix { name: rec.name().to_owned(), suffix: suffix.to_owned() });
     }
 
     Ok(())
@@ -101,31 +110,39 @@ pub fn records_path() -> PathBuf {
 /// Writes `names.json` for forge-dns: a temporary file renamed over the
 /// old one, readable by everyone (it holds names and addresses only).
 pub async fn write_records(r: &forge_catalog::names::Records) -> AgentResult<()> {
+    Ok(save_records(r).await?)
+}
+
+async fn save_records(r: &forge_catalog::names::Records) -> FabricResult<()> {
     let text = serde_json::to_vec_pretty(r)?;
     let path = records_path();
     let tmp = path.with_extension("json.tmp");
 
     if let Some(dir) = path.parent() {
-        tokio::fs::create_dir_all(dir).await.map_err(|e| AgentError::io(dir.display().to_string(), e))?;
+        tokio::fs::create_dir_all(dir).await.map_err(|e| FabricError::file(dir.display().to_string(), e))?;
     }
 
-    tokio::fs::write(&tmp, text).await.map_err(|e| AgentError::io(tmp.display().to_string(), e))?;
+    tokio::fs::write(&tmp, text).await.map_err(|e| FabricError::file(tmp.display().to_string(), e))?;
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
 
         let mode = std::fs::Permissions::from_mode(0o644);
-        tokio::fs::set_permissions(&tmp, mode).await.map_err(|e| AgentError::io(tmp.display().to_string(), e))?;
+        tokio::fs::set_permissions(&tmp, mode).await.map_err(|e| FabricError::file(tmp.display().to_string(), e))?;
     }
 
-    tokio::fs::rename(&tmp, &path).await.map_err(|e| AgentError::io(path.display().to_string(), e))
+    tokio::fs::rename(&tmp, &path).await.map_err(|e| FabricError::file(path.display().to_string(), e))
 }
 
 /// Applies a `names` list: the node's hosts file and, with `containers`,
 /// those of its Forge containers.
 pub async fn apply(suffix: String, entries: Vec<NameEntry>, containers: bool) -> AgentResult<Value> {
-    check_list(&suffix, &entries)?;
+    Ok(apply_names(suffix, entries, containers).await?)
+}
+
+async fn apply_names(suffix: String, entries: Vec<NameEntry>, containers: bool) -> FabricResult<Value> {
+    check_names(&suffix, &entries)?;
     let list = entries.clone();
 
     let changed = tokio::task::spawn_blocking(move || write_block(BLOCK_TAG, &list)).await??;
@@ -151,14 +168,14 @@ enum OpenError {
     /// Another program holds it; worth trying again in a moment.
     Busy(String),
     /// Anything else (missing, not a file, access denied): retrying cannot help.
-    Final(AgentError),
+    Final(FabricError),
 }
 
 impl OpenError {
     fn from_io(path: &Path, e: std::io::Error) -> Self {
         // ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33).
         let busy = cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33));
-        let shown = AgentError::io(path.display().to_string(), e);
+        let shown = FabricError::file(path.display().to_string(), e);
         if busy { Self::Busy(shown.to_string()) } else { Self::Final(shown) }
     }
 }
@@ -167,10 +184,7 @@ impl OpenError {
 fn open_nofollow(path: &Path) -> Result<std::fs::File, OpenError> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| OpenError::from_io(path, e))?;
     if !meta.file_type().is_file() {
-        return Err(OpenError::Final(AgentError::invalid(format!(
-            "{} is not a regular file (a link?); not touching it",
-            path.display()
-        ))));
+        return Err(OpenError::Final(FabricError::NotARegularFile { path: path.display().to_string() }));
     }
 
     let mut opts = std::fs::OpenOptions::new();
@@ -187,16 +201,13 @@ fn open_nofollow(path: &Path) -> Result<std::fs::File, OpenError> {
 /// Replaces the `tag` block of the file at `path` in place: read, render,
 /// truncate and write on the same open file, then fsync. Refuses files
 /// over `max` bytes. Returns whether the file changed.
-fn rewrite_in_place(path: &Path, tag: &str, entries: &[NameEntry], max: u64) -> AgentResult<bool> {
+fn rewrite_in_place(path: &Path, tag: &str, entries: &[NameEntry], max: u64) -> FabricResult<bool> {
     use std::io::{Read as _, Seek as _, Write as _};
-    let shown = |e: std::io::Error| AgentError::io(path.display().to_string(), e);
+    let shown = |e: std::io::Error| FabricError::file(path.display().to_string(), e);
     let mut f = open_with_retry(path)?;
     let len = f.metadata().map_err(shown)?.len();
     if len > max {
-        return Err(AgentError::invalid(format!(
-            "{} is {len} bytes, over the {max}-byte limit; not touching it",
-            path.display()
-        )));
+        return Err(FabricError::HostsTooLarge { path: path.display().to_string(), len, max });
     }
 
     let mut raw = Vec::new();
@@ -205,12 +216,11 @@ fn rewrite_in_place(path: &Path, tag: &str, entries: &[NameEntry], max: u64) -> 
     std::io::Read::by_ref(&mut f).take(max + 1).read_to_end(&mut raw).map_err(shown)?;
 
     if raw.len() as u64 > max {
-        return Err(AgentError::invalid(format!("{} is over the {max}-byte limit; not touching it", path.display())));
+        return Err(FabricError::HostsGrew { path: path.display().to_string(), max });
     }
 
-    let current = String::from_utf8(raw)
-        .map_err(|_| AgentError::invalid(format!("{} is not UTF-8 text; not touching it", path.display())))?;
-    let next = render_block(&current, tag, entries).map_err(AgentError::Invalid)?;
+    let current = String::from_utf8(raw).map_err(|_| FabricError::HostsNotUtf8 { path: path.display().to_string() })?;
+    let next = render_block(&current, tag, entries).map_err(FabricError::Rejected)?;
     if next == current {
         return Ok(false);
     }
@@ -226,7 +236,7 @@ fn rewrite_in_place(path: &Path, tag: &str, entries: &[NameEntry], max: u64) -> 
 /// Windows: antivirus or another program may hold the file for a moment, so
 /// a sharing violation is retried. Other errors (access denied, missing
 /// file) fail at once: waiting would only hold `HOSTS_LOCK` longer.
-fn open_with_retry(path: &Path) -> AgentResult<std::fs::File> {
+fn open_with_retry(path: &Path) -> FabricResult<std::fs::File> {
     let tries = if cfg!(windows) { 5 } else { 1 };
     let mut last = String::new();
 
@@ -242,9 +252,7 @@ fn open_with_retry(path: &Path) -> AgentResult<std::fs::File> {
         }
     }
 
-    last.push_str(" (another program, such as antivirus, may hold the file)");
-
-    Err(AgentError::Busy(last))
+    Err(FabricError::HostsBusy { last })
 }
 
 #[cfg(unix)]

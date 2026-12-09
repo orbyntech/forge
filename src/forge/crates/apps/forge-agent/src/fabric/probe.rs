@@ -5,33 +5,33 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
+use super::error::{FabricError, FabricResult};
+use crate::error::AgentResult;
 
 pub const MAX_TARGETS: usize = 32;
 const TCP_DEFAULT_PORT: u16 = 22;
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Splits `host`, `host:port` or `[v6]:port` and validates the host.
-pub fn parse_target(t: &str) -> AgentResult<(String, Option<u16>)> {
+pub fn parse_target(t: &str) -> FabricResult<(String, Option<u16>)> {
     let (host, port) = if let Some(rest) = t.strip_prefix('[') {
-        let (h, p) = rest.split_once(']').ok_or_else(|| AgentError::invalid("bad IPv6 target"))?;
+        let (h, p) = rest.split_once(']').ok_or(FabricError::BadIpv6Target)?;
         (h, p.strip_prefix(':'))
     } else if t.matches(':').count() == 1 {
-        let (h, p) = t.split_once(':').ok_or_else(|| AgentError::invalid("bad target"))?;
+        let (h, p) = t.split_once(':').ok_or(FabricError::BadTarget)?;
         (h, Some(p))
     } else {
         (t, None)
     };
 
-    let port =
-        port.map(|p| p.parse::<u16>().map_err(|_| AgentError::invalid(format!("bad port in `{t}`")))).transpose()?;
+    let port = port.map(|p| p.parse::<u16>().map_err(|_| FabricError::BadPort { target: t.to_owned() })).transpose()?;
 
     if host.is_empty()
         || host.len() > 253
         || host.starts_with('-')
         || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'_'))
     {
-        return Err(AgentError::invalid(format!("invalid target `{t}`")));
+        return Err(FabricError::InvalidTarget { target: t.to_owned() });
     }
 
     Ok((host.to_owned(), port))
@@ -143,7 +143,7 @@ async fn one(target: String, count: u32) -> Value {
 /// Probes every target concurrently.
 pub async fn run(targets: &[String], count: u32) -> AgentResult<Value> {
     if targets.is_empty() || targets.len() > MAX_TARGETS {
-        return Err(AgentError::invalid(format!("between 1 and {MAX_TARGETS} targets")));
+        return Err(FabricError::TargetCount.into());
     }
 
     let count = count.clamp(1, 10);

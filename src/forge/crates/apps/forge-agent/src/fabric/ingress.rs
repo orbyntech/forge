@@ -10,26 +10,27 @@ use forge_catalog::ingress::{
 const MAIN_CONF: &str = "/etc/nginx/nginx.conf";
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
+use super::error::{FabricError, FabricResult};
+use crate::error::AgentResult;
 use crate::fabric::sites::{nginx_bin, reload, run};
 
-fn write_or_remove(path: &str, content: Option<&str>) -> AgentResult<()> {
+fn write_or_remove(path: &str, content: Option<&str>) -> FabricResult<()> {
     match content {
         Some(c) => {
             if let Some(dir) = Path::new(path).parent() {
-                std::fs::create_dir_all(dir).map_err(|e| AgentError::io(dir.display().to_string(), e))?;
+                std::fs::create_dir_all(dir).map_err(|e| FabricError::file(dir.display().to_string(), e))?;
             }
 
-            std::fs::write(path, c).map_err(|e| AgentError::io(path, e))
+            std::fs::write(path, c).map_err(|e| FabricError::file(path, e))
         }
         None => match std::fs::remove_file(path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(AgentError::io(path, e)),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(FabricError::file(path, e)),
             _ => Ok(()),
         },
     }
 }
 
-async fn service(action: &str, name: &str) -> AgentResult<()> {
+async fn service(action: &str, name: &str) -> FabricResult<()> {
     if Path::new("/run/systemd/system").is_dir() {
         run("systemctl", &[action, name]).await.map(|_| ())
     } else {
@@ -44,7 +45,7 @@ async fn service(action: &str, name: &str) -> AgentResult<()> {
     }
 }
 
-async fn apply(nginx_cfg: &NginxSettings, keepalived: Option<String>) -> AgentResult<Value> {
+async fn apply(nginx_cfg: &NginxSettings, keepalived: Option<String>) -> FabricResult<Value> {
     let nginx = nginx_bin()?;
     let previous = std::fs::read_to_string(GLOBAL_CONF).ok();
 
@@ -67,7 +68,7 @@ async fn apply(nginx_cfg: &NginxSettings, keepalived: Option<String>) -> AgentRe
             write_or_remove(MAIN_CONF, Some(m))?;
         }
 
-        return Err(AgentError::tool(format!("nginx -t failed; previous configuration restored:\n{e}")));
+        return Err(FabricError::NginxTestFailed(Box::new(e)));
     }
 
     reload(nginx).await?;
@@ -75,7 +76,7 @@ async fn apply(nginx_cfg: &NginxSettings, keepalived: Option<String>) -> AgentRe
 
     if let Some(conf) = keepalived {
         if !Path::new("/usr/sbin/keepalived").exists() {
-            return Err(AgentError::unsupported("keepalived is not installed on this node (App Store → Keepalived)"));
+            return Err(FabricError::NoKeepalived);
         }
 
         write_or_remove(KEEPALIVED_CONF, Some(&conf))?;
@@ -87,7 +88,7 @@ async fn apply(nginx_cfg: &NginxSettings, keepalived: Option<String>) -> AgentRe
     Ok(json!({ "nginx": "applied", "keepalived": ka }))
 }
 
-async fn remove() -> AgentResult<Value> {
+async fn remove() -> FabricResult<Value> {
     write_or_remove(GLOBAL_CONF, None)?;
 
     if let Ok(main) = std::fs::read_to_string(MAIN_CONF)
@@ -162,7 +163,11 @@ pub fn traffic_snapshot() -> Option<std::collections::BTreeMap<String, forge_cat
 }
 
 pub async fn run_op(op: &IngressOp) -> AgentResult<Value> {
-    op.validate().map_err(AgentError::Invalid)?;
+    Ok(ingress_op(op).await?)
+}
+
+async fn ingress_op(op: &IngressOp) -> FabricResult<Value> {
+    op.validate().map_err(FabricError::Rejected)?;
 
     match op {
         IngressOp::Apply { nginx, keepalived } => {
