@@ -560,3 +560,41 @@ fn health_policy_refusals_are_pinned() {
     });
     assert_eq!(e(&api.to_string()), "uat/api is not deployed on this node");
 }
+
+/// Each refusal of a pushed health policy, with the kind the control plane
+/// receives.
+#[test]
+fn health_policy_refusal_kinds_are_pinned() {
+    use crate::error::seen;
+
+    let dir = tempfile::tempdir().unwrap();
+    let spec = |name: &str, port: u16| {
+        serde_json::json!({
+            "environment": "uat", "name": name, "runtime": "systemd", "listen_port": 8080, "revision": 42,
+            "policy": { "liveness": [{ "name": "live", "probe": { "type": "tcp", "port": port } }] }
+        })
+        .to_string()
+    };
+
+    let parse = serde_json::from_str::<forge_catalog::health::ApplySpec>("{").unwrap_err();
+    let e = apply_in(dir.path(), "{").unwrap_err();
+    assert_eq!(seen(e), ("Invalid", format!("invalid health spec: {parse}")));
+
+    let e = apply_in(dir.path(), &spec("../x", 9)).unwrap_err();
+    assert_eq!(seen(e), ("Invalid", "invalid app name".to_owned()));
+
+    let bad: forge_catalog::health::ApplySpec = serde_json::from_str(&spec("api", 0)).unwrap();
+    let first = bad.policy.validate().into_iter().next().unwrap();
+    let e = apply_in(dir.path(), &spec("api", 0)).unwrap_err();
+    assert_eq!(seen(e), ("Invalid", format!("invalid health policy: {}: {}", first.field, first.message)));
+
+    let e = apply_in(dir.path(), &spec("api", 9)).unwrap_err();
+    assert_eq!(seen(e), ("NotFound", "uat/api is not deployed on this node".to_owned()));
+
+    // The temporary file's place is taken by a folder: saving fails.
+    save(dir.path(), &svc("api", Some(8080))).unwrap();
+    std::fs::create_dir(dir.path().join(".uat-api.tmp")).unwrap();
+    let e = apply_in(dir.path(), &spec("api", 9)).unwrap_err();
+    let is_dir = std::io::Error::from_raw_os_error(21);
+    assert_eq!(seen(e), ("Failed", format!("saving the health policy: {is_dir}")));
+}

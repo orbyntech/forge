@@ -538,6 +538,95 @@ mod tests {
         assert!(String::from_utf8(request(&v6, &[]).unwrap()).unwrap().contains("Host: [fd00::7]:8443\r\n"));
     }
 
+    /// The refusals of a request, with the kind they had as agent errors;
+    /// a header is named, its value never.
+    #[test]
+    fn request_refusals_are_pinned() {
+        use crate::error::seen;
+
+        let h = |v: serde_json::Value| -> HttpProbe { serde_json::from_value(v).unwrap() };
+        let invalid = |t: &str| ("Invalid", t.to_owned());
+
+        let e = request(&h(json!({ "port": 80, "path": "/a b" })), &[]).unwrap_err();
+        assert_eq!(seen(e), invalid("the path is not valid"));
+
+        let vault = h(json!({ "port": 80, "headers": [{ "name": "Authorization", "secret": "vault:abc" }] }));
+        let e = request(&vault, &[]).unwrap_err();
+        assert_eq!(seen(e), invalid("header `Authorization` has no value from the vault"));
+        let other = [ResolvedHeader::new("X-Other", "s3cret")];
+        let e = request(&vault, &other).unwrap_err();
+        assert_eq!(seen(e), invalid("header `Authorization` has no value from the vault"));
+
+        let empty = h(json!({ "port": 80, "headers": [{ "name": "X-A" }] }));
+        assert_eq!(seen(request(&empty, &[]).unwrap_err()), invalid("header `X-A` has no value"));
+
+        let split = h(json!({ "port": 80, "headers": [{ "name": "X-A", "value": "1\r\nHost: evil" }] }));
+        assert_eq!(seen(request(&split, &[]).unwrap_err()), invalid("header `X-A` is not valid"));
+        let resolved = [ResolvedHeader::new("Authorization", "s3cret\r\nX: 1")];
+        let e = request(&vault, &resolved).unwrap_err();
+        assert_eq!(seen(e), invalid("header `Authorization` is not valid"));
+    }
+
+    /// A stream whose reads fail, or whose writes fail too.
+    struct Broken {
+        writes_fail: bool,
+    }
+
+    impl AsyncRead for Broken {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Err(std::io::Error::other("read boom")))
+        }
+    }
+
+    impl AsyncWrite for Broken {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            if self.writes_fail {
+                return std::task::Poll::Ready(Err(std::io::Error::other("write boom")));
+            }
+
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    /// The failures of an exchange, with the kind they had as agent errors.
+    #[tokio::test]
+    async fn exchange_failures_are_pinned() {
+        use crate::error::seen;
+
+        let e = exchange(Broken { writes_fail: true }, b"GET").await.unwrap_err();
+        assert_eq!(seen(e), ("Failed", "sending the request: write boom".to_owned()));
+
+        let e = exchange(Broken { writes_fail: false }, b"GET").await.unwrap_err();
+        assert_eq!(seen(e), ("Failed", "reading the answer: read boom".to_owned()));
+
+        let (near, mut far) = tokio::io::duplex(256);
+        far.write_all(b"SSH-2.0-x\n").await.unwrap();
+        let e = exchange(near, b"GET").await.unwrap_err();
+        assert_eq!(seen(e), ("Failed", "the answer is not HTTP".to_owned()));
+    }
+
     #[tokio::test]
     async fn command_checks_are_not_run_by_this_executor() {
         let o = plain(&probe(json!({ "type": "exec", "argv": ["/bin/true"] })), T).await;
