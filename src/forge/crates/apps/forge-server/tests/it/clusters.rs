@@ -96,3 +96,51 @@ async fn a_cluster_with_environments_cannot_be_deleted() {
     let (s, _) = admin.get(&path).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_node_with_cluster_roles_cannot_move() {
+    use forge_core::model::{AgentStatus, ClusterProfileRecord, NodeRole};
+    use forge_core::swarm::{MemberRole, MemberState, SwarmMember, SwarmRepository};
+    use reqwest::Method;
+
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let n = crate::api_authz::nodes::test_node(&h, "db-1", NodeRole::Worker, AgentStatus::Offline);
+    forge_core::ports::ServerRepository::create_server(&h.app.state.store, &n).await.unwrap();
+    let (_, a) = admin.post("/api/v1/clusters", json!({ "name": "a" })).await;
+    let (_, b) = admin.post("/api/v1/clusters", json!({ "name": "b" })).await;
+    let path = format!("/api/v1/servers/{}", n.id);
+
+    // An unknown cluster is a 404.
+    let (s, e) = admin.call(Method::PATCH, &path, Some(json!({ "cluster_id": forge_core::ClusterId::new() }))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{e}");
+
+    let (s, e) = admin.call(Method::PATCH, &path, Some(json!({ "cluster_id": a["id"] }))).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    let a_id: forge_core::ClusterId = a["id"].as_str().unwrap().parse().unwrap();
+    let store = &h.app.state.store;
+    let member = SwarmMember {
+        server_id: n.id,
+        cluster_id: a_id,
+        node_id: "x".into(),
+        role: MemberRole::Worker,
+        advertise_addr: String::new(),
+        manager_addr: String::new(),
+        state: MemberState::Joined,
+        error: String::new(),
+        updated_at: forge_core::Timestamp(0),
+    };
+    store.put_member(&member).await.unwrap();
+    let profile = ClusterProfileRecord {
+        cluster_id: a_id,
+        profile: json!({ "ingress": { "edges": [{ "server_id": n.id.to_string() }] } }),
+        status: json!({}),
+        updated_at: forge_core::Timestamp(0),
+    };
+    forge_core::ports::ClusterProfileRepository::put_cluster_profile(store, &profile).await.unwrap();
+
+    let (s, e) = admin.call(Method::PATCH, &path, Some(json!({ "cluster_id": b["id"] }))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    let detail = "the node is still the cluster's Docker Swarm member (Cluster → Swarm → Leave) and ingress edge (Cluster → Ingress); move that role to another node first";
+    assert_eq!(e, problem(StatusCode::CONFLICT, "conflict", detail));
+}

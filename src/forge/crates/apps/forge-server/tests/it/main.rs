@@ -63,6 +63,7 @@ mod notifications;
 mod notifications_cli;
 mod observations;
 mod onboarding;
+mod packages;
 mod passkeys;
 mod pins;
 mod process_actions;
