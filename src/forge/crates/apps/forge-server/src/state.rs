@@ -515,12 +515,6 @@ impl Services {
             envelope: envelope.clone(),
             stats_cache: std::sync::Mutex::default(),
         });
-        registry.register(Arc::new(crate::jobs::swarm_stack::SwarmStackJob {
-            ops: node_ops.clone(),
-            stacks: swarm_stacks.clone(),
-            store: Arc::new(store.clone()),
-            swarms: Arc::new(store.clone()),
-        }));
         registry.register(Arc::new(crate::jobs::docker_op::DockerOpJob {
             ops: node_ops.clone(),
             registries: registries.clone(),
@@ -541,9 +535,12 @@ impl Services {
             }
         }
 
-        registry.register(Arc::new(crate::jobs::StackJob {
+        let stack_rollout_engine = Arc::new(std::sync::OnceLock::new());
+
+        for handler in forge_stacks::jobs::handlers(forge_stacks::jobs::JobPorts {
             hub: hub.clone(),
             signer: signer.clone(),
+            ops: node_ops.clone(),
             servers: Arc::new(store.clone()),
             clusters: Arc::new(store.clone()),
             fabrics: Arc::new(store.clone()),
@@ -552,18 +549,19 @@ impl Services {
             forge_dns: config.dns.second_tier(),
             tenancy: Arc::new(store.clone()),
             stacks: Arc::new(store.clone()),
-            apps: Arc::new(store.clone()),
+            services: Arc::new(store.clone()),
+            job_records: Arc::new(store.clone()),
+            swarms: Arc::new(store.clone()),
+            swarm_stacks: swarm_stacks.clone(),
             envelope: envelope.clone(),
             clock: clock.clone(),
             registries: registries.clone(),
-        }));
-        let stack_rollout_engine = Arc::new(std::sync::OnceLock::new());
-        registry.register(Arc::new(crate::jobs::stack_rollout::StackRolloutJob {
             engine: stack_rollout_engine.clone(),
-            jobs: Arc::new(store.clone()),
-            stacks: Arc::new(store.clone()),
-            poll: Duration::from_secs(1),
-        }));
+            rollout_poll: Duration::from_secs(1),
+        }) {
+            registry.register(handler);
+        }
+
         registry.register(Arc::new(crate::jobs::PackageJob {
             hub: hub.clone(),
             signer: signer.clone(),
