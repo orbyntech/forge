@@ -330,3 +330,45 @@ async fn unresolvable_targets_answer_bad_request() {
         assert_eq!(e["detail"], json!(message), "{e}");
     }
 }
+
+/// The 400s for targets and placements outside the workspace: an unknown
+/// node or cluster, a bad node id, and a cluster without an ingress profile.
+#[tokio::test]
+async fn unknown_nodes_and_clusters_answer_bad_request() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let edge = add_node(&h, "edge-1").await;
+    let node = forge_core::ServerId::new();
+    let cluster = forge_core::ClusterId::new();
+    let cases = [
+        (json!({ "kind": "node", "server_id": node.to_string(), "port": 80 }), format!("node {node} not found")),
+        (json!({ "kind": "node", "server_id": "nope", "port": 80 }), "invalid node id".to_owned()),
+        (
+            json!({ "kind": "swarm", "cluster_id": cluster.to_string(), "port": 80 }),
+            format!("cluster {cluster} not found"),
+        ),
+    ];
+
+    for (i, (target, message)) in cases.into_iter().enumerate() {
+        let mut body = on_node(&format!("t{i}"), &edge, json!({ "targets": [target] }));
+        body.as_object_mut().unwrap().remove("upstreams");
+        let (s, e) = admin.post("/api/v1/sites", body).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+        assert_eq!(e["detail"], json!(message), "{e}");
+    }
+
+    // A cluster placement: unknown, then known but without a profile.
+    let (_, c) = admin.post("/api/v1/clusters", json!({ "name": "lab" })).await;
+    let placements = [
+        (json!(cluster.to_string()), "cluster not found"),
+        (c["id"].clone(), "this cluster has no ingress profile yet (Ingress → Configure)"),
+    ];
+
+    for (i, (cluster_id, message)) in placements.into_iter().enumerate() {
+        let mut body = on_node(&format!("p{i}"), &edge, json!({}));
+        body["placement"] = json!({ "kind": "cluster", "cluster_id": cluster_id });
+        let (s, e) = admin.post("/api/v1/sites", body).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+        assert_eq!(e["detail"], json!(message), "{e}");
+    }
+}
