@@ -1,0 +1,134 @@
+//! Container states of the stacks: `ps`, grouping and mesh addresses.
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::error::AgentResult;
+
+pub(super) fn summary(status: &[Value]) -> String {
+    status
+        .iter()
+        .map(|s| {
+            format!(
+                "{}: {} {}",
+                s["service"].as_str().unwrap_or("?"),
+                s["state"].as_str().unwrap_or("?"),
+                s["health"].as_str().unwrap_or("")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `docker compose ps --all --format json`, normalized to
+/// `[{service, name, state, health, status, ports, image, exit_code}]`.
+/// Each row also carries the replica `number` and, when the container is on
+/// the cluster container network, its `mesh_ip` (Compose does not report
+/// addresses, so they come from the Engine API).
+pub(super) async fn ps(project: &str, dir: &str) -> AgentResult<Vec<Value>> {
+    let out = compose(project, dir, &["ps", "--all", "--format", "json"], SHORT).await?;
+    let mut rows = parse_ps(&out);
+
+    let filters = json!({ "label": [format!("com.docker.compose.project={project}")] }).to_string();
+    let path = format!("/containers/json?all=1&filters={}", crate::apps::docker_ops::enc(&filters));
+    let containers = crate::apps::docker_ops::get(&path).await?;
+    add_mesh_addresses(&mut rows, &containers);
+
+    Ok(rows)
+}
+
+/// Every Forge compose container on the node, grouped by its stack label
+/// (`<environment>/<stack>`): `{service, name, number, state, health,
+/// mesh_ip}` rows, for names that follow replicas between deploys.
+pub async fn states() -> AgentResult<Value> {
+    let filters = json!({ "label": [forge_catalog::stacks::STACK_LABEL] }).to_string();
+    let path = format!("/containers/json?all=1&filters={}", crate::apps::docker_ops::enc(&filters));
+    let list = crate::apps::docker_ops::get(&path).await?;
+
+    Ok(group_states(&list))
+}
+
+/// Groups `GET /containers/json` rows by stack label (see [`states`]).
+#[must_use]
+pub fn group_states(list: &Value) -> Value {
+    let mut out: std::collections::BTreeMap<String, Vec<Value>> = std::collections::BTreeMap::new();
+
+    for c in list.as_array().into_iter().flatten() {
+        let labels = &c["Labels"];
+        let Some(stack) = labels[forge_catalog::stacks::STACK_LABEL].as_str() else { continue };
+        let status = c["Status"].as_str().unwrap_or_default();
+
+        let health = if status.contains("(healthy)") {
+            "healthy"
+        } else if status.contains("(unhealthy)") {
+            "unhealthy"
+        } else if status.contains("(health: starting)") {
+            "starting"
+        } else {
+            ""
+        };
+
+        let number = labels["com.docker.compose.container-number"].as_str().and_then(|n| n.parse::<u32>().ok());
+        let row = json!({
+            "service": labels["com.docker.compose.service"],
+            "name": c["Names"].get(0).and_then(Value::as_str).map(|n| n.trim_start_matches('/')),
+            "number": number,
+            "state": c["State"],
+            "health": health,
+            "mesh_ip": crate::docker::mesh_ip(c.pointer("/NetworkSettings/Networks")),
+        });
+        out.entry(stack.to_owned()).or_default().push(row);
+    }
+
+    json!(out)
+}
+
+/// Adds `number` (label `com.docker.compose.container-number`) and
+/// `mesh_ip` (the address on a `forge-forge…` network) to each `ps` row,
+/// matched by container name. Absent when unknown or not attached.
+pub fn add_mesh_addresses(rows: &mut [Value], containers: &Value) {
+    let Some(list) = containers.as_array() else { return };
+
+    for c in list {
+        let Some(name) = c["Names"].get(0).and_then(Value::as_str).map(|n| n.trim_start_matches('/')) else {
+            continue;
+        };
+
+        let Some(row) = rows.iter_mut().find(|r| r["name"].as_str() == Some(name)) else { continue };
+
+        let number = c["Labels"]["com.docker.compose.container-number"].as_str().and_then(|n| n.parse::<u32>().ok());
+
+        if let Some(n) = number {
+            row["number"] = json!(n);
+        }
+
+        if let Some(ip) = crate::docker::mesh_ip(c.pointer("/NetworkSettings/Networks")) {
+            row["mesh_ip"] = json!(ip);
+        }
+    }
+}
+
+/// Compose prints a JSON array (older v2) or one object per line (newer).
+#[must_use]
+pub fn parse_ps(out: &str) -> Vec<Value> {
+    let raw: Vec<Value> = match serde_json::from_str::<Value>(out.trim()) {
+        Ok(Value::Array(a)) => a,
+        Ok(v @ Value::Object(_)) => vec![v],
+        _ => out.lines().filter_map(|l| serde_json::from_str(l.trim()).ok()).collect(),
+    };
+
+    raw.into_iter()
+        .map(|c| {
+            json!({
+                "service": c["Service"],
+                "name": c["Name"],
+                "state": c["State"],
+                "health": c["Health"],
+                "status": c["Status"],
+                "image": c["Image"],
+                "exit_code": c["ExitCode"],
+                "ports": c["Publishers"],
+            })
+        })
+        .collect()
+}
