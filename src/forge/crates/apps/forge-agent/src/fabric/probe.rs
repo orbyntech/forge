@@ -196,4 +196,15 @@ mod tests {
         assert_eq!(e("host:http"), "bad port in `host:http`");
         assert_eq!(e("-x"), "invalid target `-x`");
     }
+
+    /// The kinds of a probe's refusals, as the control plane sees them.
+    #[tokio::test]
+    async fn refusal_kinds_are_pinned() {
+        use crate::error::seen;
+
+        assert_eq!(seen(parse_target("[::1").unwrap_err()), ("Invalid", "bad IPv6 target".to_owned()));
+        assert_eq!(seen(parse_target("host:http").unwrap_err()), ("Invalid", "bad port in `host:http`".to_owned()));
+        assert_eq!(seen(parse_target("-x").unwrap_err()), ("Invalid", "invalid target `-x`".to_owned()));
+        assert_eq!(seen(run(&[], 1).await.unwrap_err()), ("Invalid", "between 1 and 32 targets".to_owned()));
+    }
 }

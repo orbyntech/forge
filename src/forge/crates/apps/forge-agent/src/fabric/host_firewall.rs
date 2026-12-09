@@ -225,6 +225,19 @@ async fn run(program: &str, args: &[&str]) -> AgentResult<String> {
 #[cfg(test)]
 mod tests {
     use super::{Bridge, blocks_by_default, nft_blocking_tables, rules};
+    use crate::error::seen;
+
+    /// The kinds of a failed firewall command, as the helper reports them.
+    #[tokio::test]
+    async fn command_failure_kinds_are_pinned() {
+        let e = super::run("sh", &["-c", "echo out; echo ' refused ' >&2; exit 1"]).await.unwrap_err();
+        assert_eq!(seen(e), ("Tool", "refused".to_owned()));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("no-such-program").display().to_string();
+        let gone = std::io::Error::from_raw_os_error(2);
+        assert_eq!(seen(super::run(&missing, &[]).await.unwrap_err()), ("IoAt", format!("{missing}: {gone}")));
+    }
 
     /// Found on the lab: an Oracle Ubuntu image's INPUT chain ends with a
     /// REJECT, so containers could not reach the log listener on 5341.

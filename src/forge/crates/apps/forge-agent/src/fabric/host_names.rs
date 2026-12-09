@@ -381,6 +381,68 @@ mod tests {
         assert_eq!(err, format!("{}: {io}", missing.display()));
     }
 
+    /// The kinds of the names refusals and file failures, as the helper
+    /// reports them.
+    #[test]
+    fn refusal_kinds_are_pinned() {
+        use crate::error::seen;
+        use forge_catalog::names::{Record, Records};
+
+        let bad_suffix = check_suffix("com").unwrap_err();
+        assert_eq!(seen(check_list("com", &[e("github.com")]).unwrap_err()), ("Invalid", bad_suffix.clone()));
+        let bad_entry = validate_entries(&[e("bad name.local")]).unwrap_err();
+        assert_eq!(seen(check_list("local", &[e("bad name.local")]).unwrap_err()), ("Invalid", bad_entry.clone()));
+        let outside = "`a.lab.example` does not end in `.local`".to_owned();
+        assert_eq!(seen(check_list("local", &[e("a.lab.example")]).unwrap_err()), ("Invalid", outside));
+
+        let a = |name: &str| Record::A { name: name.into(), value: "10.0.0.1".parse().unwrap() };
+        let records = |zones: &[&str], records: Vec<Record>| Records {
+            version: 1,
+            generated_at_ms: 0,
+            zones: zones.iter().map(|z| (*z).to_owned()).collect(),
+            ttl: 5,
+            records,
+        };
+        let r = records(&["local"], Vec::new());
+        assert_eq!(seen(check_records("com", &r).unwrap_err()), ("Invalid", bad_suffix));
+        let r = records(&["example.com"], Vec::new());
+        let zone = "zone example.com is outside .local".to_owned();
+        assert_eq!(seen(check_records("local", &r).unwrap_err()), ("Invalid", zone));
+        let r = records(&["local"], vec![a("a.local"); forge_catalog::names::MAX_ENTRIES * 3 + 1]);
+        assert_eq!(seen(check_records("local", &r).unwrap_err()), ("Invalid", "too many records".to_owned()));
+        let r = records(&["local"], vec![a("a.example.com")]);
+        let record = "record a.example.com is outside .local".to_owned();
+        assert_eq!(seen(check_records("local", &r).unwrap_err()), ("Invalid", record));
+
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("hosts");
+        std::fs::write(&p, "x".repeat(20)).unwrap();
+        let big = format!("{} is 20 bytes, over the 10-byte limit; not touching it", p.display());
+        assert_eq!(seen(rewrite_in_place(&p, BLOCK_TAG, &[e("a.local")], 10).unwrap_err()), ("Invalid", big));
+
+        std::fs::write(&p, [0xff, 0xfe]).unwrap();
+        let binary = format!("{} is not UTF-8 text; not touching it", p.display());
+        assert_eq!(seen(rewrite_in_place(&p, BLOCK_TAG, &[e("a.local")], 10).unwrap_err()), ("Invalid", binary));
+
+        std::fs::write(&p, "127.0.0.1 localhost\n").unwrap();
+        let e_bad = rewrite_in_place(&p, BLOCK_TAG, &[e("bad name.local")], MAX_HOSTS).unwrap_err();
+        assert_eq!(seen(e_bad), ("Invalid", bad_entry));
+
+        let missing = d.path().join("none");
+        let io = std::fs::symlink_metadata(&missing).unwrap_err();
+        let gone = format!("{}: {io}", missing.display());
+        assert_eq!(seen(rewrite_in_place(&missing, BLOCK_TAG, &[e("a.local")], 10).unwrap_err()), ("IoAt", gone));
+
+        #[cfg(unix)]
+        {
+            let link = d.path().join("link");
+            std::os::unix::fs::symlink(&p, &link).unwrap();
+            let linked = format!("{} is not a regular file (a link?); not touching it", link.display());
+            let e_link = rewrite_in_place(&link, BLOCK_TAG, &[e("a.local")], MAX_HOSTS).unwrap_err();
+            assert_eq!(seen(e_link), ("Invalid", linked));
+        }
+    }
+
     #[test]
     fn files_are_rewritten_in_place_and_keep_everything_else() {
         let d = tempfile::tempdir().unwrap();

@@ -173,3 +173,30 @@ pub async fn run_op(op: &IngressOp) -> AgentResult<Value> {
         IngressOp::Status { vips } => Ok(status(vips).await),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::seen;
+
+    /// The kinds of an ingress refusal and a failed file write, as the
+    /// helper reports them.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failure_kinds_are_pinned() {
+        let op = IngressOp::Status { vips: vec!["not an address".into()] };
+        let why = op.validate().unwrap_err();
+        assert_eq!(seen(run_op(&op).await.unwrap_err()), ("Invalid", why));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("f");
+        std::fs::write(&file, "x").unwrap();
+        let below = file.join("conf");
+        let not_dir = std::io::Error::from_raw_os_error(20);
+        let exists = std::io::Error::from_raw_os_error(17);
+        let e = write_or_remove(&below.display().to_string(), Some("x")).unwrap_err();
+        assert_eq!(seen(e), ("IoAt", format!("{}: {exists}", file.display())));
+        let e = write_or_remove(&below.display().to_string(), None).unwrap_err();
+        assert_eq!(seen(e), ("IoAt", format!("{}: {not_dir}", below.display())));
+    }
+}

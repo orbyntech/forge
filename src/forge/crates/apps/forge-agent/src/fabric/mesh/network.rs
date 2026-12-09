@@ -319,6 +319,22 @@ mod tests {
         assert!(plan_ensure(IFACE, &block(), 1420, None, &[other]).unwrap_err().to_string().contains("shop_default"));
     }
 
+    /// The kinds of the network refusals, as the helper reports them.
+    #[test]
+    fn refusal_kinds_are_pinned() {
+        use crate::error::seen;
+
+        let in_use = plan_ensure(IFACE, &block(), 1420, Some(&net("10.64.9.0/24", &["a"])), &[]).unwrap_err();
+        let text = "network forge-forgea1b2c3 has 1 containers on subnet 10.64.9.0/24; redeploy stacks to move to \
+                    10.64.12.0/24";
+        assert_eq!(seen(in_use), ("Failed", text.to_owned()));
+
+        let other = json!({ "Name": "shop_default", "IPAM": { "Config": [ { "Subnet": "10.64.0.0/16" } ] } });
+        let overlap = plan_ensure(IFACE, &block(), 1420, None, &[other]).unwrap_err();
+        let text = "Docker network shop_default already uses 10.64.0.0/16, which overlaps 10.64.12.0/24";
+        assert_eq!(seen(overlap), ("Failed", text.to_owned()));
+    }
+
     #[test]
     fn create_body_is_routed_with_mesh_mtu() {
         let b = create_body(IFACE, &block(), 1420);

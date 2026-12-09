@@ -127,3 +127,80 @@ fn dns_ops_are_validated() {
     assert!(set("shop.example.com.", "TXT", "a\nb").validate().is_err());
     assert!(DnsOp::CreateZone { zone: "example.com".into(), nameservers: vec![] }.validate().is_err(), "trailing dot");
 }
+
+fn spec(v: serde_json::Value) -> forge_catalog::SiteSpec {
+    serde_json::from_value(v).unwrap()
+}
+
+/// The kinds of the DNS refusals, as the helper reports them.
+#[test]
+fn dns_refusal_kinds_are_pinned() {
+    use crate::error::seen;
+
+    let set = |name: &str, t: &str, ttl: u32, c: &str| DnsOp::SetRecords {
+        zone: "example.com.".into(),
+        name: name.into(),
+        rtype: t.into(),
+        ttl,
+        contents: vec![c.into()],
+    };
+    let kind = |op: DnsOp| seen(op.validate().unwrap_err());
+    let s = String::from;
+
+    assert_eq!(
+        kind(DnsOp::DeleteZone { zone: "example.com".into() }),
+        ("Invalid", s("invalid zone `example.com` (use example.com.)"))
+    );
+    let ns = DnsOp::CreateZone { zone: "example.com.".into(), nameservers: vec!["ns1".into()] };
+    assert_eq!(kind(ns), ("Invalid", s("name servers must be fully qualified (ns1.example.com.)")));
+    assert_eq!(
+        kind(set("a.other.com.", "A", 300, "x")),
+        ("Invalid", s("`a.other.com.` must be a fully qualified name inside example.com."))
+    );
+    assert_eq!(kind(set("a.example.com.", "PTR", 300, "x")), ("Invalid", s("record type PTR is not supported")));
+    assert_eq!(kind(set("a.example.com.", "A", 1, "x")), ("Invalid", s("ttl 30–604800 and 1–50 values")));
+    assert_eq!(kind(set("a.example.com.", "TXT", 300, "a\nb")), ("Invalid", s("record values must be single lines")));
+    let del = DnsOp::DeleteRecords { zone: "example.com.".into(), name: "a.example.com.".into(), rtype: "PTR".into() };
+    assert_eq!(kind(del), ("Invalid", s("invalid record")));
+}
+
+/// The kinds of the site refusals and of a failed nginx test or command.
+#[cfg(unix)]
+#[tokio::test]
+async fn site_failure_kinds_are_pinned() {
+    use crate::error::seen;
+
+    let bad = spec(serde_json::json!({ "name": "Bad Name", "domains": ["example.com"] }));
+    let why = bad.validate().unwrap_err();
+    assert_eq!(seen(super::site("status", &bad).await.unwrap_err()), ("Invalid", why));
+
+    let web = spec(serde_json::json!({ "name": "web", "domains": ["example.com"], "upstreams": ["192.0.2.10:80"] }));
+    let unknown = "unknown site action `bogus`".to_owned();
+    assert_eq!(seen(super::site("bogus", &web).await.unwrap_err()), ("Invalid", unknown));
+    let not_acme = "only Let's Encrypt certificates are renewed by Forge".to_owned();
+    assert_eq!(seen(super::site("renew", &web).await.unwrap_err()), ("Invalid", not_acme));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = fake_nginx(tmp.path());
+    let conf = tmp.path().join("conf");
+    let conf_s = conf.display().to_string();
+    let nginx = super::Nginx { bin: &bin, dirs: &[conf_s.as_str()], reload: false };
+    let site = conf.join("site.conf").display().to_string();
+    let e = super::swap_with(&nginx, &[(site, Some("BAD".into()))]).await.unwrap_err();
+    let failed = "nginx -t failed; previous configuration restored:\nemerg: BAD".to_owned();
+    assert_eq!(seen(e), ("Tool", failed));
+
+    let e = super::run("sh", &["-c", "echo out; echo err >&2; exit 1"]).await.unwrap_err();
+    assert_eq!(seen(e), ("Tool", "out\nerr".to_owned()));
+    let missing = tmp.path().join("no-such-program").display().to_string();
+    let gone = std::io::Error::from_raw_os_error(2);
+    assert_eq!(seen(super::run(&missing, &[]).await.unwrap_err()), ("IoAt", format!("{missing}: {gone}")));
+
+    let file = tmp.path().join("f").display().to_string();
+    std::fs::write(&file, "x").unwrap();
+    let not_dir = std::io::Error::from_raw_os_error(20);
+    assert_eq!(seen(super::clear_cache(&file).await.unwrap_err()), ("IoAt", format!("{file}: {not_dir}")));
+    let dir = tmp.path().display().to_string();
+    let is_dir = std::io::Error::from_raw_os_error(21);
+    assert_eq!(seen(super::tail(&dir).await.unwrap_err()), ("IoAt", format!("{dir}: {is_dir}")));
+}

@@ -421,3 +421,6 @@ fn write_hosts(iface: &str, hosts: &[forge_catalog::fabric::HostEntry]) -> Agent
 
     Ok(hosts.len())
 }
+
+#[cfg(all(test, unix))]
+mod tests;
