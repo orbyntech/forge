@@ -34,13 +34,11 @@ use std::time::Duration;
 use forge_catalog::fabric::Cidr;
 use forge_catalog::fabric::{Lease, LeaseKind};
 use forge_catalog::names::{
-    NameEntry, PublishedPort, RecordInput, Records, SrvPort, build_records, check_label, first_container_port,
-    label_from, published_port,
+    NameEntry, PublishedPort, RecordInput, Records, SrvPort, build_records, first_container_port, label_from,
+    published_port,
 };
 use forge_core::model::{AgentStatus, Server, Service, ServiceInstance};
-use forge_core::ports::{
-    ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, SettingsRepository, TenancyRepository,
-};
+use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, TenancyRepository};
 use forge_core::tags::FactsRepository;
 use forge_core::{ClusterId, ServerId, ServiceId, WorkspaceId};
 use forge_proto::Command;
@@ -68,103 +66,15 @@ const MAX_BACKOFF_MS: i64 = 60 * 60 * 1000;
 
 // ------------------------------------------------------------- labels
 
-/// A node's label: the one set by a user, else derived.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NodeLabel {
-    pub label: String,
-    /// A user set it (`PUT /servers/{id}/dns-name`).
-    pub explicit: bool,
-}
-
-/// The last `n` letters and digits of an id (the random end of a v7 UUID).
-fn id_tail(id: &str, n: usize) -> String {
-    let chars: Vec<char> = id.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
-    chars[chars.len().saturating_sub(n)..].iter().collect()
-}
-
-fn short_id(id: ServerId) -> String {
-    id_tail(&id.to_string(), 6)
-}
-
-/// An environment's (environment's) slug: what services' specs and node paths
-/// use (`/srv/forge/apps/<slug>/…`) and what `forge.deploy.yaml` names in
-/// `metadata.environment`.
-#[must_use]
-pub fn environment_slug(s: &str) -> String {
-    let s: String = s.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    let s = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
-    if s.starts_with(|c: char| c.is_ascii_digit()) { format!("ns-{s}") } else { s }
-}
-
-/// The label derived from a node's console name, else its hostname's first
-/// label, else `node-<id>`.
-#[must_use]
-pub fn derived_label(s: &Server) -> String {
-    s.display_name
-        .as_deref()
-        .and_then(label_from)
-        .or_else(|| label_from(s.hostname.split('.').next().unwrap_or_default()))
-        .unwrap_or_else(|| format!("node-{}", short_id(s.id)))
-}
-
-/// Stored labels of a workspace: node → (label, set by a user).
-pub type StoredLabels = HashMap<ServerId, (String, bool)>;
-
-/// A label for `s` that is not in `taken`: its derived label, with the end
-/// of its id added when that is taken.
-#[must_use]
-pub fn free_label(s: &Server, taken: &HashSet<String>) -> String {
-    let base = derived_label(s);
-    let mut label = base.clone();
-    let mut n = 6;
-
-    while taken.contains(&label) && n <= 32 {
-        let tail = id_tail(&s.id.to_string(), n);
-        let head: String = base.chars().take(63 - tail.len() - 1).collect();
-        label = format!("{}-{tail}", head.trim_end_matches('-'));
-        n += 4;
-    }
-
-    label
-}
-
-/// Labels of one workspace's nodes. A stored label (set by a user, or
-/// derived once and kept) never moves; a node without one gets a derived
-/// label, in enrollment order, that no other node has (review of D-084:
-/// renaming one node never changes another node's name).
-#[must_use]
-pub fn node_labels(servers: &[&Server], stored: &StoredLabels) -> HashMap<ServerId, NodeLabel> {
-    let mut out = HashMap::new();
-    let mut taken: HashSet<String> = stored.values().map(|(l, _)| l.clone()).collect();
-
-    for s in servers {
-        if let Some((l, explicit)) = stored.get(&s.id).filter(|(l, _)| check_label(l).is_ok()) {
-            out.insert(s.id, NodeLabel { label: l.clone(), explicit: *explicit });
-        }
-    }
-
-    let mut rest: Vec<&&Server> = servers.iter().filter(|s| !out.contains_key(&s.id)).collect();
-    rest.sort_by_key(|s| (s.created_at.0, s.id.to_string()));
-
-    for s in rest {
-        let label = free_label(s, &taken);
-        taken.insert(label.clone());
-        out.insert(s.id, NodeLabel { label, explicit: false });
-    }
-
-    out
-}
+use forge_nodes::names::labels::cluster_labels;
+pub use forge_nodes::names::labels::{
+    NodeLabel, StoredLabels, derived_label, environment_slug, free_label, node_labels,
+};
+pub use forge_nodes::names::suffix::{NameSuffix, SUFFIX_KEY, SuffixSource};
 
 /// A workspace's stored labels.
 pub async fn stored_labels(state: &crate::platform::Platform, ws: WorkspaceId) -> Result<StoredLabels, String> {
-    Ok(state
-        .store
-        .list_node_labels(Some(ws))
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|(id, l, explicit)| (id, (l, explicit)))
-        .collect())
+    forge_nodes::names::stored_labels(&state.store, ws).await.map_err(|e| e.to_string())
 }
 
 // ------------------------------------------------------------- the fleet
@@ -331,71 +241,20 @@ impl Fleet {
     }
 }
 
-/// The cluster label of each cluster of a workspace (derived from its name;
-/// a collision gets `-<id>`).
-fn cluster_labels(clusters: &[forge_core::model::Cluster]) -> HashMap<ClusterId, String> {
-    let mut sorted: Vec<&forge_core::model::Cluster> = clusters.iter().collect();
-    sorted.sort_by_key(|c| (c.created_at.0, c.id.to_string()));
-    let mut taken = HashSet::new();
-    let mut out = HashMap::new();
-
-    for c in sorted {
-        let tail = id_tail(&c.id.to_string(), 6);
-        let mut l = label_from(&c.name).unwrap_or_else(|| format!("cluster-{tail}"));
-        if !taken.insert(l.clone()) {
-            l = format!("{}-{tail}", l.chars().take(56).collect::<String>().trim_end_matches('-'));
-            taken.insert(l.clone());
-        }
-
-        out.insert(c.id, l);
-    }
-
-    out
-}
-
-/// Settings key of the suffix set at runtime (`PUT /api/v1/names/suffix`).
-pub const SUFFIX_KEY: &str = "names.suffix";
-
-/// Where the suffix in use comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SuffixSource {
-    /// The runtime setting (`names.suffix` in the settings store).
-    Setting,
-    /// `[names] suffix` in the config file (or `FORGE_NAMES_SUFFIX`).
-    Config,
-    /// Neither is set: `local`.
-    Default,
-}
-
-/// The suffix set at runtime, when there is a valid one. A store failure is
-/// an error, never "not set": falling back would rename the fleet.
-pub async fn stored_suffix(state: &crate::platform::Platform) -> forge_core::DomainResult<Option<String>> {
-    let all = state.store.all_settings().await?;
-
-    Ok(all
-        .into_iter()
-        .find(|(k, _)| k == SUFFIX_KEY)
-        .map(|(_, v)| v)
-        .filter(|v| forge_catalog::names::check_suffix(v).is_ok()))
+/// The suffix in use, read through the settings port and the config.
+fn name_suffix(state: &crate::platform::Platform) -> NameSuffix {
+    NameSuffix { settings: Arc::new(state.store.clone()), configured: state.config.names.suffix.clone() }
 }
 
 /// The suffix in use and where it comes from: the runtime setting, else the
 /// config file, else `local`.
 pub async fn suffix_with_source(state: &crate::platform::Platform) -> forge_core::DomainResult<(String, SuffixSource)> {
-    if let Some(s) = stored_suffix(state).await? {
-        return Ok((s, SuffixSource::Setting));
-    }
-
-    let c = &state.config.names.suffix;
-    let src = if c == forge_catalog::names::DEFAULT_SUFFIX { SuffixSource::Default } else { SuffixSource::Config };
-
-    Ok((c.clone(), src))
+    name_suffix(state).with_source().await
 }
 
 /// The suffix in use.
 pub async fn suffix(state: &crate::platform::Platform) -> forge_core::DomainResult<String> {
-    Ok(suffix_with_source(state).await?.0)
+    name_suffix(state).get().await
 }
 
 /// Rows every workspace's lists are built from, loaded once per pass
@@ -763,6 +622,7 @@ pub(crate) async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 
 #[cfg(test)]
 mod tests {
+    use forge_catalog::names::check_label;
     use forge_core::model::NodeRole;
     use forge_core::{EnvironmentId, Timestamp};
 

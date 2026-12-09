@@ -14,6 +14,7 @@ pub mod error;
 pub mod facts;
 pub mod install;
 pub mod jobs;
+pub mod names;
 pub mod node_addresses;
 pub mod node_logins;
 pub mod node_rpc;
