@@ -69,6 +69,7 @@ mod reconcile;
 mod resume;
 mod scale;
 mod server_settings;
+mod servers;
 mod service_adopt;
 mod service_files;
 mod service_registry_auth;

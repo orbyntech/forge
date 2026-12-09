@@ -3,7 +3,7 @@
 mod auth;
 mod mfa;
 mod networking;
-mod nodes;
+pub(crate) mod nodes;
 mod resources;
 mod vault;
 

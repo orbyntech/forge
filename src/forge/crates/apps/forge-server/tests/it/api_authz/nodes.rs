@@ -291,7 +291,10 @@ async fn revoking_or_removing_a_node_needs_a_fresh_authenticator_code() {
 
     // No code and a wrong code are refused, on revoke and on remove.
     assert_eq!(admin.post(&revoke_a, json!({"confirm_hostname": "db-1"})).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(admin.post(&revoke_a, wrong("db-1")).await.0, StatusCode::FORBIDDEN);
+    let (s, e) = admin.post(&revoke_a, wrong("db-1")).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(e["title"], "forbidden", "{e}");
+    assert_eq!(e["detail"], "a valid authenticator code is required to revoke or remove a node", "{e}");
     let (s, _) = admin.call(Method::DELETE, &format!("/api/v1/servers/{}", n[1].id), Some(wrong("db-2"))).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 
@@ -337,7 +340,10 @@ async fn after_ten_wrong_codes_even_the_right_code_is_refused_in_every_session()
     // The throttle comes before the code is checked: an unused right code is
     // refused too, on revoke, on remove and on step-up (the same count).
     let right = json!({"confirm_hostname": "db-1", "totp_code": totp_code(&secret, unix_now() + 30)});
-    assert_eq!(admin.post(&revoke, right.clone()).await.0, StatusCode::TOO_MANY_REQUESTS);
+    let (s, e) = admin.post(&revoke, right.clone()).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(e["title"], "throttled", "{e}");
+    assert_eq!(e["detail"], "too many attempts; try again in 15 minutes", "{e}");
     assert_eq!(admin.call(Method::DELETE, &remove, Some(right.clone())).await.0, StatusCode::TOO_MANY_REQUESTS);
     let (s, _) = admin.post("/api/v1/auth/step-up", json!({"code": totp_code(&secret, unix_now() + 30)})).await;
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
