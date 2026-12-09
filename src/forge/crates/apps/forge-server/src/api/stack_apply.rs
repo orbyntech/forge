@@ -112,7 +112,7 @@ pub struct PlanView {
 
 /// The service over this server's repositories.
 fn ports(state: &StacksArea) -> StackApplyPorts<'_> {
-    StackApplyPorts { tenancy: &state.store, stacks: &state.store, jobs: &state.store, deps: deps(state) }
+    StackApplyPorts { tenancy: &*state.tenancy, stacks: &*state.stacks, jobs: &*state.job_records, deps: deps(state) }
 }
 
 /// A placement problem is the caller's (400), like the document's other

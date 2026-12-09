@@ -4,20 +4,20 @@
 use forge_core::ports::{RoleBindingRepository, VaultRepository};
 use forge_core::{Action, DomainError, EntityKind, EntityRef, VaultItemId, WorkspaceId};
 
-use super::{aad, bad, load, load_item, require_admin_role, require_platform_admin};
+use super::{aad, bad, load_item, require_admin_role};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 
 /// The password of item `id`, for another feature that already checked
 /// [`VaultUse::authorize_item_use`] or [`authorize_item_attach`] (e.g. a Swarm secret
 /// made from it, D-171).
-pub(in crate::api) async fn open_item(
-    state: &crate::platform::Platform,
+async fn open_item_in(
+    vault: &dyn VaultRepository,
     envelope: &forge_secrets::Envelope,
     ws: WorkspaceId,
     id: VaultItemId,
 ) -> ApiResult<Vec<u8>> {
-    let item = load(state, ws, id).await?;
+    let item = load_item(vault, ws, id).await?;
     Ok(envelope.open(&item.sealed, &aad(id)).map_err(DomainError::internal)?)
 }
 
@@ -57,6 +57,28 @@ impl VaultUse {
 
         Ok(())
     }
+
+    /// [`authorize_item_attach`] on this struct's ports.
+    pub async fn authorize_item_attach(
+        &self,
+        caller: &Caller,
+        ws: WorkspaceId,
+        id: VaultItemId,
+        what: &str,
+    ) -> ApiResult<()> {
+        attach_check(self.bindings.as_ref(), self.vault.as_ref(), caller, ws, id, what).await
+    }
+
+    /// [`open_item_in`] on the vault port: the password of an item the
+    /// caller was already checked for.
+    pub async fn open_item(
+        &self,
+        envelope: &forge_secrets::Envelope,
+        ws: WorkspaceId,
+        id: VaultItemId,
+    ) -> ApiResult<Vec<u8>> {
+        open_item_in(self.vault.as_ref(), envelope, ws, id).await
+    }
 }
 
 /// The refusal a plain API key gets when it tries to attach a vault item.
@@ -69,14 +91,26 @@ const PLAIN_KEY_ATTACH: &str =
 /// but an elevated API key (D-097) is accepted when the user behind it is a
 /// platform administrator with `secret.read` (D-181). A plain API key is
 /// refused. Denials are audited as `what`.
-pub(in crate::api) async fn authorize_item_attach(
+async fn authorize_item_attach(
     state: &crate::platform::Platform,
     caller: &Caller,
     ws: WorkspaceId,
     id: VaultItemId,
     what: &str,
 ) -> ApiResult<()> {
-    require_platform_admin(state, caller, ws, what).await?;
+    attach_check(&state.store, &state.store, caller, ws, id, what).await
+}
+
+/// [`authorize_item_attach`] on the role bindings and vault ports.
+async fn attach_check(
+    bindings: &dyn RoleBindingRepository,
+    vault: &dyn VaultRepository,
+    caller: &Caller,
+    ws: WorkspaceId,
+    id: VaultItemId,
+    what: &str,
+) -> ApiResult<()> {
+    require_admin_role(bindings, caller, ws, what).await?;
     let target = EntityRef::new(EntityKind::Workspace, ws);
 
     if caller.via_api_key() && !caller.elevated_token() {
@@ -86,7 +120,7 @@ pub(in crate::api) async fn authorize_item_attach(
     }
 
     caller.authorize(Action::SecretRead, target).await?;
-    load(state, ws, id).await?;
+    load_item(vault, ws, id).await?;
 
     Ok(())
 }

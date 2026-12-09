@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use forge_core::stacks::{StackNode, StackRepository};
+use forge_core::stacks::StackNode;
 use forge_core::{Action, ServerId, StackId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -53,13 +53,13 @@ pub async fn expose(
     let stack = load(&state, id).await?;
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
     let nodes: Vec<StackNode> =
-        state.store.list_nodes(id).await?.into_iter().filter(|n| n.services.contains(&input.service)).collect();
+        state.stacks.list_nodes(id).await?.into_iter().filter(|n| n.services.contains(&input.service)).collect();
 
     if nodes.is_empty() {
         return Err(ApiError::conflict("deploy the service before exposing it"));
     }
 
-    let app = forge_core::ports::ServiceRepository::list_services(&state.store, Some(stack.environment_id))
+    let app = forge_core::ports::ServiceRepository::list_services(&*state.services, Some(stack.environment_id))
         .await?
         .into_iter()
         .find(|a| {
@@ -68,7 +68,7 @@ pub async fn expose(
                 && a.spec["service"] == json!(input.service)
         })
         .ok_or_else(|| ApiError::conflict("the service is not registered yet; refresh the stack"))?;
-    let ips = crate::stacks::fabric_ips(&state.store, stack.workspace_id).await;
+    let ips = crate::stacks::fabric_ips(&*state.fabrics, stack.workspace_id).await;
     let mesh = nodes.iter().all(|n| ips.contains_key(&n.server_id.to_string()));
     let target = if mesh {
         json!({ "kind": "app", "service_id": app.id.to_string(), "port": input.port })
@@ -114,7 +114,7 @@ pub async fn get_watch(
     let stack = load(&state, id).await?;
     caller.authorize(Action::View, ns_ref(stack.environment_id)).await?;
 
-    Ok(Json(crate::stack_tag_watch::get(&state.store, id).await?))
+    Ok(Json(crate::stack_tag_watch::get(&*state.settings, id).await?))
 }
 
 /// `PUT /stacks/{id}/watch`: follow the tags of the stack's images (D-201).
@@ -133,7 +133,7 @@ pub async fn set_watch(
         return Err(ApiError::bad_request("a stack in a Swarm cluster cannot watch its tags"));
     }
 
-    let images = crate::stack_tag_watch::images(&state, &state.envelope, &stack).await?;
+    let images = crate::stack_tag_watch::images(&*state.stacks, &state.envelope, &stack).await?;
     let mut known = BTreeMap::new();
 
     for image in &images {
@@ -146,7 +146,7 @@ pub async fn set_watch(
         input.window.as_deref().map(crate::tag_watch::Window::parse).transpose().map_err(ApiError::bad_request)?;
 
     // A changed setting keeps the digest seen so far: no deploy for it.
-    let previous = crate::stack_tag_watch::get(&state.store, id).await?;
+    let previous = crate::stack_tag_watch::get(&*state.settings, id).await?;
     let w = crate::tag_watch::Watch {
         interval_minutes: input.interval_minutes,
         window,
@@ -162,7 +162,7 @@ pub async fn set_watch(
         triggered_jobs: Vec::new(),
         deploy_failures: 0,
     };
-    crate::stack_tag_watch::put(&state.store, id, &w, state.clock.now()).await?;
+    crate::stack_tag_watch::put(&*state.settings, id, &w, state.clock.now()).await?;
     caller
         .audit(
             crate::stack_tag_watch::AUDIT_SET,
@@ -183,7 +183,7 @@ pub async fn delete_watch(
 ) -> ApiResult<StatusCode> {
     let stack = load(&state, id).await?;
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
-    crate::stack_tag_watch::remove(&state.store, id).await?;
+    crate::stack_tag_watch::remove(&*state.settings, id).await?;
     caller
         .audit(
             crate::stack_tag_watch::AUDIT_OFF,

@@ -6,8 +6,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use forge_catalog::stacks::{self as cat, valid_stack_name};
-use forge_core::ports::{ServerRepository, TenancyRepository};
-use forge_core::stacks::{Stack, StackKind, StackRepository, StackRevision};
+use forge_core::stacks::{Stack, StackKind, StackRevision};
 use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, ServerId, StackId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -46,8 +45,8 @@ pub async fn preview_stack(
 
     // As for create: the node must be in the environment's organization and
     // the caller must manage it (a preview reveals its placement and roots).
-    let environment = state.store.get_environment(input.environment_id).await?;
-    let server = state.store.get_server(input.server_id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let environment = state.tenancy.get_environment(input.environment_id).await?;
+    let server = state.servers.get_server(input.server_id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if server.workspace_id != environment.workspace_id {
         return Err(ApiError::bad_request("the node is in another organization"));
     }
@@ -100,16 +99,16 @@ pub(crate) async fn create_stack(
         return Err(ApiError::bad_request("stack names use a-z, 0-9, `-` and `_` (up to 63)"));
     }
 
-    let ns = state.store.get_environment(input.environment_id).await?;
+    let ns = state.tenancy.get_environment(input.environment_id).await?;
     let ns_s = ns_name(state, ns.id).await?;
-    let server = state.store.get_server(input.server_id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let server = state.servers.get_server(input.server_id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if server.workspace_id != ns.workspace_id {
         return Err(ApiError::bad_request("the node is in another organization"));
     }
 
     caller.authorize(Action::ServerManage, EntityRef::new(EntityKind::Server, server.id)).await?;
 
-    if state.store.stack_by_name(ns.id, &input.name).await?.is_some() {
+    if state.stacks.stack_by_name(ns.id, &input.name).await?.is_some() {
         return Err(ApiError::conflict(format!("a stack named `{}` exists in this environment", input.name)));
     }
 
@@ -156,7 +155,7 @@ pub(crate) async fn create_stack(
         author: caller.principal(),
         created_at: now,
     };
-    state.store.create_stack(&stack, &rev).await?;
+    state.stacks.create_stack(&stack, &rev).await?;
     caller
         .audit(
             forge_core::audit_actions::STACK_CREATE,

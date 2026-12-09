@@ -4,8 +4,7 @@ use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
 use forge_catalog::stacks::{self as cat, parse_env, valid_stack_name};
-use forge_core::ports::TenancyRepository;
-use forge_core::stacks::{Stack, StackRepository};
+use forge_core::stacks::Stack;
 use forge_core::{EntityKind, EntityRef, EnvironmentId, ServerId, StackId};
 
 use crate::api::areas::StacksArea;
@@ -28,21 +27,21 @@ pub(crate) fn sha256(s: &str) -> String {
 
 pub(crate) fn deps(state: &StacksArea) -> Deps<'_> {
     Deps {
-        servers: &state.store,
-        clusters: &state.store,
-        fabrics: &state.store,
-        files: &state.store,
-        facts: &state.store,
-        forge_dns: state.config.dns.second_tier(),
+        servers: &*state.servers,
+        clusters: &*state.clusters,
+        fabrics: &*state.fabrics,
+        files: &*state.files,
+        facts: &*state.facts,
+        forge_dns: state.forge_dns.clone(),
     }
 }
 
 pub(crate) async fn load(state: &StacksArea, id: StackId) -> ApiResult<Stack> {
-    state.store.get_stack(id).await?.ok_or_else(|| ApiError::not_found("stack not found"))
+    state.stacks.get_stack(id).await?.ok_or_else(|| ApiError::not_found("stack not found"))
 }
 
 pub(crate) async fn ns_name(state: &StacksArea, id: EnvironmentId) -> ApiResult<String> {
-    let ns = state.store.get_environment(id).await?;
+    let ns = state.tenancy.get_environment(id).await?;
     let slug = ns_slug(&ns.name);
     if !valid_stack_name(&slug) {
         return Err(ApiError::bad_request(format!("environment `{}` has no usable short name", ns.name)));

@@ -84,12 +84,11 @@ pub async fn remove(settings: &dyn SettingsRepository, id: StackId) -> DomainRes
 /// each, sorted.
 /// `envelope` opens the stack's sealed environment.
 pub async fn images(
-    state: &crate::platform::Platform,
+    stacks: &dyn StackRepository,
     envelope: &forge_secrets::Envelope,
     stack: &Stack,
 ) -> DomainResult<Vec<String>> {
-    let rev = state
-        .store
+    let rev = stacks
         .get_revision(stack.id, stack.revision)
         .await?
         .ok_or_else(|| DomainError::NotFound("revision missing".into()))?;
@@ -243,7 +242,7 @@ async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch,
     let started_from = w.clone();
     w.checked_at = Some(now);
 
-    let images = match images(state, &state.envelope, &stack).await.and_then(within_limit) {
+    let images = match images(&state.store, &state.envelope, &stack).await.and_then(within_limit) {
         Ok(i) => i,
         Err(DomainError::Invalid(e) | DomainError::NotFound(e)) => {
             w.last_error = Some(e);

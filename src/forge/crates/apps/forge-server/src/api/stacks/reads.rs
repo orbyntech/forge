@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use forge_core::stacks::{StackRepository, StackRevision};
+use forge_core::stacks::StackRevision;
 use forge_core::{Action, EnvironmentId, ServerId, StackId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ pub async fn list(
     caller: Caller,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Value>>> {
-    let stacks = state.store.list_stacks(q.environment_id).await?;
+    let stacks = state.stacks.list_stacks(q.environment_id).await?;
     let mut out = Vec::new();
 
     for s in stacks {
@@ -36,7 +36,7 @@ pub async fn list(
             continue;
         }
 
-        let nodes = state.store.list_nodes(s.id).await?;
+        let nodes = state.stacks.list_nodes(s.id).await?;
 
         if let Some(server) = q.server_id
             && !nodes.iter().any(|n| n.server_id == server)
@@ -55,7 +55,7 @@ pub async fn get(State(state): State<StacksState>, caller: Caller, Path(id): Pat
     let stack = load(&state, id).await?;
     caller.authorize(Action::View, ns_ref(stack.environment_id)).await?;
     let rev =
-        state.store.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
+        state.stacks.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
     let ns = ns_name(&state, stack.environment_id).await?;
     let env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal_with_detail)?;
 
@@ -73,7 +73,7 @@ pub async fn get(State(state): State<StacksState>, caller: Caller, Path(id): Pat
     )
     .await
     .map_or_else(|e| json!({ "error": e }), |p| preview(&p));
-    let nodes = state.store.list_nodes(id).await?;
+    let nodes = state.stacks.list_nodes(id).await?;
 
     Ok(Json(json!({
         "stack": stack,
@@ -92,7 +92,7 @@ pub async fn revisions(
     let stack = load(&state, id).await?;
     caller.authorize(Action::View, ns_ref(stack.environment_id)).await?;
 
-    Ok(Json(state.store.list_revisions(id).await?))
+    Ok(Json(state.stacks.list_revisions(id).await?))
 }
 
 pub async fn revision(
@@ -103,5 +103,5 @@ pub async fn revision(
     let stack = load(&state, id).await?;
     caller.authorize(Action::View, ns_ref(stack.environment_id)).await?;
 
-    Ok(Json(state.store.get_revision(id, n).await?.ok_or_else(|| ApiError::not_found("revision not found"))?))
+    Ok(Json(state.stacks.get_revision(id, n).await?.ok_or_else(|| ApiError::not_found("revision not found"))?))
 }

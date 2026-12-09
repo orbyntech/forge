@@ -7,8 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use forge_catalog::stacks::{self as cat};
 use forge_core::model::{Job, JobStatus, NewJob};
-use forge_core::ports::JobRepository;
-use forge_core::stacks::{Stack, StackNode, StackRepository};
+use forge_core::stacks::{Stack, StackNode};
 use forge_core::{Action, EntityKind, EntityRef, ServerId, StackId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -75,7 +74,7 @@ pub(crate) async fn deploy_jobs(
     }
 
     if services.is_empty() {
-        for old in state.store.list_nodes(stack.id).await? {
+        for old in state.stacks.list_nodes(stack.id).await? {
             if p.node(old.server_id).is_none() {
                 let payload =
                     json!({ "stack_id": stack.id, "server_id": old.server_id, "op": "down", "volumes": false });
@@ -124,7 +123,8 @@ pub async fn deploy(
         ));
     }
 
-    let rev = state.store.get_revision(id, revision).await?.ok_or_else(|| ApiError::not_found("revision not found"))?;
+    let rev =
+        state.stacks.get_revision(id, revision).await?.ok_or_else(|| ApiError::not_found("revision not found"))?;
     let ns = ns_name(&state, stack.environment_id).await?;
     let env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal_with_detail)?;
     let p = plan_for(
@@ -196,7 +196,7 @@ pub async fn services(
 
 pub(crate) async fn node_of(state: &StacksArea, id: StackId, server: ServerId) -> ApiResult<StackNode> {
     state
-        .store
+        .stacks
         .list_nodes(id)
         .await?
         .into_iter()
@@ -214,7 +214,7 @@ pub async fn refresh(
     caller.authorize(Action::View, ns_ref(stack.environment_id)).await?;
     let mut jobs = Vec::new();
 
-    for n in state.store.list_nodes(id).await? {
+    for n in state.stacks.list_nodes(id).await? {
         jobs.push(
             submit(&state, &caller, &stack, json!({ "stack_id": id, "server_id": n.server_id, "op": "ps" })).await?,
         );
@@ -252,7 +252,7 @@ pub async fn logs(
     let deadline = tokio::time::Instant::now() + QUICK_WAIT;
 
     loop {
-        let j = state.store.get_job(job.id).await?;
+        let j = state.job_records.get_job(job.id).await?;
         match j.status {
             JobStatus::Succeeded => {
                 return Ok(Json(json!({ "job_id": j.id, "logs": j.state.pointer("/output/logs") })));
@@ -291,7 +291,7 @@ pub async fn down(
 
     let mut jobs = Vec::new();
 
-    for n in state.store.list_nodes(id).await? {
+    for n in state.stacks.list_nodes(id).await? {
         if input.server_id.is_some_and(|s| s != n.server_id) {
             continue;
         }

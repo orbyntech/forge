@@ -6,8 +6,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_catalog::stacks::{self as cat};
-use forge_core::ports::ServerRepository;
-use forge_core::stacks::{Stack, StackRepository, StackRevision};
+use forge_core::stacks::{Stack, StackRevision};
 use forge_core::{Action, EntityKind, EntityRef, ServerId, StackId, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -70,7 +69,7 @@ pub(crate) async fn set_tag(
 ) -> ApiResult<Option<String>> {
     let stack = load(state, id).await?;
     let rev =
-        state.store.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
+        state.stacks.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
 
     if tag.is_some() && !uses_tag_variable(&rev.content) {
         return Err(ApiError::new(
@@ -138,7 +137,7 @@ pub(crate) async fn update_stack(
 
     let ns = ns_name(state, stack.environment_id).await?;
     let current =
-        state.store.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
+        state.stacks.get_revision(id, stack.revision).await?.ok_or_else(|| ApiError::not_found("revision missing"))?;
 
     let stored_env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal_with_detail)?;
     let mut env = env_input(input.env.as_deref())?.unwrap_or_else(|| stored_env.clone());
@@ -153,7 +152,7 @@ pub(crate) async fn update_stack(
     let env_changed = env != stored_env;
 
     if input.dir.is_some() {
-        let deployed = !state.store.list_nodes(id).await?.is_empty();
+        let deployed = !state.stacks.list_nodes(id).await?.is_empty();
         let dir = check_dir(input.dir.as_deref())?;
         if deployed && dir != stack.dir {
             return Err(ApiError::conflict("take the stack down before moving its folder"));
@@ -165,7 +164,7 @@ pub(crate) async fn update_stack(
     if let Some(server) = default_server
         && server != stack.default_server
     {
-        let s = state.store.get_server(server).await.map_err(|_| ApiError::not_found("node not found"))?;
+        let s = state.servers.get_server(server).await.map_err(|_| ApiError::not_found("node not found"))?;
         if s.workspace_id != stack.workspace_id {
             return Err(ApiError::bad_request("the node is in another organization"));
         }
@@ -202,7 +201,7 @@ pub(crate) async fn update_stack(
     // only one gets past this; the other answers 409. The new timestamp is
     // always later than the one read, so the version changes.
     let now = Timestamp(state.clock.now().0.max(stack.updated_at.0 + 1));
-    if !state.store.claim_stack_edit(id, stack.updated_at, now).await? {
+    if !state.stacks.claim_stack_edit(id, stack.updated_at, now).await? {
         return Err(stale_version());
     }
 
@@ -221,7 +220,7 @@ pub(crate) async fn update_stack(
             author: caller.principal(),
             created_at: now,
         };
-        let n = state.store.add_revision(&rev).await?;
+        let n = state.stacks.add_revision(&rev).await?;
         new_rev = Some((n, rev.sha256));
         stack.revision = n;
     }
@@ -229,7 +228,7 @@ pub(crate) async fn update_stack(
     stack.env_sealed = seal_env(&state.envelope, id, &env).map_err(internal_with_detail)?;
     stack.env_keys = env.keys().cloned().collect();
     stack.updated_at = now;
-    state.store.put_stack(&stack).await?;
+    state.stacks.put_stack(&stack).await?;
     caller
         .audit(
             forge_core::audit_actions::STACK_UPDATE,
@@ -253,7 +252,7 @@ pub async fn delete(
     let stack = load(&state, id).await?;
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
 
-    if !state.store.list_nodes(id).await?.is_empty() {
+    if !state.stacks.list_nodes(id).await?.is_empty() {
         return Err(ApiError::conflict("take the stack down on its nodes first"));
     }
 
@@ -261,7 +260,7 @@ pub async fn delete(
         return Err(ApiError::conflict("remove the stack from the swarm first"));
     }
 
-    state.store.delete_stack(id).await?;
+    state.stacks.delete_stack(id).await?;
     caller
         .audit(
             forge_core::audit_actions::STACK_DELETE,

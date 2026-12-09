@@ -39,7 +39,7 @@ use crate::error::{ApiError, ApiResult};
 mod item_use;
 
 pub use item_use::VaultUse;
-pub(in crate::api) use item_use::{authorize_item_attach, authorize_item_names, open_item};
+pub(in crate::api) use item_use::authorize_item_names;
 
 const MAX_PASSWORD: usize = 4096;
 

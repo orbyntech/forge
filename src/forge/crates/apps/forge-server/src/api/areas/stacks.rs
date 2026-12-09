@@ -5,9 +5,18 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
+use forge_core::Clock;
+use forge_core::files::FileRepository;
+use forge_core::ports::{
+    ClusterRepository, FabricRepository, JobRepository, ServerRepository, ServiceRepository, SettingsRepository,
+    TenancyRepository,
+};
+use forge_core::stacks::StackRepository;
+use forge_core::tags::FactsRepository;
+use forge_jobs::JobEngine;
 use forge_secrets::Envelope;
 
-use crate::platform::Platform;
+use crate::api::vault::VaultUse;
 use crate::state::AppState;
 use crate::swarm::SwarmService;
 use crate::swarm_stacks::SwarmStacks;
@@ -16,11 +25,32 @@ use crate::swarm_stacks::SwarmStacks;
 #[derive(Debug, Clone)]
 pub struct StacksState(Arc<StacksArea>);
 
-/// The stacks area. Dereferences to the shared [`Platform`], whose store
-/// access ends when the area moves into `forge-stacks` (S11).
+/// The stacks area: the ports and services its handlers reach.
 #[derive(Debug)]
 pub struct StacksArea {
-    pub platform: Arc<Platform>,
+    pub clock: Arc<dyn Clock>,
+    /// Submits the stack jobs.
+    pub jobs: Arc<JobEngine>,
+    /// Stacks, their revisions and node parts.
+    pub stacks: Arc<dyn StackRepository>,
+    /// Environments, for a stack's namespace.
+    pub tenancy: Arc<dyn TenancyRepository>,
+    /// Nodes, clusters, fabrics, file roots and facts, for planning.
+    pub servers: Arc<dyn ServerRepository>,
+    pub clusters: Arc<dyn ClusterRepository>,
+    pub fabrics: Arc<dyn FabricRepository>,
+    pub files: Arc<dyn FileRepository>,
+    pub facts: Arc<dyn FactsRepository>,
+    /// Job records, for a finished logs job.
+    pub job_records: Arc<dyn JobRepository>,
+    /// Services, for the port a stack exposes.
+    pub services: Arc<dyn ServiceRepository>,
+    /// Settings, where stacks' tag watches live.
+    pub settings: Arc<dyn SettingsRepository>,
+    /// The server host's forge-dns addresses (`[dns] listen`), for plans.
+    pub forge_dns: Vec<std::net::Ipv4Addr>,
+    /// Vault item checks, for Swarm objects made from a vault item.
+    pub vault: VaultUse,
     /// Opens stacks' sealed environments.
     pub envelope: Envelope,
     /// Stacks, secrets, configs and networks of Swarm clusters (D-171).
@@ -45,14 +75,6 @@ impl Deref for StacksState {
 
     fn deref(&self) -> &StacksArea {
         &self.0
-    }
-}
-
-impl Deref for StacksArea {
-    type Target = Platform;
-
-    fn deref(&self) -> &Platform {
-        &self.platform
     }
 }
 
