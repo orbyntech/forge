@@ -3,10 +3,10 @@
 use serde_json::Value;
 
 use crate::Global;
-use crate::admincmd::cluster_id;
 use crate::api::Api;
 use crate::error::Result;
 use crate::out::{self, Col};
+use crate::support::lookup::cluster_id;
 
 pub(super) fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);

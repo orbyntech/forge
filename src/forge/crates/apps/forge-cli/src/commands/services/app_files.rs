@@ -36,7 +36,7 @@ pub(crate) async fn app_files(g: &Global, api: &mut Api, app: &Value, nodes: &[S
     let mut targets: Vec<(String, String)> = Vec::new();
 
     if nodes.is_empty() {
-        let names = crate::admincmd::node_names(api).await;
+        let names = crate::support::lookup::node_names(api).await;
 
         for i in app["instances"].as_array().into_iter().flatten() {
             let sid = i["server_id"].as_str().unwrap_or_default().to_owned();

@@ -4,11 +4,11 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::Global;
-use crate::admincmd::enc;
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self};
 use crate::support::confirm;
+use crate::support::lookup::enc;
 
 use super::*;
 

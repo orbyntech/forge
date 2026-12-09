@@ -6,12 +6,12 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::Global;
-use crate::admincmd::{cluster_id, enc, node_id};
 use crate::api::Api;
 use crate::commands::clusters::{ClusterSwarmCmd, Role};
 use crate::error::{CliError, Result};
 use crate::out::Col;
 use crate::support::confirm;
+use crate::support::lookup::{cluster_id, enc, node_id};
 use crate::{connect, target};
 
 use super::commands::{Mode, NetworkCmd, SwarmCmd};

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Format};
-use crate::rescmd::response_id;
+use crate::support::resolve::response_id;
 use crate::support::{confirm, resolve_node};
 use crate::{Global, connect, target};
 

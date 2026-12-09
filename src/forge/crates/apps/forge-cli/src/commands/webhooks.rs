@@ -6,11 +6,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Global;
-use crate::admincmd::enc;
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::Col;
 use crate::support::confirm;
+use crate::support::lookup::enc;
 use crate::{connect, target};
 
 use crate::support::container::{by_name, show};
@@ -121,7 +121,7 @@ const DELIVERY_COLS: &[Col] = &[
 async fn webhook_body(api: &mut Api, name: String, f: WebhookFlags) -> Result<Value> {
     let target = match (f.service, f.stack) {
         (Some(s), _) => {
-            let app = crate::rescmd::resolve_app(api, &s, None).await?;
+            let app = crate::support::resolve::resolve_app(api, &s, None).await?;
             json!({"kind": "service", "id": app["id"]})
         }
         (None, Some(s)) => json!({"kind": "stack", "id": s}),

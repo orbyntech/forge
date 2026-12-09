@@ -3,9 +3,9 @@
 use serde_json::json;
 
 use crate::Global;
-use crate::admincmd::{cluster_id, enc};
 use crate::api::Api;
 use crate::error::Result;
+use crate::support::lookup::{cluster_id, enc};
 
 use super::common::show;
 

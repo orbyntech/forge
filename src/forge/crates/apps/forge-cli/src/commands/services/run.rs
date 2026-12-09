@@ -8,6 +8,10 @@ use crate::out::{self};
 use crate::support::{confirm, resolve_node};
 use crate::{Global, connect, target};
 
+use crate::support::bodies::*;
+use crate::support::jobs::*;
+use crate::support::resolve::*;
+
 use super::*;
 
 pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
@@ -48,7 +52,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             }
 
             if let Some(c) = cluster {
-                q.push(format!("cluster_id={}", crate::admincmd::cluster_id(&mut api, &c).await?));
+                q.push(format!("cluster_id={}", crate::support::lookup::cluster_id(&mut api, &c).await?));
             }
 
             let path =
@@ -100,7 +104,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 return show(g, &v, None);
             }
 
-            let names = crate::admincmd::node_names(&mut api).await;
+            let names = crate::support::lookup::node_names(&mut api).await;
             let ns_names = environment_names(&mut api).await;
             let mut summary = app_summary(&v, &names, &ns_names);
             let id = service_id(&v);
@@ -126,7 +130,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             }
 
             let secrets = secrets_for(&flags, file.as_deref())?;
-            let base = file.as_deref().map(crate::admincmd::read_json).transpose()?;
+            let base = file.as_deref().map(crate::support::input::read_json).transpose()?;
 
             let ns = match &environment {
                 Some(ns) => Some(resolve_environment(&mut api, ns).await?),
@@ -135,7 +139,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
             let changes = Changes { flags: &flags, secrets, unset_env: &[] };
             let body = appspec::create_body(base, ns, name.as_deref(), changes)?;
-            crate::admincmd::check_body(&mut api, "POST", "/api/v1/services", &body).await?;
+            crate::support::input::check_body(&mut api, "POST", "/api/v1/services", &body).await?;
             show(g, &api.post("/api/v1/services", &body).await?, None)
         }
         ServicesCmd::Update { app, file, merge, flags, unset_env, environment, yes } => {
@@ -152,13 +156,15 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             // changes its fields); without one the flags change the
             // definition that was just read.
             let mut body = match &file {
-                Some(f) if merge => appspec::merge_definition(appspec::definition(&a), crate::admincmd::read_json(f)?)?,
-                Some(f) => crate::admincmd::read_json(f)?,
+                Some(f) if merge => {
+                    appspec::merge_definition(appspec::definition(&a), crate::support::input::read_json(f)?)?
+                }
+                Some(f) => crate::support::input::read_json(f)?,
                 None => appspec::definition(&a),
             };
 
             appspec::apply(&mut body, Changes { flags: &flags, secrets, unset_env: &unset_env })?;
-            crate::admincmd::check_body(&mut api, "PUT", &path, &body).await?;
+            crate::support::input::check_body(&mut api, "PUT", &path, &body).await?;
             let what = if file.is_some() && !merge { "Replace" } else { "Change" };
             confirm(g, yes, &format!("{what} the definition of service {app} ({})? Deploy to apply it.", t.server))?;
             show(g, &api.call(reqwest::Method::PUT, &path, Some(&body)).await?, None)
@@ -214,7 +220,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 return show(g, &v, None);
             }
 
-            let names = crate::admincmd::node_names(&mut api).await;
+            let names = crate::support::lookup::node_names(&mut api).await;
             show(g, &Value::Array(instance_rows(&v, &names)), Some(INSTANCE_COLS))
         }
         ServicesCmd::Logs { app, node, tail, follow, environment } => {

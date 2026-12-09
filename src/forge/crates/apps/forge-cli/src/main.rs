@@ -15,7 +15,6 @@
     reason = "debt: functions with two or more bool parameters; refactor plan step C5 (R5) replaces them with option structs or enums"
 )]
 
-mod admincmd;
 mod api;
 mod appspec;
 mod cli;
@@ -32,7 +31,6 @@ mod out;
 mod parity;
 #[cfg(test)]
 mod queryparity;
-mod rescmd;
 mod schemacheck;
 mod support;
 mod tunnel_direct;

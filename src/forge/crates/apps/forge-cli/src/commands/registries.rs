@@ -6,10 +6,10 @@ use reqwest::Method;
 use serde_json::Value;
 
 use crate::Global;
-use crate::admincmd::enc;
 use crate::error::Result;
 use crate::out::Col;
 use crate::support::confirm;
+use crate::support::lookup::enc;
 use crate::{connect, target};
 
 use crate::support::container::{by_name, read_secret, show};

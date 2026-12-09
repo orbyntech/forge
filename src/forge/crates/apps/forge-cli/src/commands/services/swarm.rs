@@ -4,9 +4,9 @@ use clap::{Args, Subcommand};
 use serde::Serialize;
 
 use crate::Global;
-use crate::admincmd::enc;
 use crate::error::{CliError, Result};
 use crate::support::confirm;
+use crate::support::lookup::enc;
 use crate::{connect, target};
 
 use crate::support::container::{WaitFlags, job_or_wait, show};
@@ -100,7 +100,7 @@ pub async fn service_swarm(g: &Global, cmd: ServiceSwarmCmd) -> Result<()> {
         | ServiceSwarmCmd::Logs { svc, .. } => svc.clone(),
     };
 
-    let app = crate::rescmd::resolve_app(&mut api, &svc.service, svc.environment.as_deref()).await?;
+    let app = crate::support::resolve::resolve_app(&mut api, &svc.service, svc.environment.as_deref()).await?;
     let path = format!("/api/v1/services/{}/swarm", enc(app["id"].as_str().unwrap_or_default()));
 
     let (action, wait) = match cmd {

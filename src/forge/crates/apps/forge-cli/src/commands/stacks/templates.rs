@@ -4,9 +4,9 @@ use clap::Subcommand;
 use serde_json::json;
 
 use crate::Global;
-use crate::admincmd::node_id;
 use crate::error::Result;
 use crate::out::Col;
+use crate::support::lookup::node_id;
 use crate::{connect, target};
 
 use crate::support::container::{pairs, show};
@@ -46,7 +46,7 @@ pub async fn templates(g: &Global, cmd: TemplatesCmd) -> Result<()> {
             show(g, &v, Some(TEMPLATE_COLS))
         }
         TemplatesCmd::FromTemplate { template, name, environment, node, values } => {
-            let env = crate::rescmd::resolve_environment(&mut api, &environment).await?;
+            let env = crate::support::resolve::resolve_environment(&mut api, &environment).await?;
             let server = node_id(&mut api, &node).await?;
             let body = json!({
                 "template": template, "name": name, "environment_id": env,

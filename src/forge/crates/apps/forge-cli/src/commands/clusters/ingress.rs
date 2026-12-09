@@ -8,10 +8,11 @@ use clap::{Subcommand, ValueEnum};
 use reqwest::Method;
 use serde_json::{Map, Value, json};
 
-use crate::admincmd::{check_body, cluster_id, node_id, read_json};
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 use crate::support::confirm;
+use crate::support::input::{check_body, read_json};
+use crate::support::lookup::{cluster_id, node_id};
 use crate::{Global, connect, target};
 
 /// How the edges of a cluster share the traffic.

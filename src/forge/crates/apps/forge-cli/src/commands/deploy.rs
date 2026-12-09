@@ -20,9 +20,9 @@ use clap::{Args, Subcommand};
 use forge_api_types::deployment::{DocInput, ReleaseInput};
 use serde_json::{Value, json};
 
-use crate::admincmd::enc;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col, Format};
+use crate::support::lookup::enc;
 use crate::{Global, connect, target};
 
 #[derive(Args, Debug)]
@@ -202,7 +202,7 @@ fn release_body(release: Option<i64>) -> Result<Value> {
 }
 
 async fn service_id(api: &mut crate::api::Api, svc: &ServiceArg) -> Result<String> {
-    let app = crate::rescmd::resolve_app(api, &svc.service, svc.environment.as_deref()).await?;
+    let app = crate::support::resolve::resolve_app(api, &svc.service, svc.environment.as_deref()).await?;
     Ok(app["id"].as_str().unwrap_or_default().to_owned())
 }
 

@@ -12,10 +12,10 @@ use super::fetch::{suggestion, view, wait_settled};
 use super::render::summary;
 use super::spec::{SetArgs, merged_spec, parse_endpoint};
 use super::views::{FabricInput, FabricSaved};
-use crate::admincmd::{cluster_id, enc, node_id};
 use crate::error::{CliError, Exit, Result};
 use crate::out;
 use crate::support::confirm;
+use crate::support::lookup::{cluster_id, enc, node_id};
 use crate::{Global, connect, target};
 
 pub async fn run(g: &Global, cmd: NetworkCmd) -> Result<()> {

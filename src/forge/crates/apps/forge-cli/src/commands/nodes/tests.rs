@@ -20,11 +20,11 @@ fn cluster_filter_takes_a_name() {
     ];
 
     for needle in ["lab", "LAB", "lb", "c-lab"] {
-        let id = crate::admincmd::pick(&clusters, &["name", "abbr"], "cluster", needle).map(|c| c["id"].clone());
+        let id = crate::support::lookup::pick(&clusters, &["name", "abbr"], "cluster", needle).map(|c| c["id"].clone());
         assert_eq!(id.ok(), Some(json!("c-lab")), "{needle}");
     }
 
-    assert!(crate::admincmd::pick(&clusters, &["name", "abbr"], "cluster", "nope").is_err());
+    assert!(crate::support::lookup::pick(&clusters, &["name", "abbr"], "cluster", "nope").is_err());
     filter_cluster(&mut nodes, "c-lab");
     let names: Vec<&str> = nodes.iter().filter_map(|n| n["hostname"].as_str()).collect();
     assert_eq!(names, ["lab-a", "lab-b"]);
@@ -40,6 +40,7 @@ fn command_results_are_readable() {
 mod body_tests {
     use serde_json::json;
 
+    use super::super::node_extra::{priority_body, signal_body};
     use super::super::run::{dns_name_body, rename_body, revoke_body, tags_body};
 
     #[test]
@@ -62,5 +63,42 @@ mod body_tests {
             revoke_body("lab-a".into(), None).ok(),
             Some(json!({ "confirm_hostname": "lab-a", "totp_code": null }))
         );
+    }
+
+    #[test]
+    fn process_bodies_keep_their_wire_form() {
+        assert_eq!(
+            signal_body(1_700_000_000, "kill".into(), true).ok(),
+            Some(json!({ "start_time": 1_700_000_000_u64, "signal": "kill", "tree": true }))
+        );
+        assert_eq!(
+            signal_body(1_700_000_000, "term".into(), false).ok(),
+            Some(json!({ "start_time": 1_700_000_000_u64, "signal": "term", "tree": false }))
+        );
+        assert_eq!(
+            priority_body(1_700_000_000, Some(-5), None).ok(),
+            Some(json!({ "start_time": 1_700_000_000_u64, "nice": -5, "class": null }))
+        );
+        assert_eq!(
+            priority_body(1_700_000_000, None, Some("high".into())).ok(),
+            Some(json!({ "start_time": 1_700_000_000_u64, "nice": null, "class": "high" }))
+        );
+    }
+}
+
+mod value_text_tests {
+    use super::*;
+
+    #[test]
+    fn measures_render_as_numbers() {
+        assert_eq!(
+            value_text(&json!({"type": "measure", "state": {"milli": 85_250, "unit": "percent"}})),
+            json!("85.3 %")
+        );
+        assert_eq!(
+            value_text(&json!({"type": "measure", "state": {"milli": null, "unit": "percent"}})),
+            json!("unknown")
+        );
+        assert_eq!(value_text(&json!({"type": "health", "state": "failing"})), json!("failing"));
     }
 }

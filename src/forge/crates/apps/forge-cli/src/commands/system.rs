@@ -8,7 +8,7 @@ use crate::error::{CliError, Exit, Result};
 use crate::support::confirm;
 use crate::{Global, connect, target};
 
-use super::*;
+use crate::support::lookup::*;
 
 #[derive(Subcommand, Debug)]
 pub enum SystemCmd {
@@ -80,3 +80,6 @@ pub async fn system(g: &Global, cmd: SystemCmd) -> Result<()> {
 pub(super) fn apply_body(version: String, agents: String, batch: usize) -> Result<Value> {
     Ok(serde_json::to_value(ApplyRequest { version, agents: Some(agents), batch: Some(batch) })?)
 }
+
+#[cfg(test)]
+mod tests;

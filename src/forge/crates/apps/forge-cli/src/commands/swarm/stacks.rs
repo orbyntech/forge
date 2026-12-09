@@ -4,12 +4,12 @@ use forge_api_types::swarm::SwarmDeployInput;
 use serde_json::{Value, json};
 
 use crate::Global;
-use crate::admincmd::{cluster_id, enc};
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self, Col};
-use crate::rescmd::resolve_stack;
 use crate::support::confirm;
+use crate::support::lookup::{cluster_id, enc};
+use crate::support::resolve::resolve_stack;
 
 use super::commands::{StackCmd, StackRef};
 use super::common::{job_or_wait, show};

@@ -8,10 +8,10 @@ use serde_json::Value;
 use super::render::{NODE_COLS, node_rows};
 use super::views::{FabricView, NodeStatus, Suggestion};
 use crate::Global;
-use crate::admincmd::enc;
 use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
 use crate::out;
+use crate::support::lookup::enc;
 
 pub(super) async fn view(api: &mut Api, id: &str) -> Result<(Value, FabricView)> {
     let raw = api.get(&format!("/api/v1/clusters/{}/fabric", enc(id))).await?;

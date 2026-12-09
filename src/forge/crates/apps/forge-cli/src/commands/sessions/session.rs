@@ -2,9 +2,9 @@
 
 use serde_json::Value;
 
-use crate::admincmd::enc;
 use crate::api::Api;
 use crate::error::Result;
+use crate::support::lookup::enc;
 
 /// The login to use: `--login`, else the node's first saved login, else `root`.
 pub(super) async fn pick_login(api: &mut Api, node_id: &str, login: Option<String>) -> Result<String> {

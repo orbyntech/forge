@@ -16,9 +16,9 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
-use crate::admincmd::{enc, node_id};
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
+use crate::support::lookup::{enc, node_id};
 use crate::{Global, connect, target};
 
 #[derive(Subcommand, Debug)]

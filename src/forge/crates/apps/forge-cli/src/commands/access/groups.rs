@@ -7,10 +7,10 @@ use serde_json::Value;
 
 use super::{group_id, scope, show};
 use crate::Global;
-use crate::admincmd::enc;
 use crate::api::Api;
 use crate::error::Result;
 use crate::support::confirm;
+use crate::support::lookup::enc;
 
 #[derive(Subcommand, Debug)]
 pub enum GroupsCmd {
@@ -67,14 +67,14 @@ pub async fn groups(g: &Global, api: &mut Api, cmd: GroupsCmd) -> Result<()> {
         }
         GroupsCmd::AddMember { group, user } => {
             let id = group_id(api, &group).await?;
-            let uid = crate::admincmd::user_id(api, &user).await?;
+            let uid = crate::commands::users::user_id(api, &user).await?;
             let url = format!("/api/v1/access/groups/{}/members/{}", enc(&id), enc(&uid));
             let v = api.call(Method::PUT, &url, None).await?;
             show(g, &v, None)
         }
         GroupsCmd::RemoveMember { group, user } => {
             let id = group_id(api, &group).await?;
-            let uid = crate::admincmd::user_id(api, &user).await?;
+            let uid = crate::commands::users::user_id(api, &user).await?;
             let url = format!("/api/v1/access/groups/{}/members/{}", enc(&id), enc(&uid));
             let v = api.call(Method::DELETE, &url, None).await?;
             show(g, &v, None)
@@ -88,7 +88,7 @@ pub(super) fn group_body(name: String, description: String) -> Result<Value> {
 }
 
 pub async fn effective(g: &Global, api: &mut Api, user: &str, s: String, allowed: bool) -> Result<()> {
-    let uid = crate::admincmd::user_id(api, user).await?;
+    let uid = crate::commands::users::user_id(api, user).await?;
     let s = scope(api, s).await?;
     let mut v = api.get(&format!("/api/v1/access/effective?user_id={}&scope={}", enc(&uid), enc(&s))).await?;
     if allowed && let Some(list) = v["actions"].as_array_mut() {

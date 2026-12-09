@@ -4,12 +4,14 @@ use clap::CommandFactory;
 
 use super::{Cli, Cmd};
 use crate::commands::{
-    agents, alerts, api, audit, auth, clusters, contexts, deploy, dns, docker, jobs, logs, nodes, plugins, projects,
-    registries, service_accounts, sessions, swarm, tunnel, update, version, webhooks,
+    access, agents, alerts, api, api_keys, approvals, audit, auth, certificates, clusters, connectors, contexts,
+    deploy, dns, docker, environments, jobs, logs, nodes, packages, plugins, projects, registries, service_accounts,
+    services, sessions, settings, sites, stacks, swarm, system, tenants, tunnel, update, users, vault, version,
+    webhooks,
 };
 use crate::error::Result;
 use crate::out::Format;
-use crate::{admincmd, history, out, parity, rescmd};
+use crate::{history, out, parity};
 
 pub(super) fn command_tree(c: &clap::Command) -> serde_json::Value {
     let args: Vec<serde_json::Value> = c
@@ -60,24 +62,24 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
         Cmd::Audit(c) => audit::audit(g, c).await,
         Cmd::Logs(a) => logs::run(g, a).await,
         Cmd::Plugins(c) => plugins::plugins(g, c).await,
-        Cmd::Stacks(c) => rescmd::stacks(g, c).await,
+        Cmd::Stacks(c) => stacks::stacks(g, c).await,
         Cmd::Swarm(c) => swarm::run(g, c).await,
         Cmd::Projects(c) => projects::run(g, c).await,
-        Cmd::Services(c) => rescmd::services(g, *c).await,
-        Cmd::Approvals(c) => admincmd::approvals(g, c).await,
-        Cmd::Users(c) => admincmd::users(g, c).await,
-        Cmd::Access(c) => admincmd::access(g, c).await,
-        Cmd::ApiKeys(c) => admincmd::api_keys(g, c).await,
+        Cmd::Services(c) => services::services(g, *c).await,
+        Cmd::Approvals(c) => approvals::approvals(g, c).await,
+        Cmd::Users(c) => users::users(g, c).await,
+        Cmd::Access(c) => access::access(g, c).await,
+        Cmd::ApiKeys(c) => api_keys::api_keys(g, c).await,
         Cmd::ServiceAccounts(c) => service_accounts::service_accounts(g, c).await,
-        Cmd::Connectors(c) => admincmd::connectors(g, c).await,
-        Cmd::Settings(c) => admincmd::settings(g, c).await,
-        Cmd::Tenants(c) => admincmd::tenants(g, c).await,
-        Cmd::Environments(c) => admincmd::environments(g, c).await,
-        Cmd::Sites(c) => admincmd::sites(g, c).await,
-        Cmd::Certificates(c) => admincmd::certificates(g, c).await,
-        Cmd::Vault(c) => admincmd::vault(g, c).await,
-        Cmd::System(c) => admincmd::system(g, c).await,
-        Cmd::Packages(c) => admincmd::packages(g, c).await,
+        Cmd::Connectors(c) => connectors::connectors(g, c).await,
+        Cmd::Settings(c) => settings::settings(g, c).await,
+        Cmd::Tenants(c) => tenants::tenants(g, c).await,
+        Cmd::Environments(c) => environments::environments(g, c).await,
+        Cmd::Sites(c) => sites::sites(g, c).await,
+        Cmd::Certificates(c) => certificates::certificates(g, c).await,
+        Cmd::Vault(c) => vault::vault(g, c).await,
+        Cmd::System(c) => system::system(g, c).await,
+        Cmd::Packages(c) => packages::packages(g, c).await,
         Cmd::Sessions(c) => sessions::sessions(g, c).await,
         Cmd::History(a) => history::run(g, a).await,
         Cmd::Update { check, allow_downgrade, yes } => update::run(g, check, yes, allow_downgrade).await,

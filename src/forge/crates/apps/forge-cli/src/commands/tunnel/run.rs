@@ -40,7 +40,8 @@ pub async fn run(g: &Global, cmd: TunnelCmd) -> Result<()> {
         }
         TunnelCmd::Close { id, id_flag } => {
             let id = id.or(id_flag).ok_or_else(|| CliError::usage("which tunnel? pass its id"))?;
-            api.call(reqwest::Method::DELETE, &format!("/api/v1/tunnels/{}", crate::admincmd::enc(&id)), None).await?;
+            api.call(reqwest::Method::DELETE, &format!("/api/v1/tunnels/{}", crate::support::lookup::enc(&id)), None)
+                .await?;
             out::result(g.output, &json!({ "closed": id }), None);
             Ok(())
         }

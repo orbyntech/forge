@@ -2,9 +2,9 @@
 
 use serde_json::Value;
 
-use crate::admincmd::{enc, looks_like_id, node_id, pick};
 use crate::api::Api;
 use crate::error::Result;
+use crate::support::lookup::{enc, looks_like_id, node_id, pick};
 
 use super::*;
 

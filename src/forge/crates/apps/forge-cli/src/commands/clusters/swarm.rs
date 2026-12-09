@@ -11,9 +11,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Global;
-use crate::admincmd::{cluster_id, enc, node_id};
 use crate::error::{CliError, Result};
-use crate::rescmd::response_id;
+use crate::support::lookup::{cluster_id, enc, node_id};
+use crate::support::resolve::response_id;
 use crate::support::{confirm, wait_jobs};
 use crate::{connect, target};
 

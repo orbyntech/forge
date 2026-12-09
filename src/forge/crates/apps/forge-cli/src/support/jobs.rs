@@ -4,9 +4,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::Global;
 use crate::api::Api;
 use crate::encode::enc;
 use crate::error::{CliError, Exit, Result};
+use crate::support::resolve::show;
 
 /// Waits for jobs to finish; prints nothing. `Err` with exit 10 when one
 /// failed or was cancelled, 8 on timeout (the jobs keep running).
@@ -60,3 +62,25 @@ pub(crate) async fn wait_jobs(api: &mut Api, ids: &[String], timeout: Duration) 
 pub(crate) fn terminal(status: &str) -> bool {
     matches!(status, "succeeded" | "failed" | "cancelled")
 }
+
+pub(crate) fn job_ids(v: &Value) -> Vec<String> {
+    match v {
+        Value::Array(a) => a.iter().filter_map(|j| j["id"].as_str().map(str::to_owned)).collect(),
+        Value::Object(_) => v["id"].as_str().map(str::to_owned).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Shows the jobs a mutation started, or waits for them first.
+pub(crate) async fn jobs_result(g: &Global, api: &mut Api, started: Value, wait: bool, timeout: u64) -> Result<()> {
+    if !wait {
+        return show(g, &started, Some(&[("JOB", "/id"), ("KIND", "/kind"), ("STATUS", "/status")]));
+    }
+
+    let done = wait_jobs(api, &job_ids(&started), Duration::from_secs(timeout)).await?;
+
+    show(g, &Value::Array(done), Some(&[("JOB", "/id"), ("KIND", "/kind"), ("STATUS", "/status")]))
+}
+
+#[cfg(test)]
+mod tests;

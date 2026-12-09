@@ -5,10 +5,10 @@ use forge_api_types::alert::NoteInput;
 use serde_json::{Value, json};
 
 use super::{notify, silences, templates};
-use crate::admincmd::read_json;
 use crate::encode::enc;
 use crate::error::Result;
 use crate::out::{self, Col};
+use crate::support::input::read_json;
 use crate::support::{confirm, resolve_node};
 use crate::{Global, connect, target};
 

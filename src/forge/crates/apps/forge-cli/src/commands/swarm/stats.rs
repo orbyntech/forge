@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::Global;
-use crate::admincmd::enc;
 use crate::api::Api;
 use crate::error::Result;
+use crate::support::lookup::enc;
 
 use super::commands::StackRef;
 use super::common::show;

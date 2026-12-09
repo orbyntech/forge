@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use crate::error::{CliError, Result};
 use crate::{Global, connect, target};
 
+use crate::support::lookup::*;
+
 use super::*;
 
 /// Latest metrics of every node, one row each.

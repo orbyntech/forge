@@ -227,7 +227,9 @@ pub async fn resolve(api: &mut Api, flags: &TemplateFlags) -> Result<Targets> {
     }
 
     for a in &flags.apps {
-        t.apps.push(crate::rescmd::resolve_app(api, a, None).await?["id"].as_str().unwrap_or_default().to_owned());
+        t.apps.push(
+            crate::support::resolve::resolve_app(api, a, None).await?["id"].as_str().unwrap_or_default().to_owned(),
+        );
     }
 
     if !flags.packages.is_empty() {

@@ -10,6 +10,8 @@ use crate::out::{self};
 use crate::support::confirm;
 use crate::{Global, connect, target};
 
+use crate::support::lookup::*;
+
 use super::*;
 
 #[derive(Subcommand, Debug)]

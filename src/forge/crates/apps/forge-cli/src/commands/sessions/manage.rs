@@ -3,10 +3,10 @@
 use clap::Subcommand;
 use serde_json::json;
 
-use crate::admincmd::enc;
 use crate::error::Result;
 use crate::out::{self, Col};
 use crate::support::confirm;
+use crate::support::lookup::enc;
 use crate::{Global, connect, target};
 
 #[derive(Subcommand, Debug)]

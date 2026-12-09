@@ -6,10 +6,11 @@ use reqwest::Method;
 use serde_json::Value;
 
 use crate::Global;
-use crate::admincmd::{TokenFlags, enc, token_body};
 use crate::api::Api;
 use crate::error::Result;
 use crate::out;
+use crate::support::lookup::{enc, looks_like_id};
+use crate::support::tokens::{TokenFlags, token_body};
 use crate::support::{confirm, show};
 
 #[derive(Subcommand, Debug)]
@@ -90,8 +91,7 @@ pub(super) fn change_body(disabled: bool) -> Result<Value> {
 
 async fn account_id(api: &mut Api, a: &str) -> Result<String> {
     let list = api.get("/api/v1/service-accounts").await?;
-    let want =
-        if a.starts_with("svc-") || crate::admincmd::looks_like_id(a) { a.to_owned() } else { format!("svc-{a}") };
+    let want = if a.starts_with("svc-") || looks_like_id(a) { a.to_owned() } else { format!("svc-{a}") };
     let found = list.as_array().into_iter().flatten().find(|x| x["id"] == want.as_str() || x["name"] == want.as_str());
     match found.and_then(|x| x["id"].as_str()) {
         Some(id) => Ok(id.to_owned()),
@@ -158,7 +158,7 @@ pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()>
         ServiceAccountsCmd::TokenCreate { account, name, expires_days, never_expires, elevated, allow } => {
             let id = account_id(api, &account).await?;
             let flags = TokenFlags { never_expires, elevated };
-            let restrictions = crate::admincmd::restrictions(api, &allow).await?;
+            let restrictions = crate::support::tokens::restrictions(api, &allow).await?;
             let body = token_body(name, expires_days, flags, restrictions)?;
             let v = api.post(&format!("/api/v1/service-accounts/{}/tokens", enc(&id)), &body).await?;
             crate::history::capture::sensitive();

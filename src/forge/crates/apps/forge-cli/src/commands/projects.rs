@@ -8,11 +8,11 @@ use forge_api_types::project::{CreateProject, UpdateProject};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::admincmd::{enc, pick};
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self, Col};
 use crate::support::confirm;
+use crate::support::lookup::{enc, pick};
 use crate::{Global, connect, target};
 
 const BASE: &str = "/api/v1/projects";

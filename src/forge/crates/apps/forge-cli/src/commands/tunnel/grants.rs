@@ -60,7 +60,7 @@ pub(super) async fn grants(g: &Global, api: &mut Api, cmd: GrantsCmd) -> Result<
         GrantsCmd::Create { user, target: ta, lifetime, note } => {
             parse_lifetime(&lifetime)?;
             let users = api.get("/api/v1/users").await?;
-            let u = crate::admincmd::pick(
+            let u = crate::support::lookup::pick(
                 &if users.is_array() { users } else { users["users"].clone() },
                 &["username", "email"],
                 "user",
@@ -94,7 +94,7 @@ pub(super) async fn grants(g: &Global, api: &mut Api, cmd: GrantsCmd) -> Result<
         }
         GrantsCmd::Revoke { id, yes } => {
             crate::support::confirm(g, yes, &format!("Revoke tunnel grant {id}? Tunnels opened through it close"))?;
-            api.call(reqwest::Method::DELETE, &format!("{base}/{}", crate::admincmd::enc(&id)), None).await?;
+            api.call(reqwest::Method::DELETE, &format!("{base}/{}", crate::support::lookup::enc(&id)), None).await?;
             out::result(g.output, &json!({ "revoked": id }), None);
             Ok(())
         }

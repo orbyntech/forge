@@ -20,10 +20,10 @@ use forge_api_types::stack::PlanInput;
 use forge_catalog::stack_doc::{self, StackDoc};
 use serde_json::{Value, json};
 
-use crate::admincmd::enc;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Format};
 use crate::support::confirm;
+use crate::support::lookup::enc;
 use crate::{Global, connect, target};
 
 #[derive(Args, Debug)]

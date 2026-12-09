@@ -130,13 +130,13 @@ pub enum NodesCmd {
         yes: bool,
     },
     #[command(flatten)]
-    Extra(crate::admincmd::NodeExtraCmd),
+    Extra(crate::commands::nodes::NodeExtraCmd),
 }
 
 pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
     let cmd = match cmd {
         NodesCmd::Files(f) => return crate::commands::nodes::files::run(g, f).await,
-        NodesCmd::Extra(x) => return crate::admincmd::node_extra(g, x).await,
+        NodesCmd::Extra(x) => return crate::commands::nodes::node_extra(g, x).await,
         other => other,
     };
 
@@ -156,7 +156,7 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
             // The API has no cluster filter: resolve the name to an id here
             // (the context's default cluster may be a name too).
             if let Some(c) = cluster.or(t.default_cluster.clone()) {
-                let id = crate::admincmd::cluster_id(&mut api, &c).await?;
+                let id = crate::support::lookup::cluster_id(&mut api, &c).await?;
 
                 if let Value::Array(rows) = &mut v {
                     filter_cluster(rows, &id);

@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 
 use super::{group_id, profile_id, scope, show};
 use crate::Global;
-use crate::admincmd::enc;
 use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
 use crate::support::confirm;
+use crate::support::lookup::enc;
 
 #[derive(Subcommand, Debug)]
 pub enum ProfilesCmd {
@@ -200,7 +200,7 @@ pub async fn assignments(g: &Global, api: &mut Api, cmd: AssignmentsCmd) -> Resu
 
             if group {
                 body["group_id"] = json!(group_id(api, &user).await?);
-            } else if crate::admincmd::looks_like_id(&user) {
+            } else if crate::support::lookup::looks_like_id(&user) {
                 body["user_id"] = json!(user);
             } else {
                 body["login"] = json!(user);

@@ -6,11 +6,11 @@ use super::bodies::{extend_body, silence_body};
 use super::commands::SilencesCmd;
 use super::views::{SILENCE_COLS, row_of, show_one};
 use crate::Global;
-use crate::admincmd::{enc, looks_like_id, node_id};
 use crate::api::Api;
 use crate::error::Result;
 use crate::out;
 use crate::support::confirm;
+use crate::support::lookup::{enc, looks_like_id, node_id};
 
 const SILENCES: &str = "/api/v1/silences";
 

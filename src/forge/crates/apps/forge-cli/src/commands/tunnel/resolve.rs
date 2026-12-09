@@ -152,14 +152,14 @@ pub(super) async fn resolve(g: &Global, api: &mut Api, a: &TargetArgs, mode: Mod
     let raw = match &pinned {
         Some(n) => api.get(&format!("/api/v1/servers/{}/service-ports", s(n, "id"))).await?,
         None => {
-            let mut q = format!("/api/v1/service-ports?service={}", crate::admincmd::enc(needle));
+            let mut q = format!("/api/v1/service-ports?service={}", crate::support::lookup::enc(needle));
 
             if let Some(k) = kind {
                 q.push_str(&format!("&kind={k}"));
             }
 
             if let Some(ns) = &a.environment {
-                q.push_str(&format!("&environment={}", crate::admincmd::enc(ns)));
+                q.push_str(&format!("&environment={}", crate::support::lookup::enc(ns)));
             }
 
             api.get(&q).await?

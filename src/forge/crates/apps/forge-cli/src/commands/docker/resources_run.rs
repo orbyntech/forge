@@ -3,11 +3,11 @@
 use forge_catalog::docker_ops::{DockerOp, NetworkDriver, VolumeRemote};
 
 use crate::Global;
-use crate::admincmd::{enc, node_id};
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::Col;
 use crate::support::confirm;
+use crate::support::lookup::{enc, node_id};
 use crate::{connect, target};
 
 use super::resources::{DockerResCmd, Driver, ImageCmd, NetworkCmd, VolumeCmd};
@@ -118,7 +118,7 @@ async fn volume(g: &Global, api: &mut Api, cmd: VolumeCmd) -> Result<()> {
                     username: cifs_user,
                     password: cifs_password_file
                         .as_deref()
-                        .map(crate::rescmd::read_text)
+                        .map(crate::support::resolve::read_text)
                         .transpose()?
                         .map(|p| p.trim_end_matches(['\r', '\n']).to_owned()),
                     read_only,

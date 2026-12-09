@@ -10,7 +10,8 @@ use crate::out::{self, Col};
 use crate::support::confirm;
 use crate::{Global, connect, target};
 
-use super::*;
+use crate::support::input::*;
+use crate::support::lookup::*;
 
 #[derive(Subcommand, Debug)]
 pub enum PackagesCmd {
@@ -222,3 +223,6 @@ pub(super) fn policy_body(update_policy: String) -> Result<Value> {
 pub(super) fn action_body(action: String) -> Result<Value> {
     Ok(serde_json::to_value(ActionRequest { action })?)
 }
+
+#[cfg(test)]
+mod tests;

@@ -4,12 +4,12 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::Global;
-use crate::admincmd::{cluster_id, enc};
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::Col;
-use crate::rescmd::read_text;
 use crate::support::confirm;
+use crate::support::lookup::{cluster_id, enc};
+use crate::support::resolve::read_text;
 
 use super::commands::ObjectCmd;
 use super::common::show;

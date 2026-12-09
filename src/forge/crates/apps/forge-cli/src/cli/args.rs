@@ -3,11 +3,12 @@
 use clap::{Args, Parser, Subcommand};
 
 use crate::commands::{
-    agents, alerts, api, audit, auth, clusters, contexts, deploy, dns, docker, jobs, logs, nodes, plugins, projects,
-    registries, service_accounts, sessions, swarm, tunnel, webhooks,
+    access, agents, alerts, api, api_keys, approvals, audit, auth, certificates, clusters, connectors, contexts,
+    deploy, dns, docker, environments, jobs, logs, nodes, packages, plugins, projects, registries, service_accounts,
+    services, sessions, settings, sites, stacks, swarm, system, tenants, tunnel, users, vault, webhooks,
 };
 use crate::out::Format;
-use crate::{VERSION, admincmd, history, out, rescmd};
+use crate::{VERSION, history, out};
 
 #[derive(Parser, Debug)]
 #[command(name = "forge", version = VERSION, about = "Orbyn Forge CLI", propagate_version = true)]
@@ -104,7 +105,7 @@ pub enum Cmd {
     Plugins(plugins::PluginsCmd),
     /// Compose stacks: list, show, deploy, roll back, take down.
     #[command(subcommand)]
-    Stacks(rescmd::StacksCmd),
+    Stacks(stacks::StacksCmd),
     /// Docker Swarm: nodes, stacks, secrets, configs, networks, volumes, services.
     #[command(subcommand)]
     Swarm(swarm::SwarmCmd),
@@ -113,49 +114,49 @@ pub enum Cmd {
     Projects(projects::ProjectsCmd),
     /// Services: what runs in an environment, as a systemd unit or a container.
     #[command(subcommand)]
-    Services(Box<rescmd::ServicesCmd>),
+    Services(Box<services::ServicesCmd>),
     /// Changes your AI connectors asked for (MCP Ask mode): list, show, deny.
     #[command(subcommand)]
-    Approvals(admincmd::ApprovalsCmd),
+    Approvals(approvals::ApprovalsCmd),
     /// People with a Forge account.
     #[command(subcommand)]
-    Users(admincmd::UsersCmd),
+    Users(users::UsersCmd),
     /// Role bindings: who may do what, where.
     #[command(subcommand)]
-    Access(admincmd::AccessCmd),
+    Access(access::AccessCmd),
     /// Your personal API keys.
     #[command(subcommand, name = "api-keys")]
-    ApiKeys(admincmd::ApiKeysCmd),
+    ApiKeys(api_keys::ApiKeysCmd),
     /// Service accounts: non-person identities with tokens, for CI and automation.
     #[command(subcommand, name = "service-accounts")]
     ServiceAccounts(service_accounts::ServiceAccountsCmd),
     /// AI apps connected through MCP, and their OAuth clients.
     #[command(subcommand)]
-    Connectors(admincmd::ConnectorsCmd),
+    Connectors(connectors::ConnectorsCmd),
     /// Workspace settings.
     #[command(subcommand)]
-    Settings(admincmd::SettingsCmd),
+    Settings(settings::SettingsCmd),
     /// Tenants.
     #[command(subcommand)]
-    Tenants(admincmd::TenantsCmd),
+    Tenants(tenants::TenantsCmd),
     /// Environments: where services run (in a cluster, optionally in a project).
     #[command(subcommand)]
-    Environments(admincmd::EnvironmentsCmd),
+    Environments(environments::EnvironmentsCmd),
     /// Sites: domains routed through the cluster ingress.
     #[command(subcommand)]
-    Sites(admincmd::SitesCmd),
+    Sites(sites::SitesCmd),
     /// TLS certificates.
     #[command(subcommand)]
-    Certificates(admincmd::CertificatesCmd),
+    Certificates(certificates::CertificatesCmd),
     /// The password vault.
     #[command(subcommand)]
-    Vault(admincmd::VaultCmd),
+    Vault(vault::VaultCmd),
     /// Forge server update.
     #[command(subcommand)]
-    System(admincmd::SystemCmd),
+    System(system::SystemCmd),
     /// App Store packages: catalog, installations, updates.
     #[command(subcommand)]
-    Packages(admincmd::PackagesCmd),
+    Packages(packages::PackagesCmd),
     /// Open terminal and exec sessions: list them, or end one.
     #[command(subcommand)]
     Sessions(sessions::SessionsCmd),

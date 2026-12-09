@@ -281,7 +281,7 @@ pub async fn run(g: &Global, cmd: ApiCmd) -> Result<()> {
                     for (k, v) in &params {
                         // A node parameter takes a name too, like the typed commands.
                         let v = if node_param(&path, k) && !crate::support::looks_like_id(v) {
-                            crate::admincmd::node_id(&mut api, v).await?
+                            crate::support::lookup::node_id(&mut api, v).await?
                         } else {
                             v.clone()
                         };

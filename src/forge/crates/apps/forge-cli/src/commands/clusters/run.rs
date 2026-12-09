@@ -18,7 +18,7 @@ pub enum ClustersCmd {
     /// Show one cluster (id or name).
     Get { cluster: String },
     #[command(flatten)]
-    Admin(crate::admincmd::ClusterAdminCmd),
+    Admin(crate::commands::clusters::ClusterAdminCmd),
     /// The cluster's ingress profile: get, set, apply, remove.
     #[command(subcommand)]
     Ingress(crate::commands::clusters::ingress::IngressCmd),
@@ -33,7 +33,7 @@ pub enum ClustersCmd {
 
 pub async fn clusters(g: &Global, cmd: ClustersCmd) -> Result<()> {
     let cmd = match cmd {
-        ClustersCmd::Admin(a) => return crate::admincmd::cluster_admin(g, a).await,
+        ClustersCmd::Admin(a) => return crate::commands::clusters::cluster_admin(g, a).await,
         ClustersCmd::Ingress(i) => return crate::commands::clusters::ingress::run(g, i).await,
         ClustersCmd::Swarm(s) => return crate::commands::clusters::cluster_swarm(g, s).await,
         ClustersCmd::Network(n) => return crate::commands::clusters::network::run(g, n).await,
@@ -52,7 +52,7 @@ pub async fn clusters(g: &Global, cmd: ClustersCmd) -> Result<()> {
         }
         ClustersCmd::Get { cluster } => {
             // Id, name or abbreviation (case-insensitive), like the other cluster commands.
-            let id = crate::admincmd::cluster_id(&mut api, &cluster).await?;
+            let id = crate::support::lookup::cluster_id(&mut api, &cluster).await?;
             let v = api.get(&format!("/api/v1/clusters/{id}")).await?;
             show(g, &v, None)
         }

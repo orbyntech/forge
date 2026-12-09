@@ -9,7 +9,8 @@ use crate::out::{self};
 use crate::support::confirm;
 use crate::{Global, connect, target};
 
-use super::*;
+use crate::support::input::*;
+use crate::support::lookup::*;
 
 #[derive(Subcommand, Debug)]
 pub enum ClusterAdminCmd {

@@ -7,9 +7,9 @@ use forge_api_types::log::{NewLogKey, PurgeInput};
 use serde_json::Value;
 use serde_json::json;
 
-use crate::admincmd::{enc, node_id};
 use crate::error::Result;
 use crate::out::{self, Col};
+use crate::support::lookup::{enc, node_id};
 use crate::{Global, connect, target};
 
 /// How often `--follow` asks for newer events.
@@ -101,7 +101,7 @@ fn before_ms(s: &str) -> Result<i64> {
 
 /// The body of `POST /api/v1/logs/purge`.
 fn purge_body(service_id: Option<String>, before: Option<i64>, all: bool) -> Result<Value> {
-    let service_id = service_id.as_deref().map(crate::rescmd::response_id).transpose()?;
+    let service_id = service_id.as_deref().map(crate::support::resolve::response_id).transpose()?;
 
     Ok(serde_json::to_value(PurgeInput { service_id, before, all })?)
 }
@@ -119,7 +119,7 @@ async fn purge(g: &Global, a: PurgeArgs) -> Result<()> {
 
     let id = match &service {
         Some(s) => Some(
-            crate::rescmd::resolve_app(&mut api, s, environment.as_deref()).await?["id"]
+            crate::support::resolve::resolve_app(&mut api, s, environment.as_deref()).await?["id"]
                 .as_str()
                 .unwrap_or_default()
                 .to_owned(),
@@ -160,7 +160,7 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
     let mut services = Vec::new();
 
     for s in &a.services {
-        let v = crate::rescmd::resolve_app(&mut api, s, a.environment.as_deref()).await?;
+        let v = crate::support::resolve::resolve_app(&mut api, s, a.environment.as_deref()).await?;
         services.push(v["id"].as_str().unwrap_or_default().to_owned());
     }
 
@@ -312,7 +312,7 @@ pub async fn log_keys(g: &Global, cmd: LogKeysCmd) -> Result<()> {
 }
 
 async fn service_id(api: &mut crate::api::Api, app: &str, environment: Option<&str>) -> Result<String> {
-    let v = crate::rescmd::resolve_app(api, app, environment).await?;
+    let v = crate::support::resolve::resolve_app(api, app, environment).await?;
 
     Ok(v["id"].as_str().unwrap_or_default().to_owned())
 }

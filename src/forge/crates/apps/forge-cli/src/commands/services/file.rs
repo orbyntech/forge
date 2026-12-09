@@ -19,7 +19,7 @@ use crate::Global;
 use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Format};
-use crate::rescmd::{resolve_app, resolve_environment};
+use crate::support::resolve::{resolve_app, resolve_environment};
 use crate::support::{confirm, wait_jobs};
 
 fn refused(message: impl Into<String>) -> CliError {

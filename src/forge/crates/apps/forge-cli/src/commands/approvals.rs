@@ -8,7 +8,7 @@ use crate::out::{self, Col};
 use crate::support::confirm;
 use crate::{Global, connect, target};
 
-use super::*;
+use crate::support::lookup::*;
 
 pub(crate) const APPROVAL_COLS: &[Col] = &[
     ("ID", "/id"),

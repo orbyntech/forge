@@ -8,8 +8,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::session::{pick_login, precheck, status_of};
 use super::tty::{Input, RawMode, spawn_input, term_size};
-use crate::admincmd::enc;
 use crate::error::{CliError, Exit, Result};
+use crate::support::lookup::enc;
 use crate::support::{open_ws, resolve_node};
 use crate::{Global, connect, target};
 

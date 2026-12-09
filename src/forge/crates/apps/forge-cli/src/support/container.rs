@@ -69,7 +69,7 @@ pub(crate) fn read_secret(stdin: bool) -> Result<Option<String>> {
 }
 
 pub(crate) async fn by_name(api: &mut Api, path: &str, what: &str, key: &str) -> Result<String> {
-    if crate::admincmd::looks_like_id(key) {
+    if crate::support::lookup::looks_like_id(key) {
         return Ok(key.to_owned());
     }
 

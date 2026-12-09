@@ -1,14 +1,16 @@
 //! Running `forge stacks`.
 
-use std::time::Duration;
-
 use serde_json::{Value, json};
 
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self};
-use crate::support::{confirm, resolve_node, wait_jobs};
+use crate::support::{confirm, resolve_node};
 use crate::{Global, connect, target};
+
+use crate::support::bodies::*;
+use crate::support::jobs::*;
+use crate::support::resolve::*;
 
 use super::*;
 
@@ -74,25 +76,6 @@ pub(crate) async fn stack_edit(g: &Global, api: &mut Api, server: &str, cmd: Sta
             }
         }
     }
-}
-
-pub(crate) fn job_ids(v: &Value) -> Vec<String> {
-    match v {
-        Value::Array(a) => a.iter().filter_map(|j| j["id"].as_str().map(str::to_owned)).collect(),
-        Value::Object(_) => v["id"].as_str().map(str::to_owned).into_iter().collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Shows the jobs a mutation started, or waits for them first.
-pub(crate) async fn jobs_result(g: &Global, api: &mut Api, started: Value, wait: bool, timeout: u64) -> Result<()> {
-    if !wait {
-        return show(g, &started, Some(&[("JOB", "/id"), ("KIND", "/kind"), ("STATUS", "/status")]));
-    }
-
-    let done = wait_jobs(api, &job_ids(&started), Duration::from_secs(timeout)).await?;
-
-    show(g, &Value::Array(done), Some(&[("JOB", "/id"), ("KIND", "/kind"), ("STATUS", "/status")]))
 }
 
 pub async fn stacks(g: &Global, cmd: StacksCmd) -> Result<()> {
