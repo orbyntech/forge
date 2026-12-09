@@ -679,7 +679,7 @@ const EXEC_QUICK: Duration = Duration::from_secs(5);
 
 /// Runs that outlived their timeout and could not be ended, by check: the
 /// exec id and the container's full id. Owned by the helper's
-/// [`crate::health_exec::Runner`].
+/// [`crate::health::exec::Runner`].
 #[derive(Debug, Default)]
 pub struct StuckRuns(std::sync::Mutex<std::collections::HashMap<String, (String, String)>>);
 

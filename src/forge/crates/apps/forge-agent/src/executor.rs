@@ -108,7 +108,7 @@ impl LocalExecutor {
 
 #[cfg(unix)]
 async fn forge_dns_status() -> &'static str {
-    crate::fabric::dns::status().await
+    crate::fabric::mesh::dns::status().await
 }
 
 #[cfg(not(unix))]
@@ -212,12 +212,12 @@ impl LocalExecutor {
                 let state = self.services.status(&s.name).await?;
                 Ok(json!({ "name": s.name, "state": state }))
             }
-            Command::NetProbe(p) => Ok(crate::probe::run(&p.targets, p.count).await?),
+            Command::NetProbe(p) => Ok(crate::fabric::probe::run(&p.targets, p.count).await?),
             // Handled by the agent loop, which owns the running operations.
             Command::CancelAction(_) => Err("cancel is handled by the agent, not the executor".into()),
             Command::ProcessList(p) => {
                 let (sort, limit, filter) = (p.sort.clone(), p.limit, p.filter.chars().take(100).collect::<String>());
-                Ok(tokio::task::spawn_blocking(move || crate::processes::snapshot(&sort, limit, &filter))
+                Ok(tokio::task::spawn_blocking(move || crate::telemetry::processes::snapshot(&sort, limit, &filter))
                     .await
                     .map_err(AgentError::from)?)
             }

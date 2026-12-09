@@ -6,7 +6,7 @@
 //! `health` replaces the policy without a redeploy ([`apply`]). A background
 //! loop runs Forge's default check of every described app every [`PERIOD`],
 //! and each configured HTTP or TCP check at its own period
-//! ([`crate::health_probe`]); each heartbeat carries the changes plus a
+//! ([`crate::health::probe`]); each heartbeat carries the changes plus a
 //! keep-alive per check at half its freshness.
 //!
 //! Default checks (no configuration needed):
@@ -24,13 +24,17 @@
 //! checks stay `pending` until every startup check succeeded.
 //!
 //! Exec and shell checks are run by the node's helper, as the app's own
-//! account or in its container ([`crate::health_exec`], D-111): the agent
+//! account or in its container ([`crate::health::exec`], D-111): the agent
 //! names the check, the helper runs what Forge signed. Headers with a vault
 //! reference get their value from Forge just before the probe
-//! ([`crate::health_secrets`]). A check that can't be run that way (no
+//! ([`crate::health::secrets`]). A check that can't be run that way (no
 //! Landlock, not Linux, Forge refuses the value) reports `unknown` with the
 //! reason; `unknown` is not a failure and a startup check in that state
 //! holds nothing back.
+
+pub mod exec;
+pub mod probe;
+pub mod secrets;
 
 mod checks;
 mod descriptor;

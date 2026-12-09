@@ -24,7 +24,7 @@ use forge_proto::messages::{
 use prost::Message;
 use rustls::ClientConfig;
 
-use crate::health_probe::Outcome;
+use crate::health::probe::Outcome;
 use crate::link::{Endpoint, Link};
 
 /// Longest reuse of granted values, whatever Forge allows.
@@ -182,7 +182,7 @@ impl Secrets {
         let key: Key = (req.environment.clone(), req.app.clone(), req.purpose.clone(), req.check.clone());
 
         // Every refusal here passes on its own or with a new save: transient.
-        let unknown = |d: Denied| Outcome::unknown(crate::health_probe::Unknown::Transient, d.reason, d.detail);
+        let unknown = |d: Denied| Outcome::unknown(crate::health::probe::Unknown::Transient, d.reason, d.detail);
 
         if let Some(answer) = self.held(&key, req.policy_revision, Instant::now()) {
             return answer.map_err(unknown);
@@ -315,7 +315,7 @@ mod tests {
     async fn without_a_connection_the_check_is_unknown_and_nothing_is_sent() {
         let s = Secrets::default();
         let o = s.resolve(req(1)).await.unwrap_err();
-        assert_eq!((o.verdict, o.reason), (crate::health_probe::Verdict::Unknown, "location_unavailable"));
+        assert_eq!((o.verdict, o.reason), (crate::health::probe::Verdict::Unknown, "location_unavailable"));
 
         // The miss is remembered briefly instead of asked again every period.
         assert!(s.held(&key(), 1, Instant::now()).is_some_and(|a| a.is_err()));

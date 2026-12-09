@@ -18,7 +18,7 @@ use tokio::sync::watch;
 
 use crate::error::{AgentError, AgentResult};
 use crate::link::{Endpoint, Link, Outgoing};
-use crate::spool::{ReadyFile, Spool};
+use crate::telemetry::spool::{ReadyFile, Spool};
 
 const BACKOFF: Backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60));
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);

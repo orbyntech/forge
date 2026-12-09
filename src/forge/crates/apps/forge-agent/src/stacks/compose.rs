@@ -31,7 +31,7 @@ use tokio::process::Command;
 
 use crate::error::{AgentError, AgentResult};
 use crate::private_file::write_private;
-use crate::stack_auth::DockerConfig;
+use crate::stacks::stack_auth::DockerConfig;
 
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const COMPOSE_FILE: &str = "compose.yaml";
@@ -328,7 +328,7 @@ fn recheck_links(tree: &Value, part: &StackPart) -> AgentResult<()> {
 /// The cluster zone of this node's `names.json` (the one that is not a
 /// reverse zone), if forge-dns has records here.
 async fn cluster_zone() -> Option<String> {
-    let text = tokio::fs::read_to_string(crate::host_names::records_path()).await.ok()?;
+    let text = tokio::fs::read_to_string(crate::fabric::host_names::records_path()).await.ok()?;
     let r: forge_catalog::names::Records = serde_json::from_str(&text).ok()?;
 
     r.zones.into_iter().find(|z| !z.ends_with(".in-addr.arpa"))
@@ -398,8 +398,8 @@ async fn ps(project: &str, dir: &str) -> AgentResult<Vec<Value>> {
     let mut rows = parse_ps(&out);
 
     let filters = json!({ "label": [format!("com.docker.compose.project={project}")] }).to_string();
-    let path = format!("/containers/json?all=1&filters={}", crate::docker_ops::enc(&filters));
-    let containers = crate::docker_ops::get(&path).await?;
+    let path = format!("/containers/json?all=1&filters={}", crate::apps::docker_ops::enc(&filters));
+    let containers = crate::apps::docker_ops::get(&path).await?;
     add_mesh_addresses(&mut rows, &containers);
 
     Ok(rows)
@@ -410,8 +410,8 @@ async fn ps(project: &str, dir: &str) -> AgentResult<Vec<Value>> {
 /// mesh_ip}` rows, for names that follow replicas between deploys.
 pub async fn states() -> AgentResult<Value> {
     let filters = json!({ "label": [forge_catalog::stacks::STACK_LABEL] }).to_string();
-    let path = format!("/containers/json?all=1&filters={}", crate::docker_ops::enc(&filters));
-    let list = crate::docker_ops::get(&path).await?;
+    let path = format!("/containers/json?all=1&filters={}", crate::apps::docker_ops::enc(&filters));
+    let list = crate::apps::docker_ops::get(&path).await?;
 
     Ok(group_states(&list))
 }

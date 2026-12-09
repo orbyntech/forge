@@ -6,7 +6,7 @@ use forge_catalog::apps::Runtime;
 use forge_catalog::health::{Check, Purpose};
 
 use super::*;
-pub(crate) use crate::node_analytics::now_ms;
+pub(crate) use crate::telemetry::node_analytics::now_ms;
 
 /// One exec or shell check: the node's helper runs it, by reference, as
 /// the app's own account or in its container (D-111). Every way it can't
@@ -16,9 +16,9 @@ pub(crate) async fn command_check(
     purpose: Purpose,
     c: &Check,
     timeout: Duration,
-) -> crate::health_probe::Outcome {
-    use crate::health_exec::{CheckRef, Refusal};
-    use crate::health_probe::{Outcome, Unknown};
+) -> crate::health::probe::Outcome {
+    use crate::health::exec::{CheckRef, Refusal};
+    use crate::health::probe::{Outcome, Unknown};
 
     if !cfg!(target_os = "linux") {
         return Outcome::unknown(Unknown::Permanent, "unsupported_executor", Refusal::Unsupported.detail());
@@ -39,7 +39,7 @@ pub(crate) async fn command_check(
         // The helper is not running, timed out, or is older than this
         // agent and does not know the request. Which one is in its own
         // words; a restart or an update ends all three, so it is transient.
-        let said = crate::health_exec::sanitize(r.error.unwrap_or_default().as_bytes());
+        let said = crate::health::exec::sanitize(r.error.unwrap_or_default().as_bytes());
         return Outcome::unknown(
             Unknown::Transient,
             "unsupported_executor",
@@ -47,7 +47,7 @@ pub(crate) async fn command_check(
         );
     }
 
-    match r.data.map(serde_json::from_value::<crate::health_exec::ExecResult>) {
+    match r.data.map(serde_json::from_value::<crate::health::exec::ExecResult>) {
         Some(Ok(result)) => command_outcome(result, timeout),
         _ => Outcome::unknown(
             Unknown::Transient,
@@ -59,11 +59,11 @@ pub(crate) async fn command_check(
 
 /// What a helper's answer means for the check.
 pub(crate) fn command_outcome(
-    result: crate::health_exec::ExecResult,
+    result: crate::health::exec::ExecResult,
     timeout: Duration,
-) -> crate::health_probe::Outcome {
-    use crate::health_exec::{ExecResult, Refusal};
-    use crate::health_probe::{Outcome, Unknown};
+) -> crate::health::probe::Outcome {
+    use crate::health::exec::{ExecResult, Refusal};
+    use crate::health::probe::{Outcome, Unknown};
 
     match result {
         ExecResult::Exited { passed: true, .. } => Outcome::pass(),

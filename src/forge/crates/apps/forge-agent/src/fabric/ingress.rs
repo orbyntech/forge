@@ -11,7 +11,7 @@ const MAIN_CONF: &str = "/etc/nginx/nginx.conf";
 use serde_json::{Value, json};
 
 use crate::error::{AgentError, AgentResult};
-use crate::sites::{nginx_bin, reload, run};
+use crate::fabric::sites::{nginx_bin, reload, run};
 
 fn write_or_remove(path: &str, content: Option<&str>) -> AgentResult<()> {
     match content {

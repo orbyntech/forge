@@ -42,7 +42,7 @@ use tokio::sync::mpsc;
 
 use crate::error::{AgentError, AgentResult};
 use crate::link::Endpoint;
-pub(crate) use crate::node_analytics::now_ms;
+pub(crate) use crate::telemetry::node_analytics::now_ms;
 
 /// Open tunnel connections on this node at most.
 pub const MAX_CONNECTIONS: usize = 32;

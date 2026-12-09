@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AgentError, AgentResult};
 use crate::helper::HelperRequest;
-use crate::self_update::{HELPER_STATE, ensure_private_dir, read_nofollow, write_nofollow};
+use crate::updates::self_update::{HELPER_STATE, ensure_private_dir, read_nofollow, write_nofollow};
 
 const PIN: &str = "pin.json";
 const SEEN: &str = "seen.json";

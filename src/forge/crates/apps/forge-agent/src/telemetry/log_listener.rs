@@ -30,8 +30,8 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, watch};
 
-pub(crate) use crate::node_analytics::now_ms;
-use crate::spool::{Spool, SpoolError};
+pub(crate) use crate::telemetry::node_analytics::now_ms;
+use crate::telemetry::spool::{Spool, SpoolError};
 
 /// The listener's port (Seq's).
 pub const PORT: u16 = 5341;
@@ -565,8 +565,8 @@ mod tests {
         let (spool, _) = Spool::open(
             dir.path(),
             uuid::Uuid::nil(),
-            crate::spool::Limits::default(),
-            Arc::new(crate::spool::SystemFreeDisk),
+            crate::telemetry::spool::Limits::default(),
+            Arc::new(crate::telemetry::spool::SystemFreeDisk),
             0,
         )
         .unwrap();
@@ -605,9 +605,13 @@ mod tests {
     #[tokio::test]
     async fn requests_are_spooled_and_refused_at_the_caps() {
         let dir = tempfile::tempdir().unwrap();
-        let limits = crate::spool::Limits { max_bytes: 16 * 1024 * 1024, ..crate::spool::Limits::default() };
+        let limits = crate::telemetry::spool::Limits {
+            max_bytes: 16 * 1024 * 1024,
+            ..crate::telemetry::spool::Limits::default()
+        };
         let (spool, _) =
-            Spool::open(dir.path(), uuid::Uuid::nil(), limits, Arc::new(crate::spool::SystemFreeDisk), 0).unwrap();
+            Spool::open(dir.path(), uuid::Uuid::nil(), limits, Arc::new(crate::telemetry::spool::SystemFreeDisk), 0)
+                .unwrap();
         let spool = Arc::new(spool);
         let g = Arc::new(gate(&["good"]));
         g.set_limits(Limits { max_body_bytes: 1024, ..Limits::default() });
@@ -624,7 +628,7 @@ mod tests {
         assert_eq!(post(addr, Some("good"), vec![0xff, 0xfe]).await, StatusCode::BAD_REQUEST);
 
         // At the spool's cap the app gets 429 and retries later.
-        spool.set_limits(crate::spool::Limits { max_bytes: 1, ..limits });
+        spool.set_limits(crate::telemetry::spool::Limits { max_bytes: 1, ..limits });
         assert_eq!(post(addr, Some("good"), clef).await, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(spool.status(0).refused_requests, 1);
     }
@@ -682,8 +686,8 @@ mod tests {
         let (spool, _) = Spool::open(
             dir.path(),
             uuid::Uuid::nil(),
-            crate::spool::Limits::default(),
-            Arc::new(crate::spool::SystemFreeDisk),
+            crate::telemetry::spool::Limits::default(),
+            Arc::new(crate::telemetry::spool::SystemFreeDisk),
             0,
         )
         .unwrap();

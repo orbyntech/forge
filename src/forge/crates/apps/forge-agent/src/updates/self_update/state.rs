@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub(crate) use crate::node_analytics::now_ms;
+pub(crate) use crate::telemetry::node_analytics::now_ms;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AgentError, AgentResult};

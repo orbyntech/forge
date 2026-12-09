@@ -20,7 +20,7 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::spool::Spool;
+use crate::telemetry::spool::Spool;
 
 /// The syslog port (not 514: the agent does not run as root).
 pub const SYSLOG_PORT: u16 = 5514;
@@ -144,7 +144,7 @@ fn write_batch(spool: &Spool, msgs: Vec<(BodyFormat, String)>) {
             continue;
         }
 
-        if let Err(e) = spool.append_app_log_as("", fmt, &text, crate::log_listener::now_ms()) {
+        if let Err(e) = spool.append_app_log_as("", fmt, &text, crate::telemetry::log_listener::now_ms()) {
             tracing::debug!(error = ?e, "a node log message was not spooled");
         }
     }
@@ -432,8 +432,8 @@ mod tests {
         let (spool, _) = Spool::open(
             dir.path(),
             uuid::Uuid::nil(),
-            crate::spool::Limits::default(),
-            Arc::new(crate::spool::SystemFreeDisk),
+            crate::telemetry::spool::Limits::default(),
+            Arc::new(crate::telemetry::spool::SystemFreeDisk),
             0,
         )
         .unwrap();
@@ -476,8 +476,8 @@ mod tests {
         let (spool, _) = Spool::open(
             dir,
             uuid::Uuid::nil(),
-            crate::spool::Limits::default(),
-            Arc::new(crate::spool::SystemFreeDisk),
+            crate::telemetry::spool::Limits::default(),
+            Arc::new(crate::telemetry::spool::SystemFreeDisk),
             0,
         )
         .unwrap();

@@ -76,9 +76,9 @@ pub(crate) async fn probe(spec: &AppSpec, default: (bool, String)) -> Value {
             }
 
             let timeout = Duration::from_secs(u64::from(c.timeout_secs.max(1)));
-            let ctx = crate::health_probe::Context { fleet: &[], secrets: &[] };
-            let o = crate::health_probe::run(&c.probe, timeout, ctx).await;
-            let ok = o.verdict == crate::health_probe::Verdict::Pass;
+            let ctx = crate::health::probe::Context { fleet: &[], secrets: &[] };
+            let o = crate::health::probe::run(&c.probe, timeout, ctx).await;
+            let ok = o.verdict == crate::health::probe::Verdict::Pass;
             if c.required && !ok {
                 ready = false;
             }

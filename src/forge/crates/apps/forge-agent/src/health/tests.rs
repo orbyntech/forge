@@ -46,8 +46,8 @@ fn tcp(name: &str) -> serde_json::Value {
     serde_json::json!({ "name": name, "probe": { "type": "tcp", "port": 9 } })
 }
 
-fn outcome(ok: bool) -> crate::health_probe::Outcome {
-    if ok { crate::health_probe::Outcome::pass() } else { crate::health_probe::Outcome::fail("connect_failed", "") }
+fn outcome(ok: bool) -> crate::health::probe::Outcome {
+    if ok { crate::health::probe::Outcome::pass() } else { crate::health::probe::Outcome::fail("connect_failed", "") }
 }
 
 fn reason_of(r: &Runner, d: &Descriptor, purpose: Purpose, check: &str) -> (String, String) {
@@ -59,8 +59,8 @@ fn reason_of(r: &Runner, d: &Descriptor, purpose: Purpose, check: &str) -> (Stri
 /// a run is evidence; every refusal is `unknown` with its sentence.
 #[test]
 fn helper_answers_map_to_pass_fail_and_unknown() {
-    use crate::health_exec::{ExecResult, Refusal};
-    use crate::health_probe::Verdict;
+    use crate::health::exec::{ExecResult, Refusal};
+    use crate::health::probe::Verdict;
     let t = Duration::from_secs(3);
     let of = |r: ExecResult| {
         let o = command_outcome(r, t);
@@ -106,9 +106,9 @@ fn helper_answers_map_to_pass_fail_and_unknown() {
         let kind = command_outcome(ExecResult::Refused { why }, t).unknown;
 
         let expected = match why {
-            Refusal::Throttled => crate::health_probe::Unknown::Throttled,
-            w if w.permanent() => crate::health_probe::Unknown::Permanent,
-            _ => crate::health_probe::Unknown::Transient,
+            Refusal::Throttled => crate::health::probe::Unknown::Throttled,
+            w if w.permanent() => crate::health::probe::Unknown::Permanent,
+            _ => crate::health::probe::Unknown::Transient,
         };
 
         assert_eq!(kind, expected, "{why:?}");
@@ -119,7 +119,7 @@ fn helper_answers_map_to_pass_fail_and_unknown() {
 /// in a row count as failed attempts, so it cannot look neutral for ever.
 #[test]
 fn repeated_throttling_becomes_a_timeout() {
-    use crate::health_exec::{ExecResult, Refusal};
+    use crate::health::exec::{ExecResult, Refusal};
     let r = Runner::default();
     let d = with_policy(
         "api",
@@ -157,8 +157,8 @@ fn repeated_throttling_becomes_a_timeout() {
 /// nothing, and a startup check in that state holds nothing back.
 #[test]
 fn checks_that_cannot_run_are_unknown_and_gate_nothing() {
-    use crate::health_exec::Refusal;
-    use crate::health_probe::Outcome;
+    use crate::health::exec::Refusal;
+    use crate::health::probe::Outcome;
     let r = Runner::default();
     let d = with_policy(
         "api",
@@ -175,7 +175,7 @@ fn checks_that_cannot_run_are_unknown_and_gate_nothing() {
     // A refusal that passes on its own (the policy is on its way):
     // the startup check keeps waiting and the gate stays shut.
     let not_yet =
-        command_outcome(crate::health_exec::ExecResult::Refused { why: Refusal::StalePolicy }, Duration::from_secs(2));
+        command_outcome(crate::health::exec::ExecResult::Refused { why: Refusal::StalePolicy }, Duration::from_secs(2));
     r.record_configured(&d, Purpose::Startup, &boot, not_yet);
     assert_eq!(state_of(&r, &d, Purpose::Startup, "boot"), "waiting");
     assert!(reason_of(&r, &d, Purpose::Startup, "boot").1.contains("another policy revision"));
@@ -186,7 +186,7 @@ fn checks_that_cannot_run_are_unknown_and_gate_nothing() {
 
     // A refusal the node will repeat for ever releases the gate.
     let refused = || {
-        command_outcome(crate::health_exec::ExecResult::Refused { why: Refusal::NotConfined }, Duration::from_secs(2))
+        command_outcome(crate::health::exec::ExecResult::Refused { why: Refusal::NotConfined }, Duration::from_secs(2))
     };
     r.record_configured(&d, Purpose::Startup, &boot, refused());
     assert_eq!(state_of(&r, &d, Purpose::Startup, "boot"), "unknown");
@@ -217,7 +217,7 @@ fn checks_that_cannot_run_are_unknown_and_gate_nothing() {
     let live = d.policy.liveness[0].clone();
     r.record_configured(&d, Purpose::Liveness, &live, Outcome::pass());
     assert_eq!(state_of(&r, &d, Purpose::Liveness, "live"), "passing");
-    let denied = Outcome::unknown(crate::health_probe::Unknown::Transient, "permission_denied", "refused");
+    let denied = Outcome::unknown(crate::health::probe::Unknown::Transient, "permission_denied", "refused");
     r.record_configured(&d, Purpose::Liveness, &live, denied);
     assert_eq!(state_of(&r, &d, Purpose::Liveness, "live"), "unknown");
     assert_eq!(r.tracked.lock().unwrap().get(&key_of(&d, Purpose::Liveness, "live")).unwrap().failures, 0);
@@ -352,7 +352,7 @@ async fn command_checks_are_refused_off_linux() {
         serde_json::json!({ "liveness": [{ "name": "cmd", "probe": { "type": "exec", "argv": ["x"] } }] }),
     );
     let o = Runner::default().attempt(&d, Purpose::Liveness, &d.policy.liveness[0]).await;
-    assert_eq!((o.verdict, o.reason), (crate::health_probe::Verdict::Unknown, "unsupported_executor"));
+    assert_eq!((o.verdict, o.reason), (crate::health::probe::Verdict::Unknown, "unsupported_executor"));
     assert!(o.detail.contains("Linux"), "{}", o.detail);
 }
 
@@ -368,7 +368,7 @@ async fn vault_header_checks_wait_for_forge() {
             "headers": [{ "name": "Authorization", "secret": "vault:abc" }] } }] }),
     );
     let o = Runner::default().attempt(&d, Purpose::Liveness, &d.policy.liveness[0]).await;
-    assert_eq!((o.verdict, o.reason), (crate::health_probe::Verdict::Unknown, "location_unavailable"));
+    assert_eq!((o.verdict, o.reason), (crate::health::probe::Verdict::Unknown, "location_unavailable"));
     let nobody = tokio::time::timeout(Duration::from_millis(200), l.accept()).await;
     assert!(nobody.is_err(), "the target was contacted without the header value");
 }

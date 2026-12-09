@@ -13,9 +13,9 @@
 //!
 //! Headers whose value is a vault reference are filled from
 //! [`Context::secrets`], which the scheduler fetched from Forge for this
-//! check ([`crate::health_secrets`]); the values are written to the request
+//! check ([`crate::health::secrets`]); the values are written to the request
 //! and nowhere else. Exec and shell checks are not run here: the node's
-//! helper runs them ([`crate::health_exec`]).
+//! helper runs them ([`crate::health::exec`]).
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -91,7 +91,7 @@ pub struct Context<'a> {
     /// Addresses of the fleet's other nodes: never a probe target.
     pub fleet: &'a [IpAddr],
     /// The check's vault-backed header values, in policy order.
-    pub secrets: &'a [crate::health_secrets::ResolvedHeader],
+    pub secrets: &'a [crate::health::secrets::ResolvedHeader],
 }
 
 /// Runs one HTTP or TCP attempt within `timeout`.
@@ -239,7 +239,7 @@ async fn http(h: &HttpProbe, ctx: Context<'_>) -> Outcome {
 /// The request bytes. Refuses anything that could add a line of its own.
 /// A header with a vault reference takes the next value of `secrets`, which
 /// must be for that header; errors name the header, never a value.
-fn request(h: &HttpProbe, secrets: &[crate::health_secrets::ResolvedHeader]) -> AgentResult<Vec<u8>> {
+fn request(h: &HttpProbe, secrets: &[crate::health::secrets::ResolvedHeader]) -> AgentResult<Vec<u8>> {
     use std::fmt::Write as _;
     let clean = |s: &str| !s.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0);
     if !h.path.starts_with('/') || !clean(&h.path) || h.path.contains(' ') {
@@ -317,7 +317,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::health_secrets::ResolvedHeader;
+    use crate::health::secrets::ResolvedHeader;
 
     fn probe(v: serde_json::Value) -> Probe {
         serde_json::from_value(v).unwrap()

@@ -133,16 +133,16 @@ pub(crate) fn apply_runtime_options(body: &mut Value, spec: &AppSpec) {
 /// folder when it has none, and returns its binds: the volumes plus each
 /// file read-only at its target.
 pub(crate) async fn container_files(spec: &AppSpec) -> AgentResult<Vec<String>> {
-    let dir = crate::secret_files::dir_of(spec);
+    let dir = crate::apps::secret_files::dir_of(spec);
     let mut binds = spec.volumes.clone();
     let files = spec.files.clone();
     let target = dir.clone();
 
     tokio::task::spawn_blocking(move || {
         if files.is_empty() {
-            crate::secret_files::remove(&target)
+            crate::apps::secret_files::remove(&target)
         } else {
-            crate::secret_files::sync(&target, &files, crate::secret_files::Reader::Container)
+            crate::apps::secret_files::sync(&target, &files, crate::apps::secret_files::Reader::Container)
         }
     })
     .await
@@ -192,7 +192,7 @@ pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) ->
         }
 
         let fresh = std::fs::symlink_metadata(host).is_err();
-        crate::stacks::walk_host_path(host, true)?;
+        crate::stacks::compose::walk_host_path(host, true)?;
         let real = std::fs::canonicalize(host).map_err(|e| AgentError::failed(format!("{host}: {e}")))?;
         if let Some(why) = forge_catalog::stacks::protected_host_path(&real.to_string_lossy()) {
             return Err(AgentError::denied(format!("volume `{v}` resolves to {}: {why}", real.display())));
@@ -312,7 +312,7 @@ pub(crate) async fn container(
             let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await?;
             let _ = std::fs::remove_file(spec.env_path());
 
-            if let Err(e) = crate::secret_files::remove(&crate::secret_files::dir_of(spec)) {
+            if let Err(e) = crate::apps::secret_files::remove(&crate::apps::secret_files::dir_of(spec)) {
                 tracing::warn!(app = %spec.key(), error = %e, "secret files left in place");
             }
 
@@ -322,7 +322,7 @@ pub(crate) async fn container(
             let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await?;
             let _ = std::fs::remove_file(spec.env_path());
 
-            if let Err(e) = crate::secret_files::remove(&crate::secret_files::dir_of(spec)) {
+            if let Err(e) = crate::apps::secret_files::remove(&crate::apps::secret_files::dir_of(spec)) {
                 tracing::warn!(app = %spec.key(), error = %e, "secret files left in place");
             }
 

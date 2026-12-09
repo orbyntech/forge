@@ -29,10 +29,11 @@ mod network;
 const T: Duration = Duration::from_secs(120);
 
 async fn run(cmd: &str, args: &[&str]) -> AgentResult<String> {
-    let out = tokio::time::timeout(crate::recipes::command_timeout(cmd, T), Command::new(cmd).args(args).output())
-        .await
-        .map_err(|_| AgentError::tool(format!("{cmd}: timed out")))?
-        .map_err(|e| AgentError::io(cmd, e))?;
+    let out =
+        tokio::time::timeout(crate::apps::recipes::command_timeout(cmd, T), Command::new(cmd).args(args).output())
+            .await
+            .map_err(|_| AgentError::tool(format!("{cmd}: timed out")))?
+            .map_err(|e| AgentError::io(cmd, e))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 
     if out.status.success() {
@@ -124,7 +125,7 @@ async fn install() -> AgentResult<Value> {
     #[cfg(not(windows))]
     {
         let attempts: [(&str, &[&str]); 5] = [
-            ("apt-get", &["-o", crate::recipes::APT_LOCK_TIMEOUT, "install", "-y", "wireguard-tools"]),
+            ("apt-get", &["-o", crate::apps::recipes::APT_LOCK_TIMEOUT, "install", "-y", "wireguard-tools"]),
             ("dnf", &["install", "-y", "wireguard-tools"]),
             ("yum", &["install", "-y", "wireguard-tools"]),
             ("zypper", &["--non-interactive", "install", "wireguard-tools"]),
@@ -138,7 +139,7 @@ async fn install() -> AgentResult<Value> {
             }
 
             if pm == "apt-get" {
-                let _ = run("apt-get", &["-o", crate::recipes::APT_LOCK_TIMEOUT, "update"]).await;
+                let _ = run("apt-get", &["-o", crate::apps::recipes::APT_LOCK_TIMEOUT, "update"]).await;
             }
 
             match run(pm, args).await {
@@ -416,7 +417,7 @@ fn write_hosts(iface: &str, hosts: &[forge_catalog::fabric::HostEntry]) -> Agent
         .iter()
         .map(|h| forge_catalog::names::NameEntry { name: h.name.clone(), ip: std::net::IpAddr::V4(h.ip) })
         .collect();
-    crate::host_names::write_block(iface, &entries)?;
+    crate::fabric::host_names::write_block(iface, &entries)?;
 
     Ok(hosts.len())
 }

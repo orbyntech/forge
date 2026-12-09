@@ -6,7 +6,7 @@ use forge_catalog::apps::{AppSpec, Runtime, valid_slug};
 use forge_catalog::health::{ApplySpec, Check, HealthPolicy, Purpose};
 use serde::{Deserialize, Serialize};
 
-use crate::self_update::{HELPER_STATE, ensure_private_dir, read_nofollow, write_nofollow};
+use crate::updates::self_update::{HELPER_STATE, ensure_private_dir, read_nofollow, write_nofollow};
 
 use super::*;
 

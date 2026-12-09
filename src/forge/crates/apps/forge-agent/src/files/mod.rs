@@ -35,7 +35,7 @@ mod tests;
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
-pub(crate) use crate::node_analytics::now_ms;
+pub(crate) use crate::telemetry::node_analytics::now_ms;
 use base64::Engine as _;
 use forge_core::files::{
     EDITABLE_BYTES, EntryKind, FileEntry, FileOp, FilePath, MAX_REVISIONS, NodeOs, Overwrite, RootSpec, UPLOAD_PREFIX,

@@ -196,23 +196,23 @@ pub async fn run(op: &SwarmOp) -> AgentResult<Value> {
 
             Ok(json!({ "logs": crate::docker::demux(&bytes) }))
         }
-        SwarmOp::EnsureSharedNetwork {} => crate::swarm_stack::ensure_shared_network().await,
-        SwarmOp::Networks {} => crate::swarm_stack::networks().await,
-        SwarmOp::StackDeploy { part } => crate::swarm_stack::deploy(part).await,
-        SwarmOp::StackStatus { namespace } => crate::swarm_stack::status(namespace).await,
-        SwarmOp::StackRemove { namespace } => crate::swarm_stack::remove(namespace).await,
+        SwarmOp::EnsureSharedNetwork {} => super::swarm_stack::ensure_shared_network().await,
+        SwarmOp::Networks {} => super::swarm_stack::networks().await,
+        SwarmOp::StackDeploy { part } => super::swarm_stack::deploy(part).await,
+        SwarmOp::StackStatus { namespace } => super::swarm_stack::status(namespace).await,
+        SwarmOp::StackRemove { namespace } => super::swarm_stack::remove(namespace).await,
         SwarmOp::StackServiceAction { namespace, service, action } => {
-            crate::swarm_stack::service_action(namespace, service, *action).await
+            super::swarm_stack::service_action(namespace, service, *action).await
         }
         SwarmOp::StackServiceLogs { namespace, service, tail } => {
-            crate::swarm_stack::service_logs(namespace, service, *tail).await
+            super::swarm_stack::service_logs(namespace, service, *tail).await
         }
-        SwarmOp::TaskStats {} => crate::swarm_stack::task_stats().await,
-        SwarmOp::Objects { kind } => crate::swarm_stack::objects(*kind).await,
+        SwarmOp::TaskStats {} => super::swarm_stack::task_stats().await,
+        SwarmOp::Objects { kind } => super::swarm_stack::objects(*kind).await,
         SwarmOp::ObjectCreate { kind, name, version, data } => {
-            crate::swarm_stack::object_create(*kind, name, *version, data).await
+            super::swarm_stack::object_create(*kind, name, *version, data).await
         }
-        SwarmOp::ObjectRemove { kind, docker_name } => crate::swarm_stack::object_remove(*kind, docker_name).await,
+        SwarmOp::ObjectRemove { kind, docker_name } => super::swarm_stack::object_remove(*kind, docker_name).await,
     }
 }
 

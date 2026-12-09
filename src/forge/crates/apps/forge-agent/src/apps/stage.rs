@@ -41,7 +41,7 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
         ArtifactRef::Image { .. } => return Err(AgentError::invalid("an image is not fetched into a folder")),
     };
 
-    if crate::self_update::read_nofollow(Path::new(&marker), 4096)
+    if crate::updates::self_update::read_nofollow(Path::new(&marker), 4096)
         .is_some_and(|m| String::from_utf8_lossy(&m).trim() == want)
     {
         return Ok(());
@@ -110,9 +110,10 @@ pub(crate) async fn stage(spec: &AppSpec, user: &str, a: &forge_catalog::deploy:
             // Hashed in 64 KiB chunks off the async runtime: memory stays
             // flat whatever the archive's size.
             let path = std::path::PathBuf::from(&file);
-            let hashed = tokio::task::spawn_blocking(move || crate::self_update::sha256_nofollow(&path, MAX_ARCHIVE))
-                .await
-                .map_err(|e| AgentError::failed(format!("hashing the archive stopped: {e}")))?;
+            let hashed =
+                tokio::task::spawn_blocking(move || crate::updates::self_update::sha256_nofollow(&path, MAX_ARCHIVE))
+                    .await
+                    .map_err(|e| AgentError::failed(format!("hashing the archive stopped: {e}")))?;
 
             let got = match hashed {
                 Ok((got, _)) => got,

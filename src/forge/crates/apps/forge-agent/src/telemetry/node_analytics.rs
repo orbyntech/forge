@@ -13,10 +13,10 @@ use forge_proto::messages::{AnalyticsAgentConfig, NodeMetrics, SpoolStatus};
 use rustls::ClientConfig;
 use tokio::sync::watch;
 
-use crate::container_telemetry::{TelemetryResponse, rows};
-use crate::log_listener::{self, Gate};
-use crate::spool::{FreeDisk, Limits, Spool, SpoolError, SystemFreeDisk};
-use crate::spool_upload::{self, MakeSink, Target, WorkerSink};
+use crate::telemetry::container_telemetry::{TelemetryResponse, rows};
+use crate::telemetry::log_listener::{self, Gate};
+use crate::telemetry::spool::{FreeDisk, Limits, Spool, SpoolError, SystemFreeDisk};
+use crate::telemetry::spool_upload::{self, MakeSink, Target, WorkerSink};
 
 /// Wall clock, epoch ms.
 #[must_use]
@@ -113,7 +113,11 @@ impl NodeAnalytics {
         ));
 
         // Syslog and GELF on the same addresses (D-188).
-        tokio::spawn(crate::node_receivers::run(self.spool.clone(), self.addrs.subscribe(), self.stop.subscribe()));
+        tokio::spawn(crate::telemetry::node_receivers::run(
+            self.spool.clone(),
+            self.addrs.subscribe(),
+            self.stop.subscribe(),
+        ));
         tokio::spawn(tick(self.spool.clone(), self.stop.subscribe()));
     }
 

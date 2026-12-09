@@ -14,8 +14,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use crate::container_telemetry::{Labels, Line, LogApps, Meta, Stream};
 use crate::error::{AgentError, AgentResult};
+use crate::telemetry::container_telemetry::{Labels, Line, LogApps, Meta, Stream};
 
 /// Where deployed service specs live on the node.
 const SPECS_DIR: &str = "/etc/forge/apps";
@@ -98,7 +98,7 @@ pub fn line_of(entry: &Value, units: &BTreeMap<String, String>) -> Option<Line> 
 #[must_use]
 pub fn wanted_units(dir: &std::path::Path, apps: &LogApps) -> BTreeMap<String, String> {
     let mut units = deployed_units(dir);
-    units.retain(|_, app| crate::container_telemetry::logs_wanted(app, apps));
+    units.retain(|_, app| crate::telemetry::container_telemetry::logs_wanted(app, apps));
 
     units
 }
@@ -255,9 +255,9 @@ mod tests {
         assert_eq!(units.len(), 1, "containers have no unit: {units:?}");
 
         let no_adopted = BTreeMap::new();
-        let marked = crate::container_telemetry::log_apps(Some(&["prod/api".to_owned()]), &no_adopted);
+        let marked = crate::telemetry::container_telemetry::log_apps(Some(&["prod/api".to_owned()]), &no_adopted);
         assert_eq!(wanted_units(dir.path(), &marked).len(), 1);
-        let none = crate::container_telemetry::log_apps(Some(&["prod/other".to_owned()]), &no_adopted);
+        let none = crate::telemetry::container_telemetry::log_apps(Some(&["prod/other".to_owned()]), &no_adopted);
         assert!(wanted_units(dir.path(), &none).is_empty(), "only marked services");
     }
 }

@@ -50,7 +50,7 @@ pub enum HelperRequest {
         spec: Box<forge_catalog::SiteSpec>,
     },
     Dns {
-        dns: crate::sites::DnsOp,
+        dns: crate::fabric::sites::DnsOp,
     },
     Ingress {
         ingress: forge_catalog::ingress::IngressOp,
@@ -61,14 +61,14 @@ pub enum HelperRequest {
     /// File explorer operation (confined and policy-checked in `crate::files`).
     /// Install a new agent + helper (issue #4); see `self_update`.
     UpdateAgent {
-        update: crate::self_update::UpdateSpec,
+        update: crate::updates::self_update::UpdateSpec,
     },
     /// The new agent reconnected: keep it (clears the rollback marker).
     ConfirmUpdate {},
     Files {
         files: forge_core::files::FileOp,
     },
-    /// Compose stack (`crate::stacks`; issue #7).
+    /// Compose stack (`crate::stacks::compose`; issue #7).
     Stack {
         stack: forge_catalog::stacks::StackOp,
     },
@@ -76,11 +76,11 @@ pub enum HelperRequest {
     DockerTls {
         docker_tls: forge_catalog::docker_tls::DockerTlsOp,
     },
-    /// Docker Swarm membership and nodes (`crate::swarm`, D-154).
+    /// Docker Swarm membership and nodes (`crate::stacks::swarm`, D-154).
     Swarm {
         swarm: forge_catalog::swarm::SwarmOp,
     },
-    /// Docker images, volumes and networks (`crate::docker_ops`, D-157).
+    /// Docker images, volumes and networks (`crate::apps::docker_ops`, D-157).
     Docker {
         docker: forge_catalog::docker_ops::DockerOp,
     },
@@ -109,16 +109,16 @@ pub enum HelperRequest {
     /// agent asks on its own, at the check's period, so this is allowed
     /// without a signed command: it names a check, never a command.
     HealthCheck {
-        check: crate::health_exec::CheckRef,
+        check: crate::health::exec::CheckRef,
     },
-    /// Logs and samples of every Docker container (`crate::container_telemetry`).
+    /// Logs and samples of every Docker container (`crate::telemetry::container_telemetry`).
     /// Read-only and limited to collection on/off, the exclude list and the
     /// acknowledgement of a batch, so the agent may ask without a signed
     /// command: what it reads goes to Forge through the agent anyway.
     ContainerTelemetry {
-        telemetry: crate::container_telemetry::TelemetryRequest,
+        telemetry: crate::telemetry::container_telemetry::TelemetryRequest,
     },
-    /// The node's compose containers by stack (`crate::stacks::states`):
+    /// The node's compose containers by stack (`crate::stacks::compose::states`):
     /// read-only, and Forge learns the same rows from every deploy, so the
     /// agent may ask without a signed command.
     StackStates {},
@@ -143,7 +143,7 @@ pub enum HelperRequest {
     },
     /// End a process (tree) or change its priority (D-080).
     Process {
-        process: crate::processes::ProcessOp,
+        process: crate::telemetry::processes::ProcessOp,
     },
     /// The fleet's names in the hosts file (D-084).
     Names {
@@ -467,11 +467,11 @@ impl HelperRequest {
                 Ok(req)
             }
             Self::Names { suffix, entries, records, .. } => {
-                crate::host_names::check_list(suffix, entries)
+                crate::fabric::host_names::check_list(suffix, entries)
                     .map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
 
                 if let Some(r) = records {
-                    crate::host_names::check_records(suffix, r)
+                    crate::fabric::host_names::check_records(suffix, r)
                         .map_err(|e| AgentError::invalid(format!("rejected: {e}")))?;
                 }
 
@@ -586,7 +586,7 @@ impl HelperRequest {
                     .map_err(|e| AgentError::invalid(format!("invalid ingress operation: {e}")))?,
             },
             C::AgentUpdate(u) => {
-                let update = crate::self_update::UpdateSpec {
+                let update = crate::updates::self_update::UpdateSpec {
                     version: u.version.clone(),
                     download_base: u.download_base.clone(),
                     arch: u.arch.clone(),
@@ -594,7 +594,7 @@ impl HelperRequest {
                     helper_sha256: u.helper_sha256.clone(),
                     allow_downgrade: u.allow_downgrade,
                 };
-                crate::self_update::validate(&update)?;
+                crate::updates::self_update::validate(&update)?;
                 Self::UpdateAgent { update }
             }
             C::FileAction(f) => Self::Files {
@@ -618,7 +618,7 @@ impl HelperRequest {
                     .map_err(|e| AgentError::invalid(format!("invalid swarm operation: {e}")))?,
             },
             C::TerminalAccount(t) => Self::TerminalAccount { name: t.name.clone(), sudo: t.sudo },
-            C::ProcessAction(p) => Self::Process { process: crate::processes::ProcessOp::from_wire(p)? },
+            C::ProcessAction(p) => Self::Process { process: crate::telemetry::processes::ProcessOp::from_wire(p)? },
             C::HostNames(h) => Self::Names {
                 suffix: h.suffix.clone(),
                 entries: serde_json::from_str(&h.entries_json)
@@ -778,7 +778,7 @@ pub async fn call(req: &HelperRequest, timeout: std::time::Duration) -> HelperRe
                             crate::progress::push(&l);
                         }
                     });
-                    let r = tokio::time::timeout(timeout, crate::recipes::run(&v, Some(&tx))).await;
+                    let r = tokio::time::timeout(timeout, crate::apps::recipes::run(&v, Some(&tx))).await;
                     drop(tx);
                     let _ = forward.await;
                     r.unwrap_or_else(|_| HelperResponse::failed("package action timed out"))
@@ -797,7 +797,7 @@ pub async fn call(req: &HelperRequest, timeout: std::time::Duration) -> HelperRe
         }
         HelperRequest::Process { process } => {
             let op = process.clone();
-            let run = tokio::task::spawn_blocking(move || crate::processes::run(&op));
+            let run = tokio::task::spawn_blocking(move || crate::telemetry::processes::run(&op));
             match tokio::time::timeout(timeout, run).await {
                 Ok(Ok(Ok(d))) => {
                     HelperResponse { ok: true, state: None, error: None, output: None, details: None, data: Some(d) }
@@ -810,8 +810,11 @@ pub async fn call(req: &HelperRequest, timeout: std::time::Duration) -> HelperRe
         // DNS records feed forge-dns, which runs on Linux nodes only, so
         // Windows writes the hosts file and ignores them.
         HelperRequest::Names { suffix, entries, containers, .. } => {
-            match tokio::time::timeout(timeout, crate::host_names::apply(suffix.clone(), entries.clone(), *containers))
-                .await
+            match tokio::time::timeout(
+                timeout,
+                crate::fabric::host_names::apply(suffix.clone(), entries.clone(), *containers),
+            )
+            .await
             {
                 Ok(Ok(d)) => {
                     HelperResponse { ok: true, state: None, error: None, output: None, details: None, data: Some(d) }

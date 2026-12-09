@@ -628,20 +628,20 @@ mod collector {
                 return;
             }
 
-            let Some(bridge) = crate::docker_ops::bridge().await.filter(|b| b.gateway == gw) else { return };
+            let Some(bridge) = crate::apps::docker_ops::bridge().await.filter(|b| b.gateway == gw) else { return };
             let first = last.is_none_or(|(at_gw, _)| at_gw != gateway);
 
             // The Seq/OTLP listener, and the syslog and GELF receivers (D-188).
             let ports = [
-                ("tcp", crate::log_listener::PORT),
-                ("tcp", crate::node_receivers::SYSLOG_PORT),
-                ("udp", crate::node_receivers::SYSLOG_PORT),
-                ("tcp", crate::node_receivers::GELF_PORT),
-                ("udp", crate::node_receivers::GELF_PORT),
+                ("tcp", crate::telemetry::log_listener::PORT),
+                ("tcp", crate::telemetry::node_receivers::SYSLOG_PORT),
+                ("udp", crate::telemetry::node_receivers::SYSLOG_PORT),
+                ("tcp", crate::telemetry::node_receivers::GELF_PORT),
+                ("udp", crate::telemetry::node_receivers::GELF_PORT),
             ];
 
             for (proto, port) in ports {
-                match crate::host_firewall::allow_to(&bridge, proto, port).await {
+                match crate::fabric::host_firewall::allow_to(&bridge, proto, port).await {
                     Ok(true) => {
                         tracing::info!(%gw, proto, port, "opened a node log port to containers in the host firewall")
                     }
@@ -730,8 +730,8 @@ mod collector {
             let Ok(data) = data else { return };
             let dir = self.dir.clone();
             let r = tokio::task::spawn_blocking(move || {
-                crate::self_update::ensure_private_dir(&dir)?;
-                crate::self_update::write_nofollow(&dir.join(CURSOR_FILE), &data)
+                crate::updates::self_update::ensure_private_dir(&dir)?;
+                crate::updates::self_update::write_nofollow(&dir.join(CURSOR_FILE), &data)
             })
             .await;
 
@@ -757,13 +757,13 @@ mod collector {
             let (file_push, dir) = (self.clone(), self.dir.clone());
             let (file_apps, journal_apps) = (apps.clone(), apps.clone());
             side.spawn(async move {
-                crate::file_tail::run(dir, file_apps, move |l| {
+                crate::telemetry::file_tail::run(dir, file_apps, move |l| {
                     file_push.with(|s| s.buffer.push(l));
                 })
                 .await;
             });
             side.spawn(async move {
-                crate::journal_follow::run(
+                crate::telemetry::journal_follow::run(
                     journal_apps,
                     move |l| {
                         push_to.with(|s| s.buffer.push(l));
@@ -999,7 +999,7 @@ mod collector {
     }
 
     fn load_cursors(dir: &Path) -> Cursors {
-        crate::self_update::read_nofollow(&dir.join(CURSOR_FILE), MAX_CURSOR_FILE)
+        crate::updates::self_update::read_nofollow(&dir.join(CURSOR_FILE), MAX_CURSOR_FILE)
             .and_then(|raw| serde_json::from_slice(&raw).ok())
             .unwrap_or_default()
     }

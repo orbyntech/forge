@@ -126,13 +126,13 @@ pub async fn deploy(part: &SwarmStackPart) -> AgentResult<Value> {
     let write_dir = dir.clone();
     let write_file = file.clone();
     tokio::task::spawn_blocking(move || {
-        crate::stacks::ensure_dir_in(SWARM_STACKS_DIR, &write_dir)?;
+        crate::stacks::compose::ensure_dir_in(SWARM_STACKS_DIR, &write_dir)?;
         crate::private_file::write_private(std::path::Path::new(&write_file), &yaml)
     })
     .await??;
 
     let args = ["stack", "deploy", "--prune", "--with-registry-auth", "--resolve-image", "always", "-c", &file, &ns];
-    crate::stacks::run("docker", &args, DEPLOY)
+    crate::stacks::compose::run("docker", &args, DEPLOY)
         .await
         .map_err(|e| e.map_text(|t| t.replace("docker compose failed", "docker stack deploy failed")))?;
 
@@ -143,7 +143,7 @@ pub async fn deploy(part: &SwarmStackPart) -> AgentResult<Value> {
 pub async fn remove(namespace: &str) -> AgentResult<Value> {
     let services = list_services(namespace).await?;
     if services.as_array().is_some_and(|a| !a.is_empty()) {
-        crate::stacks::run("docker", &["stack", "rm", namespace], DEPLOY)
+        crate::stacks::compose::run("docker", &["stack", "rm", namespace], DEPLOY)
             .await
             .map_err(|e| e.map_text(|t| t.replace("docker compose failed", "docker stack rm failed")))?;
     }
@@ -202,7 +202,7 @@ pub(crate) fn stack_status(namespace: &str, services: &Value, tasks: &Value, sha
         let docker_name = svc["Spec"]["Name"].as_str().unwrap_or_default();
         let svc_tasks =
             Value::Array(tasks.as_array().into_iter().flatten().filter(|t| t["ServiceID"] == id).cloned().collect());
-        let st = crate::swarm::status_from(svc, &svc_tasks);
+        let st = crate::stacks::swarm::status_from(svc, &svc_tasks);
         let mut task_list = st.tasks;
         task_list.sort_by(|a, b| {
             (b.desired_state == "running").cmp(&(a.desired_state == "running")).then(b.updated_at.cmp(&a.updated_at))

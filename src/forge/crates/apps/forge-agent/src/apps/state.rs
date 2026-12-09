@@ -24,7 +24,7 @@ pub async fn run(action: &str, spec: &AppSpec, tail: u32, registry_auth: Option<
 /// Forge did not create; those rows let the server follow an adopted
 /// container (D-180) by `name`.
 pub async fn app_states() -> AgentResult<Value> {
-    let list = crate::docker_ops::get("/containers/json?all=1").await?;
+    let list = crate::apps::docker_ops::get("/containers/json?all=1").await?;
 
     Ok(group_app_states(&list))
 }

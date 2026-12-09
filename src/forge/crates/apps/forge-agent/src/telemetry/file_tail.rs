@@ -22,7 +22,7 @@ use std::time::Duration;
 use forge_catalog::AppSpec;
 use serde::{Deserialize, Serialize};
 
-use crate::container_telemetry::{Labels, Line, LogApps, Meta, Stream};
+use crate::telemetry::container_telemetry::{Labels, Line, LogApps, Meta, Stream};
 
 /// Where deployed service specs live on the node.
 const SPECS_DIR: &str = "/etc/forge/apps";
@@ -130,7 +130,9 @@ fn all_targets(apps: &LogApps) -> Vec<Target> {
 
             if let Ok(spec) = serde_json::from_str::<AppSpec>(&text) {
                 out.extend(
-                    targets_of(&spec).into_iter().filter(|t| crate::container_telemetry::logs_wanted(&t.app, apps)),
+                    targets_of(&spec)
+                        .into_iter()
+                        .filter(|t| crate::telemetry::container_telemetry::logs_wanted(&t.app, apps)),
                 );
             }
         }
@@ -361,7 +363,7 @@ fn rescan(
 }
 
 fn line_for(path: &Path, target: &Target, line: String) -> Line {
-    let now_ns = crate::log_listener::now_ms().saturating_mul(1_000_000);
+    let now_ns = crate::telemetry::log_listener::now_ms().saturating_mul(1_000_000);
 
     Line {
         container: Meta {

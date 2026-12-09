@@ -83,7 +83,7 @@ pub async fn bridge_gateway() -> Option<std::net::Ipv4Addr> {
 
 /// The default bridge network: its interface (`docker0` unless Docker was
 /// configured otherwise) and private IPv4 gateway. `None` without Docker.
-pub async fn bridge() -> Option<crate::host_firewall::Bridge> {
+pub async fn bridge() -> Option<crate::fabric::host_firewall::Bridge> {
     if !Path::new(SOCKET).exists() {
         return None;
     }
@@ -95,7 +95,7 @@ pub async fn bridge() -> Option<crate::host_firewall::Bridge> {
 
 /// [`bridge`] from Docker's `/networks/bridge` answer.
 #[must_use]
-pub fn bridge_of(v: &Value) -> Option<crate::host_firewall::Bridge> {
+pub fn bridge_of(v: &Value) -> Option<crate::fabric::host_firewall::Bridge> {
     let gateway = v
         .pointer("/IPAM/Config")?
         .as_array()?
@@ -113,7 +113,7 @@ pub fn bridge_of(v: &Value) -> Option<crate::host_firewall::Bridge> {
         .unwrap_or("docker0")
         .to_owned();
 
-    Some(crate::host_firewall::Bridge { iface, gateway })
+    Some(crate::fabric::host_firewall::Bridge { iface, gateway })
 }
 
 pub(crate) async fn get(path: &str) -> AgentResult<Value> {

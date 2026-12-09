@@ -181,7 +181,7 @@ impl Sampler {
         self.last_top = Some(Instant::now());
 
         // A scan that panicked sends no list this minute, as an empty scan would.
-        tokio::task::spawn_blocking(|| crate::processes::top(TOP_N)).await.unwrap_or_else(|e| {
+        tokio::task::spawn_blocking(|| crate::telemetry::processes::top(TOP_N)).await.unwrap_or_else(|e| {
             tracing::warn!(error = %e, "the process scan failed");
             Vec::new()
         })
@@ -196,7 +196,7 @@ fn route_traffic() -> Vec<forge_proto::messages::SiteTraffic> {
         reason = "clamped to non-negative; whole bytes per second for display"
     )]
     let b = |x: f64| x.max(0.0).round() as u64;
-    crate::ingress::traffic_snapshot()
+    crate::fabric::ingress::traffic_snapshot()
         .unwrap_or_default()
         .into_iter()
         .take(500)

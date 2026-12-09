@@ -15,14 +15,16 @@ const UNIT: &str = "forge-dns";
 /// The environment file for listening on `mesh_ip`.
 #[must_use]
 pub fn env_text(mesh_ip: Ipv4Addr) -> String {
-    let file = crate::host_names::records_path();
+    let file = crate::fabric::host_names::records_path();
 
     format!("FORGE_DNS_FILE={}\nFORGE_DNS_ARGS=--listen {mesh_ip}:53\n", file.display())
 }
 
 /// The zones of the node's `names.json` (cluster zone and reverse zones).
 async fn zones() -> Vec<String> {
-    let Ok(text) = tokio::fs::read_to_string(crate::host_names::records_path()).await else { return Vec::new() };
+    let Ok(text) = tokio::fs::read_to_string(crate::fabric::host_names::records_path()).await else {
+        return Vec::new();
+    };
 
     serde_json::from_str::<forge_catalog::names::Records>(&text).map(|r| r.zones).unwrap_or_default()
 }
@@ -55,7 +57,7 @@ pub async fn configure(iface: &str, mesh_ip: Ipv4Addr) -> String {
         return format!("error: {e}");
     }
 
-    if !crate::host_names::records_path().exists() {
+    if !crate::fabric::host_names::records_path().exists() {
         return "waiting for names".into();
     }
 
@@ -151,7 +153,7 @@ pub async fn remove(iface: &str) {
         let _ = run("resolvectl", &["revert", iface]).await;
     }
 
-    for p in [Path::new(ENV_FILE).to_path_buf(), crate::host_names::records_path()] {
+    for p in [Path::new(ENV_FILE).to_path_buf(), crate::fabric::host_names::records_path()] {
         if let Err(e) = tokio::fs::remove_file(&p).await
             && e.kind() != std::io::ErrorKind::NotFound
         {

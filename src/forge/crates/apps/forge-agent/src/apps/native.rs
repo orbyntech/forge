@@ -29,21 +29,21 @@ pub(crate) async fn write_native(spec: &AppSpec) -> AgentResult<String> {
 /// without the values, with [`DIR_ENV`](forge_catalog::secret_files::DIR_ENV)
 /// pointing at the folder.
 pub(crate) async fn native_files(spec: &AppSpec, user: &str) -> AgentResult<AppSpec> {
-    let dir = crate::secret_files::dir_of(spec);
+    let dir = crate::apps::secret_files::dir_of(spec);
     let mut out = spec.clone();
     out.files.clear();
 
     if spec.files.is_empty() {
-        crate::secret_files::remove(&dir)?;
+        crate::apps::secret_files::remove(&dir)?;
 
         return Ok(out);
     }
 
     let a = account(user).await.ok_or_else(|| AgentError::not_found(format!("account {user} not found")))?;
     let files = spec.files.clone();
-    let reader = crate::secret_files::Reader::Native { uid: a.uid, gid: a.gid };
+    let reader = crate::apps::secret_files::Reader::Native { uid: a.uid, gid: a.gid };
     let target = dir.clone();
-    tokio::task::spawn_blocking(move || crate::secret_files::sync(&target, &files, reader))
+    tokio::task::spawn_blocking(move || crate::apps::secret_files::sync(&target, &files, reader))
         .await
         .map_err(AgentError::from)??;
     out.env.push((forge_catalog::secret_files::DIR_ENV.to_owned(), dir.to_string_lossy().into_owned()));
@@ -210,7 +210,7 @@ pub(crate) async fn native(action: &str, spec: &AppSpec, tail: u32) -> AgentResu
 
             let _ = std::fs::remove_file(spec_path(spec));
 
-            if let Err(e) = crate::secret_files::remove(&crate::secret_files::dir_of(spec)) {
+            if let Err(e) = crate::apps::secret_files::remove(&crate::apps::secret_files::dir_of(spec)) {
                 tracing::warn!(app = %spec.key(), error = %e, "secret files left in place");
             }
 
@@ -238,7 +238,7 @@ pub(crate) async fn native(action: &str, spec: &AppSpec, tail: u32) -> AgentResu
 
             let _ = std::fs::remove_file(spec_path(spec));
 
-            if let Err(e) = crate::secret_files::remove(&crate::secret_files::dir_of(spec)) {
+            if let Err(e) = crate::apps::secret_files::remove(&crate::apps::secret_files::dir_of(spec)) {
                 tracing::warn!(app = %spec.key(), error = %e, "secret files left in place");
             }
 

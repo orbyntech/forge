@@ -32,7 +32,7 @@ fn respond(r: &HelperResponse) {
 async fn capabilities(container_exec: bool) -> HelperResponse {
     let caps = forge_agent::helper::HelperCapabilities {
         container_exec,
-        self_update: forge_agent::self_update::capability().await,
+        self_update: forge_agent::updates::self_update::capability().await,
         docker_version: docker_version().await,
         log_listener_blocked: listener_blocked().await,
     };
@@ -43,7 +43,7 @@ async fn capabilities(container_exec: bool) -> HelperResponse {
 /// retries the cluster container network when it changes).
 #[cfg(unix)]
 async fn docker_version() -> Option<String> {
-    forge_agent::docker_ops::engine_version().await
+    forge_agent::apps::docker_ops::engine_version().await
 }
 
 #[cfg(not(unix))]
@@ -54,9 +54,9 @@ async fn docker_version() -> Option<String> {
 /// Whether the host firewall keeps containers from the log listener.
 #[cfg(unix)]
 async fn listener_blocked() -> Option<String> {
-    let bridge = forge_agent::docker_ops::bridge().await?;
+    let bridge = forge_agent::apps::docker_ops::bridge().await?;
 
-    forge_agent::host_firewall::problem(&bridge, forge_agent::log_listener::PORT).await
+    forge_agent::fabric::host_firewall::problem(&bridge, forge_agent::telemetry::log_listener::PORT).await
 }
 
 #[cfg(not(unix))]
@@ -139,10 +139,10 @@ static AGENT_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock:
 /// What a request handler shares with the others of this helper run.
 #[derive(Clone)]
 struct Ctx {
-    health: std::sync::Arc<forge_agent::health_exec::Runner>,
+    health: std::sync::Arc<forge_agent::health::exec::Runner>,
     /// Container logs and samples (`serve` only).
     #[cfg(unix)]
-    containers: Option<forge_agent::container_telemetry::Collector>,
+    containers: Option<forge_agent::telemetry::container_telemetry::Collector>,
 }
 
 async fn handle(
@@ -182,11 +182,11 @@ async fn handle(
 
             // The command checks the helper may run follow what is deployed (D-111).
             if r.ok {
-                let (dir, now_ms) = (forge_agent::health_exec::state_dir(), SystemClock.now().0);
+                let (dir, now_ms) = (forge_agent::health::exec::state_dir(), SystemClock.now().0);
 
                 // Best effort and logged inside: it never fails the app action.
                 let _ = tokio::task::spawn_blocking(move || {
-                    forge_agent::health_exec::on_app_action(&dir, &action, &spec, now_ms);
+                    forge_agent::health::exec::on_app_action(&dir, &action, &spec, now_ms);
                 })
                 .await;
             }
@@ -194,9 +194,9 @@ async fn handle(
             r
         }
         HelperRequest::HealthPolicy { health: policy, issued_at_ms } => {
-            let at = forge_agent::health_exec::Times { issued_at_ms, now_ms: SystemClock.now().0 };
+            let at = forge_agent::health::exec::Times { issued_at_ms, now_ms: SystemClock.now().0 };
             let stored = tokio::task::spawn_blocking(move || {
-                forge_agent::health_exec::store(&forge_agent::health_exec::state_dir(), &policy, at)
+                forge_agent::health::exec::store(&forge_agent::health::exec::state_dir(), &policy, at)
             })
             .await;
 
@@ -209,22 +209,22 @@ async fn handle(
         HelperRequest::HealthCheck { check } => {
             data(serde_json::to_value(health.run(&check).await).map_err(AgentError::from))
         }
-        HelperRequest::Site { action, spec } => data(forge_agent::sites::site_action(&action, &spec).await),
-        HelperRequest::Dns { dns } => data(forge_agent::sites::dns_action(&dns).await),
-        HelperRequest::Ingress { ingress } => data(forge_agent::ingress::run_op(&ingress).await),
+        HelperRequest::Site { action, spec } => data(forge_agent::fabric::sites::site_action(&action, &spec).await),
+        HelperRequest::Dns { dns } => data(forge_agent::fabric::sites::dns_action(&dns).await),
+        HelperRequest::Ingress { ingress } => data(forge_agent::fabric::ingress::run_op(&ingress).await),
         // A refusal code travels in `data` (`executor::refusal_code`).
-        HelperRequest::Fabric { fabric } => match forge_agent::fabric::run_op(&fabric).await {
+        HelperRequest::Fabric { fabric } => match forge_agent::fabric::mesh::run_op(&fabric).await {
             Ok(v) => ok_data(v),
             Err(e) => e.into_response(),
         },
         HelperRequest::Names { suffix, entries, containers, records } => {
-            let r = forge_agent::host_names::apply(suffix, entries, containers).await;
+            let r = forge_agent::fabric::host_names::apply(suffix, entries, containers).await;
 
             match (r, records) {
-                (Ok(mut v), Some(rec)) => match forge_agent::host_names::write_records(&rec).await {
+                (Ok(mut v), Some(rec)) => match forge_agent::fabric::host_names::write_records(&rec).await {
                     Ok(()) => {
                         #[cfg(unix)]
-                        forge_agent::fabric::dns::on_records_written().await;
+                        forge_agent::fabric::mesh::dns::on_records_written().await;
 
                         v["records"] = serde_json::json!(rec.records.len());
                         ok_data(v)
@@ -237,16 +237,16 @@ async fn handle(
         HelperRequest::Files { files } => data(forge_agent::files::run_async(files).await),
         HelperRequest::UpdateAgent { update } => {
             let dir = agent_dir();
-            match tokio::task::spawn_blocking(move || forge_agent::self_update::apply(&update, &dir)).await {
+            match tokio::task::spawn_blocking(move || forge_agent::updates::self_update::apply(&update, &dir)).await {
                 Ok(Ok(v)) => ok_data(v),
                 // A refusal code travels in `data` (`executor::refusal_code`).
                 Ok(Err(e)) => e.into_response(),
                 Err(e) => HelperResponse::failed(e.to_string()),
             }
         }
-        HelperRequest::ConfirmUpdate {} => data(forge_agent::self_update::confirm(&agent_dir())),
+        HelperRequest::ConfirmUpdate {} => data(forge_agent::updates::self_update::confirm(&agent_dir())),
         #[cfg(unix)]
-        HelperRequest::Stack { stack } => data(forge_agent::stacks::run_op(&stack).await),
+        HelperRequest::Stack { stack } => data(forge_agent::stacks::compose::run_op(&stack).await),
         #[cfg(not(unix))]
         HelperRequest::Stack { .. } => HelperResponse::failed("compose stacks need a Linux node"),
         #[cfg(unix)]
@@ -254,11 +254,11 @@ async fn handle(
         #[cfg(not(unix))]
         HelperRequest::DockerTls { .. } => HelperResponse::failed("the Docker TLS endpoint needs a Linux node"),
         #[cfg(unix)]
-        HelperRequest::Docker { docker } => data(forge_agent::docker_ops::run(&docker).await),
+        HelperRequest::Docker { docker } => data(forge_agent::apps::docker_ops::run(&docker).await),
         #[cfg(not(unix))]
         HelperRequest::Docker { .. } => HelperResponse::failed("Docker resources need a Linux node"),
         #[cfg(unix)]
-        HelperRequest::Swarm { swarm } => data(forge_agent::swarm::run(&swarm).await),
+        HelperRequest::Swarm { swarm } => data(forge_agent::stacks::swarm::run(&swarm).await),
         #[cfg(not(unix))]
         HelperRequest::Swarm { .. } => HelperResponse::failed("Docker Swarm needs a Linux node"),
         #[cfg(unix)]
@@ -272,7 +272,7 @@ async fn handle(
             HelperResponse::failed("terminal accounts need a Linux node")
         }
         HelperRequest::Process { process } => data(
-            tokio::task::spawn_blocking(move || forge_agent::processes::run(&process))
+            tokio::task::spawn_blocking(move || forge_agent::telemetry::processes::run(&process))
                 .await
                 .unwrap_or_else(|e| Err(e.into())),
         ),
@@ -292,7 +292,7 @@ async fn handle(
             None => HelperResponse::failed("container telemetry needs `forge-agent-helper serve`"),
         },
         #[cfg(unix)]
-        HelperRequest::StackStates {} => data(forge_agent::stacks::states().await),
+        HelperRequest::StackStates {} => data(forge_agent::stacks::compose::states().await),
         #[cfg(not(unix))]
         HelperRequest::StackStates {} => HelperResponse::failed("compose stacks need a Linux node"),
         #[cfg(unix)]
@@ -327,7 +327,7 @@ async fn package_request(
     progress: Option<&tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> HelperResponse {
     match forge_catalog::validate(package, version, action, params) {
-        Ok(v) => forge_agent::recipes::run(&v, progress).await,
+        Ok(v) => forge_agent::apps::recipes::run(&v, progress).await,
         Err(e) => HelperResponse::failed(e),
     }
 }
@@ -430,10 +430,10 @@ async fn serve(agent_dir: &str) -> std::io::Result<()> {
         let dir = std::path::PathBuf::from(agent_dir);
 
         // Logged inside; nothing else to do here either way.
-        let _ = tokio::task::spawn_blocking(move || forge_agent::self_update::recover(&dir)).await;
+        let _ = tokio::task::spawn_blocking(move || forge_agent::updates::self_update::recover(&dir)).await;
     }
 
-    tokio::spawn(forge_agent::self_update::watchdog(std::path::PathBuf::from(agent_dir)));
+    tokio::spawn(forge_agent::updates::self_update::watchdog(std::path::PathBuf::from(agent_dir)));
     let (agent_uid, agent_gid) = (meta.uid(), meta.gid());
 
     // Forge's command key and this node's id, pinned in the helper's
@@ -460,7 +460,7 @@ async fn serve(agent_dir: &str) -> std::io::Result<()> {
     }
 
     // Command health checks: who runs now and what could not be ended (D-111).
-    let health = std::sync::Arc::new(forge_agent::health_exec::Runner::new(forge_agent::health_exec::state_dir()));
+    let health = std::sync::Arc::new(forge_agent::health::exec::Runner::new(forge_agent::health::exec::state_dir()));
 
     // Container shells of this run, counted for the per-node limit (D-114).
     let shells = forge_agent::container_exec::ShellCount::default();
@@ -468,7 +468,7 @@ async fn serve(agent_dir: &str) -> std::io::Result<()> {
     // Logs and samples of every container; cursors in the root-only folder.
     let ctx = Ctx {
         health,
-        containers: Some(forge_agent::container_telemetry::Collector::new(
+        containers: Some(forge_agent::telemetry::container_telemetry::Collector::new(
             std::path::Path::new(forge_agent::docker::SOCKET),
             &helper_trust::state_dir(),
         )),
@@ -603,7 +603,7 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("health-worker") {
         // One command health check as a native app's account (D-111);
         // started by the helper itself with the app's uid and gid.
-        std::process::exit(forge_agent::health_exec::worker_main(&args[2..]));
+        std::process::exit(forge_agent::health::exec::worker_main(&args[2..]));
     }
     #[cfg(unix)]
     if args.get(1).map(String::as_str) == Some("supervise") {
@@ -710,7 +710,7 @@ fn main() {
         }
     };
 
-    let health = std::sync::Arc::new(forge_agent::health_exec::Runner::new(forge_agent::health_exec::state_dir()));
+    let health = std::sync::Arc::new(forge_agent::health::exec::Runner::new(forge_agent::health::exec::state_dir()));
     let ctx = Ctx {
         health,
         #[cfg(unix)]

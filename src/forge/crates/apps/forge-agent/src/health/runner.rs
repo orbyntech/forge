@@ -23,7 +23,7 @@ pub struct Runner {
     /// The background loop was started (once).
     pub(crate) started: Arc<std::sync::atomic::AtomicBool>,
     /// Vault-backed header values, held in memory only (D-111).
-    pub(crate) secrets: crate::health_secrets::Secrets,
+    pub(crate) secrets: crate::health::secrets::Secrets,
 }
 
 impl Runner {
@@ -120,10 +120,10 @@ impl Runner {
     }
 
     /// One attempt of a configured check.
-    pub(crate) async fn attempt(&self, d: &Descriptor, purpose: Purpose, c: &Check) -> crate::health_probe::Outcome {
+    pub(crate) async fn attempt(&self, d: &Descriptor, purpose: Purpose, c: &Check) -> crate::health::probe::Outcome {
         use forge_catalog::health::Probe;
         let timeout = Duration::from_secs(u64::from(c.timeout_secs));
-        let none: &[crate::health_secrets::ResolvedHeader] = &[];
+        let none: &[crate::health::secrets::ResolvedHeader] = &[];
 
         let secrets = match &c.probe {
             Probe::Exec(_) | Probe::Shell(_) => return command_check(d, purpose, c, timeout).await,
@@ -148,7 +148,7 @@ impl Runner {
 
         let secrets = secrets.as_ref().map_or(none, |s| s.as_slice());
 
-        crate::health_probe::run(&c.probe, timeout, crate::health_probe::Context { fleet: &d.fleet, secrets }).await
+        crate::health::probe::run(&c.probe, timeout, crate::health::probe::Context { fleet: &d.fleet, secrets }).await
     }
 
     pub(crate) fn note_generation(&self, d: &Descriptor, generation: &str) {
@@ -249,7 +249,7 @@ impl Runner {
         d: &Descriptor,
         purpose: Purpose,
         c: &Check,
-        o: crate::health_probe::Outcome,
+        o: crate::health::probe::Outcome,
     ) {
         let generation = self.generation(d).map(|(g, _)| g).unwrap_or_default();
         let t = Thresholds { failures: c.failure_threshold, successes: c.success_threshold.max(1) };
@@ -257,14 +257,14 @@ impl Runner {
         let e = map.entry(key_of(d, purpose, &c.name)).or_insert_with(Tracked::new);
         e.fresh_for = fresh_for(c);
         e.revision = d.revision;
-        use crate::health_probe::{Unknown, Verdict};
+        use crate::health::probe::{Unknown, Verdict};
         let throttled = o.verdict == Verdict::Unknown && o.unknown == Unknown::Throttled;
         e.throttled = if throttled { e.throttled.saturating_add(1) } else { 0 };
 
         // No free place several periods in a row is a failed attempt: the
         // check did not answer in time, whatever the reason.
         let o = if throttled && e.throttled >= MAX_THROTTLED {
-            crate::health_probe::Outcome::fail(
+            crate::health::probe::Outcome::fail(
                 "timeout",
                 format!("not run for {} periods in a row: {}", e.throttled, o.detail),
             )

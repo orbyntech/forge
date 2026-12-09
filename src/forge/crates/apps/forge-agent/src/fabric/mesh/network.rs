@@ -12,8 +12,8 @@ use forge_proto::messages::RefusalCode;
 use serde_json::{Value, json};
 
 use super::run;
+use crate::apps::docker_ops::{call, enc, get};
 use crate::docker::SOCKET;
-use crate::docker_ops::{call, enc, get};
 use crate::error::{AgentError, AgentResult};
 use crate::executor::CommandError;
 

@@ -45,7 +45,7 @@ pub struct Agent {
     /// Background operations still running, by operation id (for cancel).
     running: Arc<std::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>>,
     started: Instant,
-    sampler: crate::metrics::Sampler,
+    sampler: crate::telemetry::metrics::Sampler,
     /// Default health checks of the apps deployed here.
     health: crate::health::Runner,
     /// Container shells this agent holds open (D-114).
@@ -63,7 +63,7 @@ pub struct Agent {
     app_push: (u64, Option<Instant>),
     /// Spool, local log listener and uploader (D-142); `None` when the
     /// spool folder cannot be opened (the agent then runs without it).
-    analytics: Option<crate::node_analytics::NodeAnalytics>,
+    analytics: Option<crate::telemetry::node_analytics::NodeAnalytics>,
     /// The control-plane keys this agent pins (D-167); empty for an agent
     /// enrolled before, which checks the CA and host name until Forge
     /// announces its keys over that link.
@@ -76,7 +76,7 @@ pub struct Agent {
 impl Agent {
     /// A self-update is waiting for this agent to confirm it (issue #4).
     fn paths_marker_exists(&self) -> bool {
-        crate::self_update::marker(&self.paths.dir).exists()
+        crate::updates::self_update::marker(&self.paths.dir).exists()
     }
 
     /// Loads an enrolled agent from its state directory.
@@ -123,7 +123,7 @@ impl Agent {
         let analytics_url = config.analytics_url.clone();
 
         let analytics = match identity.server_id.parse::<uuid::Uuid>() {
-            Ok(node) => match crate::node_analytics::NodeAnalytics::open(
+            Ok(node) => match crate::telemetry::node_analytics::NodeAnalytics::open(
                 &paths.dir.join("spool"),
                 node,
                 analytics_url,
@@ -157,9 +157,9 @@ impl Agent {
             pending_results: Vec::new(),
             started: Instant::now(),
             sampler: if config.top_processes {
-                crate::metrics::Sampler::new()
+                crate::telemetry::metrics::Sampler::new()
             } else {
-                crate::metrics::Sampler::without_top_processes()
+                crate::telemetry::metrics::Sampler::without_top_processes()
             },
             health: crate::health::Runner::default(),
             exec_shells: crate::container_exec::ShellCount::default(),
@@ -189,7 +189,7 @@ impl Agent {
         let (stack_states, stack_hash) = self.poll_stack_states().await.unzip();
         let (app_states, app_hash) = self.poll_app_states().await.unzip();
         let mut metrics = self.sampler.sample().await;
-        let now = crate::node_analytics::now_ms();
+        let now = crate::telemetry::node_analytics::now_ms();
 
         if let Some(a) = &mut self.analytics {
             a.ensure_started();
@@ -203,7 +203,7 @@ impl Agent {
         // History, top processes and container data go to the spool; the
         // heartbeat keeps the live sample only.
         metrics.top_processes.clear();
-        let spool = self.analytics.as_ref().map(crate::node_analytics::NodeAnalytics::status);
+        let spool = self.analytics.as_ref().map(crate::telemetry::node_analytics::NodeAnalytics::status);
         let hb = Heartbeat {
             agent_version: crate::VERSION.into(),
             uptime_secs: self.started.elapsed().as_secs(),
@@ -304,8 +304,8 @@ impl Agent {
     /// Asks the helper for container lines and samples, acknowledging the
     /// batch the spool holds. Nothing when the helper is not running or
     /// cannot collect (no Docker, Windows): collection is best effort.
-    async fn poll_containers(&mut self) -> Option<crate::container_telemetry::TelemetryResponse> {
-        use crate::container_telemetry::{TelemetryRequest, TelemetryResponse};
+    async fn poll_containers(&mut self) -> Option<crate::telemetry::container_telemetry::TelemetryResponse> {
+        use crate::telemetry::container_telemetry::{TelemetryRequest, TelemetryResponse};
 
         let conf = self.containers.clone()?;
 

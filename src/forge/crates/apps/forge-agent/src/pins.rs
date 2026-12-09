@@ -461,7 +461,7 @@ pub fn load(path: &Path) -> Result<PinSet, PinError> {
         Ok(_) => {}
     }
 
-    let raw = crate::self_update::read_nofollow(path, MAX_FILE)
+    let raw = crate::updates::self_update::read_nofollow(path, MAX_FILE)
         .ok_or_else(|| PinError::Io(shown.clone(), "not readable".into()))?;
 
     PinSet::parse(&String::from_utf8_lossy(&raw), &shown)
@@ -487,7 +487,8 @@ pub fn save(path: &Path, set: &PinSet) -> Result<(), PinError> {
         }
     }
 
-    crate::self_update::write_nofollow(path, set.to_toml()?.as_bytes()).map_err(|e| PinError::Io(shown, e.into()))
+    crate::updates::self_update::write_nofollow(path, set.to_toml()?.as_bytes())
+        .map_err(|e| PinError::Io(shown, e.into()))
 }
 
 /// The lock file next to the pin file at `path`.
