@@ -12,7 +12,6 @@ use forge_secrets::Envelope;
 
 use crate::platform::Platform;
 use crate::state::AppState;
-use crate::swarm::SwarmService;
 use forge_telemetry::metrics::Telemetry;
 
 /// What the ingress handlers reach. Cheap to clone.
@@ -37,8 +36,8 @@ pub struct IngressArea {
     pub resolver: Arc<dyn ResourceResolver>,
     /// Edge traffic samples, for site traffic.
     pub telemetry: Arc<Telemetry>,
-    /// Cross-area: Swarm membership, for routing to a Swarm cluster.
-    pub swarm: Arc<SwarmService>,
+    /// Routing: how edges reach a site's targets.
+    pub routing: Arc<forge_ingress::routing::Routing>,
 }
 
 impl IngressArea {

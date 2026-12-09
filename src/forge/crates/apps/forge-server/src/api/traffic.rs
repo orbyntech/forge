@@ -79,7 +79,7 @@ pub async fn get(State(state): State<IngressState>, caller: Caller, Query(q): Qu
 
     // Every address a node may be reached at: its fabric / routing address,
     // its hostname, and what those resolve to.
-    let r = super::routing::Resolver::new(&state).await?;
+    let r = super::routing::Resolver::new(&state.routing).await?;
     let mut by_ip: HashMap<IpAddr, ServerId> = HashMap::new();
     let lookups = visible.iter().flat_map(|s| {
         let mut names = vec![s.hostname.clone()];

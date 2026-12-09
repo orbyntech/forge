@@ -17,16 +17,15 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::{Path, State};
 use forge_catalog::fabric::{FabricSpec, Lease, LeaseKind};
-use forge_catalog::ingress::Target;
-use forge_core::ports::{
-    ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, SiteRepository, TenancyRepository,
-};
+use forge_catalog::ingress::{ClusterProfile, Target};
 use forge_core::{Action, ClusterId, EntityKind, EntityRef, ServiceId};
+use forge_ingress::routing::Routing;
+use forge_ingress::{IngressError, IngressResult};
 use serde_json::{Value, json};
 
-use crate::api::areas::{IngressArea, IngressState};
+use crate::api::areas::IngressState;
 use crate::auth::Caller;
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 
 /// One resolved hop to a backend.
 #[derive(Debug, Clone)]
@@ -91,11 +90,11 @@ impl Resolver {
     /// Node addresses: the fabric address of nodes whose mesh is up in their
     /// cluster's network, and every node's own address. Which one a target
     /// gets depends on the edges ([`Self::for_edges`]).
-    pub async fn new(state: &IngressArea) -> ApiResult<Self> {
+    pub async fn new(routing: &Routing) -> IngressResult<Self> {
         let mut mesh: HashMap<String, (ClusterId, String)> = HashMap::new();
         let mut domains = HashMap::new();
 
-        for f in state.store.list_fabrics(None).await? {
+        for f in routing.fabrics.list_fabrics(None).await? {
             if let Ok(spec) = serde_json::from_value::<FabricSpec>(f.spec.clone()) {
                 domains.insert(f.cluster_id, spec.domain);
             }
@@ -114,8 +113,8 @@ impl Resolver {
 
         let mut lan = HashMap::new();
 
-        for s in state.store.list_servers(None).await? {
-            lan.insert(s.id.to_string(), state.node_addresses().of(&s).await);
+        for s in routing.servers.list_servers(None).await? {
+            lan.insert(s.id.to_string(), routing.addresses.of(&s).await);
         }
 
         Ok(Self { lan, mesh, edges: None, domains })
@@ -141,27 +140,32 @@ impl Resolver {
 
     /// Expands one target. `standby` marks every resulting upstream standby
     /// (a target listed under standby targets).
-    pub async fn expand(&self, state: &IngressArea, t: &Target, standby: bool) -> ApiResult<Vec<Upstream>> {
+    pub async fn expand(&self, routing: &Routing, t: &Target, standby: bool) -> IngressResult<Vec<Upstream>> {
         match t {
             Target::App { service_id, port } => {
                 if *port == 0 {
-                    return Err(ApiError::bad_request("port must be 1–65535"));
+                    return Err(IngressError::bad_request("port must be 1–65535"));
                 }
 
-                let id: ServiceId = service_id.parse().map_err(|_| ApiError::bad_request("invalid service id"))?;
-                let slots = forge_core::deploy::DeploymentRepository::list_slots(&state.store, id).await?;
+                let id: ServiceId = service_id.parse().map_err(|_| IngressError::bad_request("invalid service id"))?;
+                let slots = routing.deployments.list_slots(id).await?;
                 let mut out = Vec::new();
 
                 // A Swarm service without slots: the routing mesh answers on
                 // every node of the swarm (D-171).
                 if slots.is_empty()
-                    && let Some(app) = state.store.get_service(id).await?
-                    && let Some(cluster) = state.swarm.swarm_of_environment(app.environment_id).await?
+                    && let Some(app) = routing.services.get_service(id).await?
+                    && let Some(cluster) = forge_core::swarm::swarm_of_environment(
+                        routing.tenancy.as_ref(),
+                        routing.clusters.as_ref(),
+                        app.environment_id,
+                    )
+                    .await?
                 {
-                    return self.swarm_upstreams(state, cluster, *port, standby).await;
+                    return self.swarm_upstreams(routing, cluster, *port, standby).await;
                 }
 
-                for i in state.store.list_instances(id).await? {
+                for i in routing.services.list_instances(id).await? {
                     let sid = i.server_id.to_string();
                     let Some(host) = self.addr(&sid) else { continue };
                     let copies: Vec<&forge_core::deploy::SlotRecord> =
@@ -200,11 +204,12 @@ impl Resolver {
                 Ok(out)
             }
             Target::Swarm { cluster_id, port, .. } => {
-                let cluster: ClusterId = cluster_id.parse().map_err(|_| ApiError::bad_request("invalid cluster id"))?;
-                self.swarm_upstreams(state, cluster, *port, standby).await
+                let cluster: ClusterId =
+                    cluster_id.parse().map_err(|_| IngressError::bad_request("invalid cluster id"))?;
+                self.swarm_upstreams(routing, cluster, *port, standby).await
             }
             other => {
-                let a = other.resolve(|id| self.addr(id)).map_err(ApiError::bad_request)?;
+                let a = other.resolve(|id| self.addr(id)).map_err(IngressError::bad_request)?;
 
                 let server_id = match other {
                     Target::Node { server_id, .. } => Some(server_id.clone()),
@@ -220,16 +225,16 @@ impl Resolver {
     /// answers there whichever node runs the tasks.
     async fn swarm_upstreams(
         &self,
-        state: &IngressArea,
+        routing: &Routing,
         cluster: ClusterId,
         port: u16,
         standby: bool,
-    ) -> ApiResult<Vec<Upstream>> {
+    ) -> IngressResult<Vec<Upstream>> {
         if port == 0 {
-            return Err(ApiError::bad_request("port must be 1–65535"));
+            return Err(IngressError::bad_request("port must be 1–65535"));
         }
 
-        let members = forge_core::swarm::SwarmRepository::list_members(&state.store, cluster).await?;
+        let members = routing.swarms.list_members(cluster).await?;
         let mut out = Vec::new();
 
         for m in members.into_iter().filter(|m| m.state == forge_core::swarm::MemberState::Joined) {
@@ -250,27 +255,27 @@ impl Resolver {
     /// `(active, standby)` upstream lists for Nginx.
     pub async fn upstreams(
         &self,
-        state: &IngressArea,
+        routing: &Routing,
         targets: &[Target],
         standby: &[Target],
-    ) -> ApiResult<(Vec<String>, Vec<String>)> {
-        let r = self.resolve(state, targets, standby).await?;
+    ) -> IngressResult<(Vec<String>, Vec<String>)> {
+        let r = self.resolve(routing, targets, standby).await?;
         Ok((r.active, r.standby))
     }
 
     /// Upstream lists for Nginx, with the weights of active copies.
-    pub async fn resolve(&self, state: &IngressArea, targets: &[Target], standby: &[Target]) -> ApiResult<Resolved> {
+    pub async fn resolve(&self, routing: &Routing, targets: &[Target], standby: &[Target]) -> IngressResult<Resolved> {
         let mut act = Vec::new();
         let mut sby = Vec::new();
         let mut weights = std::collections::BTreeMap::new();
 
         for (list, is_standby) in [(targets, false), (standby, true)] {
             for t in list {
-                let ups = self.expand(state, t, is_standby).await?;
+                let ups = self.expand(routing, t, is_standby).await?;
                 if ups.is_empty()
                     && let Target::App { service_id, .. } = t
                 {
-                    return Err(ApiError::bad_request(format!(
+                    return Err(IngressError::bad_request(format!(
                         "service {service_id} is not placed on any node yet; deploy it first"
                     )));
                 }
@@ -278,7 +283,7 @@ impl Resolver {
                 if ups.is_empty()
                     && let Target::Swarm { .. } = t
                 {
-                    return Err(ApiError::bad_request("the swarm has no joined node yet"));
+                    return Err(IngressError::bad_request("the swarm has no joined node yet"));
                 }
 
                 for u in ups {
@@ -323,9 +328,9 @@ impl Resolver {
 
 /// `<app>.<environment>.<cluster domain>` when the cluster has a network.
 /// `None` when the service is gone.
-async fn internal_name(state: &IngressArea, r: &Resolver, app: ServiceId) -> ApiResult<Option<(String, String)>> {
-    let Some(a) = state.store.get_service(app).await? else { return Ok(None) };
-    let ns = state.store.get_environment(a.environment_id).await?;
+async fn internal_name(routing: &Routing, r: &Resolver, app: ServiceId) -> IngressResult<Option<(String, String)>> {
+    let Some(a) = routing.services.get_service(app).await? else { return Ok(None) };
+    let ns = routing.tenancy.get_environment(a.environment_id).await?;
     let name = match ns.cluster_id.and_then(|c| r.domains.get(&c)) {
         Some(d) => format!("{}.{}.{d}", a.name, ns.name),
         None => format!("{}.{}", a.name, ns.name),
@@ -340,18 +345,36 @@ pub async fn get(
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::new(EntityKind::Cluster, id)).await?;
-    let cluster = state.store.get_cluster(id).await?;
-    let r = Resolver::new(&state).await?;
-    let all_servers = state.store.list_servers(None).await?;
+
+    Ok(Json(table(&state.routing, id).await?))
+}
+
+/// A cluster's routing table: every endpoint that shows in it, with its
+/// edges and the upstreams each target resolves to, and whether the cluster
+/// has an ingress profile.
+pub async fn table(routing: &Routing, id: ClusterId) -> IngressResult<Value> {
+    let cluster = routing.clusters.get_cluster(id).await?;
+    let r = Resolver::new(routing).await?;
+    let all_servers = routing.servers.list_servers(None).await?;
     let members: Vec<String> =
         all_servers.iter().filter(|s| s.cluster_id == Some(id)).map(|s| s.id.to_string()).collect();
     let servers: HashMap<String, String> =
         all_servers.into_iter().map(|s| (s.id.to_string(), s.display_name.clone().unwrap_or(s.hostname))).collect();
-    let profile = super::ingress::load_profile(&state, id).await.ok().flatten().and_then(|(p, _)| p.ingress).is_some();
+    // An unreadable or invalid profile shows as none: the table is still
+    // worth showing.
+    let profile = routing
+        .profiles
+        .get_cluster_profile(id)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|rec| serde_json::from_value::<ClusterProfile>(rec.profile).ok())
+        .and_then(|p| p.ingress)
+        .is_some();
     let cid = id.to_string();
     let mut endpoints = Vec::new();
 
-    for site in state.store.list_sites().await? {
+    for site in routing.sites.list_sites().await? {
         let Some(source) = endpoint_source(&site.config, &cid, &members) else { continue };
         if source == "edges" && site.workspace_id != cluster.workspace_id {
             continue;
@@ -381,7 +404,7 @@ pub async fn get(
             for t in list {
                 let (label, internal) = match &t {
                     Target::App { service_id, .. } => match service_id.parse().ok() {
-                        Some(a) => internal_name(&state, &r, a)
+                        Some(a) => internal_name(routing, &r, a)
                             .await?
                             .map_or((service_id.clone(), None), |(n, i)| (n, Some(i))),
                         None => (service_id.clone(), None),
@@ -395,7 +418,7 @@ pub async fn get(
                     }
                 };
 
-                let ups = r.expand(&state, &t, standby).await.unwrap_or_default();
+                let ups = r.expand(routing, &t, standby).await.unwrap_or_default();
 
                 // Nginx logs the address it connected to (`$upstream_addr`,
                 // an IP): resolve names so the console can match traffic.
@@ -444,7 +467,7 @@ pub async fn get(
         }));
     }
 
-    Ok(Json(json!({ "endpoints": endpoints, "profile": profile })))
+    Ok(json!({ "endpoints": endpoints, "profile": profile }))
 }
 
 /// Why an endpoint shows in a cluster's routing table: `profile` when it is

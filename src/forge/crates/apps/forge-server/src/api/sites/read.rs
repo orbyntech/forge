@@ -201,13 +201,13 @@ pub async fn preview(
     let mut checked = input.spec.clone();
     checked.custom.clear();
     checked.validate().map_err(ApiError::bad_request)?;
-    let r = super::routing::Resolver::new(&state).await?.for_edges(&input.edges);
+    let r = super::routing::Resolver::new(&state.routing).await?.for_edges(&input.edges);
     let mut targets = Vec::new();
 
     for (list, standby) in [(&input.targets, false), (&input.standby_targets, true)] {
         for t in list {
             let upstreams: Vec<Value> = r
-                .expand(&state, t, standby)
+                .expand(&state.routing, t, standby)
                 .await?
                 .into_iter()
                 .map(|u| json!({ "address": u.address, "standby": u.standby, "server_id": u.server_id, "state": u.state }))
