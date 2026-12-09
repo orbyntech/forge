@@ -5,7 +5,6 @@ use std::collections::{BTreeSet, HashMap};
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use forge_core::ports::{ServerRepository, SettingsRepository};
 use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,7 +31,7 @@ pub struct NamesQuery {
 /// when `stack` is asked for. Authorizes `view` on its environment.
 async fn stack_filter(state: &NodesArea, caller: &Caller, stack: Option<StackId>) -> ApiResult<Option<String>> {
     let Some(id) = stack else { return Ok(None) };
-    let (environment, app) = crate::names::stack_app(&state.store, &state.store, id)
+    let (environment, app) = crate::names::stack_app(&*state.stacks, &*state.tenancy, id)
         .await?
         .ok_or_else(|| ApiError::not_found("stack not found"))?;
     caller.authorize(Action::View, EntityRef::new(EntityKind::Environment, environment)).await?;
@@ -56,7 +55,7 @@ pub async fn list(
     Query(q): Query<NamesQuery>,
 ) -> ApiResult<Json<Value>> {
     let app = stack_filter(&state, &caller, q.stack).await?;
-    let servers = state.store.list_servers(q.workspace).await?;
+    let servers = state.servers.list_servers(q.workspace).await?;
     let allowed = caller.can_many(Action::View, servers.iter().map(|s| EntityRef::server(s.id)).collect()).await;
     let visible: HashMap<ServerId, WorkspaceId> =
         servers.iter().zip(allowed).filter(|(_, ok)| *ok).map(|(s, _)| (s.id, s.workspace_id)).collect();
@@ -103,7 +102,7 @@ pub async fn set_dns_name(
     Json(req): Json<forge_api_types::name::DnsNameRequest>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerRename, EntityRef::server(id)).await?;
-    let server = state.store.get_server(id).await?;
+    let server = state.servers.get_server(id).await?;
     let label = req.label.trim();
     if !label.is_empty() {
         forge_catalog::names::check_label(label).map_err(ApiError::bad_request)?;
@@ -143,7 +142,7 @@ pub async fn set_dns_name(
         }
     };
 
-    match state.store.set_node_label(id, server.workspace_id, &chosen, explicit, state.clock.now()).await {
+    match state.servers.set_node_label(id, server.workspace_id, &chosen, explicit, state.clock.now()).await {
         Err(DomainError::Conflict(_)) => {
             return Err(ApiError::conflict(format!("another node of this workspace is already named `{chosen}`")));
         }
@@ -211,7 +210,9 @@ pub async fn get_suffix(
     crate::auth::Ws(ws): crate::auth::Ws,
 ) -> ApiResult<Json<Value>> {
     // Any role in the workspace: every local name a member sees ends in it.
-    if !forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
+    if !forge_identity::console_access::is_member(&*state.bindings, &*state.resolver, caller.session.user.id, ws)
+        .await?
+    {
         caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
     }
 
@@ -246,9 +247,9 @@ pub async fn put_suffix(
     let (old, old_source) = crate::names::suffix_with_source(&state).await?;
 
     if new.is_empty() {
-        state.store.delete_setting(crate::names::SUFFIX_KEY).await?;
+        state.settings.delete_setting(crate::names::SUFFIX_KEY).await?;
     } else {
-        state.store.put_setting(crate::names::SUFFIX_KEY, &new, state.clock.now()).await?;
+        state.settings.put_setting(crate::names::SUFFIX_KEY, &new, state.clock.now()).await?;
     }
 
     let view = suffix_view(&state).await?;

@@ -17,7 +17,6 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use forge_core::model::{Installation, Job, NewJob};
-use forge_core::ports::{InstallationRepository, ServerRepository};
 use forge_core::{Action, EntityRef, InstallationId, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -68,7 +67,7 @@ pub async fn list(
     caller: Caller,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Installation>>> {
-    let all = state.store.list_installations(q.server_id).await?;
+    let all = state.installations.list_installations(q.server_id).await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
 
     Ok(Json(all.into_iter().zip(allowed).filter_map(|(i, ok)| ok.then_some(i)).collect()))
@@ -158,7 +157,7 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
 
     for &id in &req.server_ids {
         caller.authorize(Action::PackageManage, EntityRef::server(id)).await?;
-        let server = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+        let server = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
         if !v.package.os.contains(&server.os.as_str()) {
             return Err(ApiError::bad_request(format!(
                 "{} does not support {} ({})",
@@ -166,7 +165,7 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
             )));
         }
 
-        let installed = state.store.list_installations(Some(id)).await?;
+        let installed = state.installations.list_installations(Some(id)).await?;
 
         for dep in v.package.requires {
             if !installed
@@ -229,7 +228,7 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
         inst.params.clone_from(&params);
         inst.status = busy_status("install");
         inst.updated_at = now;
-        state.store.put_installation(&inst).await?;
+        state.installations.put_installation(&inst).await?;
         let job = submit(state, caller, &inst, "install").await?;
         caller
             .audit(
@@ -251,7 +250,8 @@ pub async fn action(
     Path(id): Path<InstallationId>,
     Json(req): Json<forge_api_types::package::ActionRequest>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
-    let inst = state.store.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
+    let inst =
+        state.installations.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
     forge_catalog::validate(&inst.package, &inst.version, &req.action, &inst.params).map_err(ApiError::bad_request)?;
 
     if req.action == "upgrade" {
@@ -272,7 +272,7 @@ pub async fn action(
         let mut busy = inst.clone();
         busy.status = busy_status(&req.action);
         busy.updated_at = state.clock.now();
-        state.store.put_installation(&busy).await?;
+        state.installations.put_installation(&busy).await?;
     }
 
     let job = submit(&state, &caller, &inst, &req.action).await?;

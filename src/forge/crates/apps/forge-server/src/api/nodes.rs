@@ -9,7 +9,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use forge_core::model::{NewJob, SecretRecord};
-use forge_core::ports::{ClusterRepository, SecretRepository, TenancyRepository};
 use forge_core::remote::{RemoteAuth, RemoteTarget};
 use forge_core::*;
 use serde::Deserialize;
@@ -45,11 +44,11 @@ fn valid_user(u: &str) -> ApiResult<String> {
 
 /// Scope for onboarding: the target cluster if given, else the workspace.
 async fn onboarding_scope(state: &NodesArea, ws: WorkspaceId, cluster: Option<ClusterId>) -> ApiResult<EntityRef> {
-    state.store.get_workspace(ws).await?;
+    state.tenancy.get_workspace(ws).await?;
 
     match cluster {
         Some(c) => {
-            if state.store.get_cluster(c).await?.workspace_id != ws {
+            if state.clusters.get_cluster(c).await?.workspace_id != ws {
                 return Err(ApiError::bad_request("cluster belongs to another workspace"));
             }
 
@@ -137,7 +136,7 @@ pub async fn onboard(
     caller.authorize(Action::NodeOnboard, scope.clone()).await?;
 
     if let Some(e) = req.environment_id {
-        if state.store.get_environment(e).await?.workspace_id != ws {
+        if state.tenancy.get_environment(e).await?.workspace_id != ws {
             return Err(ApiError::bad_request("environment belongs to another workspace"));
         }
 
@@ -163,7 +162,7 @@ pub async fn onboard(
     let sealed = state.envelope.seal(&plain, &secret_aad(secret_id)).map_err(DomainError::internal)?;
     let now = state.clock.now();
     state
-        .store
+        .secrets
         .put_secret(&SecretRecord {
             id: secret_id,
             workspace_id: ws,
@@ -208,7 +207,7 @@ pub async fn onboard(
     let job = match job {
         Ok(j) => j,
         Err(e) => {
-            let _ = state.store.delete_secret(secret_id).await;
+            let _ = state.secrets.delete_secret(secret_id).await;
             return Err(e.into());
         }
     };
@@ -356,7 +355,7 @@ pub async fn list_secrets(
     Ws(ws): Ws,
 ) -> ApiResult<Json<Vec<SecretRecord>>> {
     caller.authorize(Action::WorkspaceManage, EntityRef::new(EntityKind::Workspace, ws)).await?;
-    Ok(Json(state.store.list_secrets(ws).await?))
+    Ok(Json(state.secrets.list_secrets(ws).await?))
 }
 
 pub async fn delete_secret(
@@ -364,9 +363,9 @@ pub async fn delete_secret(
     caller: Caller,
     Path(id): Path<SecretId>,
 ) -> ApiResult<StatusCode> {
-    let rec = state.store.get_secret(id).await?.ok_or_else(|| ApiError::not_found("secret not found"))?;
+    let rec = state.secrets.get_secret(id).await?.ok_or_else(|| ApiError::not_found("secret not found"))?;
     caller.authorize(Action::WorkspaceManage, EntityRef::new(EntityKind::Workspace, rec.workspace_id)).await?;
-    state.store.delete_secret(id).await?;
+    state.secrets.delete_secret(id).await?;
     caller
         .audit(
             forge_core::audit_actions::SECRET_DELETE,

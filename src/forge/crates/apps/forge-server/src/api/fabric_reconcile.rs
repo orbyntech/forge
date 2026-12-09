@@ -29,8 +29,6 @@ use forge_catalog::fabric::{
     FabricMode, FabricOp, FabricSpec, HostEntry, Lease, LeaseKind, MESH_MTU, MeshNode, interface_name, plan_mesh,
 };
 use forge_core::model::{AgentStatus, FabricRecord, Server};
-use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, TenancyRepository};
-use forge_core::tags::FactsRepository;
 use forge_core::{ClusterId, ServiceId};
 use forge_proto::messages::RefusalCode;
 use serde::{Deserialize, Serialize};
@@ -134,10 +132,10 @@ pub async fn membership_changed(state: &NodesState, clusters: &[ClusterId]) {
             continue;
         }
 
-        let Ok(Some(mut rec)) = state.store.get_fabric(c).await else { continue };
+        let Ok(Some(mut rec)) = state.fabrics.get_fabric(c).await else { continue };
         reset(&mut rec, None);
 
-        if let Err(e) = state.store.put_fabric(&rec).await {
+        if let Err(e) = state.fabrics.put_fabric(&rec).await {
             tracing::warn!(error = %e, cluster = %c, "marking fabric members for resync failed");
             continue;
         }
@@ -162,7 +160,7 @@ pub fn node_states(status: &Value) -> BTreeMap<String, NodeState> {
 
 /// Update one node's state without clobbering other fields written meanwhile.
 async fn save_node(state: &NodesState, cluster: ClusterId, node: &str, ns: &NodeState) {
-    let Ok(Some(mut rec)) = state.store.get_fabric(cluster).await else { return };
+    let Ok(Some(mut rec)) = state.fabrics.get_fabric(cluster).await else { return };
     if !rec.status.is_object() {
         rec.status = json!({});
     }
@@ -173,7 +171,7 @@ async fn save_node(state: &NodesState, cluster: ClusterId, node: &str, ns: &Node
 
     rec.status["nodes"][node] = serde_json::to_value(ns).unwrap_or(Value::Null);
 
-    if let Err(e) = state.store.put_fabric(&rec).await {
+    if let Err(e) = state.fabrics.put_fabric(&rec).await {
         tracing::warn!(error = %e, %cluster, "saving fabric node state failed");
     }
 }
@@ -217,7 +215,7 @@ async fn exec_raw(state: &NodesState, by: &AppliedBy, node: &Server, op: FabricO
 
 /// One pass over every fabric.
 pub async fn reconcile_all(state: &NodesState) {
-    let fabrics = match state.store.list_fabrics(None).await {
+    let fabrics = match state.fabrics.list_fabrics(None).await {
         Ok(f) => f,
         Err(e) => return tracing::warn!(error = %e, "listing fabrics failed"),
     };
@@ -261,7 +259,7 @@ pub async fn reconcile_cluster(state: &NodesState, cluster: ClusterId) {
 /// One pass over a cluster's nodes. Returns whether it learned a new key, in
 /// which case nodes planned without that key are due again right away.
 async fn pass(state: &NodesState, cluster: ClusterId) -> bool {
-    let Ok(Some(rec)) = state.store.get_fabric(cluster).await else { return false };
+    let Ok(Some(rec)) = state.fabrics.get_fabric(cluster).await else { return false };
     let Ok(spec) = serde_json::from_value::<FabricSpec>(rec.spec.clone()) else { return false };
 
     let Some(by) = rec.status.get("applied_by").cloned().and_then(|v| serde_json::from_value::<AppliedBy>(v).ok())
@@ -274,7 +272,7 @@ async fn pass(state: &NodesState, cluster: ClusterId) -> bool {
     }
 
     let leases: Vec<Lease> = serde_json::from_value(rec.leases.clone()).unwrap_or_default();
-    let Ok(all) = state.store.list_servers(None).await else { return false };
+    let Ok(all) = state.servers.list_servers(None).await else { return false };
 
     // A revoked node is no peer any more: the others drop it on this pass.
     let members: Vec<Server> =
@@ -288,7 +286,7 @@ async fn pass(state: &NodesState, cluster: ClusterId) -> bool {
 
     let docker_facts = docker_versions(state).await;
 
-    let swarm = match state.store.get_cluster(cluster).await {
+    let swarm = match state.clusters.get_cluster(cluster).await {
         Ok(c) => c.mode == forge_core::model::ClusterMode::Swarm,
         Err(e) => {
             tracing::warn!(error = %e, %cluster, "reading the cluster failed; skipping this pass");
@@ -302,7 +300,7 @@ async fn pass(state: &NodesState, cluster: ClusterId) -> bool {
         let id = node.id.to_string();
 
         // Fresh state each time: earlier nodes may have reported keys.
-        let Ok(Some(cur)) = state.store.get_fabric(cluster).await else { return learned };
+        let Ok(Some(cur)) = state.fabrics.get_fabric(cluster).await else { return learned };
         let states = node_states(&cur.status);
         let mut ns =
             states.get(&id).cloned().unwrap_or_else(|| NodeState { state: "pending".into(), ..NodeState::default() });
@@ -421,7 +419,7 @@ async fn converge(
 /// Every node's `docker_version` fact. Unreadable facts count as unknown:
 /// the 10-minute repair pass still retries the network.
 async fn docker_versions(state: &NodesState) -> HashMap<forge_core::ServerId, String> {
-    let all = match state.store.all_facts().await {
+    let all = match state.facts.all_facts().await {
         Ok(f) => f,
         Err(e) => {
             tracing::warn!(error = %e, "reading node facts failed; Docker upgrades are noticed on the repair pass");
@@ -496,7 +494,7 @@ async fn cluster_hosts(
         Some(m) => {
             let ws = m.workspace_id;
             let all = state
-                .store
+                .servers
                 .list_servers(Some(ws))
                 .await
                 .inspect_err(|e| tracing::warn!(error = %e, %cluster, "reading the nodes failed"))
@@ -519,7 +517,7 @@ async fn cluster_hosts(
     }
 
     let instances = state
-        .store
+        .services
         .list_all_instances(None)
         .await
         .inspect_err(|e| tracing::warn!(error = %e, %cluster, "reading the instances failed"))
@@ -537,7 +535,7 @@ async fn cluster_hosts(
             Some(n) => n.clone(),
             None => {
                 // A service that is gone has no name; a failed read skips the pass.
-                let a = match state.store.get_service(i.service_id).await {
+                let a = match state.services.get_service(i.service_id).await {
                     Ok(a) => a,
                     Err(e) => {
                         tracing::warn!(error = %e, %cluster, "reading a service failed");
@@ -549,7 +547,7 @@ async fn cluster_hosts(
                 let n = match a {
                     Some(a) => {
                         let ns = state
-                            .store
+                            .tenancy
                             .get_environment(a.environment_id)
                             .await
                             .inspect_err(|e| tracing::warn!(error = %e, %cluster, "reading an environment failed"))

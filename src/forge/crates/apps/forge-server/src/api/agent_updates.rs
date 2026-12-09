@@ -18,7 +18,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_api_types::agent_update::{default_batch, default_end, default_start};
 use forge_core::model::{AgentStatus, Job, NewJob};
-use forge_core::ports::{JobRepository, ServerRepository};
 use forge_core::{Action, EntityKind, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -112,7 +111,7 @@ async fn submit_rollout(
 
     // Each child job is filed under its node's own workspace.
     let workspaces: serde_json::Map<String, Value> = state
-        .store
+        .servers
         .list_servers(None)
         .await?
         .into_iter()
@@ -121,7 +120,7 @@ async fn submit_rollout(
         .collect();
     let _guard = SUBMIT_LOCK.lock().await;
 
-    if let Some(j) = active_jobs(&state.store, crate::jobs::agent_rollout::KIND).await?.first() {
+    if let Some(j) = active_jobs(&*state.job_records, crate::jobs::agent_rollout::KIND).await?.first() {
         return Err(ApiError::conflict(format!(
             "rollout {} is still queued or running: wait for it to finish or cancel it",
             j.id
@@ -356,9 +355,8 @@ impl AutoUpdate {
 }
 
 async fn load_auto(state: &NodesState) -> ApiResult<AutoUpdate> {
-    use forge_core::ports::SettingsRepository;
     Ok(state
-        .store
+        .settings
         .all_settings()
         .await?
         .into_iter()
@@ -368,9 +366,8 @@ async fn load_auto(state: &NodesState) -> ApiResult<AutoUpdate> {
 }
 
 async fn save_auto(state: &NodesState, a: &AutoUpdate) -> ApiResult<()> {
-    use forge_core::ports::SettingsRepository;
     let v = serde_json::to_string(a).map_err(forge_core::DomainError::internal)?;
-    state.store.put_setting(AUTO_KEY, &v, state.clock.now()).await?;
+    state.settings.put_setting(AUTO_KEY, &v, state.clock.now()).await?;
 
     Ok(())
 }
@@ -488,7 +485,6 @@ fn auto_refusal(
 
 async fn auto_tick(state: &NodesState) -> ApiResult<()> {
     use forge_core::model::AuditOutcome;
-    use forge_core::ports::UserRepository;
     let a = load_auto(state).await?;
     let target = target_version(state);
     let now = state.clock.now();
@@ -498,14 +494,14 @@ async fn auto_tick(state: &NodesState) -> ApiResult<()> {
 
     let Some(by) = a.enabled_by.clone() else { return Ok(()) };
     let ids = outdated_ids(state).await?;
-    if ids.is_empty() || !active_jobs(&state.store, crate::jobs::agent_rollout::KIND).await?.is_empty() {
+    if ids.is_empty() || !active_jobs(&*state.job_records, crate::jobs::agent_rollout::KIND).await?.is_empty() {
         return Ok(());
     }
 
     let who = by.principal.to_string();
     let forge_core::Principal::User(uid) = &by.principal;
 
-    let user = match state.store.get_user(*uid).await {
+    let user = match state.users.get_user(*uid).await {
         Ok(u) => Some(u),
         Err(forge_core::DomainError::NotFound(_)) => None,
         Err(e) => return Err(e.into()),
@@ -836,7 +832,7 @@ async fn update_key(state: &NodesState, id: ServerId) -> ApiResult<String> {
 
     for n in 0..MAX_UPDATE_ATTEMPTS {
         let key = if n == 0 { base.clone() } else { format!("{base}:r{n}") };
-        match state.store.find_job_by_key(crate::jobs::agent_update::KIND, &key).await? {
+        match state.job_records.find_job_by_key(crate::jobs::agent_update::KIND, &key).await? {
             Some(j) if matches!(j.status, JobStatus::Failed | JobStatus::Cancelled) => {}
             // Free, or queued, running or succeeded: a submit with it finds that job.
             _ => return Ok(key),
@@ -878,7 +874,7 @@ async fn learn_download_address(state: &NodesState, caller: &Caller, origin: &Re
 
 async fn submit(state: &NodesState, caller: &Caller, id: ServerId) -> ApiResult<Job> {
     caller.authorize(Action::ServerCommand, EntityRef::server(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if node.status == AgentStatus::Revoked {
         return Err(ApiError::conflict("the node is revoked"));
     }
@@ -888,7 +884,7 @@ async fn submit(state: &NodesState, caller: &Caller, id: ServerId) -> ApiResult<
     let _guard = SUBMIT_LOCK.lock().await;
     let key = update_key(state, id).await?;
 
-    if let Some(other) = active_update(&state.store, id).await?
+    if let Some(other) = active_update(&*state.job_records, id).await?
         && other.idempotency_key.as_deref() != Some(key.as_str())
     {
         let why = format!("another update of this node is queued or running (job {})", other.id);

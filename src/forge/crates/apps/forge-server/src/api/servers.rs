@@ -7,7 +7,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use forge_api_types::node::RevokeRequest;
 use forge_core::model::{AgentStatus, EnrollmentToken, Job, NewJob, Server};
-use forge_core::ports::{ClusterRepository, EnrollmentRepository, ServerRepository, TenancyRepository};
 use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,16 +35,16 @@ pub async fn list(
     Query(q): Query<ServerQuery>,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> ApiResult<Json<Vec<ServerView>>> {
-    use forge_core::tags::{FactsRepository, TagKind, TagRepository, has_all};
+    use forge_core::tags::{TagKind, has_all};
     let wanted: Vec<String> = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes())
         .filter(|(k, _)| k == "tag")
         // `?tag=a,b` and `?tag=a&tag=b` mean the same (tags never contain commas).
         .flat_map(|(_, v)| v.split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).collect::<Vec<_>>())
         .collect();
-    let all = state.store.list_servers(q.workspace).await?;
+    let all = state.servers.list_servers(q.workspace).await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|s| EntityRef::server(s.id)).collect()).await;
-    let facts = state.store.all_facts().await?;
-    let tags = state.store.tags_of_kind(TagKind::Server).await?;
+    let facts = state.facts.all_facts().await?;
+    let tags = state.tags.tags_of_kind(TagKind::Server).await?;
     let mut out = Vec::new();
 
     for (s, ok) in all.into_iter().zip(allowed) {
@@ -67,12 +66,12 @@ pub async fn get(
     caller: Caller,
     Path(id): Path<ServerId>,
 ) -> ApiResult<Json<ServerView>> {
-    use forge_core::tags::{FactsRepository, TagKind, TagRepository};
+    use forge_core::tags::TagKind;
     caller.authorize(Action::View, EntityRef::server(id)).await?;
-    let s = state.store.get_server(id).await?;
-    let facts = state.store.all_facts().await?;
+    let s = state.servers.get_server(id).await?;
+    let facts = state.facts.all_facts().await?;
     let facts = crate::facts::with_live(&state.telemetry, id, facts.get(&id));
-    let tags = state.store.tags_of(TagKind::Server, &id.to_string()).await?;
+    let tags = state.tags.tags_of(TagKind::Server, &id.to_string()).await?;
     let dns = Some(super::names::of_node(&state, &s).await);
 
     Ok(Json(ServerView { server: s, facts, tags, dns }))
@@ -104,7 +103,7 @@ pub async fn create_enrollment_token(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let scope = match req.environment_id {
         Some(env) => {
-            if state.store.get_environment(env).await?.workspace_id != org {
+            if state.tenancy.get_environment(env).await?.workspace_id != org {
                 return Err(ApiError::bad_request("environment belongs to another org"));
             }
 
@@ -129,7 +128,7 @@ pub async fn create_enrollment_token(
     };
 
     if let Some(c) = req.cluster_id {
-        if state.store.get_cluster(c).await?.workspace_id != org {
+        if state.clusters.get_cluster(c).await?.workspace_id != org {
             return Err(ApiError::bad_request("cluster belongs to another workspace"));
         }
 
@@ -137,10 +136,10 @@ pub async fn create_enrollment_token(
     }
 
     let hostname = req.hostname.as_deref().map(str::trim).filter(|h| !h.is_empty() && h.len() <= 253);
-    state.store.create_token(&token).await?;
+    state.enrollment.create_token(&token).await?;
 
     if req.cluster_id.is_some() || hostname.is_some() {
-        state.store.put_enrollment_target(&token.id, req.cluster_id, hostname, state.clock.now()).await?;
+        state.enrollment.put_enrollment_target(&token.id, req.cluster_id, hostname, state.clock.now()).await?;
     }
 
     caller
@@ -188,15 +187,15 @@ pub async fn revoke(
     body: Option<Json<forge_api_types::node::RevokeRequest>>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
-    let server = state.store.get_server(id).await?;
+    let server = state.servers.get_server(id).await?;
     confirm(&state, &caller, &server, forge_core::audit_actions::SERVER_REVOKE, body.map(|b| b.0).unwrap_or_default())
         .await?;
 
     if let Some(serial) = &server.cert_serial {
-        state.store.revoke_certificate(&forge_pki::canonical_serial(serial), id, state.clock.now()).await?;
+        state.enrollment.revoke_certificate(&forge_pki::canonical_serial(serial), id, state.clock.now()).await?;
     }
 
-    state.store.set_status(id, AgentStatus::Revoked).await?;
+    state.servers.set_status(id, AgentStatus::Revoked).await?;
     state.publish(ServerEvent::server(id, AgentStatus::Revoked));
 
     // The analytics worker stops taking its uploads now (D-145).
@@ -230,7 +229,7 @@ pub async fn remove(
     body: Option<Json<forge_api_types::node::RevokeRequest>>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
-    let server = state.store.get_server(id).await?;
+    let server = state.servers.get_server(id).await?;
     if server.role == forge_core::model::NodeRole::Control {
         return Err(ApiError::conflict("the control node cannot be removed"));
     }
@@ -242,10 +241,10 @@ pub async fn remove(
     // Revoked first: the serial stays on the revocation list after the
     // node row is gone, so the old certificate can never reconnect.
     if let Some(serial) = &server.cert_serial {
-        state.store.revoke_certificate(&forge_pki::canonical_serial(serial), id, now).await?;
+        state.enrollment.revoke_certificate(&forge_pki::canonical_serial(serial), id, now).await?;
     }
 
-    state.store.delete_server(id, now).await?;
+    state.servers.delete_server(id, now).await?;
     state.publish(ServerEvent::server(id, AgentStatus::Revoked));
     state.analytics_maps.nudge();
 
@@ -381,7 +380,7 @@ pub async fn command(
         return Err(ApiError::bad_request("use the endpoint's Logs and Clear cache instead of a command"));
     }
 
-    let server = state.store.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let server = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
 
     // The job engine authorizes job.create and the command's action, and
     // re-authorizes before every step.
@@ -411,14 +410,14 @@ pub async fn rename(
     Json(req): Json<forge_api_types::node::RenameRequest>,
 ) -> ApiResult<Json<Server>> {
     caller.authorize(Action::ServerRename, EntityRef::server(id)).await?;
-    let server = state.store.get_server(id).await?;
+    let server = state.servers.get_server(id).await?;
     let name = req.name.trim();
     if name.chars().count() > 63 || name.chars().any(char::is_control) {
         return Err(ApiError::bad_request("node names are at most 63 characters, without control characters"));
     }
 
     let new = (!name.is_empty() && name != server.hostname).then_some(name);
-    state.store.rename_server(id, new).await?;
+    state.servers.rename_server(id, new).await?;
     caller
         .audit(
             forge_core::audit_actions::SERVER_RENAME,
@@ -431,7 +430,7 @@ pub async fn rename(
     // A node that has no local name yet takes one from this name (D-084).
     crate::names::poke();
 
-    Ok(Json(state.store.get_server(id).await?))
+    Ok(Json(state.servers.get_server(id).await?))
 }
 
 /// Audit name of draining a node.

@@ -16,9 +16,6 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_catalog::fabric::{Cidr, DEFAULT_POOL, FabricSpec, Lease, allocate, suggest_subnet};
 use forge_core::model::FabricRecord;
-use forge_core::ports::{
-    ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, SettingsRepository, TenancyRepository,
-};
 use forge_core::{Action, ClusterId, EntityKind, EntityRef, ServerId, WorkspaceId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,7 +33,7 @@ fn bad(e: impl std::fmt::Display) -> ApiError {
 }
 
 async fn pool(state: &NodesArea) -> ApiResult<Cidr> {
-    let v = state.store.all_settings().await?.into_iter().find(|(k, _)| k == POOL_SETTING).map(|(_, v)| v);
+    let v = state.settings.all_settings().await?.into_iter().find(|(k, _)| k == POOL_SETTING).map(|(_, v)| v);
     v.as_deref().unwrap_or(DEFAULT_POOL).parse().map_err(bad)
 }
 
@@ -46,12 +43,12 @@ async fn owners(
     cluster: ClusterId,
 ) -> ApiResult<(Vec<forge_core::model::Server>, Vec<(String, String, String)>)> {
     let nodes: Vec<_> =
-        state.store.list_servers(None).await?.into_iter().filter(|s| s.cluster_id == Some(cluster)).collect();
-    let c = state.store.get_cluster(cluster).await?;
+        state.servers.list_servers(None).await?.into_iter().filter(|s| s.cluster_id == Some(cluster)).collect();
+    let c = state.clusters.get_cluster(cluster).await?;
     let mut services = Vec::new();
 
-    for ns in state.store.list_environments(c.workspace_id, Some(cluster)).await? {
-        for a in state.store.list_services(Some(ns.id)).await? {
+    for ns in state.tenancy.list_environments(c.workspace_id, Some(cluster)).await? {
+        for a in state.services.list_services(Some(ns.id)).await? {
             services.push((a.id.to_string(), a.name.clone(), ns.name.clone()));
         }
     }
@@ -65,18 +62,18 @@ async fn owners(
 async fn taken(state: &NodesArea, ws: WorkspaceId, except: Option<ClusterId>) -> ApiResult<Vec<(Cidr, String)>> {
     let mut out = Vec::new();
 
-    for f in state.store.list_fabrics(Some(ws)).await? {
+    for f in state.fabrics.list_fabrics(Some(ws)).await? {
         if Some(f.cluster_id) == except {
             continue;
         }
 
         if let Ok(s) = serde_json::from_value::<FabricSpec>(f.spec) {
-            let name = state.store.get_cluster(f.cluster_id).await.map(|c| c.name).unwrap_or_default();
+            let name = state.clusters.get_cluster(f.cluster_id).await.map(|c| c.name).unwrap_or_default();
             out.push((s.subnet, format!("cluster {name}")));
         }
     }
 
-    for s in state.store.list_servers(Some(ws)).await? {
+    for s in state.servers.list_servers(Some(ws)).await? {
         if let Ok(ip) = state.node_addresses().of(&s).await.parse::<Ipv4Addr>()
             && let Ok(c) = Cidr::new(ip, 24)
         {
@@ -90,7 +87,7 @@ async fn taken(state: &NodesArea, ws: WorkspaceId, except: Option<ClusterId>) ->
 /// Recompute and store the leases of a cluster's fabric (no-op without one).
 /// Called after spec / pin changes and when cluster membership changes.
 pub async fn reallocate(state: &NodesArea, cluster: ClusterId) -> ApiResult<Option<FabricRecord>> {
-    let Some(mut rec) = state.store.get_fabric(cluster).await? else { return Ok(None) };
+    let Some(mut rec) = state.fabrics.get_fabric(cluster).await? else { return Ok(None) };
     let spec: FabricSpec = serde_json::from_value(rec.spec.clone()).map_err(bad)?;
     let pins: Vec<Lease> = serde_json::from_value(rec.pins.clone()).unwrap_or_default();
     let previous: Vec<Lease> = serde_json::from_value(rec.leases.clone()).unwrap_or_default();
@@ -100,14 +97,14 @@ pub async fn reallocate(state: &NodesArea, cluster: ClusterId) -> ApiResult<Opti
     let leases = allocate(&spec, &node_ids, &svc_ids, &previous, &pins).map_err(bad)?;
     rec.leases = serde_json::to_value(&leases).map_err(bad)?;
     rec.updated_at = state.clock.now();
-    state.store.put_fabric(&rec).await?;
+    state.fabrics.put_fabric(&rec).await?;
 
     Ok(Some(rec))
 }
 
 pub async fn get(State(state): State<NodesState>, caller: Caller, Path(id): Path<ClusterId>) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
-    let rec = state.store.get_fabric(id).await?;
+    let rec = state.fabrics.get_fabric(id).await?;
     let (nodes, services) = owners(&state, id).await?;
     let mut members = Vec::new();
 
@@ -155,7 +152,7 @@ pub async fn suggest(
     Json(req): Json<forge_api_types::fabric::SuggestInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
-    let c = state.store.get_cluster(id).await?;
+    let c = state.clusters.get_cluster(id).await?;
 
     suggestion(&state, c.workspace_id, Some(id), &c.name, req.prefix).await
 }
@@ -217,7 +214,7 @@ pub async fn put(
 ) -> ApiResult<Json<Value>> {
     let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
-    let c = state.store.get_cluster(id).await?;
+    let c = state.clusters.get_cluster(id).await?;
     req.spec.validate().map_err(bad)?;
 
     if let Some((t, why)) =
@@ -226,7 +223,7 @@ pub async fn put(
         return Err(ApiError::conflict(format!("{} overlaps {t} ({why})", req.spec.subnet)));
     }
 
-    let previous = state.store.get_fabric(id).await?;
+    let previous = state.fabrics.get_fabric(id).await?;
     let moved = previous
         .as_ref()
         .and_then(|p| serde_json::from_value::<FabricSpec>(p.spec.clone()).ok())
@@ -240,15 +237,15 @@ pub async fn put(
         status: previous.as_ref().map(|p| p.status.clone()).unwrap_or(json!({})),
         updated_at: state.clock.now(),
     };
-    state.store.put_fabric(&rec).await?;
+    state.fabrics.put_fabric(&rec).await?;
 
     let saved = match reallocate(&state, id).await {
         Ok(r) => r,
         Err(e) => {
             // Keep the previous state when the new plan does not fit.
             match &previous {
-                Some(p) => state.store.put_fabric(p).await?,
-                None => state.store.delete_fabric(id).await?,
+                Some(p) => state.fabrics.put_fabric(p).await?,
+                None => state.fabrics.delete_fabric(id).await?,
             }
 
             return Err(e);
@@ -268,7 +265,7 @@ pub async fn put(
     // must be redeployed (the helper refuses while containers are attached).
     let moving = if moved {
         match previous.as_ref() {
-            Some(rec) => crate::stacks::network_node_names(&state.store, &rec.status).await?,
+            Some(rec) => crate::stacks::network_node_names(&*state.servers, &rec.status).await?,
             None => Vec::new(),
         }
     } else {
@@ -290,7 +287,7 @@ async fn authorize_members(
     cluster: ClusterId,
 ) -> ApiResult<Vec<forge_core::model::Server>> {
     let members: Vec<_> =
-        state.store.list_servers(None).await?.into_iter().filter(|s| s.cluster_id == Some(cluster)).collect();
+        state.servers.list_servers(None).await?.into_iter().filter(|s| s.cluster_id == Some(cluster)).collect();
 
     for m in &members {
         caller.authorize(Action::ServerCommand, EntityRef::new(EntityKind::Server, m.id)).await?;
@@ -308,10 +305,10 @@ pub async fn apply(
 ) -> ApiResult<Json<Value>> {
     let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
-    let c = state.store.get_cluster(id).await?;
+    let c = state.clusters.get_cluster(id).await?;
     let members = authorize_members(&state, &caller, id).await?;
     let mut rec =
-        state.store.get_fabric(id).await?.ok_or_else(|| ApiError::not_found("this cluster has no network yet"))?;
+        state.fabrics.get_fabric(id).await?.ok_or_else(|| ApiError::not_found("this cluster has no network yet"))?;
     let by = AppliedBy { principal: caller.principal(), context: caller.ctx(), at: state.clock.now() };
 
     if !rec.status.is_object() {
@@ -326,7 +323,7 @@ pub async fn apply(
     }
 
     reset(&mut rec, None);
-    state.store.put_fabric(&rec).await?;
+    state.fabrics.put_fabric(&rec).await?;
     caller
         .audit(
             forge_core::audit_actions::FABRIC_APPLY,
@@ -350,11 +347,11 @@ pub async fn resync(
     let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
     caller.authorize(Action::ServerCommand, EntityRef::new(EntityKind::Server, node)).await?;
-    let c = state.store.get_cluster(id).await?;
+    let c = state.clusters.get_cluster(id).await?;
     let mut rec =
-        state.store.get_fabric(id).await?.ok_or_else(|| ApiError::not_found("this cluster has no network yet"))?;
+        state.fabrics.get_fabric(id).await?.ok_or_else(|| ApiError::not_found("this cluster has no network yet"))?;
     reset(&mut rec, Some(&node.to_string()));
-    state.store.put_fabric(&rec).await?;
+    state.fabrics.put_fabric(&rec).await?;
     caller
         .audit(forge_core::audit_actions::FABRIC_RESYNC, &target, Some(c.workspace_id), json!({ "server_id": node }))
         .await;
@@ -373,8 +370,8 @@ pub async fn delete(
 ) -> ApiResult<Json<Value>> {
     let target = EntityRef::cluster(id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
-    let c = state.store.get_cluster(id).await?;
-    let applied = state.store.get_fabric(id).await?.is_some_and(|r| r.status.get("applied_by").is_some());
+    let c = state.clusters.get_cluster(id).await?;
+    let applied = state.fabrics.get_fabric(id).await?.is_some_and(|r| r.status.get("applied_by").is_some());
     let mut left = Vec::new();
 
     if applied {
@@ -395,7 +392,7 @@ pub async fn delete(
         }
     }
 
-    state.store.delete_fabric(id).await?;
+    state.fabrics.delete_fabric(id).await?;
     caller
         .audit(forge_core::audit_actions::FABRIC_DELETE, &target, Some(c.workspace_id), json!({ "not_cleaned": left }))
         .await;

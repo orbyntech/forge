@@ -23,7 +23,6 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_catalog::versions::{UpdateKind, classify, compare, numbers};
 use forge_core::model::{AuditEvent, AuditOutcome, Installation, Job, PackageRelease};
-use forge_core::ports::{InstallationRepository, JobRepository, SettingsRepository};
 use forge_core::{Action, InstallationId, ServerId, Timestamp};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -157,7 +156,7 @@ fn row(i: &Installation, releases: &BTreeMap<String, Vec<PackageRelease>>) -> Op
 async fn releases_by_product(state: &NodesState) -> forge_core::DomainResult<BTreeMap<String, Vec<PackageRelease>>> {
     let mut by: BTreeMap<String, Vec<PackageRelease>> = BTreeMap::new();
 
-    for r in state.store.list_releases().await? {
+    for r in state.installations.list_releases().await? {
         by.entry(r.product.clone()).or_default().push(r);
     }
 
@@ -171,11 +170,11 @@ async fn releases_by_product(state: &NodesState) -> forge_core::DomainResult<BTr
 
 /// Vendor release lines per catalog product (public vendor data).
 pub async fn releases(State(state): State<NodesState>, _caller: Caller) -> ApiResult<Json<Vec<PackageRelease>>> {
-    Ok(Json(state.store.list_releases().await?))
+    Ok(Json(state.installations.list_releases().await?))
 }
 
 pub async fn list(State(state): State<NodesState>, caller: Caller) -> ApiResult<Json<Vec<UpdateRow>>> {
-    let all = state.store.list_installations(None).await?;
+    let all = state.installations.list_installations(None).await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
     let releases = releases_by_product(&state).await?;
 
@@ -189,7 +188,8 @@ fn checkable(i: &Installation) -> bool {
 
 /// Asks every node the caller manages for fresh build facts.
 pub async fn check(State(state): State<NodesState>, caller: Caller) -> ApiResult<(StatusCode, Json<Value>)> {
-    let all: Vec<Installation> = state.store.list_installations(None).await?.into_iter().filter(checkable).collect();
+    let all: Vec<Installation> =
+        state.installations.list_installations(None).await?.into_iter().filter(checkable).collect();
     let allowed =
         caller.can_many(Action::ServerManage, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
     let mut jobs = 0;
@@ -210,7 +210,8 @@ pub async fn update(
     Path(id): Path<InstallationId>,
     Json(req): Json<forge_api_types::package::UpdateRequest>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
-    let inst = state.store.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
+    let inst =
+        state.installations.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
     caller.authorize(Action::PackageManage, EntityRef::server(inst.server_id)).await?;
     let job = start_update(&state, caller.principal(), caller.ctx(), &inst, &req.build).await?;
     caller
@@ -270,7 +271,7 @@ async fn start_update(
     let mut busy = inst.clone();
     busy.status = forge_core::model::InstallationStatus::Updating;
     busy.updated_at = state.clock.now();
-    state.store.put_installation(&busy).await?;
+    state.installations.put_installation(&busy).await?;
 
     submit_as(state, principal, context, inst, "upgrade", Some(build)).await
 }
@@ -293,7 +294,7 @@ pub async fn set_policy(
     }
 
     let mut inst =
-        state.store.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
+        state.installations.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
     caller.authorize(Action::PackageManage, EntityRef::server(inst.server_id)).await?;
 
     if req.update_policy == "auto_patch" {
@@ -303,14 +304,14 @@ pub async fn set_policy(
             at: state.clock.now(),
         };
         let v = serde_json::to_string(&by).map_err(forge_core::DomainError::internal)?;
-        state.store.put_setting(&auto_patch_key(inst.id), &v, state.clock.now()).await?;
+        state.settings.put_setting(&auto_patch_key(inst.id), &v, state.clock.now()).await?;
     } else {
-        state.store.delete_setting(&auto_patch_key(inst.id)).await?;
+        state.settings.delete_setting(&auto_patch_key(inst.id)).await?;
     }
 
     inst.update_policy = forge_core::model::UpdatePolicy::from_name(&req.update_policy);
     inst.updated_at = state.clock.now();
-    state.store.put_installation(&inst).await?;
+    state.installations.put_installation(&inst).await?;
     caller
         .audit(
             forge_core::audit_actions::PACKAGE_UPDATE_POLICY,
@@ -425,7 +426,7 @@ pub(crate) async fn refresh_releases(state: NodesState, force: bool) {
 
         let releases = doc.map(|d| parse_releases(product, &d, now)).unwrap_or_default();
         if !releases.is_empty()
-            && let Err(e) = state.store.put_releases(product, &releases).await
+            && let Err(e) = state.installations.put_releases(product, &releases).await
         {
             tracing::warn!(product, error = %e, "cannot store release data");
         }
@@ -438,9 +439,9 @@ pub(crate) async fn refresh_releases(state: NodesState, force: bool) {
 /// node for fresh facts (picked up by the next pass).
 async fn pass(state: &NodesState) {
     refresh_releases(state.clone(), false).await;
-    let Ok(all) = state.store.list_installations(None).await else { return };
+    let Ok(all) = state.installations.list_installations(None).await else { return };
 
-    let enabled_by: BTreeMap<String, String> = match state.store.all_settings().await {
+    let enabled_by: BTreeMap<String, String> = match state.settings.all_settings().await {
         Ok(all) => all.into_iter().collect(),
         Err(e) => {
             tracing::warn!(error = %e, "cannot read settings; skipping this update pass");
@@ -451,7 +452,7 @@ async fn pass(state: &NodesState) {
 
     for i in all.iter().filter(|i| checkable(i)) {
         let Some(last) = i.last_job_id else { continue };
-        let Ok(job) = state.store.get_job(last).await else { continue };
+        let Ok(job) = state.job_records.get_job(last).await else { continue };
         let (principal, context) = (job.principal.clone(), job.context);
         let auto = i.update_policy == forge_core::model::UpdatePolicy::AutoPatch
             && i.versions
@@ -470,7 +471,8 @@ async fn pass(state: &NodesState) {
         let owner = match owner {
             Some(o) if auto => {
                 let forge_core::Principal::User(uid) = &o.principal;
-                match forge_core::ports::UserRepository::get_user(&state.store, *uid).await {
+
+                match state.users.get_user(*uid).await {
                     Ok(u) if !u.disabled => Some(o),
                     found => {
                         let why = if found.is_ok() { "disabled" } else { "removed" };

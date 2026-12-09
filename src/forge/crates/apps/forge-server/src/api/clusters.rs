@@ -4,7 +4,6 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_core::model::{Cluster, ClusterMode, Server};
-use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository, TenancyRepository};
 use forge_core::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,7 +24,7 @@ fn valid_cluster_name(name: &str) -> ApiResult<String> {
 
 async fn check_env(state: &NodesArea, workspace: WorkspaceId, env: Option<EnvironmentId>) -> ApiResult<()> {
     if let Some(e) = env
-        && state.store.get_environment(e).await?.workspace_id != workspace
+        && state.tenancy.get_environment(e).await?.workspace_id != workspace
     {
         return Err(ApiError::bad_request("environment belongs to another workspace"));
     }
@@ -41,14 +40,16 @@ pub async fn list(
     // Any role in the workspace may list; each cluster is then filtered by
     // `Action::View` on it, so a person with a role on one cluster sees that
     // cluster. Without any role here the request is refused (and recorded).
-    if !forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await? {
+    if !forge_identity::console_access::is_member(&*state.bindings, &*state.resolver, caller.session.user.id, ws)
+        .await?
+    {
         caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
     }
 
-    let servers = state.store.list_servers(Some(ws)).await?;
+    let servers = state.servers.list_servers(Some(ws)).await?;
     let mut out = Vec::new();
 
-    for c in state.store.list_clusters(ws).await? {
+    for c in state.clusters.list_clusters(ws).await? {
         if !caller.can(Action::View, EntityRef::cluster(c.id)).await {
             continue;
         }
@@ -137,7 +138,7 @@ pub async fn create(
         mode: req.mode.unwrap_or_default(),
         created_at: state.clock.now(),
     };
-    state.store.create_cluster(&c).await?;
+    state.clusters.create_cluster(&c).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_CREATE,
@@ -156,7 +157,7 @@ pub async fn get(
     Path(id): Path<ClusterId>,
 ) -> ApiResult<Json<Cluster>> {
     caller.authorize(Action::View, EntityRef::cluster(id)).await?;
-    Ok(Json(state.store.get_cluster(id).await?))
+    Ok(Json(state.clusters.get_cluster(id).await?))
 }
 
 pub async fn update(
@@ -166,7 +167,7 @@ pub async fn update(
     Json(req): Json<ClusterInput>,
 ) -> ApiResult<Json<Cluster>> {
     caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
-    let mut c = state.store.get_cluster(id).await?;
+    let mut c = state.clusters.get_cluster(id).await?;
     if req.mode.is_some_and(|m| m != c.mode) {
         return Err(ApiError::bad_request("a cluster's mode cannot be changed after it is created"));
     }
@@ -184,7 +185,7 @@ pub async fn update(
         c.icon = valid_icon(i)?;
     }
 
-    state.store.update_cluster(&c).await?;
+    state.clusters.update_cluster(&c).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_UPDATE,
@@ -203,11 +204,10 @@ pub async fn delete(
     Path(id): Path<ClusterId>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
-    let c = state.store.get_cluster(id).await?;
+    let c = state.clusters.get_cluster(id).await?;
 
     // Environments always live in a cluster (D-056): they must move first.
-    let environments =
-        forge_core::ports::TenancyRepository::list_environments(&state.store, c.workspace_id, Some(id)).await?;
+    let environments = state.tenancy.list_environments(c.workspace_id, Some(id)).await?;
 
     if !environments.is_empty() {
         let names: Vec<&str> = environments.iter().map(|n| n.name.as_str()).collect();
@@ -217,9 +217,9 @@ pub async fn delete(
         )));
     }
 
-    forge_core::ports::ClusterProfileRepository::delete_cluster_profile(&state.store, id).await?;
-    forge_core::ports::FabricRepository::delete_fabric(&state.store, id).await?;
-    state.store.delete_cluster(id).await?;
+    state.cluster_profiles.delete_cluster_profile(id).await?;
+    state.fabrics.delete_fabric(id).await?;
+    state.clusters.delete_cluster(id).await?;
     caller
         .audit(
             forge_core::audit_actions::CLUSTER_DELETE,
@@ -255,10 +255,10 @@ pub async fn assign(
     Json(req): Json<AssignNode>,
 ) -> ApiResult<Json<Server>> {
     caller.authorize(Action::ServerManage, EntityRef::new(EntityKind::Server, id)).await?;
-    let server = state.store.get_server(id).await?;
+    let server = state.servers.get_server(id).await?;
 
     if let Some(c) = req.cluster_id {
-        if state.store.get_cluster(c).await?.workspace_id != server.workspace_id {
+        if state.clusters.get_cluster(c).await?.workspace_id != server.workspace_id {
             return Err(ApiError::bad_request("cluster belongs to another workspace"));
         }
 
@@ -289,13 +289,13 @@ pub async fn assign(
         handover_blockers(&state, id, old).await?;
     }
 
-    state.store.assign_server(id, req.cluster_id, req.environment_id).await?;
+    state.clusters.assign_server(id, req.cluster_id, req.environment_id).await?;
 
     // Keep the fabric address plans in step with membership.
     if let Some(c) = req.cluster_id
         && let Err(e) = super::fabric::reallocate(&state, c).await
     {
-        state.store.assign_server(id, server.cluster_id, server.environment_id).await?;
+        state.clusters.assign_server(id, server.cluster_id, server.environment_id).await?;
         return Err(e);
     }
 
@@ -308,7 +308,7 @@ pub async fn assign(
         let (s, principal, ctx) = (state.clone(), caller.principal(), caller.ctx());
         let iface = forge_catalog::fabric::interface_name(&old.to_string());
 
-        if state.store.get_fabric(old).await?.is_some() {
+        if state.fabrics.get_fabric(old).await?.is_some() {
             tokio::spawn(async move {
                 let cmd = crate::jobs::agent_command::NodeCommand::Fabric {
                     op: forge_catalog::fabric::FabricOp::Remove { iface: iface.to_owned() },
@@ -349,7 +349,7 @@ pub async fn assign(
         super::swarm::start_join(&state, &caller, c, join).await?;
     }
 
-    Ok(Json(state.store.get_server(id).await?))
+    Ok(Json(state.servers.get_server(id).await?))
 }
 
 /// Whether `node` is listed in the profile's ingress edges. An empty edge
@@ -365,7 +365,7 @@ fn is_edge(profile: &Value, node: ServerId) -> bool {
 async fn handover_blockers(state: &NodesArea, node: ServerId, cluster: ClusterId) -> ApiResult<()> {
     let mut roles = Vec::new();
 
-    if let Some(m) = forge_core::swarm::SwarmRepository::get_member(&state.store, node).await?
+    if let Some(m) = state.swarm_members.get_member(node).await?
         && m.cluster_id == cluster
     {
         // Failed members too: the node may still be in the swarm until a
@@ -373,7 +373,7 @@ async fn handover_blockers(state: &NodesArea, node: ServerId, cluster: ClusterId
         roles.push("Docker Swarm member (Cluster → Swarm → Leave)");
     }
 
-    if let Some(p) = forge_core::ports::ClusterProfileRepository::get_cluster_profile(&state.store, cluster).await?
+    if let Some(p) = state.cluster_profiles.get_cluster_profile(cluster).await?
         && is_edge(&p.profile, node)
     {
         roles.push("ingress edge (Cluster → Ingress)");

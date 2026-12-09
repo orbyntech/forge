@@ -40,6 +40,38 @@ pub struct NodesArea {
     pub logins: Arc<dyn forge_core::tags::NodeLoginRepository>,
     /// The facts nodes reported.
     pub facts: Arc<dyn forge_core::tags::FactsRepository>,
+    /// Clusters and node membership.
+    pub clusters: Arc<dyn forge_core::ports::ClusterRepository>,
+    /// Cluster profiles (the K3s settings of a cluster).
+    pub cluster_profiles: Arc<dyn forge_core::ports::ClusterProfileRepository>,
+    /// The cluster fabric (WireGuard network) records.
+    pub fabrics: Arc<dyn forge_core::ports::FabricRepository>,
+    /// Workspaces and environments.
+    pub tenancy: Arc<dyn forge_core::ports::TenancyRepository>,
+    /// Packages installed on nodes and their releases.
+    pub installations: Arc<dyn forge_core::ports::InstallationRepository>,
+    /// Server-wide settings.
+    pub settings: Arc<dyn forge_core::ports::SettingsRepository>,
+    /// Sealed workspace secrets (SSH bootstrap credentials).
+    pub secrets: Arc<dyn forge_core::ports::SecretRepository>,
+    /// Enrollment tokens, targets and node certificates.
+    pub enrollment: Arc<dyn forge_core::ports::EnrollmentRepository>,
+    /// Users (the person an automatic update runs as).
+    pub users: Arc<dyn forge_core::ports::UserRepository>,
+    /// Tags on nodes.
+    pub tags: Arc<dyn forge_core::tags::TagRepository>,
+    /// Services and their instances.
+    pub services: Arc<dyn forge_core::ports::ServiceRepository>,
+    /// Compose stacks (local names of stack apps).
+    pub stacks: Arc<dyn forge_core::stacks::StackRepository>,
+    /// Job records (active updates and rollouts).
+    pub job_records: Arc<dyn forge_core::ports::JobRepository>,
+    /// Swarm membership records.
+    pub swarm_members: Arc<dyn forge_core::swarm::SwarmRepository>,
+    /// Role bindings, for workspace membership checks.
+    pub bindings: Arc<dyn forge_core::ports::RoleBindingRepository>,
+    /// Resolves an entity's place in the hierarchy.
+    pub resolver: Arc<dyn forge_core::ports::ResourceResolver>,
     pub audit: Arc<AuditLog>,
     pub authz: Arc<dyn forge_core::ports::Authorizer>,
     pub identity: IdentityService,
