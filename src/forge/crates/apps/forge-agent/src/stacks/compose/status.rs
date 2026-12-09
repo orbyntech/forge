@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::error::AgentResult;
+use crate::stacks::error::StacksResult;
 
 pub(super) fn summary(status: &[Value]) -> String {
     status
@@ -25,7 +26,7 @@ pub(super) fn summary(status: &[Value]) -> String {
 /// Each row also carries the replica `number` and, when the container is on
 /// the cluster container network, its `mesh_ip` (Compose does not report
 /// addresses, so they come from the Engine API).
-pub(super) async fn ps(project: &str, dir: &str) -> AgentResult<Vec<Value>> {
+pub(super) async fn ps(project: &str, dir: &str) -> StacksResult<Vec<Value>> {
     let out = compose(project, dir, &["ps", "--all", "--format", "json"], SHORT).await?;
     let mut rows = parse_ps(&out);
 

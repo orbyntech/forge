@@ -6,13 +6,18 @@ use forge_catalog::stacks::{STACKS_DIR, StackOp, StackPart, render_env, to_yaml}
 use serde_json::{Value, json};
 
 use super::*;
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentResult;
 use crate::private_file::write_private;
+use crate::stacks::error::{StacksError, StacksResult};
 use crate::stacks::stack_auth::DockerConfig;
 
 /// Runs one stack operation (validated first).
 pub async fn run_op(op: &StackOp) -> AgentResult<Value> {
-    op.validate().map_err(AgentError::Invalid)?;
+    Ok(stack_op(op).await?)
+}
+
+async fn stack_op(op: &StackOp) -> StacksResult<Value> {
+    op.validate().map_err(StacksError::Rejected)?;
 
     match op {
         StackOp::Deploy { part, services, pull, registry_auths } => {
@@ -75,9 +80,9 @@ pub(super) async fn deploy(
     services: &[String],
     pull: bool,
     auth: Option<&DockerConfig>,
-) -> AgentResult<Value> {
+) -> StacksResult<Value> {
     let part = &with_search(part).await;
-    let (tree, ports) = part.prepare().map_err(AgentError::Invalid)?;
+    let (tree, ports) = part.prepare().map_err(StacksError::Rejected)?;
     recheck_links(&tree, part)?;
     compose_available(&tree).await?;
     ensure_dir(&part.dir)?;
@@ -90,12 +95,12 @@ pub(super) async fn deploy(
     args.extend(services.iter().map(String::as_str));
     let up = compose_with(&project, &part.dir, &args, LONG, auth).await;
     let status = ps(&project, &part.dir).await.unwrap_or_default();
-    up.map_err(|e| AgentError::failed(format!("{e}\n{}", summary(&status))))?;
+    up.map_err(|e| StacksError::DeployFailed { source: Box::new(e), services: summary(&status) })?;
 
     Ok(json!({ "services": status, "ports": ports }))
 }
 
-async fn down(project: &str, dir: &str, volumes: bool) -> AgentResult<Value> {
+async fn down(project: &str, dir: &str, volumes: bool) -> StacksResult<Value> {
     let file = format!("{dir}/{COMPOSE_FILE}");
     if Path::new(&file).is_file() {
         let mut args = vec!["down", "--remove-orphans"];

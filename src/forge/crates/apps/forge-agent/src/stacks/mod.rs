@@ -2,6 +2,7 @@
 //! `forge-agent-helper`).
 
 pub mod compose;
+pub mod error;
 pub mod stack_auth;
 pub mod swarm;
 pub mod swarm_stack;

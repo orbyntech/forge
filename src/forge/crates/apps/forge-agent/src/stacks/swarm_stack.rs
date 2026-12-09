@@ -26,7 +26,8 @@ use forge_catalog::swarm_stack::{
 use serde_json::{Value, json};
 
 use crate::docker::{api, unreported};
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentError;
+use crate::stacks::error::{StacksError, StacksResult};
 
 const QUICK: Duration = Duration::from_secs(15);
 /// `docker stack deploy` returns once the services are created or updated;
@@ -36,7 +37,7 @@ const NAMESPACE_LABEL: &str = "com.docker.stack.namespace";
 
 /// Creates the shared overlay when it is missing. Attachable, so Forge's own
 /// containers and other stacks can join it; encrypted between nodes.
-pub async fn ensure_shared_network() -> AgentResult<Value> {
+pub async fn ensure_shared_network() -> StacksResult<Value> {
     if api("GET", &format!("/networks/{SHARED_NETWORK}"), None, QUICK).await?.is_none() {
         let body = json!({
             "Name": SHARED_NETWORK, "Driver": "overlay", "Attachable": true, "CheckDuplicate": true,
@@ -51,7 +52,7 @@ pub async fn ensure_shared_network() -> AgentResult<Value> {
 
 /// The swarm's networks (swarm scope, plus the local bridges that matter)
 /// with subnets and the services attached to them.
-pub async fn networks() -> AgentResult<Value> {
+pub async fn networks() -> StacksResult<Value> {
     let nets = api("GET", "/networks", None, QUICK).await?.unwrap_or(Value::Null);
     let services = api("GET", "/services", None, QUICK).await?.unwrap_or(Value::Null);
 
@@ -112,8 +113,8 @@ pub(crate) fn network_views(nets: &Value, services: &Value) -> Vec<SwarmNetwork>
 }
 
 /// Checks the stack again, writes its file and runs `docker stack deploy`.
-pub async fn deploy(part: &SwarmStackPart) -> AgentResult<Value> {
-    let (tree, report) = part.prepare().map_err(AgentError::Invalid)?;
+pub async fn deploy(part: &SwarmStackPart) -> StacksResult<Value> {
+    let (tree, report) = part.prepare().map_err(StacksError::Rejected)?;
     let ns = part.namespace();
     let dir = part.policy.stack_dir.clone();
     let file = format!("{dir}/compose.yaml");
@@ -127,30 +128,30 @@ pub async fn deploy(part: &SwarmStackPart) -> AgentResult<Value> {
     let write_file = file.clone();
     tokio::task::spawn_blocking(move || {
         crate::stacks::compose::ensure_dir_in(SWARM_STACKS_DIR, &write_dir)?;
-        crate::private_file::write_private(std::path::Path::new(&write_file), &yaml)
+        crate::private_file::write_private(std::path::Path::new(&write_file), &yaml).map_err(StacksError::from)
     })
     .await??;
 
     let args = ["stack", "deploy", "--prune", "--with-registry-auth", "--resolve-image", "always", "-c", &file, &ns];
-    crate::stacks::compose::run("docker", &args, DEPLOY)
-        .await
-        .map_err(|e| e.map_text(|t| t.replace("docker compose failed", "docker stack deploy failed")))?;
+    crate::stacks::compose::run("docker", &args, DEPLOY).await.map_err(|e| {
+        AgentError::from(e).map_text(|t| t.replace("docker compose failed", "docker stack deploy failed"))
+    })?;
 
     Ok(json!({ "namespace": ns, "findings": report.findings }))
 }
 
 /// `docker stack rm`; removing a stack that is gone succeeds.
-pub async fn remove(namespace: &str) -> AgentResult<Value> {
+pub async fn remove(namespace: &str) -> StacksResult<Value> {
     let services = list_services(namespace).await?;
     if services.as_array().is_some_and(|a| !a.is_empty()) {
-        crate::stacks::compose::run("docker", &["stack", "rm", namespace], DEPLOY)
-            .await
-            .map_err(|e| e.map_text(|t| t.replace("docker compose failed", "docker stack rm failed")))?;
+        crate::stacks::compose::run("docker", &["stack", "rm", namespace], DEPLOY).await.map_err(|e| {
+            AgentError::from(e).map_text(|t| t.replace("docker compose failed", "docker stack rm failed"))
+        })?;
     }
 
     let dir = SWARM_STACKS_DIR.to_owned();
     let ns = namespace.to_owned();
-    tokio::task::spawn_blocking(move || remove_files(&dir, &ns)).await.map_err(AgentError::from)?;
+    tokio::task::spawn_blocking(move || remove_files(&dir, &ns)).await?;
 
     Ok(json!({ "removed": namespace }))
 }
@@ -176,13 +177,13 @@ fn remove_files(base: &str, namespace: &str) {
     }
 }
 
-async fn list_services(namespace: &str) -> AgentResult<Value> {
+async fn list_services(namespace: &str) -> StacksResult<Value> {
     let path = format!("/services?filters={}", label_filter(NAMESPACE_LABEL, namespace));
     Ok(api("GET", &path, None, QUICK).await?.unwrap_or(Value::Null))
 }
 
 /// The stack's services with their tasks (every state, newest first).
-pub async fn status(namespace: &str) -> AgentResult<Value> {
+pub async fn status(namespace: &str) -> StacksResult<Value> {
     let services = list_services(namespace).await?;
     let tasks = api("GET", &format!("/tasks?filters={}", label_filter(NAMESPACE_LABEL, namespace)), None, QUICK)
         .await?
@@ -250,21 +251,21 @@ pub(crate) fn stack_status(namespace: &str, services: &Value, tasks: &Value, sha
 }
 
 /// The stack's service `service`, refusing one outside the namespace.
-async fn stack_service(namespace: &str, service: &str) -> AgentResult<Value> {
+async fn stack_service(namespace: &str, service: &str) -> StacksResult<Value> {
     let name = format!("{namespace}_{service}");
     let svc = api("GET", &format!("/services/{name}"), None, QUICK)
         .await?
-        .ok_or_else(|| AgentError::not_found(format!("service `{service}` is not in the stack")))?;
+        .ok_or_else(|| StacksError::NotInStack { service: service.to_owned() })?;
 
     if svc["Spec"]["Labels"][NAMESPACE_LABEL] != namespace {
-        return Err(AgentError::invalid(format!("`{name}` is not a service of this stack")));
+        return Err(StacksError::OutsideStack { name });
     }
 
     Ok(svc)
 }
 
 /// Scales, restarts or rolls back one service of a stack.
-pub async fn service_action(namespace: &str, service: &str, action: StackServiceAction) -> AgentResult<Value> {
+pub async fn service_action(namespace: &str, service: &str, action: StackServiceAction) -> StacksResult<Value> {
     let cur = stack_service(namespace, service).await?;
     let version = cur["Version"]["Index"].as_u64().ok_or_else(|| unreported("service version"))?;
     let id = cur["ID"].as_str().ok_or_else(|| unreported("service id"))?.to_owned();
@@ -274,7 +275,7 @@ pub async fn service_action(namespace: &str, service: &str, action: StackService
     match action {
         StackServiceAction::Scale { replicas } => {
             if !spec["Mode"]["Replicated"].is_object() {
-                return Err(AgentError::failed("a global service runs one task per node; it cannot be scaled"));
+                return Err(StacksError::GlobalNotScalable);
             }
 
             spec["Mode"]["Replicated"]["Replicas"] = json!(replicas);
@@ -285,7 +286,7 @@ pub async fn service_action(namespace: &str, service: &str, action: StackService
         }
         StackServiceAction::Rollback => {
             if cur["PreviousSpec"].is_null() {
-                return Err(AgentError::failed(format!("`{service}` has no previous version to roll back to")));
+                return Err(StacksError::NoPreviousVersion { service: service.to_owned() });
             }
 
             extra = "&rollback=previous";
@@ -298,7 +299,7 @@ pub async fn service_action(namespace: &str, service: &str, action: StackService
 }
 
 /// The last `tail` lines of a stack service's logs.
-pub async fn service_logs(namespace: &str, service: &str, tail: u32) -> AgentResult<Value> {
+pub async fn service_logs(namespace: &str, service: &str, tail: u32) -> StacksResult<Value> {
     let cur = stack_service(namespace, service).await?;
     let id = cur["ID"].as_str().ok_or_else(|| unreported("service id"))?;
     let path = format!("/services/{id}/logs?stdout=1&stderr=1&timestamps=1&tail={tail}");
@@ -306,7 +307,7 @@ pub async fn service_logs(namespace: &str, service: &str, tail: u32) -> AgentRes
         crate::docker::call_at(std::path::Path::new(crate::docker::SOCKET), "GET", &path, None, QUICK).await?;
 
     if !(200..300).contains(&status) {
-        return Err(crate::docker::docker_error(status, &bytes));
+        return Err(crate::docker::docker_error(status, &bytes).into());
     }
 
     Ok(json!({ "logs": crate::docker::demux(&bytes) }))
@@ -317,7 +318,7 @@ const MAX_TASK_STATS: usize = 200;
 
 /// CPU and memory of the Swarm task containers on this node. Docker's
 /// one-off stats take about a second each, so they run side by side.
-pub async fn task_stats() -> AgentResult<Value> {
+pub async fn task_stats() -> StacksResult<Value> {
     let filter = "%7B%22label%22%3A%5B%22com.docker.swarm.task.id%22%5D%7D";
     let list = api("GET", &format!("/containers/json?filters={filter}"), None, QUICK).await?.unwrap_or(Value::Null);
     let mut set = tokio::task::JoinSet::new();
@@ -368,7 +369,7 @@ pub(crate) fn task_stat(task_id: String, service: String, s: &Value) -> forge_ca
 }
 
 /// Secrets or configs of the swarm, with the services that use each.
-pub async fn objects(kind: ObjectKind) -> AgentResult<Value> {
+pub async fn objects(kind: ObjectKind) -> StacksResult<Value> {
     let list = api("GET", &format!("/{}", kind.path()), None, QUICK).await?.unwrap_or(Value::Null);
     let services = api("GET", "/services", None, QUICK).await?.unwrap_or(Value::Null);
 
@@ -430,7 +431,7 @@ pub(crate) fn object_views(kind: ObjectKind, list: &Value, services: &Value) -> 
 
 /// Creates one version; an existing version of the same name is left alone
 /// (a retried step), since Swarm objects are immutable.
-pub async fn object_create(kind: ObjectKind, name: &str, version: u32, data: &ObjectData) -> AgentResult<Value> {
+pub async fn object_create(kind: ObjectKind, name: &str, version: u32, data: &ObjectData) -> StacksResult<Value> {
     let docker_name = forge_catalog::swarm_stack::versioned(name, version);
     if api("GET", &format!("/{}/{docker_name}", kind.path()), None, QUICK).await?.is_some() {
         return Ok(json!({ "docker_name": docker_name, "created": false }));
@@ -451,13 +452,13 @@ pub async fn object_create(kind: ObjectKind, name: &str, version: u32, data: &Ob
 }
 
 /// Removes one Forge-made version; refused for objects Forge did not make.
-pub async fn object_remove(kind: ObjectKind, docker_name: &str) -> AgentResult<Value> {
+pub async fn object_remove(kind: ObjectKind, docker_name: &str) -> StacksResult<Value> {
     let Some(cur) = api("GET", &format!("/{}/{docker_name}", kind.path()), None, QUICK).await? else {
         return Ok(json!({ "removed": docker_name }));
     };
 
     if cur["Spec"]["Labels"][MANAGED_LABEL] != "true" {
-        return Err(AgentError::failed(format!("{} `{docker_name}` was not made by Forge", kind.as_str())));
+        return Err(StacksError::ForeignObject { kind: kind.as_str(), name: docker_name.to_owned() });
     }
 
     let id = cur["ID"].as_str().ok_or_else(|| unreported("id"))?;
@@ -472,8 +473,9 @@ fn label_filter(key: &str, value: &str) -> String {
     format!("%7B%22label%22%3A%7B%22{key}%3D{value}%22%3Atrue%7D%7D")
 }
 
-fn to_value<T: serde::Serialize>(v: &T) -> AgentResult<Value> {
-    serde_json::to_value(v).map_err(AgentError::from)
+/// `v` as a JSON value (for the answers of `swarm` and this module).
+pub(super) fn to_value<T: serde::Serialize>(v: &T) -> StacksResult<Value> {
+    Ok(serde_json::to_value(v)?)
 }
 
 #[cfg(test)]

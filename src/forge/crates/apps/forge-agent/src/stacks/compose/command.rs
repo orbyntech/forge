@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
-use crate::error::{AgentError, AgentResult};
+use crate::stacks::error::{StacksError, StacksResult};
 use crate::stacks::stack_auth::DockerConfig;
 
 pub(super) const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -17,7 +17,7 @@ pub(super) const SHORT: Duration = Duration::from_secs(120);
 pub(super) const LONG: Duration = Duration::from_secs(30 * 60);
 
 /// `docker compose -p <project> --project-directory <dir> -f <dir>/compose.yaml <args>`.
-pub(super) async fn compose(project: &str, dir: &str, args: &[&str], timeout: Duration) -> AgentResult<String> {
+pub(super) async fn compose(project: &str, dir: &str, args: &[&str], timeout: Duration) -> StacksResult<String> {
     compose_with(project, dir, args, timeout, None).await
 }
 
@@ -28,22 +28,20 @@ pub(super) async fn compose_with(
     args: &[&str],
     timeout: Duration,
     auth: Option<&DockerConfig>,
-) -> AgentResult<String> {
+) -> StacksResult<String> {
     let file = format!("{dir}/{COMPOSE_FILE}");
 
     // Not `is_file`: that follows links, and Compose runs as root.
     let regular = |p: &str| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file());
     if !regular(&file) {
-        return Err(AgentError::not_found(format!(
-            "this stack is not deployed on the node ({file} is missing or not a regular file)"
-        )));
+        return Err(StacksError::NotDeployed { file });
     }
 
     let mut argv: Vec<&str> =
         vec!["compose", "--ansi", "never", "-p", project, "--project-directory", dir, "-f", &file];
     let env_file = format!("{dir}/{ENV_FILE}");
     if std::fs::symlink_metadata(&env_file).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(AgentError::failed(format!("{env_file} is a symbolic link; deploy the stack again")));
+        return Err(StacksError::LinkedEnvFile { file: env_file });
     }
 
     if regular(&env_file) {
@@ -57,12 +55,12 @@ pub(super) async fn compose_with(
     run_env("docker", &argv, timeout, &env).await
 }
 
-pub(crate) async fn run(cmd: &str, args: &[&str], timeout: Duration) -> AgentResult<String> {
+pub(crate) async fn run(cmd: &str, args: &[&str], timeout: Duration) -> StacksResult<String> {
     run_env(cmd, args, timeout, &[]).await
 }
 
 /// [`run`] with extra environment variables (`DOCKER_CONFIG`).
-async fn run_env(cmd: &str, args: &[&str], timeout: Duration, env: &[(&str, &str)]) -> AgentResult<String> {
+async fn run_env(cmd: &str, args: &[&str], timeout: Duration, env: &[(&str, &str)]) -> StacksResult<String> {
     let child = Command::new(cmd)
         .args(args)
         .env_clear()
@@ -76,17 +74,17 @@ async fn run_env(cmd: &str, args: &[&str], timeout: Duration, env: &[(&str, &str
         .output();
     let out = tokio::time::timeout(timeout, child)
         .await
-        .map_err(|_| {
-            AgentError::failed(format!("docker {} timed out", args.iter().find(|a| !a.starts_with('-')).unwrap_or(&"")))
+        .map_err(|_| StacksError::TimedOut {
+            command: (*args.iter().find(|a| !a.starts_with('-')).unwrap_or(&"")).to_owned(),
         })?
-        .map_err(|e| AgentError::io(cmd, e))?;
+        .map_err(|source| StacksError::Spawn { program: cmd.to_owned(), source })?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
 
     if out.status.success() {
         Ok(stdout)
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
-        Err(AgentError::failed(format!("docker compose failed: {}", compose_error(&err))))
+        Err(StacksError::Compose { reason: compose_error(&err) })
     }
 }
 
@@ -116,21 +114,12 @@ pub(super) const GW_PRIORITY_COMPOSE: (u32, u32, u32) = (2, 33, 1);
 /// Checks that Compose is installed and, when `tree` sets a network's
 /// `gw_priority`, new enough to honour it: an older one would fail the
 /// deploy with a schema error that does not name the cause.
-pub(super) async fn compose_available(tree: &serde_json::Value) -> AgentResult<()> {
-    let version = run("docker", &["compose", "version", "--short"], SHORT).await.map_err(|_| {
-        AgentError::unsupported(
-            "the Docker Compose plugin is not installed on this node; install Docker Engine from the App Store",
-        )
-    })?;
+pub(super) async fn compose_available(tree: &serde_json::Value) -> StacksResult<()> {
+    let version =
+        run("docker", &["compose", "version", "--short"], SHORT).await.map_err(|_| StacksError::ComposeMissing)?;
 
     if uses_gw_priority(tree) && parse_version(&version).is_some_and(|v| v < GW_PRIORITY_COMPOSE) {
-        let (a, b, c) = GW_PRIORITY_COMPOSE;
-
-        return Err(AgentError::failed(format!(
-            "this node has Docker Compose {}; the cluster network needs {a}.{b}.{c} or newer. Update Docker on the node, \
-             or set `x-forge.mesh: false` on the stack",
-            version.trim()
-        )));
+        return Err(StacksError::ComposeTooOld { version: version.trim().to_owned(), needed: GW_PRIORITY_COMPOSE });
     }
 
     Ok(())

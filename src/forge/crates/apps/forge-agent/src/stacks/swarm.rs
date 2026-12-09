@@ -16,14 +16,21 @@ use forge_catalog::swarm_service::{
 };
 use serde_json::{Value, json};
 
+use super::swarm_stack::to_value;
 use crate::docker::{api, unreported};
 use crate::error::{AgentError, AgentResult};
+use crate::stacks::error::{StacksError, StacksResult};
 
 const QUICK: Duration = Duration::from_secs(15);
 /// Init and join wait for the managers' Raft consensus.
 const CONSENSUS: Duration = Duration::from_secs(120);
 
+/// Runs one Swarm operation.
 pub async fn run(op: &SwarmOp) -> AgentResult<Value> {
+    Ok(swarm_op(op).await?)
+}
+
+async fn swarm_op(op: &SwarmOp) -> StacksResult<Value> {
     match op {
         SwarmOp::Status {} => to_value(&status().await),
         SwarmOp::Init { advertise_addr, port, default_addr_pool, autolock } => {
@@ -95,7 +102,7 @@ pub async fn run(op: &SwarmOp) -> AgentResult<Value> {
         SwarmOp::NodeUpdate { node_id, role, availability, labels } => {
             let node = api("GET", &format!("/nodes/{node_id}"), None, QUICK)
                 .await?
-                .ok_or_else(|| AgentError::not_found(format!("swarm node {node_id} not found")))?;
+                .ok_or_else(|| StacksError::NodeNotFound { node_id: node_id.clone() })?;
             let version = node["Version"]["Index"].as_u64().ok_or_else(|| unreported("node version"))?;
             let spec = updated_spec(&node["Spec"], *role, *availability, labels.as_ref());
             api("POST", &format!("/nodes/{node_id}/update?version={version}"), Some(&spec), QUICK).await?;
@@ -157,7 +164,7 @@ pub async fn run(op: &SwarmOp) -> AgentResult<Value> {
                     spec["Mode"]["Replicated"]["Replicas"] = json!(replicas);
                     Ok(())
                 } else {
-                    Err(AgentError::failed("a global service runs one task per node; it cannot be scaled"))
+                    Err(StacksError::GlobalNotScalable)
                 }
             })
             .await
@@ -182,16 +189,14 @@ pub async fn run(op: &SwarmOp) -> AgentResult<Value> {
             Ok(json!({ "removed": service_id }))
         }
         SwarmOp::ServiceLogs { service_id, slot, tail } => {
-            let cur = owned(service_id, slot)
-                .await?
-                .ok_or_else(|| AgentError::not_found("the service is not in the swarm"))?;
+            let cur = owned(service_id, slot).await?.ok_or(StacksError::ServiceNotInSwarm)?;
             let id = cur["ID"].as_str().ok_or_else(|| unreported("service id"))?;
             let path = format!("/services/{id}/logs?stdout=1&stderr=1&timestamps=1&tail={tail}");
             let (status, bytes) =
                 crate::docker::call_at(std::path::Path::new(crate::docker::SOCKET), "GET", &path, None, QUICK).await?;
 
             if !(200..300).contains(&status) {
-                return Err(crate::docker::docker_error(status, &bytes));
+                return Err(crate::docker::docker_error(status, &bytes).into());
             }
 
             Ok(json!({ "logs": crate::docker::demux(&bytes) }))
@@ -218,7 +223,7 @@ pub async fn run(op: &SwarmOp) -> AgentResult<Value> {
 
 /// Fills `SecretID` / `ConfigID` of the spec's secrets and configs from
 /// their names: Docker needs the ids, Forge knows the names.
-async fn object_ids(spec: &mut Value) -> AgentResult<()> {
+async fn object_ids(spec: &mut Value) -> StacksResult<()> {
     for (key, path, name_key, id_key) in
         [("Secrets", "secrets", "SecretName", "SecretID"), ("Configs", "configs", "ConfigName", "ConfigID")]
     {
@@ -228,7 +233,7 @@ async fn object_ids(spec: &mut Value) -> AgentResult<()> {
             let name = r[name_key].as_str().unwrap_or_default().to_owned();
             let obj = api("GET", &format!("/{path}/{name}"), None, QUICK)
                 .await?
-                .ok_or_else(|| AgentError::not_found(format!("{name} does not exist in the swarm")))?;
+                .ok_or_else(|| StacksError::ObjectNotInSwarm { name: name.clone() })?;
             r[id_key] = obj["ID"].clone();
         }
     }
@@ -246,24 +251,24 @@ fn set_data_path(body: &mut Value, advertise: &str) {
 
 /// A service create or update with Docker's `X-Registry-Auth`, so the nodes
 /// that run the tasks can pull a private image (`--with-registry-auth`).
-async fn api_auth(method: &str, path: &str, body: &Value, auth: Option<&str>) -> AgentResult<Value> {
+async fn api_auth(method: &str, path: &str, body: &Value, auth: Option<&str>) -> StacksResult<Value> {
     let socket = std::path::Path::new(crate::docker::SOCKET);
     let (status, bytes) = crate::docker::call_with_registry_auth(socket, method, path, Some(body), auth, QUICK).await?;
     if !(200..300).contains(&status) {
-        return Err(crate::docker::docker_error(status, &bytes));
+        return Err(crate::docker::docker_error(status, &bytes).into());
     }
 
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return Ok(Value::Null);
     }
 
-    serde_json::from_slice(&bytes).map_err(|e| AgentError::failed(format!("Docker's answer is not JSON: {e}")))
+    serde_json::from_slice(&bytes).map_err(StacksError::NotJson)
 }
 
 /// The Swarm service of Forge service `service_id`, or `None` when there is
 /// none. A service with that name that does not carry the same Forge id is
 /// refused: Forge never touches a service it did not make for this id.
-async fn owned(service_id: &str, slot: &str) -> AgentResult<Option<Value>> {
+async fn owned(service_id: &str, slot: &str) -> StacksResult<Option<Value>> {
     // Found by its Forge id label, so its Docker name can be anything
     // (a chosen name, `<environment>-<service>`, or the older `forge-<id>`).
     let list =
@@ -286,7 +291,7 @@ async fn owned(service_id: &str, slot: &str) -> AgentResult<Option<Value>> {
     };
 
     if found.next().is_some() {
-        return Err(AgentError::failed("more than one Swarm service carries this Forge id; remove the extra one"));
+        return Err(StacksError::DuplicateService);
     }
 
     check_owner(cur, service_id, slot)?;
@@ -300,13 +305,11 @@ fn id_filter(service_id: &str) -> String {
     format!("%7B%22label%22%3A%7B%22{SERVICE_ID_LABEL}%3D{service_id}%22%3Atrue%7D%7D")
 }
 
-pub(crate) fn check_owner(cur: &Value, service_id: &str, slot: &str) -> AgentResult<()> {
+pub(crate) fn check_owner(cur: &Value, service_id: &str, slot: &str) -> StacksResult<()> {
     let labels = &cur["Spec"]["Labels"];
     let slot_label = labels[SLOT_LABEL].as_str().unwrap_or_default();
     if labels[MANAGED_LABEL] != "true" || labels[SERVICE_ID_LABEL] != service_id || slot_label != slot {
-        return Err(AgentError::failed(
-            "a Swarm service with this name exists but Forge did not make it for this service",
-        ));
+        return Err(StacksError::ForeignService);
     }
 
     Ok(())
@@ -318,9 +321,9 @@ async fn change_service(
     service_id: &str,
     slot: &str,
     extra: &str,
-    edit: impl FnOnce(&mut Value) -> AgentResult<()>,
-) -> AgentResult<Value> {
-    let cur = owned(service_id, slot).await?.ok_or_else(|| AgentError::not_found("the service is not in the swarm"))?;
+    edit: impl FnOnce(&mut Value) -> StacksResult<()>,
+) -> StacksResult<Value> {
+    let cur = owned(service_id, slot).await?.ok_or(StacksError::ServiceNotInSwarm)?;
     let version = cur["Version"]["Index"].as_u64().ok_or_else(|| unreported("service version"))?;
     let id = cur["ID"].as_str().ok_or_else(|| unreported("service id"))?.to_owned();
     let mut spec = cur["Spec"].clone();
@@ -336,13 +339,13 @@ fn task_filter(name: &str) -> String {
     format!("%7B%22service%22%3A%7B%22{name}%22%3Atrue%7D%7D")
 }
 
-async fn service_status(service_id: &str, slot: &str) -> AgentResult<SwarmServiceStatus> {
+async fn service_status(service_id: &str, slot: &str) -> StacksResult<SwarmServiceStatus> {
     let Some(svc) = owned(service_id, slot).await? else {
         return Ok(SwarmServiceStatus::default());
     };
 
     let id = svc["ID"].as_str().filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_alphanumeric()));
-    let id = id.ok_or_else(|| AgentError::failed("Docker did not report a valid service id"))?;
+    let id = id.ok_or(StacksError::BadServiceId)?;
     let tasks = api("GET", &format!("/tasks?filters={}", task_filter(id)), None, QUICK).await?.unwrap_or(Value::Null);
 
     Ok(status_from(&svc, &tasks))
@@ -389,17 +392,13 @@ fn task_view(t: &Value) -> SwarmTask {
     }
 }
 
-fn to_value<T: serde::Serialize>(v: &T) -> AgentResult<Value> {
-    serde_json::to_value(v).map_err(AgentError::from)
-}
-
 /// Docker may echo the request in an error; never pass a token on.
 fn without_token(err: AgentError, token: &str) -> AgentError {
     err.map_text(|t| t.replace(token, "<join-token>"))
 }
 
-async fn swarm() -> AgentResult<Value> {
-    api("GET", "/swarm", None, QUICK).await?.ok_or_else(|| AgentError::invalid("this node is not a swarm manager"))
+async fn swarm() -> StacksResult<Value> {
+    api("GET", "/swarm", None, QUICK).await?.ok_or(StacksError::NotManager)
 }
 
 async fn status() -> SwarmStatus {
@@ -431,13 +430,13 @@ pub(crate) fn status_of(info: &Value) -> SwarmStatus {
 }
 
 /// The join tokens of `GET /swarm`; missing ones are an error, never "".
-fn tokens(swarm: &Value) -> AgentResult<JoinTokens> {
-    let get = |k: &str| {
+fn tokens(swarm: &Value) -> StacksResult<JoinTokens> {
+    let get = |k: &'static str| {
         swarm["JoinTokens"][k]
             .as_str()
             .filter(|t| !t.is_empty())
             .map(str::to_owned)
-            .ok_or_else(|| AgentError::failed(format!("Docker reported no {k} join token")))
+            .ok_or(StacksError::NoJoinToken { role: k })
     };
     Ok(JoinTokens { worker: get("Worker")?, manager: get("Manager")? })
 }
