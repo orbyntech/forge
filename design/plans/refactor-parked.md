@@ -125,3 +125,11 @@ deserializer, `ChannelBody` and `Upload` with a redacting `Debug`, stacks
 `UpdateInput` with a server-only field), and bodies the CLI sends from the
 user's file as they are.
 
+
+## Track 1: S10 security, report privately: two ingress handler checks
+
+Security, report privately. The S10 security reviews found two checks in the
+ingress handlers that predate S10 and that the refactor did not change
+(behaviour stays identical). The details went to the maintainer directly.
+Needed from the maintainer: decide whether to tighten them in a separate
+change after the refactor.
