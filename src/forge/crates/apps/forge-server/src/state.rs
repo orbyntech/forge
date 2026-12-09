@@ -1080,6 +1080,18 @@ impl Services {
             registries: registries.clone(),
             ingress: ingress.clone(),
         });
+        let stack_plans: Arc<dyn forge_core::stacks::StackPlans> = Arc::new(forge_stacks::stack_plans::StackPlanner {
+            stacks: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            clusters: Arc::new(platform.store.clone()),
+            fabrics: Arc::new(platform.store.clone()),
+            files: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
+            forge_dns: platform.config.dns.second_tier(),
+            envelope: envelope.clone(),
+            jobs: platform.jobs.clone(),
+        });
         let workloads = crate::api::areas::WorkloadsState::new(crate::api::areas::WorkloadsArea {
             platform: platform.clone(),
             audit: audit.clone(),
@@ -1090,6 +1102,7 @@ impl Services {
             docker_resources,
             webhooks,
             registries: registries.clone(),
+            stack_plans: stack_plans.clone(),
             swarm: swarm.clone(),
             analytics_maps: analytics_maps.clone(),
             nodes: nodes.clone(),
@@ -1176,7 +1189,7 @@ impl Services {
                 servers: Arc::new(platform.store.clone()),
                 catalogue: Arc::new(crate::remote_ports::PlatformCatalogue {
                     platform: platform.clone(),
-                    envelope: envelope.clone(),
+                    plans: stack_plans.clone(),
                 }),
                 names: Arc::new(crate::remote_ports::StoredNodeNames(platform.clone())),
             })),

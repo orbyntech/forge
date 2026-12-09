@@ -116,7 +116,7 @@
     "map_err_to_string": 7,
     "result_string": 4,
     "system_clock": 13,
-    "unwrap_or_default": 42
+    "unwrap_or_default": 44
   },
   "forge-plugin-host": {
     "allow_attributes": 1,
@@ -156,9 +156,9 @@
   "forge-server": {
     "allow_attributes": 10,
     "files_over_limit": 23,
-    "json_macro": 571,
+    "json_macro": 570,
     "json_value": 155,
-    "map_err_to_string": 34,
+    "map_err_to_string": 29,
     "result_string": 36,
     "services_pub_fields": 42,
     "state_store_in_api": 193,
@@ -174,12 +174,12 @@
   "forge-stacks": {
     "allow_attributes": 2,
     "files_over_limit": 3,
-    "json_macro": 52,
+    "json_macro": 53,
     "map_err_to_string": 6,
     "result_string": 8,
     "system_clock": 5,
     "too_many_arguments": 2,
-    "unwrap_or_default": 11
+    "unwrap_or_default": 9
   },
   "forge-store": {
     "files_over_limit": 3,

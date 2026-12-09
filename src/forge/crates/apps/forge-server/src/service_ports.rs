@@ -42,10 +42,10 @@ pub fn dial_address(host_ip: &str) -> String {
 }
 
 /// Builds the catalogue of one workspace.
-/// `envelope` opens each stack's sealed environment.
+/// `plans` plans each stack.
 pub async fn catalogue(
     state: &crate::platform::Platform,
-    envelope: &forge_secrets::Envelope,
+    plans: &dyn forge_core::stacks::StackPlans,
     ws: WorkspaceId,
 ) -> Result<Vec<ServicePort>, String> {
     let e = |e: forge_core::DomainError| e.to_string();
@@ -110,41 +110,10 @@ pub async fn catalogue(
 
     // Compose stacks: the published ports of each node's part, from the plan
     // of the deployed revision (the latest one before the first deploy).
-    let deps = crate::stacks::Deps {
-        servers: &state.store,
-        clusters: &state.store,
-        fabrics: &state.store,
-        files: &state.store,
-        facts: &state.store,
-        forge_dns: state.config.dns.second_tier(),
-    };
-
     for stack in state.store.list_stacks(None).await.map_err(e)?.into_iter().filter(|s| s.workspace_id == ws) {
         let Some(ns) = environments.get(&stack.environment_id) else { continue };
         let rev_no = if stack.deployed_revision > 0 { stack.deployed_revision } else { stack.revision };
-        let Ok(Some(rev)) = state.store.get_revision(stack.id, rev_no).await else { continue };
-        let Ok(env) = crate::stacks::open_env(envelope, stack.id, stack.env_sealed.as_deref()) else { continue };
-        let ns_slug = crate::stacks::ns_slug(&ns.name);
-
-        let plan = match crate::stacks::plan(
-            &deps,
-            ws,
-            stack.default_server,
-            &ns_slug,
-            &stack.name,
-            stack.dir.as_deref(),
-            &rev.content,
-            &env,
-            true,
-        )
-        .await
-        {
-            Ok(p) => p,
-            Err(err) => {
-                tracing::debug!(stack = %stack.name, error = %err, "stack not planned for the port catalogue");
-                continue;
-            }
-        };
+        let Some(plan) = plans.published_ports(&stack, rev_no, &ns.name).await else { continue };
 
         let parts: HashMap<ServerId, forge_core::model::StackNodeStatus> = state
             .store
@@ -155,7 +124,7 @@ pub async fn catalogue(
             .map(|n| (n.server_id, n.status))
             .collect();
 
-        for node in plan.nodes.iter().filter(|n| by_id.contains_key(&n.server_id)) {
+        for node in plan.iter().filter(|n| by_id.contains_key(&n.server_id)) {
             if parts.get(&node.server_id).is_none_or(|s| *s == forge_core::model::StackNodeStatus::Removing) {
                 continue;
             }

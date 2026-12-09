@@ -26,16 +26,15 @@
 //! submit holds the watch, and the idempotency key makes the next pass
 //! submit only the missing ones.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use forge_core::model::{AuditEvent, AuditOutcome, NewJob};
-use forge_core::ports::{AuditRecorder, ServerRepository, SettingsRepository, TenancyRepository};
-use forge_core::stacks::{Stack, StackRepository};
-use forge_core::{AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, JobId, StackId, Timestamp};
+use forge_core::model::{AuditEvent, AuditOutcome};
+use forge_core::ports::{AuditRecorder, SettingsRepository};
+use forge_core::stacks::{Stack, StackRedeploy, StackRepository};
+use forge_core::{DomainError, DomainResult, EntityKind, EntityRef, JobId, StackId, Timestamp};
 use futures::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 
-use crate::stacks::{Deps, ns_slug, open_env, parse_compose, plan};
 use crate::state::AppState;
 use crate::tag_watch::{
     ImageRef, MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Registry, Step, Watch, decide, due, follow_deploy,
@@ -80,25 +79,6 @@ pub async fn remove(settings: &dyn SettingsRepository, id: StackId) -> DomainRes
     settings.delete_setting(&key(id)).await
 }
 
-/// The images of the stack's latest revision with its `.env` applied, one
-/// each, sorted.
-/// `envelope` opens the stack's sealed environment.
-pub async fn images(
-    stacks: &dyn StackRepository,
-    envelope: &forge_secrets::Envelope,
-    stack: &Stack,
-) -> DomainResult<Vec<String>> {
-    let rev = stacks
-        .get_revision(stack.id, stack.revision)
-        .await?
-        .ok_or_else(|| DomainError::NotFound("revision missing".into()))?;
-    let env = open_env(envelope, stack.id, stack.env_sealed.as_deref()).map_err(DomainError::internal)?;
-    let tree = parse_compose(&rev.content).map_err(DomainError::Invalid)?;
-    let tree = forge_catalog::stacks::interpolate(&tree, &env).map_err(DomainError::Invalid)?;
-
-    Ok(images_of(&tree))
-}
-
 /// `images` when there are at most [`MAX_IMAGES`]: a revision uploaded after
 /// the watch was set may name more, and the watch then holds.
 fn within_limit(images: Vec<String>) -> DomainResult<Vec<String>> {
@@ -110,21 +90,6 @@ fn within_limit(images: Vec<String>) -> DomainResult<Vec<String>> {
     }
 
     Ok(images)
-}
-
-/// Every service's `image` in `tree`, one each, sorted.
-#[must_use]
-pub fn images_of(tree: &Value) -> Vec<String> {
-    let set: BTreeSet<String> = tree
-        .get("services")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flat_map(|m| m.values())
-        .filter_map(|s| s.get("image").and_then(Value::as_str))
-        .map(str::to_owned)
-        .collect();
-
-    set.into_iter().collect()
 }
 
 /// Checks a new watch: an interval in range, at least one image, each with
@@ -242,7 +207,7 @@ async fn check_one(state: &AppState, http: &Registry, id: StackId, mut w: Watch,
     let started_from = w.clone();
     w.checked_at = Some(now);
 
-    let images = match images(&state.store, &state.envelope, &stack).await.and_then(within_limit) {
+    let images = match state.workloads.stack_plans.images(&stack).await.and_then(within_limit) {
         Ok(i) => i,
         Err(DomainError::Invalid(e) | DomainError::NotFound(e)) => {
             w.last_error = Some(e);
@@ -346,75 +311,9 @@ async fn redeploy(
         return Err("a stack in a Swarm cluster is not watched".into());
     }
 
-    let rev = state
-        .store
-        .get_revision(stack.id, stack.revision)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("revision missing")?;
-    let env = open_env(&state.envelope, stack.id, stack.env_sealed.as_deref()).map_err(|e| e.to_string())?;
-    let ns = ns_slug(&state.store.get_environment(stack.environment_id).await.map_err(|e| e.to_string())?.name);
-    let deps = Deps {
-        servers: &state.store,
-        clusters: &state.store,
-        fabrics: &state.store,
-        files: &state.store,
-        facts: &state.store,
-        forge_dns: state.config.dns.second_tier(),
-    };
-    let p = plan(
-        &deps,
-        stack.workspace_id,
-        stack.default_server,
-        &ns,
-        &stack.name,
-        stack.dir.as_deref(),
-        &rev.content,
-        &env,
-        true,
-    )
-    .await?;
-    p.report.ensure(true)?;
+    let req = StackRedeploy { principal: &w.by, digest, attempt: w.deploy_failures, pins };
 
-    // No stored approval exists for stacks: privileged settings wait for
-    // an administrator with MFA.
-    if p.report.privileged {
-        return Err("the stack has privileged settings; an administrator with MFA must deploy it".into());
-    }
-
-    let mut jobs = Vec::new();
-
-    for n in &p.nodes {
-        // The node must still exist; the job checks the rest at every step.
-        state.store.get_server(n.server_id).await.map_err(|e| e.to_string())?;
-        let job = state
-            .jobs
-            .submit(NewJob {
-                kind: crate::jobs::stack::KIND.into(),
-                workspace_id: Some(stack.workspace_id),
-                resource: EntityRef::new(EntityKind::Environment, stack.environment_id),
-                principal: w.by.clone(),
-                context: AuthzContext::default(),
-                idempotency_key: Some(format!(
-                    "stack-tag-watch:{}:{}:{digest}:{}",
-                    stack.id, n.server_id, w.deploy_failures
-                )),
-                payload: json!({
-                    "stack_id": stack.id, "server_id": n.server_id, "op": "deploy", "revision": stack.revision,
-                    "services": [], "pull": true, "privileged": false, "pins": pins,
-                }),
-                max_attempts: 2,
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-        jobs.push(job.id);
-    }
-
-    if jobs.is_empty() {
-        return Err("the stack has no node to deploy on".into());
-    }
-
-    Ok(jobs)
+    state.workloads.stack_plans.redeploy(stack, req).await.map_err(|e| e.0)
 }
 
 async fn record(state: &AppState, stack: &Stack, action: &str, outcome: AuditOutcome, details: Value) {
@@ -430,17 +329,6 @@ async fn record(state: &AppState, stack: &Stack, action: &str, outcome: AuditOut
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn images_are_read_once_each() {
-        let tree = json!({ "services": {
-            "web": { "image": "ghcr.io/acme/web:1.2" },
-            "worker": { "image": "ghcr.io/acme/web:1.2" },
-            "db": { "image": "postgres:16" },
-            "built": { "command": "x" },
-        }});
-        assert_eq!(images_of(&tree), vec!["ghcr.io/acme/web:1.2".to_owned(), "postgres:16".to_owned()]);
-    }
 
     #[test]
     fn any_image_moving_changes_the_fingerprint() {

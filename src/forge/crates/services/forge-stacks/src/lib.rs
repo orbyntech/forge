@@ -5,6 +5,7 @@
 
 pub mod jobs;
 pub mod stack_apply;
+pub mod stack_plans;
 pub mod stack_states;
 pub mod stacks;
 pub mod swarm_stacks;

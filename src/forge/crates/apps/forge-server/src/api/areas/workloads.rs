@@ -39,6 +39,9 @@ pub struct WorkloadsArea {
     pub webhooks: Arc<crate::webhooks::WebhookService>,
     /// Container registries and their sealed credentials (D-158).
     pub registries: Arc<crate::registries::RegistryService>,
+    /// Stack planning: the ports stacks publish and the stack tag watch's
+    /// redeploys (implemented by `forge-stacks`).
+    pub stack_plans: Arc<dyn forge_core::stacks::StackPlans>,
     /// Cross-area: Swarm membership (nodes), to deploy through a manager.
     pub swarm: Arc<SwarmService>,
     /// Cross-area: the analytics maps (telemetry), refreshed after an edit.

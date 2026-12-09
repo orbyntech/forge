@@ -6,24 +6,23 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_core::model::Server;
+use forge_core::stacks::StackPlans;
 use forge_core::tunnels::{NodeLabels, NodeNames, ServiceCatalogue, ServicePort};
 use forge_core::{DomainError, DomainResult, WorkspaceId};
-use forge_secrets::Envelope;
 
 use crate::platform::Platform;
 
-/// [`ServiceCatalogue`] over the platform; `envelope` opens stacks' sealed
-/// environments.
+/// [`ServiceCatalogue`] over the platform; `plans` plans stacks.
 #[derive(Debug)]
 pub struct PlatformCatalogue {
     pub platform: Arc<Platform>,
-    pub envelope: Envelope,
+    pub plans: Arc<dyn StackPlans>,
 }
 
 #[async_trait]
 impl ServiceCatalogue for PlatformCatalogue {
     async fn catalogue(&self, ws: WorkspaceId) -> DomainResult<Vec<ServicePort>> {
-        crate::service_ports::catalogue(&self.platform, &self.envelope, ws).await.map_err(DomainError::internal)
+        crate::service_ports::catalogue(&self.platform, self.plans.as_ref(), ws).await.map_err(DomainError::internal)
     }
 }
 

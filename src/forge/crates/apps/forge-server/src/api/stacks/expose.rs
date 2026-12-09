@@ -133,7 +133,7 @@ pub async fn set_watch(
         return Err(ApiError::bad_request("a stack in a Swarm cluster cannot watch its tags"));
     }
 
-    let images = crate::stack_tag_watch::images(&*state.stacks, &state.envelope, &stack).await?;
+    let images = forge_stacks::stack_plans::images(&*state.stacks, &state.envelope, &stack).await?;
     let mut known = BTreeMap::new();
 
     for image in &images {
