@@ -78,8 +78,10 @@ depends on `forge-store`. `forge-server::state` is the only place where
 concrete types are chosen and injected, so tests swap in fakes and new
 adapters (PostgreSQL, OpenBao, KMS) need no change to a service.
 
-Most feature logic is still inside `forge-server` and is moving into service
-crates. Section 7 describes the structure today and the target.
+Part of the feature logic has moved out of `forge-server` into service
+crates; the refactor that moves it is paused, and `forge-server` still holds
+the areas that did not move. Section 7 describes the structure today and the
+target.
 
 ## 2. Trust boundaries
 
@@ -662,9 +664,12 @@ connection, and bounded buffers. Measured numbers are in
 ## 7. Code structure: today and the target
 
 This section describes how the code is organised, as opposed to how the
-system runs. The first part is the state of `master`; the second is where
-the code is being moved. `design/plans/refactor-plan.md` has the steps and
-their order, and D-208 records the decision.
+system runs. The first part is the state of `develop`; the second is the
+target. The refactor that moves the code there is **paused** (2026-12-09):
+`design/plans/refactor-plan.md` says which steps are done and what each
+unfinished one has left, and D-208 records the target. Until it resumes,
+`forge-server` keeps the areas that did not move, and new work must not add
+feature logic to them.
 
 ### Today
 
@@ -674,25 +679,29 @@ three application crates.
 
 | Crate | Rust source | Notes |
 | --- | --- | --- |
-| `forge-server` | 3.5 MB in 246 files | About 80 top-level modules of feature logic next to the API (75 files, 1.2 MB), the job handlers (18 files) and the agent hub |
-| `forge-agent` | 1.4 MB in 68 files | Every node feature in one crate |
-| `forge-cli` | 0.9 MB in 44 files | Command files of about 2,000 lines |
-| `forge-catalog` | 0.8 MB in 32 files | Filed under `protocol/`, but holds domain logic for sites, stacks, compose, Swarm, ingress and rollout planning |
+| `forge-server` | 1.8 MB in 222 files (3.5 MB in 246 before the refactor) | The API, the agent hub and start-up, plus the workloads area (services, deployments, the reconciler, registries, watched tags, webhooks and their jobs), which did not move |
+| `forge-agent` | 1.5 MB in 211 files | One folder per node feature, with a typed error each (S14) |
+| `forge-cli` | 1.0 MB in 202 files | One module per command group (S15) |
+| `forge-catalog` | 0.8 MB in 130 files | Filed under `protocol/`, but holds domain logic for sites, stacks, compose, Swarm, ingress and rollout planning (S13 did not start) |
 
-Extracted so far: sign-in into `forge-identity` (S5), telemetry into
-`forge-telemetry` (S6), remote access into `forge-remote` (S7) and health
-and alerting into `forge-health` and `forge-alerts` (S8), and ingress into
-`forge-ingress` (S10). Their state structs, `SignIn`, `TelemetryArea`,
-`Remote`, `HealthArea` and `IngressArea`, hold ports and handles wired in
-`state.rs` and no store.
+Extracted before the pause: sign-in into `forge-identity` (S5), telemetry
+into `forge-telemetry` (S6), remote access into `forge-remote` (S7), health
+and alerting into `forge-health` and `forge-alerts` (S8), ingress into
+`forge-ingress` (S10) and stacks into `forge-stacks` (S11). Their area
+states hold ports and handles wired in `state.rs` and no store. Nodes (S9)
+moved into `forge-nodes` except the fabric steps of assign, revoke and
+remove, and `NodesArea` still reaches `Platform`. Workloads (S12) did not
+move. Shared REST bodies live in `forge-api-types` (D-216).
 
 Because feature logic and the concrete store share the `forge-server` crate,
 the compiler cannot stop a handler or a feature module from using the store
-directly. API handlers do so in 51 files. Many features are already written
-as service types that take ports (`DeployService`, `ServiceReconciler`,
+directly. API handlers still do so in about 30 files: the workloads
+handlers (services, deployments, service ports, containers) and the tenancy,
+access, service-account, project, settings, vault, tag and job handlers.
+Many features are already written as service types that take ports (`DeployService`, `ServiceReconciler`,
 `ServiceFiles`, `SwarmService`, `WebhookService`, `RegistryService`), but they
 live in the server crate and are all reached through one `Services` struct
-with about 70 public fields.
+with about 40 public fields.
 
 ### Target
 

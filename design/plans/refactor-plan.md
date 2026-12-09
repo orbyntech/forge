@@ -1,5 +1,11 @@
 # Refactor plan: code quality, crate structure and build speed
 
+> **Paused on 2026-12-09.** The refactor stopped before the plan was
+> finished. The Status table at the end says which steps are done and marks
+> the rest "Stopped here", each with one line on what is left. Open questions
+> stay in `refactor-parked.md`. `forge-server` still holds the areas that did
+> not move (workloads, part of nodes); new work must not add to them.
+
 This is the ordered plan for bringing the Orbyn Forge code base into the shape
 its own rules describe. It covers three things:
 
@@ -721,8 +727,8 @@ its own.
 | C1 | `forge-files` as the model | M | Done |
 | C2 | Split the oversized files | L | Done (95 files assigned to later steps) |
 | C3 | Cheap fixes | M | Done |
-| C4 | Types instead of strings | L | Open |
-| C5 | Remaining items | L | Open |
+| C4 | Types instead of strings | L | Stopped here: partly done (R1 in the agent, R2 enums with an `Other` fallback, A2 typed `NodeCommand`, R3 shared bodies in `forge-api-types`); left: R1 in forge-catalog (80 `Result<_, String>`), the remaining `Json<Value>`/`json!` views in forge-server, the CLI bodies with typed ids (parked), typed `FabricSpec`/`SiteSpec` (A4) and A2's typed authorization (parked) |
+| C5 | Remaining items | L | Stopped here: not started as a step; left: A3 process globals (`facts` address map and others), the clock reads still counted by `system_clock`, R7, R9, R12, A5 to A10, R5 and the crate-level allows from P3 |
 | S1 | Confirm the crate map | S | Done: two crates, Swarm membership with `forge-nodes` (D-208) |
 | S2 | Node command port | M | Done |
 | S3 | Job handler registration | M | Done: held after S2; each extraction exports its handler list |
@@ -731,13 +737,13 @@ its own.
 | S6 | Telemetry into `forge-telemetry` | L | Done: nine modules and `AnalyticsEngine` moved; the telemetry state holds ports and handles, no store (#234 to #237 and the step 6 pull request) |
 | S7 | `forge-remote` | L | Done: nine modules moved; the remote-access state holds ports and handles, no store and no `Platform` (S7 steps 3c to 6 on `develop`) |
 | S8 | Health and alerting | L | Done: seven modules moved (`health_ingest`, `health_secrets`, `app_health_status`, `measures` to `forge-health`; `alerting`, `notifying`, `notify_mail` to `forge-alerts`), plus the new `health_checks`, `rules` and `alarms` services; the health state holds ports and handles, no store |
-| S9 | `forge-nodes` | L | In progress: `forge-nodes` exists and holds `agent_dist`, `agent_keys`, `agent_update_*`, `facts`, `install`, `node_addresses`, `node_logins`, `node_rpc`, `swarm` and the nine node jobs; every nodes handler reaches the store through port fields on `NodesArea`. Step 3 services: `clusters` (create, update, delete, assign), `enrolment`, `revocation` (revoke, remove, rename, the MFA confirmation), `commands`, `onboarding`, `packages` and `package_updates` (with the auto-patch loop), all returning `NodesError`. Left: `agent_updates` (rollout, auto update loop, its test's 5 `state.store` calls), the fabric and its reconciler and `names/` (part B), the fabric steps of assign, revoke and remove, the area state without `Platform`, and step 6 |
+| S9 | `forge-nodes` | L | Stopped here: `forge-nodes` holds the nodes modules, the nine node jobs and the services `enrolment`, `revocation`, `commands`, `onboarding`, `clusters`, `packages`, `package_updates`, `agent_updates`, `fabric` (with its reconciler) and `names`; no nodes handler calls the store. Left: the fabric steps of assign, revoke and remove still run in the handlers, `NodesArea` still holds `platform` and its `Deref`, and the `facts` address map is still process-global |
 | S10 | `forge-ingress` | L | Done: `endpoints`, `node_addresses`, `routing`, `profiles` (and the DNS health loop), `tls_certificates` and `sites` (and certificate renewal) moved in; `IngressArea` holds the services, a clock and ports, no store and no `Platform` |
 | S11 | `forge-stacks` | L | Done: `stacks`, `stack_apply`, `stack_states`, `swarm_stacks` and the jobs `stack`, `stack_rollout`, `swarm_stack` moved in, registered through `jobs::handlers`; `StacksArea` holds ports, a clock and the job engine, no store and no `Platform`. `stack_tag_watch`, `swarm_service` and `swarm_rollout` move with workloads in S12. Of the four D-208 ports only registry access is a port (`RegistryAccess`); image pinning is a `forge-core` function, Swarm cluster access is `forge-nodes`, and the port-conflict check (`service_ports` calling `stacks::plan`) gets its port in S12 |
-| S12 | `forge-workloads` | L | Open |
-| S13 | `forge-catalog` to the domain layer | L | Open |
+| S12 | `forge-workloads` | L | Stopped here: the stack planning helpers moved to `forge_nodes::mesh`, a `StackPlans` port cuts workloads off from stack planning, and the tag watches run on ports; left: pin the workloads handlers, give `api/services` (33 store calls), `deployments` (16), `service_ports` and `containers` services, create `forge-workloads` and move the modules and jobs in, then drop `Platform.store` |
+| S13 | `forge-catalog` to the domain layer | L | Stopped here: not started; left: move `forge-catalog` into the domain layer as the plan describes |
 | S14 | `forge-agent` by feature | L | Done: one folder per node feature (apps, stacks, health, files, fabric, updates, telemetry; core and remote access at the root), no file over 500 lines, and a typed error per feature (`AppsError`, `StacksError`, `HealthError`, `FilesError`, `FabricError`, `UpdatesError`, `TelemetryError`) that maps to the same `AgentError` kind and text. `FilesError` groups its conditions in `OpError`, `BackendError` and `AppWorkerError`; its `Agent` passthrough now carries only errors from other features (Docker, app accounts and stores) |
 | S15 | `forge-cli` by command group | L | Done: one module per top-level command under `commands/` (a folder when it has more than one file), shared lookups and helpers in `support/`; the grab-bag modules (`cmds`, `admincmd`, `rescmd`, `containercmd`, `profilescmd`) are gone; request bodies are `forge-api-types` structs sent through `Api::send_json`/`post_json`/`put_json`; no file over 500 lines |
-| S16 | `forge-file-gateway` as a library | S | Open |
-| S17 | Group `forge-core` by feature | M | Open |
-| U | Web console items U1 to U10 | L | In progress: U1, U3, U4, U7, U8, U9 and U10 done; U5 and the U6 retry default parked; U2 (browser smoke tests) and U6 partly done (see `code-quality.md`) |
+| S16 | `forge-file-gateway` as a library | S | Stopped here: not started; left: turn `forge-file-gateway` into a library the server embeds |
+| S17 | Group `forge-core` by feature | M | Stopped here: not started; left: group `forge-core` modules by feature |
+| U | Web console items U1 to U10 | L | Stopped here: U1, U3, U4, U7, U8, U9 and U10 done; left: U2 browser smoke tests, the rest of U6 (detail views, Docker tabs, Swarm panels), and U5 and the U6 retry default, which are parked (see `code-quality.md`) |
