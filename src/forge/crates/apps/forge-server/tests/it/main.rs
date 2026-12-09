@@ -40,6 +40,7 @@ mod app_roots;
 mod audit;
 mod captcha;
 mod cluster_modes;
+mod clusters;
 mod compression;
 mod console_access;
 mod container_shell;
