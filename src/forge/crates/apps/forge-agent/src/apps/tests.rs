@@ -362,3 +362,92 @@ fn pull_and_file_messages_are_pinned() {
     assert_eq!(mkdir(&below, 0o700).unwrap_err().to_string(), format!("{below}: {not_dir}"));
     assert_eq!(write(&format!("{below}/x"), "y", 0o600).unwrap_err().to_string(), format!("{below}: {not_dir}"));
 }
+
+/// The runner's refusals and failures as the control plane sees them (kind
+/// and text): commands, folders, the launcher folder, actions and specs.
+#[tokio::test]
+async fn runner_errors_are_pinned() {
+    use crate::error::seen;
+
+    let gone = std::io::Error::from_raw_os_error(2);
+    let e = sh("/nonexistent/forge-x", &["a"]).await.unwrap_err();
+    assert_eq!(seen(e), ("IoAt", format!("/nonexistent/forge-x: {gone}")));
+    let e = sh("sh", &["-c", "echo boom >&2; exit 3"]).await.unwrap_err();
+    assert_eq!(seen(e), ("Tool", "sh -c echo boom >&2; exit 3: boom".to_owned()));
+
+    // Folders and files below a plain file.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("f");
+    std::fs::write(&file, "x").unwrap();
+    let below = format!("{}/sub", file.display());
+    let not_dir = std::io::Error::from_raw_os_error(rustix::io::Errno::NOTDIR.raw_os_error());
+    assert_eq!(seen(mkdir(&below, 0o700).unwrap_err()), ("IoAt", format!("{below}: {not_dir}")));
+    assert_eq!(seen(write(&format!("{below}/x"), "y", 0o600).unwrap_err()), ("IoAt", format!("{below}: {not_dir}")));
+
+    // The launcher folder: a link, a folder of someone else, no home.
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_str().unwrap();
+    std::os::unix::fs::symlink(dir.path(), home.path().join(".forge")).unwrap();
+    let e = open_forge_dir(h, true, me()).unwrap_err();
+    assert_eq!(seen(e), ("Denied", format!("{h}/.forge is a symlink or not a directory; remove it and deploy again")));
+    let other = tempfile::tempdir().unwrap();
+    let o = other.path().to_str().unwrap();
+    std::fs::create_dir(other.path().join(".forge")).unwrap();
+    let e = open_forge_dir(o, true, me().wrapping_add(1)).unwrap_err();
+    assert_eq!(seen(e), ("Denied", format!("{o}/.forge is not owned by root; remove it and deploy again")));
+    let missing = format!("{h}/missing");
+    let e = open_forge_dir(&missing, false, me()).unwrap_err();
+    assert_eq!(seen(e), ("Failed", format!("{missing}: {}", rustix::io::Errno::NOENT)));
+
+    // Unzipped trees that cannot lose a top folder.
+    let empty = tempfile::tempdir().unwrap();
+    let one = "stripComponents needs one top folder in the zip".to_owned();
+    assert_eq!(
+        seen(strip_zip("nobody", "/", empty.path().to_str().unwrap(), 1).await.unwrap_err()),
+        ("Invalid", one.clone())
+    );
+    assert_eq!(seen(strip_zip("nobody", "/", dir.path().to_str().unwrap(), 1).await.unwrap_err()), ("Invalid", one));
+    let e = strip_zip("nobody", "/", &format!("{h}/missing"), 1).await.unwrap_err();
+    assert_eq!(seen(e), ("Io", gone.to_string()));
+
+    // Actions and specs.
+    let container_spec: AppSpec = serde_json::from_value(json!({
+        "environment": "uat", "name": "cache", "runtime": "container", "image": "redis:7"
+    }))
+    .unwrap();
+    let native_spec: AppSpec = serde_json::from_value(json!({
+        "environment": "uat", "name": "api", "runtime": "systemd", "command": "true"
+    }))
+    .unwrap();
+    let unknown = "unknown action `bogus`".to_owned();
+    assert_eq!(seen(container("bogus", &container_spec, 10, None).await.unwrap_err()), ("Invalid", unknown.clone()));
+    assert_eq!(seen(native("bogus", &native_spec, 10).await.unwrap_err()), ("Invalid", unknown));
+    let image = forge_catalog::deploy::ArtifactRef::Image { image: "redis:7".into(), digest: None };
+    let e = stage(&native_spec, "nobody", &image).await.unwrap_err();
+    assert_eq!(seen(e), ("Invalid", "an image is not fetched into a folder".to_owned()));
+    let bad_image = forge_catalog::deploy::ArtifactRef::Image { image: "Not An Image".into(), digest: None };
+    let e = stage(&native_spec, "nobody", &bad_image).await.unwrap_err();
+    assert_eq!(seen(e), ("Invalid", "not an image reference".to_owned()));
+
+    let mut bad = native_spec.clone();
+    bad.name = "Not Valid".into();
+    let why = bad.validate().unwrap_err();
+    assert_eq!(seen(run("status", &bad, 10, None).await.unwrap_err()), ("Invalid", why.clone()));
+    assert_eq!(seen(follow(&bad, "", &|_| {}).await.unwrap_err()), ("Invalid", why));
+
+    let e = app_account("zz-forge-none", "nope").await.unwrap_err();
+    assert_eq!(
+        seen(e),
+        ("NotFound", "zz-forge-none/nope has no account on this node yet; deploy the app first".to_owned())
+    );
+
+    // The supervisor's spec file: missing, then not JSON.
+    let spec_file = format!("{}/spec.json", dir.path().display());
+    assert_eq!(seen(supervise(&spec_file).await.unwrap_err()), ("Io", gone.to_string()));
+    std::fs::write(&spec_file, "x").unwrap();
+    let bad_json = serde_json::from_str::<AppSpec>("x").unwrap_err().to_string();
+    assert_eq!(seen(supervise(&spec_file).await.unwrap_err()), ("Json", bad_json));
+
+    // A refused pull is a denial.
+    assert_eq!(seen(refused_pull("nginx", "1", false, "x")).0, "Denied");
+}

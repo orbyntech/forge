@@ -100,3 +100,10 @@ fn ipv6_routes_are_read() {
     let r = ipv6_routes(text);
     assert_eq!(r, vec![("fd00::".parse().unwrap(), 64)]);
 }
+
+/// A subnet that does not parse is refused as invalid input.
+#[tokio::test]
+async fn a_bad_subnet_is_pinned() {
+    let e = subnet_free("not-a-subnet").await.unwrap_err();
+    assert_eq!(crate::error::seen(e), ("Invalid", "invalid subnet".to_owned()));
+}

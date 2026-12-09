@@ -248,4 +248,30 @@ mod tests {
         assert!(err.to_string().contains("not a folder"), "{err}");
         assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
     }
+
+    /// The refusals and failures as the control plane sees them (kind and text).
+    #[test]
+    fn errors_are_pinned() {
+        use crate::error::seen;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("f");
+        std::fs::write(&root, "x").unwrap();
+        let dir = dir_under(&root, "prod", "api");
+        let e = sync(&dir, &[file("db", 0o400, "v")], Reader::Container).unwrap_err();
+        let exists = std::fs::create_dir_all(&root).unwrap_err();
+        assert_eq!(seen(e), ("Failed", format!("{}: {exists}", root.display())));
+        let not_dir = std::io::Error::from_raw_os_error(20);
+        assert_eq!(seen(remove(&dir).unwrap_err()), ("Failed", format!("{}: {not_dir}", dir.display())));
+
+        let env_dir = tmp.path().join("staging");
+        std::fs::write(&env_dir, "x").unwrap();
+        let linked = dir_under(tmp.path(), "staging", "api");
+        let e = sync(&linked, &[file("db", 0o400, "v")], Reader::Container).unwrap_err();
+        assert_eq!(seen(e), ("Invalid", format!("{} is not a folder; remove it and deploy again", env_dir.display())));
+
+        let twice = [file("db", 0o400, "v"), file("db", 0o400, "w")];
+        let why = forge_catalog::secret_files::validate_files(&twice).unwrap_err();
+        assert_eq!(seen(sync(&linked, &twice, Reader::Container).unwrap_err()), ("Invalid", why));
+    }
 }
