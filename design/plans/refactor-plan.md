@@ -737,7 +737,7 @@ its own.
 | S12 | `forge-workloads` | L | Open |
 | S13 | `forge-catalog` to the domain layer | L | Open |
 | S14 | `forge-agent` by feature | L | Open |
-| S15 | `forge-cli` by command group | L | Open |
+| S15 | `forge-cli` by command group | L | Done: one module per top-level command under `commands/` (a folder when it has more than one file), shared lookups and helpers in `support/`; the grab-bag modules (`cmds`, `admincmd`, `rescmd`, `containercmd`, `profilescmd`) are gone; request bodies are `forge-api-types` structs sent through `Api::send_json`/`post_json`/`put_json`; no file over 500 lines |
 | S16 | `forge-file-gateway` as a library | S | Open |
 | S17 | Group `forge-core` by feature | M | Open |
 | U | Web console items U1 to U10 | L | In progress: U1, U3, U4, U7, U8, U9 and U10 done; U5 and the U6 retry default parked; U2 (browser smoke tests) and U6 partly done (see `code-quality.md`) |
