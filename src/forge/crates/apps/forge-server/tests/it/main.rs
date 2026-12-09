@@ -62,6 +62,7 @@ mod native_login;
 mod notifications;
 mod notifications_cli;
 mod observations;
+mod onboarding;
 mod passkeys;
 mod pins;
 mod process_actions;
