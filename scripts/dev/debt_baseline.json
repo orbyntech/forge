@@ -154,22 +154,32 @@
     "allow_attributes": 1
   },
   "forge-server": {
-    "allow_attributes": 13,
-    "files_over_limit": 29,
-    "json_macro": 634,
+    "allow_attributes": 11,
+    "files_over_limit": 26,
+    "json_macro": 582,
     "json_value": 155,
-    "map_err_to_string": 46,
-    "result_string": 55,
+    "map_err_to_string": 40,
+    "result_string": 47,
     "services_pub_fields": 42,
     "state_store_in_api": 193,
-    "system_clock": 53,
-    "too_many_arguments": 6,
-    "unwrap_or_default": 153
+    "system_clock": 48,
+    "too_many_arguments": 4,
+    "unwrap_or_default": 141
   },
   "forge-ssh": {
     "allow_attributes": 1,
     "system_clock": 1,
     "unwrap_or_default": 3
+  },
+  "forge-stacks": {
+    "allow_attributes": 2,
+    "files_over_limit": 3,
+    "json_macro": 52,
+    "map_err_to_string": 6,
+    "result_string": 8,
+    "system_clock": 5,
+    "too_many_arguments": 2,
+    "unwrap_or_default": 12
   },
   "forge-store": {
     "files_over_limit": 3,

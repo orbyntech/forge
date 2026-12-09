@@ -2737,6 +2737,7 @@ dependencies = [
  "forge-sdk",
  "forge-secrets",
  "forge-ssh",
+ "forge-stacks",
  "forge-store",
  "forge-telemetry",
  "futures",
@@ -2785,6 +2786,28 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "forge-stacks"
+version = "0.0.3"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "forge-catalog",
+ "forge-core",
+ "forge-jobs",
+ "forge-nodes",
+ "forge-proto",
+ "forge-secrets",
+ "futures",
+ "ring",
+ "schemars 1.2.3",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

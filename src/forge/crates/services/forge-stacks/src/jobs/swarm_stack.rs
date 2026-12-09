@@ -25,12 +25,11 @@ use forge_core::stacks::StackRepository;
 use forge_core::swarm::{MemberRole, MemberState, SwarmRepository};
 use forge_core::{Action, ClusterId, ServerId, StackId};
 use forge_jobs::{JobHandler, StepContext, StepError};
+use forge_nodes::jobs::node_op::NodeOps;
 use forge_proto::Command;
 use forge_proto::messages::SwarmAction;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-use super::node_op::NodeOps;
 
 pub const KIND: &str = "swarm.stack";
 const QUICK_WAIT: Duration = Duration::from_secs(60);

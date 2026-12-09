@@ -48,14 +48,10 @@ pub mod service_files;
 pub mod service_jobs;
 pub mod service_ports;
 pub mod service_spec;
-pub mod stack_apply;
-pub mod stack_states;
 pub mod stack_tag_watch;
-pub mod stacks;
 pub mod state;
 pub mod store_upgrade;
 pub mod swarm_objects;
-pub mod swarm_stacks;
 pub mod system_audit;
 pub mod tag_watch;
 mod tasks;
@@ -78,6 +74,7 @@ pub use forge_remote::{
     container_exec, docker_engine, file_transport, remote_nodes, remote_sessions, tunnel_links, tunnel_service,
     tunnel_targets, tunnels,
 };
+pub use forge_stacks::{stack_apply, stack_states, stacks, swarm_stacks};
 pub use state::{AppState, Services};
 
 /// Version of this build: `FORGE_BUILD_VERSION` at compile time (local test

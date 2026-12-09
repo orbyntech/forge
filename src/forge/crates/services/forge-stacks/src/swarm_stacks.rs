@@ -18,14 +18,14 @@ use forge_core::stacks::{Stack, StackRepository};
 use forge_core::swarm::SwarmRepository;
 use forge_core::tags::FactsRepository;
 use forge_core::{ClusterId, DomainError, DomainResult, EnvironmentId, ServerId};
+use forge_nodes::node_addresses::{AddressChoice, address_choices};
+use forge_nodes::node_rpc::RpcError;
+use forge_nodes::swarm::SwarmService;
 use forge_secrets::Envelope;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::node_addresses::{AddressChoice, address_choices};
-use crate::node_rpc::RpcError;
 use crate::stacks::{ns_slug, open_env, parse_compose};
-use crate::swarm::SwarmService;
 
 fn invalid(msg: impl Into<String>) -> DomainError {
     DomainError::Invalid(msg.into())
@@ -371,7 +371,7 @@ impl SwarmStacks {
 
         let mesh = crate::stacks::fabric_ips(self.fabrics.as_ref(), s.workspace_id).await;
         let facts = self.facts.facts_of(server).await?.map(|(f, _)| f);
-        let live = crate::facts::live_address(server);
+        let live = forge_nodes::facts::live_address(server);
 
         Ok(address_choices(mesh.get(&server.to_string()).map(String::as_str), facts.as_ref(), live.as_deref()))
     }

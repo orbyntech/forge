@@ -36,6 +36,7 @@ forge-secrets = { path = "crates/services/forge-secrets" }
 forge-identity = { path = "crates/services/forge-identity" }
 forge-remote = { path = "crates/services/forge-remote" }
 forge-ingress = { path = "crates/services/forge-ingress" }
+forge-stacks = { path = "crates/services/forge-stacks" }
 forge-plugin-host = { path = "crates/services/forge-plugin-host" }
 forge-sdk = { path = "crates/protocol/forge-sdk" }
 forge-api-types = { path = "crates/protocol/forge-api-types" }

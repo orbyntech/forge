@@ -38,6 +38,7 @@ forge-secrets.workspace = true
 forge-identity.workspace = true
 forge-remote.workspace = true
 forge-ingress.workspace = true
+forge-stacks.workspace = true
 forge-plugin-host.workspace = true
 forge-sdk.workspace = true
 forge-api-types = { workspace = true, features = ["schema"] }
