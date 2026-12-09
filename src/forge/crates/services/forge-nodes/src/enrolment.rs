@@ -67,11 +67,7 @@ impl Enrolment {
 
     /// Refuses a cluster of another workspace.
     pub async fn check_cluster(&self, workspace: WorkspaceId, cluster: ClusterId) -> NodesResult<()> {
-        if self.clusters.get_cluster(cluster).await?.workspace_id != workspace {
-            return Err(NodesError::bad_request("cluster belongs to another workspace"));
-        }
-
-        Ok(())
+        crate::clusters::check_in_workspace(self.clusters.as_ref(), workspace, cluster).await
     }
 
     /// Creates a token, storing only its hash, and records its cluster and

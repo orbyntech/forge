@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
-use forge_core::model::{Cluster, ClusterMode};
+use forge_core::model::{Cluster, ClusterMode, Server};
 use forge_core::ports::{ClusterProfileRepository, ClusterRepository, FabricRepository, TenancyRepository};
-use forge_core::{Clock, ClusterId, DomainError, EnvironmentId, WorkspaceId};
+use forge_core::swarm::SwarmRepository;
+use forge_core::{Clock, ClusterId, DomainError, EnvironmentId, ServerId, WorkspaceId};
 use serde::Deserialize;
 
 use crate::error::{NodesError, NodesResult};
@@ -43,6 +44,8 @@ pub struct Clusters {
     pub cluster_profiles: Arc<dyn ClusterProfileRepository>,
     pub fabrics: Arc<dyn FabricRepository>,
     pub tenancy: Arc<dyn TenancyRepository>,
+    /// Swarm membership, which must end before a node changes cluster.
+    pub swarm_members: Arc<dyn SwarmRepository>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -117,6 +120,58 @@ impl Clusters {
         Ok(c)
     }
 
+    /// Refuses a cluster of another workspace.
+    pub async fn check_cluster(&self, workspace: WorkspaceId, cluster: ClusterId) -> NodesResult<()> {
+        check_in_workspace(self.clusters.as_ref(), workspace, cluster).await
+    }
+
+    /// Moves node `server` into `cluster` and `environment` (either may be
+    /// none). Refused while the node still has roles in the cluster it
+    /// leaves.
+    pub async fn assign(
+        &self,
+        server: &Server,
+        cluster: Option<ClusterId>,
+        environment: Option<EnvironmentId>,
+    ) -> NodesResult<()> {
+        if let Some(old) = server.cluster_id.filter(|old| Some(*old) != cluster) {
+            self.handover_blockers(server.id, old).await?;
+        }
+
+        self.clusters.assign_server(server.id, cluster, environment).await?;
+
+        Ok(())
+    }
+
+    /// Roles a node has in its cluster that must move before the node does.
+    async fn handover_blockers(&self, node: ServerId, cluster: ClusterId) -> NodesResult<()> {
+        let mut roles = Vec::new();
+
+        if let Some(m) = self.swarm_members.get_member(node).await?
+            && m.cluster_id == cluster
+        {
+            // Failed members too: the node may still be in the swarm until a
+            // forced leave has removed it.
+            roles.push("Docker Swarm member (Cluster → Swarm → Leave)");
+        }
+
+        if let Some(p) = self.cluster_profiles.get_cluster_profile(cluster).await?
+            && is_edge(&p.profile, node)
+        {
+            roles.push("ingress edge (Cluster → Ingress)");
+        }
+
+        if roles.is_empty() {
+            return Ok(());
+        }
+
+        Err(DomainError::Conflict(format!(
+            "the node is still the cluster's {}; move that role to another node first",
+            roles.join(" and ")
+        ))
+        .into())
+    }
+
     /// Refuses an environment of another workspace.
     pub async fn check_environment(&self, workspace: WorkspaceId, env: Option<EnvironmentId>) -> NodesResult<()> {
         if let Some(e) = env
@@ -127,6 +182,29 @@ impl Clusters {
 
         Ok(())
     }
+}
+
+/// Refuses a cluster of another workspace (a 400, as the API always
+/// answered).
+pub async fn check_in_workspace(
+    clusters: &dyn ClusterRepository,
+    workspace: WorkspaceId,
+    cluster: ClusterId,
+) -> NodesResult<()> {
+    if clusters.get_cluster(cluster).await?.workspace_id != workspace {
+        return Err(NodesError::bad_request("cluster belongs to another workspace"));
+    }
+
+    Ok(())
+}
+
+/// Whether `node` is listed in the profile's ingress edges. An empty edge
+/// list (after **Remove profile**) means no edge (#25).
+fn is_edge(profile: &serde_json::Value, node: ServerId) -> bool {
+    let id = node.to_string();
+    profile["ingress"]["edges"]
+        .as_array()
+        .is_some_and(|edges| edges.iter().any(|e| e["server_id"].as_str() == Some(id.as_str())))
 }
 
 fn valid_cluster_name(name: &str) -> NodesResult<String> {

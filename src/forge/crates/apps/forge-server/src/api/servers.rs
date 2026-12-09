@@ -6,6 +6,8 @@ use axum::http::StatusCode;
 use forge_api_types::node::RevokeRequest;
 use forge_core::model::{AgentStatus, Job, Server};
 use forge_core::*;
+use forge_nodes::enrolment::TokenRequest;
+use forge_nodes::revocation::{Confirmation, Renamed, Revocation};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -15,8 +17,6 @@ use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::ApiResult;
 use crate::events::ServerEvent;
-use forge_nodes::enrolment::TokenRequest;
-use forge_nodes::revocation::{Confirmation, Renamed, Revocation};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ServerQuery {

@@ -879,6 +879,7 @@ impl Services {
                 cluster_profiles: Arc::new(platform.store.clone()),
                 fabrics: Arc::new(platform.store.clone()),
                 tenancy: Arc::new(platform.store.clone()),
+                swarm_members: Arc::new(platform.store.clone()),
                 clock: platform.clock.clone(),
             }),
             enrolment: Arc::new(forge_nodes::enrolment::Enrolment {
@@ -896,6 +897,15 @@ impl Services {
                 identity: identity.clone(),
                 throttle: sign_in.login_throttle.clone(),
                 mfa_required: platform.config.mfa_required(),
+                clock: platform.clock.clone(),
+            }),
+            onboarding: Arc::new(forge_nodes::onboarding::Onboarding {
+                tenancy: Arc::new(platform.store.clone()),
+                clusters: Arc::new(platform.store.clone()),
+                secrets: Arc::new(platform.store.clone()),
+                envelope: envelope.clone(),
+                ssh: ssh.clone(),
+                jobs: platform.jobs.clone(),
                 clock: platform.clock.clone(),
             }),
             commands: Arc::new(forge_nodes::commands::NodeCommands {

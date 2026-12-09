@@ -17,6 +17,7 @@ pub mod jobs;
 pub mod node_addresses;
 pub mod node_logins;
 pub mod node_rpc;
+pub mod onboarding;
 pub mod revocation;
 pub mod swarm;
 

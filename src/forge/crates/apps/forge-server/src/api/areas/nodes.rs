@@ -78,6 +78,8 @@ pub struct NodesArea {
     pub enrolment: Arc<forge_nodes::enrolment::Enrolment>,
     /// Revoke, remove and rename, and the confirmation they need.
     pub revocation: Arc<forge_nodes::revocation::Revocation>,
+    /// Assisted onboarding (probe, then bootstrap over SSH).
+    pub onboarding: Arc<forge_nodes::onboarding::Onboarding>,
     /// Quick commands on a node.
     pub commands: Arc<forge_nodes::commands::NodeCommands>,
     pub audit: Arc<AuditLog>,

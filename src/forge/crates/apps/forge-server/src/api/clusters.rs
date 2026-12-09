@@ -6,12 +6,12 @@ use axum::http::StatusCode;
 use forge_core::model::{Cluster, Server};
 use forge_core::*;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::api::areas::{NodesArea, NodesState};
+use crate::api::areas::NodesState;
 use crate::auth::Caller;
 use crate::auth::Ws;
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 
 pub async fn list(
     State(state): State<NodesState>,
@@ -140,9 +140,7 @@ pub async fn assign(
     let server = state.servers.get_server(id).await?;
 
     if let Some(c) = req.cluster_id {
-        if state.clusters.get_cluster(c).await?.workspace_id != server.workspace_id {
-            return Err(ApiError::bad_request("cluster belongs to another workspace"));
-        }
+        state.cluster_service.check_cluster(server.workspace_id, c).await?;
 
         // Moving a node into a cluster requires management rights on the cluster too.
         caller.authorize(Action::ServerEnroll, EntityRef::cluster(c)).await?;
@@ -167,11 +165,7 @@ pub async fn assign(
     }
 
     let leaving = server.cluster_id.filter(|old| Some(*old) != req.cluster_id);
-    if let Some(old) = leaving {
-        handover_blockers(&state, id, old).await?;
-    }
-
-    state.clusters.assign_server(id, req.cluster_id, req.environment_id).await?;
+    state.cluster_service.assign(&server, req.cluster_id, req.environment_id).await?;
 
     // Keep the fabric address plans in step with membership.
     if let Some(c) = req.cluster_id
@@ -232,41 +226,4 @@ pub async fn assign(
     }
 
     Ok(Json(state.servers.get_server(id).await?))
-}
-
-/// Whether `node` is listed in the profile's ingress edges. An empty edge
-/// list (after **Remove profile**) means no edge (#25).
-fn is_edge(profile: &Value, node: ServerId) -> bool {
-    let id = node.to_string();
-    profile["ingress"]["edges"]
-        .as_array()
-        .is_some_and(|edges| edges.iter().any(|e| e["server_id"].as_str() == Some(id.as_str())))
-}
-
-/// Roles a node has in its cluster that must move before the node does.
-async fn handover_blockers(state: &NodesArea, node: ServerId, cluster: ClusterId) -> ApiResult<()> {
-    let mut roles = Vec::new();
-
-    if let Some(m) = state.swarm_members.get_member(node).await?
-        && m.cluster_id == cluster
-    {
-        // Failed members too: the node may still be in the swarm until a
-        // forced leave has removed it.
-        roles.push("Docker Swarm member (Cluster → Swarm → Leave)");
-    }
-
-    if let Some(p) = state.cluster_profiles.get_cluster_profile(cluster).await?
-        && is_edge(&p.profile, node)
-    {
-        roles.push("ingress edge (Cluster → Ingress)");
-    }
-
-    if roles.is_empty() {
-        return Ok(());
-    }
-
-    Err(ApiError::conflict(format!(
-        "the node is still the cluster's {}; move that role to another node first",
-        roles.join(" and ")
-    )))
 }
