@@ -25,6 +25,7 @@ mod agent_cert_renewal;
 mod agent_link;
 mod agent_pinning;
 mod agent_rollout;
+mod agent_updates;
 mod alert_templates;
 mod alerts;
 mod analytics_settings;
