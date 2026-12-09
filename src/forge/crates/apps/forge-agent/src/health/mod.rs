@@ -32,6 +32,7 @@
 //! reason; `unknown` is not a failure and a startup check in that state
 //! holds nothing back.
 
+pub mod error;
 pub mod exec;
 pub mod probe;
 pub mod secrets;

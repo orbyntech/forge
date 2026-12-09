@@ -9,7 +9,8 @@ use forge_catalog::apps::{AppSpec, Runtime};
 use forge_catalog::health::{ApplySpec, HealthPolicy};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{AgentError, AgentResult};
+use super::error::{HealthError, HealthResult};
+use crate::error::AgentResult;
 
 /// Time between checks of one app.
 pub const PERIOD: Duration = Duration::from_secs(10);
@@ -158,28 +159,28 @@ pub(crate) fn save(dir: &Path, d: &Descriptor) -> std::io::Result<()> {
 /// that is deployed on this node, without a redeploy. `spec_json` is a
 /// [`ApplySpec`]; the policy is validated again here.
 pub fn apply(spec_json: &str) -> AgentResult<serde_json::Value> {
-    let dir = DIR.get().ok_or_else(|| AgentError::failed("health checks are not set up on this agent"))?;
-    apply_in(dir, spec_json)
+    let dir = DIR.get().ok_or(HealthError::NotSetUp)?;
+
+    Ok(apply_in(dir, spec_json)?)
 }
 
-pub(crate) fn apply_in(dir: &Path, spec_json: &str) -> AgentResult<serde_json::Value> {
-    let a: ApplySpec =
-        serde_json::from_str(spec_json).map_err(|e| AgentError::invalid(format!("invalid health spec: {e}")))?;
+pub(crate) fn apply_in(dir: &Path, spec_json: &str) -> HealthResult<serde_json::Value> {
+    let a: ApplySpec = serde_json::from_str(spec_json).map_err(HealthError::BadSpec)?;
 
     if !forge_catalog::apps::valid_slug(&a.environment, 40) || !forge_catalog::apps::valid_slug(&a.name, 40) {
-        return Err(AgentError::invalid("invalid app name"));
+        return Err(HealthError::BadAppName);
     }
 
     if let Some(e) = a.policy.validate().first() {
-        return Err(AgentError::invalid(format!("invalid health policy: {}: {}", e.field, e.message)));
+        return Err(HealthError::BadPolicy { field: e.field.clone(), message: e.message.clone() });
     }
 
     if !file_of(dir, &a.environment, &a.name).exists() {
-        return Err(AgentError::not_found(format!("{}/{} is not deployed on this node", a.environment, a.name)));
+        return Err(HealthError::NotDeployed { environment: a.environment, name: a.name });
     }
 
     let d = Descriptor::from_apply(a);
-    save(dir, &d).map_err(|e| AgentError::failed(format!("saving the health policy: {e}")))?;
+    save(dir, &d).map_err(HealthError::Save)?;
 
     Ok(serde_json::json!({ "applied": true, "revision": d.revision }))
 }

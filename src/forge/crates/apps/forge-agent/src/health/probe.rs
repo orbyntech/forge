@@ -24,7 +24,7 @@ use forge_catalog::health::{HttpProbe, Method, Probe, Scheme, canonical, forbidd
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use crate::error::{AgentError, AgentResult};
+use super::error::{HealthError, HealthResult};
 
 /// What an attempt says about the workload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +183,7 @@ fn may_send_secrets(h: &HttpProbe, peer: Option<IpAddr>) -> bool {
 async fn http(h: &HttpProbe, ctx: Context<'_>) -> Outcome {
     let request = match request(h, ctx.secrets) {
         Ok(r) => r,
-        Err(e) => return Outcome::fail("invalid_config", e),
+        Err(e) => return Outcome::fail("invalid_config", e.to_string()),
     };
 
     let stream = match connect(&h.host, h.allow_remote_host, h.port, ctx.fleet).await {
@@ -232,18 +232,18 @@ async fn http(h: &HttpProbe, ctx: Context<'_>) -> Outcome {
         Ok(code) if h.expected_statuses.iter().any(|r| (r.from..=r.to).contains(&code)) => Outcome::pass(),
         Ok(code @ (401 | 403)) => Outcome::fail("auth", format!("status {code}")),
         Ok(code) => Outcome::fail("app_failure", format!("status {code}")),
-        Err(e) => Outcome::fail("app_failure", e),
+        Err(e) => Outcome::fail("app_failure", e.to_string()),
     }
 }
 
 /// The request bytes. Refuses anything that could add a line of its own.
 /// A header with a vault reference takes the next value of `secrets`, which
 /// must be for that header; errors name the header, never a value.
-fn request(h: &HttpProbe, secrets: &[crate::health::secrets::ResolvedHeader]) -> AgentResult<Vec<u8>> {
+fn request(h: &HttpProbe, secrets: &[crate::health::secrets::ResolvedHeader]) -> HealthResult<Vec<u8>> {
     use std::fmt::Write as _;
     let clean = |s: &str| !s.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0);
     if !h.path.starts_with('/') || !clean(&h.path) || h.path.contains(' ') {
-        return Err(AgentError::invalid("the path is not valid"));
+        return Err(HealthError::BadPath);
     }
 
     let method = match h.method {
@@ -264,14 +264,14 @@ fn request(h: &HttpProbe, secrets: &[crate::health::secrets::ResolvedHeader]) ->
             (Some(v), _) => v.as_str(),
             (None, Some(_)) => match resolved.next() {
                 Some(r) if r.name == hd.name => r.value(),
-                _ => return Err(AgentError::invalid(format!("header `{}` has no value from the vault", hd.name))),
+                _ => return Err(HealthError::NoVaultValue { header: hd.name.clone() }),
             },
-            (None, None) => return Err(AgentError::invalid(format!("header `{}` has no value", hd.name))),
+            (None, None) => return Err(HealthError::NoHeaderValue { header: hd.name.clone() }),
         };
 
         let token = !hd.name.is_empty() && hd.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         if !token || !clean(value) {
-            return Err(AgentError::invalid(format!("header `{}` is not valid", hd.name)));
+            return Err(HealthError::BadHeader { header: hd.name.clone() });
         }
 
         let _ = write!(out, "{}: {value}\r\n", hd.name);
@@ -283,14 +283,14 @@ fn request(h: &HttpProbe, secrets: &[crate::health::secrets::ResolvedHeader]) ->
 }
 
 /// Sends the request and reads the status code; the body is not read.
-async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, request: &[u8]) -> AgentResult<u16> {
-    stream.write_all(request).await.map_err(|e| AgentError::failed(format!("sending the request: {e}")))?;
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, request: &[u8]) -> HealthResult<u16> {
+    stream.write_all(request).await.map_err(HealthError::Send)?;
     let mut buf = Vec::with_capacity(64);
     let mut chunk = [0u8; 64];
 
     // Stop at the end of the status line.
     while buf.len() < 1024 && !buf.contains(&b'\n') {
-        let n = stream.read(&mut chunk).await.map_err(|e| AgentError::failed(format!("reading the answer: {e}")))?;
+        let n = stream.read(&mut chunk).await.map_err(HealthError::Read)?;
         if n == 0 {
             break;
         }
@@ -298,7 +298,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, request: &[u
         buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
     }
 
-    status_code(&buf).ok_or_else(|| AgentError::failed("the answer is not HTTP"))
+    status_code(&buf).ok_or(HealthError::NotHttp)
 }
 
 fn status_code(answer: &[u8]) -> Option<u16> {
