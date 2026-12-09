@@ -545,3 +545,124 @@ fn a_retried_command_resumes_an_interrupted_swap() -> TestResult {
 
     Ok(())
 }
+
+// ------------------------------------------------------------ error pins
+
+/// The refusal code and text the helper sends for a failed update.
+fn reply(r: Result<serde_json::Value, CommandError>) -> Option<(Option<RefusalCode>, String)> {
+    r.err().map(|e| (e.code, e.message))
+}
+
+/// Each refused spec reaches the control plane with the kind and text it
+/// had before the feature had its own error type.
+#[test]
+fn spec_refusals_keep_their_kind_and_text() {
+    let not_http = "download base must be an http(s) URL without a query";
+    let cases = [
+        (UpdateSpec { agent_sha256: "zz".into(), ..spec() }, "Invalid", "invalid checksums"),
+        (UpdateSpec { helper_sha256: "g".repeat(64), ..spec() }, "Invalid", "invalid checksums"),
+        (UpdateSpec { arch: "mips".into(), ..spec() }, "Unsupported", "unsupported architecture"),
+        (UpdateSpec { version: "1.0; rm -rf /".into(), ..spec() }, "Invalid", "invalid version"),
+        (UpdateSpec { version: String::new(), ..spec() }, "Invalid", "invalid version"),
+        (UpdateSpec { download_base: "not a url".into(), ..spec() }, "Invalid", "invalid download base"),
+        (UpdateSpec { download_base: "file:///etc".into(), ..spec() }, "Invalid", not_http),
+        (UpdateSpec { download_base: "https://x/?a=b".into(), ..spec() }, "Invalid", not_http),
+    ];
+
+    for (u, kind, text) in cases {
+        assert_eq!(validate(&u).err().map(crate::error::seen), Some((kind, text.to_owned())));
+    }
+}
+
+/// Each refusal of `apply` keeps its code and text: the control plane acts
+/// on the code.
+#[test]
+fn update_refusals_keep_their_code_and_text() {
+    let (_a, _r, l, mut host, u) = node();
+
+    // A bad spec is refused before anything else, without a code.
+    let bad = UpdateSpec { arch: "mips".into(), ..u.clone() };
+    assert_eq!(reply(apply_in(&bad, &l, &host)), Some((None, "unsupported architecture".into())));
+
+    host.unsupervised = true;
+    let no_systemd = "self-update needs systemd on this node; reinstall the agent instead";
+    assert_eq!(reply(apply_in(&u, &l, &host)), Some((Some(RefusalCode::Unsupported), no_systemd.into())));
+    host.unsupervised = false;
+
+    ensure_private_dir(&l.state).unwrap_or_else(|e| panic!("{e}"));
+    let held = UpdateLock::acquire(&l.state).ok();
+    assert!(held.is_some());
+    let busy = "another agent update is running on this node";
+    assert_eq!(reply(apply_in(&u, &l, &host)), Some((Some(RefusalCode::Busy), busy.into())));
+    drop(held);
+
+    let old = UpdateSpec { version: "0.0.0".into(), ..u.clone() };
+    let downgrade = format!("0.0.0 is older than {}: not installed without allow_downgrade", crate::VERSION);
+    assert_eq!(reply(apply_in(&old, &l, &host)), Some((Some(RefusalCode::Downgrade), downgrade)));
+}
+
+/// A download, checksum or dry-run failure keeps its text and has no code.
+#[test]
+fn verification_failures_keep_their_text() {
+    let (_a, _r, l, mut host, u) = node();
+
+    let wrong = UpdateSpec { helper_sha256: "c".repeat(64), ..u.clone() };
+    assert_eq!(reply(apply_in(&wrong, &l, &host)), Some((None, "checksum mismatch: nothing was installed".into())));
+
+    host.versions.insert("forge-agent-helper", "forge-agent-helper 1.0.0\n".into());
+    let mismatch =
+        format!("the new forge-agent-helper reports `forge-agent-helper 1.0.0`, expected {NEW}: nothing was installed");
+    assert_eq!(reply(apply_in(&u, &l, &host)), Some((None, mismatch)));
+
+    host.versions.remove("forge-agent-helper");
+    assert_eq!(reply(apply_in(&u, &l, &host)), Some((None, "forge-agent-helper crashed".into())));
+
+    host.files.remove("forge-agent");
+    let url = "https://forge.example.com/agent/download/linux/x86_64/forge-agent";
+    assert_eq!(reply(apply_in(&u, &l, &host)), Some((None, format!("404 {url}"))));
+    assert_eq!(installed(&l), ("old agent".into(), "old helper".into()));
+}
+
+/// A state folder that is a file is refused as `Denied`, and the update
+/// reports the same text.
+#[test]
+fn a_state_folder_that_is_a_file_is_denied() {
+    let (_a, _r, l, host, u) = node();
+    std::fs::write(&l.state, b"not a folder").ok();
+    let text = format!("{} is not a directory", l.state.display());
+
+    assert_eq!(ensure_private_dir(&l.state).err().map(crate::error::seen), Some(("Denied", text.clone())));
+    assert_eq!(reply(apply_in(&u, &l, &host)), Some((None, text)));
+}
+
+/// A copy that does not hash to the signed checksum is refused; a file
+/// that cannot be hashed names its path.
+#[test]
+fn install_and_hash_failures_keep_their_kind_and_text() {
+    let dir = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+    let (src, dst) = (dir.path().join("src"), dir.path().join("dst"));
+    std::fs::write(&src, b"new").ok();
+    std::fs::write(&dst, b"old").ok();
+    let new = sibling(&dst, ".new");
+    let text = format!("{}: the copy does not match the checksum", new.display());
+
+    assert_eq!(install_file(&src, &dst, &"0".repeat(64)).err().map(crate::error::seen), Some(("Failed", text)));
+    assert_eq!(std::fs::read(&dst).ok(), Some(b"old".to_vec()));
+    assert!(!new.exists());
+
+    let missing = dir.path().join("missing").join("file");
+    let gone = std::fs::File::open(&missing).err().map(|e| e.to_string()).unwrap_or_default();
+    let text = format!("{}: {gone}", missing.display());
+    assert_eq!(sha256_file(&missing).err().map(crate::error::seen), Some(("IoAt", text)));
+}
+
+/// A staged binary that cannot be started fails its dry run as `Failed`.
+#[cfg(unix)]
+#[test]
+fn a_dry_run_that_cannot_start_keeps_its_kind_and_text() {
+    let dir = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+    let bin = dir.path().join("forge-agent");
+    let text = format!("dry run: {}", std::io::Error::from_raw_os_error(2));
+
+    assert_eq!(SystemHost.report_version(&bin).err().map(crate::error::seen), Some(("Failed", text)));
+}
