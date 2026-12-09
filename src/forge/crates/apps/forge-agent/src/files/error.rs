@@ -13,9 +13,11 @@ use std::io;
 use forge_core::files::ARCHIVE_MAX_ENTRIES;
 use zip::result::ZipError;
 
+pub(crate) use self::backend::BackendError;
 pub(crate) use self::op::OpError;
 use crate::error::AgentError;
 
+mod backend;
 mod op;
 
 /// A refused or failed file explorer operation on this node.
@@ -115,6 +117,13 @@ pub(crate) enum FilesError {
     /// A JSON value did not encode or decode.
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    /// A system call failed; the message is the system's.
+    #[cfg(unix)]
+    #[error(transparent)]
+    Os(#[from] rustix::io::Errno),
+    /// A condition the platform backend reports.
+    #[error(transparent)]
+    Backend(#[from] BackendError),
     /// A condition of the operations themselves.
     #[error(transparent)]
     Op(#[from] OpError),
@@ -143,6 +152,9 @@ impl From<FilesError> for AgentError {
             F::Zip(e) => Self::Zip(e),
             F::Json(e) => Self::Json(e),
             F::Op(e) => e.into(),
+            F::Backend(e) => e.into(),
+            #[cfg(unix)]
+            F::Os(e) => Self::Os(e),
             F::Protected { .. } | F::ProtectedWithin { .. } => Self::Denied(text),
             F::LinkOrNotFolder { .. } => Self::Invalid(text),
             F::DestinationExists | F::ExtractDestinationExists | F::EntryTwice { .. } | F::ArchiveExists => {

@@ -192,3 +192,111 @@ fn each_op_condition_keeps_its_kind_and_text() {
     let text = json.to_string();
     assert_eq!(seen(FilesError::Json(json)), ("Json", text));
 }
+
+/// A system error of this platform.
+#[cfg(unix)]
+fn sys_err() -> super::backend::SysError {
+    rustix::io::Errno::NOENT
+}
+
+/// A system error of this platform.
+#[cfg(windows)]
+fn sys_err() -> super::backend::SysError {
+    io_err()
+}
+
+/// Every backend condition with the kind and text the agent reported
+/// before it was a variant.
+fn backend_cases() -> Vec<(BackendError, &'static str, String)> {
+    let s = String::from;
+    let sys = sys_err().to_string();
+
+    let mut cases = vec![
+        (BackendError::NotFoundAt { what: s("a") }, "NotFound", s("`a` was not found")),
+        (BackendError::PermissionDenied { what: s("a") }, "Denied", s("permission denied on `a`")),
+        (BackendError::DiskFull, "Failed", s("the disk is full")),
+        (BackendError::ReadOnly, "Denied", s("the filesystem is read-only")),
+        (BackendError::NotEmpty { what: s("d") }, "Invalid", s("`d` is not empty")),
+        (BackendError::Sys { what: s("a"), source: sys_err() }, "Failed", format!("`a`: {sys}")),
+        (BackendError::ReadFailed(sys_err()), "Failed", format!("read failed: {sys}")),
+        (BackendError::WriteFailed, "Failed", s("write failed")),
+        (BackendError::StoreCreate(io_err()), "Failed", format!("cannot create Forge's file store: {}", io_err())),
+    ];
+
+    #[cfg(unix)]
+    cases.extend([
+        (
+            BackendError::LinkOrNotDir { what: s("a") },
+            "Invalid",
+            s("`a` is a link or not a directory; Forge does not follow links"),
+        ),
+        (BackendError::IsDirectory { what: s("d") }, "Invalid", s("`d` is a directory")),
+        (BackendError::BusyAt { what: s("x") }, "Busy", s("`x` is busy")),
+        (BackendError::AppRootHere, "Failed", s("an app root runs as the app's account, not here")),
+        (BackendError::NoContainerProcess, "Failed", s("container root without a process")),
+        (BackendError::TheRootItself, "Failed", s("cannot do that to the root itself")),
+        (BackendError::IsLink { name: s("l") }, "Invalid", s("`l` is a link; Forge does not follow links")),
+        (BackendError::NotFileOrFolder { name: s("p") }, "Failed", s("`p` is not a regular file or folder")),
+    ]);
+
+    #[cfg(windows)]
+    cases.extend([
+        (
+            BackendError::BadWindowsChar { name: s("a:b") },
+            "Invalid",
+            s("`a:b` contains a character Windows does not allow (alternate data streams are not supported)"),
+        ),
+        (BackendError::TrailingDotOrSpace { name: s("a.") }, "Failed", s("`a.` ends with a dot or space")),
+        (
+            BackendError::ShortName { name: s("PROGRA~3") },
+            "Denied",
+            s("protected path (`PROGRA~3` looks like an 8.3 short name; use the long name)"),
+        ),
+        (BackendError::ReservedName { name: s("CON") }, "Failed", s("`CON` is a reserved device name")),
+        (
+            BackendError::NotADrive { name: s("x") },
+            "Failed",
+            s("`x` is not a drive; paths start with a drive such as /C:/"),
+        ),
+        (BackendError::ApprovedIsRoot, "Failed", s("an approved directory cannot be `/`")),
+        (BackendError::ApprovedMissing, "NotFound", s("the approved directory is missing")),
+        (BackendError::DrivesOnly, "Failed", s("the node root lists drives only")),
+        (
+            BackendError::Reparse { name: s("j") },
+            "Invalid",
+            s("`j` is a link, junction or mount point; Forge does not follow them"),
+        ),
+        (BackendError::NotAFolderOnTheWay { name: s("f") }, "Invalid", s("`f` is not a directory")),
+        (BackendError::FileIsLink, "Invalid", s("the file is a link; Forge does not follow links")),
+        (BackendError::DriveNotFound { drive: s("Q:") }, "NotFound", s("drive `Q:` was not found")),
+        (
+            BackendError::NoLinkCopies { name: s("l") },
+            "Unsupported",
+            s("`l` is a link; copying links is not supported on Windows"),
+        ),
+        (BackendError::NoPermissionsYet, "Unsupported", s("changing permissions is not supported on Windows yet")),
+        (BackendError::NoOwnersYet, "Unsupported", s("changing owners is not supported on Windows yet")),
+        (BackendError::Icacls(io_err()), "Failed", format!("cannot run icacls: {}", io_err())),
+        (BackendError::IcaclsFailed, "Failed", s("icacls could not read the ACL")),
+    ]);
+
+    cases
+}
+
+/// Every backend condition reaches the control plane with its old kind and
+/// text, directly and through `FilesError`.
+#[test]
+fn each_backend_condition_keeps_its_kind_and_text() {
+    for (e, kind, text) in backend_cases() {
+        assert_eq!(e.to_string(), text);
+        assert_eq!(seen(FilesError::from(e)), (kind, text));
+    }
+}
+
+/// A raw errno passes through as the agent's `Os` error.
+#[cfg(unix)]
+#[test]
+fn a_raw_errno_keeps_its_kind_and_text() {
+    let text = sys_err().to_string();
+    assert_eq!(seen(FilesError::Os(sys_err())), ("Other", text));
+}

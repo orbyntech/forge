@@ -22,9 +22,9 @@ impl Env {
         let json = json.replace("ROOT", r#"{"kind":"node"}"#);
         let op: FileOp = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{json}: {e}"));
         op.validate()?;
-        let root = Root::at(self.base.path(), self.store.path())?;
+        let root = Root::at(self.base.path(), self.store.path()).map_err(crate::error::AgentError::from)?;
 
-        Ok(Ops::new(&root, &RootSpec::Node, false).run(&op)?)
+        Ok(Ops::new(&root, &RootSpec::Node, false).run(&op).map_err(crate::error::AgentError::from)?)
     }
 
     fn upload(&self, path: &str, data: &[u8], overwrite: &str) -> Result<Value, String> {

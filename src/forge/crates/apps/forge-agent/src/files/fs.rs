@@ -2,8 +2,6 @@
 
 use forge_core::files::EntryKind;
 
-use crate::error::{AgentError, AgentResult};
-
 use super::{FilesError, FilesResult};
 
 /// Metadata of one entry as the backends report it (links not followed).
@@ -61,35 +59,29 @@ impl From<FilesError> for CommitError {
     }
 }
 
-impl From<AgentError> for CommitError {
-    fn from(e: AgentError) -> Self {
-        Self::Final(e.into())
-    }
-}
-
 /// Positional reads and writes on an open file.
 pub(crate) trait FileIo {
-    fn read_at(&self, buf: &mut [u8], offset: u64) -> AgentResult<usize>;
-    fn write_all_at(&self, buf: &[u8], offset: u64) -> AgentResult<()>;
-    fn meta(&self) -> AgentResult<Meta>;
-    fn sync(&self) -> AgentResult<()>;
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> FilesResult<usize>;
+    fn write_all_at(&self, buf: &[u8], offset: u64) -> FilesResult<()>;
+    fn meta(&self) -> FilesResult<Meta>;
+    fn sync(&self) -> FilesResult<()>;
     /// Owner and permission bits like `like` (Linux; no-op on Windows).
-    fn chown_like(&self, like: &Meta) -> AgentResult<()>;
+    fn chown_like(&self, like: &Meta) -> FilesResult<()>;
 }
 
 /// A root opened on this node. Paths are component slices below the root's
 /// base; implementations resolve them without following links.
 pub(crate) trait Fs {
     type File: FileIo;
-    fn stat(&self, path: &[String]) -> AgentResult<Meta>;
+    fn stat(&self, path: &[String]) -> FilesResult<Meta>;
     /// Names in a directory (without `.`/`..`), the count of names that are
     /// not UTF-8, and whether the listing was cut at [`MAX_DIR_ENTRIES`].
-    fn read_dir(&self, path: &[String]) -> AgentResult<(Vec<String>, usize, bool)>;
+    fn read_dir(&self, path: &[String]) -> FilesResult<(Vec<String>, usize, bool)>;
     /// Opens an existing file for reading.
-    fn open_read(&self, path: &[String]) -> AgentResult<Self::File>;
+    fn open_read(&self, path: &[String]) -> FilesResult<Self::File>;
     /// Opens a file for writing; `create` makes it (mode `0600`) if missing,
     /// `truncate` empties it. Fails on links and non-regular files.
-    fn open_write(&self, path: &[String], create: bool, truncate: bool) -> AgentResult<Self::File>;
+    fn open_write(&self, path: &[String], create: bool, truncate: bool) -> FilesResult<Self::File>;
     fn mkdir(&self, path: &[String]) -> FilesResult<()>;
     /// Renames within this root, or into `to_root` (another root of this
     /// platform, such as the trash).
@@ -97,24 +89,24 @@ pub(crate) trait Fs {
     /// Swaps two entries of this root in one atomic step (Linux
     /// `RENAME_EXCHANGE`). `Ok(false)` when the platform or filesystem cannot,
     /// so the caller falls back to two renames.
-    fn exchange(&self, a: &[String], b: &[String]) -> AgentResult<bool>;
-    fn remove_file(&self, path: &[String]) -> AgentResult<()>;
-    fn remove_dir(&self, path: &[String]) -> AgentResult<()>;
-    fn symlink(&self, target: &str, path: &[String]) -> AgentResult<()>;
+    fn exchange(&self, a: &[String], b: &[String]) -> FilesResult<bool>;
+    fn remove_file(&self, path: &[String]) -> FilesResult<()>;
+    fn remove_dir(&self, path: &[String]) -> FilesResult<()>;
+    fn symlink(&self, target: &str, path: &[String]) -> FilesResult<()>;
     /// Gives a new entry the owner and group of its parent (Linux).
-    fn inherit_owner(&self, path: &[String]) -> AgentResult<()>;
+    fn inherit_owner(&self, path: &[String]) -> FilesResult<()>;
     /// Free bytes on the filesystem holding `path`'s parent, if known.
     fn free_bytes(&self, path: &[String]) -> Option<u64>;
     /// Whether `(dev, ino)` is a file in a protected location (hard links).
     fn is_protected_inode(&self, dev: u64, ino: u64) -> bool;
     /// Sets permission bits (regular files and directories only).
-    fn set_mode(&self, path: &[String], mode: u32) -> AgentResult<()>;
+    fn set_mode(&self, path: &[String], mode: u32) -> FilesResult<()>;
     /// Sets owner and/or group (links are changed, never followed).
-    fn set_owner(&self, path: &[String], uid: Option<u32>, gid: Option<u32>) -> AgentResult<()>;
+    fn set_owner(&self, path: &[String], uid: Option<u32>, gid: Option<u32>) -> FilesResult<()>;
     /// The access control list as text (Windows `icacls`; Linux: mode only).
-    fn acl(&self, path: &[String]) -> AgentResult<String>;
+    fn acl(&self, path: &[String]) -> FilesResult<String>;
     /// Forge's private store (`trash`, `revisions`) for this node.
-    fn store(&self, sub: &str) -> AgentResult<Self>
+    fn store(&self, sub: &str) -> FilesResult<Self>
     where
         Self: Sized;
 }

@@ -4,8 +4,6 @@ use base64::Engine as _;
 use forge_core::files::{EntryKind, FileEntry, FileOp, FilePath, NodeOs, RootSpec, is_forge_internal};
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
-
 use super::{
     Budget, FileIo, FilesError, FilesResult, Fs, Kind, Meta, OS, OpError, PathLock, b64, c, copy_tree, entry, manage,
     not_a_folder, protected, protected_tree, read_range, remove_tree, search, sha256_of, with,
@@ -24,12 +22,8 @@ impl<'a, F: Fs> Ops<'a, F> {
         Self { fs, spec, container }
     }
 
-    /// Runs one operation; the error is the one the control plane sees.
-    pub(crate) fn run(&self, op: &FileOp) -> AgentResult<Value> {
-        self.op(op).map_err(AgentError::from)
-    }
-
-    fn op(&self, op: &FileOp) -> FilesResult<Value> {
+    /// Runs one operation.
+    pub(crate) fn run(&self, op: &FileOp) -> FilesResult<Value> {
         for p in op.paths() {
             protected(self.spec, p)?;
         }

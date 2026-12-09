@@ -48,7 +48,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             drop(f);
             let _ = self.fs.remove_file(&tmp);
 
-            return Err(e.into());
+            return Err(e);
         }
 
         Ok(json!({ "received": offset + data.len() as u64 }))

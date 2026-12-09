@@ -48,7 +48,7 @@ impl<F: Fs> Ops<'_, F> {
             // entries that vanish while walking below it are skipped.
             let m = match self.fs.stat(&p) {
                 Ok(m) => m,
-                Err(e) if p.len() == path.components().len() => return Err(e.into()),
+                Err(e) if p.len() == path.components().len() => return Err(e),
                 Err(_) => continue,
             };
 
@@ -92,7 +92,7 @@ impl<F: Fs> Ops<'_, F> {
     ) -> FilesResult<Value> {
         let describe = |m: &Meta| format!("{:04o}", m.mode.unwrap_or(0) & 0o7777);
         let target = |_: &Meta| format!("{:04o}", mode & 0o7777);
-        let apply = |p: &[String], _: &Meta| self.fs.set_mode(p, mode & 0o7777).map_err(FilesError::from);
+        let apply = |p: &[String], _: &Meta| self.fs.set_mode(p, mode & 0o7777);
 
         self.walk_apply(path, recursive, dry_run, &describe, &target, &apply)
     }
@@ -115,7 +115,7 @@ impl<F: Fs> Ops<'_, F> {
         };
         let describe = |m: &Meta| format!("{}:{}", name(m.uid, &ids.users), name(m.gid, &ids.groups));
         let target = |m: &Meta| format!("{}:{}", name(uid.or(m.uid), &ids.users), name(gid.or(m.gid), &ids.groups));
-        let apply = |p: &[String], _: &Meta| self.fs.set_owner(p, uid, gid).map_err(FilesError::from);
+        let apply = |p: &[String], _: &Meta| self.fs.set_owner(p, uid, gid);
 
         self.walk_apply(path, recursive, dry_run, &describe, &target, &apply)
     }

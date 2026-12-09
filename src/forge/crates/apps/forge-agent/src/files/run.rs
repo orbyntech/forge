@@ -70,7 +70,7 @@ async fn run_search(op: FileOp) -> FilesResult<Value> {
         })
         .map_err(OpError::SearchStart)?;
 
-    Ok(rx.await.map_err(|_| OpError::SearchStopped)??)
+    rx.await.map_err(|_| OpError::SearchStopped)?
 }
 
 /// Runs one operation against this node's filesystem.
@@ -130,7 +130,7 @@ pub(crate) async fn run_local(op: FileOp) -> FilesResult<Value> {
         return Err(OpError::ContainerRestarted.into());
     }
 
-    Ok(result?)
+    result
 }
 
 /// Container roots need Docker on a Linux node.

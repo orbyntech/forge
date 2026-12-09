@@ -49,7 +49,7 @@ impl<F: Fs> Ops<'_, F> {
             // The new folder gets its parent folder's owner before it goes live.
             if let Err(e) = self.fs.inherit_owner(&tmp) {
                 let _ = remove_tree(self.fs, &tmp, &mut 0);
-                return Err(e.into());
+                return Err(e);
             }
 
             let old = self.swap_in(&tmp, c(dest), &parent).inspect_err(|_| {
