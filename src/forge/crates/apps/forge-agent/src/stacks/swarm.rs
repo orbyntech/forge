@@ -592,11 +592,17 @@ mod tests {
     fn swarm_messages_are_pinned() {
         let e = without_token(AgentError::tool("Docker: join failed for SWMTKN-1-abc-def"), "SWMTKN-1-abc-def");
         assert_eq!(e.to_string(), "Docker: join failed for <join-token>");
+        assert_eq!(e.kind(), "Tool");
 
         let outside = json!({"Spec": {"Labels": {}}});
         assert_eq!(
             check_owner(&outside, "01900000-0000-7000-8000-000000000001", "").unwrap_err().to_string(),
             "a Swarm service with this name exists but Forge did not make it for this service"
         );
+        assert_eq!(crate::error::seen(check_owner(&outside, "x", "").unwrap_err()).0, "Failed");
+
+        let no_tokens = json!({"JoinTokens": {"Worker": "SWMTKN-1-w"}});
+        let e = tokens(&no_tokens).unwrap_err();
+        assert_eq!(crate::error::seen(e), ("Failed", "Docker reported no Manager join token".to_owned()));
     }
 }

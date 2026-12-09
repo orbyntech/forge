@@ -164,6 +164,15 @@ mod tests {
         assert!(config_json(&[RegistryAuth("bm90IGpzb24".into())]).is_err());
     }
 
+    /// Bad credentials are invalid input, and the text never carries them.
+    #[test]
+    fn credential_refusals_are_pinned() {
+        for bad in ["bm90IGpzb24", "not base64 at all!"] {
+            let e = config_json(&[RegistryAuth(bad.into())]).unwrap_err();
+            assert_eq!(crate::error::seen(e), ("Invalid", "invalid registry credentials".to_owned()));
+        }
+    }
+
     #[test]
     fn folder_is_private_and_removed() {
         let base = tempfile::tempdir().unwrap();

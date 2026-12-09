@@ -157,6 +157,36 @@ impl AgentError {
     }
 }
 
+#[cfg(test)]
+impl AgentError {
+    /// The variant's name, for tests that pin the kind a feature reports.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::NotFound(_) => "NotFound",
+            Self::Exists(_) => "Exists",
+            Self::Denied(_) => "Denied",
+            Self::Unsupported(_) => "Unsupported",
+            Self::Invalid(_) => "Invalid",
+            Self::Busy(_) => "Busy",
+            Self::Tool(_) => "Tool",
+            Self::IoAt { .. } => "IoAt",
+            Self::Io(_) => "Io",
+            Self::Json(_) => "Json",
+            Self::Join(_) => "Join",
+            Self::Failed(_) => "Failed",
+            _ => "Other",
+        }
+    }
+}
+
+/// The kind and text of an error as the control plane receives it.
+#[cfg(test)]
+pub(crate) fn seen(e: impl Into<AgentError>) -> (&'static str, String) {
+    let e = e.into();
+
+    (e.kind(), e.to_string())
+}
+
 /// Boxed: D-Bus errors are large, and every result carries the error type.
 #[cfg(target_os = "linux")]
 impl From<zbus::Error> for AgentError {

@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::error::seen;
 
 #[test]
 fn compose_versions_parse_and_gw_priority_is_found() {
@@ -86,4 +87,77 @@ fn states_group_by_stack_with_health_and_mesh_address() {
 fn errors_keep_the_last_lines() {
     let s = (0..30).map(|i| i.to_string()).collect::<Vec<_>>().join("\n");
     assert_eq!(last_lines(&s, 2), "28\n29");
+}
+
+/// The refusals of the stack folder and host paths, as the control plane
+/// sees them (kind and text).
+#[test]
+fn path_refusals_are_pinned() {
+    let base = tempfile::tempdir().unwrap();
+    let root = base.path().to_str().unwrap().to_owned();
+
+    let rel = walk_host_path("srv/data", false).unwrap_err();
+    assert_eq!(seen(rel), ("Invalid", "srv/data: the path must be absolute without `..`".to_owned()));
+    let up = walk_host_path("/srv/../etc", false).unwrap_err();
+    assert_eq!(seen(up), ("Invalid", "/srv/../etc: the path must be absolute without `..`".to_owned()));
+
+    std::fs::create_dir(format!("{root}/real")).unwrap();
+    std::os::unix::fs::symlink(format!("{root}/real"), format!("{root}/link")).unwrap();
+    let through = format!("{root}/link/data");
+    let e = walk_host_path(&through, false).unwrap_err();
+    let expected = format!("{through}: {root}/link is a symbolic link; bind sources must be real folders");
+    assert_eq!(seen(e), ("Invalid", expected));
+
+    std::fs::write(format!("{root}/file"), "x").unwrap();
+    let below = format!("{root}/file/data");
+    let e = walk_host_path(&below, false).unwrap_err();
+    assert_eq!(seen(e), ("Invalid", format!("{below}: {root}/file is not a folder")));
+
+    let linked = format!("{root}/link/stack");
+    let e = ensure_dir_in("/nowhere", &linked).unwrap_err();
+    assert_eq!(seen(e), ("Failed", format!("the stack folder {linked} passes through a symlink")));
+
+    let e = ensure_dir_in("/nowhere", &below).unwrap_err();
+    let not_dir = std::io::Error::from_raw_os_error(20);
+    assert_eq!(seen(e), ("IoAt", format!("{below}: {not_dir}")));
+}
+
+/// The refusals and failures of a Compose command, as the control plane
+/// sees them (kind and text).
+#[tokio::test]
+async fn command_failures_are_pinned() {
+    let base = tempfile::tempdir().unwrap();
+    let dir = base.path().to_str().unwrap().to_owned();
+
+    let e = compose("p", &dir, &["ps"], SHORT).await.unwrap_err();
+    let file = format!("{dir}/{COMPOSE_FILE}");
+    let expected = format!("this stack is not deployed on the node ({file} is missing or not a regular file)");
+    assert_eq!(seen(e), ("NotFound", expected));
+
+    std::fs::write(&file, "services: {}\n").unwrap();
+    std::os::unix::fs::symlink("/etc/hostname", format!("{dir}/{ENV_FILE}")).unwrap();
+    let e = compose("p", &dir, &["ps"], SHORT).await.unwrap_err();
+    assert_eq!(seen(e), ("Failed", format!("{dir}/{ENV_FILE} is a symbolic link; deploy the stack again")));
+
+    let e = run("sleep", &["5"], std::time::Duration::from_millis(20)).await.unwrap_err();
+    assert_eq!(seen(e), ("Failed", "docker 5 timed out".to_owned()));
+
+    let e = run("sh", &["-c", "echo ' pulling' >&2; echo boom >&2; exit 1"], SHORT).await.unwrap_err();
+    assert_eq!(seen(e), ("Failed", "docker compose failed: boom".to_owned()));
+
+    let missing = format!("{dir}/no-such-program");
+    let e = run(&missing, &[], SHORT).await.unwrap_err();
+    let gone = std::io::Error::from_raw_os_error(2);
+    assert_eq!(seen(e), ("IoAt", format!("{missing}: {gone}")));
+}
+
+/// An operation the catalog refuses is reported as invalid, with the
+/// catalog's text.
+#[tokio::test]
+async fn invalid_operations_are_pinned() {
+    let op = forge_catalog::stacks::StackOp::Ps { project: "Bad Name".into(), dir: "relative".into() };
+    let why = op.validate().unwrap_err();
+    let e = run_op(&op).await.unwrap_err();
+
+    assert_eq!(seen(e), ("Invalid", why));
 }
