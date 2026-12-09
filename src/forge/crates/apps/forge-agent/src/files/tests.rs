@@ -704,3 +704,88 @@ fn error_messages_and_partial_files_are_pinned() {
     assert!(parts(&e.p("d")).is_empty(), "removed after a final refusal");
     assert_eq!(commit(3, &sha, "never"), "the upload was not started or has expired");
 }
+
+/// The error an operation reports, as the control plane sees it: its kind
+/// and text.
+#[cfg(unix)]
+fn failure(e: &Env, json: &str) -> (&'static str, String) {
+    let json = json.replace("ROOT", r#"{"kind":"node"}"#);
+    let op: FileOp = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{json}: {e}"));
+    let root = Root::at(e.base.path(), e.store.path()).unwrap();
+    let err = Ops::new(&root, &RootSpec::Node, false).run(&op).unwrap_err();
+
+    crate::error::seen(err)
+}
+
+/// Pins the archive errors' kinds and texts before the feature has its own
+/// error type (refactor S14).
+#[cfg(unix)]
+#[test]
+fn archive_errors_keep_their_kind_and_text() {
+    let e = Env::new();
+    let extract = |archive: &str, dest: &str, replace: bool| {
+        failure(
+            &e,
+            &format!(r#"{{"op":"extract","root":ROOT,"archive":"/{archive}","dest":"/{dest}","replace":{replace}}}"#),
+        )
+    };
+    let s = String::from;
+
+    std::fs::write(e.p("slip.zip"), zip_bytes(&[("../escape.txt", b"x")])).unwrap();
+    assert_eq!(
+        extract("slip.zip", "out", false),
+        ("Failed", s("unsafe archive entry `../escape.txt`: `..` climbs out of the destination"))
+    );
+    std::fs::write(e.p("abs.zip"), zip_bytes(&[("/abs.txt", b"x")])).unwrap();
+    assert_eq!(extract("abs.zip", "out", false), ("Failed", s("unsafe archive entry `/abs.txt`: absolute path")));
+
+    let zeros = vec![0u8; 20 * 1024 * 1024];
+    std::fs::write(e.p("bomb.zip"), zip_bytes(&[("zeros.bin", &zeros)])).unwrap();
+    assert_eq!(
+        extract("bomb.zip", "out", false),
+        ("Failed", s("entry `zeros.bin` expands more than 200 times (possible zip bomb)"))
+    );
+
+    std::fs::write(e.p("clash.zip"), zip_bytes(&[("a", b"x"), ("a/b", b"y")])).unwrap();
+    assert_eq!(extract("clash.zip", "out", false), ("Failed", s("archive entry `a` collides with a file")));
+
+    std::fs::write(e.p("bad.zip"), b"not a zip").unwrap();
+    let (kind, text) = extract("bad.zip", "out", false);
+    assert_eq!(kind, "Failed");
+    assert!(text.starts_with("not a valid zip archive: "), "{text}");
+
+    std::fs::write(e.p("ok.zip"), zip_bytes(&[("a.txt", b"a")])).unwrap();
+    std::fs::create_dir(e.p("site")).unwrap();
+    assert_eq!(
+        extract("ok.zip", "site", false),
+        ("Exists", s("the destination already exists; choose a new folder or use `replace`"))
+    );
+    std::fs::write(e.p("file"), b"x").unwrap();
+    assert_eq!(extract("ok.zip", "file", true), ("Failed", s("`/file` exists and is not a folder")));
+
+    let compress = r#"{"op":"compress","root":ROOT,"sources":["/file"],"dest":"/ok.zip","format":"zip"}"#;
+    assert_eq!(failure(&e, compress), ("Exists", s("the archive already exists; choose another name")));
+    let gone = r#"{"op":"temp_read","root":ROOT,"id":"0123456789abcdef","length":10}"#;
+    assert_eq!(failure(&e, gone), ("NotFound", s("that archive is gone")));
+}
+
+/// Pins the protected-path, owner and destination errors' kinds and texts
+/// before the feature has its own error type (refactor S14).
+#[cfg(unix)]
+#[test]
+fn policy_and_destination_errors_keep_their_kind_and_text() {
+    let e = Env::new();
+    let s = String::from;
+
+    let (kind, text) = failure(&e, r#"{"op":"stat","root":ROOT,"path":"/etc/shadow"}"#);
+    assert_eq!(kind, "Denied");
+    assert!(text.starts_with("protected path (") && text.ends_with(')'), "{text}");
+
+    std::fs::write(e.p("f.txt"), b"x").unwrap();
+    let owner = r#"{"op":"set_owner","root":ROOT,"path":"/f.txt","owner":"nobody-here-x"}"#;
+    assert_eq!(failure(&e, owner), ("Failed", s("no user `nobody-here-x` on this node")));
+
+    std::fs::write(e.p("g.txt"), b"y").unwrap();
+    let rename = r#"{"op":"rename","root":ROOT,"from":"/g.txt","to":"/f.txt"}"#;
+    assert_eq!(failure(&e, rename), ("Exists", s("the destination already exists")));
+}
