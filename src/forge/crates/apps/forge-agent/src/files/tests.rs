@@ -789,3 +789,131 @@ fn policy_and_destination_errors_keep_their_kind_and_text() {
     let rename = r#"{"op":"rename","root":ROOT,"from":"/g.txt","to":"/f.txt"}"#;
     assert_eq!(failure(&e, rename), ("Exists", s("the destination already exists")));
 }
+
+/// Pins the kinds and texts of the operation, upload, trash, revision,
+/// search and backend errors before they become `FilesError` variants
+/// (refactor S14).
+#[cfg(unix)]
+#[test]
+fn operation_errors_keep_their_kind_and_text() {
+    let e = Env::new();
+    let s = String::from;
+    std::fs::create_dir(e.p("d")).unwrap();
+    std::fs::write(e.p("d/f.txt"), b"abc").unwrap();
+    std::os::unix::fs::symlink("d", e.p("lnk")).unwrap();
+    std::os::unix::fs::symlink("d/f.txt", e.p("flnk")).unwrap();
+    let fail = |json: &str| failure(&e, json);
+
+    // Listing and reading.
+    assert_eq!(fail(r#"{"op":"list","root":ROOT,"path":"/missing"}"#), ("NotFound", s("`missing` was not found")));
+    assert_eq!(fail(r#"{"op":"list","root":ROOT,"path":"/d/f.txt"}"#), ("Failed", s("`/d/f.txt` is not a directory")));
+    assert_eq!(
+        fail(r#"{"op":"list","root":ROOT,"path":"/lnk"}"#),
+        ("Failed", s("`/lnk` is a link; Forge does not follow links"))
+    );
+    assert_eq!(
+        fail(r#"{"op":"read","root":ROOT,"path":"/flnk","length":3}"#),
+        ("Invalid", s("`flnk` is a link; Forge does not follow links"))
+    );
+    assert_eq!(
+        fail(r#"{"op":"list","root":ROOT,"path":"/d/f.txt/x"}"#),
+        ("Invalid", s("`f.txt` is a link or not a directory; Forge does not follow links"))
+    );
+    assert_eq!(fail(r#"{"op":"read","root":ROOT,"path":"/d","length":3}"#), ("Failed", s("`d` is not a regular file")));
+    assert_eq!(
+        fail(r#"{"op":"read","root":ROOT,"path":"/d/f.txt","length":3,"version":"nope"}"#),
+        ("Failed", s("source changed: the file was modified or replaced"))
+    );
+
+    // Folders, renames and deletes.
+    assert_eq!(fail(r#"{"op":"mkdir","root":ROOT,"path":"/d"}"#), ("Exists", s("`/d` already exists")));
+    assert_eq!(
+        fail(r#"{"op":"mkdir","root":ROOT,"path":"/x/y"}"#),
+        ("NotFound", s("parent folder /x does not exist; create it first or use `parents`"))
+    );
+    assert_eq!(
+        fail(r#"{"op":"rename","root":ROOT,"from":"/nope","to":"/n2"}"#),
+        ("NotFound", s("`nope` was not found"))
+    );
+    std::fs::write(e.p("g.txt"), b"g").unwrap();
+    assert_eq!(
+        fail(r#"{"op":"copy","root":ROOT,"from":"/g.txt","to":"/d/f.txt"}"#),
+        ("Exists", s("the destination already exists"))
+    );
+
+    // Uploads.
+    let chunk = |path: &str, offset: u64, b64: &str| {
+        format!(
+            r#"{{"op":"upload_chunk","root":ROOT,"path":"{path}","upload":"u3","offset":{offset},"data_b64":"{b64}"}}"#
+        )
+    };
+    assert_eq!(fail(&chunk("/d/u.txt", 0, "***")), ("Failed", s("chunk is not valid base64")));
+    assert_eq!(
+        fail(&chunk("/nope/deeper/u.txt", 0, "YQ==")),
+        ("NotFound", s("the destination folder /nope/deeper does not exist (its parent folder /nope is missing)"))
+    );
+    assert_eq!(fail(&chunk("/d/u.txt", 1, "YQ==")), ("NotFound", s("the upload was not started or has expired")));
+    e.run(&chunk("/d/u.txt", 0, "YQ==")).unwrap();
+    assert_eq!(fail(&chunk("/d/u.txt", 5, "YQ==")), ("Failed", s("upload is at byte 1, not 5; resume from there")));
+    let sha = super::hex(ring::digest::digest(&ring::digest::SHA256, b"a").as_ref());
+    let commit = |size: u64, sha: &str, overwrite: &str| {
+        format!(
+            r#"{{"op":"upload_commit","root":ROOT,"path":"/d/u.txt","upload":"u3","size":{size},"sha256":"{sha}","overwrite":{overwrite}}}"#
+        )
+    };
+    assert_eq!(
+        fail(&commit(2, &sha, r#"{"mode":"never"}"#)),
+        ("Invalid", s("upload incomplete: 1 of 2 bytes received"))
+    );
+    assert_eq!(
+        fail(&commit(1, &"0".repeat(64), r#"{"mode":"never"}"#)),
+        ("Invalid", s("checksum mismatch: the uploaded bytes differ from the source"))
+    );
+    assert_eq!(
+        fail(&commit(1, &sha, r#"{"mode":"if_version","version":"v"}"#)),
+        ("Failed", s("source changed: the file was deleted since you opened it"))
+    );
+    e.run(&chunk("/d/u.txt", 0, "YQ==")).unwrap();
+    std::fs::write(e.p("d/u.txt"), b"taken").unwrap();
+    assert_eq!(
+        fail(&commit(1, &sha, r#"{"mode":"if_version","version":"v"}"#)),
+        ("Failed", s("source changed: the file was modified since you opened it"))
+    );
+    e.run(&chunk("/d/u.txt", 0, "YQ==")).unwrap();
+    assert_eq!(fail(&commit(1, &sha, r#"{"mode":"never"}"#)), ("Exists", s("the destination already exists")));
+    std::fs::create_dir(e.p("d/sub")).unwrap();
+    let to_dir = r#"{"op":"upload_chunk","root":ROOT,"path":"/d/sub","upload":"u4","offset":0,"data_b64":"YQ=="}"#;
+    e.run(to_dir).unwrap();
+    let commit_dir = format!(
+        r#"{{"op":"upload_commit","root":ROOT,"path":"/d/sub","upload":"u4","size":1,"sha256":"{sha}","overwrite":{{"mode":"always"}}}}"#
+    );
+    assert_eq!(fail(&commit_dir), ("Failed", s("`/d/sub` exists and is not a regular file")));
+
+    // Trash and revisions.
+    assert_eq!(
+        fail(r#"{"op":"trash_purge","root":ROOT,"id":"nope"}"#),
+        ("NotFound", s("that trash entry does not exist for this root"))
+    );
+    assert_eq!(
+        fail(r#"{"op":"trash_restore","root":ROOT,"id":"nope"}"#),
+        ("NotFound", s("that trash entry does not exist for this root"))
+    );
+    let out = e.run(r#"{"op":"delete","root":ROOT,"path":"/g.txt"}"#).unwrap();
+    let id = out["trash_id"].as_str().unwrap().to_owned();
+    std::fs::write(e.p("g.txt"), b"new").unwrap();
+    let restore = format!(r#"{{"op":"trash_restore","root":ROOT,"id":"{id}"}}"#);
+    assert_eq!(fail(&restore), ("Exists", s("something now exists at the original path")));
+    assert_eq!(
+        fail(r#"{"op":"revision_read","root":ROOT,"path":"/d/f.txt","revision":"nope","length":3}"#),
+        ("NotFound", s("that revision does not exist"))
+    );
+
+    // Search.
+    let search = |path: &str, content: &str| {
+        format!(r#"{{"op":"search","root":ROOT,"path":"{path}","spec":{{"content":"{content}","regex":true}}}}"#)
+    };
+    assert_eq!(fail(&search("/d/f.txt", "a")), ("Failed", s("`/d/f.txt` is not a directory")));
+    let (kind, text) = fail(&search("/d", "("));
+    assert_eq!(kind, "Failed");
+    assert!(text.starts_with("invalid pattern: "), "{text}");
+}

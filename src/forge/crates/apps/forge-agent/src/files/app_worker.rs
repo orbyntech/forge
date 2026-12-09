@@ -392,4 +392,45 @@ mod tests {
         assert!(check_identity(good, 0, 0).is_err());
         assert!(check_identity("garbage", 998, 997).is_err());
     }
+
+    /// Pins the refusals' kinds and texts before they become `FilesError`
+    /// variants (refactor S14).
+    #[test]
+    fn refusals_keep_their_kind_and_text() {
+        use crate::error::seen;
+
+        let base = RootSpec::app_base("staging", "api");
+        let s = String::from;
+        let refused = |op: FileOp| seen(prepare(op, &base).err().unwrap_or_else(|| panic!("accepted")));
+
+        let own =
+            FileOp::SetOwner { root: app(), path: p("/x"), owner: None, group: None, recursive: false, dry_run: false };
+        assert_eq!(
+            refused(own),
+            ("Denied", s("files in an app's folder belong to the app's account; changing the owner is not allowed"))
+        );
+        let launcher = FileOp::Delete { root: app(), path: p("/.forge"), permanent: false };
+        assert_eq!(
+            refused(launcher),
+            ("Denied", s("`.forge` holds the app's launcher, which Forge manages; it cannot be changed here"))
+        );
+        let whole = FileOp::Delete { root: app(), path: p("/"), permanent: false };
+        assert_eq!(refused(whole), ("Denied", s("the app's folder itself cannot be moved or removed here")));
+
+        let identity = |status: &str, uid: u32, gid: u32| seen(check_identity(status, uid, gid).unwrap_err());
+        let extra_group = "Uid:\t998\t998\t998\t998\nGid:\t997\t997\t997\t997\nGroups:\t997 27\n";
+        assert_eq!(identity(extra_group, 0, 997), ("Denied", s("refused: a worker never runs as root")));
+        assert_eq!(
+            identity("garbage", 998, 997),
+            ("Denied", s("refused: the worker does not run as the app's account"))
+        );
+        assert_eq!(identity(extra_group, 998, 997), ("Denied", s("refused: the worker holds other groups")));
+
+        let usage = seen(worker(&[], &mut None).unwrap_err());
+        assert_eq!(usage, ("Failed", s("usage: file-worker <uid> <gid> <base> <store>")));
+        let bad_uid = [s("x"), s("1"), s("/b"), s("/s")];
+        assert_eq!(seen(worker(&bad_uid, &mut None).unwrap_err()), ("Failed", s("bad uid")));
+        let bad_gid = [s("1"), s("x"), s("/b"), s("/s")];
+        assert_eq!(seen(worker(&bad_gid, &mut None).unwrap_err()), ("Failed", s("bad gid")));
+    }
 }
