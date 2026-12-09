@@ -52,6 +52,28 @@ about 7–15 µs per row (15,000 apps: 204 ms). The unfiltered `/applications`
 list is the only endpoint that reads that many rows. The console no longer
 calls it on normal pages.
 
+## Results, Linux (2026-12-09, refactor paused)
+
+Same machine and method as the 2026-12-06 results below, with other work
+running (load average 12 to 15 during the run). `develop` at `0259b46`,
+release build, after the crate moves of the refactor (D-208). One run of each
+size, so compare against the 2026-12-06 ranges rather than single values.
+
+| Agents | Enroll (s) | All online (s) | Burst CPU avg / peak (% of one core) | CP CPU avg / peak (% of one core) | CP RSS avg / max (MB) | API p50 / p99 (ms) | Reconnect storm (s) | DB (MB) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 50 | 0.6 | 0.3 | 3 / 14 | 2.9 / 21 | 53 / 54 | 25 / 36 | 5.9 | 1.9 |
+| 1,000 | 30.8 | 1.5 | 53 / 155 | 37.8 / 184 | 188 / 189 | 437 / 577 | 15.2 | 12.4 |
+
+Real `forge-agent` process, idle: **RSS 12.2 MB avg, CPU 0.51 % of one core**.
+
+**How to read these:** the refactor moved code between crates and did not
+change behaviour, and the figures match. At 1,000 agents, enrolment, the
+idle average, API p50 and the reconnect storm fall inside or near the
+2026-12-06 ranges. Memory is lower (188 MB against 194–207 MB). The idle
+peak is higher (184 % against 121–146 %) and API p99 a little higher (577
+against 533–549 ms). A single peak sample on a loaded machine; not
+investigated.
+
 ## Results, Linux (2026-12-06)
 
 Same machine as the 2026-12-05 results below: Ubuntu 24.04 (x86_64), Intel
