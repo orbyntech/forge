@@ -423,3 +423,40 @@ async fn removing_the_profile_releases_the_edge_role() {
     let (s, b) = admin.call(Method::PATCH, &path, Some(mv)).await;
     assert_eq!(s, StatusCode::OK, "released edge moves: {b}");
 }
+
+/// The profile answers: the 400s without a profile, for a foreign edge and
+/// for a profile without edges, the live state without a profile, and the
+/// view without the VRRP secret.
+#[tokio::test]
+async fn profile_answers_stay_the_same() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, c) = admin.post("/api/v1/clusters", json!({"name": "lab"})).await;
+    let cid = c["id"].as_str().unwrap().to_owned();
+    let base = format!("/api/v1/clusters/{cid}/profile");
+    let detail = |b: &Value| b["detail"].clone();
+
+    let (s, e) = admin.post(&format!("{base}/apply"), json!({})).await;
+    assert_eq!((s, detail(&e)), (StatusCode::BAD_REQUEST, json!("save a profile first")));
+    let (s, e) = admin.post(&format!("{base}/remove"), json!({})).await;
+    assert_eq!((s, detail(&e)), (StatusCode::BAD_REQUEST, json!("this cluster has no profile")));
+    let (s, l) = admin.get(&format!("/api/v1/clusters/{cid}/live")).await;
+    assert_eq!((s, l), (StatusCode::OK, json!({"edges": {}})));
+
+    let stranger = node(&h, "edge-x", AgentStatus::Offline);
+    forge_core::ports::ServerRepository::create_server(&h.app.state.store, &stranger).await.unwrap();
+    let foreign = json!({"ingress": {"mode": "standalone", "edges": [{"server_id": stranger.id}]}});
+    let (s, e) = admin.put(&base, foreign).await;
+    let message = format!("node {} is not a member of this cluster", stranger.id);
+    assert_eq!((s, detail(&e)), (StatusCode::BAD_REQUEST, json!(message)));
+
+    let (s, b) = admin.put(&base, json!({"ingress": null})).await;
+    assert_eq!((s, b), (StatusCode::OK, json!({"saved": true})));
+    let (s, e) = admin.post(&format!("{base}/apply"), json!({})).await;
+    assert_eq!((s, detail(&e)), (StatusCode::BAD_REQUEST, json!("this profile has no edge nodes")));
+    let (s, p) = admin.get(&base).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(p["status"], json!({"dirty": true}), "{p}");
+    assert_eq!(p["cluster"]["id"], c["id"], "{p}");
+    assert_eq!(p["profile"], json!({"ingress": null}), "{p}");
+}
