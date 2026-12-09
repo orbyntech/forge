@@ -19,7 +19,6 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_core::model::AgentStatus;
-use forge_core::ports::ServerRepository;
 use forge_core::{Action, EntityKind, EntityRef, ServerId};
 use forge_proto::Command;
 use forge_proto::messages::{ProcessAction, ProcessList};
@@ -56,7 +55,7 @@ pub async fn list(
     Query(q): Query<ProcQuery>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerManage, EntityRef::new(EntityKind::Server, id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::conflict("the node is offline"));
     }
@@ -106,7 +105,7 @@ async fn act(
     action: ProcessAction,
     details: Value,
 ) -> ApiResult<Json<Value>> {
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     if node.status != AgentStatus::Online {
         return Err(ApiError::conflict("the node is offline"));
     }
@@ -154,7 +153,7 @@ pub async fn signal(
     Json(req): Json<forge_api_types::process::SignalInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ProcessManage, EntityRef::new(EntityKind::Server, id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let windows = node.os == "windows";
     let allowed: &[&str] = if windows { &WINDOWS_SIGNALS } else { &LINUX_SIGNALS };
     if !allowed.contains(&req.signal.as_str()) {
@@ -186,7 +185,7 @@ pub async fn priority(
     Json(req): Json<forge_api_types::process::PriorityInput>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ProcessManage, EntityRef::new(EntityKind::Server, id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
 
     if pid == 0 {
         return Err(ApiError::bad_request("pid must not be 0"));

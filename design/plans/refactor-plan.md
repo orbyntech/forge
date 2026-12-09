@@ -731,7 +731,7 @@ its own.
 | S6 | Telemetry into `forge-telemetry` | L | Done: nine modules and `AnalyticsEngine` moved; the telemetry state holds ports and handles, no store (#234 to #237 and the step 6 pull request) |
 | S7 | `forge-remote` | L | Done: nine modules moved; the remote-access state holds ports and handles, no store and no `Platform` (S7 steps 3c to 6 on `develop`) |
 | S8 | Health and alerting | L | Done: seven modules moved (`health_ingest`, `health_secrets`, `app_health_status`, `measures` to `forge-health`; `alerting`, `notifying`, `notify_mail` to `forge-alerts`), plus the new `health_checks`, `rules` and `alarms` services; the health state holds ports and handles, no store |
-| S9 | `forge-nodes` | L | Open |
+| S9 | `forge-nodes` | L | In progress: `forge-nodes` exists and holds `agent_dist`, `agent_keys`, `agent_update_*`, `facts`, `install`, `node_addresses`, `node_logins`, `node_rpc`, `swarm` and the nine node jobs; the logins and processes handlers read through ports. Left: `names/` (takes `Platform`), the logic in the other ten handlers, and the area state without `Platform` |
 | S10 | `forge-ingress` | L | Open |
 | S11 | `forge-stacks` | L | Open |
 | S12 | `forge-workloads` | L | Open |

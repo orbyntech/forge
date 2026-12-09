@@ -15,9 +15,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use forge_core::ports::ServerRepository;
-use forge_core::tags::FactsRepository;
-use forge_core::tags::{NodeLoginRepository, valid_account_name, valid_login};
+use forge_core::tags::{valid_account_name, valid_login};
 use forge_core::{Action, EntityRef, ServerId};
 use forge_proto::Command;
 use forge_proto::messages::TerminalAccount;
@@ -56,9 +54,9 @@ fn discovered(facts: Option<&Value>, saved: &[String]) -> Vec<String> {
 /// clients.
 pub async fn list(State(state): State<NodesState>, caller: Caller, Path(id): Path<ServerId>) -> ApiResult<Json<Value>> {
     caller.authorize(Action::View, EntityRef::server(id)).await?;
-    state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
-    let saved = state.store.logins_of(id).await?;
-    let facts = state.store.all_facts().await?;
+    state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let saved = state.logins.logins_of(id).await?;
+    let facts = state.facts.all_facts().await?;
     let found = discovered(facts.get(&id).map(|(f, _)| f), &saved);
 
     Ok(Json(json!({ "logins": saved, "saved": saved, "discovered": found })))
@@ -76,7 +74,7 @@ pub async fn set(
     Json(req): Json<SetLogins>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
-    state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let mut logins: Vec<String> = Vec::new();
 
     for l in req.logins.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
@@ -95,8 +93,8 @@ pub async fn set(
         return Err(ApiError::bad_request(format!("at most {MAX_LOGINS} accounts per node")));
     }
 
-    let before = state.store.logins_of(id).await?;
-    state.store.set_logins(id, &logins, state.clock.now()).await?;
+    let before = state.logins.logins_of(id).await?;
+    state.logins.set_logins(id, &logins, state.clock.now()).await?;
     caller
         .audit(
             forge_core::audit_actions::SERVER_LOGINS_UPDATE,
@@ -130,7 +128,7 @@ pub async fn create_account(
     Json(req): Json<CreateAccount>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerCommand, EntityRef::server(id)).await?;
-    let node = state.store.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
+    let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let name = req.name.trim().to_owned();
     if !valid_account_name(&name) {
         return Err(ApiError::bad_request(format!(
@@ -179,7 +177,7 @@ pub async fn create_account(
         )
         .await;
 
-    if let Some(before) = save_login(&state.store, id, &name, state.clock.now()).await? {
+    if let Some(before) = save_login(state.logins.as_ref(), id, &name, state.clock.now()).await? {
         let mut after = before.clone();
         after.push(name.clone());
         caller
@@ -192,7 +190,7 @@ pub async fn create_account(
             .await;
     }
 
-    Ok(Json(json!({ "name": name, "sudo": req.sudo, "created": created, "logins": state.store.logins_of(id).await? })))
+    Ok(Json(json!({ "name": name, "sudo": req.sudo, "created": created, "logins": state.logins.logins_of(id).await? })))
 }
 
 #[cfg(test)]

@@ -855,6 +855,9 @@ impl Services {
         let downloads = Arc::new(tokio::sync::Semaphore::new(16));
         let nodes = crate::api::areas::NodesState::new(crate::api::areas::NodesArea {
             platform: platform.clone(),
+            servers: Arc::new(platform.store.clone()),
+            logins: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
             audit: audit.clone(),
             authz: authz.clone(),
             identity: identity.clone(),

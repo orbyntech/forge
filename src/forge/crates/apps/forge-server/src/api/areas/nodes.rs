@@ -34,6 +34,12 @@ pub struct NodesState(Arc<NodesArea>);
 #[derive(Debug)]
 pub struct NodesArea {
     pub platform: Arc<Platform>,
+    /// The nodes (servers) and their status.
+    pub servers: Arc<dyn forge_core::ports::ServerRepository>,
+    /// The SSH accounts saved for each node's terminal (D-078).
+    pub logins: Arc<dyn forge_core::tags::NodeLoginRepository>,
+    /// The facts nodes reported.
+    pub facts: Arc<dyn forge_core::tags::FactsRepository>,
     pub audit: Arc<AuditLog>,
     pub authz: Arc<dyn forge_core::ports::Authorizer>,
     pub identity: IdentityService,
