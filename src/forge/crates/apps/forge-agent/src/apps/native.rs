@@ -6,15 +6,15 @@ use std::process::Stdio;
 use forge_catalog::{AppSpec, Runtime};
 use serde_json::{Value, json};
 
+use super::error::{AppsError, AppsResult};
 use super::*;
-use crate::error::{AgentError, AgentResult};
 
-pub(crate) async fn write_native(spec: &AppSpec) -> AgentResult<String> {
+pub(crate) async fn write_native(spec: &AppSpec) -> AppsResult<String> {
     let user = ensure_user(spec).await?;
     let spec = &native_files(spec, &user).await?;
     write_app_env(spec, &user).await?;
     write_launcher(spec, 0)?;
-    write(&spec_path(spec), &serde_json::to_string(spec).map_err(AgentError::from)?, 0o600)?;
+    write(&spec_path(spec), &serde_json::to_string(spec).map_err(AppsError::from)?, 0o600)?;
 
     if has_systemd() {
         write(&format!("/etc/systemd/system/{}.service", spec.unit()), &spec.service_unit(&user), 0o644)?;
@@ -28,7 +28,7 @@ pub(crate) async fn write_native(spec: &AppSpec) -> AgentResult<String> {
 /// its folder when it has none, and returns the spec to store and run:
 /// without the values, with [`DIR_ENV`](forge_catalog::secret_files::DIR_ENV)
 /// pointing at the folder.
-pub(crate) async fn native_files(spec: &AppSpec, user: &str) -> AgentResult<AppSpec> {
+pub(crate) async fn native_files(spec: &AppSpec, user: &str) -> AppsResult<AppSpec> {
     let dir = crate::apps::secret_files::dir_of(spec);
     let mut out = spec.clone();
     out.files.clear();
@@ -39,13 +39,13 @@ pub(crate) async fn native_files(spec: &AppSpec, user: &str) -> AgentResult<AppS
         return Ok(out);
     }
 
-    let a = account(user).await.ok_or_else(|| AgentError::not_found(format!("account {user} not found")))?;
+    let a = account(user).await.ok_or_else(|| AppsError::NoSuchAccount { user: user.to_owned() })?;
     let files = spec.files.clone();
     let reader = crate::apps::secret_files::Reader::Native { uid: a.uid, gid: a.gid };
     let target = dir.clone();
     tokio::task::spawn_blocking(move || crate::apps::secret_files::sync(&target, &files, reader))
         .await
-        .map_err(AgentError::from)??;
+        .map_err(AppsError::from)??;
     out.env.push((forge_catalog::secret_files::DIR_ENV.to_owned(), dir.to_string_lossy().into_owned()));
 
     Ok(out)
@@ -54,11 +54,11 @@ pub(crate) async fn native_files(spec: &AppSpec, user: &str) -> AgentResult<AppS
 /// An adopted systemd unit (D-186): Forge starts, stops, restarts, reads
 /// and checks it, but never writes, deploys over or removes it. Removing or
 /// retiring the service releases the unit as it is.
-pub(crate) async fn adopted_native(action: &str, spec: &AppSpec, tail: u32) -> AgentResult<Value> {
+pub(crate) async fn adopted_native(action: &str, spec: &AppSpec, tail: u32) -> AppsResult<Value> {
     let unit = format!("{}.service", spec.systemd_unit());
 
     if !has_systemd() {
-        return Err(AgentError::unsupported(format!("{unit} is a systemd unit, but this node does not run systemd")));
+        return Err(AppsError::NoSystemd { unit });
     }
 
     match action {
@@ -70,14 +70,12 @@ pub(crate) async fn adopted_native(action: &str, spec: &AppSpec, tail: u32) -> A
             sh("systemctl", &[action, &unit]).await?;
         }
         "deploy" | "prepare" => {
-            return Err(AgentError::invalid(format!(
-                "this service adopts {unit}, which Forge does not manage; start, stop or restart it instead"
-            )));
+            return Err(AppsError::AdoptedUnit { unit });
         }
         "remove" | "retire" => return Ok(json!({ "state": "released", "unit": unit })),
         "probe" => return Ok(probe(spec, native_ready(spec).await).await),
         "status" | "logs" => {}
-        other => return Err(AgentError::invalid(format!("unknown action `{other}`"))),
+        other => return Err(AppsError::UnknownAction { action: other.to_owned() }),
     }
 
     let state = native_status(spec).await;
@@ -101,13 +99,13 @@ pub(crate) async fn native_status(spec: &AppSpec) -> String {
 }
 
 /// Starts the supervisor (no systemd): `forge-agent-helper supervise <spec>` in its own process group.
-pub(crate) fn spawn_supervisor(spec: &AppSpec) -> AgentResult<()> {
+pub(crate) fn spawn_supervisor(spec: &AppSpec) -> AppsResult<()> {
     if supervised_pid(spec).is_some() {
         return Ok(());
     }
 
     use std::os::unix::process::CommandExt;
-    let exe = std::env::current_exe().map_err(AgentError::from)?;
+    let exe = std::env::current_exe().map_err(AppsError::from)?;
 
     // World-readable on purpose: the unprivileged agent's health check reads
     // the PID files. A plain create_dir_all would follow the helper's umask.
@@ -124,7 +122,7 @@ pub(crate) fn spawn_supervisor(spec: &AppSpec) -> AgentResult<()> {
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
-        .map_err(AgentError::from)?;
+        .map_err(AppsError::from)?;
 
     write(&pid_path(spec), &child.id().to_string(), 0o644)
 }
@@ -138,7 +136,7 @@ pub(crate) async fn stop_supervisor(spec: &AppSpec) {
     let _ = std::fs::remove_file(pid_path(spec));
 }
 
-pub(crate) async fn native(action: &str, spec: &AppSpec, tail: u32) -> AgentResult<Value> {
+pub(crate) async fn native(action: &str, spec: &AppSpec, tail: u32) -> AppsResult<Value> {
     if !spec.adopted_unit.is_empty() {
         return adopted_native(action, spec, tail).await;
     }
@@ -191,7 +189,7 @@ pub(crate) async fn native(action: &str, spec: &AppSpec, tail: u32) -> AgentResu
                     spawn_supervisor(spec)?;
                 }
             }
-            _ => return Err(AgentError::invalid(format!("`{action}` does not apply to this runtime"))),
+            _ => return Err(AppsError::NotForRuntime { action: action.to_owned() }),
         },
         "remove" => {
             if systemd {
@@ -246,7 +244,7 @@ pub(crate) async fn native(action: &str, spec: &AppSpec, tail: u32) -> AgentResu
         }
         "probe" => return Ok(probe(spec, native_ready(spec).await).await),
         "status" | "logs" => {}
-        other => return Err(AgentError::invalid(format!("unknown action `{other}`"))),
+        other => return Err(AppsError::UnknownAction { action: other.to_owned() }),
     }
 
     let state = native_status(spec).await;

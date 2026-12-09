@@ -4,16 +4,22 @@ use forge_catalog::swarm::RegistryAuth;
 use forge_catalog::{AppSpec, Runtime};
 use serde_json::{Value, json};
 
+use super::error::{AppsError, AppsResult};
 use super::*;
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentResult;
 
 /// Runs one action for a validated spec. `registry_auth` is Docker's
 /// `X-Registry-Auth` for a container deploy from a private registry.
 pub async fn run(action: &str, spec: &AppSpec, tail: u32, registry_auth: Option<&RegistryAuth>) -> AgentResult<Value> {
-    spec.validate().map_err(AgentError::Invalid)?;
+    Ok(run_action(action, spec, tail, registry_auth).await?)
+}
+
+/// [`run`] with the feature's error.
+async fn run_action(action: &str, spec: &AppSpec, tail: u32, auth: Option<&RegistryAuth>) -> AppsResult<Value> {
+    spec.validate().map_err(AppsError::Rejected)?;
 
     match spec.runtime {
-        Runtime::Container => container(action, spec, tail, registry_auth).await,
+        Runtime::Container => container(action, spec, tail, auth).await,
         Runtime::Systemd => native(action, spec, tail).await,
     }
 }

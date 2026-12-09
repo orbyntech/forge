@@ -11,6 +11,7 @@
 
 #[cfg(unix)]
 pub mod docker_ops;
+pub mod error;
 pub mod recipes;
 #[cfg(unix)]
 pub mod secret_files;

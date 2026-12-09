@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 
 use crate::docker;
 
+use super::error::{AppsError, AppsResult};
 use super::*;
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentError;
 
 /// Resource limits, identity, health check and logging from the spec.
 pub(crate) fn apply_container_options(body: &mut Value, spec: &AppSpec) {
@@ -132,7 +133,7 @@ pub(crate) fn apply_runtime_options(body: &mut Value, spec: &AppSpec) {
 /// Writes a container's secret and config files (D-179), or removes its
 /// folder when it has none, and returns its binds: the volumes plus each
 /// file read-only at its target.
-pub(crate) async fn container_files(spec: &AppSpec) -> AgentResult<Vec<String>> {
+pub(crate) async fn container_files(spec: &AppSpec) -> AppsResult<Vec<String>> {
     let dir = crate::apps::secret_files::dir_of(spec);
     let mut binds = spec.volumes.clone();
     let files = spec.files.clone();
@@ -146,7 +147,7 @@ pub(crate) async fn container_files(spec: &AppSpec) -> AgentResult<Vec<String>> 
         }
     })
     .await
-    .map_err(AgentError::from)??;
+    .map_err(AppsError::from)??;
 
     binds.extend(file_binds(&dir.to_string_lossy(), &spec.files));
 
@@ -159,7 +160,7 @@ pub(crate) fn file_binds(dir: &str, files: &[forge_catalog::secret_files::Mounte
 }
 
 /// Replaces container `name` with a new one built from `spec` and starts it.
-pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> AgentResult<()> {
+pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> AppsResult<()> {
     let (_, _, image_ref) = pull_ref(&spec.image);
     let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await;
     let mut bindings = serde_json::Map::new();
@@ -188,14 +189,20 @@ pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) ->
         // Named volumes live in Docker's own storage: no host path.
         let Some(host) = forge_catalog::apps::volume_host_path(v) else { continue };
         if let Some(why) = forge_catalog::stacks::protected_host_path(host) {
-            return Err(AgentError::denied(format!("volume `{v}` is not allowed: {why}")));
+            return Err(AppsError::VolumeRefused { volume: v.clone(), why: why.to_owned() });
         }
 
         let fresh = std::fs::symlink_metadata(host).is_err();
-        crate::stacks::compose::walk_host_path(host, true)?;
-        let real = std::fs::canonicalize(host).map_err(|e| AgentError::failed(format!("{host}: {e}")))?;
+        crate::stacks::compose::walk_host_path(host, true).map_err(AgentError::from)?;
+        let real =
+            std::fs::canonicalize(host).map_err(|source| AppsError::HostPath { path: host.to_owned(), source })?;
+
         if let Some(why) = forge_catalog::stacks::protected_host_path(&real.to_string_lossy()) {
-            return Err(AgentError::denied(format!("volume `{v}` resolves to {}: {why}", real.display())));
+            return Err(AppsError::VolumeResolves {
+                volume: v.clone(),
+                real: real.display().to_string(),
+                why: why.to_owned(),
+            });
         }
 
         // A folder Forge just made belongs to the container's user, so
@@ -208,7 +215,7 @@ pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) ->
 
             if let Some(Some((uid, gid))) = owner {
                 std::os::unix::fs::lchown(&real, Some(uid), gid)
-                    .map_err(|e| AgentError::failed(format!("{host}: {e}")))?;
+                    .map_err(|source| AppsError::HostPath { path: host.to_owned(), source })?;
             }
         }
     }
@@ -253,7 +260,7 @@ pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) ->
         let connect = json!({ "Container": name });
         docker::api("POST", &format!("/networks/{net}/connect"), Some(&connect), t)
             .await
-            .map_err(|e| AgentError::failed(format!("network `{net}`: {e}")))?;
+            .map_err(|source| AppsError::NetworkConnect { net: net.clone(), source })?;
     }
 
     docker::api("POST", &format!("/containers/{name}/start"), None, t).await?;
@@ -266,7 +273,7 @@ pub(crate) async fn container(
     spec: &AppSpec,
     tail: u32,
     auth: Option<&RegistryAuth>,
-) -> AgentResult<Value> {
+) -> AppsResult<Value> {
     // A deploy makes the service's own container; everything else acts on
     // the one that runs it now (an adopted container until the first deploy).
     let name = if action == "deploy" { spec.unit() } else { spec.current_container() };
@@ -306,7 +313,7 @@ pub(crate) async fn container(
         "start" | "stop" | "restart" => {
             docker::api("POST", &format!("/containers/{name}/{action}"), None, t)
                 .await?
-                .ok_or_else(|| AgentError::not_found("container not found"))?;
+                .ok_or(AppsError::ContainerNotFound)?;
         }
         "remove" => {
             let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await?;
@@ -330,7 +337,7 @@ pub(crate) async fn container(
         }
         "probe" => return Ok(probe(spec, container_ready(&name).await).await),
         "status" | "logs" => {}
-        other => return Err(AgentError::invalid(format!("unknown action `{other}`"))),
+        other => return Err(AppsError::UnknownAction { action: other.to_owned() }),
     }
 
     let state = match docker::api("GET", &format!("/containers/{name}/json"), None, t).await? {

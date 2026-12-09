@@ -7,25 +7,24 @@ use std::time::Duration;
 use forge_catalog::AppSpec;
 use tokio::process::Command;
 
+use super::error::{AppsError, AppsResult};
 use super::*;
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentResult;
 
 /// One run of the launcher as the app user, with the app's environment.
-pub(crate) async fn run_once(spec: &AppSpec, limit: Duration) -> AgentResult<i32> {
+pub(crate) async fn run_once(spec: &AppSpec, limit: Duration) -> AppsResult<i32> {
     mkdir("/var/log/forge", 0o755)?;
     mkdir(LOG_DIR, 0o750)?;
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(log_path(spec)).map_err(AgentError::from)?;
-    let err = log.try_clone().map_err(AgentError::from)?;
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(log_path(spec)).map_err(AppsError::from)?;
+    let err = log.try_clone().map_err(AppsError::from)?;
     let wd = if spec.working_dir.is_empty() { spec.home() } else { spec.working_dir.clone() };
 
     // Resolved before env_clear(): the child's PATH would not find /usr/sbin.
     let runuser = ["/usr/sbin/runuser", "/sbin/runuser", "/usr/bin/runuser"]
         .into_iter()
         .find(|p| Path::new(p).exists())
-        .ok_or_else(|| AgentError::unsupported("runuser (util-linux) is not installed"))?;
-    let user = find_user(spec)
-        .await?
-        .ok_or_else(|| AgentError::not_found("the app's account is missing; deploy the app again"))?;
+        .ok_or(AppsError::NoRunuser)?;
+    let user = find_user(spec).await?.ok_or(AppsError::AccountMissing)?;
     let mut child = Command::new(runuser)
         .args(["-u", &user, "--", &spec.launcher()])
         .current_dir(&wd)
@@ -39,11 +38,9 @@ pub(crate) async fn run_once(spec: &AppSpec, limit: Duration) -> AgentResult<i32
         .stderr(err)
         .kill_on_drop(true)
         .spawn()
-        .map_err(AgentError::from)?;
-    let status = tokio::time::timeout(limit, child.wait())
-        .await
-        .map_err(|_| AgentError::failed("timed out"))?
-        .map_err(AgentError::from)?;
+        .map_err(AppsError::from)?;
+    let status =
+        tokio::time::timeout(limit, child.wait()).await.map_err(|_| AppsError::TimedOut)?.map_err(AppsError::from)?;
 
     Ok(status.code().unwrap_or(-1))
 }
@@ -76,9 +73,14 @@ pub(crate) fn restart_again(spec: &AppSpec, exit: Option<i32>, restarts: u32) ->
 /// its restart policy says: `on-failure` only after a non-zero exit and at
 /// most `restart_max_attempts` times (`0` = no limit).
 pub async fn supervise(spec_file: &str) -> AgentResult<()> {
-    let text = std::fs::read_to_string(spec_file).map_err(AgentError::from)?;
-    let spec: AppSpec = serde_json::from_str(&text).map_err(AgentError::from)?;
-    spec.validate().map_err(AgentError::Invalid)?;
+    Ok(supervise_in(spec_file).await?)
+}
+
+/// [`supervise`] with the feature's error.
+async fn supervise_in(spec_file: &str) -> AppsResult<()> {
+    let text = std::fs::read_to_string(spec_file).map_err(AppsError::from)?;
+    let spec: AppSpec = serde_json::from_str(&text).map_err(AppsError::from)?;
+    spec.validate().map_err(AppsError::Rejected)?;
     let mut restarts = 0u32;
 
     loop {

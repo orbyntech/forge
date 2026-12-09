@@ -3,7 +3,8 @@
 use forge_catalog::docker_ops::DockerOp;
 use serde_json::{Value, json};
 
-use crate::error::{AgentError, AgentResult};
+use crate::apps::error::AppsError;
+use crate::error::AgentResult;
 
 use super::{
     MAX_EVENTS, NO_AUTH, QUICK, SLOW, call, disk_usage, enc, event_lines, foreign_container, foreign_volume, get,
@@ -86,7 +87,7 @@ pub async fn run(op: &DockerOp) -> AgentResult<Value> {
             let mut body = json!({ "Name": name, "Driver": "local", "Labels": labels });
 
             if let Some(r) = remote {
-                r.validate().map_err(AgentError::Invalid)?;
+                r.validate().map_err(AppsError::Rejected)?;
                 body["DriverOpts"] = json!(r.driver_opts());
             }
 
@@ -166,10 +167,7 @@ pub(super) fn split_tag(image: &str) -> (&str, &str) {
 }
 
 async fn events(since_secs: u32) -> AgentResult<Value> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| AgentError::failed(e.to_string()))?
-        .as_secs();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(AppsError::Clock)?.as_secs();
     let since = now.saturating_sub(u64::from(since_secs));
     let path = format!("/events?since={since}&until={now}");
 

@@ -17,7 +17,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 
-use crate::error::AgentResult;
+use super::error::AppsResult;
 use crate::helper::HelperResponse;
 
 const TIMEOUT: Duration = Duration::from_secs(45 * 60);
@@ -119,7 +119,7 @@ pub async fn run(
 
                 r
             }
-            Err(e) => HelperResponse::failed(e),
+            Err(e) => HelperResponse::failed(e.to_string()),
         }
     })
     .await
@@ -128,7 +128,7 @@ pub async fn run(
 type Launch = (tokio::process::Command, Option<Vec<u8>>, Option<std::path::PathBuf>);
 
 #[cfg(not(windows))]
-fn launch(v: &forge_catalog::Validated) -> AgentResult<Launch> {
+fn launch(v: &forge_catalog::Validated) -> AppsResult<Launch> {
     let mut cmd = tokio::process::Command::new("/bin/sh");
     cmd.arg("-s").arg("--").arg(v.action);
     cmd.env_clear().env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").env("LANG", "C.UTF-8");
@@ -142,13 +142,13 @@ fn launch(v: &forge_catalog::Validated) -> AgentResult<Launch> {
 }
 
 #[cfg(windows)]
-fn launch(v: &forge_catalog::Validated) -> AgentResult<Launch> {
+fn launch(v: &forge_catalog::Validated) -> AppsResult<Launch> {
     use std::io::Write;
 
-    use crate::error::AgentError;
+    use super::error::AppsError;
 
-    let env = forge_catalog::winget_env(v)
-        .ok_or_else(|| AgentError::unsupported(format!("{} is not available on Windows", v.package.name)))?;
+    let env =
+        forge_catalog::winget_env(v).ok_or_else(|| AppsError::NotOnWindows { package: v.package.name.to_owned() })?;
 
     // A new, uniquely named file in the service's temp directory (LocalSystem:
     // %SystemRoot%\Temp); `create_new` refuses a file planted in advance.
@@ -159,12 +159,12 @@ fn launch(v: &forge_catalog::Validated) -> AgentResult<Launch> {
         .write(true)
         .create_new(true)
         .open(&file)
-        .map_err(|e| AgentError::failed(format!("cannot write the recipe to {}: {e}", file.display())))?;
+        .map_err(|source| AppsError::RecipeFile { path: file.display().to_string(), source })?;
 
     // UTF-8 with BOM: Windows PowerShell 5.1 reads BOM-less files as ANSI.
     f.write_all(b"\xEF\xBB\xBF")
         .and_then(|()| f.write_all(forge_catalog::WINGET_RUNNER.as_bytes()))
-        .map_err(AgentError::from)?;
+        .map_err(AppsError::from)?;
     drop(f);
     let shell = if which("pwsh.exe") { "pwsh.exe" } else { "powershell.exe" };
     let mut cmd = tokio::process::Command::new(shell);

@@ -15,7 +15,7 @@ use std::path::Path;
 
 use forge_catalog::secret_files::{HOST_ROOT, MountedFile};
 
-use crate::error::{AgentError, AgentResult};
+use super::error::{AppsError, AppsResult};
 
 /// Who reads the files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,31 +31,32 @@ pub enum Reader {
 
 /// Ownership changes are skipped when the helper does not run as root
 /// (unit tests).
-fn chown(path: &Path, uid: u32, gid: u32) -> AgentResult<()> {
+fn chown(path: &Path, uid: u32, gid: u32) -> AppsResult<()> {
     if !rustix::process::geteuid().is_root() {
         return Ok(());
     }
 
     std::os::unix::fs::lchown(path, Some(uid), Some(gid))
-        .map_err(|e| AgentError::failed(format!("{}: {e}", path.display())))
+        .map_err(|source| AppsError::SecretFile { path: path.display().to_string(), source })
 }
 
-fn set_mode(path: &Path, mode: u32) -> AgentResult<()> {
+fn set_mode(path: &Path, mode: u32) -> AppsResult<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
-        .map_err(|e| AgentError::failed(format!("{}: {e}", path.display())))
+        .map_err(|source| AppsError::SecretFile { path: path.display().to_string(), source })
 }
 
 /// Creates `dir` (a real folder, not a link) with `mode`.
-fn ensure_dir(dir: &Path, mode: u32) -> AgentResult<()> {
+fn ensure_dir(dir: &Path, mode: u32) -> AppsResult<()> {
     match std::fs::symlink_metadata(dir) {
         Ok(m) if m.is_dir() => {}
         Ok(_) => {
-            return Err(AgentError::invalid(format!("{} is not a folder; remove it and deploy again", dir.display())));
+            return Err(AppsError::NotAFolder { dir: dir.display().to_string() });
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir(dir).map_err(|e| AgentError::failed(format!("{}: {e}", dir.display())))?;
+            std::fs::create_dir(dir)
+                .map_err(|source| AppsError::SecretFile { path: dir.display().to_string(), source })?;
         }
-        Err(e) => return Err(AgentError::failed(format!("{}: {e}", dir.display()))),
+        Err(source) => return Err(AppsError::SecretFile { path: dir.display().to_string(), source }),
     }
 
     set_mode(dir, mode)
@@ -71,12 +72,13 @@ pub fn dir_under(root: &Path, environment: &str, name_and_slot: &str) -> std::pa
 /// Writes `files` into `dir` for `reader` and removes every other file in
 /// it. `dir`'s parents are created traversable (`0711`), `dir` itself
 /// private.
-pub fn sync(dir: &Path, files: &[MountedFile], reader: Reader) -> AgentResult<()> {
-    forge_catalog::secret_files::validate_files(files).map_err(AgentError::Invalid)?;
+pub fn sync(dir: &Path, files: &[MountedFile], reader: Reader) -> AppsResult<()> {
+    forge_catalog::secret_files::validate_files(files).map_err(AppsError::Rejected)?;
 
     if let Some(env_dir) = dir.parent() {
         if let Some(root) = env_dir.parent() {
-            std::fs::create_dir_all(root).map_err(|e| AgentError::failed(format!("{}: {e}", root.display())))?;
+            std::fs::create_dir_all(root)
+                .map_err(|source| AppsError::SecretFile { path: root.display().to_string(), source })?;
             set_mode(root, 0o711)?;
         }
 
@@ -94,8 +96,10 @@ pub fn sync(dir: &Path, files: &[MountedFile], reader: Reader) -> AgentResult<()
     // interrupted write.
     let keep: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
 
-    for entry in std::fs::read_dir(dir).map_err(|e| AgentError::failed(format!("{}: {e}", dir.display())))? {
-        let entry = entry.map_err(AgentError::from)?;
+    for entry in
+        std::fs::read_dir(dir).map_err(|source| AppsError::SecretFile { path: dir.display().to_string(), source })?
+    {
+        let entry = entry.map_err(AppsError::from)?;
         let name = entry.file_name();
 
         if keep.iter().any(|k| name.to_str() == Some(*k)) {
@@ -104,13 +108,13 @@ pub fn sync(dir: &Path, files: &[MountedFile], reader: Reader) -> AgentResult<()
 
         let path = entry.path();
 
-        let removed = if entry.file_type().map_err(AgentError::from)?.is_dir() {
+        let removed = if entry.file_type().map_err(AppsError::from)?.is_dir() {
             std::fs::remove_dir_all(&path)
         } else {
             std::fs::remove_file(&path)
         };
 
-        removed.map_err(|e| AgentError::failed(format!("{}: {e}", path.display())))?;
+        removed.map_err(|source| AppsError::SecretFile { path: path.display().to_string(), source })?;
     }
 
     // Open the folder to the account only once every file is in place.
@@ -122,7 +126,7 @@ pub fn sync(dir: &Path, files: &[MountedFile], reader: Reader) -> AgentResult<()
     Ok(())
 }
 
-fn write_one(dir: &Path, f: &MountedFile, reader: Reader) -> AgentResult<()> {
+fn write_one(dir: &Path, f: &MountedFile, reader: Reader) -> AppsResult<()> {
     let tmp = dir.join(format!(".{}.tmp", f.name));
     let path = dir.join(&f.name);
 
@@ -130,7 +134,7 @@ fn write_one(dir: &Path, f: &MountedFile, reader: Reader) -> AgentResult<()> {
     match std::fs::remove_file(&tmp) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(AgentError::failed(format!("{}: {e}", tmp.display()))),
+        Err(source) => return Err(AppsError::SecretFile { path: tmp.display().to_string(), source }),
     }
 
     let mut out = std::fs::OpenOptions::new()
@@ -139,9 +143,10 @@ fn write_one(dir: &Path, f: &MountedFile, reader: Reader) -> AgentResult<()> {
         .mode(0o600)
         .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
         .open(&tmp)
-        .map_err(|e| AgentError::failed(format!("{}: {e}", tmp.display())))?;
-    out.write_all(f.value.as_bytes()).map_err(|e| AgentError::failed(format!("{}: {e}", tmp.display())))?;
-    out.sync_all().map_err(|e| AgentError::failed(format!("{}: {e}", tmp.display())))?;
+        .map_err(|source| AppsError::SecretFile { path: tmp.display().to_string(), source })?;
+    out.write_all(f.value.as_bytes())
+        .map_err(|source| AppsError::SecretFile { path: tmp.display().to_string(), source })?;
+    out.sync_all().map_err(|source| AppsError::SecretFile { path: tmp.display().to_string(), source })?;
     drop(out);
 
     let (uid, gid) = match reader {
@@ -153,19 +158,19 @@ fn write_one(dir: &Path, f: &MountedFile, reader: Reader) -> AgentResult<()> {
     chown(&tmp, uid, gid)?;
     set_mode(&tmp, f.mode)?;
 
-    std::fs::rename(&tmp, &path).map_err(|e| AgentError::failed(format!("{}: {e}", path.display())))
+    std::fs::rename(&tmp, &path).map_err(|source| AppsError::SecretFile { path: path.display().to_string(), source })
 }
 
 /// Removes a service copy's folder and everything in it (the service left
 /// the node). A missing folder is fine.
-pub fn remove(dir: &Path) -> AgentResult<()> {
+pub fn remove(dir: &Path) -> AppsResult<()> {
     match std::fs::symlink_metadata(dir) {
-        Ok(m) if m.is_dir() => {
-            std::fs::remove_dir_all(dir).map_err(|e| AgentError::failed(format!("{}: {e}", dir.display())))
-        }
-        Ok(_) => std::fs::remove_file(dir).map_err(|e| AgentError::failed(format!("{}: {e}", dir.display()))),
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(dir)
+            .map_err(|source| AppsError::SecretFile { path: dir.display().to_string(), source }),
+        Ok(_) => std::fs::remove_file(dir)
+            .map_err(|source| AppsError::SecretFile { path: dir.display().to_string(), source }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(AgentError::failed(format!("{}: {e}", dir.display()))),
+        Err(source) => Err(AppsError::SecretFile { path: dir.display().to_string(), source }),
     }
 }
 

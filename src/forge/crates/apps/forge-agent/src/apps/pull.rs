@@ -7,8 +7,8 @@ use forge_catalog::AppSpec;
 use forge_catalog::swarm::RegistryAuth;
 use serde_json::Value;
 
+use super::error::{AppsError, AppsResult};
 use crate::docker;
-use crate::error::{AgentError, AgentResult};
 
 /// Pulls an image through the Docker socket at `socket`, with Docker's
 /// `X-Registry-Auth` when the image's registry needs credentials (`auth`,
@@ -17,7 +17,7 @@ use crate::error::{AgentError, AgentResult};
 /// one network blip does not fail a deploy. A refusal (unauthorized,
 /// denied) fails at once with a message that names the registry host;
 /// other errors (unknown image) fail at once too.
-pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&RegistryAuth>) -> AgentResult<()> {
+pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&RegistryAuth>) -> AppsResult<()> {
     let path = format!("/images/create?fromImage={from}&tag={tag}");
     let header = auth.map(|a| a.0.as_str());
     let mut last = String::new();
@@ -40,13 +40,13 @@ pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&Reg
         }
 
         if !transient_pull_error(&text) {
-            return Err(e);
+            return Err(e.into());
         }
 
         last = text;
     }
 
-    Err(AgentError::tool(format!("pulling {from}:{tag} failed three times: {last}")))
+    Err(AppsError::PullRetries { from: from.to_owned(), tag: tag.to_owned(), last })
 }
 
 /// A registry that refused the credentials, or wanted some.
@@ -57,20 +57,15 @@ pub(crate) fn refused_pull_error(e: &str) -> bool {
 
 /// What a refused pull says: the registry host and what to check in Forge,
 /// never the credential.
-pub(crate) fn refused_pull(from: &str, tag: &str, had_auth: bool, docker: &str) -> AgentError {
+pub(crate) fn refused_pull(from: &str, tag: &str, had_auth: bool, docker: &str) -> AppsError {
     let host = forge_core::registries::image_host(from);
+    let (from, tag, docker) = (from.to_owned(), tag.to_owned(), docker.to_owned());
 
-    let text = if had_auth {
-        format!(
-            "the registry {host} refused the credentials Forge has for it while pulling {from}:{tag}; check the registry for {host} in Forge (Settings > Registries): its user name, and a token that may read this image ({docker})"
-        )
+    if had_auth {
+        AppsError::PullCredentialsRefused { host, from, tag, docker }
     } else {
-        format!(
-            "the registry {host} refused to pull {from}:{tag} without credentials (or the image does not exist); for a private image add a registry for {host} in Forge (Settings > Registries, or forge registries add) and deploy again ({docker})"
-        )
-    };
-
-    AgentError::denied(text)
+        AppsError::PullRefused { host, from, tag, docker }
+    }
 }
 
 /// A registry error worth another try: timeouts and dropped connections.

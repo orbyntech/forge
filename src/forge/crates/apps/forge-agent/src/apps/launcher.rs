@@ -7,8 +7,8 @@ use forge_catalog::AppSpec;
 use rustix::fs as rfs;
 use rustix::io::Errno;
 
+use super::error::{AppsError, AppsResult};
 use super::*;
-use crate::error::{AgentError, AgentResult};
 
 //
 // The app home belongs to the app user, who can rename `.forge` or put a
@@ -25,15 +25,15 @@ pub(crate) fn dir_open_flags() -> rfs::OFlags {
 /// Opens (and with `create`, makes) `<home>/.forge`. Refuses a symlink, a
 /// non-directory or a folder not owned by `owner` (root in production).
 /// `Ok(None)`: it does not exist and `create` is false.
-pub(crate) fn open_forge_dir(home: &str, create: bool, owner: u32) -> AgentResult<Option<OwnedFd>> {
+pub(crate) fn open_forge_dir(home: &str, create: bool, owner: u32) -> AppsResult<Option<OwnedFd>> {
     let home_fd = rfs::open(home, dir_open_flags(), rfs::Mode::empty())
-        .map_err(|e| AgentError::failed(format!("{home}: {e}")))?;
+        .map_err(|e| AppsError::Launcher { at: home.to_owned(), errno: e })?;
     let path = format!("{home}/{FORGE_DIR}");
 
     if create {
         match rfs::mkdirat(&home_fd, FORGE_DIR, rfs::Mode::from_raw_mode(0o755)) {
             Ok(()) | Err(Errno::EXIST) => {}
-            Err(e) => return Err(AgentError::failed(format!("{path}: {e}"))),
+            Err(e) => return Err(AppsError::Launcher { at: path.clone(), errno: e }),
         }
     }
 
@@ -41,60 +41,59 @@ pub(crate) fn open_forge_dir(home: &str, create: bool, owner: u32) -> AgentResul
         Ok(fd) => fd,
         Err(Errno::NOENT) if !create => return Ok(None),
         Err(Errno::LOOP | Errno::NOTDIR) => {
-            return Err(AgentError::denied(format!(
-                "{path} is a symlink or not a directory; remove it and deploy again"
-            )));
+            return Err(AppsError::LinkedForgeDir { path });
         }
-        Err(e) => return Err(AgentError::failed(format!("{path}: {e}"))),
+        Err(e) => return Err(AppsError::Launcher { at: path.clone(), errno: e }),
     };
 
-    let st = rfs::fstat(&fd).map_err(|e| AgentError::failed(format!("{path}: {e}")))?;
+    let st = rfs::fstat(&fd).map_err(|e| AppsError::Launcher { at: path.clone(), errno: e })?;
     if st.st_uid != owner {
-        return Err(AgentError::denied(format!("{path} is not owned by root; remove it and deploy again")));
+        return Err(AppsError::ForgeDirNotRoot { path });
     }
 
-    rfs::fchmod(&fd, rfs::Mode::from_raw_mode(0o755)).map_err(|e| AgentError::failed(format!("{path}: {e}")))?;
+    rfs::fchmod(&fd, rfs::Mode::from_raw_mode(0o755))
+        .map_err(|e| AppsError::Launcher { at: path.clone(), errno: e })?;
 
     Ok(Some(fd))
 }
 
 /// Writes `name` inside `dir` atomically, never following a link.
-pub(crate) fn write_at(dir: &OwnedFd, name: &str, content: &str, mode: u32) -> AgentResult<()> {
+pub(crate) fn write_at(dir: &OwnedFd, name: &str, content: &str, mode: u32) -> AppsResult<()> {
     use std::io::Write as _;
     let tmp = format!("{name}.tmp");
     let _ = rfs::unlinkat(dir, tmp.as_str(), rfs::AtFlags::empty());
     let flags =
         rfs::OFlags::WRONLY | rfs::OFlags::CREATE | rfs::OFlags::EXCL | rfs::OFlags::NOFOLLOW | rfs::OFlags::CLOEXEC;
     let fd = rfs::openat(dir, tmp.as_str(), flags, rfs::Mode::from_raw_mode(mode))
-        .map_err(|e| AgentError::failed(format!("{tmp}: {e}")))?;
+        .map_err(|e| AppsError::Launcher { at: tmp.clone(), errno: e })?;
     let mut f = std::fs::File::from(fd);
     f.write_all(content.as_bytes())
         .and_then(|()| f.sync_all())
-        .map_err(|e| AgentError::failed(format!("{tmp}: {e}")))?;
-    rfs::fchmod(&f, rfs::Mode::from_raw_mode(mode)).map_err(|e| AgentError::failed(format!("{tmp}: {e}")))?;
+        .map_err(|source| AppsError::LauncherWrite { at: tmp.clone(), source })?;
+    rfs::fchmod(&f, rfs::Mode::from_raw_mode(mode)).map_err(|e| AppsError::Launcher { at: tmp.clone(), errno: e })?;
     drop(f);
 
-    rfs::renameat(dir, tmp.as_str(), dir, name).map_err(|e| AgentError::failed(format!("{name}: {e}")))
+    rfs::renameat(dir, tmp.as_str(), dir, name).map_err(|e| AppsError::Launcher { at: name.to_owned(), errno: e })
 }
 
 /// Removes `<dir>/bin` and the links in it without following any of them.
-pub(crate) fn remove_bin_at(dir: &OwnedFd) -> AgentResult<()> {
+pub(crate) fn remove_bin_at(dir: &OwnedFd) -> AppsResult<()> {
     match rfs::statat(dir, "bin", rfs::AtFlags::SYMLINK_NOFOLLOW) {
         Err(Errno::NOENT) => return Ok(()),
-        Err(e) => return Err(AgentError::failed(format!("bin: {e}"))),
+        Err(e) => return Err(AppsError::Launcher { at: "bin".to_owned(), errno: e }),
         Ok(st) if rfs::FileType::from_raw_mode(st.st_mode) != rfs::FileType::Directory => {
             return rfs::unlinkat(dir, "bin", rfs::AtFlags::empty())
-                .map_err(|e| AgentError::failed(format!("bin: {e}")));
+                .map_err(|e| AppsError::Launcher { at: "bin".to_owned(), errno: e });
         }
         Ok(_) => {}
     }
 
     let bin = rfs::openat(dir, "bin", dir_open_flags(), rfs::Mode::empty())
-        .map_err(|e| AgentError::failed(format!("bin: {e}")))?;
+        .map_err(|e| AppsError::Launcher { at: "bin".to_owned(), errno: e })?;
     let mut names = Vec::new();
 
-    for entry in rfs::Dir::read_from(&bin).map_err(|e| AgentError::failed(format!("bin: {e}")))? {
-        let entry = entry.map_err(|e| AgentError::failed(format!("bin: {e}")))?;
+    for entry in rfs::Dir::read_from(&bin).map_err(|e| AppsError::Launcher { at: "bin".to_owned(), errno: e })? {
+        let entry = entry.map_err(|e| AppsError::Launcher { at: "bin".to_owned(), errno: e })?;
         let name = entry.file_name();
         if name.to_bytes() != b"." && name.to_bytes() != b".." {
             names.push(name.to_owned());
@@ -104,30 +103,31 @@ pub(crate) fn remove_bin_at(dir: &OwnedFd) -> AgentResult<()> {
     // `bin` only ever holds links; a subdirectory makes this fail, never recurse.
     for n in &names {
         rfs::unlinkat(&bin, n.as_c_str(), rfs::AtFlags::empty())
-            .map_err(|e| AgentError::failed(format!("bin/{n:?}: {e}")))?;
+            .map_err(|e| AppsError::Launcher { at: format!("bin/{n:?}"), errno: e })?;
     }
 
-    rfs::unlinkat(dir, "bin", rfs::AtFlags::REMOVEDIR).map_err(|e| AgentError::failed(format!("bin: {e}")))
+    rfs::unlinkat(dir, "bin", rfs::AtFlags::REMOVEDIR)
+        .map_err(|e| AppsError::Launcher { at: "bin".to_owned(), errno: e })
 }
 
 /// Writes the launcher and the version-pinned runtime links (e.g. `php` →
 /// `/usr/bin/php8.3`) into `<home>/.forge`.
-pub(crate) fn write_launcher(spec: &AppSpec, owner: u32) -> AgentResult<()> {
-    let dir = open_forge_dir(&spec.home(), true, owner)?
-        .ok_or_else(|| AgentError::failed("the launcher folder could not be created"))?;
+pub(crate) fn write_launcher(spec: &AppSpec, owner: u32) -> AppsResult<()> {
+    let dir = open_forge_dir(&spec.home(), true, owner)?.ok_or(AppsError::NoLauncherDir)?;
     write_at(&dir, &spec.launcher_file(), &spec.launcher_script(), 0o755)?;
     remove_bin_at(&dir)?;
     let links = spec.runtime_links();
     if !links.is_empty() {
         rfs::mkdirat(&dir, "bin", rfs::Mode::from_raw_mode(0o755))
-            .map_err(|e| AgentError::failed(format!("bin: {e}")))?;
+            .map_err(|e| AppsError::Launcher { at: "bin".to_owned(), errno: e })?;
         let bin = rfs::openat(&dir, "bin", dir_open_flags(), rfs::Mode::empty())
-            .map_err(|e| AgentError::failed(format!("bin: {e}")))?;
-        rfs::fchmod(&bin, rfs::Mode::from_raw_mode(0o755)).map_err(|e| AgentError::failed(format!("bin: {e}")))?;
+            .map_err(|e| AppsError::Launcher { at: "bin".to_owned(), errno: e })?;
+        rfs::fchmod(&bin, rfs::Mode::from_raw_mode(0o755))
+            .map_err(|e| AppsError::Launcher { at: "bin".to_owned(), errno: e })?;
 
         for (name, target) in links {
             rfs::symlinkat(target.as_str(), &bin, name.as_str())
-                .map_err(|e| AgentError::failed(format!("bin/{name}: {e}")))?;
+                .map_err(|e| AppsError::Launcher { at: format!("bin/{name}"), errno: e })?;
         }
     }
 
@@ -135,12 +135,12 @@ pub(crate) fn write_launcher(spec: &AppSpec, owner: u32) -> AgentResult<()> {
 }
 
 /// Removes the launcher, if `.forge` is still the folder Forge made.
-pub(crate) fn remove_launcher(spec: &AppSpec, owner: u32) -> AgentResult<()> {
+pub(crate) fn remove_launcher(spec: &AppSpec, owner: u32) -> AppsResult<()> {
     if let Some(dir) = open_forge_dir(&spec.home(), false, owner)? {
         let file = spec.launcher_file();
         match rfs::unlinkat(&dir, file.as_str(), rfs::AtFlags::empty()) {
             Ok(()) | Err(Errno::NOENT) => {}
-            Err(e) => return Err(AgentError::failed(format!("{file}: {e}"))),
+            Err(e) => return Err(AppsError::Launcher { at: file, errno: e }),
         }
     }
 

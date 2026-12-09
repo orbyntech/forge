@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::apps::error::AppsError;
 use crate::docker::{SOCKET, call_with_registry_auth, docker_error};
-use crate::error::{AgentError, AgentResult};
+use crate::error::AgentResult;
 
 pub(super) const QUICK: Duration = Duration::from_secs(30);
 /// Pulls, pushes and prunes move layers.
@@ -48,7 +49,7 @@ pub(crate) async fn call(
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .find_map(|v| v["error"].as_str().map(str::to_owned))
     {
-        return Err(AgentError::failed(format!("Docker: {err}")));
+        return Err(AppsError::DockerStream { error: err }.into());
     }
 
     // Some answers are empty or JSON lines; the summary below reads JSON only.
@@ -126,7 +127,7 @@ pub(super) async fn transfer(method: &str, path: &str, auth: Option<&str>) -> Ag
     .await?;
 
     match last_error {
-        Some(e) => Err(AgentError::failed(format!("Docker: {e}"))),
+        Some(error) => Err(AppsError::DockerStream { error }.into()),
         None => Ok(()),
     }
 }
