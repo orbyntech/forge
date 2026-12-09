@@ -7,4 +7,4 @@ pub(crate) mod nodes;
 mod resources;
 mod vault;
 
-use nodes::test_node;
+pub(crate) use nodes::test_node;

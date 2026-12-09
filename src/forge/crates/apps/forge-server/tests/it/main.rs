@@ -51,6 +51,7 @@ mod elevated_tokens;
 mod endpoints;
 mod enroll_limit;
 mod environments;
+mod fabric;
 mod files;
 mod idempotency;
 mod installer_docs;
