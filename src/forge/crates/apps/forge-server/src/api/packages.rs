@@ -16,15 +16,15 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use forge_core::model::{Installation, Job, NewJob};
+use forge_core::model::{Installation, Job};
 use forge_core::{Action, EntityRef, InstallationId, ServerId};
+use forge_nodes::packages::{Packages, RunAs, Started};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
-use crate::error::{ApiError, ApiResult};
-use crate::jobs::package::busy_status;
+use crate::error::ApiResult;
 
 #[derive(Debug, Serialize)]
 pub struct RoadmapItem {
@@ -83,20 +83,12 @@ pub struct InstallRequest {
     pub server_ids: Vec<ServerId>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct Started {
-    pub server_id: ServerId,
-    pub installation: Installation,
-    pub job: Job,
-}
-
-async fn submit(state: &NodesArea, caller: &Caller, i: &Installation, action: &str) -> ApiResult<Job> {
-    submit_as(state, caller.principal(), caller.ctx(), i, action, None).await
+fn run_as(caller: &Caller) -> RunAs {
+    RunAs { principal: caller.principal(), context: caller.ctx() }
 }
 
 /// Submits a `package.action` job for an installation as `principal`
-/// (re-authorized by the job engine on every step). `build` pins the exact
-/// OS package build for install/upgrade.
+/// (see [`Packages::submit`]).
 pub(crate) async fn submit_as(
     state: &NodesArea,
     principal: forge_core::Principal,
@@ -105,32 +97,7 @@ pub(crate) async fn submit_as(
     action: &str,
     build: Option<&str>,
 ) -> ApiResult<Job> {
-    let mut params = i.params.clone();
-
-    if let Some(b) = build {
-        params.insert(forge_catalog::BUILD_PARAM.to_owned(), b.to_owned());
-    }
-
-    Ok(state
-        .jobs
-        .submit(NewJob {
-            kind: crate::jobs::package::KIND.into(),
-            workspace_id: Some(i.workspace_id),
-            resource: EntityRef::server(i.server_id),
-            principal,
-            context,
-            idempotency_key: None,
-            payload: json!({
-                "server_id": i.server_id,
-                "installation_id": i.id,
-                "package": i.package,
-                "version": i.version,
-                "action": action,
-                "params": params,
-            }),
-            max_attempts: 2,
-        })
-        .await?)
+    Ok(state.packages.submit(i, action, build, RunAs { principal, context }).await?)
 }
 
 pub async fn install(
@@ -144,12 +111,7 @@ pub async fn install(
 /// Validates and starts an install on each node (`package.manage` on each,
 /// checked before anything starts). Also used for service runtimes.
 pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: InstallRequest) -> ApiResult<Vec<Started>> {
-    let v =
-        forge_catalog::validate(&req.package, &req.version, "install", &req.params).map_err(ApiError::bad_request)?;
-
-    if req.server_ids.is_empty() || req.server_ids.len() > 100 {
-        return Err(ApiError::bad_request("choose between 1 and 100 nodes"));
-    }
+    let v = Packages::validate_install(&req.package, &req.version, &req.params, req.server_ids.len())?;
 
     // Check every node before starting anything, so a request either starts
     // everywhere or nowhere.
@@ -157,88 +119,26 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
 
     for &id in &req.server_ids {
         caller.authorize(Action::PackageManage, EntityRef::server(id)).await?;
-        let server = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("server not found"))?;
-        if !v.package.os.contains(&server.os.as_str()) {
-            return Err(ApiError::bad_request(format!(
-                "{} does not support {} ({})",
-                v.package.name, server.os, server.hostname
-            )));
-        }
-
-        let installed = state.installations.list_installations(Some(id)).await?;
-
-        for dep in v.package.requires {
-            if !installed
-                .iter()
-                .any(|i| i.package == *dep && i.status == forge_core::model::InstallationStatus::Installed)
-            {
-                let dep_name = forge_catalog::find(dep).map_or(*dep, |p| p.name);
-                return Err(ApiError::conflict(format!(
-                    "{} needs {dep_name} on {} first",
-                    v.package.name, server.hostname
-                )));
-            }
-        }
-
-        if let Some(busy) = installed
-            .iter()
-            .find(|i| i.package == v.package.id && i.version == v.version && i.status.as_str().ends_with("ing"))
-        {
-            return Err(ApiError::conflict(format!(
-                "{} is already {} on {}",
-                v.package.name, busy.status, server.hostname
-            )));
-        }
-
-        targets.push((server, installed));
+        targets.push(state.packages.check_target(&v, id).await?);
     }
 
-    // Only non-secret, validated parameters are stored (packages generate
-    // their passwords on the node).
-    let params: BTreeMap<String, String> = v
-        .package
-        .params
-        .iter()
-        .map(|p| (p.key.to_owned(), v.env[&format!("FORGE_P_{}", p.key.to_ascii_uppercase())].clone()))
-        .collect();
-    let now = state.clock.now();
+    let plan = state.packages.plan(v);
+    let who = run_as(caller);
     let mut started = Vec::new();
 
-    for (server, installed) in targets {
-        let mut inst = installed
-            .into_iter()
-            .find(|i| i.package == v.package.id && i.version == v.version)
-            .unwrap_or_else(|| Installation {
-                id: InstallationId::new(),
-                workspace_id: server.workspace_id,
-                server_id: server.id,
-                package: v.package.id.to_owned(),
-                version: v.version.to_owned(),
-                params: BTreeMap::new(),
-                status: forge_core::model::InstallationStatus::Pending,
-                state: None,
-                env: BTreeMap::new(),
-                last_job_id: None,
-                last_error: None,
-                versions: None,
-                update_policy: forge_core::model::UpdatePolicy::Notify,
-                created_at: now,
-                updated_at: now,
-            });
-        inst.params.clone_from(&params);
-        inst.status = busy_status("install");
-        inst.updated_at = now;
-        state.installations.put_installation(&inst).await?;
-        let job = submit(state, caller, &inst, "install").await?;
+    for target in targets {
+        let (server_id, workspace_id) = (target.server.id, target.server.workspace_id);
+        let s = state.packages.start(&plan, target, &who).await?;
+        let inst = &s.installation;
         caller
             .audit(
                 forge_core::audit_actions::PACKAGE_INSTALL,
-                &EntityRef::server(server.id),
-                Some(server.workspace_id),
-                json!({ "package": inst.package, "version": inst.version, "params": inst.params, "job_id": job.id }),
+                &EntityRef::server(server_id),
+                Some(workspace_id),
+                json!({ "package": inst.package, "version": inst.version, "params": inst.params, "job_id": s.job.id }),
             )
             .await;
-        started.push(Started { server_id: server.id, installation: inst, job });
+        started.push(s);
     }
 
     Ok(started)
@@ -250,32 +150,11 @@ pub async fn action(
     Path(id): Path<InstallationId>,
     Json(req): Json<forge_api_types::package::ActionRequest>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
-    let inst =
-        state.installations.get_installation(id).await?.ok_or_else(|| ApiError::not_found("installation not found"))?;
-    forge_catalog::validate(&inst.package, &inst.version, &req.action, &inst.params).map_err(ApiError::bad_request)?;
-
-    if req.action == "upgrade" {
-        return Err(ApiError::bad_request("use POST /installations/{id}/update to update a package"));
-    }
-
-    let read_only = forge_catalog::READ_ONLY_ACTIONS.contains(&req.action.as_str());
+    let inst = state.packages.installation(id).await?;
+    let read_only = Packages::check_action(&inst, &req.action)?;
     let needed = if read_only { Action::ServerManage } else { Action::PackageManage };
     caller.authorize(needed, EntityRef::server(inst.server_id)).await?;
-
-    if inst.status.as_str().ends_with("ing") && !read_only {
-        return Err(ApiError::conflict(format!("{} is {}; wait for it to finish", inst.package, inst.status)));
-    }
-
-    // Show the action as in progress right away (the job confirms it). A
-    // status check keeps the current status, e.g. `failed`.
-    if !read_only {
-        let mut busy = inst.clone();
-        busy.status = busy_status(&req.action);
-        busy.updated_at = state.clock.now();
-        state.installations.put_installation(&busy).await?;
-    }
-
-    let job = submit(&state, &caller, &inst, &req.action).await?;
+    let job = state.packages.run_action(&inst, &req.action, read_only, run_as(&caller)).await?;
 
     if !read_only {
         caller

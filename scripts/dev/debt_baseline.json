@@ -112,7 +112,7 @@
   },
   "forge-nodes": {
     "files_over_limit": 3,
-    "json_macro": 51,
+    "json_macro": 52,
     "map_err_to_string": 7,
     "result_string": 4,
     "system_clock": 13,
@@ -156,7 +156,7 @@
   "forge-server": {
     "allow_attributes": 13,
     "files_over_limit": 29,
-    "json_macro": 635,
+    "json_macro": 634,
     "json_value": 155,
     "map_err_to_string": 46,
     "result_string": 55,

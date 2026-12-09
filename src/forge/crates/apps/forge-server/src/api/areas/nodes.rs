@@ -80,6 +80,8 @@ pub struct NodesArea {
     pub revocation: Arc<forge_nodes::revocation::Revocation>,
     /// Assisted onboarding (probe, then bootstrap over SSH).
     pub onboarding: Arc<forge_nodes::onboarding::Onboarding>,
+    /// App Store installs and package actions.
+    pub packages: Arc<forge_nodes::packages::Packages>,
     /// Quick commands on a node.
     pub commands: Arc<forge_nodes::commands::NodeCommands>,
     pub audit: Arc<AuditLog>,

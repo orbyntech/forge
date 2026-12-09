@@ -908,6 +908,12 @@ impl Services {
                 jobs: platform.jobs.clone(),
                 clock: platform.clock.clone(),
             }),
+            packages: Arc::new(forge_nodes::packages::Packages {
+                servers: Arc::new(platform.store.clone()),
+                installations: Arc::new(platform.store.clone()),
+                jobs: platform.jobs.clone(),
+                clock: platform.clock.clone(),
+            }),
             commands: Arc::new(forge_nodes::commands::NodeCommands {
                 servers: Arc::new(platform.store.clone()),
                 jobs: platform.jobs.clone(),
