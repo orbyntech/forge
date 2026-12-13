@@ -25,7 +25,12 @@ Public entry points in a single view: which controller (Nginx, Traefik or Caddy)
 ## Interactions
 
 - Add ingress drawer: Forge instance or cluster nodes; node list hides choice for nodes already serving 80/443 through another ingress (shown disabled with the reason); engine; ports; certificate method; HA.
-- Route drawer: hostname, TLS, redirect, path rules each with one or more endpoints and weights, per-path load-balancing algorithm and health check overrides, options (strip prefix, websockets, sticky, compress, auth, rate limit, CORS); Save & reload.
+- Route drawer: hostname, TLS, redirect, then a card per path rule:
+  - a numbered header with the path and a remove button;
+  - **Endpoints**: target, port and weight columns, a remove button per row, and Add endpoint (a new endpoint starts at weight 10, for canaries); a rule keeps at least one endpoint;
+  - **Load balancing** and **Health check** overrides, labelled; "Custom path…" reveals a path field;
+  - **Options** as toggle chips (strip prefix, websockets, sticky, compress, basic auth, rate limit, CORS, max body, timeout) with a check mark when on and a hover hint;
+  - Add path rule appends a numbered card; a route keeps at least one rule. Delete asks for confirmation; Save & reload.
 
 ## States
 
@@ -40,5 +45,6 @@ Public entry points in a single view: which controller (Nginx, Traefik or Caddy)
 ## Acceptance
 
 - [ ] domains.html redirects here.
+- [ ] Every button in the route drawer is styled: option chips, add or remove endpoint, add or remove path rule.
 - [ ] Reload never drops connections; the UI says so after save.
 - [ ] Every mutation is authorized server-side and audited; the UI only hides what the user cannot do.

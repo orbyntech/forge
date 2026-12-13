@@ -106,13 +106,20 @@ This replaces the console's existing TreeMultiSelect.
   service is a checkable row that expands to show its nodes.
 - **Popover.** A search box at the top, and Select all / Clear at the bottom.
 
-## Styled dropdown
+## Searchable dropdown
 
 - **Scope.** Every `<select class="input">` is replaced by a button and a
   listbox popover. The native select stays in the DOM as the value holder, so
   `change` events still fire.
-- **Filter box** when there are more than 8 options.
-- **Multi-select** uses checkboxes.
+- **Search box on every dropdown**, whatever the number of options. It is
+  focused on open (not on phones, so the keyboard does not cover the list).
+  Matches are highlighted; with no match the list says so.
+- **Keyboard.** Arrow keys move, Enter picks, Esc closes only the dropdown (an
+  open drawer stays). Typing a letter on the closed button opens it with that
+  letter already in the search box.
+- **Multi-select** uses checkboxes, stays open while picking, and has All and
+  None buttons that act on the filtered options.
+- **Width** is at least the button's width and never less than 240px.
 
 ## Seq-style log view (`logView`)
 
@@ -139,8 +146,18 @@ This replaces the console's existing TreeMultiSelect.
 
 ## Overlays
 
-- **Drawer.** 440px wide, from the right; full width on phones. Use it for
-  short forms and details.
+- **Drawer.** From the right, 440px by default; full width on phones. Use it
+  for short forms and details.
+  - **Resizable.** Drag the left edge (380px up to the window width less
+    96px). Arrow keys on the focused edge step 40px; Home and End go to the
+    widest and narrowest. Double-click the edge to reset. A header button
+    toggles between the default and a wide 820px. The width is remembered per
+    browser (`forge-drawer-w`) and applies to every drawer.
+  - **Adaptive content.** The drawer body is a size container (`drw`):
+    under 400px every field grid becomes one column; from 700px top-level
+    fields go label-left, control-right, choice cards and node checklists use
+    two columns, and the route endpoint grid widens.
+  - Phones have no drag handle or width button; the drawer stays full width.
 - **Long forms** get their own page: new project, new cluster, new service.
 - **Confirm modal.** Destructive and important actions only. Phrase the button
   as the verb, e.g. "Delete" or "Migrate".

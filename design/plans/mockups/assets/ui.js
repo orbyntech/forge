@@ -20,6 +20,8 @@
     cog: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 0 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.6 14H3a2 2 0 0 1 0-4h.1A1.6 1.6 0 0 0 4.6 7.3l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    widen: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
+    narrow: '<path d="M14 4v6h6M10 20v-6H4M14 10l6-6M10 14l-6 6"/>',
     cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
     power: '<path d="M12 3v9"/><path d="M6.3 7.5a8 8 0 1 0 11.4 0"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -705,7 +707,49 @@
     s.innerHTML = `<div class="${cls}" role="dialog" aria-modal="true">${html}</div>`;
     s.addEventListener("click", (e) => { if (e.target === s || e.target.closest("[data-close]")) s.remove(); });
     document.body.appendChild(s);
+    if (cls === "drawer") resizable(s.firstElementChild);
     return s;
+  }
+  /* Resizable drawer: drag the left edge (or use arrow keys on it). Width is remembered per browser;
+     double-click the edge to reset. The body is a size container, so forms reflow to the width (see app.css). */
+  const DRW_KEY = "forge-drawer-w", DRW_MIN = 380, DRW_DEF = 440, DRW_WIDE = 820;
+  function resizable(dr) {
+    const max = () => Math.max(DRW_MIN, innerWidth - 96);
+    const tool = () => dr.querySelector("[data-drwide]");
+    const setW = (w, save) => {
+      w = Math.round(Math.min(max(), Math.max(DRW_MIN, w)));
+      dr.style.width = w + "px";
+      dr.dataset.size = w < 520 ? "s" : w < 760 ? "m" : "l";
+      const b = tool();
+      if (b) { const wide = w >= 700; b.innerHTML = ic(wide ? "narrow" : "widen"); b.title = wide ? "Narrow drawer" : "Widen drawer"; b.setAttribute("aria-label", b.title); }
+      if (save) localStorage.setItem(DRW_KEY, w);
+      return w;
+    };
+    const hd = dr.querySelector(".hd");
+    hd?.querySelector("[data-close]")?.insertAdjacentHTML("beforebegin", `<button type="button" class="iconbtn drw-tool" data-drwide></button>`);
+    dr.insertAdjacentHTML("afterbegin", `<div class="drw-grip" role="separator" aria-orientation="vertical" aria-label="Resize drawer" tabindex="0" title="Drag to resize · double-click to reset"><i></i></div>`);
+    setW(+localStorage.getItem(DRW_KEY) || DRW_DEF);
+    const grip = dr.firstElementChild;
+    grip.addEventListener("pointerdown", (e) => {
+      if (isPhone()) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = dr.offsetWidth;
+      dr.classList.add("resizing");
+      const move = (ev) => setW(w0 + (x0 - ev.clientX));
+      const up = () => { dr.classList.remove("resizing"); setW(dr.offsetWidth, true); grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", up);
+      grip.addEventListener("pointercancel", up);
+    });
+    grip.addEventListener("dblclick", () => { localStorage.removeItem(DRW_KEY); setW(DRW_DEF); });
+    grip.addEventListener("keydown", (e) => {
+      const d = { ArrowLeft: 40, ArrowRight: -40 }[e.key];
+      if (d) { e.preventDefault(); setW(dr.offsetWidth + d, true); }
+      else if (e.key === "Home") { e.preventDefault(); setW(max(), true); }
+      else if (e.key === "End") { e.preventDefault(); setW(DRW_MIN, true); }
+    });
+    dr.addEventListener("click", (e) => { if (e.target.closest("[data-drwide]")) setW(dr.offsetWidth >= 700 ? DRW_DEF : DRW_WIDE, true); });
   }
   /* Drawer: short forms and details. Long forms get their own page instead. */
   const drawer = (title, body, foot = `<button class="btn" data-close>Close</button>`, sub = "") => overlay(`<div class="hd"><div class="grow"><h2>${title}</h2>${sub ? `<div class="xs muted">${sub}</div>` : ""}</div><button class="iconbtn" data-close aria-label="Close">${ic("x")}</button></div><div class="bd">${body}</div><div class="ft">${foot}</div>`, "drawer");
@@ -1052,7 +1096,7 @@
     return { open, close };
   })();
 
-  /* ---------- Styled dropdown: every <select class="input"> becomes a button + listbox popover.
+  /* ---------- Searchable dropdown: every <select class="input"> becomes a button + searchable listbox popover.
      The native select stays in the DOM (hidden) as the value holder, so change events still fire. */
   function enhanceSelects(scope = document) {
     scope.querySelectorAll("select.input:not([data-enh])").forEach((s) => {
@@ -1060,6 +1104,8 @@
       const b = document.createElement("button");
       b.type = "button";
       b.className = `dd ${s.classList.contains("fsel") ? "dd-sm" : ""}`;
+      b.setAttribute("aria-haspopup", "listbox");
+      if (s.getAttribute("aria-label")) b.setAttribute("aria-label", s.getAttribute("aria-label"));
       if (s.style.width) b.style.width = s.style.width;
       const label = () => {
         const sel = [...s.selectedOptions].map((o) => o.textContent);
@@ -1068,30 +1114,79 @@
       label();
       s.after(b);
       s.addEventListener("change", label);
-      b.addEventListener("click", () => {
+
+      // Searchable listbox: type to filter, arrows to move, Enter to pick, Esc to close
+      const open = (seed = "") => {
+        if (openPop && openPop.anchor === b) return closePop();
         const opts = [...s.options];
-        const many = opts.length > 8;
-        const p = popover(b, `${many ? `<div class="pop-h"><label class="fsearch" style="flex:1;height:30px">${ic("search")}<input placeholder="Filter…" data-ddq></label></div>` : ""}<div class="pop-b dd-list" role="listbox">${opts.map((o, i) => `<button type="button" class="dd-opt ${o.selected ? "on" : ""}" data-oi="${i}" role="option" aria-selected="${o.selected}">${s.multiple ? `<span class="box ${o.selected ? "on" : ""}">${o.selected ? ic("check") : ""}</span>` : ""}<span class="grow trunc">${esc(o.textContent)}</span>${!s.multiple && o.selected ? ic("check") : ""}</button>`).join("")}</div>`, { width: Math.max(b.offsetWidth, 200), cls: "pop-dd" });
+        const p = popover(b, `<div class="pop-h dd-h"><label class="fsearch dd-q">${ic("search")}<input data-ddq placeholder="Search ${opts.length} option${opts.length === 1 ? "" : "s"}…" aria-label="Search options" autocomplete="off" spellcheck="false"></label>${s.multiple ? `<button type="button" class="dd-act" data-ddall>All</button><button type="button" class="dd-act" data-ddnone>None</button>` : ""}</div><div class="pop-b dd-list" role="listbox"${s.multiple ? ' aria-multiselectable="true"' : ""}></div>`, { width: Math.max(b.offsetWidth, 240), cls: "dd-pop" });
+        const list = p.querySelector(".dd-list");
+        const q = p.querySelector("[data-ddq]");
+        let act = 0;
+        const items = () => [...list.querySelectorAll(".dd-opt:not(.dis)")];
+        const mark = (txt, term) => {
+          const k = term ? txt.toLowerCase().indexOf(term) : -1;
+          return k < 0 ? esc(txt) : `${esc(txt.slice(0, k))}<mark>${esc(txt.slice(k, k + term.length))}</mark>${esc(txt.slice(k + term.length))}`;
+        };
+        const paint = (scroll = true) => {
+          const it = items();
+          it.forEach((x, k) => x.classList.toggle("act", k === act));
+          if (scroll) it[act]?.scrollIntoView({ block: "nearest" });
+        };
+        const render = (keep) => {
+          const term = q.value.trim().toLowerCase();
+          const hits = opts.map((o, i) => [o, i]).filter(([o]) => !term || o.textContent.toLowerCase().includes(term));
+          list.innerHTML = hits.length
+            ? hits.map(([o, i]) => `<button type="button" class="dd-opt ${o.selected ? "on" : ""} ${o.disabled ? "dis" : ""}" data-oi="${i}" role="option" aria-selected="${o.selected}"${o.disabled ? " disabled" : ""}>${s.multiple ? `<span class="box ${o.selected ? "on" : ""}">${o.selected ? ic("check") : ""}</span>` : ""}<span class="grow trunc">${mark(o.textContent, term)}</span>${!s.multiple && o.selected ? ic("check") : ""}</button>`).join("")
+            : `<div class="dd-empty">${ic("search")}No options match “${esc(q.value.trim())}”</div>`;
+          act = keep ?? (term ? 0 : Math.max(0, items().findIndex((x) => x.classList.contains("on"))));
+          paint();
+        };
+        const pick = (el) => {
+          if (!el) return;
+          const opt = s.options[+el.dataset.oi];
+          if (s.multiple) { opt.selected = !opt.selected; render(act); }
+          else { s.value = opt.value; closePop(); b.focus(); }
+          s.dispatchEvent(new Event("change", { bubbles: true }));
+        };
         p.addEventListener("click", (e) => {
           const o = e.target.closest("[data-oi]");
-          if (!o) return;
-          const opt = s.options[+o.dataset.oi];
-          if (s.multiple) {
-            opt.selected = !opt.selected;
-            o.classList.toggle("on", opt.selected);
-            o.querySelector(".box").className = `box ${opt.selected ? "on" : ""}`;
-            o.querySelector(".box").innerHTML = opt.selected ? ic("check") : "";
-          } else { s.value = opt.value; closePop(); }
-          s.dispatchEvent(new Event("change", { bubbles: true }));
+          if (o) return pick(o);
+          const all = e.target.closest("[data-ddall]");
+          if (all || e.target.closest("[data-ddnone]")) {
+            items().forEach((x) => (s.options[+x.dataset.oi].selected = !!all));
+            render(act);
+            s.dispatchEvent(new Event("change", { bubbles: true }));
+          }
         });
-        const q = p.querySelector("[data-ddq]");
-        if (q) { q.addEventListener("input", () => p.querySelectorAll("[data-oi]").forEach((x) => (x.style.display = x.textContent.toLowerCase().includes(q.value.toLowerCase()) ? "" : "none"))); if (!isPhone()) q.focus(); }
-        p.querySelector(".dd-opt.on")?.scrollIntoView({ block: "nearest" });
+        list.addEventListener("mousemove", (e) => {
+          const k = items().indexOf(e.target.closest(".dd-opt"));
+          if (k >= 0 && k !== act) { act = k; paint(false); }
+        });
+        q.addEventListener("input", () => render());
+        q.addEventListener("keydown", (e) => {
+          const n = items().length;
+          if (e.key === "ArrowDown") { e.preventDefault(); act = Math.min(n - 1, act + 1); paint(); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); act = Math.max(0, act - 1); paint(); }
+          else if (e.key === "Home" && !q.value) { e.preventDefault(); act = 0; paint(); }
+          else if (e.key === "End" && !q.value) { e.preventDefault(); act = n - 1; paint(); }
+          else if (e.key === "Enter") { e.preventDefault(); pick(items()[act]); }
+          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePop(); b.focus(); }
+          else if (e.key === "Tab") closePop();
+        });
+        q.value = seed;
+        render();
+        if (!isPhone() || seed) q.focus();
+      };
+      b.addEventListener("click", () => open());
+      b.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown") { e.preventDefault(); if (!(openPop && openPop.anchor === b)) open(); }
+        else if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (openPop && openPop.anchor === b) closePop(); open(e.key); }
       });
     });
   }
   let enhQueued = false;
-  new MutationObserver(() => { if (!enhQueued) { enhQueued = true; requestAnimationFrame(() => { enhQueued = false; enhanceSelects(); }); } }).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(() => { if (!enhQueued) { enhQueued = true; setTimeout(() => { enhQueued = false; enhanceSelects(); }, 0); } }).observe(document.documentElement, { childList: true, subtree: true });
 
   /* ---------- Monaco editor (VS Code engine) for YAML, JSON and files. Falls back to a plain editor offline. ---------- */
   const MONACO = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.0/min";
