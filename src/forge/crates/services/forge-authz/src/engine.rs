@@ -3,18 +3,21 @@ use std::str::FromStr;
 use std::sync::RwLock;
 
 use cedar_policy::{
-    Authorizer as CedarEngine, Context, Decision as CedarDecision, Entities, Entity, EntityId, EntityTypeName,
-    EntityUid, PolicyId, PolicySet, Request, RestrictedExpression, Schema, SlotId, Template, ValidationMode, Validator,
+    Authorizer as CedarEngine, Context, Decision as CedarDecision, Entities, Entity, EntityUid, PolicyId, PolicySet,
+    Request, RestrictedExpression, Schema, SlotId, ValidationMode, Validator,
 };
 use forge_core::model::RoleBinding;
-use forge_core::permissions::{Assignee, ProfileAssignment};
 use forge_core::{Action, AuthzContext, EntityKind, EntityRef, Principal, ResourceRef};
-use forge_core::{GroupId, PermissionProfileId, ProfileAssignmentId, UserId};
+use forge_core::{GroupId, ProfileAssignmentId, UserId};
 use thiserror::Error;
 
+use crate::liveness::{INACTIVE_GUARD, Liveness};
+use crate::uids::{action_uid, annotated_id, entity_uid, group_uid, principal_uid};
 use crate::{GUARDRAILS_SRC, ROLE_TEMPLATES_SRC, SCHEMA_SRC};
 
-const NAMESPACE: &str = "Forge";
+mod profiles;
+
+pub(crate) const NAMESPACE: &str = "Forge";
 
 /// Errors from loading or evaluating Cedar policies.
 #[derive(Debug, Error)]
@@ -39,6 +42,13 @@ pub struct Decision {
     pub errors: Vec<String>,
 }
 
+impl Decision {
+    /// The denial of an inactive principal (D-284).
+    fn inactive() -> Self {
+        Self { allowed: false, reasons: vec![INACTIVE_GUARD.to_owned()], errors: vec![] }
+    }
+}
+
 /// Owns policies and evaluates fully-resolved requests. Thread-safe; links
 /// can be added and removed while requests are evaluated.
 pub struct PolicyEngine {
@@ -55,6 +65,9 @@ pub struct PolicyEngine {
     /// entity, so a link to a group (`principal in ?principal`) grants every
     /// member. Changing it takes effect at the next decision.
     memberships: RwLock<HashMap<UserId, HashSet<GroupId>>>,
+    /// Disabled users and service-account owners (D-284): an inactive
+    /// principal is denied before any policy is evaluated.
+    liveness: Liveness,
 }
 
 impl std::fmt::Debug for PolicyEngine {
@@ -103,6 +116,7 @@ impl PolicyEngine {
             expiries: std::sync::Mutex::new(std::collections::BTreeMap::new()),
             clock,
             memberships: RwLock::new(HashMap::new()),
+            liveness: Liveness::default(),
         })
     }
 
@@ -117,6 +131,11 @@ impl PolicyEngine {
         let mut set = self.policies.write().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
 
         set.link(template, link_id, vals).map_err(|e| AuthzError::Policy(e.to_string()))
+    }
+
+    /// The principal liveness picture ([`PrincipalLiveness`](forge_core::permissions::PrincipalLiveness)).
+    pub(crate) fn liveness(&self) -> &Liveness {
+        &self.liveness
     }
 
     /// Replaces every group membership (start-up).
@@ -174,145 +193,6 @@ impl PolicyEngine {
             .unwrap_or_default()
     }
 
-    /// The actions a built-in role grants, read from the schema's action
-    /// groups (`action "x" in ["role:…"]`), so built-in profiles always match
-    /// the roles exactly. Sorted by name.
-    pub fn role_actions(&self, role: forge_core::Role) -> Result<Vec<Action>, AuthzError> {
-        let entities = self.schema.action_entities().map_err(|e| AuthzError::Schema(e.to_string()))?;
-        let group = action_group_uid(role.as_str())?;
-        let mut out = Vec::new();
-
-        for a in Action::ALL {
-            let uid = action_uid(a)?;
-            let in_group = entities.ancestors(&uid).is_some_and(|mut it| it.any(|g| *g == group));
-            if in_group {
-                out.push(a);
-            }
-        }
-
-        out.sort_by_key(|a| a.as_str());
-
-        Ok(out)
-    }
-
-    /// Template id of one profile revision.
-    fn profile_template_id(profile: PermissionProfileId, revision: u32) -> PolicyId {
-        PolicyId::new(format!("profile:{profile}:r{revision}"))
-    }
-
-    /// Link id of one assignment.
-    fn assignment_link_id(id: ProfileAssignmentId) -> PolicyId {
-        PolicyId::new(format!("assign:{id}"))
-    }
-
-    /// Adds the template for one profile revision (D-086): `permit` for the
-    /// linked principal, these actions, and the linked scope and everything
-    /// below it. Built as Cedar's JSON policy form from [`Action`] values
-    /// only; no name, description or other user text reaches it. Adding a
-    /// revision that is already there is a no-op.
-    pub fn add_profile_revision(
-        &self,
-        profile: PermissionProfileId,
-        revision: u32,
-        actions: &[Action],
-    ) -> Result<(), AuthzError> {
-        if actions.is_empty() {
-            return Err(AuthzError::Policy("a profile needs at least one action".into()));
-        }
-
-        let id = Self::profile_template_id(profile, revision);
-        let entities: Vec<serde_json::Value> = actions
-            .iter()
-            .map(|a| serde_json::json!({ "type": format!("{NAMESPACE}::Action"), "id": a.as_str() }))
-            .collect();
-        let est = serde_json::json!({
-            "effect": "permit",
-            "principal": { "op": "in", "slot": "?principal" },
-            "action": { "op": "in", "entities": entities },
-            "resource": { "op": "in", "slot": "?resource" },
-            "conditions": []
-        });
-        let template = Template::from_json(Some(id.clone()), est).map_err(|e| AuthzError::Policy(e.to_string()))?;
-        let mut set = self.policies.write().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
-        if set.template(&id).is_some() {
-            return Ok(());
-        }
-
-        let mut probe = PolicySet::new();
-        probe.add_template(template.clone()).map_err(|e| AuthzError::Policy(e.to_string()))?;
-        let result = Validator::new(self.schema.clone()).validate(&probe, ValidationMode::Strict);
-        if !result.validation_passed() {
-            let msgs: Vec<String> = result.validation_errors().map(ToString::to_string).collect();
-            return Err(AuthzError::Validation(msgs.join("; ")));
-        }
-
-        set.add_template(template).map_err(|e| AuthzError::Policy(e.to_string()))
-    }
-
-    /// Links `assignment` to its profile's revision `revision` (added with
-    /// [`Self::add_profile_revision`]). Replaces an earlier link of the same
-    /// assignment, so publishing a revision moves every assignment over.
-    pub fn link_assignment(&self, assignment: &ProfileAssignment, revision: u32) -> Result<(), AuthzError> {
-        let template = Self::profile_template_id(assignment.profile_id, revision);
-        let link_id = Self::assignment_link_id(assignment.id);
-
-        let who = match assignment.assignee() {
-            Some(Assignee::User(u)) => principal_uid(&Principal::User(u))?,
-            Some(Assignee::Group(g)) => group_uid(g)?,
-            None => return Err(AuthzError::Policy("an assignment names exactly one user or group".into())),
-        };
-
-        let vals = HashMap::from([(SlotId::principal(), who), (SlotId::resource(), entity_uid(&assignment.scope)?)]);
-
-        if assignment.expires_at.is_some_and(|e| e <= self.clock.now()) {
-            return self.unlink_assignment(assignment.id);
-        }
-
-        {
-            let mut set = self.policies.write().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
-            let _ = set.unlink(link_id.clone());
-            set.link(template, link_id, vals).map_err(|e| AuthzError::Policy(e.to_string()))?;
-        }
-
-        if let Some(at) = assignment.expires_at {
-            let mut ex = self.expiries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            ex.retain(|_, id| *id != assignment.id);
-            ex.insert((at.0, assignment.id.to_string()), assignment.id);
-        }
-
-        Ok(())
-    }
-
-    /// Unlinks every assignment whose expiry is at or before `now`.
-    fn drop_expired(&self, now: i64) {
-        let due: Vec<ProfileAssignmentId> = {
-            let mut ex = self.expiries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some((&(first, _), _)) = ex.first_key_value() else { return };
-            if first > now {
-                return;
-            }
-
-            let later = ex.split_off(&(now.saturating_add(1), String::new()));
-            let due = std::mem::replace(&mut *ex, later);
-            due.into_values().collect()
-        };
-
-        let mut set = self.policies.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-
-        for id in due {
-            let _ = set.unlink(Self::assignment_link_id(id));
-        }
-    }
-
-    /// Removes an assignment's link. Unknown ids are ignored (idempotent).
-    pub fn unlink_assignment(&self, id: ProfileAssignmentId) -> Result<(), AuthzError> {
-        self.expiries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|_, x| *x != id);
-        let mut set = self.policies.write().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
-        let _ = set.unlink(Self::assignment_link_id(id));
-
-        Ok(())
-    }
-
     /// Removes a binding's link. Unknown ids are ignored (idempotent).
     pub fn unlink_binding(&self, binding_id: &str) -> Result<(), AuthzError> {
         let mut set = self.policies.write().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
@@ -333,25 +213,22 @@ impl PolicyEngine {
         resource: &ResourceRef,
         ctx: AuthzContext,
     ) -> Result<Decision, AuthzError> {
+        if self.liveness.inactive(principal) {
+            return Ok(Decision::inactive());
+        }
+
         self.drop_expired(self.clock.now().0);
         let p_uid = principal_uid(principal)?;
         let a_uid = action_uid(action)?;
         let r_uid = entity_uid(&resource.entity)?;
         let entities = self.entities_for(principal, &p_uid, resource)?;
-        let context = Context::from_pairs([("mfa".to_owned(), RestrictedExpression::new_bool(ctx.mfa))])
-            .map_err(|e| AuthzError::Request(e.to_string()))?;
+        let context = mfa_context(ctx)?;
         let request = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))
             .map_err(|e| AuthzError::Request(e.to_string()))?;
 
         let set = self.policies.read().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
-        let response = self.engine.is_authorized(&request, &set, &entities);
-        let errors: Vec<String> = response.diagnostics().errors().map(ToString::to_string).collect();
 
-        Ok(Decision {
-            allowed: response.decision() == CedarDecision::Allow && errors.is_empty(),
-            reasons: response.diagnostics().reason().map(ToString::to_string).collect(),
-            errors,
-        })
+        Ok(self.decide(&request, &set, &entities))
     }
 
     /// Whether `principal` holds `action` over `resource` and everything
@@ -367,22 +244,19 @@ impl PolicyEngine {
         resource: &ResourceRef,
         ctx: AuthzContext,
     ) -> Result<Decision, AuthzError> {
+        if self.liveness.inactive(principal) {
+            return Ok(Decision::inactive());
+        }
+
         self.drop_expired(self.clock.now().0);
         let p_uid = principal_uid(principal)?;
         let entities = self.entities_for(principal, &p_uid, resource)?;
-        let context = Context::from_pairs([("mfa".to_owned(), RestrictedExpression::new_bool(ctx.mfa))])
-            .map_err(|e| AuthzError::Request(e.to_string()))?;
+        let context = mfa_context(ctx)?;
         let request = Request::new(p_uid, action_uid(action)?, entity_uid(&resource.entity)?, context, None)
             .map_err(|e| AuthzError::Request(e.to_string()))?;
         let set = self.policies.read().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
-        let response = self.engine.is_authorized(&request, &set, &entities);
-        let errors: Vec<String> = response.diagnostics().errors().map(ToString::to_string).collect();
 
-        Ok(Decision {
-            allowed: response.decision() == CedarDecision::Allow && errors.is_empty(),
-            reasons: response.diagnostics().reason().map(ToString::to_string).collect(),
-            errors,
-        })
+        Ok(self.decide(&request, &set, &entities))
     }
 
     /// Evaluates one principal and action against many resources with one
@@ -395,6 +269,10 @@ impl PolicyEngine {
         resources: &[ResourceRef],
         ctx: AuthzContext,
     ) -> Result<Vec<Decision>, AuthzError> {
+        if self.liveness.inactive(principal) {
+            return Ok(vec![Decision::inactive(); resources.len()]);
+        }
+
         self.drop_expired(self.clock.now().0);
         let p_uid = principal_uid(principal)?;
         let a_uid = action_uid(action)?;
@@ -427,8 +305,7 @@ impl PolicyEngine {
         let mut out = Vec::with_capacity(resources.len());
 
         for r in resources {
-            let context = Context::from_pairs([("mfa".to_owned(), RestrictedExpression::new_bool(ctx.mfa))])
-                .map_err(|e| AuthzError::Request(e.to_string()))?;
+            let context = mfa_context(ctx)?;
             let request =
                 Request::new(p_uid.clone(), a_uid.clone(), entity_uid(&r.entity)?, context, Some(&self.schema));
 
@@ -441,16 +318,22 @@ impl PolicyEngine {
                 continue;
             };
 
-            let response = self.engine.is_authorized(&request, &set, &entities);
-            let errors: Vec<String> = response.diagnostics().errors().map(ToString::to_string).collect();
-            out.push(Decision {
-                allowed: response.decision() == CedarDecision::Allow && errors.is_empty(),
-                reasons: response.diagnostics().reason().map(ToString::to_string).collect(),
-                errors,
-            });
+            out.push(self.decide(&request, &set, &entities));
         }
 
         Ok(out)
+    }
+
+    /// Evaluates a built request. Any evaluation error denies.
+    fn decide(&self, request: &Request, set: &PolicySet, entities: &Entities) -> Decision {
+        let response = self.engine.is_authorized(request, set, entities);
+        let errors: Vec<String> = response.diagnostics().errors().map(ToString::to_string).collect();
+
+        Decision {
+            allowed: response.decision() == CedarDecision::Allow && errors.is_empty(),
+            reasons: response.diagnostics().reason().map(ToString::to_string).collect(),
+            errors,
+        }
     }
 
     /// Builds the entity slice for one request: the principal with its
@@ -497,36 +380,8 @@ impl PolicyEngine {
     }
 }
 
-fn annotated_id(annotation: Option<&str>) -> Result<PolicyId, AuthzError> {
-    annotation
-        .map(PolicyId::new)
-        .ok_or_else(|| AuthzError::Policy("every policy and template needs an @id annotation".into()))
-}
-
-fn uid(type_name: &str, id: &str) -> Result<EntityUid, AuthzError> {
-    let t = EntityTypeName::from_str(&format!("{NAMESPACE}::{type_name}"))
-        .map_err(|e| AuthzError::Request(e.to_string()))?;
-    Ok(EntityUid::from_type_name_and_id(t, EntityId::new(id)))
-}
-
-fn entity_uid(e: &EntityRef) -> Result<EntityUid, AuthzError> {
-    uid(e.kind.cedar_type(), &e.id)
-}
-
-fn principal_uid(p: &Principal) -> Result<EntityUid, AuthzError> {
-    match p {
-        Principal::User(id) => uid(EntityKind::User.cedar_type(), &id.to_string()),
-    }
-}
-
-fn group_uid(g: GroupId) -> Result<EntityUid, AuthzError> {
-    uid("Group", &g.to_string())
-}
-
-fn action_uid(a: Action) -> Result<EntityUid, AuthzError> {
-    uid("Action", a.as_str())
-}
-
-fn action_group_uid(role: &str) -> Result<EntityUid, AuthzError> {
-    uid("Action", &format!("role:{role}"))
+/// The request context: whether the session verified MFA.
+fn mfa_context(ctx: AuthzContext) -> Result<Context, AuthzError> {
+    Context::from_pairs([("mfa".to_owned(), RestrictedExpression::new_bool(ctx.mfa))])
+        .map_err(|e| AuthzError::Request(e.to_string()))
 }

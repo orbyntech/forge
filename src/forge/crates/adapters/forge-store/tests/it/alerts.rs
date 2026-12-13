@@ -167,3 +167,80 @@ async fn alarm_pages_follow_a_cursor() {
     seen.sort();
     assert_eq!(seen, ids);
 }
+
+#[tokio::test]
+async fn alarms_filter_by_firing_time() {
+    let (s, _d) = store().await;
+    let r = rule(WorkspaceId::new());
+
+    for (i, at) in [10, 20, 30, 40].into_iter().enumerate() {
+        let a = alarm(&r, &format!("fp-t{i}"), at);
+        s.open_alarm(&a, &ev(&a, "fired", at)).await.unwrap();
+    }
+
+    let window = AlarmFilter {
+        workspaces: Some(vec![r.workspace_id]),
+        since: Some(Timestamp(20)),
+        until: Some(Timestamp(40)),
+        ..AlarmFilter::default()
+    };
+    let got: Vec<i64> = s.list_alarms(&window, 10).await.unwrap().iter().map(|a| a.fired_at.0).collect();
+    assert_eq!(got, [30, 20], "since is inclusive, until exclusive, newest first");
+}
+
+#[tokio::test]
+async fn alarm_counts_cover_buckets_rules_resolve_time_and_deliveries() {
+    use forge_core::alert_stats::AlarmStatsQuery;
+    use forge_core::time_buckets::TimeWindow;
+
+    const DAY: i64 = 86_400_000;
+    let (s, _d) = store().await;
+    let cpu = rule(WorkspaceId::new());
+    let mut disk = rule(cpu.workspace_id);
+    disk.name = "Disk full".into();
+
+    // Day 0: two CPU alarms, one resolved after an hour. Day 1: one disk
+    // alarm, resolved on day 2 after a day. Before the window: one more.
+    let a = alarm(&cpu, "fp-a", 10);
+    s.open_alarm(&a, &ev(&a, "fired", 10)).await.unwrap();
+    s.close_alarm(a.id, AlarmState::Resolved, Timestamp(10 + 3_600_000), None, &ev(&a, "resolved", 10)).await.unwrap();
+    let b = alarm(&cpu, "fp-b", 20);
+    s.open_alarm(&b, &ev(&b, "fired", 20)).await.unwrap();
+    let c = alarm(&disk, "fp-c", DAY + 5);
+    s.open_alarm(&c, &ev(&c, "fired", DAY + 5)).await.unwrap();
+    s.close_alarm(c.id, AlarmState::Resolved, Timestamp(2 * DAY + 5), None, &ev(&c, "resolved", 2 * DAY))
+        .await
+        .unwrap();
+    let old = alarm(&cpu, "fp-old", -DAY);
+    s.open_alarm(&old, &ev(&old, "fired", -DAY)).await.unwrap();
+
+    for (i, status) in ["sent", "sent", "failed", "pending", "sending", "cancelled"].iter().enumerate() {
+        sqlx::query(&format!(
+            "INSERT INTO notification_deliveries (id, workspace_id, event, occurrence, channel_id, dedupe_key, status,
+               attempts, next_attempt_at, created_at, channel_name, policy_name, alarm_title)
+             VALUES ('{}', '{}', 'fired', 0, 'ch', 'k{i}', '{status}', 1, 0, {}, 'ops', 'p', 't')",
+            forge_core::DeliveryId::new(),
+            cpu.workspace_id,
+            100 + i64::try_from(i).unwrap()
+        ))
+        .execute(s.pool())
+        .await
+        .unwrap();
+    }
+
+    let w = TimeWindow { from: Timestamp(0), step_ms: DAY, count: 3 };
+    let got = s.alarm_counts(cpu.workspace_id, &w, 10).await.unwrap();
+    let pairs = |v: &[forge_core::alert_stats::BucketCount]| v.iter().map(|b| (b.bucket, b.count)).collect::<Vec<_>>();
+    assert_eq!(pairs(&got.fired), [(0, 2), (1, 1)]);
+    assert_eq!(pairs(&got.resolved), [(0, 1), (2, 1)]);
+    assert_eq!(
+        got.per_rule.iter().map(|r| (r.title.as_str(), r.fired)).collect::<Vec<_>>(),
+        [("CPU high", 2), ("Disk full", 1)]
+    );
+    assert_eq!((got.resolved_alarms, got.resolve_ms_total), (2, 3_600_000 + DAY));
+    assert_eq!((got.deliveries.sent, got.deliveries.failed, got.deliveries.pending), (2, 1, 2));
+
+    // Another workspace has nothing.
+    let none = s.alarm_counts(WorkspaceId::new(), &w, 10).await.unwrap();
+    assert!(none.fired.is_empty() && none.per_rule.is_empty() && none.resolved_alarms == 0);
+}

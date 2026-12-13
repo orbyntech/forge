@@ -80,7 +80,7 @@ The permissions are the same as for any root: `file.read`, `file.write`,
 - The root appears in the **Roots** dialog and in the root list at the top
   of the **Files** tab.
 - An operator on the node sees the root and nothing else.
-- **Operations → Audit log** shows `file.root.create` with the root. For an
+- **Observe → Audit log** shows `file.root.create` with the root. For an
   app root, its `spec` is `{"kind":"app","environment":"<environment>","app":"<app>"}`,
   and later file events on it carry `app` and `as_reported`, the account
   the node used.

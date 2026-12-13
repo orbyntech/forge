@@ -28,17 +28,20 @@ accounts work, see [Authorization](/docs/concepts/authorization/#access-profiles
   access (an assignment or a group member) never needs MFA.
 - The examples use the [`forge` CLI](/docs/reference/cli/), signed in as an
   administrator. The same actions are in the
-  [REST API](/docs/reference/rest-api/), and in the console on
-  **Administration → Access Control → Access** (`/access`).
+  [REST API](/docs/reference/rest-api/), and in the console on the
+  **Access** tab of **Admin → Team & access** (`/team?tab=access`; the old
+  `/access` address opens it).
 
 In the console, a profile is called a **role**.
 
-## Work on the Access page
+## Work on the Access tab
 
-**Access** is one page for users, groups and roles. Changes you make there
-are staged first and written only when you apply them.
+The **Access** tab of **Team & access** is one view of users, groups and
+roles. Changes you make there are staged first and written only when you
+apply them. The other tabs are **Members** (people and their built-in
+roles), **Roles** and **Service accounts**.
 
-1. Open **Administration → Access Control → Access**.
+1. Open **Admin → Team & access** and select the **Access** tab.
 2. Pick **Users**, **Groups** or **Roles** in the toggle, then pick an item in
    the list on the left.
    - For a user or a group, the right side lists every resource with the
@@ -57,8 +60,8 @@ are staged first and written only when you apply them.
 
 The **Manage** menu holds the rest: **All roles**, **New role**,
 **All groups**, **New group**, **Who has access…** (pick a resource to see
-every user and group holding a role there), **Members** (invite and
-disable people) and **Tokens** (your personal API keys).
+every user and group holding a role there), **Add user** and
+**Tokens (personal API keys)**, which opens your profile.
 
 ## Create a profile
 
@@ -81,7 +84,7 @@ disable people) and **Tokens** (your personal API keys).
    forge access profiles duplicate Operator "Night operator"
    ```
 
-In the console, on **Access**, select **Manage → New role**, enter a
+In the console, on the **Access** tab, select **Manage → New role**, enter a
 **Name** and **Description**, pick the permissions and create it. To start
 from a built-in role, pick it under **Roles** and select **Duplicate**.
 Permissions are grouped by area. Each area has **None**, **Read**,
@@ -105,7 +108,7 @@ later.
    forge access assignments add bob "UAT support" cluster:uat --expires-in-minutes 480 --yes
    ```
 
-In the console, on **Access**, select **Users** and the person, find the
+In the console, on the **Access** tab, select **Users** and the person, find the
 resource row, select **+ Add**, pick the role (and an **Expiry** for
 temporary access), then **Review** and **Apply changes**.
 
@@ -179,7 +182,7 @@ hold directly and through each group.
    forge access groups add-member uat-oncall bob@example.com
    ```
 
-In the console, on **Access**, select **Manage → New group**. Then, with the
+In the console, on the **Access** tab, select **Manage → New group**. Then, with the
 group selected under **Groups**, add roles with **+ Add** on resource rows
 and members with **+ Add member** under **Members**, and apply the changes.
 From a user, **+ Add to group** under **Groups** does the same.
@@ -273,12 +276,12 @@ and **Apply changes**. With the CLI:
   group, scope and expiry.
 - `forge access effective alice service:<service-id> --allowed` lists
   every action `alice` holds there, and the assignments behind them, direct
-  or through a group. In the console, on **Access**, pick the user and
+  or through a group. In the console, on the **Access** tab, pick the user and
   expand the resource row. **Manage → Who has access…** lists everyone with
   a role on a resource.
 - The person, or the pipeline with its token, can do what the profile
   allows at that scope and is refused (`403`) for anything else.
-- **Operations → Audit log** shows `access.profile.create`,
+- **Observe → Audit log** shows `access.profile.create`,
   `access.assign`, `access.group.create`, `access.group.member.add`,
   `service_account.create` and `service_account.token.create`.
 

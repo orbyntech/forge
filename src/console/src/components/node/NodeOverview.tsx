@@ -7,7 +7,6 @@ import { ContainerCharts } from "../containers/ContainerCharts";
 import { TimeSeries, fmtPct } from "../charts/TimeSeries";
 import { bytes, bytesRate, uptime } from "../../lib/format";
 import { ErrorNote, FadeSwitch, Panel, Segmented, Select, Table, Td, Meter } from "../ui";
-import { Connectivity } from "./Connectivity";
 import { NodeHistory } from "./NodeHistory";
 
 const RANGES = [
@@ -225,9 +224,6 @@ function LiveOverview({ node, lead }: { node: Server; lead?: ReactNode }) {
         <Volumes volumes={volumes} />
       </Panel>
 
-      <Panel title="Inter-node connectivity" description={`Checks run from ${node.hostname} itself, so they show this node's own path to its peers.`}>
-        <Connectivity node={node} />
-      </Panel>
     </div>
   );
 }

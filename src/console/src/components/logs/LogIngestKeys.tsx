@@ -1,20 +1,10 @@
-import { Link } from "@tanstack/react-router";
-import { Eye, EyeOff, KeyRound, Loader2, Logs, Plus, Trash2 } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { analyticsUnavailable } from "../../api/analytics";
 import { type CreatedLogKey, type LogKey, revealLogIngestKey, useCreateLogIngestKey, useLogIngestKeys, useRevokeLogIngestKey } from "../../api/logs";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Confirm, CopyButton, CopyIcon, Empty, ErrorNote, Field, Input, Modal, Panel, Skeleton, ago, time } from "../ui";
-
-/** Button that opens the log console filtered to one service. */
-export function OpenLogStream({ appId }: { appId: string }) {
-  return (
-    <Link to="/logs" search={{ services: appId }} className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-3 py-1.5 text-sm-dense font-medium text-muted hover:bg-panel-2 hover:text-fg">
-      <Logs className="size-4" /> Open log stream
-    </Link>
-  );
-}
 
 /** How long a revealed key stays on screen (and in memory). */
 const REVEAL_SECONDS = 30;

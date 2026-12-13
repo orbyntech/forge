@@ -5,13 +5,32 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_core::model::{Cluster, Server};
 use forge_core::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::api::areas::NodesState;
+use crate::api::audit_value::audit_value;
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::ApiResult;
+
+/// A row of `GET /clusters`: the cluster with its node and usage counts.
+#[derive(Serialize)]
+struct ClusterRow<'a> {
+    #[serde(flatten)]
+    cluster: &'a Cluster,
+    node_count: usize,
+    nodes_online: usize,
+    environment_count: usize,
+    service_count: usize,
+}
+
+/// Audit details of a region change.
+#[derive(Serialize)]
+struct RegionDetails<'a> {
+    name: &'a str,
+    region: Option<&'a str>,
+}
 
 pub async fn list(
     State(state): State<NodesState>,
@@ -28,6 +47,7 @@ pub async fn list(
     }
 
     let servers = state.servers.list_servers(Some(ws)).await?;
+    let usage = state.cluster_service.usage(ws).await?;
     let mut out = Vec::new();
 
     for c in state.clusters.list_clusters(ws).await? {
@@ -37,10 +57,17 @@ pub async fn list(
 
         let members: Vec<&Server> = servers.iter().filter(|s| s.cluster_id == Some(c.id)).collect();
         let online = members.iter().filter(|s| s.status == forge_core::model::AgentStatus::Online).count();
-        let mut v = serde_json::to_value(&c).map_err(forge_core::DomainError::internal)?;
-        v["node_count"] = json!(members.len());
-        v["nodes_online"] = json!(online);
-        out.push(v);
+
+        // A cluster missing from the counts holds nothing yet.
+        let u = usage.get(&c.id);
+        let row = ClusterRow {
+            cluster: &c,
+            node_count: members.len(),
+            nodes_online: online,
+            environment_count: u.map_or(0, |u| u.environments),
+            service_count: u.map_or(0, |u| u.services),
+        };
+        out.push(serde_json::to_value(&row).map_err(forge_core::DomainError::internal)?);
     }
 
     Ok(Json(out))
@@ -89,6 +116,30 @@ pub async fn update(
             &EntityRef::cluster(id),
             Some(c.workspace_id),
             json!({ "name": c.name }),
+        )
+        .await;
+
+    Ok(Json(c))
+}
+
+/// `PATCH /clusters/{id}`: changes the fields given (the region).
+pub async fn patch(
+    State(state): State<NodesState>,
+    caller: Caller,
+    Path(id): Path<ClusterId>,
+    Json(req): Json<forge_api_types::cluster::UpdateCluster>,
+) -> ApiResult<Json<Cluster>> {
+    caller.authorize(Action::WorkspaceManage, EntityRef::cluster(id)).await?;
+
+    let Some(region) = req.region else { return Ok(Json(state.clusters.get_cluster(id).await?)) };
+
+    let c = state.cluster_service.set_region(id, region.as_deref()).await?;
+    caller
+        .audit(
+            forge_core::audit_actions::CLUSTER_UPDATE,
+            &EntityRef::cluster(id),
+            Some(c.workspace_id),
+            audit_value(&RegionDetails { name: &c.name, region: c.region.as_deref() }),
         )
         .await;
 

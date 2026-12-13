@@ -76,6 +76,7 @@ async fn cluster_profiles_validate_scope_and_feed_ingress_endpoints() {
         project_id: None,
         name: "payments".into(),
         protected: false,
+        auto_deploy: false,
         created_at: now,
     };
     forge_core::ports::TenancyRepository::create_environment(store, &ns).await.unwrap();

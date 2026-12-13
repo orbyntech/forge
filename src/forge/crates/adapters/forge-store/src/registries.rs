@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use forge_core::registries::{Registry, RegistryRepository};
+use forge_core::registries::{Registry, RegistryCheckStatus, RegistryRepository};
 use forge_core::*;
 use sqlx::any::AnyRow;
 
@@ -19,6 +19,8 @@ fn registry_row(r: &AnyRow) -> DomainResult<Registry> {
         created_by: parsed(r, "created_by")?,
         created_at: ts(r, "created_at")?,
         updated_at: ts(r, "updated_at")?,
+        last_status: opt_text(r, "last_status")?.map(|s| s.parse()).transpose()?,
+        last_checked: opt_ts(r, "last_checked")?,
     })
 }
 
@@ -92,6 +94,23 @@ impl RegistryRepository for Store {
         .map_err(db_err)?;
 
         // A row deleted meanwhile is not silently "updated".
+        if done.rows_affected() == 1 { Ok(()) } else { Err(DomainError::NotFound("registry not found".into())) }
+    }
+
+    async fn record_registry_check(
+        &self,
+        id: RegistryId,
+        status: RegistryCheckStatus,
+        at: Timestamp,
+    ) -> DomainResult<()> {
+        let done = sqlx::query("UPDATE registries SET last_status = $1, last_checked = $2 WHERE id = $3")
+            .bind(status.as_str())
+            .bind(at.0)
+            .bind(id.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
         if done.rows_affected() == 1 { Ok(()) } else { Err(DomainError::NotFound("registry not found".into())) }
     }
 

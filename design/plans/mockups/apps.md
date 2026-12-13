@@ -11,18 +11,22 @@ An aaPanel-style launcher: built-in tools, web UIs of services (proxied through 
 ## Layout
 
 - Page header with Add app.
-- Three sections: Built-in tools, Service UIs, Plugins; each a grid of tiles (icon in a coloured rounded square, name, sub-line).
+- Four sections: Built-in tools, Service UIs, Databases, Plugins; each a grid of tiles (icon in a coloured rounded square, name, sub-line).
+- An **SSO** marker on tiles that open signed in through the gateway (see [access.md](access.md)).
+- Databases has a Manage link to App access › Databases.
 - Plugins section ends with an Add plugin tile.
 
 ## Data
 
-- Built-ins are static: File manager, Terminal, Databases, Scheduled tasks, Backups, Firewall.
+- Built-ins are static: File manager, Terminal, DB Studio, Scheduled tasks, Backups, Firewall. DB Studio opens CloudBeaver signed in, in a new tab.
+- Databases: every database service with a managed connection (engine colour, environment).
 - Service UIs: services with an HTTP port that the user can view, plus a chosen name/icon/colour.
 - Plugins: installed signed plugins and their enabled state.
 
 ## Interactions
 
-- Tile click → app.html?id=…
+- Tile click → app.html?id=… (service UIs and plugins). DB Studio opens `launch.html` in a new tab.
+- Database tile click → the Open menu: each client it opens in, with the tier the user gets, and "Open as superuser" (asks for MFA).
 - Add app drawer: kind (service UI / plugin / bookmark), service picker, name, icon colour, who can open it.
 - A red dot on a tile means the backing service is not running; disabled plugins are dimmed.
 
@@ -38,5 +42,5 @@ An aaPanel-style launcher: built-in tools, web UIs of services (proxied through 
 
 ## Acceptance
 
-- [ ] Opening a service UI never exposes the service port publicly; it goes through the Forge proxy and session.
+- [ ] Opening a service UI never exposes the service port publicly; it goes through the gateway origin (never the console origin) and a one-time ticket.
 - [ ] Every mutation is authorized server-side and audited; the UI only hides what the user cannot do.

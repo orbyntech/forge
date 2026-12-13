@@ -30,7 +30,7 @@ release. To bring the agents on your nodes up to that version afterwards, see
 3. The console waits while the server restarts and reloads on the new
    version.
 
-**Administration → Forge updates** lists every release newer than the one
+**Admin → Updates** lists every release newer than the one
 running, newest first, so you can also pick one that is not the latest.
 Forge only upgrades; older versions are never offered. A pre-release
 (`X.Y.Z-rc-NN`) is offered only to installs that run a pre-release.
@@ -75,7 +75,7 @@ packages you downloaded yourself.
 
 ## Verify
 
-- **Administration → Forge updates** shows the new version.
+- **Admin → Updates** shows the new version.
 - The audit log has `system.update` and `system.update.completed`.
 - On Linux: `/opt/forge/forge-server --version`.
 

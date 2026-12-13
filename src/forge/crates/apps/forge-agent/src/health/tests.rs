@@ -595,6 +595,14 @@ fn health_policy_refusal_kinds_are_pinned() {
     save(dir.path(), &svc("api", Some(8080))).unwrap();
     std::fs::create_dir(dir.path().join(".uat-api.tmp")).unwrap();
     let e = apply_in(dir.path(), &spec("api", 9)).unwrap_err();
-    let is_dir = std::io::Error::from_raw_os_error(21);
-    assert_eq!(seen(e), ("Failed", format!("saving the health policy: {is_dir}")));
+    let (kind, text) = seen(e);
+    assert_eq!(kind, "Failed");
+
+    // The OS text differs: EISDIR on Unix, "Access is denied" on Windows.
+    if cfg!(unix) {
+        let is_dir = std::io::Error::from_raw_os_error(21);
+        assert_eq!(text, format!("saving the health policy: {is_dir}"));
+    } else {
+        assert!(text.starts_with("saving the health policy: "), "{text}");
+    }
 }

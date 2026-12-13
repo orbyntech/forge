@@ -24,3 +24,13 @@ fn swarm_join_bodies_keep_their_wire_form() {
         }))
     );
 }
+
+#[test]
+fn region_flags_become_a_patch_body() {
+    assert_eq!(
+        super::admin::region_body(Some("eu-west".into()), false).ok().flatten(),
+        Some(json!({ "region": "eu-west" }))
+    );
+    assert_eq!(super::admin::region_body(None, true).ok().flatten(), Some(json!({ "region": null })));
+    assert_eq!(super::admin::region_body(None, false).ok().flatten(), None);
+}

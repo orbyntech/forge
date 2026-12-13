@@ -12,9 +12,12 @@
 mod access_policy;
 mod authorizer;
 mod engine;
+mod liveness;
+mod uids;
 
 pub use authorizer::CedarAuthorizer;
 pub use engine::{AuthzError, Decision, PolicyEngine};
+pub use liveness::INACTIVE_GUARD;
 
 /// The Cedar schema source, embedded at build time.
 pub const SCHEMA_SRC: &str = include_str!("../schema/forge.cedarschema");

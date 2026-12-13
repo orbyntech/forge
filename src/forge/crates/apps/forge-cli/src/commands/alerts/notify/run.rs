@@ -177,5 +177,11 @@ pub async fn deliveries(g: &Global, api: &mut Api, cmd: DeliveriesCmd) -> Result
             show_delivery(g, &view);
             Ok(())
         }
+        DeliveriesCmd::Retry { id } => {
+            let new =
+                api.post(&format!("{DELIVERIES}/{}/retry", enc(&id)), &Value::Object(serde_json::Map::new())).await?;
+            out::result(g.output, &new, Some(DELIVERY_COLS));
+            Ok(())
+        }
     }
 }

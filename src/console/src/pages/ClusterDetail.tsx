@@ -1,270 +1,225 @@
-import * as Tabs from "@radix-ui/react-tabs";
+// Redesign page (design/plans/mockups/cluster.html): one cluster — topology,
+// nodes, services, networking, containers, Swarm, migration and settings.
+// Node groups, scheduling defaults and per-group capacity are not built.
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { IpTags, useClusterFabric } from "../components/IpTag";
-import { nodeName } from "../api/types";
-import { Boxes, Container, Gauge, Network, Pencil, Plus, Server, UserMinus } from "lucide-react";
+import { Activity, ArrowRightLeft, Box, Container, Cpu, MapPin, MemoryStick, Network, Plus, Server, Settings, Share2, Waypoints } from "lucide-react";
 import { useState } from "react";
 
-import { useServices, useAssignServer, useClusters, useLatestMetrics, useOnboardingNodes, useServers } from "../api/hooks";
+import { useClusters, useLatestMetrics, useOnboardingNodes, useServers, useServices } from "../api/hooks";
+import { useFleetConnectivity } from "../api/infra";
+import { useCrumbs } from "../app/crumbs";
 import type { ClusterTab, SwarmSection } from "../app/router";
 import { ClusterContainersTab } from "../components/cluster/ClusterContainersTab";
 import { ClusterNetworkTab } from "../components/cluster/ClusterNetworkTab";
+import { ClusterSettings } from "../components/cluster/ClusterSettings";
 import { ClusterSwarmTab } from "../components/cluster/ClusterSwarmTab";
-import { ConvertDialog } from "../components/swarm/ConvertDialog";
-import { errorText, useToast } from "../app/toast";
-import { emptyNodeFilter, NodeList, type NodeFilter } from "../components/NodeList";
-import { bytes } from "../lib/format";
+import { ClusterNodes, ClusterServices, ClusterTopology } from "../components/cluster/ClusterViews";
+import { Boundary } from "../components/Boundary";
+import { ConnectivityMatrix } from "../components/infra/ConnectivityMatrix";
+import { ModeBadge, schedulerOf } from "../components/infra/parts";
 import { PinToggle } from "../components/Pins";
-import { Button, Empty, ErrorNote, Modal, PageHeader, Select, Skeleton, Stat, tabTrigger } from "../components/ui";
-import { TagEditor } from "../components/TagEditor";
-import { ClusterForm } from "./Clusters";
+import { ConvertDialog } from "../components/swarm/ConvertDialog";
+import { ErrorNote, Skeleton, bytes } from "../components/ui";
+import { Card, FEmpty, Hint, Kpi, PageHead, TabBar, type TabDef } from "../components/ui/forge";
+import { ModeGuide } from "./Clusters";
 
+type Tab = Exclude<ClusterTab, "overview">;
+
+/** One cluster. */
 export function ClusterDetail() {
   const { clusterId } = useParams({ strict: false }) as { clusterId: string };
   const navigate = useNavigate();
-  const { tab = "overview", section = "overview" } = useSearch({ from: "/clusters/$clusterId" });
-  const setSection = (sec: SwarmSection) =>
-    void navigate({ to: "/clusters/$clusterId", params: { clusterId }, search: { tab: "swarm", section: sec === "overview" ? undefined : sec }, replace: true });
-  const setTab = (t: string) =>
-    void navigate({ to: "/clusters/$clusterId", params: { clusterId }, search: { tab: t === "overview" ? undefined : (t as ClusterTab) }, replace: true });
-  const services = useServices(undefined, clusterId);
-  const metrics = useLatestMetrics().data ?? {};
+  const { tab: rawTab, section = "overview" } = useSearch({ from: "/clusters/$clusterId" });
   const clustersQ = useClusters();
-  const clusters = clustersQ.data ?? [];
+  const cluster = (clustersQ.data ?? []).find((c) => c.id === clusterId);
+  useCrumbs([{ label: "Clusters", to: "/clusters" }, { label: cluster?.name ?? "Cluster" }]);
+  const servicesQ = useServices(undefined, clusterId);
+  const metrics = useLatestMetrics().data;
   const allNodes = useServers().data ?? [];
-  const joining = (useOnboardingNodes().data ?? []).filter((o) => o.cluster_id === clusterId);
-  const assign = useAssignServer();
-  const toast = useToast();
-  const [editing, setEditing] = useState(false);
+  const joining = (useOnboardingNodes().data ?? []).filter((o) => o.cluster_id === clusterId && o.active);
+  const conn = useFleetConnectivity(clusterId);
   const [converting, setConverting] = useState(false);
-  const [adding, setAdding] = useState("");
-  const [filter, setFilter] = useState<NodeFilter>(() => emptyNodeFilter());
-
-  const cluster = clusters.find((c) => c.id === clusterId);
-  const fabric = useClusterFabric(clusterId).data;
-  // The control-plane node takes part in every cluster: list it with the members.
-  const nodes = allNodes.filter(
-    (n) =>
-      n.cluster_id === clusterId ||
-      (n.role === "control" && n.status !== "revoked"),
-  );
-  const workers = nodes.filter((n) => n.role !== "control");
-  const unassigned = allNodes.filter(
-    (n) => !n.cluster_id && n.role !== "control" && n.status !== "revoked",
-  );
-  const live = nodes
-    .map((n) => (n.status === "online" ? metrics[n.id] : undefined))
-    .filter((m) => m !== undefined);
-  const avgCpu = live.length
-    ? live.reduce((a, m) => a + m.cpu, 0) / live.length
-    : undefined;
-  const memUsed = live.reduce((a, m) => a + m.mem_used, 0);
-  const memTotal = live.reduce((a, m) => a + m.mem_total, 0);
 
   if (clustersQ.error) return <ErrorNote error={clustersQ.error} />;
   if (clustersQ.isLoading) return <Skeleton rows={6} />;
   if (!cluster)
     return (
-      <Empty icon={<Server className="size-5" />} title="Cluster not found" action={<Link to="/clusters" className="text-accent hover:underline">All clusters</Link>}>
-        It may have been deleted.
-      </Empty>
+      <Card>
+        <FEmpty icon={<Server className="i" />} title="Cluster not found" action={<Link to="/clusters" className="btn sm">All clusters</Link>}>
+          It may have been deleted.
+        </FEmpty>
+      </Card>
     );
-  const online = nodes.filter((n) => n.status === "online").length;
-  const offline = nodes.filter((n) => n.status === "offline").length;
-  const serviceCount = services.data?.length;
 
-  const move = (
-    id: string,
-    to: string | null,
-    env: string | null,
-    msg: string,
-  ) =>
-    assign.mutate(
-      { id, cluster_id: to, environment_id: env },
-      {
-        onSuccess: () => toast(msg),
-        onError: (e) => toast(errorText(e), "error"),
-      },
-    );
+  const swarm = cluster.mode === "swarm";
+  const tab: Tab = rawTab === "overview" || !rawTab || (rawTab === "swarm" && !swarm) ? "topology" : rawTab;
+  const setTab = (t: Tab) => void navigate({ to: "/clusters/$clusterId", params: { clusterId }, search: { tab: t === "topology" ? undefined : t }, replace: true });
+  const setSection = (sec: SwarmSection) => void navigate({ to: "/clusters/$clusterId", params: { clusterId }, search: { tab: "swarm", section: sec === "overview" ? undefined : sec }, replace: true });
+
+  // The control-plane node takes part in every cluster: list it with the members.
+  const nodes = allNodes.filter((n) => n.cluster_id === clusterId || (n.role === "control" && n.status !== "revoked"));
+  const unassigned = allNodes.filter((n) => !n.cluster_id && n.role !== "control" && n.status !== "revoked");
+  const services = servicesQ.data ?? [];
+  const online = nodes.filter((n) => n.status === "online");
+  const live = online.map((n) => (metrics && typeof metrics === "object" ? metrics[n.id] : undefined)).filter((m) => m !== undefined);
+  const avgCpu = live.length ? live.reduce((a, m) => a + m.cpu, 0) / live.length : undefined;
+  const memUsed = live.reduce((a, m) => a + m.mem_used, 0);
+  const memTotal = live.reduce((a, m) => a + m.mem_total, 0);
+  const cores = live.reduce((a, m) => a + (m.cpus || 0), 0);
+  const envCount = cluster.environment_count;
+
+  const tabs: TabDef<Tab>[] = [
+    { id: "topology", label: "Topology", icon: <Share2 className="i" /> },
+    { id: "nodes", label: "Nodes", icon: <Server className="i" />, count: nodes.length },
+    { id: "services", label: "Services", icon: <Box className="i" />, count: servicesQ.data ? services.length : undefined },
+    { id: "network", label: "Networking", icon: <Network className="i" /> },
+    { id: "containers", label: "Containers", icon: <Container className="i" /> },
+    ...(swarm ? [{ id: "swarm" as const, label: "Swarm", icon: <Container className="i" /> }] : []),
+    { id: "migrate", label: "Migrate", icon: <ArrowRightLeft className="i" /> },
+    { id: "settings", label: "Settings", icon: <Settings className="i" /> },
+  ];
 
   return (
     <>
-      <PageHeader
-        eyebrow={<Link to="/clusters" className="hover:text-accent">Clusters</Link>}
-        title={cluster.name}
-        description={cluster.description || "No description"}
+      <PageHead
+        title={
+          <span className="row wrap" style={{ gap: 8 }}>
+            <span className="trunc" title={cluster.name}>
+              {cluster.name}
+            </span>
+            <ModeBadge mode={cluster.mode} />
+          </span>
+        }
+        info={<ModeGuide />}
+        sub={
+          <span className="row wrap" style={{ gap: 6 }}>
+            <span className="trunc" title={cluster.description || undefined}>
+              {cluster.description || "No description"}
+            </span>
+            <span>· {schedulerOf(cluster.mode)}</span>
+            {cluster.region && (
+              <span className="row" style={{ gap: 3 }}>
+                · <MapPin className="i" />
+                {cluster.region}
+              </span>
+            )}
+          </span>
+        }
         actions={
           <>
             <PinToggle kind="cluster" id={cluster.id} label={cluster.name} />
-            <Button onClick={() => setEditing(true)}>
-              <Pencil className="size-4" /> Edit
-            </Button>
-            {cluster.mode !== "swarm" && (
-              <Button onClick={() => setConverting(true)} title="Check this cluster and convert it to Docker Swarm mode">
-                <Boxes className="size-4" /> Convert to Swarm
-              </Button>
-            )}
-            <Button
-              variant="primary"
-              onClick={() =>
-                void navigate({ href: `/nodes/add?cluster=${cluster.id}` })
-              }
-            >
-              <Plus className="size-4" /> Add new node
-            </Button>
+            <Link to="/ingress" search={{ cluster: cluster.id }} className="btn">
+              <Waypoints className="i" />
+              Ingress
+            </Link>
+            <button type="button" className="btn pri" onClick={() => void navigate({ href: `/nodes/add?cluster=${encodeURIComponent(cluster.id)}` })}>
+              <Plus className="i" />
+              Add node
+            </button>
           </>
         }
       />
-      <div className="-mt-1 mb-3 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-        <TagEditor kind="cluster" id={clusterId} />
-        <IpTags
-          tags={[
-            { label: "Subnet", value: fabric?.spec?.subnet },
-            { label: "Domain", value: fabric?.spec?.domain },
-            { label: "Mode", value: fabric?.spec ? "encrypted mesh" : undefined },
-          ]}
-        />
-      </div>
-      <Tabs.Root value={tab === "swarm" && cluster.mode !== "swarm" ? "overview" : tab} onValueChange={setTab}>
-        <Tabs.List className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label="Cluster sections">
-          <Tabs.Trigger value="overview" className={tabTrigger}>
-            <Gauge className="size-4" /> Overview
-          </Tabs.Trigger>
-          <Tabs.Trigger value="network" className={tabTrigger}>
-            <Network className="size-4" /> Network
-          </Tabs.Trigger>
-          <Tabs.Trigger value="containers" className={tabTrigger}>
-            <Container className="size-4" /> Containers
-          </Tabs.Trigger>
-          {cluster.mode === "swarm" && (
-            <Tabs.Trigger value="swarm" className={tabTrigger}>
-              <Boxes className="size-4" /> Swarm
-            </Tabs.Trigger>
-          )}
-        </Tabs.List>
-        <Tabs.Content value="network">
-          <ClusterNetworkTab clusterId={clusterId} />
-        </Tabs.Content>
-        <Tabs.Content value="containers">
-          <ClusterContainersTab clusterId={clusterId} />
-        </Tabs.Content>
-        {cluster.mode === "swarm" && (
-          <Tabs.Content value="swarm">
-            <ClusterSwarmTab clusterId={clusterId} environmentId={cluster.environment_id} section={section} onSection={setSection} />
-          </Tabs.Content>
-        )}
-        <Tabs.Content value="overview">
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Stat
+      <div className="grid g4 mb">
+        <Kpi
           label="Nodes"
-          value={`${online} / ${nodes.length}`}
-          hint={`online · 1 control plane · ${workers.length} worker${workers.length === 1 ? "" : "s"}${offline ? ` · ${offline} disconnected` : ""}`}
-          tone={nodes.length && online === nodes.length ? "ok" : "warn"}
-          onClick={() => void navigate({ to: "/nodes", search: { cluster: clusterId } })}
+          icon={<Server className="i" />}
+          value={`${online.length}/${nodes.length}`}
+          sub={`online · 1 control plane${joining.length ? ` · ${joining.length} joining` : ""}`}
+          tone={nodes.length && online.length < nodes.length ? "warn" : undefined}
+          onClick={() => setTab("nodes")}
         />
-        <Stat
+        <Kpi label="CPU" icon={<Cpu className="i" />} value={avgCpu === undefined ? "—" : `${Math.round(avgCpu)}%`} sub={cores ? `average of ${cores} cores` : "average across online nodes"} />
+        <Kpi label="Memory" icon={<MemoryStick className="i" />} value={memTotal ? `${Math.round((memUsed / memTotal) * 100)}%` : "—"} sub={memTotal ? `${bytes(memUsed)} of ${bytes(memTotal)}` : "no samples yet"} />
+        <Kpi
           label="Services"
-          value={serviceCount ?? "—"}
-          hint="in this cluster's environments"
-          onClick={() => void navigate({ to: "/services", search: { cluster: clusterId } })}
-        />
-        <Stat
-          label="Ingress"
-          value="Open →"
-          hint="edges, routes and certificates"
-          onClick={() => void navigate({ to: "/ingress", search: { cluster: clusterId } })}
-        />
-        <Stat
-          label="Average CPU"
-          value={avgCpu === undefined ? "—" : `${avgCpu.toFixed(0)}%`}
-          hint="across online nodes"
-        />
-        <Stat
-          label="Memory in use"
-          value={memTotal ? `${((memUsed / memTotal) * 100).toFixed(0)}%` : "—"}
-          hint={
-            memTotal
-              ? `${bytes(memUsed)} of ${bytes(memTotal)}`
-              : undefined
-          }
+          icon={<Activity className="i" />}
+          value={servicesQ.data ? services.length : (cluster.service_count ?? "—")}
+          sub={envCount !== undefined ? `${envCount} environment${envCount === 1 ? "" : "s"}` : undefined}
+          onClick={() => setTab("services")}
         />
       </div>
-      <NodeList
-        nodes={nodes}
-        clusters={clusters}
-        showCluster={false}
-        filter={filter}
-        onFilterChange={(p) => setFilter((f) => ({ ...f, ...p }))}
-        onboarding={joining}
-        title={(c, v) => `Members · ${c} ${v}node${c === 1 ? "" : "s"}`}
-        headerActions={
-          unassigned.length > 0 && (
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const n = unassigned.find((x) => x.id === adding);
-                if (n)
-                  move(
-                    n.id,
-                    cluster.id,
-                    n.environment_id ?? cluster.environment_id,
-                    `${nodeName(n)} added to ${cluster.name}`,
-                  );
-                setAdding("");
-              }}
-            >
-              <Select
-                className="w-auto py-1.5"
-                value={adding}
-                onChange={(e) => setAdding(e.target.value)}
-                aria-label="Existing node"
-              >
-                <option value="">Add an existing node…</option>
-                {unassigned.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {nodeName(n)}
-                  </option>
-                ))}
-              </Select>
-              <Button type="submit" disabled={!adding || assign.isPending}>Add</Button>
-            </form>
-          )
-        }
-        empty={
-          <Empty
-            icon={<Server className="size-5" />}
-            title="No nodes in this cluster"
-          >
-            Add an existing node above, or{" "}
-            <Link to="/nodes/add" className="text-accent">
-              onboard a new one
-            </Link>
-            .
-          </Empty>
-        }
-        extra={(n) => [
-          {
-            label: "Remove from cluster",
-            icon: UserMinus,
-            danger: true,
-            hidden: n.cluster_id !== cluster.id,
-            onSelect: () =>
-              move(
-                n.id,
-                null,
-                n.environment_id,
-                `${nodeName(n)} removed from ${cluster.name}`,
-              ),
-          },
-        ]}
-      />
-        </Tabs.Content>
-      </Tabs.Root>
+
+      <TabBar tabs={tabs} value={tab} onChange={setTab} label="Cluster sections" />
+      <div className="mt">
+        {tab === "topology" && (
+          <Boundary label="the topology">
+            {servicesQ.error && <ErrorNote error={servicesQ.error} />}
+            <ClusterTopology nodes={nodes} services={services} />
+          </Boundary>
+        )}
+        {tab === "nodes" && (
+          <Boundary label="the nodes tab">
+            <ClusterNodes cluster={cluster} nodes={nodes} unassigned={unassigned} services={services} />
+          </Boundary>
+        )}
+        {tab === "services" && (
+          <Boundary label="the services tab">
+            <ClusterServices services={services} nodes={nodes} loading={servicesQ.isLoading} error={servicesQ.error} />
+          </Boundary>
+        )}
+        {tab === "network" && (
+          <Boundary label="the networking tab">
+            <div className="col">
+              <Card title="Node connectivity" icon={<span className="hd-ic"><Waypoints className="i" /></span>} aside={<span className="xs faint">Latest probe from each node</span>}>
+                {conn.error ? (
+                  <ErrorNote error={conn.error} />
+                ) : conn.isLoading ? (
+                  <Skeleton rows={3} />
+                ) : !conn.data?.supported ? (
+                  <Hint>This server does not combine probe results yet. Open a node's Networks tab to run and see its own checks.</Hint>
+                ) : (
+                  <ConnectivityMatrix nodes={nodes} links={conn.data.links} />
+                )}
+              </Card>
+              <ClusterNetworkTab clusterId={clusterId} />
+            </div>
+          </Boundary>
+        )}
+        {tab === "containers" && (
+          <Boundary label="the containers tab">
+            <ClusterContainersTab clusterId={clusterId} />
+          </Boundary>
+        )}
+        {tab === "swarm" && swarm && (
+          <Boundary label="the Swarm tab">
+            <ClusterSwarmTab clusterId={clusterId} environmentId={cluster.environment_id} section={section} onSection={setSection} />
+          </Boundary>
+        )}
+        {tab === "migrate" &&
+          (swarm ? (
+            <Card title="Migration">
+              <Hint tone="bad">This cluster runs Swarm. Converting it back to native is not supported. To move workloads to a native cluster, create one and move each environment to it.</Hint>
+              <div className="row mt">
+                <Link to="/clusters/new" className="btn">
+                  <Plus className="i" />
+                  New native cluster
+                </Link>
+              </div>
+            </Card>
+          ) : (
+            <Card title="Convert to Swarm">
+              <Hint tone="warn">
+                Native → Swarm changes the cluster's mode. Forge checks the cluster first and converts only when every check passes. <b>It cannot be converted back.</b>
+              </Hint>
+              <ol className="sm" style={{ paddingLeft: 18 }}>
+                <li>The cluster's mode becomes Swarm and a Swarm tab appears.</li>
+                <li>No swarm is created yet: create it from the Swarm tab by picking the first manager on one of the {nodes.length} nodes.</li>
+                <li>Existing services are not re-created; new stacks in its {envCount ?? "—"} environment{envCount === 1 ? "" : "s"} deploy to the swarm.</li>
+                <li>Daemons and Windows services stay on the Forge scheduler.</li>
+              </ol>
+              <button type="button" className="btn pri" onClick={() => setConverting(true)}>
+                <ArrowRightLeft className="i" />
+                Check and convert…
+              </button>
+            </Card>
+          ))}
+        {tab === "settings" && (
+          <Boundary label="the settings tab">
+            <ClusterSettings key={cluster.id} cluster={cluster} />
+          </Boundary>
+        )}
+      </div>
       {converting && <ConvertDialog clusterId={cluster.id} clusterName={cluster.name} to="swarm" onClose={() => setConverting(false)} />}
-      <Modal open={editing} onOpenChange={setEditing} title="Edit cluster">
-        <ClusterForm initial={cluster} onDone={() => setEditing(false)} />
-      </Modal>
     </>
   );
 }

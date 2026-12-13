@@ -33,6 +33,7 @@ fn env_row(r: &AnyRow) -> DomainResult<Environment> {
         cluster_id: opt_parsed(r, "cluster_id")?,
         name: text(r, "name")?,
         protected: flag(r, "protected")?,
+        auto_deploy: flag(r, "auto_deploy")?,
         created_at: ts(r, "created_at")?,
     })
 }
@@ -114,7 +115,7 @@ impl TenancyRepository for Store {
     async fn create_environment(&self, e: &Environment) -> DomainResult<()> {
         let scope = self.environment_scope(e.workspace_id, e.cluster_id, e.created_at).await?;
         sqlx::query(
-            "INSERT INTO environments (id, workspace_id, scope_id, cluster_id, project_id, name, protected, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            "INSERT INTO environments (id, workspace_id, scope_id, cluster_id, project_id, name, protected, created_at, auto_deploy) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(e.id.to_string())
         .bind(e.workspace_id.to_string())
@@ -124,6 +125,7 @@ impl TenancyRepository for Store {
         .bind(&e.name)
         .bind(b(e.protected))
         .bind(e.created_at.0)
+        .bind(b(e.auto_deploy))
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -218,6 +220,22 @@ impl TenancyRepository for Store {
 
         if r.rows_affected() == 0 {
             return Err(not_found("environment", id));
+        }
+
+        Ok(())
+    }
+
+    async fn save_environment_flags(&self, env: &Environment) -> DomainResult<()> {
+        let r = sqlx::query("UPDATE environments SET protected = $1, auto_deploy = $2 WHERE id = $3")
+            .bind(b(env.protected))
+            .bind(b(env.auto_deploy))
+            .bind(env.id.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        if r.rows_affected() == 0 {
+            return Err(not_found("environment", env.id));
         }
 
         Ok(())

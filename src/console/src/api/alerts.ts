@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, get, post } from "./client";
+import { ApiError, api, get, post } from "./client";
 import { keys } from "./keys";
 import { type SilenceMark, normMark } from "./silences";
 
@@ -124,6 +124,8 @@ export const useAddNote = () => useInvalidating((b: { id: string; note: string }
 export const alertKeys = {
   subjects: () => ["alert-subjects"] as const,
   templates: (place?: Place) => ["alert-rule-templates", place ?? "all"] as const,
+  /** Under `alarms`, so whatever refreshes alarms refreshes the stats. */
+  stats: (spanMs: number) => [...keys.alarmsAll, "stats", spanMs] as const,
 };
 
 /** One subject a rule can watch (`GET /api/v1/alert-subjects`). */
@@ -179,3 +181,49 @@ export function subjectInfo(list: SubjectInfo[] | undefined, subject: string): S
     all.find((s) => s.pattern && subject.startsWith(s.subject.replace("{check}", "")) && subject.length > s.subject.length - "{check}".length)
   );
 }
+
+// ------------------------------------------------------------- stats
+
+/** `GET /api/v1/alarms/stats`, normalized; `available` is false when the server predates it. */
+interface AlarmStats {
+  available: boolean;
+  per_day: { t: number; fired: number; resolved: number }[];
+  per_rule: { rule_id: string; rule_name: string; fired: number }[];
+  /** Mean time to resolve over the window, or null with nothing resolved. */
+  mttr_ms: number | null;
+  deliveries: { sent: number; failed: number; pending: number };
+}
+
+const statNum = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Alarm counts per day and per rule, time to resolve and delivery outcomes since `spanMs` ago. */
+export const useAlarmStats = (spanMs: number) =>
+  useQuery({
+    queryKey: alertKeys.stats(spanMs),
+    queryFn: async (): Promise<AlarmStats> => {
+      try {
+        const r = await get<Partial<Record<keyof AlarmStats, unknown>>>(`/api/v1/alarms/stats?since=${Date.now() - spanMs}`);
+        const list = <T,>(v: unknown): Partial<T>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+        const d = (r?.deliveries && typeof r.deliveries === "object" ? r.deliveries : {}) as Record<string, unknown>;
+        return {
+          available: true,
+          per_day: list<AlarmStats["per_day"][number]>(r?.per_day)
+            .map((x) => ({ t: statNum(x.t), fired: statNum(x.fired), resolved: statNum(x.resolved) }))
+            .sort((a, b) => a.t - b.t),
+          per_rule: list<AlarmStats["per_rule"][number]>(r?.per_rule).map((x) => ({
+            rule_id: typeof x.rule_id === "string" ? x.rule_id : "",
+            rule_name: typeof x.rule_name === "string" && x.rule_name ? x.rule_name : "Rule",
+            fired: statNum(x.fired),
+          })),
+          mttr_ms: typeof r?.mttr_ms === "number" && Number.isFinite(r.mttr_ms) ? r.mttr_ms : null,
+          deliveries: { sent: statNum(d.sent), failed: statNum(d.failed), pending: statNum(d.pending) },
+        };
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return { available: false, per_day: [], per_rule: [], mttr_ms: null, deliveries: { sent: 0, failed: 0, pending: 0 } };
+        throw e;
+      }
+    },
+    retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });

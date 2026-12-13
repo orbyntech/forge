@@ -69,6 +69,7 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
             abbr: String::new(),
             icon: None,
             mode: Default::default(),
+            region: None,
             created_at: now,
         };
         s.create_cluster(&cl).await.unwrap();
@@ -81,6 +82,7 @@ async fn api_stays_fast_with_1000_nodes_and_15000_apps() {
                 project_id: None,
                 name: format!("ns-{c}-{n}"),
                 protected: false,
+                auto_deploy: false,
                 created_at: now,
             };
             s.create_environment(&ns).await.unwrap();

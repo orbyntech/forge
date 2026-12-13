@@ -36,7 +36,7 @@ provider's SMTP relay). It never reads a mailbox, so there is no IMAP setting.
 
 In the console:
 
-1. Open **Administration → Settings** and find **System email**.
+1. Open **Admin → Settings** and find **System email**.
 2. Fill in **SMTP server**, **Port** (empty uses 587 for STARTTLS, 465 for
    TLS, 25 for none) and **Encryption**.
 3. If the server needs a login, fill in **User name** and **Password**. The

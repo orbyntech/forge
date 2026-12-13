@@ -74,7 +74,7 @@ with line numbers takes its place.
 `index`, `login`, `projects`, `new-project`, `project`, `environment`,
 `services`, `service`, `new-service`, `templates`, `clusters`, `new-cluster`,
 `cluster`, `nodes`, `node`, `networks`, `docker`, `ingress` (`domains` redirects there), `logs`, `alerts`,
-`jobs`, `audit`, `team`, `secrets`, `settings`.
+`jobs`, `audit`, `team`, `access` (App access: single sign-on into app UIs and database clients), `launch` (the new-tab sign-in page on the gateway origin), `secrets`, `settings`.
 
 Press **Ctrl+K** to jump to anything.
 

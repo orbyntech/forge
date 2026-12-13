@@ -39,7 +39,7 @@ the [Cedar schema](/docs/reference/cedar-schema/).
 | [`forge clusters list`](#forge-clusters-list) | Lists the clusters you can see, with node counts |
 | [`forge clusters get`](#forge-clusters-get) | Shows one cluster |
 | [`forge clusters create`](#forge-clusters-create) | Creates a cluster from a JSON spec |
-| [`forge clusters update`](#forge-clusters-update) | Changes a cluster's name, description, badge and environment link |
+| [`forge clusters update`](#forge-clusters-update) | Changes a cluster's name, description, badge and environment link, or its region |
 | [`forge clusters delete`](#forge-clusters-delete) | Deletes a cluster that holds no environments |
 | [`forge clusters live`](#forge-clusters-live) | Asks each ingress edge node for its live state |
 | [`forge clusters routing`](#forge-clusters-routing) | Shows the cluster's endpoints, edges and resolved upstreams |
@@ -91,8 +91,8 @@ forge -o json clusters list | jq -r '.result[] | select(.nodes_online < .node_co
 
 ```text
 $ forge clusters list
-ID                                    NAME  ABBR  DESCRIPTION
-01900000-0000-7000-8000-000000000005  lab   LB    Lab cluster (node-01, node-02)
+ID                                    NAME  ABBR  REGION   NODES  ENVIRONMENTS  SERVICES  DESCRIPTION
+01900000-0000-7000-8000-000000000005  lab   LB    eu-west  2      3             11        Lab cluster (lab-a, lab-b)
 ```
 
 ```json
@@ -102,13 +102,16 @@ $ forge -o json clusters list
     {
       "abbr": "LB",
       "created_at": 1794554342323,
-      "description": "Lab cluster (node-01, node-02)",
+      "description": "Lab cluster (lab-a, lab-b)",
+      "environment_count": 3,
+      "environment_id": null,
       "icon": null,
       "id": "01900000-0000-7000-8000-000000000005",
       "name": "lab",
-      "environment_id": null,
       "node_count": 2,
       "nodes_online": 2,
+      "region": "eu-west",
+      "service_count": 11,
       "workspace_id": "01900000-0000-7000-8000-000000000001"
     }
   ],
@@ -233,13 +236,17 @@ in; `4` permission denied; `9` server unreachable.
 
 ### forge clusters update
 
-Changes a cluster's name, description, environment link and badge from a JSON
-spec. Needs `workspace.manage` on the cluster. Audited as `cluster.update`.
+Changes a cluster from a JSON spec (`--file`, sent as `PUT /api/v1/clusters/{id}`),
+or sets or clears its region (`--region`, `--clear-region`, sent as
+`PATCH /api/v1/clusters/{id}`). Pass `--file`, a region flag, or both; with
+both the CLI sends the spec first, then the region. The region is free text
+shown in the console and in `forge clusters list`; Forge does not act on it.
+Needs `workspace.manage` on the cluster. Audited as `cluster.update`.
 
 **Synopsis**
 
 ```text
-forge clusters update [OPTIONS] --file <FILE> <CLUSTER>
+forge clusters update [OPTIONS] <CLUSTER>
 ```
 
 **Arguments and flags**
@@ -247,7 +254,9 @@ forge clusters update [OPTIONS] --file <FILE> <CLUSTER>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<cluster>` | cluster id, name or abbreviation | — | yes | The cluster to change | `lab` |
-| `--file <FILE>` | path, `@<path>` or `@-` | — | yes | The [cluster spec](#cluster-spec) as JSON | `--file cluster.json` |
+| `--file <FILE>` | path, `@<path>` or `@-` | none | no | The [cluster spec](#cluster-spec) as JSON | `--file cluster.json` |
+| `--region <REGION>` | string, up to 64 characters | unchanged | no | Where the cluster runs, such as `eu-west` or `office`. Cannot be combined with `--clear-region` | `--region eu-west` |
+| `--clear-region` | flag | off | no | Remove the region | `--clear-region` |
 | `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 :::caution
@@ -266,6 +275,10 @@ forge clusters update lab --file cluster.json
 forge -o json clusters get lab \
   | jq '.result | {name, description: "Lab cluster", environment_id}' \
   | forge clusters update lab --file @- --yes
+# Set the region without touching the rest
+forge clusters update lab --region eu-west --yes
+# Remove the region
+forge clusters update lab --clear-region --yes
 ```
 
 **Output**
@@ -276,8 +289,8 @@ The table output prints the updated cluster as a key/value list. With
 
 Shape from the server's schema; not captured on a live system.
 
-Exit codes: `0` updated; `1` you did not confirm; `2` invalid spec, an
-ambiguous name, or no `--yes` where no prompt is possible; `3` not signed in;
+Exit codes: `0` updated; `1` you did not confirm; `2` none of `--file`,
+`--region` and `--clear-region`, an invalid spec or region, an ambiguous name, or no `--yes` where no prompt is possible; `3` not signed in;
 `4` permission denied; `6` no such cluster; `9` server unreachable.
 
 **See also**: [`forge clusters get`](#forge-clusters-get),

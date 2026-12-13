@@ -119,7 +119,7 @@ console.
   and never writes it to job state.
 - It is deleted after onboarding, or after one hour at most.
 - **Keep the credential for repairs** stores it until you delete it under
-  **Administration → Credential vault**.
+  **Admin → Secrets & registries**.
 - After onboarding, Forge no longer uses SSH for management: the node is
   managed through its agent's mTLS certificate.
 :::

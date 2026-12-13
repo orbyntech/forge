@@ -1,6 +1,6 @@
 ---
 title: forge auth
-description: Sign the forge CLI in and out, verify a one-time code for MFA-protected actions, and show who you are signed in as.
+description: Sign the forge CLI in and out, verify a one-time code for MFA-protected actions, show who you are signed in as, and list or sign out your sessions.
 sidebar:
   order: 2
 ---
@@ -21,6 +21,8 @@ command takes the [global flags](/docs/reference/cli/#global-flags).
 | [`forge auth logout`](#forge-auth-logout) | Revoke the session on the server and forget it locally |
 | [`forge auth status`](#forge-auth-status) | Show whether a login is stored |
 | [`forge auth whoami`](#forge-auth-whoami) | Show the signed-in user, roles and MFA state |
+| [`forge auth sessions list`](#forge-auth-sessions-list) | List your browser and app sessions on the server |
+| [`forge auth sessions revoke`](#forge-auth-sessions-revoke) | Sign one of your sessions out |
 
 ### forge auth login
 
@@ -362,3 +364,133 @@ Exit codes:
 
 **See also**: [`forge auth status`](#forge-auth-status),
 [Roles and access](/docs/guides/roles-and-access/).
+
+### forge auth sessions list
+
+Lists your own sessions on the server: each browser, app and CLI signed in as
+you, newest first. Uses `GET /api/v1/me/sessions`. Any signed-in user can
+list their own; nobody sees another user's sessions here. Terminal and exec
+sessions on nodes are a different thing: see
+[`forge sessions`](/docs/reference/cli/sessions/).
+
+**Synopsis**
+
+```text
+forge auth sessions list [OPTIONS]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
+| `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
+| `--all` | flag | off | no | Every row on one page (same as `--limit 0`). Cannot be combined with `--page` | `--all` |
+
+**Examples**
+
+```sh
+# Your sessions
+forge auth sessions list
+
+# Ids of every session but the one this CLI uses
+forge -o json auth sessions list | jq -r '.result[] | select(.current | not) | .id'
+```
+
+**Output**
+
+```text
+$ forge auth sessions list
+ID                                    KIND     CURRENT  IP          LAST SEEN            CREATED              EXPIRES              USER AGENT
+01900000-0000-7000-8000-0000000000c1  cli      true     192.0.2.10  2026-12-13 10:04:19  2026-12-13 08:30:02  2026-12-14 08:30:02  forge-cli/0.9.0
+01900000-0000-7000-8000-0000000000c2  browser  false    192.0.2.24  2026-12-12 17:40:55  2026-12-12 09:12:44  2026-12-13 21:12:44  Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0
+```
+
+```json
+$ forge -o json auth sessions list
+{
+  "result": [
+    {
+      "created_at": 1797150602000,
+      "current": true,
+      "expires_at": 1797237002000,
+      "id": "01900000-0000-7000-8000-0000000000c1",
+      "ip": "192.0.2.10",
+      "kind": "cli",
+      "last_seen": 1797156259000,
+      "user_agent": "forge-cli/0.9.0"
+    }
+  ],
+  "schema": "forge.cli/v1"
+}
+```
+
+`current` is `true` for the session this CLI is using. Times are in epoch
+milliseconds. `ip` and `user_agent` are what the server saw when the session
+was last used, and can be `null`. The ids are not tokens: knowing one does not
+let anyone use the session. Shape from the API types; not captured on a live
+system.
+
+Exit codes: `0` success; `3` not signed in; `9` server unreachable.
+
+**See also**: [`forge auth sessions revoke`](#forge-auth-sessions-revoke),
+[`forge auth logout`](#forge-auth-logout).
+
+### forge auth sessions revoke
+
+Signs one of your sessions out, for example a browser on a machine you no
+longer use. Uses `DELETE /api/v1/me/sessions/{id}`. You can give the full id
+or a prefix that matches one session only. Asks first unless you pass
+`--yes`; when the session is the one this CLI uses, the prompt says so, and
+you are signed out. Audited as `session.revoke`.
+
+**Synopsis**
+
+```text
+forge auth sessions revoke [OPTIONS] <ID>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<id>` | session id, or a unique prefix of one | — | yes | The session to sign out, from [`forge auth sessions list`](#forge-auth-sessions-list) | `01900000-0000-7000-8000-0000000000c2` |
+| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
+
+**Examples**
+
+```sh
+# Sign out a browser session, with a prompt
+forge auth sessions revoke 01900000-0000-7000-8000-0000000000c2
+
+# Sign out every other session
+forge -o json auth sessions list \
+  | jq -r '.result[] | select(.current | not) | .id' \
+  | xargs -n1 forge auth sessions revoke --yes
+```
+
+**Output**
+
+```text
+$ forge auth sessions revoke 01900000-0000-7000-8000-0000000000c2
+Sign out the session 01900000-0000-7000-8000-0000000000c2? [y/N] y
+revoked  01900000-0000-7000-8000-0000000000c2
+```
+
+```json
+$ forge -o json auth sessions revoke 01900000-0000-7000-8000-0000000000c2 --yes
+{
+  "result": { "revoked": "01900000-0000-7000-8000-0000000000c2" },
+  "schema": "forge.cli/v1"
+}
+```
+
+Shape from the CLI source; not captured on a live system.
+
+Exit codes: `0` signed out; `1` you did not confirm; `2` the prefix matches
+more than one session (`ambiguous`), or `--yes` is missing without a
+terminal; `3` not signed in; `6` no session of yours has that id; `9` server
+unreachable.
+
+**See also**: [`forge auth sessions list`](#forge-auth-sessions-list),
+[`forge auth logout`](#forge-auth-logout).

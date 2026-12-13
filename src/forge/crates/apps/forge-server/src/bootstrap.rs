@@ -158,6 +158,7 @@ pub async fn local_enroll_token(
                 abbr: String::new(),
                 icon: None,
                 mode: Default::default(),
+                region: None,
                 created_at: state.clock.now(),
             };
             state.store.create_cluster(&c).await?;

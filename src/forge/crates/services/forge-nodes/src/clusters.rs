@@ -1,10 +1,13 @@
 //! Clusters: named groups of nodes inside a workspace. Creating, renaming
 //! and deleting one; the handlers authorize and audit around these calls.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use forge_core::model::{Cluster, ClusterMode, Server};
-use forge_core::ports::{ClusterProfileRepository, ClusterRepository, FabricRepository, TenancyRepository};
+use forge_core::ports::{
+    ClusterProfileRepository, ClusterRepository, FabricRepository, ServiceRepository, TenancyRepository,
+};
 use forge_core::swarm::SwarmRepository;
 use forge_core::{Clock, ClusterId, DomainError, EnvironmentId, ServerId, WorkspaceId};
 use serde::Deserialize;
@@ -46,6 +49,8 @@ pub struct Clusters {
     pub tenancy: Arc<dyn TenancyRepository>,
     /// Swarm membership, which must end before a node changes cluster.
     pub swarm_members: Arc<dyn SwarmRepository>,
+    /// Services, counted per cluster for the cluster list.
+    pub services: Arc<dyn ServiceRepository>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -62,6 +67,7 @@ impl Clusters {
             abbr: valid_abbr(req.abbr.as_deref().unwrap_or(""))?,
             icon: valid_icon(req.icon.as_deref().unwrap_or(""))?,
             mode: req.mode.unwrap_or_default(),
+            region: None,
             created_at: self.clock.now(),
         };
         self.clusters.create_cluster(&c).await?;
@@ -92,6 +98,25 @@ impl Clusters {
         self.clusters.update_cluster(&c).await?;
 
         Ok(c)
+    }
+
+    /// Sets or clears cluster `id`'s region (free text, up to 64
+    /// characters; empty clears it).
+    pub async fn set_region(&self, id: ClusterId, region: Option<&str>) -> NodesResult<Cluster> {
+        let region = valid_region(region.unwrap_or(""))?;
+        self.clusters.set_cluster_region(id, region.as_deref()).await?;
+        let c = self.clusters.get_cluster(id).await?;
+
+        Ok(c)
+    }
+
+    /// How many environments and services each cluster of `ws` holds.
+    /// Clusters without any are left out.
+    pub async fn usage(&self, ws: WorkspaceId) -> NodesResult<HashMap<ClusterId, ClusterUsage>> {
+        let environments = self.tenancy.list_environments(ws, None).await?;
+        let services = self.services.list_services(None).await?;
+
+        Ok(count_usage(&environments, &services))
     }
 
     /// Deletes cluster `id`, its profile and its fabric, and returns what
@@ -205,6 +230,52 @@ fn is_edge(profile: &serde_json::Value, node: ServerId) -> bool {
     profile["ingress"]["edges"]
         .as_array()
         .is_some_and(|edges| edges.iter().any(|e| e["server_id"].as_str() == Some(id.as_str())))
+}
+
+/// What a cluster holds, for the cluster list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClusterUsage {
+    pub environments: usize,
+    pub services: usize,
+}
+
+/// Counts environments per cluster, and services through their
+/// environment's cluster. Environments without a cluster count nowhere.
+fn count_usage(
+    environments: &[forge_core::model::Environment],
+    services: &[forge_core::model::Service],
+) -> HashMap<ClusterId, ClusterUsage> {
+    let mut by_env = HashMap::new();
+    let mut out: HashMap<ClusterId, ClusterUsage> = HashMap::new();
+
+    for e in environments {
+        if let Some(c) = e.cluster_id {
+            by_env.insert(e.id, c);
+            out.entry(c).or_default().environments += 1;
+        }
+    }
+
+    for s in services {
+        if let Some(c) = by_env.get(&s.environment_id) {
+            out.entry(*c).or_default().services += 1;
+        }
+    }
+
+    out
+}
+
+/// A region: trimmed, up to 64 printable characters; empty is none.
+fn valid_region(s: &str) -> NodesResult<Option<String>> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+
+    if s.chars().count() > 64 || s.chars().any(char::is_control) {
+        return Err(NodesError::bad_request("region: up to 64 characters, no control characters"));
+    }
+
+    Ok(Some(s.to_owned()))
 }
 
 fn valid_cluster_name(name: &str) -> NodesResult<String> {

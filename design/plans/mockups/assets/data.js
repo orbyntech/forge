@@ -56,6 +56,8 @@ window.DB = (() => {
     { id: "s16", env: "e6", name: "erp-sync", kind: "winsvc", image: "Windows service: ErpSync", replicas: [1, 1], nodes: ["n5"], status: "running", cpu: 4, mem: 220, domain: null, port: null, deployed: ago(60 * 3), version: "3.2.0-beta", source: "artifact", health: "healthy" },
     { id: "s17", env: "e7", name: "clickhouse", kind: "container", image: "clickhouse/clickhouse-server:24.8", replicas: [1, 1], nodes: ["n4"], status: "running", cpu: 35, mem: 6200, domain: null, port: "8123", deployed: ago(60 * 24 * 6), version: "24.8", source: "template", health: "healthy" },
     { id: "s18", env: "e7", name: "ingest", kind: "stack", image: "compose: vector + kafka", replicas: [2, 2], nodes: ["n1", "n4"], status: "running", cpu: 18, mem: 1300, domain: "ingest.example.com", port: "8686", deployed: ago(60 * 24), version: "rev 3", source: "compose", health: "healthy" },
+    { id: "s19", env: "e5", name: "erp-db", kind: "winsvc", image: "Windows service: MSSQLSERVER (SQL Server 2022 Standard)", replicas: [1, 1], nodes: ["n5"], status: "running", cpu: 18, mem: 5400, domain: null, port: "1433", deployed: ago(60 * 24 * 30), version: "16.0", source: "package", health: "healthy", user: "NT SERVICE\\MSSQLSERVER" },
+    { id: "s20", env: "e4", name: "wiki-db", kind: "container", image: "mariadb:11.4", replicas: [1, 1], nodes: ["n6"], status: "running", cpu: 3, mem: 420, domain: null, port: "3306", deployed: ago(60 * 24 * 12), version: "11.4", source: "template", health: "healthy" },
   ];
 
   const deployments = [

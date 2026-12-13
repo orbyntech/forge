@@ -37,12 +37,14 @@ mod notifier;
 mod pauses;
 mod planning;
 mod policies;
+mod retry;
 mod transport;
 mod work;
 
 pub use config::*;
 pub use notifier::*;
 pub use pauses::*;
+pub use retry::retry_key;
 pub use transport::*;
 pub use work::*;
 

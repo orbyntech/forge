@@ -90,7 +90,7 @@ forge nodes report <node> --hours 168
 
 Per-minute rows are kept 7 days and hourly trends 365 days by default
 (`[analytics.retention]`). Platform administrators change this at runtime in
-**Administration → Settings → Analytics**; see
+**Admin → Settings → Analytics**; see
 [Configure analytics retention and limits](/docs/guides/analytics-settings/).
 
 ## Check storage

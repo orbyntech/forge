@@ -20,6 +20,18 @@ export interface Registry {
   created_by: string;
   created_at?: number;
   updated_at?: number;
+  /** Result of the last Test (`ok`, `failed`, …); null when never tested or on older servers. */
+  last_status: string | null;
+  /** When the last Test ran (epoch ms); null when never. */
+  last_checked: number | null;
+}
+
+/** `POST /registries/{id}/test`: a login from the server; no secret leaves it. */
+interface RegistryTest {
+  ok: boolean;
+  status: string;
+  message: string;
+  checked_at: number | null;
 }
 
 /** Body of create and update. On update, omit `secret` to keep the stored one. */
@@ -52,7 +64,15 @@ function normRegistry(v: unknown): Registry {
     created_by: str(o.created_by),
     created_at: num(o.created_at),
     updated_at: num(o.updated_at),
+    last_status: str(o.last_status) || null,
+    last_checked: num(o.last_checked) ?? null,
   };
+}
+
+function normTest(v: unknown): RegistryTest {
+  const o: Obj = v && typeof v === "object" ? (v as Obj) : {};
+  const ok = o.ok === true;
+  return { ok, status: str(o.status) || (ok ? "ok" : "failed"), message: str(o.message), checked_at: num(o.checked_at) ?? null };
 }
 
 const enc = encodeURIComponent;
@@ -69,3 +89,5 @@ export const useCreateRegistry = () => useAction((b: RegistryBody) => post<unkno
 export const useUpdateRegistry = () =>
   useAction(({ id, body }: { id: string; body: RegistryBody }) => api<unknown>("PUT", `/api/v1/registries/${enc(id)}`, body), [registryKeys.all]);
 export const useDeleteRegistry = () => useAction((id: string) => api<void>("DELETE", `/api/v1/registries/${enc(id)}`), [registryKeys.all]);
+/** Tests the stored login from the server; the list refreshes with `last_status`. 404 on an older server. */
+export const useTestRegistry = () => useAction((id: string) => post<unknown>(`/api/v1/registries/${enc(id)}/test`).then(normTest), [registryKeys.all]);

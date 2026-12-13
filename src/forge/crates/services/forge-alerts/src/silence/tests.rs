@@ -210,6 +210,7 @@ async fn env() -> Env {
         abbr: String::new(),
         icon: None,
         mode: Default::default(),
+        region: None,
         created_at: Timestamp(1),
     };
     store.create_cluster(&cluster).await.unwrap();
@@ -220,6 +221,7 @@ async fn env() -> Env {
         cluster_id: Some(cluster.id),
         name: "prod".into(),
         protected: false,
+        auto_deploy: false,
         created_at: Timestamp(1),
     };
     store.create_environment(&ns).await.unwrap();

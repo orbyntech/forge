@@ -655,3 +655,82 @@ async fn only_a_step_up_denial_asks_for_mfa() {
     let r = e.svc.run(&no_mfa, e.server, &rw, mkdir, Audit::Record).await;
     assert!(matches!(r, Err(FileError::StepUp(_))), "{r:?}");
 }
+
+/// Places every entity under the platform (enough for a platform binding).
+#[derive(Debug)]
+struct Flat;
+
+#[async_trait]
+impl forge_core::ports::ResourceResolver for Flat {
+    async fn resolve(&self, entity: &EntityRef) -> DomainResult<ResourceRef> {
+        Ok(ResourceRef::new(entity.clone(), vec![]))
+    }
+}
+
+/// D-284: a grant whose owner is disabled cannot sign in or act, and
+/// disabling revokes the owner's grants and closes their sessions.
+#[tokio::test]
+async fn a_disabled_owners_grant_is_refused_and_revoked() {
+    use forge_core::permissions::PrincipalLiveness;
+
+    let e = env("linux");
+    let engine = Arc::new(forge_authz::PolicyEngine::new().unwrap());
+    let authz = Arc::new(forge_authz::CedarAuthorizer::new(engine.clone(), Arc::new(Flat)));
+    let svc = FileService::new(
+        e.repo.clone(),
+        Arc::new(Servers(e.svc.server(e.server).await.unwrap())),
+        authz,
+        e.audits.clone(),
+        e.node.clone(),
+        Arc::new(ManualClock::new(Timestamp(1000))),
+    )
+    .with_grants(Arc::new(Grants::default()), 24);
+    let rw = approve(&e, false);
+    let alice_id = UserId::new();
+    let binding = RoleBinding {
+        id: RoleBindingId::new(),
+        user_id: alice_id,
+        role: Role::PlatformAdmin,
+        scope: EntityRef::platform(),
+        created_at: Timestamp(0),
+    };
+    engine.link_binding(&binding).unwrap();
+    let alice = Actor::user(Principal::User(alice_id), AuthzContext { mfa: true });
+    let req = NewGrant {
+        name: "vendor".into(),
+        roots: vec![rw.clone()],
+        write: false,
+        delete: false,
+        expires_in_minutes: 60,
+        never_expires: false,
+        allowed_ips: vec![],
+        max_sessions: 1,
+        bandwidth_kbps: None,
+        transfer_limit: None,
+    };
+    let issued = svc.create_grant(&alice, e.server, req).await.unwrap();
+    let id = issued.grant.id.clone();
+    let g = svc.authenticate(&id, &issued.token, None).await.unwrap();
+    assert!(svc.grant_is_active(&id).await);
+
+    // Disabled: the open session's next operation, the liveness check and a
+    // new login are all refused.
+    engine.deactivate(alice_id);
+    assert!(svc.run(&g, e.server, &rw, list("/"), Audit::Record).await.is_err());
+    assert!(!svc.grant_is_active(&id).await);
+    assert!(matches!(svc.authenticate(&id, &issued.token, None).await, Err(FileError::Denied(_))));
+
+    // Revoking closes open sessions and is audited; a second run finds none.
+    let mut drops = svc.subscribe_grant_drops();
+    let admin = Actor::user(Principal::User(UserId::new()), AuthzContext { mfa: true });
+    assert_eq!(svc.revoke_grants_of(&Principal::User(alice_id), &admin).await.unwrap(), 1);
+    assert_eq!(drops.try_recv().ok().as_deref(), Some(id.as_str()));
+    assert!(
+        e.audits.0.lock().unwrap().iter().any(|a| a.action == "file.grant.revoke" && a.details["grant"] == json!(id))
+    );
+    assert_eq!(svc.revoke_grants_of(&Principal::User(alice_id), &admin).await.unwrap(), 0);
+
+    // Enabled again: the grant stays revoked.
+    engine.reactivate(alice_id);
+    assert!(!svc.grant_is_active(&id).await);
+}

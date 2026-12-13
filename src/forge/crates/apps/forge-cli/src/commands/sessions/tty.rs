@@ -1,5 +1,6 @@
 //! The local terminal: raw mode, its size and the keyboard input task.
 
+#[cfg(not(windows))]
 use tokio::io::AsyncReadExt;
 
 use crate::error::{CliError, Exit, Result};
@@ -81,7 +82,7 @@ pub(super) fn spawn_input() -> tokio::sync::mpsc::Receiver<Input> {
 
             loop {
                 let msg = match read() {
-                    Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => match keys::encode(&k) {
+                    Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => match super::keys::encode(&k) {
                         Some(b) => Input::Bytes(b),
                         None => continue,
                     },

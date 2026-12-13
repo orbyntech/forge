@@ -7,6 +7,7 @@
 //! Queries are written in the common subset of both dialects: `$n`
 //! placeholders, `TEXT`/`BIGINT` columns, `ON CONFLICT`, and `RETURNING`.
 
+mod alert_stats;
 mod alerts;
 mod approvals;
 mod audit;
@@ -15,6 +16,7 @@ mod cluster_profiles;
 mod clusters;
 mod connectors;
 mod deploy;
+mod deploy_feed;
 mod docker;
 mod fabrics;
 mod files;
@@ -47,6 +49,7 @@ mod swarm;
 mod tags;
 mod tenancy;
 mod tunnels;
+mod user_delete;
 mod vault;
 mod webhooks;
 
@@ -58,6 +61,7 @@ use sqlx::any::{AnyPoolOptions, install_default_drivers};
 use sqlx::{AnyPool, Executor};
 
 pub use sqlx::AnyPool as Pool;
+pub use user_delete::handled_user_references;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 static DRIVERS: Once = Once::new();

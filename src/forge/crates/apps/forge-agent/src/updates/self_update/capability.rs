@@ -1,7 +1,10 @@
 //! What this host allows of a self-update.
 
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
 use super::*;
 
 /// Folder of the installed binaries.

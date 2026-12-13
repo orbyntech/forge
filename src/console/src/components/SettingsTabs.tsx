@@ -1,27 +1,29 @@
-import { Link, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { BarChart3, CircleArrowUp, PlugZap, Server } from "lucide-react";
+
+import { type Capability, useMyCapabilities } from "../api/access";
 
 const TABS = [
-  { to: "/settings", label: "Server" },
-  { to: "/settings/analytics", label: "Analytics" },
-  { to: "/settings/registries", label: "Registries" },
-] as const;
+  { to: "/settings", label: "Server", icon: Server, cap: "platform_settings" },
+  { to: "/settings/analytics", label: "Analytics", icon: BarChart3, cap: "platform_settings" },
+  { to: "/admin/updates", label: "Updates", icon: CircleArrowUp, cap: "forge_updates" },
+  { to: "/plugins", label: "Plugins", icon: PlugZap, cap: "plugins" },
+] as const satisfies readonly { to: string; label: string; icon: unknown; cap: Capability }[];
 
-/** Tabs between the server-level settings pages under Administration → Settings. */
+/** Tabs between the server-wide settings pages (mockup settings.html); a tab the caller may not open is left out. */
 export function SettingsTabs() {
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const navigate = useNavigate();
+  const caps = useMyCapabilities().data;
   return (
-    <nav aria-label="Settings sections" className="mb-4 flex gap-1 border-b border-line text-sm-dense">
-      {TABS.map((t) => {
+    <nav className="tabs" aria-label="Settings sections">
+      {TABS.filter((t) => !caps || caps[t.cap]).map((t) => {
         const active = path === t.to;
         return (
-          <Link
-            key={t.to}
-            to={t.to}
-            aria-current={active ? "page" : undefined}
-            className={`-mb-px border-b-2 px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-accent ${active ? "border-accent font-medium text-fg" : "border-transparent text-muted hover:text-fg"}`}
-          >
+          <button key={t.to} type="button" aria-current={active ? "page" : undefined} className={active ? "on" : ""} onClick={() => void navigate({ to: t.to })}>
+            <t.icon className="i" />
             {t.label}
-          </Link>
+          </button>
         );
       })}
     </nav>

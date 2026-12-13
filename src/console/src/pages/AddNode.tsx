@@ -1,4 +1,3 @@
-import * as Tabs from "@radix-ui/react-tabs";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -21,6 +20,8 @@ import {
 import type { HostKey } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { useForm } from "../lib/useForm";
+import { useCrumbs } from "../app/crumbs";
+import { Card, PageHead, TabBar } from "../components/ui/forge";
 import { TokenConsole } from "../components/Console";
 import { JobDetail } from "../components/JobsDrawer";
 import { type AssistedForm, CredentialHandling, HostKeyStep, HostStep, LoginStep, MfaRequired } from "../components/onboarding/AssistedSteps";
@@ -30,8 +31,6 @@ import {
   CopyButton,
   Field,
   Input,
-  PageHeader,
-  Panel,
 } from "../components/ui";
 
 /** Assisted onboarding: probe → confirm host key → credential → live job. */
@@ -379,42 +378,32 @@ function Manual({ initialCluster }: { initialCluster: string }) {
   );
 }
 
+/** Add a node: assisted over SSH, or the one-line installer. `?cluster=` preselects the cluster. */
 export function AddNode() {
-  const initialCluster =
-    new URLSearchParams(location.search).get("cluster") ?? "";
-  const tab =
-    "rounded-md px-3 py-1.5 text-muted data-[state=active]:bg-panel data-[state=active]:font-medium data-[state=active]:text-accent data-[state=active]:shadow-sm";
+  useCrumbs([{ label: "Nodes", to: "/nodes" }, { label: "Add a node" }]);
+  const initialCluster = new URLSearchParams(location.search).get("cluster") ?? "";
+  const [method, setMethod] = useState<"assisted" | "manual">("assisted");
   return (
     <>
-      <PageHeader
-        eyebrow="Infrastructure / Nodes"
+      <PageHead
         title="Add a node"
-        description="Bring a Windows or Linux machine under management. Forge installs its agent; from then on the agent manages the node."
+        sub="Bring a Windows or Linux machine under management. Forge installs its agent; from then on the agent manages the node."
+        info={
+          <p>
+            <b>Assisted</b>: Forge logs in over SSH once, installs the agent and forgets the credential. <b>Manual</b>: run the one-line installer with a single-use token on the machine yourself.
+          </p>
+        }
       />
-      <Panel>
-        <Tabs.Root defaultValue="assisted">
-          <Tabs.List
-            className="m-4 inline-flex gap-1 rounded-lg bg-panel-2 p-1"
-            aria-label="Onboarding method"
-          >
-            <Tabs.Trigger value="assisted" className={tab}>
-              <Wand2 className="mr-1.5 inline size-4" /> Assisted (SSH login)
-            </Tabs.Trigger>
-            <Tabs.Trigger value="manual" className={tab}>
-              <Terminal className="mr-1.5 inline size-4" /> Manual (one-line
-              installer)
-            </Tabs.Trigger>
-          </Tabs.List>
-          <div className="border-t border-line p-5">
-            <Tabs.Content value="assisted">
-              <Assisted initialCluster={initialCluster} />
-            </Tabs.Content>
-            <Tabs.Content value="manual">
-              <Manual initialCluster={initialCluster} />
-            </Tabs.Content>
-          </div>
-        </Tabs.Root>
-      </Panel>
+      <TabBar
+        tabs={[
+          { id: "assisted", label: "Assisted (SSH login)", icon: <Wand2 className="i" /> },
+          { id: "manual", label: "Manual (one-line installer)", icon: <Terminal className="i" /> },
+        ]}
+        value={method}
+        onChange={setMethod}
+        label="Onboarding method"
+      />
+      <Card className="mt">{method === "assisted" ? <Assisted initialCluster={initialCluster} /> : <Manual initialCluster={initialCluster} />}</Card>
     </>
   );
 }

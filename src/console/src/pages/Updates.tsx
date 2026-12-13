@@ -5,7 +5,9 @@ import { useMemo, useState } from "react";
 import { useServices, useApplyUpdate, useCheckUpdates, usePackageUpdates, useServers, useUpdatePolicy } from "../api/hooks";
 import type { UpdateKind, UpdateRow } from "../api/types";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, Empty, ErrorNote, Modal, Mono, PageHeader, Panel, Select, Skeleton, Table, Td, ago } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, Modal, Mono, Select, Skeleton, Table, Td, ago } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { Card, PageHead } from "../components/ui/forge";
 import { FilterBar } from "../components/filters/FilterBar";
 import type { UpdatesSearch } from "../app/router";
 import { csv, one, toCsv } from "../lib/search";
@@ -45,6 +47,7 @@ function Lifecycle({ r }: { r: UpdateRow }) {
 
 /** Installed packages from package repositories, and the updates their nodes offer. */
 export function Updates() {
+  useCrumbs([{ label: "Applications", to: "/apps" }, { label: "Package updates" }]);
   const rows = usePackageUpdates();
   const nodes = useServers().data ?? [];
   const appsQ = useServices();
@@ -102,10 +105,9 @@ export function Updates() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Packages"
+      <PageHead
         title="Package updates"
-        description="Updates for packages installed on your nodes, from each node's own package repositories (apt, dnf). Vendor release lines show which versions are LTS, latest or near end of life. Forge and its agents update under Administration → Forge updates."
+        sub="Updates for packages installed on your nodes, from each node's own package repositories (apt, dnf). Vendor release lines show which versions are LTS, latest or near end of life. Forge and its agents update under Administration → Forge updates."
         actions={
           <Button onClick={runCheck} disabled={check.isPending}>
             <RefreshCw className={`size-4 ${check.isPending ? "animate-spin" : ""}`} /> Check now
@@ -141,7 +143,7 @@ export function Updates() {
         ]}
         onClear={() => patch({ q: undefined, kind: undefined, node: undefined })}
       />
-      <Panel title={show === "updates" ? `${list.length} update${list.length === 1 ? "" : "s"}` : `${list.length} package${list.length === 1 ? "" : "s"}`}>
+      <Card flush title={show === "updates" ? `${list.length} update${list.length === 1 ? "" : "s"}` : `${list.length} package${list.length === 1 ? "" : "s"}`}>
         <ErrorNote error={rows.error} />
         {rows.isLoading ? (
           <Skeleton />
@@ -231,7 +233,7 @@ export function Updates() {
             })}
           </Table>
         )}
-      </Panel>
+      </Card>
 
       {confirm && (
         <Modal open onOpenChange={(o) => !o && setConfirm(undefined)} title={`Update ${confirm.name} on ${host(confirm.server_id)}?`}>

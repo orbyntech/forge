@@ -1,6 +1,6 @@
 ---
 title: forge jobs
-description: List, inspect, wait for, follow and cancel Forge's durable jobs from the command line.
+description: List, inspect, wait for, follow, cancel and retry Forge's durable jobs from the command line.
 sidebar:
   order: 6
 ---
@@ -22,9 +22,10 @@ the ids. A job's `status` is `queued`, `running`, `succeeded`, `failed` or
 | --- | --- | --- | --- |
 | `list`, `get`, `steps`, `wait`, `watch` | `view` | the job | no |
 | `cancel` | `job.cancel` | the job | no |
+| `retry` | `job.retry`, and what starting that kind of job needs | the job, and the job's resource | no |
 
-`job.cancel` is in the `platform_admin`, `workspace_admin` and `operator`
-roles. See the [Cedar schema](/docs/reference/cedar-schema/).
+`job.cancel` and `job.retry` are in the `platform_admin`, `workspace_admin`
+and `operator` roles. See the [Cedar schema](/docs/reference/cedar-schema/).
 
 ## Commands
 
@@ -36,6 +37,7 @@ roles. See the [Cedar schema](/docs/reference/cedar-schema/).
 | [`forge jobs wait`](#forge-jobs-wait) | Waits until a job finishes, then prints it |
 | [`forge jobs watch`](#forge-jobs-watch) | Follows a job's steps and live output until it finishes |
 | [`forge jobs cancel`](#forge-jobs-cancel) | Asks a queued or running job to stop |
+| [`forge jobs retry`](#forge-jobs-retry) | Runs a failed or cancelled job again as a new job |
 
 ### forge jobs list
 
@@ -54,13 +56,19 @@ forge jobs list [OPTIONS]
 | --- | --- | --- | --- | --- | --- |
 | `--status <STATUS>` | enum: `queued`, `running`, `succeeded`, `failed`, `cancelled` | all | no | Only jobs with this status | `--status failed` |
 | `--workspace <WORKSPACE>` | workspace id | none | no | Only this workspace's jobs | `--workspace <workspace-id>` |
+| `--kind <KIND>` | string, exact | none | no | Only jobs of this kind | `--kind agent.command` |
+| `--resource <RESOURCE>` | entity reference, `<kind>:<id>` | none | no | Only jobs on this resource | `--resource server:<node-id>` |
+| `--principal <PRINCIPAL>` | `user:<id>` | none | no | Only jobs started by this user | `--principal user:<user-id>` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only jobs created at or after this time. A duration counts back from now | `--since 1d` |
+| `--before <MS>` | integer, epoch milliseconds | none | no | Only jobs created before this time: a cursor, the `created_at` of the last row you have | `--before 1794590525506` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
 | `--all` | flag | off | no | Every row on one page (same as `--limit 0`). Cannot be combined with `--page` | `--all` |
 
-The server applies its limit before it leaves out jobs you cannot see, so
-a page can have fewer rows than `--limit`. With `--all` the CLI asks for at
-most 10,000 jobs.
+The server returns at most 500 jobs per request; the CLI follows the
+`created_at` cursor until the page is covered. The server fills each of its
+pages with jobs you can see, reading further when it leaves some out. With
+`--all` the CLI asks for at most 10,000 jobs.
 
 **Examples**
 
@@ -69,6 +77,10 @@ most 10,000 jobs.
 forge jobs list
 # The last 10 failed jobs
 forge jobs list --status failed --limit 10
+# Failed rollouts of the last day on one service
+forge jobs list --status failed --kind deploy.rollout --resource service:<service-id> --since 1d
+# Jobs one user started this week
+forge jobs list --principal user:<user-id> --since 7d
 # Ids and errors of failed jobs, for a script
 forge -o json jobs list --status failed | jq -r '.result[] | "\(.id) \(.last_error)"'
 ```
@@ -110,7 +122,8 @@ fields.
 }
 ```
 
-Exit codes: `0` success; `2` an unknown `--status`; `3` not signed in.
+Exit codes: `0` success; `2` an unknown `--status`, a bad `--since`, or a
+`--resource` or `--principal` the server cannot read; `3` not signed in.
 
 **See also**: [`forge jobs get`](#forge-jobs-get),
 [Durable jobs](/docs/concepts/jobs/).
@@ -415,3 +428,59 @@ no `job.cancel`; `6` no such job; `7` the job already finished.
 
 **See also**: [`forge jobs get`](#forge-jobs-get),
 [Durable jobs](/docs/concepts/jobs/).
+
+### forge jobs retry
+
+Runs a failed or cancelled job again. Forge queues a new job with the same
+kind, resource, payload and attempt budget, started by you; the old job stays
+as it was. Prints the new job. Needs `job.retry` on the job, and whatever
+starting that kind of job needs. A job someone else started also needs
+`workspace.manage` on its workspace. Only kinds that are safe to run again
+as stored can be retried (`diagnostics.sleep`, `docker.endpoint.enable`,
+`docker.endpoint.disable`), and only within 7 days of finishing; for any
+other kind, start the change again where it was made (a deploy, a rollout,
+an install), so its checks run now.
+
+**Synopsis**
+
+```text
+forge jobs retry [OPTIONS] <JOB>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<job>` | job id | — | yes | The failed or cancelled job | `01900000-0000-7000-8000-000000000008` |
+
+:::caution
+The new job runs the same payload as the old one. If the old job did part of
+its work before it failed, check what it left behind before you retry it.
+:::
+
+**Examples**
+
+```sh
+# Retry a failed job and follow the new one
+NEW=$(forge -o json jobs retry <job-id> | jq -r .result.id)
+forge jobs watch "$NEW"
+```
+
+**Output**
+
+```text
+ID                                    KIND           STATUS  STEP  ERROR
+01900000-0000-7000-8000-000000000021  agent.command  queued  0     -
+```
+
+With `-o json`, `result` is the new job, as in
+[`forge jobs get`](#forge-jobs-get). Shape from the server's schema; not
+captured on a live system.
+
+Exit codes: `0` the new job is queued; `3` not signed in; `4` no `job.retry`
+on the job, no right to start that kind of job, or someone else's job without
+`workspace.manage`; `6` no such job; `7` the job is not failed or cancelled,
+finished more than 7 days ago, or is of a kind that cannot be retried.
+
+**See also**: [`forge jobs watch`](#forge-jobs-watch),
+[Durable jobs](/docs/concepts/jobs/#running-a-job-again).

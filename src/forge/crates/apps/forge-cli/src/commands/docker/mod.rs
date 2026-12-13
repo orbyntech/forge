@@ -1,5 +1,6 @@
 //! `forge docker`: a node's Docker containers, images, volumes and networks.
 
+mod fleet;
 mod resources;
 mod resources_run;
 mod run;

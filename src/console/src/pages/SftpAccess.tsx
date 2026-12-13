@@ -4,10 +4,13 @@ import { useState } from "react";
 import { useFleetGrants } from "../api/files";
 import { GrantList } from "../components/files/GrantList";
 import { QueryState } from "../components/QueryState";
-import { Empty, PageHeader, SearchInput, Select } from "../components/ui";
+import { Empty, SearchInput, Select } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { PageHead } from "../components/ui/forge";
 
 /** Every temporary SFTP access the caller may see, across nodes. */
 export function SftpAccess() {
+  useCrumbs([{ label: "Tunnels & SFTP", to: "/admin/tunnels" }, { label: "SFTP access" }]);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [server, setServer] = useState("");
@@ -23,9 +26,9 @@ export function SftpAccess() {
 
   return (
     <div className="grid gap-4">
-      <PageHeader
+      <PageHead
         title="SFTP access"
-        description="Temporary SFTP access on every node you may see. Edit folders, permissions, restrictions and expiry, reset passwords or revoke access. Issue new access from a node's Files tab."
+        sub="Temporary SFTP access on every node you may see. Edit folders, permissions, restrictions and expiry, reset passwords or revoke access. Issue new access from a node's Files tab."
       />
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-64">

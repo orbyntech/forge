@@ -102,6 +102,13 @@ impl CedarAuthorizer {
                 "authorization denied"
             );
 
+            if decision.reasons.iter().any(|r| r == crate::INACTIVE_GUARD) {
+                return Err(DomainError::Denied(format!(
+                    "{} on {}: the account is disabled or deleted",
+                    request.action, request.resource
+                )));
+            }
+
             if decision.reasons.iter().any(|r| r == MFA_GUARD) {
                 // The role allows it; only the step-up is missing. Say so,
                 // so clients can ask for a code instead of showing a denial.

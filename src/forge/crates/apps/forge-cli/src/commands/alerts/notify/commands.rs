@@ -293,4 +293,10 @@ pub enum DeliveriesCmd {
         /// The delivery (id).
         id: String,
     },
+    /// Send a failed delivery again: queues a new delivery for the same
+    /// alarm event, policy and channel, and prints it.
+    Retry {
+        /// The failed delivery (id).
+        id: String,
+    },
 }

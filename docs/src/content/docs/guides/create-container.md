@@ -62,7 +62,7 @@ stack** to manage it.
 - The container appears in the node's **Docker → Containers** tab under **stacks**,
   and in the stack list (`/stacks`) as a stack of kind `container`, with state
   `running`.
-- **Operations → Audit log** shows `stack.create` and `stack.deploy`.
+- **Observe → Audit log** shows `stack.create` and `stack.deploy`.
 
 ## Troubleshooting
 

@@ -41,6 +41,8 @@ pub struct HealthArea {
     pub rules: Arc<AlertRules>,
     /// Alarms as operators handle them.
     pub alarms: Arc<Alarms>,
+    /// Alarm and delivery counts for the alerts overview.
+    pub stats: Arc<forge_alerts::stats::AlertStats>,
     /// The stored observations (D-085).
     pub observations: Arc<dyn ObservationQuery>,
     /// Health check reports in, health policies out to the nodes (D-085).

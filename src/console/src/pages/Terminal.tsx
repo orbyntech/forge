@@ -4,15 +4,18 @@ import { ExternalLink, SquareTerminal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useClusters, useMe, useServers } from "../api/hooks";
+import { useCrumbs } from "../app/crumbs";
 import { isShell, useTerminals } from "../app/terminals";
+import { PageHead } from "../components/ui/forge";
 import { Pager, usePaged } from "../components/Pager";
-import { Badge, Button, Empty, ErrorNote, Input, PageHeader, Panel, SearchInput, Skeleton, Status, Table, Td } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, Input, Panel, SearchInput, Skeleton, Status, Table, Td } from "../components/ui";
 
 /**
  * Terminal launcher. Sessions themselves live in the bottom panel (they keep
  * running while you navigate) or in pop-out windows.
  */
 export function TerminalPage() {
+  useCrumbs([{ label: "Terminal" }]);
   const search = useSearch({ from: "/terminal" });
   const navigate = useNavigate();
   const nodesQ = useServers();
@@ -41,10 +44,9 @@ export function TerminalPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Access"
+      <PageHead
         title="Terminal"
-        description="SSH into any node. Sessions open in the panel at the bottom and stay connected while you move around the console; pop one out into its own window when you need more room."
+        sub="SSH into any node. Sessions open in the panel at the bottom and stay connected while you move around the console; pop one out into its own window when you need more room."
       />
       <div className="grid gap-4 xl:grid-cols-12">
         <div className="xl:col-span-8">

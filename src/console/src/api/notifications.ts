@@ -127,14 +127,6 @@ export type DeliveryStatus =
   "pending" | "sending" | "sent" | "failed" | "cancelled" | "suppressed";
 export type DeliveryEvent =
   "fired" | "resolved" | "ended" | "reminder" | "test";
-export const DELIVERY_STATUSES: DeliveryStatus[] = [
-  "pending",
-  "sending",
-  "sent",
-  "failed",
-  "cancelled",
-  "suppressed",
-];
 
 export interface Delivery {
   id: string;
@@ -183,7 +175,7 @@ export interface Attempt {
 /** A delivery with its attempts (`attempts` is the list here, not the count). */
 export type DeliveryView = Omit<Delivery, "attempts"> & { attempts: Attempt[] };
 
-export interface DeliveryFilter {
+interface DeliveryFilter {
   alarm?: string;
   channel?: string;
   status?: DeliveryStatus;
@@ -494,4 +486,11 @@ export const useDeletePolicy = () =>
     (id: string) =>
       api<void>("DELETE", `/api/v1/notification-policies/${enc(id)}`),
     policyKeys,
+  );
+
+/** Re-queues a failed delivery; the dispatch loop picks it up within seconds. */
+export const useRetryDelivery = () =>
+  useAction(
+    (id: string) => post<unknown>(`/api/v1/notification-deliveries/${enc(id)}/retry`),
+    [notificationKeys.deliveries],
   );

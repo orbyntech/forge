@@ -27,6 +27,7 @@ use super::*;
 
 mod email;
 mod people;
+mod retry;
 mod silence;
 
 const SEC: i64 = 1000;

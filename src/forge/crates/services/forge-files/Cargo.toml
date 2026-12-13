@@ -22,6 +22,8 @@ tokio.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+# The real policy engine, for the disabled-owner tests (D-284).
+forge-authz.workspace = true
 
 [lints]
 workspace = true

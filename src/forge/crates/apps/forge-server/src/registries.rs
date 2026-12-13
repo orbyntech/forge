@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use forge_catalog::swarm::RegistryAuth;
 use forge_core::registries::{
-    Registry, RegistryAccess, RegistryAuthHeader, RegistryKind, RegistryRepository, image_host, normalize_host,
+    Registry, RegistryAccess, RegistryAuthHeader, RegistryCheck, RegistryKind, RegistryLogin, RegistryRepository,
+    image_host, normalize_host,
 };
 use forge_core::{Clock, DomainError, DomainResult, Principal, RegistryId, WorkspaceId};
 use forge_secrets::Envelope;
@@ -31,7 +32,14 @@ pub struct RegistryService {
     pub repo: Arc<dyn RegistryRepository>,
     pub envelope: Envelope,
     pub clock: Arc<dyn Clock>,
+    /// Signs in to a registry for `test`.
+    pub login: Arc<dyn RegistryLogin>,
+    /// One sign-in check per registry per [`TEST_COOLDOWN`], in memory.
+    pub test_cooldown: forge_identity::once_per_window::OncePerWindow,
 }
+
+/// The shortest time between two sign-in checks of one registry.
+pub const TEST_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The secret is bound to the registry, its workspace and its host: a row
 /// moved to another host (in the database) cannot open it.
@@ -93,6 +101,8 @@ impl RegistryService {
             created_by: by.clone(),
             created_at: now,
             updated_at: now,
+            last_status: None,
+            last_checked: None,
         };
         r.secret_sealed = self.envelope.seal(secret.as_bytes(), &aad(&r)).map_err(DomainError::internal)?;
         self.repo.create_registry(&r).await?;
@@ -130,6 +140,26 @@ impl RegistryService {
         self.repo.update_registry(&r).await?;
 
         Ok(r)
+    }
+
+    /// Whether registry `id` may be checked now: the first check in
+    /// [`TEST_COOLDOWN`]. Takes the slot when it answers yes.
+    pub fn test_slot(&self, id: RegistryId) -> bool {
+        self.test_cooldown.first(&id.to_string(), self.clock.now())
+    }
+
+    /// Signs in to registry `id` with its stored credential from the server
+    /// and records the outcome on the registry. The secret is opened for the
+    /// check only and never returned.
+    pub async fn test(&self, id: RegistryId) -> DomainResult<RegistryCheck> {
+        let r = self.get(id).await?;
+        let secret = self.envelope.open(&r.secret_sealed, &aad(&r)).map_err(DomainError::internal)?;
+        let secret = String::from_utf8(secret).map_err(DomainError::internal)?;
+        let (status, message) = self.login.login(&r.host, &r.username, &secret).await;
+        let checked_at = self.clock.now();
+        self.repo.record_registry_check(id, status, checked_at).await?;
+
+        Ok(RegistryCheck { ok: status == forge_core::registries::RegistryCheckStatus::Ok, status, message, checked_at })
     }
 
     pub async fn delete(&self, id: RegistryId) -> DomainResult<()> {

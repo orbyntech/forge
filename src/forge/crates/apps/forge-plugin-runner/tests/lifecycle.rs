@@ -71,6 +71,7 @@ impl AuditRecorder for MemAudit {
             workspace_id: e.workspace_id,
             outcome: e.outcome,
             details: e.details,
+            source_ip: e.source_ip,
             prev_hash: String::new(),
             hash: String::new(),
             signature: String::new(),

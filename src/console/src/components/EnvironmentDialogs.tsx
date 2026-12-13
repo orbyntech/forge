@@ -1,6 +1,6 @@
 /**
- * Dialogs for environments, used by the Project Explorer and the new-service
- * form. An environment always lives in one cluster (D-056) and belongs to one
+ * Drawers for environments, used by the project and environment pages and
+ * the new-service form. An environment always lives in one cluster (D-056) and belongs to one
  * project: creating one needs both, moving one needs a target cluster.
  *
  * Each dialog mounts its form only while open, so the initial state is the
@@ -11,9 +11,10 @@ import { useState } from "react";
 
 import { useClusters, useCreateEnvironment, useDeleteEnvironment, useMoveEnvironment, useProjects, useRenameEnvironment, useSetEnvironmentProject } from "../api/hooks";
 import type { Environment } from "../api/types";
+import { usePromoteEnvironment } from "../api/workloads";
 import { errorText, useToast } from "../app/toast";
 import { InlineError, ProjectForm, conflict } from "./ProjectDialogs";
-import { Button, Confirm, Field, Input, Modal, Select } from "./ui";
+import { Button, Confirm, Drawer, Field, Input, Select } from "./ui";
 
 /** Old → new, as one line (cluster or project moves). */
 function FromTo({ from, to }: { from?: string; to?: string }) {
@@ -46,7 +47,7 @@ function Actions({ onCancel, busy, disabled, label }: { onCancel: () => void; bu
 
 // ------------------------------------------------------------------ new
 
-export interface NewEnvironmentProps {
+interface NewEnvironmentProps {
   onClose: () => void;
   /** Preselects a cluster; with `fixedCluster` it is shown read-only. */
   clusterId?: string;
@@ -58,11 +59,11 @@ export interface NewEnvironmentProps {
 }
 
 /** New environment. Offers an inline **New project** when none fits. Render it only while open. */
-export function NewEnvironmentModal(props: NewEnvironmentProps) {
+export function NewEnvironmentDrawer(props: NewEnvironmentProps) {
   return (
-    <Modal open onOpenChange={(o) => !o && props.onClose()} title="New environment" description="A stage of one project, such as test, staging or prod. It lives in one cluster.">
+    <Drawer open onOpenChange={(o) => !o && props.onClose()} title="New environment" sub="A stage of one project, such as test, staging or prod. It lives in one cluster.">
       <NewEnvironmentForm {...props} />
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -70,8 +71,9 @@ function NewEnvironmentForm({ onClose, clusterId, fixedCluster, projectId, fixed
   const clusters = useClusters().data ?? [];
   const projects = useProjects().data ?? [];
   const create = useCreateEnvironment();
+  const promote = usePromoteEnvironment();
   const toast = useToast();
-  const [form, setForm] = useState({ name: "", cluster: clusterId ?? "", project: projectId ?? "", protected: false, newProject: false, err: "" });
+  const [form, setForm] = useState({ name: "", cluster: clusterId ?? "", project: projectId ?? "", protected: false, copyFrom: "", newProject: false, err: "" });
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, err: "", ...patch }));
   const target = clusters.find((c) => c.id === form.cluster);
   const project = projects.find((g) => g.id === form.project);
@@ -98,7 +100,14 @@ function NewEnvironmentForm({ onClose, clusterId, fixedCluster, projectId, fixed
             onSuccess: (n) => {
               toast(`Environment “${n?.name ?? form.name}” created in ${project?.name ?? "the project"}`);
               onClose();
-              if (n && typeof n === "object" && typeof n.id === "string") onCreated?.(n);
+              if (!n || typeof n !== "object" || typeof n.id !== "string") return;
+              onCreated?.(n);
+              // Copying services is a promote from the source onto the new, empty environment.
+              if (form.copyFrom)
+                promote.mutate(
+                  { id: n.id, from: form.copyFrom, dry_run: false },
+                  { onSuccess: (r) => toast(`Copying ${r.plan.changes.length} service${r.plan.changes.length === 1 ? "" : "s"} into ${n.name}`), onError: (e) => toast(`Services not copied: ${errorText(e)}`, "error") },
+                );
             },
             onError: (e) => set({ err: conflict(e) ? "Name already used in this cluster." : errorText(e) }),
           },
@@ -143,11 +152,23 @@ function NewEnvironmentForm({ onClose, clusterId, fixedCluster, projectId, fixed
           </Select>
         )}
       </Field>
+      {project && project.environments.length > 0 && (
+        <Field label="Copy services from" hint="Optional: the new environment starts with the same service definitions (a promote, run as a job).">
+          <Select aria-label="Copy services from" value={form.copyFrom} onChange={(e) => set({ copyFrom: e.target.value })}>
+            <option value="">Nothing: start empty</option>
+            {project.environments.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5" checked={form.protected} onChange={(e) => set({ protected: e.target.checked })} />
         <span>
           <span className="text-sm-dense font-medium">Protected</span>
-          <span className="block text-xs text-muted">For production: stricter guardrails on changes.</span>
+          <span className="block text-xs text-muted">Marks the environment as production. Turning protection off later asks for MFA.</span>
         </span>
       </label>
       <InlineError text={form.err} />
@@ -159,11 +180,11 @@ function NewEnvironmentForm({ onClose, clusterId, fixedCluster, projectId, fixed
 // ------------------------------------------------------------------ move to cluster
 
 /** Move an environment, with its services, into another cluster. Render it only while open. */
-export function MoveEnvironmentModal({ env, onClose }: { env: Environment; onClose: () => void }) {
+export function MoveEnvironmentDrawer({ env, onClose }: { env: Environment; onClose: () => void }) {
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title={`Move “${env.name}” to a cluster`}>
+    <Drawer open onOpenChange={(o) => !o && onClose()} title={`Move “${env.name}” to a cluster`}>
       <MoveForm env={env} onClose={onClose} />
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -223,11 +244,11 @@ function MoveForm({ env, onClose }: { env: Environment; onClose: () => void }) {
 // ------------------------------------------------------------------ rename
 
 /** Rename an environment. The cluster, project and services stay as they are. Render it only while open. */
-export function RenameEnvironmentModal({ env, onClose }: { env: Environment; onClose: () => void }) {
+export function RenameEnvironmentDrawer({ env, onClose }: { env: Environment; onClose: () => void }) {
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title={`Rename “${env.name}”`} description="Only the label changes. Services keep their ids and stay where they are.">
+    <Drawer open onOpenChange={(o) => !o && onClose()} title={`Rename ${env.name}`} sub="Only the label changes. Services keep their ids and stay where they are.">
       <RenameForm env={env} onClose={onClose} />
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -265,11 +286,11 @@ function RenameForm({ env, onClose }: { env: Environment; onClose: () => void })
 // ------------------------------------------------------------------ move to project
 
 /** Attach an environment to a project, or move it to another one. Render it only while open. */
-export function SetProjectModal({ env, onClose }: { env: Environment; onClose: () => void }) {
+export function SetProjectDrawer({ env, onClose }: { env: Environment; onClose: () => void }) {
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title={env.project_id ? `Move “${env.name}” to another project` : `Attach “${env.name}” to a project`}>
+    <Drawer open onOpenChange={(o) => !o && onClose()} title={env.project_id ? `Move “${env.name}” to another project` : `Attach “${env.name}” to a project`}>
       <SetProjectForm env={env} onClose={onClose} />
-    </Modal>
+    </Drawer>
   );
 }
 

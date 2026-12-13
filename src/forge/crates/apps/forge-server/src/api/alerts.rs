@@ -260,9 +260,38 @@ pub struct AlarmQuery {
     #[serde(default)]
     #[schemars(with = "Option<String>")]
     pub server: Option<ServerId>,
+    /// Only alarms fired at or after this time (epoch ms).
+    #[serde(default)]
+    pub since: Option<i64>,
+    /// Only alarms fired before this time (epoch ms).
+    #[serde(default)]
+    pub until: Option<i64>,
+    /// Cursor: `<fired_at ms>:<alarm id>` of the last row of the previous
+    /// page, or a plain epoch ms (the same as `until`).
+    #[serde(default)]
+    pub before: Option<String>,
     /// 1–500, default 100.
     #[serde(default)]
     pub limit: Option<u32>,
+}
+
+/// A parsed alarm list cursor: a keyset position and/or an upper time bound.
+type AlarmCursor = (Option<(Timestamp, AlarmId)>, Option<Timestamp>);
+
+/// Reads an alarm list cursor: `<ms>:<id>` (a keyset position) or `<ms>`
+/// (a time bound, merged into `until`).
+fn alarm_cursor(before: &str) -> ApiResult<AlarmCursor> {
+    let bad = || ApiError::bad_request("before must be `<epoch ms>:<alarm id>` or `<epoch ms>`");
+
+    match before.split_once(':') {
+        Some((ms, id)) => {
+            let ms = ms.parse::<i64>().map_err(|_| bad())?;
+            let id = id.parse::<AlarmId>().map_err(|_| bad())?;
+
+            Ok((Some((Timestamp(ms), id)), None))
+        }
+        None => Ok((None, Some(Timestamp(before.parse::<i64>().map_err(|_| bad())?)))),
+    }
 }
 
 /// An alarm with the silence that holds its notifications back now.
@@ -321,12 +350,21 @@ pub async fn list_alarms(
     let ws = q.workspace.unwrap_or(default);
     caller.authorize(Action::AlertView, EntityRef::workspace(ws)).await?;
     let limit = q.limit.unwrap_or(100).clamp(1, 500);
+    let (before, until_cursor) = q.before.as_deref().map(alarm_cursor).transpose()?.unwrap_or((None, None));
+
+    let until = match (q.until.map(Timestamp), until_cursor) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+
     let mut filter = AlarmFilter {
         workspaces: Some(vec![ws]),
         active: q.active,
         rule: q.rule,
         resource: q.server.map(|s| EntityRef::new(EntityKind::Server, s)),
-        before: None,
+        since: q.since.map(Timestamp),
+        until,
+        before,
     };
 
     // The view filter runs after the query, so page on until the list is

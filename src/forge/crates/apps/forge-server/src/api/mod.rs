@@ -2,12 +2,15 @@
 
 mod access;
 pub(crate) mod agent_updates;
+mod alarm_stats;
 mod alerts;
 pub mod analytics_settings;
 mod app_health;
 pub(crate) mod approvals;
 pub(crate) mod areas;
 mod audit;
+mod audit_export;
+mod audit_value;
 pub(crate) mod cert_renewal;
 mod certificates;
 mod clusters;
@@ -15,13 +18,17 @@ pub(crate) mod connectors;
 mod console;
 mod container_telemetry;
 pub(crate) mod containers;
+mod delivery_retry;
+mod deployment_feed;
 pub mod deployments;
 pub(crate) mod device;
 mod docker;
 mod docker_resources;
+mod environments;
 mod events;
 pub(crate) mod fabric;
 mod files;
+mod fleet;
 mod hooks;
 pub(crate) mod idempotency;
 mod ingress;
@@ -71,6 +78,7 @@ mod tenancy;
 mod terminal;
 mod traffic;
 mod tunnels;
+mod users;
 pub(crate) mod vault;
 mod views;
 mod webhooks;
@@ -170,6 +178,8 @@ pub fn router(state: AppState) -> Router {
         .route("/me/capabilities", get(console::capabilities))
         .route("/me/log-signals", get(log_signals::list).post(log_signals::create))
         .route("/me/log-signals/{id}", put(log_signals::update).delete(log_signals::delete))
+        .route("/me/sessions", get(users::my_sessions))
+        .route("/me/sessions/{id}", delete(users::revoke_my_session))
         .route("/me/pins", get(pins::list))
         .route("/me/pins/order", put(pins::reorder))
         .route("/me/pins/{kind}/{id}", put(pins::add).delete(pins::remove))
@@ -192,10 +202,16 @@ pub fn router(state: AppState) -> Router {
         .route("/projects", get(projects::list).post(projects::create))
         .route("/projects/{id}", get(projects::get).put(projects::update).delete(projects::delete))
         .route("/environments", get(tenancy::list_environments).post(tenancy::create_environment))
-        .route("/environments/{id}", put(tenancy::rename_environment).delete(tenancy::delete_environment))
+        .route(
+            "/environments/{id}",
+            put(tenancy::rename_environment).patch(environments::update).delete(tenancy::delete_environment),
+        )
+        .route("/environments/{id}/promote", post(environments::promote))
+        .route("/environments/{id}/redeploy", post(environments::redeploy))
         .route("/environments/{id}/cluster", put(tenancy::set_environment_cluster))
         .route("/environments/{id}/project", put(tenancy::set_environment_project))
-        .route("/users", get(tenancy::list_users).post(tenancy::create_user))
+        .route("/users", get(users::list).post(tenancy::create_user))
+        .route("/users/{id}", patch(users::update).delete(users::delete))
         .route("/role-bindings", get(tenancy::list_bindings).post(tenancy::create_binding))
         .route("/role-bindings/{id}", delete(tenancy::delete_binding))
         // servers
@@ -209,7 +225,10 @@ pub fn router(state: AppState) -> Router {
         .route("/onboarding", get(nodes::onboarding_info))
         .route("/secrets", get(nodes::list_secrets))
         .route("/secrets/{id}", delete(nodes::delete_secret))
-        .route("/clusters/{id}", get(clusters::get).put(clusters::update).delete(clusters::delete))
+        .route(
+            "/clusters/{id}",
+            get(clusters::get).put(clusters::update).patch(clusters::patch).delete(clusters::delete),
+        )
         .route("/clusters/{id}/profile", get(ingress::get).put(ingress::put))
         .route("/clusters/{id}/swarm", get(swarm::get))
         .route("/registries", get(registries::list).post(registries::create))
@@ -220,6 +239,7 @@ pub fn router(state: AppState) -> Router {
         .route("/webhooks/{id}/rotate", post(webhooks::rotate))
         .route("/webhooks/{id}/deliveries", get(webhooks::deliveries))
         .route("/registries/{id}", put(registries::update).delete(registries::delete))
+        .route("/registries/{id}/test", post(registries::test))
         .route("/servers/{id}/docker/images", get(docker_resources::images))
         .route("/servers/{id}/docker/volumes", get(docker_resources::volumes))
         .route("/servers/{id}/docker/networks", get(docker_resources::networks))
@@ -260,6 +280,7 @@ pub fn router(state: AppState) -> Router {
         .route("/alert-subjects", get(alerts::list_subjects))
         .route("/alert-rule-templates", get(alerts::list_templates))
         .route("/alarms", get(alerts::list_alarms))
+        .route("/alarms/stats", get(alarm_stats::stats))
         .route("/alarms/{id}", get(alerts::get_alarm))
         .route("/alarms/{id}/acknowledge", post(alerts::acknowledge))
         .route("/alarms/{id}/unacknowledge", post(alerts::unacknowledge))
@@ -277,6 +298,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/notification-deliveries", get(notifications::list_deliveries))
         .route("/notification-deliveries/{id}", get(notifications::get_delivery))
+        .route("/notification-deliveries/{id}/retry", post(delivery_retry::retry))
         .route("/silences", get(silences::list_silences).post(silences::create_silence))
         .route("/silences/{id}", get(silences::get_silence))
         .route("/silences/{id}/extend", post(silences::extend_silence))
@@ -294,6 +316,9 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/containers", post(containers::run))
         .route("/servers/{id}/metrics", get(telemetry::metrics))
         .route("/metrics/latest", get(telemetry::latest))
+        .route("/metrics/history", get(fleet::history))
+        .route("/connectivity", get(fleet::connectivity))
+        .route("/docker/containers", get(fleet::containers))
         .route("/servers/{id}/history", get(telemetry::history))
         .route("/servers/{id}/report", get(telemetry::report))
         .route("/analytics/status", get(telemetry::analytics_status))
@@ -330,7 +355,8 @@ pub fn router(state: AppState) -> Router {
         .route("/services/{id}/swarm", get(swarm::service_get).post(swarm::service_action))
         .route("/services/{id}/swarm/logs", get(swarm::service_logs))
         // Releases and deployments (#73)
-        .route("/deployments", post(deployments::apply))
+        .route("/deployments", get(deployment_feed::list).post(deployments::apply))
+        .route("/deployments/stats", get(deployment_feed::stats))
         .route("/deployments/validate", post(deployments::validate))
         .route("/deployments/plan", post(deployments::plan))
         .route("/deployments/{id}", get(deployments::get))
@@ -417,9 +443,11 @@ pub fn router(state: AppState) -> Router {
         .route("/jobs/{id}/steps", get(jobs::steps))
         .route("/jobs/{id}/live", get(jobs::live))
         .route("/jobs/{id}/cancel", post(jobs::cancel))
+        .route("/jobs/{id}/retry", post(jobs::retry))
         // audit
         .route("/audit", get(audit::list))
         .route("/audit/page", get(audit::page))
+        .route("/audit/export", get(audit_export::export))
         .route("/audit/histogram", get(audit::histogram))
         .route("/audit/actions", get(audit::actions))
         .route("/audit/verify", get(audit::verify))

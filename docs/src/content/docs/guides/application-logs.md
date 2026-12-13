@@ -933,7 +933,7 @@ for every format's answer.
 
 ### 4. Read the logs
 
-1. Go to **Operations → Logs**, or select **Open log stream** on the
+1. Go to **Observe → Logs**, or select **Open log stream** on the
    service's page to open it filtered to that service.
 2. Open the **Service** filter, or keep **All services** to see every
    service you may read. Services are grouped by project, then environment,

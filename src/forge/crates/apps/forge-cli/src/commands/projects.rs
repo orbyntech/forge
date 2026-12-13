@@ -5,6 +5,7 @@
 
 use clap::Subcommand;
 use forge_api_types::project::{CreateProject, UpdateProject};
+use forge_core::model::ProjectColor;
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -22,6 +23,8 @@ const COLS: &[Col] = &[
     ("NAME", "/name"),
     ("ENVIRONMENTS", "/environment_names"),
     ("SERVICES", "/service_count"),
+    ("OWNER", "/owner"),
+    ("COLOR", "/color"),
     ("DESCRIPTION", "/description"),
 ];
 
@@ -46,8 +49,15 @@ pub enum ProjectsCmd {
         /// What the project is, for people (at most 500 characters).
         #[arg(long, default_value = "")]
         description: String,
+        /// Who owns it (a team or a person), free text up to 100 characters.
+        #[arg(long)]
+        owner: Option<String>,
+        /// Colour in the console: blue, teal, green, violet, indigo, orange, amber or red.
+        /// (`--color` is the global output-colour flag.)
+        #[arg(long, value_parser = parse_color)]
+        project_color: Option<ProjectColor>,
     },
-    /// Rename a project or change its description.
+    /// Rename a project or change its description, owner or colour.
     Update {
         /// The project (id or name).
         project: String,
@@ -57,6 +67,18 @@ pub enum ProjectsCmd {
         /// New description (an empty string clears it).
         #[arg(long)]
         description: Option<String>,
+        /// New owner (free text, up to 100 characters).
+        #[arg(long, conflicts_with = "clear_owner")]
+        owner: Option<String>,
+        /// Remove the owner.
+        #[arg(long)]
+        clear_owner: bool,
+        /// New colour: blue, teal, green, violet, indigo, orange, amber or red.
+        #[arg(long, value_parser = parse_color, conflicts_with = "clear_project_color")]
+        project_color: Option<ProjectColor>,
+        /// Remove the colour (the console then picks one from the name).
+        #[arg(long)]
+        clear_project_color: bool,
         /// Do not ask first (required with --non-interactive).
         #[arg(long)]
         yes: bool,
@@ -86,15 +108,25 @@ fn row(group: &Value) -> Value {
     r
 }
 
+/// A palette colour for `--project-color`.
+fn parse_color(s: &str) -> std::result::Result<ProjectColor, forge_core::DomainError> {
+    s.trim().to_ascii_lowercase().parse::<ProjectColor>()
+}
+
+/// `Some(None)` to clear, `Some(Some(v))` to set, `None` to leave alone.
+fn change<T>(value: Option<T>, clear: bool) -> Option<Option<T>> {
+    if clear { Some(None) } else { value.map(Some) }
+}
+
 /// The body of `forge projects update`: only the fields that were given.
-fn update_body(name: Option<&str>, description: Option<&str>) -> Result<Value> {
-    if name.is_none() && description.is_none() {
-        return Err(CliError::usage("pass --name and/or --description"));
+fn update_body(change: UpdateProject) -> Result<Value> {
+    if change == UpdateProject::default() {
+        return Err(CliError::usage(
+            "pass --name, --description, --owner, --clear-owner, --project-color and/or --clear-project-color",
+        ));
     }
 
-    let body = UpdateProject { name: name.map(str::to_owned), description: description.map(str::to_owned) };
-
-    Ok(serde_json::to_value(body)?)
+    Ok(serde_json::to_value(change)?)
 }
 
 async fn resolve(api: &mut Api, needle: &str) -> Result<Value> {
@@ -117,13 +149,27 @@ pub async fn run(g: &Global, cmd: ProjectsCmd) -> Result<()> {
             out::result(g.output, &a, None);
             Ok(())
         }
-        ProjectsCmd::Create { name, description } => {
-            let v = api.post_json(BASE, &CreateProject { name, description }).await?;
+        ProjectsCmd::Create { name, description, owner, project_color } => {
+            let v = api.post_json(BASE, &CreateProject { name, description, owner, color: project_color }).await?;
             out::result(g.output, &v, None);
             Ok(())
         }
-        ProjectsCmd::Update { project, name, description, yes } => {
-            let body = update_body(name.as_deref(), description.as_deref())?;
+        ProjectsCmd::Update {
+            project,
+            name,
+            description,
+            owner,
+            clear_owner,
+            project_color,
+            clear_project_color,
+            yes,
+        } => {
+            let body = update_body(UpdateProject {
+                name,
+                description,
+                owner: change(owner, clear_owner),
+                color: change(project_color, clear_project_color),
+            })?;
             let a = resolve(&mut api, &project).await?;
             let id = a["id"].as_str().unwrap_or_default();
             confirm(g, yes, &format!("Update project {} on {}?", a["name"].as_str().unwrap_or(&project), t.server))?;
@@ -160,21 +206,38 @@ mod tests {
 
     #[test]
     fn create_and_update_parse_their_flags() {
-        let ProjectsCmd::Create { name, description } =
-            parse(&["forge", "projects", "create", "shop", "--description", "Web shop"])
-        else {
+        let ProjectsCmd::Create { name, description, owner, project_color } = parse(&[
+            "forge",
+            "projects",
+            "create",
+            "shop",
+            "--description",
+            "Web shop",
+            "--owner",
+            "web team",
+            "--project-color",
+            "Teal",
+        ]) else {
             panic!("create")
         };
 
         assert_eq!((name.as_str(), description.as_str()), ("shop", "Web shop"));
+        assert_eq!((owner.as_deref(), project_color), (Some("web team"), Some(ProjectColor::Teal)));
 
-        let ProjectsCmd::Update { project, name, description, yes } =
-            parse(&["forge", "projects", "update", "shop", "--name", "store", "--yes"])
+        let ProjectsCmd::Update { project, name, description, clear_project_color, yes, .. } =
+            parse(&["forge", "projects", "update", "shop", "--name", "store", "--clear-project-color", "--yes"])
         else {
             panic!("update")
         };
 
         assert_eq!((project.as_str(), name.as_deref(), description, yes), ("shop", Some("store"), None, true));
+        assert!(clear_project_color);
+        assert!(Cli::try_parse_from(["forge", "projects", "create", "shop", "--project-color", "pink"]).is_err());
+
+        // `--color` stays the global output-colour flag.
+        let colored = parse(&["forge", "--color", "never", "projects", "create", "shop", "--project-color", "red"]);
+        assert!(matches!(colored, ProjectsCmd::Create { project_color: Some(ProjectColor::Red), .. }));
+        assert!(Cli::try_parse_from(["forge", "projects", "update", "shop", "--owner", "x", "--clear-owner"]).is_err());
 
         // `get` stays an alias of `show`.
         assert!(matches!(parse(&["forge", "projects", "get", "shop"]), ProjectsCmd::Show { .. }));
@@ -182,9 +245,16 @@ mod tests {
 
     #[test]
     fn update_sends_only_what_was_given() {
-        assert_eq!(update_body(Some("store"), None).ok(), Some(json!({ "name": "store" })));
-        assert_eq!(update_body(None, Some("")).ok(), Some(json!({ "description": "" })));
-        assert_eq!(update_body(None, None).map_err(|e| e.exit).err(), Some(Exit::Usage));
+        let name = UpdateProject { name: Some("store".into()), ..UpdateProject::default() };
+        let description = UpdateProject { description: Some(String::new()), ..UpdateProject::default() };
+        let cleared = UpdateProject { owner: change(None, true), ..UpdateProject::default() };
+        let colour = UpdateProject { color: change(Some(ProjectColor::Red), false), ..UpdateProject::default() };
+
+        assert_eq!(update_body(name).ok(), Some(json!({ "name": "store" })));
+        assert_eq!(update_body(description).ok(), Some(json!({ "description": "" })));
+        assert_eq!(update_body(cleared).ok(), Some(json!({ "owner": null })));
+        assert_eq!(update_body(colour).ok(), Some(json!({ "color": "red" })));
+        assert_eq!(update_body(UpdateProject::default()).map_err(|e| e.exit).err(), Some(Exit::Usage));
     }
 
     #[test]

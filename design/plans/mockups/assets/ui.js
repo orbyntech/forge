@@ -220,12 +220,13 @@
     closePop();
     const p = document.createElement("div");
     p.className = `pop ${cls}`;
-    p.style.width = Math.min(width, innerWidth - 16) + "px";
+    p.style.width = Math.min(width, document.documentElement.clientWidth - 16) + "px";
     p.innerHTML = html;
     document.body.appendChild(p);
     const r = anchor.getBoundingClientRect();
     let left = r.left + scrollX;
-    if (left + p.offsetWidth > innerWidth - 8) left = innerWidth - p.offsetWidth - 8 + scrollX;
+    const vw = document.documentElement.clientWidth; // excludes the scrollbar, unlike innerWidth
+    if (left + p.offsetWidth > vw - 8) left = vw - p.offsetWidth - 8 + scrollX;
     let top = r.bottom + 6 + scrollY;
     if (r.bottom + p.offsetHeight + 12 > innerHeight && r.top > p.offsetHeight + 12) top = r.top - p.offsetHeight - 6 + scrollY;
     p.style.left = Math.max(8, left) + "px";
@@ -838,7 +839,7 @@
     ["Infrastructure", [["clusters.html", "cluster", "Clusters", "clusters"], ["nodes.html", "server", "Nodes", "nodes"], ["networks.html", "net", "Networks", "networks"], ["docker.html", "whale", "Docker", "docker"]]],
     ["Traffic", [["ingress.html", "globe", "Ingress", "ingress"]]],
     ["Observe", [["logs.html", "logs", "Logs", "logs"], ["alerts.html", "bell", "Alerts", "alerts"], ["jobs.html", "activity", "Jobs", "jobs"], ["audit.html", "shield", "Audit log", "audit"]]],
-    ["Admin", [["team.html", "users", "Team & access", "team"], ["secrets.html", "key", "Secrets & registries", "secrets"], ["settings.html", "cog", "Settings", "settings"]]],
+    ["Admin", [["team.html", "users", "Team & access", "team"], ["access.html", "lock", "App access", "access"], ["secrets.html", "key", "Secrets & registries", "secrets"], ["settings.html", "cog", "Settings", "settings"]]],
   ];
   function shell({ nav, crumbs = [], body }) {
     const open = D().alerts.filter((a) => a.state === "open").length;

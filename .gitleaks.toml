@@ -12,10 +12,14 @@ paths = [
   '''target/''',
   '''node_modules/''',
   '''(^|/)dist/''',
+  # Astro's git-ignored build cache (content hashes look like keys).
+  '''(^|/)\.astro/''',
 ]
 regexes = [
   # The Ed25519 release public key, pinned on purpose.
   '''6yf7l7jBEw6u446vqWAgt7P7bqEuaY5tpbYnWPHBmbg''',
+  # The earlier release public key, pinned in history until the rotation in #8.
+  '''bFMJk9wv3XFOhOtPya-idWiatNVVVcktN62sOnQr29U''',
   # Documentation placeholder access key.
   '''FAK3X9Q2M7T1ZB6W4KHD''',
   # Package recipes: the password comes from the package environment.
@@ -23,4 +27,6 @@ regexes = [
   '''-u "admin:\$\(pkg_env_get''',
   # forge-proto test fixture: base64 of {"password":"s3cret"}.
   '''eyJwYXNzd29yZCI6InMzY3JldCJ9''',
+  # The public sample nonce from RFC 6455, used as a Sec-WebSocket-Key in tests.
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
 ]

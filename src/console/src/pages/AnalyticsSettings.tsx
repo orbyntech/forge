@@ -18,7 +18,9 @@ import {
 import { ApiError } from "../api/client";
 import { errorText, useToast } from "../app/toast";
 import { SettingsTabs } from "../components/SettingsTabs";
-import { ago, Badge, bytes, Button, Confirm, duration, ErrorNote, Input, Modal, PageHeader, Panel, Skeleton, time, UnsavedBar } from "../components/ui";
+import { ago, Badge, bytes, Button, Confirm, duration, ErrorNote, Input, Modal, Skeleton, time, UnsavedBar } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { Card, PageHead } from "../components/ui/forge";
 
 // ------------------------------------------------------------------ setting metadata
 
@@ -120,6 +122,7 @@ function parseDraft(s: AnalyticsSetting, raw: string | null): { value: number | 
 // ------------------------------------------------------------------ page
 
 export function AnalyticsSettings() {
+  useCrumbs([{ label: "Settings", to: "/settings" }, { label: "Analytics" }]);
   const q = useAnalyticsSettings();
   const caps = useMyCapabilities();
   const canEdit = caps.data?.analytics_configure === true;
@@ -128,24 +131,24 @@ export function AnalyticsSettings() {
   const s = q.data;
   return (
     <>
-      <PageHeader eyebrow="Administration" title="Settings" description="Settings of this Forge server. Your own account and preferences are under Profile." />
+      <PageHead title="Settings" sub="Settings of this Forge server. Your own account and preferences are under Profile." />
       <SettingsTabs />
       {denied ? (
-        <Panel title="Analytics">
+        <Card flush title="Analytics">
           <p className="p-4 text-sm-dense text-muted">Only platform administrators can see analytics settings.</p>
-        </Panel>
+        </Card>
       ) : missing ? (
-        <Panel title="Analytics">
+        <Card flush title="Analytics">
           <p className="p-4 text-sm-dense text-muted">This Forge server does not offer analytics settings. Update forge-server to change them here.</p>
-        </Panel>
+        </Card>
       ) : q.isError ? (
-        <Panel title="Analytics">
+        <Card flush title="Analytics">
           <ErrorNote error={q.error} />
-        </Panel>
+        </Card>
       ) : !s ? (
-        <Panel title="Analytics">
+        <Card flush title="Analytics">
           <Skeleton rows={6} />
-        </Panel>
+        </Card>
       ) : (
         <AnalyticsBody s={s} canEdit={canEdit} />
       )}
@@ -161,11 +164,11 @@ function AnalyticsBody({ s, canEdit }: { s: Settings; canEdit: boolean }) {
       {s.jobs.length > 0 && <JobsPanel jobs={s.jobs} />}
       {s.engine !== "off" && (s.pending_restart || s.restart_at) && <RestartBanner s={s} canEdit={canEdit} />}
       {s.engine === "off" ? (
-        <Panel title="Analytics is off">
+        <Card flush title="Analytics is off">
           <p className="p-4 text-sm-dense text-muted">
             No analytics engine is configured. Set <code className="font-mono text-xs">[analytics] engine</code> in forge.toml and restart forge-server to keep node history and logs.
           </p>
-        </Panel>
+        </Card>
       ) : (
         <SettingsForm s={s} canEdit={canEdit} />
       )}
@@ -199,9 +202,9 @@ function StatusPanel({ s }: { s: Settings }) {
   const lowDisk = u.free_disk_bytes !== null && minFree !== undefined && u.free_disk_bytes < minFree * MIB;
   const engineBudget = u.server_memory_limit_bytes === 0 ? "host-derived" : bytes(u.server_memory_limit_bytes);
   return (
-    <Panel
+    <Card flush
       title={ENGINE_LABEL[s.engine]}
-      description={
+      sub={
         s.managed
           ? "Run by Forge on this server."
           : s.engine === "duckdb"
@@ -210,7 +213,7 @@ function StatusPanel({ s }: { s: Settings }) {
               ? "No analytics engine."
               : "External engine; Forge connects to it."
       }
-      actions={
+      aside={
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={s.managed || s.engine === "duckdb" ? "accent" : "muted"}>
             {s.managed ? "managed" : s.engine === "duckdb" ? "in-process" : "external"}
@@ -252,7 +255,7 @@ function StatusPanel({ s }: { s: Settings }) {
           </Cell>
         </div>
       )}
-    </Panel>
+    </Card>
   );
 }
 
@@ -260,7 +263,7 @@ function StatusPanel({ s }: { s: Settings }) {
 
 function JobsPanel({ jobs }: { jobs: Settings["jobs"] }) {
   return (
-    <Panel title="Scheduled jobs" description="Hourly: rollups, retention by whole day files, compaction.">
+    <Card flush title="Scheduled jobs" sub="Hourly: rollups, retention by whole day files, compaction.">
       <div className="divide-y divide-line">
         {jobs.map((j) => (
           <div key={j.name} className="grid grid-cols-2 gap-2 px-4 py-2 text-xs sm:grid-cols-4">
@@ -277,7 +280,7 @@ function JobsPanel({ jobs }: { jobs: Settings["jobs"] }) {
           </div>
         ))}
       </div>
-    </Panel>
+    </Card>
   );
 }
 
@@ -303,10 +306,10 @@ const RESTART_REASON: Record<NonNullable<Settings["worker"]["last_restart_reason
 function WorkerPanel({ w }: { w: Settings["worker"] }) {
   const overLimit = w.rss_bytes !== null && w.memory_limit_bytes !== null && w.rss_bytes > w.memory_limit_bytes * 0.9;
   return (
-    <Panel
+    <Card flush
       title="Analytics worker"
-      description="The process that stores and searches analytics. Forge restarts it when it exits, stops answering or passes its memory limit."
-      actions={<Badge tone={WORKER_TONE[w.status]}>{w.status.replace("_", " ")}</Badge>}
+      sub="The process that stores and searches analytics. Forge restarts it when it exits, stops answering or passes its memory limit."
+      aside={<Badge tone={WORKER_TONE[w.status]}>{w.status.replace("_", " ")}</Badge>}
     >
       {w.last_error && w.status !== "running" && (
         <div className="flex items-start gap-2 border-b border-line bg-bad-soft px-4 py-2 text-xs text-bad">
@@ -331,7 +334,7 @@ function WorkerPanel({ w }: { w: Settings["worker"] }) {
           {w.last_restart_reason && <span className="text-muted"> · {RESTART_REASON[w.last_restart_reason]}</span>}
         </Cell>
       </div>
-    </Panel>
+    </Card>
   );
 }
 
@@ -626,9 +629,9 @@ function SettingsForm({ s, canEdit }: { s: Settings; canEdit: boolean }) {
 
 function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <Panel title={title} description={description}>
+    <Card flush title={title} sub={description}>
       <div className="divide-y divide-line">{children}</div>
-    </Panel>
+    </Card>
   );
 }
 
@@ -714,9 +717,9 @@ const STATUS_LABEL: Record<ApplyStatus, string> = {
 function ReportPanel({ report }: { report: ApplyReport }) {
   const failed = report.results.filter((r) => r.status === "failed").length;
   return (
-    <Panel
+    <Card flush
       title="Last apply"
-      description={
+      sub={
         <span title={time(report.at)}>
           {ago(report.at)}
           {failed > 0 && ` · ${failed} of ${report.results.length} failed`}
@@ -739,6 +742,6 @@ function ReportPanel({ report }: { report: ApplyReport }) {
           ))}
         </ul>
       )}
-    </Panel>
+    </Card>
   );
 }

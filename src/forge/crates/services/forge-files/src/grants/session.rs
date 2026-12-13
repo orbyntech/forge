@@ -32,8 +32,16 @@ impl FileService {
         }
 
         let creator: Principal = g.owner.parse().map_err(|_| generic())?;
+        let server = g.server_id;
+        let actor = Actor::Grant { grant: Box::new(g), creator };
 
-        Ok(Actor::Grant { grant: Box::new(g), creator })
+        // The owner must still hold `file.read` there: a disabled or deleted
+        // owner (D-284) or a lost role refuses the login itself.
+        if !self.can(&actor, Action::FileRead, server).await {
+            return Err(generic());
+        }
+
+        Ok(actor)
     }
 
     /// The grant behind an actor, re-read now (active or an error).

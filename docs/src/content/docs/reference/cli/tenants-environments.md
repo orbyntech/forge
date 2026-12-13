@@ -1,6 +1,6 @@
 ---
 title: forge tenants and forge environments
-description: List and create tenants, and list, create and move environments between clusters.
+description: List and create tenants, and list, create, change, promote, redeploy and move environments between clusters.
 sidebar:
   order: 17
 ---
@@ -21,6 +21,9 @@ Every command takes the [global flags](/docs/reference/cli/#global-flags).
 | [`forge environments list`](#forge-environments-list) | Lists the environments you can see |
 | [`forge environments create`](#forge-environments-create) | Creates an environment in a cluster |
 | [`forge environments move`](#forge-environments-move) | Moves an environment, with its services, to another cluster |
+| [`forge environments update`](#forge-environments-update) | Renames an environment, or changes its protection or auto-deploy flag |
+| [`forge environments promote`](#forge-environments-promote) | Makes an environment's services match another environment's |
+| [`forge environments redeploy`](#forge-environments-redeploy) | Deploys every service of an environment again |
 
 The CLI cannot rename or delete tenants and environments.
 
@@ -159,8 +162,8 @@ forge -o json environments list --project shop | jq -r '.result[].name'
 
 ```text
 $ forge environments list
-ID                                    NAME  PROJECT                               CLUSTER                               PROTECTED
-01900000-0000-7000-8000-000000000018  test  01900000-0000-7000-8000-000000000060  01900000-0000-7000-8000-000000000005  false
+ID                                    NAME  PROJECT                               CLUSTER                               PROTECTED  AUTO DEPLOY
+01900000-0000-7000-8000-000000000018  test  01900000-0000-7000-8000-000000000060  01900000-0000-7000-8000-000000000005  false      false
 ```
 
 ```json
@@ -170,6 +173,7 @@ $ forge -o json environments list
     {
       "cluster_id": "01900000-0000-7000-8000-000000000005",
       "created_at": 1794554498041,
+      "auto_deploy": false,
       "id": "01900000-0000-7000-8000-000000000018",
       "name": "test",
       "project_id": "01900000-0000-7000-8000-000000000060",
@@ -293,3 +297,225 @@ or cluster; `7` the target cluster already has an environment with that name;
 
 **See also**: [`forge clusters delete`](/docs/reference/cli/clusters/#forge-clusters-delete),
 [Move an environment to another cluster](/docs/guides/clusters/#move-an-environment-to-another-cluster).
+
+### forge environments update
+
+Changes an environment's name, its protection or its auto-deploy flag. Only
+the flags you pass change; pass at least one. Uses
+`PATCH /api/v1/environments/{id}`. Needs `workspace.manage` on the
+environment. Turning protection off also needs an MFA-verified session: run
+[`forge auth step-up`](/docs/reference/cli/auth/#forge-auth-step-up) first.
+Audited as `environment.update`.
+
+**Synopsis**
+
+```text
+forge environments update [OPTIONS] <ENVIRONMENT>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<environment>` | environment id or name | — | yes | The environment to change. A name is matched without regard to case; when several clusters have an environment with that name, use the id | `staging` |
+| `--name <NAME>` | string, 1 to 100 characters | unchanged | no | New name, unique in the environment's cluster | `--name preprod` |
+| `--protected <BOOL>` | `true` or `false` | unchanged | no | Protect the environment from deletion, or lift the protection. The value is required: a bare `--protected` is a usage error | `--protected true` |
+| `--auto-deploy <BOOL>` | `true` or `false` | unchanged | no | The auto-deploy flag shown in the console. It is stored and shown; nothing deploys on it yet | `--auto-deploy false` |
+
+**Examples**
+
+```sh
+# Rename an environment
+forge environments update staging --name preprod
+
+# Protect production
+forge environments update prod --protected true
+
+# Lift the protection (needs a step-up first)
+forge auth step-up && forge environments update prod --protected false
+```
+
+**Output**
+
+```text
+$ forge environments update staging --name preprod
+auto_deploy  false
+cluster_id   01900000-0000-7000-8000-000000000005
+created_at   2026-11-12 09:41:38
+id           01900000-0000-7000-8000-000000000018
+name         preprod
+project_id   01900000-0000-7000-8000-000000000060
+protected    false
+workspace_id 01900000-0000-7000-8000-000000000001
+```
+
+With `-o json`, `result` has the shape of one element of
+[`forge environments list`](#forge-environments-list).
+
+Shape from the API types; not captured on a live system.
+
+Exit codes: `0` changed; `2` no flag given, an invalid name or an ambiguous
+environment name; `3` not signed in; `4` permission denied or step-up
+needed; `6` no such environment; `7` the cluster already has an environment
+with that name; `9` server unreachable.
+
+**See also**: [`forge environments list`](#forge-environments-list),
+[`forge auth step-up`](/docs/reference/cli/auth/#forge-auth-step-up).
+
+### forge environments promote
+
+Makes an environment's services match another environment's: the same
+services file, applied to the target. Uses
+`POST /api/v1/environments/{id}/promote`. The CLI always asks for the plan
+first (`dry_run: true`) and prints it. With `--dry-run` it stops there.
+Otherwise it asks before it applies the plan, unless you pass `--yes`, and
+prints the jobs the apply started. A plan with no changes prints
+`Nothing to do.` and applies nothing. Needs `view` on the source environment
+and `deploy` on the target. Audited as `environment.promote`.
+
+**Synopsis**
+
+```text
+forge environments promote [OPTIONS] --from <FROM> <ENVIRONMENT>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<environment>` | environment id or name | — | yes | The target: the environment whose services change | `prod` |
+| `--from <FROM>` | environment id or name | — | yes | The source environment whose services are copied | `--from staging` |
+| `--dry-run` | flag | off | no | Print the plan only. Nothing is written and no job starts | `--dry-run` |
+| `--prune` | flag | off | no | Also remove the target's file-managed services that the source no longer has. Services you created by hand are never removed | `--prune` |
+| `--yes` | flag | off | no | Apply without asking. Required with `--non-interactive` | `--yes` |
+
+**Examples**
+
+```sh
+# See what promoting staging into prod would change
+forge environments promote prod --from staging --dry-run
+
+# Promote, removing services staging no longer has, without a prompt
+forge environments promote prod --from staging --prune --yes
+
+# Job ids of a promotion, for a CI step
+forge -o json environments promote prod --from staging --yes | jq -r '.result.job_ids[]'
+```
+
+**Output**
+
+```text
+$ forge environments promote prod --from staging
+Environment  prod (file `staging`)
+  create     worker                   on lab-b
+  update     api                      on lab-b, lab-c; changes image
+  unchanged  web                      on lab-c
+Promote staging into prod? [y/N] y
+job  01900000-0000-7000-8000-0000000000a1
+job  01900000-0000-7000-8000-0000000000a2
+```
+
+```json
+$ forge -o json environments promote prod --from staging --yes
+{
+  "result": {
+    "job_id": "01900000-0000-7000-8000-0000000000a1",
+    "job_ids": [
+      "01900000-0000-7000-8000-0000000000a1",
+      "01900000-0000-7000-8000-0000000000a2"
+    ],
+    "plan": {
+      "changes": [
+        { "action": "create", "service": "worker", "nodes": ["lab-b"] },
+        { "action": "update", "service": "api", "nodes": ["lab-b", "lab-c"], "fields": ["image"] },
+        { "action": "unchanged", "service": "web", "nodes": ["lab-c"] }
+      ],
+      "environment": "prod",
+      "source": "staging"
+    }
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+The plan lines have the format of
+[`forge services apply`](/docs/reference/cli/services/#forge-services-apply). With `-o json` the CLI prints one document: the plan answer for `--dry-run` or an empty plan, otherwise the apply answer, which carries the plan too.
+`job_id` is the first job, kept for older scripts; `job_ids` lists every job.
+Shape from the API types; not captured on a live system.
+
+Exit codes: `0` applied, or a dry run or empty plan; `1` you did not confirm;
+`2` no `--yes` where no prompt is possible, or an ambiguous name; `3` not
+signed in; `4` permission denied; `6` no such environment; `9` server
+unreachable.
+
+**See also**: [`forge services apply`](/docs/reference/cli/services/#forge-services-apply),
+[`forge services export`](/docs/reference/cli/services/#forge-services-export),
+[`forge jobs wait`](/docs/reference/cli/jobs/#forge-jobs-wait).
+
+### forge environments redeploy
+
+Deploys every service of an environment again with its current spec. Uses
+`POST /api/v1/environments/{id}/redeploy`. Asks first unless you pass
+`--yes`. Services that cannot be deployed are listed as skipped, with the
+reason: not placed on a node yet, adopted units that Forge does not deploy,
+or refused by a check. Needs `deploy` on the environment. Audited as
+`environment.redeploy`.
+
+**Synopsis**
+
+```text
+forge environments redeploy [OPTIONS] <ENVIRONMENT>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<environment>` | environment id or name | — | yes | The environment to redeploy | `staging` |
+| `--yes` | flag | off | no | Redeploy without asking. Required with `--non-interactive` | `--yes` |
+
+**Examples**
+
+```sh
+# Redeploy staging, with a prompt
+forge environments redeploy staging
+
+# Redeploy and wait for every job
+forge -o json environments redeploy staging --yes | jq -r '.result.job_ids[]' | xargs -n1 forge jobs wait
+```
+
+**Output**
+
+```text
+$ forge environments redeploy staging --yes
+job  01900000-0000-7000-8000-0000000000b1
+job  01900000-0000-7000-8000-0000000000b2
+skipped  legacy-cron: adopted unit
+```
+
+```json
+$ forge -o json environments redeploy staging --yes
+{
+  "result": {
+    "job_ids": [
+      "01900000-0000-7000-8000-0000000000b1",
+      "01900000-0000-7000-8000-0000000000b2"
+    ],
+    "skipped": [
+      { "reason": "adopted unit", "service": "legacy-cron" }
+    ]
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+Shape from the API types; not captured on a live system. The skipped lines
+go to standard output with the job lines.
+
+Exit codes: `0` the jobs started (skipped services do not change it); `1`
+you did not confirm; `2` no `--yes` where no prompt is possible, or an
+ambiguous name; `3` not signed in; `4` permission denied; `6` no such
+environment; `9` server unreachable.
+
+**See also**: [`forge deploy redeploy`](/docs/reference/cli/deploy/#forge-deploy-redeploy),
+[`forge jobs wait`](/docs/reference/cli/jobs/#forge-jobs-wait).

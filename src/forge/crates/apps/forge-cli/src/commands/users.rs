@@ -1,8 +1,9 @@
 //! `forge users`.
 
 use clap::Subcommand;
-use forge_api_types::tenancy::CreateUser;
+use forge_api_types::tenancy::{CreateUser, UpdateUser};
 use reqwest::Method;
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::api::Api;
@@ -31,6 +32,27 @@ pub enum UsersCmd {
         /// Read the initial password from stdin (required).
         #[arg(long, required = true)]
         password_stdin: bool,
+    },
+    /// Disable an account: its sessions and API keys stop working at once.
+    Disable {
+        /// The user (id, username or email).
+        user: String,
+        /// Do not ask first (required with --non-interactive).
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Enable a disabled account again. Its old API keys stay deleted.
+    Enable {
+        /// The user (id, username or email).
+        user: String,
+    },
+    /// Delete an account. Needs MFA; never yourself or the last platform admin.
+    Delete {
+        /// The user (id, username or email).
+        user: String,
+        /// Do not ask first (required with --non-interactive).
+        #[arg(long)]
+        yes: bool,
     },
     /// Remove all passkeys of a user (lost device). Needs MFA.
     ResetPasskeys {
@@ -61,6 +83,7 @@ pub async fn users(g: &Global, cmd: UsersCmd) -> Result<()> {
                     ("EMAIL", "/email"),
                     ("NAME", "/display_name"),
                     ("DISABLED", "/disabled"),
+                    ("LAST ACTIVE", "/last_active"),
                 ]),
                 paging,
             );
@@ -71,6 +94,25 @@ pub async fn users(g: &Global, cmd: UsersCmd) -> Result<()> {
             let v = api.post("/api/v1/users", &user_body(username, email, display_name, password)?).await?;
             show(g, &v, None)
         }
+        UsersCmd::Disable { user, yes } => {
+            let id = user_id(&mut api, &user).await?;
+            confirm(g, yes, &format!("Disable {user}? Their sessions and API keys stop working at once."))?;
+            let v =
+                api.call(Method::PATCH, &format!("/api/v1/users/{}", enc(&id)), Some(&disabled_body(true)?)).await?;
+            show(g, &v, None)
+        }
+        UsersCmd::Enable { user } => {
+            let id = user_id(&mut api, &user).await?;
+            let v =
+                api.call(Method::PATCH, &format!("/api/v1/users/{}", enc(&id)), Some(&disabled_body(false)?)).await?;
+            show(g, &v, None)
+        }
+        UsersCmd::Delete { user, yes } => {
+            let id = user_id(&mut api, &user).await?;
+            confirm(g, yes, &format!("Delete the account {user} on {}?", t.server))?;
+            api.call(Method::DELETE, &format!("/api/v1/users/{}", enc(&id)), None).await?;
+            show(g, &serde_json::to_value(Deleted { deleted: &id, user: &user })?, None)
+        }
         UsersCmd::ResetPasskeys { user, yes } => {
             let id = user_id(&mut api, &user).await?;
             confirm(g, yes, &format!("Remove every passkey of {user}?"))?;
@@ -78,6 +120,18 @@ pub async fn users(g: &Global, cmd: UsersCmd) -> Result<()> {
             show(g, &v, None)
         }
     }
+}
+
+/// What `forge users delete` prints.
+#[derive(Serialize)]
+struct Deleted<'a> {
+    deleted: &'a str,
+    user: &'a str,
+}
+
+/// The body of `PATCH /api/v1/users/{id}` that disables or enables an account.
+pub(super) fn disabled_body(disabled: bool) -> Result<Value> {
+    Ok(serde_json::to_value(UpdateUser { disabled: Some(disabled), display_name: None })?)
 }
 
 /// The body of `POST /api/v1/users`.

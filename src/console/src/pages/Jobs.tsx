@@ -1,119 +1,230 @@
-import { Workflow } from "lucide-react";
-import { useState } from "react";
+// Jobs (design/plans/mockups/jobs.html): every change runs as a durable job.
+// Server-side filters (kind, resource, who started it, since) with a cursor
+// for older pages; the table filters the loaded rows further. Row → drawer
+// with the step timeline, Retry (failed or cancelled) and Cancel (active).
+import { Loader2, Workflow } from "lucide-react";
+import { useMemo, useState } from "react";
 
-import { useJobs } from "../api/hooks";
-import type { JobStatus } from "../api/types";
+import { useUsers } from "../api/hooks";
+import { JOB_RESOURCE_KINDS, type JobsFilter, jobResourceRef, useJobsPage } from "../api/jobs";
+import type { Job } from "../api/types";
+import { useCrumbs } from "../app/crumbs";
 import { CancelJobButton } from "../components/CancelJob";
-import { JobDetail, TargetLink } from "../components/JobsDrawer";
-import { JobStatusPill, KindIcon, jobTone, toneBorder, toneText } from "../components/JobVisuals";
+import { JobDetail, RetryJobButton, TargetLink } from "../components/JobsDrawer";
+import { KindIcon } from "../components/JobVisuals";
 import { elapsed, isActive, isBackground, jobAction, jobTarget, jobTitle, useJobNames, useNow } from "../components/jobMeta";
-import { Drawer, Empty, ErrorNote, PageHeader, Panel, SearchInput, Select, Skeleton, Table, Td, ago, duration, short, time, rowOpen } from "../components/ui";
+import { Drawer, Input, Select, ago, duration, short, time } from "../components/ui";
+import { type Column, DataTable } from "../components/ui/datatable";
+import { FEmpty, PageHead, StatusBadge } from "../components/ui/forge";
 
-const STATUSES: (JobStatus | "")[] = ["", "queued", "running", "succeeded", "failed", "cancelled"];
+const RANGES = [
+  { key: "", label: "Any time", ms: 0 },
+  { key: "1h", label: "Last hour", ms: 3_600_000 },
+  { key: "24h", label: "Last 24 h", ms: 86_400_000 },
+  { key: "7d", label: "Last 7 days", ms: 7 * 86_400_000 },
+  { key: "30d", label: "Last 30 days", ms: 30 * 86_400_000 },
+] as const;
+
+/** Page filter state: the server filter plus the range key it came from. */
+interface Ui {
+  filter: JobsFilter;
+  range: string;
+  /** Typed resource id and its kind; applied as `<kind>:<id>` on Enter. */
+  resource: string;
+  resourceKind: string;
+  open?: string;
+}
 
 export function Jobs() {
-  const jobs = useJobs();
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState<JobStatus | "">("");
-  const [open, setOpen] = useState<string>();
+  useCrumbs([{ label: "Jobs" }]);
+  const [ui, setUi] = useState<Ui>({ filter: {}, range: "", resource: "", resourceKind: "service" });
+  const patch = (p: Partial<Ui>) => setUi((u) => ({ ...u, ...p }));
+  const setFilter = (p: Partial<JobsFilter>) => setUi((u) => ({ ...u, filter: { ...u.filter, ...p } }));
+  const q = useJobsPage(ui.filter);
+  const users = useUsers();
   const names = useJobNames();
-  const now = useNow((jobs.data ?? []).some(isActive));
+  const rows = useMemo(() => (q.data?.pages ?? []).flat(), [q.data]);
+  const now = useNow(rows.some(isActive));
 
-  const rows = (jobs.data ?? []).filter(
-    (j) =>
-      (!status || j.status === status) &&
-      `${jobTitle(j, names)} ${jobTarget(j, names).label} ${j.kind} ${j.id} ${j.last_error ?? ""}`.toLowerCase().includes(q.toLowerCase()),
-  );
-  const counts = (s: JobStatus) => (jobs.data ?? []).filter((j) => j.status === s).length;
+  const userName = useMemo(() => {
+    const m = new Map((Array.isArray(users.data) ? users.data : []).map((u) => [u.id, u.display_name || u.username || u.email || short(u.id)]));
+    return (p: Job["principal"]) => (p?.type === "user" ? (m.get(p.id) ?? short(p.id)) : p?.type ? `${p.type}${p.id && p.type !== "system" ? ` ${short(p.id)}` : ""}` : "—");
+  }, [users.data]);
+  const kinds = useMemo(() => [...new Set([...rows.map((j) => j.kind), ui.filter.kind ?? ""].filter(Boolean))].sort(), [rows, ui.filter.kind]);
+
+  const columns: Column<Job>[] = [
+    {
+      id: "job",
+      header: "Job",
+      sort: (j) => jobAction(j, names),
+      cell: (j) => (
+        <span className="row" style={{ gap: 8, minWidth: 0 }}>
+          <KindIcon job={j} />
+          <span style={{ minWidth: 0 }}>
+            <span className={`trunc ${isBackground(j) ? "muted" : "nm"}`} style={{ display: "block", maxWidth: 340 }} title={jobTitle(j, names)}>
+              {jobAction(j, names)}
+            </span>
+            <span className="mono xs faint">
+              {j.kind} · {short(j.id)}
+            </span>
+          </span>
+        </span>
+      ),
+    },
+    { id: "target", header: "Target", cell: (j) => <TargetLink target={jobTarget(j, names)} />, sort: (j) => jobTarget(j, names).label },
+    { id: "status", header: "Status", sort: (j) => j.status, cell: (j) => <StatusBadge status={j.status === "running" ? "deploying" : j.status} label={j.status} /> },
+    {
+      id: "step",
+      header: "Step",
+      cell: (j) =>
+        j.last_error ? (
+          <span className={`mono xs trunc ${j.status === "failed" ? "t-bad" : "muted"}`} style={{ display: "block", maxWidth: 260 }} title={j.last_error}>
+            {j.last_error}
+          </span>
+        ) : (
+          <span className="sm muted">{isActive(j) ? `step ${j.current_step + 1}` : "—"}</span>
+        ),
+    },
+    { id: "by", header: "Started by", cell: (j) => <span className="sm">{userName(j.principal)}</span>, sort: (j) => userName(j.principal) },
+    { id: "started", header: "Started", sort: (j) => -j.created_at, cell: (j) => <span className="sm" title={time(j.created_at)}>{ago(j.created_at)}</span> },
+    { id: "took", header: "Took", right: true, cell: (j) => <span className="mono xs">{duration(elapsed(j, now)) || "—"}</span> },
+    {
+      id: "attempts",
+      header: "Attempts",
+      hidden: true,
+      right: true,
+      cell: (j) => (
+        <span className="mono xs">
+          {Math.min((j.attempts || 0) + 1, Math.max(1, j.max_attempts || 1))}/{Math.max(1, j.max_attempts || 1)}
+        </span>
+      ),
+    },
+    {
+      id: "act",
+      header: "",
+      label: "Actions",
+      right: true,
+      cell: (j) => (
+        <span className="row" style={{ gap: 2, justifyContent: "flex-end" }} onClick={(e) => e.stopPropagation()}>
+          <RetryJobButton job={j} title={jobTitle(j, names)} compact onRetried={(id) => patch({ open: id })} />
+          <CancelJobButton job={j} title={jobTitle(j, names)} compact />
+        </span>
+      ),
+    },
+  ];
+
+  const filtered = !!(ui.filter.kind || ui.filter.principal || ui.filter.resource || ui.filter.since);
 
   return (
     <>
-      <PageHeader
-        eyebrow="Operations"
+      <PageHead
         title="Jobs"
-        description="Every operation runs as a durable job: steps are persisted, re-authorized before each step, retried with backoff, and resumed after a restart."
+        sub="Every change runs as a durable job that resumes after a restart."
+        info="Steps are persisted and re-authorized before each one runs, retried with backoff, and resumed after a server restart. Retry submits a failed or cancelled job again as a new job."
       />
-      <div className="mb-4 flex flex-wrap gap-2 text-xs">
-        {(["running", "queued", "failed", "succeeded"] as const).map((s) => (
-          <button key={s} onClick={() => setStatus(status === s ? "" : s)} className={`rounded-full border px-3 py-1 ${status === s ? "border-accent text-accent" : "border-line text-muted"}`}>
-            {s} · {counts(s)}
-          </button>
-        ))}
-      </div>
-      <Panel
-        title={`${rows.length} job${rows.length === 1 ? "" : "s"}`}
-        actions={
-          <div className="flex gap-2">
-            <SearchInput value={q} onChange={setQ} placeholder="Search jobs, nodes, errors" />
-            <Select className="w-auto py-1.5" value={status} onChange={(e) => setStatus(e.target.value as JobStatus | "")} aria-label="Filter status">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s || "Any status"}
-                </option>
-              ))}
-            </Select>
-          </div>
+      <DataTable
+        rows={rows}
+        rowKey={(j) => j.id}
+        columns={columns}
+        noun="jobs"
+        storageKey="jobs"
+        sort="-started"
+        loading={q.isLoading}
+        error={q.error}
+        text={(j) => `${jobTitle(j, names)} ${jobTarget(j, names).label} ${j.kind} ${j.id} ${j.last_error ?? ""}`}
+        placeholder="Search loaded jobs, targets, errors…"
+        quick={{ get: (j) => j.status }}
+        facets={[
+          { label: "Kind", get: (j) => j.kind },
+          { label: "Started by", get: (j) => userName(j.principal) },
+        ]}
+        onRow={(j) => patch({ open: j.id })}
+        tools={
+          <>
+            <div style={{ width: 170 }}>
+              <Select aria-label="Kind (server filter)" value={ui.filter.kind ?? ""} onChange={(e) => setFilter({ kind: e.target.value || undefined })}>
+                <option value="">Any kind</option>
+                {kinds.map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div style={{ width: 160 }}>
+              <Select aria-label="Started by (server filter)" value={ui.filter.principal ?? ""} onChange={(e) => setFilter({ principal: e.target.value || undefined })}>
+                <option value="">Anyone</option>
+                {(Array.isArray(users.data) ? users.data : []).map((u) => (
+                  <option key={u.id} value={`user:${u.id}`}>
+                    {u.display_name || u.username || u.email || short(u.id)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div style={{ width: 140 }}>
+              <Select
+                aria-label="Since (server filter)"
+                value={ui.range}
+                onChange={(e) => {
+                  const r = RANGES.find((x) => x.key === e.target.value) ?? RANGES[0];
+                  // Fixed when picked, so the query key stays stable.
+                  setUi((u) => ({ ...u, range: r.key, filter: { ...u.filter, since: r.ms ? Date.now() - r.ms : undefined } }));
+                }}
+              >
+                {RANGES.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <form
+              className="row"
+              style={{ gap: 4 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                setFilter({ resource: jobResourceRef(ui.resourceKind, ui.resource) });
+              }}
+            >
+              <div style={{ width: 120 }}>
+                <Select
+                  aria-label="Resource kind (server filter)"
+                  value={ui.resourceKind}
+                  onChange={(e) => {
+                    const kind = e.target.value;
+                    // Re-apply an active resource filter under the new kind.
+                    setUi((u) => ({ ...u, resourceKind: kind, filter: u.filter.resource ? { ...u.filter, resource: jobResourceRef(kind, u.resource) } : u.filter }));
+                  }}
+                >
+                  {JOB_RESOURCE_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <Input className="h-8 w-44 font-mono text-xs" aria-label="Resource id (server filter, Enter to apply)" placeholder={`${ui.resourceKind} id ↵`} value={ui.resource} onChange={(e) => patch({ resource: e.target.value })} />
+            </form>
+          </>
         }
-      >
-        <ErrorNote error={jobs.error} />
-        {jobs.isLoading ? (
-          <Skeleton />
-        ) : rows.length === 0 ? (
-          <Empty icon={<Workflow className="size-5" />} title={(jobs.data ?? []).length ? "No jobs match" : "No jobs yet"}>
-            {(jobs.data ?? []).length ? "Change the filter or search." : "Installs, updates and agent commands appear here as they run."}
-          </Empty>
-        ) : (
-          <Table head={["Job", "Target", "Status", "Duration", "Attempts", "Created", "Error", ""]}>
-            {rows.map((j) => {
-              const title = jobTitle(j, names);
-              return (
-                <tr key={j.id} {...rowOpen(() => setOpen(j.id), "cursor-pointer hover:bg-panel-2/60")}>
-                  <Td className={`max-w-[360px] border-l-[3px] !py-1.5 ${toneBorder[jobTone(j)]}`}>
-                    <div className="flex min-w-0 items-center gap-2">
-                      <KindIcon job={j} />
-                      <div className="min-w-0">
-                        <div className={`truncate ${isBackground(j) ? "text-muted" : "font-medium"}`} title={title}>
-                          {jobAction(j, names)}
-                        </div>
-                        <div className="truncate font-mono text-2xs text-faint">
-                          {j.kind} · {short(j.id)}
-                        </div>
-                      </div>
-                    </div>
-                  </Td>
-                  <Td className="max-w-[160px] text-muted" onClick={(e) => e.stopPropagation()}>
-                    <TargetLink target={jobTarget(j, names)} />
-                  </Td>
-                  <Td>
-                    <JobStatusPill job={j} />
-                  </Td>
-                  <Td className="font-mono text-2xs text-muted tabular-nums">{duration(elapsed(j, now))}</Td>
-                  <Td className="font-mono text-2xs tabular-nums">
-                    {Math.min((j.attempts || 0) + 1, Math.max(1, j.max_attempts || 1))}/{Math.max(1, j.max_attempts || 1)}
-                  </Td>
-                  <Td className="whitespace-nowrap text-muted">
-                    <span title={time(j.created_at)}>{ago(j.created_at)}</span>
-                  </Td>
-                  <Td className="max-w-xs">
-                    {j.last_error ? (
-                      <span className={`block truncate font-mono text-2xs ${j.status === "failed" ? toneText[jobTone(j)] : "text-warn"}`} title={j.last_error}>
-                        {j.last_error}
-                      </span>
-                    ) : (
-                      <span className="text-faint">—</span>
-                    )}
-                  </Td>
-                  <Td className="text-right" onClick={(e) => e.stopPropagation()}>
-                    <CancelJobButton job={j} title={title} compact />
-                  </Td>
-                </tr>
-              );
-            })}
-          </Table>
-        )}
-      </Panel>
-      <Drawer open={!!open} onOpenChange={(o) => !o && setOpen(undefined)} title="Job details" wide>
-        {open && <JobDetail id={open} onNavigate={() => setOpen(undefined)} />}
+        empty={
+          <FEmpty icon={<Workflow className="i" />} title={filtered ? "No jobs match these filters" : "No jobs yet"}>
+            {filtered ? "Change the kind, starter, resource or time range." : "Installs, deploys, updates and agent commands appear here as they run."}
+          </FEmpty>
+        }
+      />
+      {(q.hasNextPage || q.isFetchingNextPage) && (
+        <div className="pager">
+          <span className="muted sm">{rows.length} jobs loaded</span>
+          <span className="grow" />
+          <button type="button" className="btn sm" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+            {q.isFetchingNextPage && <Loader2 className="i animate-spin" />}
+            Load older jobs
+          </button>
+        </div>
+      )}
+      <Drawer open={!!ui.open} onOpenChange={(o) => !o && patch({ open: undefined })} title="Job details" wide>
+        {ui.open && <JobDetail key={ui.open} id={ui.open} onNavigate={() => patch({ open: undefined })} onOpenJob={(id) => patch({ open: id })} />}
       </Drawer>
     </>
   );

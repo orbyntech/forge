@@ -79,7 +79,6 @@ src/api/deployments.ts ReleaseSlot
 src/api/deployments.ts RolloutPolicy
 src/api/deployments.ts RolloutStep
 src/api/deployments.ts SlotsView
-src/api/deployments.ts deployKeys
 src/api/docker.ts DockerEnableBody
 src/api/docker.ts DockerEndpointState
 src/api/docker.ts JobStarted
@@ -93,7 +92,6 @@ src/api/dockerResources.ts dockerResKeys
 src/api/dockerResources.ts normDisk
 src/api/dockerResources.ts normEvent
 src/api/dockerResources.ts normImage
-src/api/explorer.ts useHealthSummary
 src/api/files.ts ArchiveFormat
 src/api/files.ts BulkAction
 src/api/files.ts Encoding
@@ -110,7 +108,6 @@ src/api/files.ts TrashEntry
 src/api/files.ts UploadOverwrite
 src/api/files.ts encodeB64
 src/api/hooks.ts ApplyForgeUpdate
-src/api/hooks.ts ContainerCallBody
 src/api/hooks.ts ContainerOp
 src/api/hooks.ts FORGE_RELEASES_KEY
 src/api/hooks.ts FORGE_UPDATE_KEY
@@ -192,7 +189,6 @@ src/api/swarm.ts normStackSwarm
 src/api/swarm.ts normSwarmView
 src/api/swarm.ts swarmKeys
 src/api/traffic.ts Flow
-src/api/traffic.ts TrafficReport
 src/api/types.ts CheckedFacts
 src/api/types.ts ConsoleUrl
 src/api/types.ts DeviceMount
@@ -209,7 +205,6 @@ src/api/types.ts ParamKind
 src/api/types.ts ProjectEnvironment
 src/api/types.ts ServiceEnvVar
 src/api/types.ts ServiceHealthSummary
-src/api/types.ts ServicesChange
 src/api/types.ts ShellProbe
 src/api/types.ts ShellTarget
 src/api/types.ts SuffixSource
@@ -236,25 +231,20 @@ src/app/router.tsx INSTALLED_VIEWS
 src/app/router.tsx LogsSearch
 src/app/router.tsx NODE_STATES
 src/app/router.tsx NODE_VIEWS
-src/app/router.tsx PROJECT_HEALTH
 src/app/router.tsx ROUTE_KINDS
 src/app/router.tsx ROUTE_PLACES
 src/app/router.tsx ROUTE_STATUS
 src/app/router.tsx ROUTE_TLS
-src/app/router.tsx SERVICE_VIEWS
 src/app/router.tsx SWARM_SECTIONS
 src/app/terminals.tsx TermPrefs
 src/app/terminals.tsx logSpecKey
 src/app/terminals.tsx popoutUrl
 src/app/toast.tsx ToastAction
 src/components/AdoptContainer.tsx serviceNameFrom
-src/components/ClusterModePicker.tsx DEFAULT_MODE
-src/components/ClusterModePicker.tsx MODES
 src/components/Console.tsx Console
 src/components/Console.tsx LineKind
 src/components/Console.tsx lineKind
 src/components/Console.tsx textLines
-src/components/EnvironmentDialogs.tsx NewEnvironmentProps
 src/components/FormPage.tsx Choice
 src/components/FormPage.tsx ChoiceCards
 src/components/FormPage.tsx FieldError
@@ -272,14 +262,9 @@ src/components/JobsDrawer.tsx TargetChip
 src/components/JobsDrawer.tsx foldProbes
 src/components/NameSuffixEditor.tsx suffixProblem
 src/components/NodeContainers.tsx LogsModal
-src/components/NodeTable.tsx TagChip
-src/components/NodeTable.tsx TagChips
-src/components/NodeTable.tsx nodeOs
-src/components/NodeTable.tsx specsText
 src/components/Pager.tsx Paged
 src/components/Pins.tsx usePinToggle
 src/components/PlacementDialog.tsx PlacementRole
-src/components/SettingsLayout.tsx SettingsSection
 src/components/TagEditor.tsx TagChips
 src/components/TreeMultiSelect.tsx TreeLeaf
 src/components/TreeMultiSelect.tsx TreeSection
@@ -323,7 +308,6 @@ src/components/health/model.ts MAX_YAML_BYTES
 src/components/health/model.ts PolicyChange
 src/components/health/model.ts compact
 src/components/health/model.ts wireCheck
-src/components/ingress/TargetEditor.tsx appPort
 src/components/ingress/TargetEditor.tsx hostPort
 src/components/ingress/TargetEditor.tsx targetLabel
 src/components/ingress/endpointForm.ts FormRedirect
@@ -356,13 +340,6 @@ src/components/tunnels/parts.tsx tunnelCommand
 src/components/updates/AgentUpdates.tsx RolloutProgress
 src/components/vault/Credentials.tsx VaultItem
 src/components/vault/Credentials.tsx generatePassword
-src/lib/explorerTree.ts EMPTY_FILTER
-src/lib/explorerTree.ts FilterResult
-src/lib/explorerTree.ts HealthFilter
-src/lib/explorerTree.ts TreeFilter
-src/lib/explorerTree.ts placementHealth
-src/lib/explorerTree.ts placementRollout
-src/lib/explorerTree.ts rollupHealth
 src/lib/pow.ts ChallengeAnswer
 src/lib/pow.worker.ts PowRequest
 src/lib/webauthn.ts AssertionBody
@@ -370,4 +347,3 @@ src/lib/webauthn.ts PasskeySupport
 src/lib/webauthn.ts RegistrationBody
 src/lib/webauthn.ts fromB64url
 src/lib/webauthn.ts toB64url
-src/pages/explorer/ProjectExplorer.tsx ExplorerProps

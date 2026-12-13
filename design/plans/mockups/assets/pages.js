@@ -310,13 +310,14 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
     const p = shell({ nav: "projects", crumbs: [["Projects", "projects.html"], [pr.name, `project.html?id=${pr.id}`], [e.name, `environment.html?id=${e.id}`], [s.name]] });
     const deps = D.deployments.filter((d) => d.svc === s.id);
     p.innerHTML = `<div class="phead"><div class="ph-t"><h1>${tile(s.name[0].toUpperCase(), pr.color)}${esc(s.name)} ${badge(s.status)}</h1><p class="row wrap">${kind(s.kind)} <span class="mono sm">${esc(s.image)}</span>${s.domain ? ` <a href="#" class="sm">${ic("ext")} ${s.domain}</a>` : ""}</p></div>
-      <div class="acts">${s.status === "stopped" || s.status === "failed" ? `<button class="btn" data-toast="Start queued">${ic("play")}Start</button>` : `<button class="btn" data-confirm="Stop ${s.name}|Stop all ${s.replicas[1]} replicas?|Stop">${ic("stop")}Stop</button>`}<button class="btn" data-toast="Rolling restart queued">${ic("restart")}Restart</button><div class="btngroup"><button class="btn" id="con" title="Open a terminal (docked)">${ic("terminal")}Terminal</button><button class="btn" id="conlog" title="Tail logs (docked)">${ic("logs")}Logs</button></div><button class="btn pri" id="dep" data-drawer-test>${ic("rocket")}Deploy</button></div></div>
+      <div class="acts">${hasAccess(s) ? `<button class="btn pri" id="openui" aria-haspopup="menu">${ic("ext")}Open${ic("down")}</button>` : ""}${s.status === "stopped" || s.status === "failed" ? `<button class="btn" data-toast="Start queued">${ic("play")}Start</button>` : `<button class="btn" data-confirm="Stop ${s.name}|Stop all ${s.replicas[1]} replicas?|Stop">${ic("stop")}Stop</button>`}<button class="btn" data-toast="Rolling restart queued">${ic("restart")}Restart</button><div class="btngroup"><button class="btn" id="con" title="Open a terminal (docked)">${ic("terminal")}Terminal</button><button class="btn" id="conlog" title="Tail logs (docked)">${ic("logs")}Logs</button></div><button class="btn pri" id="dep" data-drawer-test>${ic("rocket")}Deploy</button></div></div>
       ${s.status === "failed" ? `<div class="mb">${hint(`Deploy <b>d-1041</b> failed: the service did not reach Running in 60s. The log says <span class="mono">port 443 already in use</span>. <a href="#logs">Open logs</a> · <a href="#" data-toast="Rolled back to 1.9.3">Roll back to 1.9.3</a>`, "bad", "alert")}</div>` : ""}
       ${s.replicas[0] < s.replicas[1] ? `<div class="mb">${hint(`Only ${s.replicas[0]} of ${s.replicas[1]} replicas run. No node in group <b>${esc(groupOf(s.group)?.name)}</b> has 2 free cores. <a href="#placement">Change placement</a> or <a href="#" data-toast="Scaling group app: add lab-h">add a node to the group</a>.`, "warn", "scale")}</div>` : ""}<div id="svt"></div>`;
     document.getElementById("dep").onclick = () => deployDrawer(s);
     // Console opens docked at the bottom; native services get a shell on their node instead of docker exec
     const conTargets = native ? [{ id: s.nodes[0], label: nodeOf(s.nodes[0]).name }] : s.nodes.map((n, i) => ({ id: n + i, label: s.name + "." + (i + 1) + " on " + nodeOf(n).name }));
     document.getElementById("con").onclick = () => U.dock.open({ kind: "term", title: s.name, ssh: native, targets: conTargets, prompt: native ? nodeOf(s.nodes[0]).name + ":~$" : "/app #", banner: native ? "SSH to " + nodeOf(s.nodes[0]).name + " as " + (s.user || "forge") : "docker exec -it " + s.name + ".1 /bin/sh" });
+    if (hasAccess(s)) document.getElementById("openui").onclick = (ev) => openMenu(ev.currentTarget, s);
     document.getElementById("conlog").onclick = () => U.dock.open({ kind: "logs", title: s.name, targets: [{ id: "all", label: "All replicas" }, ...conTargets] });
     tabs("#svt", [
       { id: "overview", label: "Overview", icon: "eye", render: (b) => { b.innerHTML = `<div class="split"><div class="col"><div class="grid g3">${kpi("CPU", s.cpu + "%", "limit 2 vCPU", "activity")}${kpi("Memory", mb(s.mem), "limit 4 GB", "db")}${kpi("Replicas", `${s.replicas[0]}/${s.replicas[1]}`, scheduler(c), "layers")}</div>
@@ -332,6 +333,7 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
       { id: "network", label: "Network", icon: "globe", render: (b) => { b.innerHTML = `<div class="grid g2">${card("Domains", `${s.domain ? `<div class="setrow"><div class="grow"><b>${s.domain}</b><p>→ ${s.name}:${s.port} · TLS automatic</p></div>${badge("valid", "TLS valid")}</div>` : '<p class="muted" style="margin:0">No public domain. Internal only.</p>'}<div class="row mt"><input class="input grow" placeholder="app.example.com"><button class="btn" data-toast="Domain added; DNS check running">${ic("plus")}Add</button></div>`, { icon: "globe" })}${card("Internal address", `<dl class="dl"><dt>DNS name</dt><dd class="mono">${s.name}.${e.name}.${pr.name.toLowerCase()}.forge</dd><dt>Short name</dt><dd class="mono">${s.name}</dd><dt>Network</dt><dd class="mono">forge-net-${pr.id}-${e.id}</dd><dt>Ports</dt><dd class="mono">${s.port ? s.port + "/tcp" : "—"}</dd></dl>`, { icon: "net", tip: TIP.dockernets })}</div>`; } },
       { id: "storage", label: "Storage", icon: "hdd", render: (b) => { const vs = D.volumes.filter((v) => v.svc === s.id); b.innerHTML = card("Volumes", vs.length ? `<table class="t"><thead><tr><th>Volume</th><th>Mount</th><th>Node</th><th>Size</th><th>Backup</th><th></th></tr></thead><tbody>${vs.map((v) => `<tr><td data-label="Volume" class="nm">${v.name}</td><td data-label="Mount" class="mono">/data</td><td data-label="Node">${nodeOf(v.node).name}</td><td data-label="Size">${v.size}</td><td data-label="Backup">${v.backup}</td><td data-label=""><button class="btn sm" data-toast="Backup job queued">Back up now</button></td></tr>`).join("")}</tbody></table>` : empty("hdd", "No volumes", "Data is lost when this service is re-created.", `<button class="btn sm" data-toast="Volume attached">${ic("plus")}Attach volume</button>`), { pad: !vs.length }) + (vs.length ? `<div class="mt">${hint("A volume pins its replica to the node that holds it. To move it, Forge copies the volume first.", "", "info")}</div>` : ""); } },
       { id: "yaml", label: "YAML", icon: "file", render: (b) => { b.innerHTML = `<div class="row mb"><span class="grow muted sm">The service as part of forge.yml.</span><button class="btn pri sm" data-confirm="Apply|Apply the edited definition as a rolling update?|Apply">${ic("check")}Apply</button></div><div id="ed"></div>`; U.editor(b.querySelector("#ed"), { value: svcYaml(s), file: `${s.name}.yml`, height: 440 }); } },
+      ...(hasAccess(s) ? [{ id: "access", label: "Web UI & access", icon: "lock", render: (b) => svcAccessTab(b, s) }] : []),
       { id: "settings", label: "Settings", icon: "cog", render: (b) => serviceSettings(b, s, c) },
     ]);
   };
@@ -1236,7 +1238,7 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
   const APPS = [
     { id: "files", name: "File manager", kind: "builtin", icon: "folder", color: "#1f6fc4", desc: "Browse and edit files on any node" },
     { id: "terminal", name: "Terminal", kind: "builtin", icon: "terminal", color: "#172b45", desc: "Audited shell on any node" },
-    { id: "db", name: "Databases", kind: "builtin", icon: "db", color: "#16865f", desc: "PostgreSQL, Redis and MariaDB browser" },
+    { id: "db", name: "DB Studio", kind: "builtin", icon: "db", color: "#16865f", desc: "Every SQL database, signed in (CloudBeaver)", launch: "tool:studio" },
     { id: "cron", name: "Scheduled tasks", kind: "builtin", icon: "clock", color: "#c05a14", desc: "Cron jobs across nodes" },
     { id: "backups", name: "Backups", kind: "builtin", icon: "hdd", color: "#7048c8", desc: "Volume and database backups" },
     { id: "firewall", name: "Firewall", kind: "builtin", icon: "shield", color: "#c63d4f", desc: "Open ports and allow-lists per node" },
@@ -1248,7 +1250,7 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
     { id: "analytics", name: "Analytics", kind: "plugin", icon: "scale", color: "#3f55c6", desc: "Signed plugin · usage dashboards", off: true },
   ];
   const AK = { builtin: ["Built-in", "b-acc"], service: ["Service UI", "b-teal"], plugin: ["Plugin", "b-vio"] };
-  const appTile = (a) => `<a class="apptile ${a.off ? "off" : ""}" href="app.html?id=${a.id}" title="${esc(a.desc)}"><span class="app-ic" style="--c:${a.color}">${ic(a.icon)}</span><b>${esc(a.name)}</b><span class="xs faint trunc">${a.kind === "service" ? esc(envPath(svcOf(a.svc).env)) : AK[a.kind][0]}</span>${a.kind === "service" && svcOf(a.svc).status !== "running" ? '<span class="app-dot t-bad dot"></span>' : a.off ? '<span class="app-dot dot"></span>' : ""}</a>`;
+  const appTile = (a) => `<a class="apptile ${a.off ? "off" : ""}" href="${a.launch ? launchHref(a.launch) : `app.html?id=${a.id}`}"${a.launch ? ' target="_blank" rel="noopener"' : ""} title="${esc(a.desc)}">${a.kind === "service" && WEBUIS.some((w) => w.svc === a.svc && w.signin !== "own") ? `<span class="app-sso" title="Opens signed in">${ic("lock")}SSO</span>` : ""}<span class="app-ic" style="--c:${a.color}">${ic(a.icon)}</span><b>${esc(a.name)}</b><span class="xs faint trunc">${a.kind === "service" ? esc(envPath(svcOf(a.svc).env)) : AK[a.kind][0]}</span>${a.kind === "service" && svcOf(a.svc).status !== "running" ? '<span class="app-dot t-bad dot"></span>' : a.off ? '<span class="app-dot dot"></span>' : ""}</a>`;
   function addAppDrawer() {
     drawer("Add application", `<div class="field"><label>What kind</label><div class="col" style="gap:8px"><div class="pick on" data-group="ak">${ic("box")}<div><b>A service's web UI</b><p>Pick a service with an HTTP port; Forge proxies it behind your login.</p></div></div><div class="pick" data-group="ak">${ic("zap")}<div><b>Plugin</b><p>Install a signed plugin from the catalog or upload one.</p></div></div><div class="pick" data-group="ak">${ic("link")}<div><b>Bookmark</b><p>Any URL, opened in a new tab.</p></div></div></div></div>
       <div class="field"><label>Service</label><select class="input">${D.services.filter((s) => s.port).map((s) => `<option>${esc(envPath(s.env))} / ${esc(s.name)} :${s.port}</option>`).join("")}</select></div>
@@ -1258,15 +1260,15 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
   pages.apps = () => {
     const p = shell({ nav: "apps", crumbs: [["Applications"]] });
     p.innerHTML = `${phead("Applications", "Tools and app UIs in one place. Click a tile to open it.", `<button class="btn pri" id="aa">${ic("plus")}Add app</button>`, ["Applications", "<p>Three kinds of tiles: <b>built-in</b> tools (files, terminal, databases…), <b>service UIs</b> proxied through Forge with your login, and <b>plugins</b> (signed WebAssembly) that add their own pages.</p>"])}
-      ${Object.entries(AK).map(([k, [l]]) => `<div class="secth"><h2>${l}${k === "plugin" ? "s" : k === "service" ? "s" : " tools"}</h2></div><div class="appgrid">${APPS.filter((a) => a.kind === k).map(appTile).join("")}${k === "plugin" ? `<button class="apptile add" data-addapp>${ic("plus")}<b>Add plugin</b><span class="xs faint">Catalog or upload</span></button>` : ""}</div>`).join("")}`;
-    p.addEventListener("click", (e) => { if (e.target.closest("#aa") || e.target.closest("[data-addapp]")) addAppDrawer(); });
+      ${Object.entries(AK).map(([k, [l]]) => `<div class="secth"><h2>${l}${k === "plugin" ? "s" : k === "service" ? "s" : " tools"}</h2></div><div class="appgrid">${APPS.filter((a) => a.kind === k).map(appTile).join("")}${k === "plugin" ? `<button class="apptile add" data-addapp>${ic("plus")}<b>Add plugin</b><span class="xs faint">Catalog or upload</span></button>` : ""}</div>${k === "service" ? `<div class="secth"><h2>Databases</h2><a class="btn sm ghost" href="access.html#dbs">${ic("cog")}Manage</a></div><div class="appgrid">${DBS.map((d) => `<button type="button" class="apptile" data-dbtile="${d.id}" title="Open ${esc(d.s.name)} in ${d.clients.map(clientName).join(" or ")}"><span class="app-sso">${ic("lock")}SSO</span><span class="app-ic" style="--c:${ENGINFO[d.eng].color}">${ic(d.eng === "Redis" ? "zap" : "db")}</span><b>${esc(d.s.name)}</b><span class="xs faint trunc">${esc(envPath(d.s.env))} · ${d.eng}</span></button>`).join("")}</div>` : ""}`).join("")}`;
+    p.addEventListener("click", (e) => { if (e.target.closest("#aa") || e.target.closest("[data-addapp]")) addAppDrawer(); const dt = e.target.closest("[data-dbtile]"); if (dt) openMenu(dt, DBS.find((d) => d.id === dt.dataset.dbtile).s); });
   };
   pages.app = () => {
     const a = APPS.find((x) => x.id === qs("id")) || APPS[0];
     const p = shell({ nav: "apps", crumbs: [["Applications", "apps.html"], [a.name]] });
     const s = a.svc ? svcOf(a.svc) : null;
     const others = APPS.filter((x) => x !== a).slice(0, 8);
-    p.innerHTML = `<div class="phead"><div class="ph-t"><h1><span class="app-ic" style="--c:${a.color};width:40px;height:40px">${ic(a.icon)}</span>${esc(a.name)} <span class="badge ${AK[a.kind][1]}">${AK[a.kind][0]}</span></h1><p>${esc(a.desc)}${s ? ` · <a href="${svcHref(s)}">${esc(envPath(s.env))} / ${esc(s.name)}</a> ${badge(s.status)}` : ""}</p></div><div class="acts">${s ? `<button class="btn" data-toast="Opened in a new tab">${ic("ext")}Open in new tab</button>` : ""}<button class="btn" data-toast="Pinned to the overview">${ic("tag")}Pin</button><button class="btn" data-toast="App settings">${ic("cog")}Settings</button></div></div>
+    p.innerHTML = `<div class="phead"><div class="ph-t"><h1><span class="app-ic" style="--c:${a.color};width:40px;height:40px">${ic(a.icon)}</span>${esc(a.name)} <span class="badge ${AK[a.kind][1]}">${AK[a.kind][0]}</span></h1><p>${esc(a.desc)}${s ? ` · <a href="${svcHref(s)}">${esc(envPath(s.env))} / ${esc(s.name)}</a> ${badge(s.status)}` : ""}</p></div><div class="acts">${s ? `<a class="btn pri" href="${launchHref(`ui:${(WEBUIS.find((w) => w.svc === s.id) || { id: a.id }).id}`)}" target="_blank" rel="noopener">${ic("ext")}Open in new tab</a>` : ""}<button class="btn" data-toast="Pinned to the overview">${ic("tag")}Pin</button><button class="btn" data-toast="App settings">${ic("cog")}Settings</button></div></div>
       <div class="appdock">${others.map((o) => `<a href="app.html?id=${o.id}" title="${esc(o.name)}" class="app-ic sm" style="--c:${o.color}">${ic(o.icon)}</a>`).join("")}<a href="apps.html" class="app-ic sm more" title="All apps">${ic("grid")}</a></div>
       <div id="appb"></div>`;
     const b = p.querySelector("#appb");
@@ -1300,6 +1302,245 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
       { id: "prefs", label: "Preferences", icon: "cog", render: (b) => { b.innerHTML = card("", `<div class="setrow"><div class="grow"><b>Theme</b></div><div class="seg"><button class="on">Light</button><button onclick="UI.theme()">Dark</button><button>System</button></div></div><div class="setrow"><div class="grow"><b>Table density</b></div><div class="seg"><button class="on">Comfortable</button><button>Compact</button></div></div><div class="setrow"><div class="grow"><b>Email me about</b><p>Alarms from policies that include me, weekly summary.</p></div><button class="switch on" role="switch" aria-label="Email"></button></div>`); } },
     ]);
   };
+
+  /* ================= App access: single sign-on into app web UIs and database clients (see app-sso-gateway.md) =================
+     The console never talks to an app directly. "Open" mints a one-time ticket; the new tab lands on the gateway origin
+     (apps.forge.example.com), which swaps the ticket for an app-scoped cookie, then proxies to the app and signs the user in
+     with an identity header, a session hand-off or an injected vault credential. Passwords never reach the browser. */
+  const GW = "apps.forge.example.com";
+  const tsAgo = (m) => Date.now() - m * 60000;
+  const SIGNIN = {
+    header: ["Trusted header", "b-acc", "The gateway sets the user in a header and strips any copy sent by the browser. The app only accepts it from the gateway."],
+    signon: ["Session hand-off", "b-ind", "The gateway opens the app's own session for the user (phpMyAdmin signon, Adminer login plugin)."],
+    basic: ["Injected credential", "b-teal", "The gateway adds the vault credential to each request to the app. The browser never sees it."],
+    gate: ["Gateway only", "b-vio", "The tool has no login of its own. It listens on 127.0.0.1 and the gateway is the only way in."],
+    own: ["App's own login", "b-line", "Not managed. The page opens behind the gateway and the user signs in with an account in the app."],
+  };
+  const signBadge = (k) => `<span class="badge ${SIGNIN[k][1]}" title="${esc(SIGNIN[k][2])}">${SIGNIN[k][0]}</span>`;
+  const TOOLS = [
+    { id: "studio", name: "DB Studio", sub: "CloudBeaver Community", ver: "26.3", lic: "Apache-2.0", icon: "db", color: "#1f6fc4", port: 8978, user: "forge-cloudbeaver", mem: 610, status: "running", signin: "header", path: "studio", dbs: ["PostgreSQL", "MySQL", "MariaDB", "SQL Server", "ClickHouse", "Oracle", "SQLite", "DuckDB"], note: "The generic client for every SQL engine, and the one Forge opens for SQL Server, which has no web UI of its own." },
+    { id: "pgadmin", name: "pgAdmin 4", sub: "pgAdmin Development Team", ver: "9.17", lic: "PostgreSQL", icon: "db", color: "#336791", port: 5050, user: "forge-pgadmin", mem: 240, status: "running", signin: "header", path: "pgadmin", dbs: ["PostgreSQL"], note: "Webserver authentication reads X-Forwarded-User. Forge writes the server list and a passfile per user tier." },
+    { id: "pma", name: "phpMyAdmin", sub: "phpMyAdmin project", ver: "5.2", lic: "GPL-2.0", icon: "db", color: "#e77e23", port: 9081, user: "forge-pma", mem: 90, status: "running", signin: "signon", path: "phpmyadmin", dbs: ["MySQL", "MariaDB"], note: "auth_type = signon. A small Forge sign-on script opens the phpMyAdmin session; the password stays server-side." },
+    { id: "rcmd", name: "Redis Commander", sub: "redis-commander", ver: "0.9", lic: "MIT", icon: "zap", color: "#c63d4f", port: 8081, user: "forge-rediscmd", mem: 70, status: "stopped", signin: "gate", path: "redis", dbs: ["Redis", "Valkey"], note: "Has no login of its own, so it binds to 127.0.0.1 and only the gateway can reach it. RedisInsight is SSPL, so it is not offered." },
+    { id: "adminer", name: "Adminer", sub: "Jakub Vrána", ver: "5.4", lic: "Apache-2.0 / GPL-2.0", icon: "db", color: "#3f55c6", status: "available", signin: "signon", path: "adminer", dbs: ["MySQL", "PostgreSQL", "SQL Server", "SQLite", "Oracle"], note: "A one-file, low-memory alternative to DB Studio for small installs. SQL Server needs Microsoft's PHP drivers on the Forge host." },
+  ];
+  const toolOf = (id) => TOOLS.find((t) => t.id === id);
+  const dbEngine = (s) => (/postgres/.test(s.image) ? "PostgreSQL" : /redis/.test(s.image) ? "Redis" : /clickhouse/.test(s.image) ? "ClickHouse" : /MSSQL|SQL Server/.test(s.image) ? "SQL Server" : /mariadb|mysql/i.test(s.image) ? "MariaDB" : null);
+  const ENGINFO = {
+    PostgreSQL: { admin: "postgres", clients: ["pgadmin", "studio"], color: "#336791" },
+    MariaDB: { admin: "root", clients: ["pma", "studio"], color: "#b0603e" },
+    "SQL Server": { admin: "sa", clients: ["studio"], color: "#a91d22" },
+    ClickHouse: { admin: "default", clients: ["studio", "play"], color: "#b89400" },
+    Redis: { admin: "default", clients: ["rcmd"], color: "#c63d4f" },
+  };
+  const TIER = { ro: ["Read-only", "forge_ro", "b-line", "eye"], rw: ["Read/write", "forge_rw", "b-teal", "file"], admin: ["Superuser", null, "b-or", "shield"] };
+  const tierBadge = (k) => `<span class="badge ${TIER[k][2]}">${ic(TIER[k][3])}${TIER[k][0]}</span>`;
+  const slugOf = (s) => `${envPath(s.env)}-${s.name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const DBS = D.services.filter((s) => dbEngine(s)).map((s, i) => {
+    const eng = dbEngine(s), e = ENGINFO[eng];
+    return { id: "db-" + s.id, s, eng, clients: e.clients, admin: e.admin, item: `${slugOf(s)} · ${e.admin}`, rotated: [3, 12, 41, 9, 88, 2, 21, 5, 64, 17][i % 10], tiers: eng === "Redis" ? ["ro", "admin"] : ["ro", "rw", "admin"] };
+  });
+  const clientName = (c) => (c === "play" ? "ClickHouse Play" : toolOf(c).name);
+  const WEBUIS = [
+    { id: "grafana", name: "Grafana", svc: "s6", icon: "activity", color: "#f46800", signin: "header", path: "grafana", desc: "Dashboards for the observability stack", roles: { Owner: "Admin", Operator: "Editor", Deployer: "Editor", Developer: "Viewer", Viewer: "Viewer" }, appRoles: ["Viewer", "Editor", "Admin"] },
+    { id: "loki", name: "Loki (Explore)", svc: "s6", icon: "logs", color: "#f2a33a", signin: "header", path: "grafana/explore", desc: "Loki has no UI; opens Grafana Explore on the Loki data source Forge provisioned", via: "grafana" },
+    { id: "chplay", name: "ClickHouse Play", svc: "s17", icon: "db", color: "#b89400", signin: "basic", path: "clickhouse/play", desc: "ClickHouse's built-in query page", roles: { Owner: "default", Operator: "forge_rw", Deployer: "forge_ro", Developer: "forge_ro", Viewer: "forge_ro" }, appRoles: ["forge_ro", "forge_rw", "default"] },
+    { id: "rustfs", name: "RustFS console", svc: "w6", icon: "hdd", color: "#c72c48", signin: "own", path: "rustfs", desc: "Buckets and objects; the console has its own login" },
+    { id: "wiki", name: "Wiki.js", svc: "s11", icon: "book", color: "#1976d2", signin: "own", path: "wiki", desc: "Team wiki; users have their own accounts" },
+  ];
+  const SESS = [
+    { u: "Abdullah", app: "DB Studio", tgt: "WorkPilot / production / postgres", tier: "admin", started: tsAgo(14), last: tsAgo(1), ip: "203.0.113.24", exp: "7h 46m" },
+    { u: "Abdullah", app: "Grafana", tgt: "Storefront / production / observability", role: "Admin", started: tsAgo(52), last: tsAgo(6), ip: "203.0.113.24", exp: "7h 08m" },
+    { u: "Amira Haddad", app: "DB Studio", tgt: "ERP Bridge / production / erp-db", tier: "rw", started: tsAgo(33), last: tsAgo(2), ip: "198.51.100.61", exp: "7h 27m" },
+    { u: "Amira Haddad", app: "phpMyAdmin", tgt: "Internal Tools / production / wiki-db", tier: "ro", started: tsAgo(95), last: tsAgo(24), ip: "198.51.100.61", exp: "6h 25m", idle: true },
+    { u: "Jonas Berg", app: "pgAdmin 4", tgt: "Storefront / staging / postgres", tier: "rw", started: tsAgo(8), last: tsAgo(0), ip: "192.0.2.77", exp: "7h 52m" },
+    { u: "Jonas Berg", app: "ClickHouse Play", tgt: "Data Platform / production / clickhouse", role: "forge_ro", started: tsAgo(41), last: tsAgo(12), ip: "192.0.2.77", exp: "7h 19m" },
+  ];
+  const launchHref = (t) => `launch.html?t=${encodeURIComponent(t)}`;
+  const accessOf = (s) => ({ uis: WEBUIS.filter((w) => w.svc === s.id), db: DBS.find((d) => d.s.id === s.id) });
+  const hasAccess = (s) => { const a = accessOf(s); return a.uis.length > 0 || !!a.db; };
+
+  // "Open ▾" menu for a service: its web UIs, then each database client with the tier the user would get
+  function openMenu(anchor, s) {
+    const { uis, db } = accessOf(s);
+    const row = (href, icon, color, title, sub, right = "") => `<a class="menu-i oi" href="${href}" target="_blank" rel="noopener"><span class="app-ic xs" style="--c:${color}">${ic(icon)}</span><span class="grow"><b>${title}</b><span class="xs faint">${sub}</span></span>${right}${ic("ext", "faint")}</a>`;
+    const html = `<div class="pop-h"><b>Open ${esc(s.name)}</b><span class="grow"></span><span class="xs faint">new tab · signed in</span></div><div class="pop-b oimenu">
+      ${uis.map((w) => row(launchHref(`ui:${w.id}`), w.icon, w.color, esc(w.name), SIGNIN[w.signin][0])).join("")}
+      ${db ? `${uis.length ? '<div class="oi-sep"></div>' : ""}<div class="oi-h">Database · ${db.eng}</div>${db.clients.filter((c) => !(c === "play" && uis.some((w) => w.id === "chplay"))).map((c) => row(launchHref(`db:${db.id}:${c}`), c === "play" ? "db" : toolOf(c).icon, c === "play" ? ENGINFO.ClickHouse.color : toolOf(c).color, clientName(c), c === "play" ? "Built-in query page" : `${toolOf(c).sub}${toolOf(c).status !== "running" ? " · stopped" : ""}`, tierBadge("rw"))).join("")}
+        <div class="oi-foot xs muted">${ic("key")}<span>You get the <b>Read/write</b> tier as Owner on this environment. <a href="${launchHref(`db:${db.id}:${db.clients[0]}:admin`)}" target="_blank" rel="noopener">Open as superuser</a> (asks for MFA).</span></div>` : ""}
+      </div>`;
+    U.popover(anchor, html, { width: 340, cls: "oipop" });
+  }
+
+  // Flow strip: how one click becomes a signed-in tab
+  const gwFlow = () => `<div class="gwflow">${[["user", "You click Open", "in the console"], ["key", "One-time ticket", "30 s, single use, POSTed"], ["globe", GW, "app-scoped cookie"], ["shield", "Gateway signs you in", "header, hand-off or vault credential"], ["server", "App on 127.0.0.1", "or on a node through a tunnel"]].map(([i, t, d], k) => `${k ? `<span class="gwf-ar">${ic("right")}</span>` : ""}<div class="gwf-s"><span class="gwf-i">${ic(i)}</span><div><b>${esc(t)}</b><span>${esc(d)}</span></div></div>`).join("")}</div>`;
+
+  function uiDrawer(w) {
+    const W = w || { name: "", svc: null, signin: "header", path: "", roles: { Owner: "Admin", Operator: "Editor", Deployer: "Editor", Developer: "Viewer", Viewer: "Viewer" }, appRoles: ["Viewer", "Editor", "Admin"] };
+    const s = W.svc ? svcOf(W.svc) : null;
+    const roles = W.roles ? Object.entries(W.roles) : [];
+    drawer(w ? `Web UI · ${esc(w.name)}` : "Add web UI", `
+      ${w ? "" : `<div class="field"><label>Service</label><select class="input">${D.services.filter((x) => x.port).map((x) => `<option>${esc(envPath(x.env))} / ${esc(x.name)} :${x.port}</option>`).join("")}</select><span class="help">Any service with an HTTP port. Catalog apps (Grafana, RabbitMQ, Prometheus…) are added automatically when installed.</span></div>`}
+      <div class="grid g2"><div class="field"><label>Name</label><input class="input" value="${esc(W.name)}" placeholder="Grafana"></div><div class="field"><label>Preset</label><select class="input"><option>Grafana</option><option>Prometheus</option><option>RabbitMQ management</option><option>ClickHouse Play</option><option>Generic HTTP app</option></select></div></div>
+      <div class="field"><label>Address ${info("Gateway address", `<p>Every web UI lives under a path on the gateway origin, <span class="mono">${GW}</span>, never on the console's own origin. Scripts in an app therefore cannot use your Forge session.</p><p>Apps that cannot run under a path can get their own subdomain in Gateway settings.</p>`)}</label><div class="pfx"><span class="mono">https://${GW}/</span><input class="input mono" value="${esc(W.path)}" placeholder="grafana"></div></div>
+      <div class="field"><label>Sign-in</label><div class="col" style="gap:6px">${Object.entries(SIGNIN).map(([k, [l, , d]]) => `<div class="pick ${k === W.signin ? "on" : ""}" data-group="sgn">${signBadge(k)}<div><p style="margin:0">${esc(d)}</p></div></div>`).join("")}</div></div>
+      ${roles.length ? `<div class="flabel mb">Role mapping ${info("Role mapping", "<p>Forge creates the user in the app on first open and sets the app role from the user's Forge role on this environment. Changing a Forge role takes effect on the next open.</p>")}</div><table class="t rolemap"><thead><tr><th>Forge role</th><th></th><th>Role in ${esc(W.name || "the app")}</th></tr></thead><tbody>${roles.map(([fr, ar]) => `<tr><td><b>${fr}</b></td><td class="faint">${ic("right")}</td><td><select class="input fsel">${W.appRoles.map((r) => `<option ${r === ar ? "selected" : ""}>${r}</option>`).join("")}<option>No access</option></select></td></tr>`).join("")}</tbody></table>` : ""}
+      ${W.signin === "own" ? hint(`Not managed by Forge. Admins can reveal the app's admin password from the vault item <b class="mono">${s ? slugOf(s) : "…"} · admin</b>.`, "info", "key") : ""}
+      <div class="grid g2 mt"><div class="field"><label>Who can open it</label><select class="input"><option>Anyone who can view the service</option><option>Operators and owners</option><option>Owners only</option></select></div><div class="field"><label>Idle timeout</label><select class="input"><option>Gateway default (30 min)</option><option>15 min</option><option>2 h</option></select></div></div>
+      <div class="setrow"><div class="grow"><b>Show in Applications</b><p>Adds a tile to the launcher for everyone who can open it.</p></div><button class="switch on" role="switch" aria-label="Show in Applications"></button></div>`,
+      `${w ? `<button class="btn danger" data-confirm="Remove ${esc(w.name)}|Remove this web UI from the gateway? Open sessions end; the service keeps running.|Remove|danger">${ic("trash")}Remove</button><span class="grow"></span>` : ""}<button class="btn" data-close>Cancel</button><button class="btn pri" data-close data-toast="Saved; gateway route reloaded">${ic("check")}Save</button>`, s ? `${esc(envPath(s.env))} / ${esc(s.name)}` : "App access");
+  }
+
+  function dbDrawer(d) {
+    const s = d.s, n = nodeOf(s.nodes[0]), prot = envOf(s.env).protected;
+    const map = { Owner: "admin", Operator: "rw", Deployer: "ro", Developer: d.tiers.includes("rw") ? "rw" : "ro", Viewer: "ro" };
+    drawer(`${esc(s.name)} <span class="badge b-line">${d.eng}</span>`, `
+      <div class="facts">${[["Environment", `${esc(envPath(s.env))}${prot ? ` ${ic("lock", "faint")}` : ""}`], ["Node", `${esc(n.name)} · <span class="mono">${n.ip}:${s.port}</span>`], ["Reached through", s.nodes[0] === "n5" ? "Port tunnel (agent dials out)" : "Cluster network"], ["Admin account", `<span class="mono">${d.admin}</span>`]].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("")}</div>
+      <div class="field mt"><label>Open with</label><div class="nodepick">${[...new Set([...d.clients, ...(["PostgreSQL", "MariaDB", "SQL Server", "ClickHouse"].includes(d.eng) && !d.clients.includes("studio") ? ["studio"] : [])])].map((c) => `<label class="cbx"><input type="checkbox" checked><span class="box">${ic("check")}</span><span class="grow"><b>${clientName(c)}</b></span><span class="xs faint">${c === "play" ? "built into ClickHouse" : `${toolOf(c).sub} · ${toolOf(c).status}`}</span></label>`).join("")}</div></div>
+      <div class="flabel mb">Access tiers ${info("Access tiers", "<p>Forge keeps up to three database users per connection. The tier a person gets follows their Forge role on the environment. Passwords live in the vault and are injected by the gateway; nobody types or sees them.</p><p>The superuser tier always asks for MFA, and on protected environments also for a reason, which goes to the audit log.</p>")}</div>
+      <table class="t tiers"><thead><tr><th>Tier</th><th>User · vault item</th><th>Rotated</th><th></th></tr></thead><tbody>${d.tiers.map((t) => `<tr><td>${tierBadge(t)}</td><td><span class="mono sm">${t === "admin" ? d.admin : TIER[t][1]}</span><div class="mono xs faint"><span class="trunc vitem" title="${t === "admin" ? esc(d.item) : `${slugOf(s)} · ${TIER[t][1]}`}">${t === "admin" ? esc(d.item) : `${slugOf(s)} · ${TIER[t][1]}`}</span></div></td><td class="sm ${t === "admin" && d.rotated > 60 ? "t-warn" : ""}">${t === "admin" ? d.rotated : Math.min(d.rotated, 7)}d ago</td><td><button class="btn sm ghost" data-confirm="Rotate ${TIER[t][0]} password|Forge sets a new password on ${esc(s.name)}, stores it in the vault and ends open sessions on this tier.|Rotate" title="Rotate now" aria-label="Rotate ${TIER[t][0]} password">${ic("restart")}</button></td></tr>`).join("")}</tbody></table>
+      <div class="flabel mb mt">Who gets which tier</div>
+      <table class="t rolemap"><thead><tr><th>Forge role</th><th></th><th>Tier</th></tr></thead><tbody>${Object.entries(map).map(([r, t]) => `<tr><td><b>${r}</b></td><td class="faint">${ic("right")}</td><td><select class="input fsel">${d.tiers.map((k) => `<option ${k === t ? "selected" : ""}>${TIER[k][0]}</option>`).join("")}<option>No access</option></select></td></tr>`).join("")}</tbody></table>
+      <div class="grid g2 mt"><div class="field"><label>Rotate passwords</label><select class="input"><option>Every 30 days</option><option>Every 90 days</option><option>Manually</option></select></div><div class="field"><label>Read-only statement timeout</label><select class="input"><option>30 s</option><option>2 min</option><option>None</option></select></div></div>
+      ${prot ? hint("Protected environment: superuser sessions need MFA and a reason, are limited to 1 hour and are flagged in the audit log.", "warn", "shield") : ""}`,
+      `<button class="btn" data-toast="Connected as forge_ro in 42 ms">${ic("activity")}Test</button><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn pri" data-close data-toast="Saved; DB Studio connection updated">${ic("check")}Save</button>`, `${esc(envPath(s.env))} · ${n.name}`);
+  }
+
+  function toolDrawer(t) {
+    const inst = t.status !== "available";
+    drawer(`${inst ? "" : "Install "}${esc(t.name)}`, `
+      <div class="row mb"><span class="app-ic" style="--c:${t.color}">${ic(t.icon)}</span><div class="grow"><b>${esc(t.name)}</b> <span class="faint sm">${esc(t.sub)} · ${t.ver}</span><div class="xs muted">${esc(t.lic)} · ${signBadge(t.signin)}</div></div></div>
+      <p class="sm muted" style="margin-top:0">${esc(t.note)}</p>
+      <div class="field"><label>Where it runs</label><div class="col" style="gap:8px"><div class="pick on" data-group="tw">${ic("server")}<div><b>Beside the Forge server</b><p>Native install, its own system user, listens on 127.0.0.1 only.</p></div></div><div class="pick" data-group="tw">${ic("cluster")}<div><b>On a node</b><p>For large installs; the gateway reaches it through a tunnel.</p></div></div></div></div>
+      <div class="grid g2"><div class="field"><label>Runs as</label><input class="input mono" value="${t.user || `forge-${t.id}`}"></div><div class="field"><label>Listens on</label><input class="input mono" value="127.0.0.1:${t.port || 8090}"></div></div>
+      <div class="grid g2"><div class="field"><label>Memory limit</label><select class="input"><option>${t.id === "studio" ? "1 GB" : "256 MB"}</option><option>512 MB</option><option>2 GB</option></select></div><div class="field"><label>Updates</label><select class="input"><option>Follow the Forge release feed</option><option>Pin this version</option></select></div></div>
+      <div class="field"><label>Gateway path</label><div class="pfx"><span class="mono">https://${GW}/</span><input class="input mono" value="${t.path}"></div></div>
+      <div class="field"><label>Connections</label><div class="chips">${DBS.filter((d) => t.dbs.includes(d.eng === "MariaDB" ? "MariaDB" : d.eng)).map((d) => `<span class="chip on">${ic("check")}${esc(d.s.name)} <span class="faint">${esc(envOf(d.s.env).name)}</span></span>`).join("") || '<span class="xs faint">No matching databases yet. New ones are added when installed.</span>'}</div><span class="help">Forge adds every matching database, with its tiers, and keeps the list in sync.</span></div>`,
+      inst ? `<button class="btn danger" data-confirm="Uninstall ${esc(t.name)}|Stop and remove ${esc(t.name)} from the Forge server? Its saved queries and settings are deleted.|Uninstall|danger">${ic("trash")}Uninstall</button><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn pri" data-close data-toast="Saved; ${esc(t.name)} restarted">${ic("check")}Save</button>` : `<button class="btn" data-close>Cancel</button><button class="btn pri" data-close data-toast="Installing ${esc(t.name)} beside the Forge server (job j-9951)">${ic("download")}Install</button>`, "Companion tool");
+  }
+
+  pages.access = () => {
+    const p = shell({ nav: "access", crumbs: [["App access"]] });
+    const inst = TOOLS.filter((t) => t.status !== "available");
+    p.innerHTML = `${phead("App access", "Open app web UIs and database clients in a new tab, already signed in. Credentials stay in the vault.", `<button class="btn" id="gws">${ic("cog")}Gateway</button><button class="btn pri" id="addui">${ic("plus")}Web UI</button>`, ["App access", `<p>Forge signs you into the web UIs of installed apps (Grafana, pgAdmin, phpMyAdmin…) and into <b>DB Studio</b>, a generic database client for engines without a good web UI, like SQL Server.</p><p>Everything opens on the gateway, <span class="mono">${GW}</span>. The gateway checks your Forge access, then signs you in. Admin passwords are kept in the vault and never reach the browser.</p>`])}
+      <div class="grid g4 mb">${kpi("Web UIs", WEBUIS.length, `${WEBUIS.filter((w) => w.signin !== "own").length} with single sign-on`, "grid")}${kpi("Databases", DBS.length, `${new Set(DBS.map((d) => d.eng)).size} engines · ${DBS.filter((d) => d.rotated > 60).length} need rotation`, "db")}${kpi("Companion tools", `${inst.filter((t) => t.status === "running").length}/${inst.length}`, "running beside Forge", "box")}${kpi("Open sessions", SESS.length, `${new Set(SESS.map((x) => x.u)).size} people · idle 30 min`, "users")}</div>
+      <div class="card mb gwcard"><div class="bd">${gwFlow()}</div></div>
+      <div id="act"></div>`;
+    tabs(p.querySelector("#act"), [
+      { id: "uis", label: "Web UIs", icon: "grid", count: WEBUIS.length, render: (b) => table(b, { rows: WEBUIS, noun: "web UIs", placeholder: "Search app, service…", text: (w) => w.name + envPath(svcOf(w.svc).env) + svcOf(w.svc).name, quick: { get: (w) => (w.signin === "own" ? "not managed" : "single sign-on") }, facets: [{ label: "Sign-in", get: (w) => SIGNIN[w.signin][0] }, { label: "Project", get: (w) => envPath(svcOf(w.svc).env).split(" / ")[0] }],
+        onRow: (w) => uiDrawer(w),
+        cols: [
+          { h: "App", r: (w) => `<span class="row"><span class="app-ic xs" style="--c:${w.color}">${ic(w.icon)}</span><span><b>${esc(w.name)}</b><div class="xs faint">${esc(w.desc)}</div></span></span>`, sort: (w) => w.name },
+          { h: "Service", r: (w) => { const s = svcOf(w.svc); return `<a href="${svcHref(s)}">${esc(envPath(s.env))} / ${esc(s.name)}</a>`; } },
+          { h: "Sign-in", r: (w) => signBadge(w.signin) },
+          { h: "Address", r: (w) => `<span class="mono xs">${GW}/${w.path}/</span>` },
+          { h: "Status", r: (w) => badge(svcOf(w.svc).status) },
+          { h: "", r: (w) => `<a class="btn sm" href="${launchHref(`ui:${w.id}`)}" target="_blank" rel="noopener">${ic("ext")}Open</a>` },
+        ], actions: `<button class="btn sm pri" data-addui>${ic("plus")}<span>Web UI</span></button>` }) },
+      { id: "dbs", label: "Databases", icon: "db", count: DBS.length, render: (b) => table(b, { rows: DBS, noun: "databases", placeholder: "Search database, environment, node…", text: (d) => d.s.name + envPath(d.s.env) + d.eng + nodeOf(d.s.nodes[0]).name, quick: { get: (d) => (d.rotated > 60 ? "rotate soon" : "ok") }, facets: [{ label: "Engine", get: (d) => d.eng }, { label: "Client", get: (d) => clientName(d.clients[0]) }],
+        groupBy: [{ label: "Engine", get: (d) => d.eng, render: (k) => `<span class="dbdot" style="--c:${ENGINFO[k].color}"></span><b>${esc(k)}</b>`, aside: (k, m) => `<span class="xs faint">opens in ${ENGINFO[k].clients.map(clientName).join(" or ")}</span>` }],
+        onRow: (d) => dbDrawer(d),
+        cols: [
+          { h: "Database", r: (d) => `<span><b>${esc(d.s.name)}</b><div class="xs faint">${esc(envPath(d.s.env))}</div></span>`, sort: (d) => d.s.name },
+          { h: "Node", r: (d) => `<span class="mono sm">${nodeOf(d.s.nodes[0]).name}:${d.s.port}</span>` },
+          { h: "Opens in", r: (d) => d.clients.map((c) => `<span class="badge b-line">${clientName(c)}</span>`).join(" ") },
+          { h: "Tiers", r: (d) => `<span class="row" style="gap:3px">${d.tiers.map(tierBadge).join("")}</span>` },
+          { h: "Admin password", r: (d) => `<span class="row sm">${ic("key", "faint")}<span class="mono xs trunc vitem" title="${esc(d.item)}">${esc(d.item)}</span></span><div class="xs ${d.rotated > 60 ? "t-warn" : "faint"}">rotated ${d.rotated}d ago</div>` },
+          { h: "", r: (d) => `<button class="btn sm" data-dbopen="${d.id}">${ic("ext")}Open${ic("down")}</button>` },
+        ] }) },
+      { id: "tools", label: "Companion tools", icon: "box", count: inst.length, render: (b) => { b.innerHTML = `<div class="row mb"><span class="grow sm muted">Open-source clients Forge installs natively beside the Forge server and keeps updated. Each runs as its own user and listens on 127.0.0.1.</span></div><div class="toolgrid">${TOOLS.map((t) => `<section class="card toolcard ${t.status}"><div class="tc-h"><span class="app-ic" style="--c:${t.color}">${ic(t.icon)}</span><div class="grow"><b>${esc(t.name)}</b><div class="xs faint">${esc(t.sub)}${t.ver ? ` · ${t.ver}` : ""}</div></div>${t.status === "available" ? '<span class="badge">not installed</span>' : badge(t.status)}</div>
+          <p class="sm muted tc-n">${esc(t.note)}</p>
+          <div class="tc-f">${[["License", t.lic], ["Sign-in", SIGNIN[t.signin][0]], ["Address", `${GW}/${t.path}/`], ...(t.status === "available" ? [] : [["Runs as", t.user], ["Listens", `127.0.0.1:${t.port}`], ["Memory", mb(t.mem)]])].map(([k, v]) => `<div><span>${k}</span><b class="${/Address|Runs|Listens/.test(k) ? "mono" : ""}">${esc(v)}</b></div>`).join("")}</div>
+          <div class="chips tc-d">${t.dbs.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>
+          <div class="tc-a">${t.status === "available" ? `<button class="btn sm pri" data-tool="${t.id}">${ic("download")}Install</button>` : `${t.status === "running" ? `<a class="btn sm" href="${launchHref(`tool:${t.id}`)}" target="_blank" rel="noopener">${ic("ext")}Open</a>` : `<button class="btn sm" data-toast="${esc(t.name)} starting">${ic("play")}Start</button>`}<button class="btn sm ghost" data-toast="${esc(t.name)} restarted">${ic("restart")}Restart</button><span class="grow"></span><button class="btn sm ghost" data-tool="${t.id}" aria-label="Settings" title="Settings">${ic("cog")}</button>`}</div></section>`).join("")}</div>`; } },
+      { id: "sessions", label: "Sessions", icon: "users", count: SESS.length, render: (b) => table(b, { rows: SESS, noun: "sessions", placeholder: "Search person, app…", text: (x) => x.u + x.app + x.tgt, quick: { get: (x) => (x.idle ? "idle" : "active") }, facets: [{ label: "App", get: (x) => x.app }, { label: "Person", get: (x) => x.u }],
+        cols: [
+          { h: "Person", r: (x) => `<b>${esc(x.u)}</b>`, sort: (x) => x.u },
+          { h: "App", r: (x) => `<span><b>${esc(x.app)}</b><div class="xs faint">${esc(x.tgt)}</div></span>` },
+          { h: "Access", r: (x) => (x.tier ? tierBadge(x.tier) : `<span class="badge b-line">${esc(x.role)}</span>`) },
+          { h: "Started", r: (x) => ago(x.started), sort: (x) => -x.started },
+          { h: "Last active", r: (x) => `${ago(x.last)}${x.idle ? ' <span class="badge b-or">idle</span>' : ""}`, sort: (x) => -x.last },
+          { h: "From", r: (x) => `<span class="mono sm">${x.ip}</span>` },
+          { h: "Ends in", r: (x) => `<span class="sm">${x.exp}</span>` },
+          { h: "", r: (x) => `<button class="btn sm ghost" data-confirm="End session|End ${esc(x.u)}'s ${esc(x.app)} session? The tab is signed out on its next request.|End session|danger">${ic("x")}End</button>` },
+        ], actions: `<button class="btn sm" data-confirm="End all sessions|Sign everyone out of every app opened through the gateway?|End all|danger">${ic("x")}<span>End all</span></button>` }) },
+      { id: "gateway", label: "Gateway", icon: "shield", render: (b) => gatewaySettings(b) },
+    ]);
+    p.addEventListener("click", (e) => {
+      if (e.target.closest("#addui") || e.target.closest("[data-addui]")) return uiDrawer(null);
+      if (e.target.closest("#gws")) { p.querySelector('#act [data-t="gateway"]')?.click(); return; }
+      const t = e.target.closest("[data-tool]");
+      if (t) return toolDrawer(toolOf(t.dataset.tool));
+      const o = e.target.closest("[data-dbopen]");
+      if (o) { const d = DBS.find((x) => x.id === o.dataset.dbopen); openMenu(o, d.s); }
+    });
+  };
+
+  function gatewaySettings(b) {
+    b.innerHTML = `<div class="grid g2">
+      ${card("Address", `<div class="col" style="gap:8px">${[["sub", "Path on a separate origin", `https://${GW}/&lt;app&gt;/`, "Recommended. One certificate; apps can't use the Forge session."], ["port", "Path on a separate port", "https://forge.example.com:8443/&lt;app&gt;/", "For installs without a spare hostname. A different port is a different origin."], ["dom", "Subdomain per app", "https://&lt;app&gt;.apps.forge.example.com/", "Strongest isolation between apps; needs wildcard DNS and a wildcard certificate."]].map(([k, t, ex, d]) => `<div class="pick ${k === "sub" ? "on" : ""}" data-group="gwm"><div><b>${t}</b><p class="mono xs">${ex}</p><p>${d}</p></div></div>`).join("")}</div>
+        <div class="grid g2 mt"><div class="field"><label>Gateway hostname</label><input class="input mono" value="${GW}"></div><div class="field"><label>Certificate</label><select class="input"><option>ACME (automatic)</option><option>Same as the console</option><option>Upload</option></select></div></div>
+        <p class="xs muted gwnote">${ic("shield")}<span>Never on the console's own origin: a script in any proxied app would otherwise ride on your Forge session.</span></p>`, { icon: "globe" })}
+      ${card("Sessions", `<div class="grid g2"><div class="field"><label>Idle timeout</label><select class="input"><option>30 min</option><option>15 min</option><option>2 h</option></select></div><div class="field"><label>Longest session</label><select class="input"><option>8 h</option><option>1 h</option><option>12 h</option></select></div></div>
+        <div class="setrow"><div class="grow"><b>End app sessions on Forge sign-out</b><p>Signing out of the console signs out of every app tab.</p></div><button class="switch on" role="switch" aria-label="End on sign-out"></button></div>
+        <div class="setrow"><div class="grow"><b>MFA for the superuser tier</b><p>Asked every time, even with a recent MFA sign-in.</p></div><button class="switch on" role="switch" aria-label="MFA for superuser"></button></div>
+        <div class="setrow"><div class="grow"><b>Reason on protected environments</b><p>Superuser sessions ask why; the answer goes to the audit log.</p></div><button class="switch on" role="switch" aria-label="Reason"></button></div>
+        <div class="setrow"><div class="grow"><b>Allow embedding in the console</b><p>Apps can render inside Applications as well as in a new tab.</p></div><button class="switch" role="switch" aria-label="Embedding"></button></div>`, { icon: "clock" })}
+      ${card("Identity headers", `<p class="sm muted" style="margin-top:0">Set by the gateway on every proxied request. Any copy sent by the browser is removed first.</p><table class="t"><thead><tr><th>Header</th><th>Value</th><th>Used by</th></tr></thead><tbody>${[["X-Forge-User", "abdullah", "every app"], ["X-Forge-Email", "abdullah@orbyntech.com", "Grafana, pgAdmin"], ["X-Forge-Role", "Admin (mapped)", "Grafana, DB Studio"], ["X-WEBAUTH-USER", "abdullah", "Grafana auth.proxy"], ["X-Forwarded-User", "abdullah", "pgAdmin webserver auth"], ["X-Forge-Signature", "HMAC of the above, 60 s", "sign-on scripts"]].map(([h, v, u]) => `<tr><td class="mono sm">${h}</td><td class="mono xs">${esc(v)}</td><td class="sm">${u}</td></tr>`).join("")}</tbody></table>`, { icon: "shield" })}
+      ${card("Audit", `<div class="setrow"><div class="grow"><b>Record every open</b><p>Who opened which app, the tier, the reason and from where. Always on.</p></div><button class="switch on" role="switch" aria-label="Record opens" disabled></button></div>
+        <div class="setrow"><div class="grow"><b>Record SQL from DB Studio</b><p>Statements run on the superuser tier are copied to the audit log.</p></div><button class="switch on" role="switch" aria-label="Record SQL"></button></div>
+        <div class="setrow"><div class="grow"><b>Record SQL on every tier</b><p>Also read-only and read/write. Large volumes on busy teams.</p></div><button class="switch" role="switch" aria-label="Record all SQL"></button></div>
+        <div class="row mt"><span class="grow"></span><button class="btn pri" data-toast="Gateway settings saved">${ic("check")}Save</button></div>`, { icon: "file" })}
+    </div>`;
+  }
+
+  /* New-tab sign-in page on the gateway origin. Real flow: the console POSTs the ticket here; this mockup reads ?t= and ?state=. */
+  pages.launch = () => {
+    const t = (qs("t") || "db:db-s19:studio").split(":");
+    const state = qs("state") || (t[3] === "admin" ? "stepup" : "ok");
+    let title, sub, icon, color, signin, cred, who, tier, path;
+    if (t[0] === "ui") { const w = WEBUIS.find((x) => x.id === t[1]) || WEBUIS[0]; const s = svcOf(w.svc); title = w.name; sub = `${envPath(s.env)} / ${s.name}`; icon = w.icon; color = w.color; signin = w.signin; cred = w.signin === "basic" ? `${slugOf(s)} · forge_ro` : null; tier = w.roles ? w.roles.Owner : null; path = w.path; }
+    else if (t[0] === "tool") { const x = toolOf(t[1]); title = x.name; sub = "Companion tool"; icon = x.icon; color = x.color; signin = x.signin; path = x.path; }
+    else { const d = DBS.find((x) => x.id === t[1]) || DBS[0]; const c = t[2] || d.clients[0]; const k = t[3] === "admin" ? "admin" : "rw"; title = clientName(c); sub = `${envPath(d.s.env)} / ${d.s.name} · ${d.eng}`; icon = c === "play" ? "db" : toolOf(c).icon; color = c === "play" ? ENGINFO.ClickHouse.color : toolOf(c).color; signin = c === "play" ? "basic" : toolOf(c).signin; cred = `${slugOf(d.s)} · ${k === "admin" ? d.admin : TIER[k][1]}`; tier = TIER[k][0]; path = `${c === "play" ? "clickhouse/play" : toolOf(c).path}/${slugOf(d.s)}`; }
+    who = "abdullah";
+    const steps = [["shield", "Checked your access", "Owner on this environment · ticket used once"], ...(state === "stepup" || t[3] === "admin" ? [["key", "Confirmed MFA", "Passkey · reason: “Fix stuck migration lock”"]] : []), ...(cred ? [["lock", "Unsealed the credential", `${cred} · stays on the server`]] : []), ["user", `Signed you in to ${title}`, `${SIGNIN[signin][0]} · as ${who}${tier ? ` · ${tier}` : ""}`], ["ext", "Opening", `https://${GW}/${path}/`]];
+    document.title = `Opening ${title} · Orbyn Forge`;
+    document.body.classList.add("lch-body");
+    const states = `<div class="lch-states xs faint">Mockup states: ${["ok", "stepup", "denied", "expired", "down"].map((k) => `<a href="launch.html?t=${encodeURIComponent(t.join(":"))}&state=${k}" class="${k === state ? "on" : ""}">${k}</a>`).join(" · ")}</div>`;
+    const head = `<div class="lch-app"><span class="app-ic" style="--c:${color}">${ic(icon)}</span><div><b>${esc(title)}</b><span>${esc(sub)}</span></div></div>`;
+    const card2 = (inner) => `<main class="lch"><div class="lch-brand">${ic("zap")}<b>Orbyn Forge</b><span class="xs faint mono">${GW}</span></div><section class="lch-card">${head}${inner}</section>${states}</main>`;
+    if (state === "denied") { document.body.innerHTML = card2(`<div class="lch-msg bad">${ic("x")}<div><b>You can't open this</b><p>Your role on ${esc(sub.split(" · ")[0])} is <b>Viewer</b>, which has no access to ${esc(title)} here. Ask an owner of the environment for access.</p></div></div><div class="lch-acts"><a class="btn" href="index.html">${ic("left")}Back to Forge</a></div>`); return; }
+    if (state === "expired") { document.body.innerHTML = card2(`<div class="lch-msg warn">${ic("clock")}<div><b>This link has already been used</b><p>Sign-in links work once and expire after 30 seconds, so a copied or reloaded link won't open the app. Open it again from Forge.</p></div></div><div class="lch-acts"><a class="btn pri" href="access.html">${ic("ext")}Open from Forge</a></div>`); return; }
+    if (state === "down") { document.body.innerHTML = card2(`<div class="lch-msg warn">${ic("power")}<div><b>${esc(title)} isn't running</b><p>The gateway couldn't reach it on 127.0.0.1. Start it from App access, or ask an operator.</p></div></div><div class="lch-acts"><a class="btn" href="access.html#tools">${ic("cog")}App access</a><button class="btn pri" data-toast="Starting ${esc(title)}">${ic("play")}Start and retry</button></div>`); return; }
+    if (state === "stepup") {
+      document.body.innerHTML = card2(`<div class="lch-msg acc">${ic("shield")}<div><b>Superuser access needs MFA</b><p>You're opening the <b>superuser</b> tier on a protected environment. Confirm it's you and say why; the reason goes to the audit log.</p></div></div>
+        <div class="field"><label>Reason</label><input class="input" placeholder="Fix stuck migration lock" value="Fix stuck migration lock"></div>
+        <div class="lch-acts"><a class="btn" href="launch.html?t=${encodeURIComponent([t[0], t[1], t[2]].join(":"))}">Open as Read/write instead</a><a class="btn pri" href="launch.html?t=${encodeURIComponent(t.join(":"))}&state=ok">${ic("key")}Use passkey</a></div>
+        <p class="xs faint" style="margin:10px 0 0">Superuser sessions end after 1 hour.</p>`);
+      return;
+    }
+    document.body.innerHTML = card2(`<ol class="lch-steps">${steps.map(([i, a, d], k) => `<li style="--d:${k * 260}ms"><span class="lch-i">${ic(i)}</span><div><b>${esc(a)}</b><span class="${k === steps.length - 1 ? "mono" : ""}">${esc(d)}</span></div><span class="lch-ok">${ic("check")}</span></li>`).join("")}</ol>
+      <div class="lch-frame" style="--d:${steps.length * 260 + 200}ms"><div class="lf-bar"><span class="lf-dots"><i></i><i></i><i></i></span><span class="lf-url mono">${ic("lock")}https://${GW}/${esc(path)}/</span><span class="badge b-acc">${who}${tier ? ` · ${esc(tier)}` : ""}</span></div><div class="lf-body">${t[0] === "ui" && t[1] !== "chplay" ? `<div class="lf-dash">${[1, 2, 3, 4].map((k) => `<div class="lf-panel"><span></span>${spark(series(18, 40, 30, k + 3), color, 160, 34)}</div>`).join("")}</div>` : `<div class="lf-db"><div class="lf-tree">${["public", "  users", "  projects", "  tasks", "  invoices", "audit", "  events"].map((x) => `<div class="${x.startsWith(" ") ? "sub" : ""}">${ic(x.startsWith(" ") ? "file" : "folder")}${esc(x.trim())}</div>`).join("")}</div><div class="lf-main"><pre class="lf-sql mono">SELECT id, name, status\n  FROM projects\n WHERE status = 'active'\n ORDER BY updated_at DESC\n LIMIT 50;</pre><div class="lf-grid">${["id", "name", "status"].map((h) => `<b>${h}</b>`).join("")}${[["1042", "Northwind rollout", "active"], ["1039", "Q3 audit", "active"], ["1031", "Mobile beta", "active"]].flat().map((c) => `<span>${c}</span>`).join("")}</div></div></div>`}</div></div>
+      <p class="xs faint lch-note">${ic("lock")}The password was never sent to this browser. <a href="index.html">Back to Forge</a></p>`);
+  };
+
+  // Service page tab: the web UIs and database clients this service can be opened in, its tiers and open sessions
+  function svcAccessTab(b, s) {
+    const { uis, db } = accessOf(s);
+    const sess = SESS.filter((x) => x.tgt === `${envPath(s.env)} / ${s.name}`);
+    b.innerHTML = `<div class="grid g2">
+      ${uis.length ? card("Web UIs", uis.map((w) => `<div class="setrow"><span class="app-ic xs" style="--c:${w.color}">${ic(w.icon)}</span><div class="grow"><b>${esc(w.name)}</b><p class="mono">${GW}/${w.path}/</p></div>${signBadge(w.signin)}<a class="btn sm" href="${launchHref(`ui:${w.id}`)}" target="_blank" rel="noopener">${ic("ext")}Open</a><button class="btn sm ghost" data-uicfg="${w.id}" aria-label="Configure" title="Configure">${ic("cog")}</button></div>`).join(""), { icon: "grid", tip: ["Web UIs", "<p>Opened in a new tab on the gateway and signed in with your Forge identity. Your role here decides your role in the app.</p>"] }) : ""}
+      ${db ? card(`Database · ${db.eng}`, `<div class="row wrap mb" style="gap:6px">${db.clients.map((c) => `<a class="btn sm" href="${launchHref(`db:${db.id}:${c}`)}" target="_blank" rel="noopener">${ic("ext")}${clientName(c)}</a>`).join("")}<span class="grow"></span><button class="btn sm ghost" data-dbcfg="${db.id}">${ic("cog")}Configure</button></div>
+        <table class="t"><thead><tr><th>Tier</th><th>User</th><th>Who gets it</th><th>Rotated</th></tr></thead><tbody>${db.tiers.map((t) => `<tr><td>${tierBadge(t)}</td><td class="mono sm">${t === "admin" ? db.admin : TIER[t][1]}</td><td class="sm">${t === "admin" ? "Owner (MFA each time)" : t === "rw" ? "Operator, Developer" : "Deployer, Viewer"}</td><td class="sm">${t === "admin" ? db.rotated : Math.min(db.rotated, 7)}d ago</td></tr>`).join("")}</tbody></table>
+        <p class="xs faint" style="margin:8px 0 0">${ic("key")}Passwords live in the vault item <span class="mono">${esc(db.item)}</span> and its tier items; the gateway injects them.</p>`, { icon: "db" }) : ""}
+      ${card("Open sessions", sess.length ? `<table class="t"><tbody>${sess.map((x) => `<tr><td><b>${esc(x.u)}</b><div class="xs faint">${esc(x.app)}</div></td><td>${x.tier ? tierBadge(x.tier) : `<span class="badge b-line">${esc(x.role)}</span>`}</td><td class="sm">${ago(x.last)}</td><td><button class="btn sm ghost" data-confirm="End session|End ${esc(x.u)}'s session?|End|danger">${ic("x")}</button></td></tr>`).join("")}</tbody></table>` : empty("No one has this open", "Sessions appear here while someone has a tab open."), { icon: "users", right: `<a class="btn sm" href="access.html#sessions">All sessions</a>` })}
+    </div>`;
+    b.addEventListener("click", (e) => {
+      const u = e.target.closest("[data-uicfg]");
+      if (u) return uiDrawer(WEBUIS.find((w) => w.id === u.dataset.uicfg));
+      if (e.target.closest("[data-dbcfg]")) dbDrawer(db);
+    });
+  }
 
   const page = document.body.dataset.page;
   (pages[page] || pages.home)();

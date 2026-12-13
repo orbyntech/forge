@@ -19,6 +19,8 @@ export interface User {
   disabled: boolean;
   oidc_subject: string | null;
   created_at: number;
+  /** Last sign-in or request (epoch ms); absent or null when never seen or on older servers. */
+  last_active?: number | null;
 }
 
 export interface RoleBinding {
@@ -58,6 +60,10 @@ export interface ProjectBase {
   name: string;
   description: string;
   created_at: number;
+  /** Who owns it (free text, e.g. a team); absent on older servers. */
+  owner?: string | null;
+  /** Palette name (`PROJECT_COLORS` in `api/workloads.ts`); absent on older servers. */
+  color?: string | null;
 }
 
 /** One environment as the project view embeds it. */
@@ -87,6 +93,8 @@ export interface Environment {
   name: string;
   protected: boolean;
   created_at: number;
+  /** Deploys new releases without a manual step; absent (false) on older servers. */
+  auto_deploy?: boolean;
 }
 
 /** `default`: Forge orchestration (system and container services). `swarm`: Docker Swarm (containers only). */
@@ -105,6 +113,12 @@ export interface Cluster {
   created_at: number;
   node_count?: number;
   nodes_online?: number;
+  /** Environments that target the cluster; absent on older servers. */
+  environment_count?: number;
+  /** Services in those environments; absent on older servers. */
+  service_count?: number;
+  /** Free-text region or site (`PATCH /clusters/{id}`); absent on older servers. */
+  region?: string | null;
 }
 
 export type NodeRole = "control" | "worker";

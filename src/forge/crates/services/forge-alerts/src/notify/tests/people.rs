@@ -89,6 +89,7 @@ impl Env {
             project_id: None,
             name: name.into(),
             protected: false,
+            auto_deploy: false,
             created_at: Timestamp(1),
         };
         self.store.create_environment(&ns).await.unwrap();

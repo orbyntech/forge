@@ -36,10 +36,14 @@ pub enum AuthCmd {
     Status,
     /// The signed-in user, roles and MFA state.
     Whoami,
+    /// Your browser and app sessions on the server: list them, or sign one out.
+    #[command(subcommand)]
+    Sessions(crate::commands::auth_sessions::AuthSessionsCmd),
 }
 
 pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
     match cmd {
+        AuthCmd::Sessions(s) => crate::commands::auth_sessions::run(g, s).await,
         AuthCmd::StepUp { code } => {
             if g.token.is_some() {
                 return Err(CliError::usage(

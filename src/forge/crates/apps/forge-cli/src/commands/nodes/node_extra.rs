@@ -108,11 +108,16 @@ pub enum NodeExtraCmd {
         #[arg(long)]
         start_time: Option<u64>,
     },
-    /// Reachability between this node and the others.
+    /// Reachability between this node and the others; without a node, the latest
+    /// probe results of every node (or of one cluster) combined.
     Connectivity {
-        node: String,
-        /// Probe again now instead of showing the last result.
-        #[arg(long)]
+        /// One node (id, host name or name). Omit it for the fleet view.
+        node: Option<String>,
+        /// Fleet view of this cluster only (id, name or abbreviation).
+        #[arg(long, conflicts_with = "node")]
+        cluster: Option<String>,
+        /// Probe again now instead of showing the last result (one node only).
+        #[arg(long, requires = "node")]
         probe: bool,
     },
     /// OS logins Forge may use on the node (terminal, files).
@@ -263,7 +268,10 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
             let body = priority_body(started, nice, class)?;
             show(g, &api.post(&format!("/api/v1/servers/{id}/processes/{pid}/priority"), &body).await?, None)
         }
-        NodeExtraCmd::Connectivity { node, probe } => {
+        NodeExtraCmd::Connectivity { node: None, cluster, .. } => {
+            super::connectivity::fleet(g, &mut api, cluster.as_deref()).await
+        }
+        NodeExtraCmd::Connectivity { node: Some(node), probe, .. } => {
             let id = node_id(&mut api, &node).await?;
             let path = format!("/api/v1/servers/{id}/connectivity");
             let v = if probe { api.post(&path, &json!({})).await? } else { api.get(&path).await? };

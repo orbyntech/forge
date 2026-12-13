@@ -11,31 +11,23 @@ const rootRoute = createRootRoute({ component: Layout });
 const parent = () => rootRoute;
 
 const overview = createRoute({ getParentRoute: parent, path: "/", component: lazyRouteComponent(() => import("../pages/Overview"), "Overview") });
-export const PROJECT_HEALTH = ["unhealthy", "deploying"] as const;
-/** `/projects?sel=<key>&q=&cluster=&runtime=&health=`: `sel` is `project:<id>`, `env:<id>` or `service:<id>`. */
-export interface ProjectsSearch {
+/**
+ * `/projects?q=`: the project list. `sel=project:<id>`, `env:<id>` or
+ * `service:<id>` (links from before the redesign) redirect to that page.
+ */
+interface ProjectsSearch {
   sel?: string;
   q?: string;
-  cluster?: string;
-  runtime?: string;
-  health?: (typeof PROJECT_HEALTH)[number];
 }
 const projects = createRoute({
   getParentRoute: parent,
   path: "/projects",
   component: lazyRouteComponent(() => import("../pages/Projects"), "Projects"),
-  // Explorer state lives in the URL so a selection survives navigation and can be shared.
-  validateSearch: (s: Record<string, unknown>): ProjectsSearch => ({
-    sel: optStr(s.sel),
-    q: optStr(s.q),
-    cluster: optStr(s.cluster),
-    runtime: optStr(s.runtime),
-    health: optOneOf(s.health, PROJECT_HEALTH),
-  }),
+  validateSearch: (s: Record<string, unknown>): ProjectsSearch => ({ sel: optStr(s.sel), q: optStr(s.q) }),
 });
 // Filters live in the URL so a filtered view can be shared: `?cluster=&project=&env=&q=&view=`.
-export const SERVICE_VIEWS = ["list", "env"] as const;
-export interface ServicesSearch {
+const SERVICE_VIEWS = ["list", "env"] as const;
+interface ServicesSearch {
   cluster?: string;
   project?: string;
   env?: string;
@@ -54,7 +46,7 @@ const services = createRoute({
   }),
   component: lazyRouteComponent(() => import("../pages/Services"), "Services"),
 });
-const APP_TABS = ["overview", "configuration", "health", "releases", "webhooks", "yaml"] as const;
+const APP_TABS = ["overview", "placement", "deployments", "health", "network", "yaml", "settings"] as const;
 export type AppTab = (typeof APP_TABS)[number];
 const service = createRoute({
   getParentRoute: parent,
@@ -154,7 +146,8 @@ const clusters = createRoute({
   validateSearch: (s: Record<string, unknown>): ClustersSearch => ({ q: optStr(s.q), status: optOneOf(s.status, CLUSTER_STATES), view: optOneOf(s.view, CLUSTER_VIEWS) }),
   component: lazyRouteComponent(() => import("../pages/Clusters"), "Clusters"),
 });
-export const CLUSTER_TABS = ["overview", "network", "containers", "swarm"] as const;
+// `overview` is the old name of `topology` (kept so old links open).
+export const CLUSTER_TABS = ["topology", "nodes", "services", "network", "containers", "swarm", "migrate", "settings", "overview"] as const;
 export type ClusterTab = (typeof CLUSTER_TABS)[number];
 /** Sub-sections of a cluster's Swarm tab (`?section=`). */
 export const SWARM_SECTIONS = ["overview", "nodes", "stacks", "objects", "networks", "volumes"] as const;
@@ -186,7 +179,7 @@ const clusterOldEnv = createRoute({
   },
 });
 export const NODE_STATES = ["active", "disconnected", "inactive", "all"] as const;
-export type NodeState = (typeof NODE_STATES)[number];
+type NodeState = (typeof NODE_STATES)[number];
 export const NODE_VIEWS = ["list", "cluster"] as const;
 export interface NodesSearch {
   /** Cluster id, or `none` for nodes in no cluster. */
@@ -214,7 +207,9 @@ const nodes = createRoute({
   component: lazyRouteComponent(() => import("../pages/Nodes"), "Nodes"),
 });
 const addNode = createRoute({ getParentRoute: parent, path: "/nodes/add", component: lazyRouteComponent(() => import("../pages/AddNode"), "AddNode") });
-const NODE_TABS = ["overview", "processes", "services", "packages", "containers", "files", "terminal", "credentials", "details"] as const;
+// `terminal` and `details` are old names of `settings` (kept so old links open).
+const NODE_TABS = ["overview", "networks", "services", "containers", "processes", "packages", "files", "credentials", "settings", "terminal", "details"] as const;
+export type NodeTab = (typeof NODE_TABS)[number];
 export const DOCKER_TABS = ["containers", "images", "volumes", "networks", "events", "disk"] as const;
 export type DockerTab = (typeof DOCKER_TABS)[number];
 const node = createRoute({
@@ -321,26 +316,37 @@ const audit = createRoute({
   }),
   component: lazyRouteComponent(() => import("../pages/Audit"), "Audit"),
 });
-const members = createRoute({ getParentRoute: parent, path: "/members", component: lazyRouteComponent(() => import("../pages/Members"), "Members") });
+// The former Members and Access pages are tabs of Team & access.
+const members = createRoute({
+  getParentRoute: parent,
+  path: "/members",
+  beforeLoad: () => {
+    throw redirect({ to: "/team", search: { tab: "members" }, replace: true });
+  },
+});
 const ACCESS_VIEWS = ["users", "groups", "roles"] as const;
 const access = createRoute({
   getParentRoute: parent,
   path: "/access",
-  validateSearch: (s: Record<string, unknown>): { view?: (typeof ACCESS_VIEWS)[number]; id?: string } => ({
-    view: ACCESS_VIEWS.find((v) => v === s.view),
-    id: typeof s.id === "string" && s.id ? s.id : undefined,
-  }),
-  component: lazyRouteComponent(() => import("../pages/Access"), "Access"),
+  beforeLoad: ({ search }) => {
+    const s = search as Record<string, unknown>;
+    throw redirect({ to: "/team", search: { tab: "access", view: ACCESS_VIEWS.find((v) => v === s.view), id: optStr(s.id) }, replace: true });
+  },
 });
-// The former Access Control pages land on the dashboard.
 const accessOld = createRoute({
   getParentRoute: parent,
   path: "/access/$rest",
   beforeLoad: ({ params }) => {
-    throw redirect({ to: "/access", search: { view: params.rest === "groups" ? "groups" : params.rest === "roles" ? "roles" : "users" }, replace: true });
+    throw redirect({ to: "/team", search: { tab: "access", view: params.rest === "groups" ? "groups" : params.rest === "roles" ? "roles" : "users" }, replace: true });
   },
 });
-const vault = createRoute({ getParentRoute: parent, path: "/vault", component: lazyRouteComponent(() => import("../pages/Vault"), "Vault") });
+const vault = createRoute({
+  getParentRoute: parent,
+  path: "/vault",
+  beforeLoad: () => {
+    throw redirect({ to: "/secrets", search: { tab: "vault" }, replace: true });
+  },
+});
 const plugins = createRoute({ getParentRoute: parent, path: "/plugins", component: lazyRouteComponent(() => import("../pages/Plugins"), "Plugins") });
 const stacks = createRoute({
   getParentRoute: parent,
@@ -371,12 +377,15 @@ const newContainer = createRoute({
   }),
   component: lazyRouteComponent(() => import("../pages/NewContainer"), "NewContainer"),
 });
+const NEW_SERVICE_KINDS = ["container", "systemd"] as const;
 const newService = createRoute({
   getParentRoute: parent,
   path: "/services/new",
-  validateSearch: (s: Record<string, unknown>): { environment?: string; cluster?: string } => ({
+  // `?environment=` preselects the environment, `?k=` the kind (step 2 then), `?cluster=` limits the environments.
+  validateSearch: (s: Record<string, unknown>): { environment?: string; cluster?: string; k?: (typeof NEW_SERVICE_KINDS)[number] } => ({
     environment: typeof s.environment === "string" && s.environment ? s.environment : undefined,
     cluster: typeof s.cluster === "string" && s.cluster ? s.cluster : undefined,
+    k: optOneOf(s.k, NEW_SERVICE_KINDS),
   }),
   component: lazyRouteComponent(() => import("../pages/NewService"), "NewService"),
 });
@@ -432,7 +441,9 @@ const settingsAnalytics = createRoute({
 const settingsRegistries = createRoute({
   getParentRoute: parent,
   path: "/settings/registries",
-  component: lazyRouteComponent(() => import("../pages/Registries"), "Registries"),
+  beforeLoad: () => {
+    throw redirect({ to: "/secrets", search: { tab: "registries" }, replace: true });
+  },
 });
 const settingsSection = createRoute({
   getParentRoute: parent,
@@ -444,7 +455,79 @@ const settingsSection = createRoute({
 const forgeUpdates = createRoute({ getParentRoute: parent, path: "/admin/updates", component: lazyRouteComponent(() => import("../pages/ForgeUpdates"), "ForgeUpdates") });
 const tunnels = createRoute({ getParentRoute: parent, path: "/admin/tunnels", component: lazyRouteComponent(() => import("../pages/Tunnels"), "Tunnels") });
 
+// Redesign pages (design/plans/mockups).
+const appsPage = createRoute({ getParentRoute: parent, path: "/apps", component: lazyRouteComponent(() => import("../pages/Apps"), "Apps") });
+// An application has no page of its own: `/apps/<id>` opens the real page (`svc:<id>`, `plugin:<id>` or a tool).
+const appDetail = createRoute({
+  getParentRoute: parent,
+  path: "/apps/$appId",
+  beforeLoad: ({ params }) => {
+    const id = params.appId;
+    if (id.startsWith("svc:")) throw redirect({ to: "/services/$serviceId", params: { serviceId: id.slice(4) }, replace: true });
+    if (id.startsWith("plugin:")) throw redirect({ to: "/plugins", replace: true });
+    if (id === "terminal") throw redirect({ to: "/terminal", replace: true });
+    if (id === "logs") throw redirect({ to: "/logs", replace: true });
+    if (id === "docker") throw redirect({ to: "/docker", replace: true });
+    if (id === "tunnels") throw redirect({ to: "/admin/tunnels", replace: true });
+    if (id === "sftp") throw redirect({ to: "/sftp-access", replace: true });
+    if (id === "files") throw redirect({ to: "/nodes", replace: true });
+    throw redirect({ to: "/apps", replace: true });
+  },
+});
+const newProject = createRoute({ getParentRoute: parent, path: "/projects/new", component: lazyRouteComponent(() => import("../pages/NewProject"), "NewProject") });
+export const PROJECT_TABS = ["environments", "services", "activity"] as const;
+const project = createRoute({
+  getParentRoute: parent,
+  path: "/projects/$projectId",
+  validateSearch: (s: Record<string, unknown>): { tab?: (typeof PROJECT_TABS)[number] } => ({ tab: optOneOf(s.tab, PROJECT_TABS) }),
+  component: lazyRouteComponent(() => import("../pages/Project"), "Project"),
+});
+export const ENV_TABS = ["services", "deployments", "settings"] as const;
+const environment = createRoute({
+  getParentRoute: parent,
+  path: "/projects/$projectId/env/$envId",
+  validateSearch: (s: Record<string, unknown>): { tab?: (typeof ENV_TABS)[number] } => ({ tab: optOneOf(s.tab, ENV_TABS) }),
+  component: lazyRouteComponent(() => import("../pages/Environment"), "Environment"),
+});
+const templates = createRoute({ getParentRoute: parent, path: "/templates", component: lazyRouteComponent(() => import("../pages/Templates"), "Templates") });
+const newCluster = createRoute({ getParentRoute: parent, path: "/clusters/new", component: lazyRouteComponent(() => import("../pages/NewCluster"), "NewCluster") });
+const networks = createRoute({ getParentRoute: parent, path: "/networks", component: lazyRouteComponent(() => import("../pages/Networks"), "Networks") });
+const dockerPage = createRoute({ getParentRoute: parent, path: "/docker", component: lazyRouteComponent(() => import("../pages/Docker"), "Docker") });
+const TEAM_TABS = ["members", "access", "roles", "accounts"] as const;
+export type TeamTab = (typeof TEAM_TABS)[number];
+/** `/team?tab=&view=&id=`: `view` and `id` select a principal on the Access tab. */
+interface TeamSearch {
+  tab?: TeamTab;
+  view?: (typeof ACCESS_VIEWS)[number];
+  id?: string;
+}
+const team = createRoute({
+  getParentRoute: parent,
+  path: "/team",
+  validateSearch: (s: Record<string, unknown>): TeamSearch => ({ tab: optOneOf(s.tab, TEAM_TABS), view: optOneOf(s.view, ACCESS_VIEWS), id: optStr(s.id) }),
+  component: lazyRouteComponent(() => import("../pages/Team"), "Team"),
+});
+const SECRETS_TABS = ["vault", "nodes", "registries"] as const;
+export type SecretsTab = (typeof SECRETS_TABS)[number];
+const secrets = createRoute({
+  getParentRoute: parent,
+  path: "/secrets",
+  validateSearch: (s: Record<string, unknown>): { tab?: SecretsTab } => ({ tab: optOneOf(s.tab, SECRETS_TABS) }),
+  component: lazyRouteComponent(() => import("../pages/Secrets"), "Secrets"),
+});
+
 const routeTree = rootRoute.addChildren([
+  appsPage,
+  appDetail,
+  newProject,
+  project,
+  environment,
+  templates,
+  newCluster,
+  networks,
+  dockerPage,
+  team,
+  secrets,
   overview,
   projects,
   services,

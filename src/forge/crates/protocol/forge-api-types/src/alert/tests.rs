@@ -22,3 +22,28 @@ fn note_refuses_unknown_fields() {
 
     assert!(body.is_err());
 }
+
+#[test]
+fn alarm_stats_have_the_wire_form_the_console_reads() {
+    use forge_core::AlertRuleId;
+
+    use super::{AlarmDay, AlarmStats, DeliveryCounts, RuleFired};
+
+    let rule = AlertRuleId::new();
+    let stats = AlarmStats {
+        per_day: vec![AlarmDay { t: 0, fired: 2, resolved: 1 }],
+        per_rule: vec![RuleFired { rule_id: rule, rule_name: "CPU high".into(), fired: 2 }],
+        mttr_ms: None,
+        deliveries: DeliveryCounts { sent: 3, failed: 1, pending: 0 },
+    };
+
+    assert_eq!(
+        serde_json::to_value(&stats).ok(),
+        Some(json!({
+            "per_day": [{ "t": 0, "fired": 2, "resolved": 1 }],
+            "per_rule": [{ "rule_id": rule.to_string(), "rule_name": "CPU high", "fired": 2 }],
+            "mttr_ms": null,
+            "deliveries": { "sent": 3, "failed": 1, "pending": 0 },
+        }))
+    );
+}

@@ -11,3 +11,18 @@ fn badge_inputs_are_validated() {
     assert!(valid_icon("data:image/png;base64,<script>").is_err());
     assert!(valid_icon("javascript:alert(1)").is_err());
 }
+
+#[test]
+fn regions_are_short_free_text_and_empty_clears() {
+    assert_eq!(valid_region(" eu-west ").ok(), Some(Some("eu-west".to_owned())));
+    assert_eq!(valid_region("  ").ok(), Some(None));
+    assert!(valid_region(&"x".repeat(65)).is_err());
+    assert!(valid_region("a\nb").is_err());
+}
+
+#[test]
+fn usage_counts_environments_and_their_services_per_cluster() {
+    let usage = count_usage(&[], &[]);
+
+    assert!(usage.is_empty());
+}

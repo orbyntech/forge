@@ -7,8 +7,8 @@ use crate::access::{AuthzContext, EntityRef, Principal, Role};
 use crate::clock::Timestamp;
 use crate::ids::*;
 pub use crate::model_enums::{
-    ApprovalStatus, COMPOSE_SERVICE_RUNTIME, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus, Runtime,
-    ServiceRuntime, SlotState, StackJobOp, StackNodeStatus, StackServiceAction, UpdatePolicy,
+    ApprovalStatus, COMPOSE_SERVICE_RUNTIME, InstallationStatus, InstanceRole, InstanceStatus, JobStepStatus,
+    ProjectColor, Runtime, ServiceRuntime, SlotState, StackJobOp, StackNodeStatus, StackServiceAction, UpdatePolicy,
 };
 
 // ---------------------------------------------------------------- tenancy
@@ -40,6 +40,12 @@ pub struct Project {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// Who owns it, as free text (a team or a person); `None` when unset.
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// Its colour in the console; `None` lets the console pick one.
+    #[serde(default)]
+    pub color: Option<ProjectColor>,
     pub created_at: Timestamp,
 }
 
@@ -63,6 +69,11 @@ pub struct Environment {
     pub name: String,
     /// Protected environments (typically prod) are subject to stricter guardrails.
     pub protected: bool,
+    /// Marks the environment for deploying new releases without a manual
+    /// step. Stored and shown only: no part of the deploy pipeline reads it
+    /// yet.
+    #[serde(default)]
+    pub auto_deploy: bool,
     pub created_at: Timestamp,
 }
 
@@ -117,6 +128,10 @@ pub struct Cluster {
     /// Orchestration mode; clusters created before modes existed are `default`.
     #[serde(default)]
     pub mode: ClusterMode,
+    /// Where the cluster runs, as free text (`eu-west`, `office`); `None`
+    /// when unset.
+    #[serde(default)]
+    pub region: Option<String>,
     pub created_at: Timestamp,
 }
 
@@ -326,6 +341,16 @@ pub struct Session {
     /// Set for an MCP connector's bearer session ([`AgentConnection`]):
     /// the token is bound to `/mcp` and refused on the rest of the API.
     pub connection_id: Option<String>,
+}
+
+/// Where a session was last used from, recorded at most once a minute.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionActivity {
+    pub last_seen: Option<Timestamp>,
+    /// The client's `User-Agent`, cut to 256 characters.
+    pub user_agent: Option<String>,
+    /// The client address (behind trusted proxies, the forwarded one).
+    pub ip: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -574,6 +599,20 @@ pub struct JobStepRecord {
 pub struct JobFilter {
     pub workspace_id: Option<WorkspaceId>,
     pub status: Option<JobStatus>,
+    /// Only jobs of this kind (exact), such as `agent.command`.
+    pub kind: Option<String>,
+    /// Only jobs on this resource (exact), such as `service:<id>`.
+    pub resource: Option<EntityRef>,
+    /// Only jobs submitted by this principal, such as `user:<id>`.
+    pub principal: Option<Principal>,
+    /// Only jobs created at or after this time (epoch ms).
+    pub since: Option<i64>,
+    /// Keyset cursor: only jobs created before this time (epoch ms).
+    pub before: Option<i64>,
+    /// With `before`, a tie-safe cursor: jobs created at exactly `before`
+    /// with an id below this one are included too (the last row of the
+    /// previous page, as `created_at:id`).
+    pub before_id: Option<JobId>,
     pub limit: u32,
 }
 
@@ -661,6 +700,11 @@ pub struct AuditEntry {
     pub workspace_id: Option<WorkspaceId>,
     pub outcome: AuditOutcome,
     pub details: Value,
+    /// The client address of the HTTP request that caused the entry, when
+    /// there was one (behind trusted proxies: the forwarded client).
+    /// Covered by the hash when set; entries written before it have none.
+    #[serde(default)]
+    pub source_ip: Option<String>,
     pub prev_hash: String,
     pub hash: String,
     pub signature: String,
@@ -740,6 +784,9 @@ pub struct AuditEvent {
     pub workspace_id: Option<WorkspaceId>,
     pub outcome: AuditOutcome,
     pub details: Value,
+    /// The client address of the HTTP request, if the event comes from one.
+    #[serde(default)]
+    pub source_ip: Option<String>,
 }
 
 impl AuditEvent {
@@ -751,7 +798,15 @@ impl AuditEvent {
             workspace_id: None,
             outcome,
             details: Value::Object(serde_json::Map::new()),
+            source_ip: None,
         }
+    }
+
+    /// Records the client address of the request the event comes from.
+    #[must_use]
+    pub fn with_source_ip(mut self, ip: Option<String>) -> Self {
+        self.source_ip = ip;
+        self
     }
 
     #[must_use]

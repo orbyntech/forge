@@ -10,6 +10,7 @@
 //! why exported checkpoints (head hash) should also be stored off-host.
 
 mod canonical;
+mod export;
 mod histogram;
 mod signer;
 
@@ -22,6 +23,7 @@ use forge_core::{Clock, DomainError, DomainResult};
 use serde::Serialize;
 use tokio::sync::Mutex;
 
+pub use export::{AuditExport, CSV_HEADER, ExportFormat, MAX_EXPORT_ROWS, csv_field, csv_line};
 pub use histogram::{AuditHistogram, AuditHistogramBucket, MAX_BUCKETS};
 pub use signer::{AuditSigner, AuditVerifier};
 
@@ -30,7 +32,8 @@ pub const GENESIS_HASH: &str = "000000000000000000000000000000000000000000000000
 
 const MAX_APPEND_RETRIES: usize = 8;
 
-/// Fields covered by the entry hash, in a fixed order.
+/// Fields covered by the entry hash, in a fixed order. `source_ip` is left
+/// out when absent, so entries written before it existed keep their hash.
 #[derive(Serialize)]
 struct Hashed<'a> {
     seq: i64,
@@ -42,6 +45,8 @@ struct Hashed<'a> {
     workspace_id: Option<String>,
     outcome: &'a str,
     details: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_ip: Option<&'a str>,
     prev_hash: &'a str,
 }
 
@@ -58,6 +63,7 @@ pub fn entry_hash(e: &AuditEntry) -> String {
         workspace_id: e.workspace_id.map(|o| o.to_string()),
         outcome: e.outcome.as_str(),
         details: canonical::sort_keys(&e.details),
+        source_ip: e.source_ip.as_deref(),
         prev_hash: &e.prev_hash,
     };
 
@@ -112,6 +118,7 @@ impl AuditLog {
                 workspace_id: event.workspace_id,
                 outcome: event.outcome,
                 details: canonical::sort_keys(&event.details),
+                source_ip: event.source_ip.clone(),
                 prev_hash,
                 hash: String::new(),
                 signature: String::new(),

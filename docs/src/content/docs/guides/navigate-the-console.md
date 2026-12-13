@@ -1,103 +1,140 @@
 ---
 title: Navigate the console
-description: Find pages in the sidebar, pin the items you use most, and jump to any node, service or cluster with the command palette.
+description: Find pages in the sidebar, work with tables and drawers, use the account menu, and jump to any node, service, project or cluster with the command palette.
 sidebar:
   order: 1
 ---
 
-This guide shows how to move around the web console: the grouped sidebar,
-the collapsed sidebar, and the <kbd>Ctrl</kbd>+<kbd>K</kbd> command palette.
+This guide shows how to move around the web console: the sidebar, the top
+bar and account menu, the shared tables and drawers, the
+<kbd>Ctrl</kbd>+<kbd>K</kbd> command palette, and the bottom bar on phones.
 
 ## Before you begin
 
 - You are signed in to the console. Any role can use navigation. The sidebar
   and the command palette show only the pages your roles allow; see
   [What each role sees](#what-each-role-sees).
-- A modern desktop browser. On narrow windows the sidebar opens from the menu
-  button in the header.
+- A modern desktop or mobile browser.
 
 ## Steps
 
-1. **Find a page in the sidebar.** The sidebar lists pages under short
-   headings. A page with siblings sits in a group: click the group, or focus
-   it and press <kbd>Enter</kbd>, to show its pages. A group that would hold
-   only one page you can open is shown as that page.
+1. **Find a page in the sidebar.** The sidebar lists every page under short
+   headings:
 
    | Heading | Pages |
    | --- | --- |
-   | (none) | **Overview** |
-   | **Workloads** | **Projects** (the project explorer; see [Browse projects in the explorer](/docs/guides/project-explorer/)) |
-   | **Infrastructure** | **Clusters**, **Nodes**, **Network** (**DNS**, **Ingress**, **Terminal**) |
-   | **Operations** | **Alerts**, **Logs**, **Jobs**, **Audit log** |
-   | **Packages** | **App Store**, **Installed**, **Updates** |
-   | **Admin** | **Approvals**, **Access** (**SFTP access**, **Tunnels**), **Access Control** (**Access**, **Members**), **Credential vault**, **Forge updates**, **Plugins**, **Profile**, **Settings** |
+   | (none) | **Overview**, **Applications** |
+   | **Workloads** | **Projects**, **Services**, **Templates** |
+   | **Infrastructure** | **Clusters**, **Nodes**, **Networks**, **Docker**, **Terminal** |
+   | **Traffic** | **Ingress**, **DNS** |
+   | **Observe** | **Logs**, **Alerts**, **Jobs**, **Audit log** |
+   | **Admin** | **Team & access**, **Secrets & registries**, **Approvals**, **Tunnels & SFTP**, **Updates**, **Plugins**, **Settings** |
 
-   **Services** and **Stacks** open from the project explorer and the command
-   palette. The group that holds the current page opens by itself, and the
-   browser remembers which groups you opened.
+   Some pages open from others rather than from the sidebar: **Stacks**
+   from a stack's page or **New service → Compose stack**, **SFTP access**
+   and **Installed packages** from tiles on **Applications**, and a
+   package's details from **Templates**.
 
    Items show live counters from data the console already loads. A counter
-   is hidden when it is zero or not loaded yet, and you only see counters for
-   pages your roles allow:
+   is hidden when it is zero or not loaded yet, and you only see counters
+   for pages your roles allow:
 
    | Item | Counter |
    | --- | --- |
-   | **Nodes** | Online nodes out of all nodes (revoked nodes are not counted). The dot is green when all are online, amber while some are pending, red when any is offline |
-   | **Alerts** | Firing alerts, in red |
-   | **Updates** | Package updates available |
-   | **Forge updates** | `1` when a new Forge release is available |
-   | **Approvals** | Approvals waiting for you |
-   | **Jobs** | Queued and running jobs, with a pulsing dot |
    | **Projects** | Number of projects |
+   | **Nodes** | Online nodes out of all nodes, such as `4/5` (revoked nodes are not counted) |
+   | **Alerts** | Firing alerts, in red |
+   | **Jobs** | Queued and running jobs |
+   | **Approvals** | Approvals waiting for you |
+   | **Updates** | `1` when a new Forge release is available |
 
-   A closed group shows the sum of its counters, for example pending
-   **Updates**. A `new` tag marks recently added pages such as **Logs**.
+   Hover a counter for its meaning.
 
-2. **Use the keyboard.** With focus in the sidebar, <kbd>↑</kbd> and
-   <kbd>↓</kbd> move between rows, <kbd>→</kbd> opens a group or enters it,
-   <kbd>←</kbd> closes a group or moves to its parent, and <kbd>Home</kbd> and
-   <kbd>End</kbd> jump to the first and last row.
+2. **Know where old links go.** Pages that were merged keep their old
+   addresses, which open the new place:
 
-3. **Pin what you use most.** Click the pin button in the header of a
-   project (in the explorer's details pane), service, node or cluster, or
-   choose **Pin to sidebar** in a row's **⋯** menu on the **Nodes**,
-   **Clusters** and **Services** lists and in the explorer tree. Pinned
-   items appear under **Pinned** at the top of the sidebar, with a status
-   dot for nodes. More than six pins of several kinds are grouped into
-   **Projects**, **Services**, **Nodes** and **Clusters**.
+   | Old address | Opens |
+   | --- | --- |
+   | `/members` | **Team & access**, **Members** tab |
+   | `/access` | **Team & access**, **Access** tab |
+   | `/vault` | **Secrets & registries**, **Vault** tab |
+   | `/settings/registries` | **Secrets & registries**, **Registries** tab |
+   | `/projects?sel=…` | The project, environment or service page |
+
+3. **Use the top bar.** From left to right it holds the breadcrumbs of the
+   current page, **Search or jump to…** (the command palette), the update
+   badge, **+** (**New service**), the jobs button (a dot while jobs run;
+   it opens the jobs drawer), the alerts bell (a dot while alerts fire) and
+   the account menu.
+
+4. **Open your account menu.** Select your name at the top right. The menu
+   shows your sign-in and whether the session is MFA-verified, and links
+   to **Profile**, **Security & MFA**, **API tokens**, the light or dark
+   theme, **Team & access**, **Settings**, **Documentation** and
+   **Sign out**. Your profile is only here, not in the sidebar.
+
+5. **Work with a table.** Most lists (services, nodes, routes, jobs and
+   others) share one table:
+
+   - **Search.** Type in the search box, or press <kbd>/</kbd> anywhere on
+     the page (outside a text field) to focus it. <kbd>Esc</kbd> clears it.
+   - **Status pills.** **All** and one pill per status, each with its count.
+     Click one to show only that status.
+   - **Filters.** Pick values per facet, such as **Type**, **Project** or
+     **Cluster**. Each choice shows as a token above the rows; **×** removes
+     it.
+   - **View.** Pick the **Layout** (**Nested** groups rows, for example by
+     project and environment; **Flat** lists them), the **Density**
+     (**Comfortable** or **Compact**) and the **Columns** to show. In
+     **Flat** you can drag columns, or press <kbd>Alt</kbd>+<kbd>↑</kbd> or
+     <kbd>Alt</kbd>+<kbd>↓</kbd> on one, to reorder them; **Reset order**
+     undoes it.
+   - **Sort and page.** Click a column header to sort. Below the table,
+     pick 10, 25 or 50 rows per page and move between pages. Nested groups
+     collapse and expand from their header row.
+
+   The browser remembers each table's view.
+
+6. **Use drawers.** Short forms and details, such as a new environment, an
+   ingress route or a promote preview, open in a drawer on the right. Drag
+   its left edge, or use the arrow keys on it, to resize it between 380 px
+   and nearly the full window; the header button switches between 440 and
+   820 px, and a double-click on the edge resets it. The browser remembers
+   the width. On phones a drawer fills the screen.
+
+7. **Pin what you use most.** Click the pin button in the header of a
+   service, node or cluster page. Pinned items appear under **Pinned** at
+   the top of the sidebar, with a status dot for nodes. More than six pins
+   of several kinds are grouped into **Projects**, **Services**, **Nodes**
+   and **Clusters**.
 
    To change the order, focus a pinned item and press
    <kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>Alt</kbd>+<kbd>↓</kbd>, or use
    **Move up** and **Move down** in its **⋯** menu. To unpin, hover the item
-   and click **✕**, or press <kbd>Delete</kbd> while it has focus. You can
-   pin up to 50 items. Pins are stored per user on the server, and items you
-   can no longer see drop out of the list. Pinned items also appear in the
-   command palette under **Pinned**.
+   and click **✕**, press <kbd>Delete</kbd> while it has focus, or click the
+   pin button on its page again. You can pin up to 50 items. Pins are stored
+   per user on the server, and items you can no longer see drop out of the
+   list.
 
    :::note
    On a server without pin support the **Pinned** section and the pin
    buttons are hidden.
    :::
 
-4. **Collapse the sidebar.** Click **Collapse** at the bottom of the sidebar.
-   It then shows one icon per page or group, with a line between headings.
-   An item with a counter shows a dot on its icon; hover it to see the label
-   and the count. Click a group icon to open a menu with its pages; nested
-   groups such as **Access** open a submenu. The pin icon at the top opens
-   your pinned items.
-
-5. **Jump with the command palette.** Press <kbd>Ctrl</kbd>+<kbd>K</kbd>
-   (<kbd>⌘</kbd>+<kbd>K</kbd> on macOS), or click **Search** in the sidebar,
+8. **Jump with the command palette.** Press <kbd>Ctrl</kbd>+<kbd>K</kbd>
+   (<kbd>⌘</kbd>+<kbd>K</kbd> on macOS), or click **Search or jump to…**,
    and type. Results are grouped:
 
    | Group | Matches on | Opens |
    | --- | --- | --- |
+   | **Recent** | Your last five choices, shown before you type | The item |
    | **Nodes** | Name, hostname, ID, local name such as `<node>.lab.local` | The node page. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> opens a terminal instead |
    | **Services** | Name, ID, project, environment, node names, local service names | The service page |
+   | **Projects** | Name, ID, environment names | The project page |
    | **Clusters** | Name, ID | The cluster page |
    | **Pinned** | Pinned item name | The item's page |
-   | **Pages** | Page name; the hint shows its group | The page |
-   | **Actions** | Action name | Runs the action |
+   | **Pages** | Sidebar page names | The page |
+   | **Actions** | **Add a node**, **New terminal session**, **Install a package**, **Show recent jobs**, **Toggle dark mode** | Runs the action |
 
    Matching is fuzzy: prefixes rank first, then word starts, then any
    substring, then letters in order. Each group shows at most eight results.
@@ -105,24 +142,46 @@ the collapsed sidebar, and the <kbd>Ctrl</kbd>+<kbd>K</kbd> command palette.
    progress, red failed or revoked, grey unknown or not placed.
    Use <kbd>↑</kbd> and <kbd>↓</kbd> to choose and <kbd>Enter</kbd> to open.
 
+9. **Use the console on a phone.** On narrow screens a bar at the bottom
+   holds **Home**, **Projects**, **+** (**New service**), **Nodes** and
+   **Logs**. The menu button at the top left slides the sidebar in; a back
+   button next to it goes up one breadcrumb. Tables turn into cards.
+
+## Open tools and app consoles from Applications
+
+**Applications** (`/apps`) gathers what you can open, as tiles:
+
+- **Tools**: Forge pages such as **Terminal**, **Logs**, **Docker**, **Port
+  tunnels**, **SFTP access**, **Jobs**, **Templates** and **Installed
+  packages**. You see only the tools your roles allow.
+- **Service consoles**: services that have a console link (port and path, set
+  in the service's settings). A tile opens the service's own web UI in a new
+  tab, at the address Forge resolves (an ingress host name, else a node
+  address). Forge does not proxy the page or sign you in; use the app's own
+  login. A tile with several addresses asks which one to open; a red dot
+  means the service is not running; a dimmed tile has no address yet and
+  opens the service page instead.
+- **Plugins**: installed plugins with their version and state. Disabled and
+  quarantined plugins are dimmed; **Manage** opens **Plugins**.
+
 ## What each role sees
 
-A group with none of your pages is hidden, and so is a heading left empty. A role on one cluster or one
+A heading with none of your pages is hidden. A role on one cluster or one
 environment is enough to see the fleet pages; their lists show only what that
-role covers. **Overview**, **Approvals** and **Profile** are always there.
+role covers. **Overview**, **Approvals** and your profile are always there.
 
 | Role (example scope) | Pages beyond the always-shown ones |
 | --- | --- |
 | `platform_admin` (platform) | Every page |
-| `workspace_admin` (workspace) | Fleet pages, **Terminal**, **App Store**, **Updates**, **Alerts**, **Access**, **Members**, **SFTP access**, **Tunnels**. Not **Audit log**, **Credential vault**, **Forge updates**, **Plugins** or **Settings** |
-| `operator` (a cluster) | Fleet pages, **Terminal**, **App Store**, **Updates**, **SFTP access**, **Tunnels** |
-| `developer` (an environment) | Fleet pages, **Tunnels** |
+| `workspace_admin` (workspace) | Fleet pages, **Templates**, **Terminal**, **Alerts**, **Team & access**, **Tunnels & SFTP**, **Updates**. Not **Audit log**, **Secrets & registries**, **Plugins** or **Settings** |
+| `operator` (a cluster) | Fleet pages, **Templates**, **Terminal**, **Tunnels & SFTP**, **Updates** |
+| `developer` (an environment) | Fleet pages, **Tunnels & SFTP** |
 | `auditor` (workspace) | Fleet pages, **Alerts** |
 | `customer` (an environment) | Fleet pages |
 
-Fleet pages are **Clusters**, **Nodes**, **Projects**,
-**Services**, **Stacks**, **Installed**, **DNS**, **Ingress** and
-**Jobs**. **Audit log** needs `audit.read` on the platform, so
+Fleet pages are **Applications**, **Projects**, **Services**,
+**Clusters**, **Nodes**, **Networks**, **Docker**, **Ingress**, **DNS**,
+**Logs** and **Jobs**. **Audit log** needs `audit.read` on the platform, so
 an `auditor` bound at platform scope sees it. If you open the address of a
 page you can't use, the console shows **You don't have access to this page**.
 
@@ -134,20 +193,24 @@ the [REST reference](/docs/reference/rest-api/#console-capabilities).
 
 ## Verify
 
-- The page you open is highlighted in the sidebar and its group is open.
-- After you reload the page, the groups you opened are still open.
+- The page you open is highlighted in the sidebar and named in the
+  breadcrumbs.
+- After you reload a table, its view (layout, density, columns, page size)
+  is the same.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| A page is missing from the sidebar | Your role does not allow it, or the group is closed | Open the group, or ask an administrator for the role. See [Roles and access](/docs/guides/roles-and-access/) |
+| A page is missing from the sidebar | Your role does not allow it | Ask an administrator for the role. See [Roles and access](/docs/guides/roles-and-access/) |
 | **You don't have access to this page** | You opened a link to a page your roles don't include | Ask an administrator for a role that includes it. A new role shows after you sign in again or reload |
+| <kbd>/</kbd> types a slash instead of focusing the search | Focus is in a text field | Click outside the field first |
 | The palette finds no services | The service list is still loading, or the server does not support it | Wait a moment and type again |
 | Local names do not match | Local names are off, or the server is older | See [Local names](/docs/guides/local-names/) |
-| Groups do not stay open after a reload | The browser blocks `localStorage` (private mode or a policy) | Allow site storage; navigation works without it |
+| Table views and drawer widths are not remembered | The browser blocks `localStorage` (private mode or a policy) | Allow site storage; navigation works without it |
 
 ## Next steps
 
+- [Work with projects and environments](/docs/guides/project-explorer/)
 - [Terminal](/docs/guides/terminal/)
 - [Local names](/docs/concepts/local-names/)

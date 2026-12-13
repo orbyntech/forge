@@ -264,3 +264,19 @@ fn update_policy_names_are_kept() {
     assert_eq!(old, UpdatePolicy::Other("paused".into()));
     assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!("paused"));
 }
+
+/// Project colours keep their stored and serialised names, and a name
+/// outside the palette is refused.
+#[test]
+fn project_colors_keep_their_names() {
+    let names = ["blue", "teal", "green", "violet", "indigo", "orange", "amber", "red"];
+
+    for (color, name) in ProjectColor::ALL.into_iter().zip(names) {
+        assert_eq!(color.as_str(), name);
+        assert_eq!(serde_json::to_value(color).unwrap(), serde_json::json!(name));
+        assert_eq!(name.parse::<ProjectColor>().unwrap(), color);
+    }
+
+    assert!("pink".parse::<ProjectColor>().is_err());
+    assert!(serde_json::from_value::<ProjectColor>(serde_json::json!("Blue")).is_err());
+}

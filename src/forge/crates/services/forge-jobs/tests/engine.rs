@@ -35,6 +35,7 @@ impl AuditRecorder for NullAudit {
             workspace_id: e.workspace_id,
             outcome: e.outcome,
             details: e.details,
+            source_ip: e.source_ip,
             prev_hash: String::new(),
             hash: String::new(),
             signature: String::new(),
@@ -49,6 +50,8 @@ struct ThreeSteps {
     runs: [AtomicUsize; 3],
     block_step1: std::sync::atomic::AtomicBool,
     fail_times: AtomicUsize,
+    /// What `retryable` answers.
+    retryable_kind: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
@@ -61,6 +64,9 @@ impl JobHandler for ThreeSteps {
     }
     fn required_action(&self, _payload: &serde_json::Value) -> Action {
         Action::ServerManage
+    }
+    fn retryable(&self) -> bool {
+        self.retryable_kind.load(Ordering::SeqCst)
     }
     async fn run_step(&self, index: usize, ctx: &mut StepContext) -> Result<(), StepError> {
         self.runs[index].fetch_add(1, Ordering::SeqCst);
@@ -135,6 +141,16 @@ fn operator(f: &Fixture) -> (UserId, RoleBinding) {
 }
 
 fn job_engine(f: &Fixture, handler: Arc<ThreeSteps>, worker: &str, lease: Duration) -> Arc<JobEngine> {
+    job_engine_at(f, handler, worker, lease, Arc::new(SystemClock))
+}
+
+fn job_engine_at(
+    f: &Fixture,
+    handler: Arc<ThreeSteps>,
+    worker: &str,
+    lease: Duration,
+    clock: Arc<dyn Clock>,
+) -> Arc<JobEngine> {
     let mut reg = JobRegistry::new();
     reg.register(handler);
 
@@ -143,7 +159,7 @@ fn job_engine(f: &Fixture, handler: Arc<ThreeSteps>, worker: &str, lease: Durati
         f.authz.clone(),
         Arc::new(NullAudit::default()),
         reg,
-        Arc::new(SystemClock),
+        clock,
         EngineConfig {
             worker_id: worker.into(),
             lease,
@@ -354,4 +370,129 @@ async fn cancel_stops_job_and_requires_permission() {
     assert!(e.cancel(job.id, stranger, AuthzContext::default()).await.is_err());
     assert!(e.cancel(job.id, Principal::User(user), AuthzContext::default()).await.unwrap());
     assert!(!e.run_once().await.unwrap(), "cancelled job is not claimable");
+}
+
+#[tokio::test]
+async fn retry_resubmits_a_failed_or_cancelled_job_only_and_requires_permission() {
+    let f = fixture().await;
+    let (user, _) = operator(&f);
+    let h = Arc::new(ThreeSteps::default());
+    h.retryable_kind.store(true, Ordering::SeqCst);
+    let e = job_engine(&f, h, "w", Duration::from_secs(5));
+    let mut input = new_job(&f, user);
+    input.payload = json!({ "n": 7 });
+    input.max_attempts = 2;
+    let job = e.submit(input).await.unwrap();
+    let me = Principal::User(user);
+
+    // Still queued: nothing to retry.
+    let err = e.retry(job.id, me.clone(), AuthzContext::default()).await.unwrap_err();
+    assert!(matches!(err, DomainError::Conflict(_)), "{err:?}");
+
+    // Cancelled: a stranger may not retry it; its owner's role may.
+    assert!(e.cancel(job.id, me.clone(), AuthzContext::default()).await.unwrap());
+    let stranger = Principal::User(UserId::new());
+    let err = e.retry(job.id, stranger, AuthzContext::default()).await.unwrap_err();
+    assert!(matches!(err, DomainError::Denied(_)), "{err:?}");
+
+    let again = e.retry(job.id, me.clone(), AuthzContext::default()).await.unwrap();
+    assert_ne!(again.id, job.id);
+    assert_eq!((again.kind.as_str(), again.status), ("test.three", JobStatus::Queued));
+    assert_eq!((&again.resource, &again.payload, again.max_attempts), (&f.server, &json!({ "n": 7 }), 2));
+    assert_eq!(f.store.get_job(job.id).await.unwrap().status, JobStatus::Cancelled, "the old job is left as it was");
+
+    // The new job runs; once it succeeded it cannot be retried.
+    assert!(e.run_once().await.unwrap());
+    assert_eq!(f.store.get_job(again.id).await.unwrap().status, JobStatus::Succeeded);
+    let err = e.retry(again.id, me, AuthzContext::default()).await.unwrap_err();
+    assert!(matches!(err, DomainError::Conflict(_)), "{err:?}");
+}
+
+fn admin(f: &Fixture) -> UserId {
+    let user = UserId::new();
+    let b = RoleBinding {
+        id: RoleBindingId::new(),
+        user_id: user,
+        role: Role::WorkspaceAdmin,
+        scope: EntityRef::new(EntityKind::Workspace, f.org),
+        created_at: Timestamp(0),
+    };
+    f.engine.link_binding(&b).unwrap();
+
+    user
+}
+
+#[tokio::test]
+async fn retry_refuses_kinds_that_are_not_retryable_and_old_jobs() {
+    let f = fixture().await;
+    let (user, _) = operator(&f);
+    let h = Arc::new(ThreeSteps::default());
+    let clock = Arc::new(ManualClock::new(Timestamp(1_000_000)));
+    let e = job_engine_at(&f, h.clone(), "w", Duration::from_secs(5), clock.clone());
+    let me = Principal::User(user);
+    let job = e.submit(new_job(&f, user)).await.unwrap();
+    assert!(e.cancel(job.id, me.clone(), AuthzContext::default()).await.unwrap());
+
+    // The kind does not opt in.
+    let err = e.retry(job.id, me.clone(), AuthzContext::default()).await.unwrap_err();
+    assert!(matches!(&err, DomainError::Conflict(m) if m.contains("cannot be retried")), "{err:?}");
+
+    // It opts in, but the job finished more than seven days ago.
+    h.retryable_kind.store(true, Ordering::SeqCst);
+    clock.advance(RETRY_WINDOW + Duration::from_secs(1));
+    let err = e.retry(job.id, me.clone(), AuthzContext::default()).await.unwrap_err();
+    assert!(matches!(&err, DomainError::Conflict(m) if m.contains("7 days")), "{err:?}");
+}
+
+#[tokio::test]
+async fn retrying_someone_elses_job_needs_workspace_manage() {
+    let f = fixture().await;
+    let (alice, _) = operator(&f);
+    let (bob, _) = operator(&f);
+    let boss = admin(&f);
+    let h = Arc::new(ThreeSteps::default());
+    h.retryable_kind.store(true, Ordering::SeqCst);
+    let e = job_engine(&f, h, "w", Duration::from_secs(5));
+    let job = e.submit(new_job(&f, alice)).await.unwrap();
+    assert!(e.cancel(job.id, Principal::User(alice), AuthzContext::default()).await.unwrap());
+
+    // Another operator holds job.retry but not workspace.manage.
+    let err = e.retry(job.id, Principal::User(bob), AuthzContext::default()).await.unwrap_err();
+    assert!(matches!(&err, DomainError::Denied(m) if m.contains("workspace.manage")), "{err:?}");
+
+    // A workspace administrator may; the new job is theirs.
+    let again = e.retry(job.id, Principal::User(boss), AuthzContext { mfa: true }).await.unwrap();
+    assert_eq!(again.principal, Principal::User(boss));
+}
+
+/// D-284: a disabled principal's queued job is refused at its next step,
+/// and disabling cancels the principal's open jobs.
+#[tokio::test]
+async fn a_disabled_principals_jobs_are_refused_and_cancelled() {
+    use forge_core::permissions::PrincipalLiveness;
+
+    let f = fixture().await;
+    let (user, _) = operator(&f);
+    let h = Arc::new(ThreeSteps::default());
+    let e = job_engine(&f, h.clone(), "w", Duration::from_secs(5));
+    let first = e.submit(new_job(&f, user)).await.unwrap();
+
+    f.engine.deactivate(user);
+    assert!(e.run_once().await.unwrap());
+    let done = f.store.get_job(first.id).await.unwrap();
+    assert_eq!(done.status, JobStatus::Failed);
+    assert!(done.last_error.as_deref().is_some_and(|m| m.contains("disabled")), "{:?}", done.last_error);
+    assert_eq!(h.runs.iter().map(|r| r.load(Ordering::SeqCst)).sum::<usize>(), 0, "no step ran");
+
+    // Queued while still enabled, then the account is disabled: cancelled.
+    f.engine.reactivate(user);
+    let queued = e.submit(new_job(&f, user)).await.unwrap();
+    let other = operator(&f).0;
+    let theirs = e.submit(new_job(&f, other)).await.unwrap();
+    f.engine.deactivate(user);
+    let cancelled = e.cancel_jobs_of(&Principal::User(user), "user:admin").await.unwrap();
+    assert_eq!(cancelled, [queued.id]);
+    assert_eq!(f.store.get_job(queued.id).await.unwrap().status, JobStatus::Cancelled);
+    assert_eq!(f.store.get_job(theirs.id).await.unwrap().status, JobStatus::Queued, "other people's jobs stay");
+    assert!(e.cancel_jobs_of(&Principal::User(user), "user:admin").await.unwrap().is_empty(), "safe to repeat");
 }

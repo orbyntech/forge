@@ -133,10 +133,10 @@ judges a grant by what it *holds over* the scope: the scope and everything
 beneath it. A profile with `container.manage` at an environment or a
 cluster lets its holder manage containers on the nodes under it.
 
-The escalation guard and the effective actions on the **Access** page use
+The escalation guard and the effective actions on the **Access** tab of **Team & access** use
 the same rule. You can hand out `container.manage` at a cluster if you hold
-it over that cluster, and expanding that cluster's row for a user on
-**Access** lists it there as allowed. This check is used
+it over that cluster, and expanding that cluster's row for a user on the
+**Access** tab lists it there as allowed. This check is used
 only to decide what may be granted and to show access. Every real request
 is still authorized on the exact resource it touches.
 
@@ -159,7 +159,9 @@ and other automation, named `svc-<name>`. It has no password, passkey,
 authenticator or SSO link, so it never signs in; it uses **tokens**
 (hashed, 90 days by default, last use shown). It can do nothing until it
 gets an assignment. Its **owner** is accountable for it but lends it no
-access, and the list flags an owner who is disabled or gone.
+access, and the list flags an owner who is disabled or gone. While the
+owner is disabled, the service account is refused every action and its
+tokens do not sign in; enabling the owner again restores it.
 
 A normal token never holds MFA, so MFA-guarded actions stay refused unless
 the token is elevated (with `[security] allow_elevated_tokens` on) or MFA is

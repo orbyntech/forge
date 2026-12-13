@@ -41,7 +41,7 @@ case. A name that matches more than one project exits with `2`
 | [`forge projects list`](#forge-projects-list) | Lists the projects you can see, with their environments and service counts |
 | [`forge projects show`](#forge-projects-show) | Shows one project with its environments |
 | [`forge projects create`](#forge-projects-create) | Creates a project |
-| [`forge projects update`](#forge-projects-update) | Renames a project or changes its description |
+| [`forge projects update`](#forge-projects-update) | Renames a project or changes its description, owner or colour |
 | [`forge projects delete`](#forge-projects-delete) | Deletes a project that has no environments |
 
 ### forge projects list
@@ -78,13 +78,13 @@ forge -o json projects list | jq -r '.result[] | select(.environments | length =
 Shape from the server's schema; not captured on a live system.
 
 ```text
-ID                                    NAME     ENVIRONMENTS         SERVICES  DESCRIPTION
-01900000-0000-7000-8000-000000000060  shop     shop-prod, shop-uat  3         Web shop
-01900000-0000-7000-8000-000000000061  billing  -                    0         -
+ID                                    NAME     ENVIRONMENTS         SERVICES  OWNER     COLOR  DESCRIPTION
+01900000-0000-7000-8000-000000000060  shop     shop-prod, shop-uat  3         web team  teal   Web shop
+01900000-0000-7000-8000-000000000061  billing  -                    0         -         -      -
 ```
 
 `ENVIRONMENTS` is the names of the project's environments, joined with
-commas, or `-` when it has none.
+commas, or `-` when it has none. `OWNER` and `COLOR` are `-` when the project has none.
 
 ```json
 {
@@ -211,12 +211,16 @@ forge projects create [OPTIONS] <NAME>
 | --- | --- | --- | --- | --- | --- |
 | `<name>` | string | — | yes | The name: 1 to 63 lower-case letters, digits and dashes. Unique in the workspace | `shop` |
 | `--description <DESCRIPTION>` | string | `""` | no | What the project is, for people. The server keeps the first 500 characters | `--description "Web shop"` |
+| `--owner <OWNER>` | string, up to 100 characters | none | no | Who owns the project, for people: a team or a person. Free text; Forge does not link it to an account | `--owner "web team"` |
+| `--project-color <COLOR>` | one of `blue`, `teal`, `green`, `violet`, `indigo`, `orange`, `amber`, `red` (any case) | none | no | The colour of the project's badge in the console. (`--color` is the global output-colour flag.) | `--project-color teal` |
 
 **Examples**
 
 ```sh
 # Create a project
 forge projects create shop --description "Web shop"
+# Create one with an owner and a badge colour
+forge projects create billing --owner "finance team" --project-color amber
 # Then give it a production environment in the cluster lab
 forge environments create shop-prod --cluster lab --project shop
 # Create one in a script and keep its id
@@ -233,6 +237,8 @@ id            01900000-0000-7000-8000-000000000060
 workspace_id  01900000-0000-7000-8000-000000000001
 name          shop
 description   Web shop
+owner         web team
+color         teal
 created_at    2026-11-14 18:20:25
 ```
 
@@ -243,6 +249,8 @@ created_at    2026-11-14 18:20:25
     "workspace_id": "01900000-0000-7000-8000-000000000001",
     "name": "shop",
     "description": "Web shop",
+    "owner": "web team",
+    "color": "teal",
     "created_at": 1794590000000,
     "environments": [],
     "service_count": 0
@@ -251,7 +259,7 @@ created_at    2026-11-14 18:20:25
 }
 ```
 
-Exit codes: `0` created; `2` an invalid name; `3` not signed in; `4` no
+Exit codes: `0` created; `2` an invalid name, owner or colour; `3` not signed in; `4` no
 `workspace.manage` on the workspace; `7` the workspace already has a
 project with that name; `9` server unreachable.
 
@@ -261,8 +269,8 @@ project with that name; `9` server unreachable.
 
 ### forge projects update
 
-Renames a project or changes its description. Only the fields you pass
-change. Asks first unless you pass `--yes`. Its environments and their
+Renames a project or changes its description, owner or badge colour. Only
+the fields you pass change; pass at least one. Asks first unless you pass `--yes`. Its environments and their
 services stay attached: they refer to the project by id. Needs
 `workspace.manage` on the project. Audited as `project.update`.
 
@@ -277,8 +285,12 @@ forge projects update [OPTIONS] <PROJECT>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<project>` | project id or name | — | yes | The project to change | `shop` |
-| `--name <NAME>` | string | keep the current name | one of `--name` and `--description` | The new name: 1 to 63 lower-case letters, digits and dashes | `--name store` |
-| `--description <DESCRIPTION>` | string | keep the current description | one of `--name` and `--description` | The new description. `""` clears it. The server keeps the first 500 characters | `--description "Online store"` |
+| `--name <NAME>` | string | keep the current name | no | The new name: 1 to 63 lower-case letters, digits and dashes | `--name store` |
+| `--description <DESCRIPTION>` | string | keep the current description | no | The new description. `""` clears it. The server keeps the first 500 characters | `--description "Online store"` |
+| `--owner <OWNER>` | string, up to 100 characters | keep the current owner | no | The new owner. Cannot be combined with `--clear-owner` | `--owner "platform team"` |
+| `--clear-owner` | flag | off | no | Remove the owner | `--clear-owner` |
+| `--project-color <COLOR>` | one of `blue`, `teal`, `green`, `violet`, `indigo`, `orange`, `amber`, `red` (any case) | keep the current colour | no | The new badge colour. Cannot be combined with `--clear-project-color` | `--project-color violet` |
+| `--clear-project-color` | flag | off | no | Remove the colour; the console then shows its default | `--clear-project-color` |
 | `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` or when stdin is not a terminal | `--yes` |
 
 **Examples**
@@ -290,6 +302,10 @@ forge projects update shop --name store
 forge projects update shop --description "Online store" --yes
 # Clear the description
 forge projects update shop --description "" --yes
+# Hand the project to another team and recolour its badge
+forge projects update shop --owner "platform team" --project-color violet --yes
+# Remove the owner and the colour
+forge projects update shop --clear-owner --clear-project-color --yes
 ```
 
 **Output**
@@ -297,8 +313,9 @@ forge projects update shop --description "" --yes
 The updated project, in the shape shown under
 [`forge projects show`](#forge-projects-show).
 
-Exit codes: `0` updated; `1` you did not answer `yes`; `2` neither `--name`
-nor `--description`, an invalid name, an ambiguous name, or no `--yes` where
+Exit codes: `0` updated; `1` you did not answer `yes`; `2` no change flag,
+`--owner` with `--clear-owner` or `--project-color` with `--clear-project-color`, an
+unknown colour, an invalid name, an ambiguous name, or no `--yes` where
 no prompt is possible; `3` not signed in; `4` no `workspace.manage` on the
 project; `6` no such project; `7` the workspace already has a
 project with the new name; `9` server unreachable.

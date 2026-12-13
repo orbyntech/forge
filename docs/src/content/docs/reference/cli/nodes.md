@@ -39,7 +39,7 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes processes`](#forge-nodes-processes) | Shows the top processes on a node |
 | [`forge nodes kill`](#forge-nodes-kill) | Ends a process, or a process and its descendants |
 | [`forge nodes priority`](#forge-nodes-priority) | Changes a process's priority |
-| [`forge nodes connectivity`](#forge-nodes-connectivity) | Shows or probes reachability between a node and its peers |
+| [`forge nodes connectivity`](#forge-nodes-connectivity) | Shows or probes reachability between a node and its peers, or shows every link |
 | [`forge nodes logins`](#forge-nodes-logins) | Lists the OS logins Forge may use on a node |
 | [`forge nodes ssh`](#forge-nodes-ssh) | Shows a node's SSH endpoint and pinned host key |
 | [`forge nodes terminal`](#forge-nodes-terminal) | Opens an interactive shell on a node |
@@ -1521,23 +1521,27 @@ Exit codes:
 
 ### forge nodes connectivity
 
-Shows the node's peers and the last reachability checks from this node to
-them, or runs a new check with `--probe`. Reading needs `view` on the node.
+With a node, shows the node's peers and the last reachability checks from
+this node to them, or runs a new check with `--probe`. Without a node, shows
+the latest check of every link between the nodes you can see, or of one
+cluster with `--cluster` (`GET /api/v1/connectivity`). Reading needs `view`
+on the node; links whose nodes you cannot view are left out.
 `--probe` needs `server.manage` on the node and runs as an `agent.command`
 job, which the job engine authorizes and audits.
 
 **Synopsis**
 
 ```text
-forge nodes connectivity <NODE> [--probe]
+forge nodes connectivity [OPTIONS] [NODE]
 ```
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<node>` | node id, host name or display name | — | yes | The node the checks start from | `web-01` |
-| `--probe` | flag | off | no | Probes every peer now (four echo requests each) instead of showing the last result. The node must be online and have peers in its cluster. Waits up to 40 seconds | `--probe` |
+| `<node>` | node id, host name or display name | none | no | The node the checks start from. Leave it out for every link | `web-01` |
+| `--cluster <CLUSTER>` | cluster id, name or abbreviation | every cluster | no | Without `<node>`: only links inside this cluster. Cannot be combined with `<node>` | `--cluster lab` |
+| `--probe` | flag | off | no | Needs `<node>`. Probes every peer now (four echo requests each) instead of showing the last result. The node must be online and have peers in its cluster. Waits up to 40 seconds | `--probe` |
 
 **Examples**
 
@@ -1547,6 +1551,12 @@ forge nodes connectivity <node>
 
 # Probe every peer now
 forge nodes connectivity <node> --probe
+
+# The latest check of every link you can see
+forge nodes connectivity
+
+# Links that failed in one cluster
+forge -o json nodes connectivity --cluster lab | jq -r '.result.links[] | select(.ok | not) | "\(.from) -> \(.to)"'
 ```
 
 **Output**
@@ -1610,11 +1620,43 @@ from the server's schema; not captured on a live system.
 When the probe job does not succeed, the CLI prints the job's result as the
 server returned it.
 
+Without `<node>`, one row per link, with node names in the table and ids in
+`-o json`. Shape from the API types; not captured on a live system.
+
+```text
+$ forge nodes connectivity --cluster lab
+FROM   TO     OK     LATENCY MS  CHECKED
+lab-a  lab-b  true   0.4         2026-12-13 09:55:02
+lab-a  lab-c  true   0.6         2026-12-13 09:55:02
+lab-b  lab-c  false  -           2026-12-13 09:51:47
+```
+
+```json
+{
+  "result": {
+    "links": [
+      {
+        "checked_at": 1797155702000,
+        "from": "01900000-0000-7000-8000-000000000005",
+        "latency_ms": 0.4,
+        "ok": true,
+        "to": "01900000-0000-7000-8000-000000000006"
+      }
+    ]
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+When no node has been probed yet, the table output says so and suggests
+`--probe`.
+
 Exit codes:
 
 - `0`: success.
 - `2`: with `--probe`, the node is offline or has no peers (add it to a
-  cluster first); or the name is ambiguous.
+  cluster first); `--probe` without `<node>`; `<node>` with `--cluster`; or
+  the name is ambiguous.
 - `3`: not signed in.
 - `4`: you lack `view`, or `server.manage` for `--probe`.
 - `6`: no such node.

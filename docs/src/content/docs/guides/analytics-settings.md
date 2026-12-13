@@ -35,7 +35,7 @@ survives restarts and upgrades and wins over `forge.toml` until you reset it.
 
 ## Change a setting
 
-1. Open **Administration → Settings** and select the **Analytics** tab.
+1. Open **Admin → Settings** and select the **Analytics** tab.
    Each setting shows its `forge.toml` value, your override and the value
    in effect, with the engine's current CPU, memory and free disk.
 2. Change the values you want. Leave a field empty, or reset it, to go back
@@ -106,7 +106,7 @@ report analytics as unavailable for a few seconds, and log ingest answers
   Each entry in `settings` has the new `effective` value,
   `pending_restart` is `false`, and `last_apply` lists every setting as
   `applied`.
-- **Administration → Audit log** has an `analytics.settings.update` entry
+- **Observe → Audit log** has an `analytics.settings.update` entry
   with the old and new values.
 
 ## Troubleshooting

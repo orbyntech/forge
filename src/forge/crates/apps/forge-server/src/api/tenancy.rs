@@ -21,7 +21,7 @@ fn workspace_ref(id: WorkspaceId) -> EntityRef {
     EntityRef::new(EntityKind::Workspace, id)
 }
 
-fn valid_tenancy_name(name: &str) -> ApiResult<String> {
+pub(super) fn valid_tenancy_name(name: &str) -> ApiResult<String> {
     let n = name.trim();
     if n.is_empty() || n.len() > 100 {
         return Err(ApiError::bad_request("name must be 1-100 characters"));
@@ -176,7 +176,7 @@ async fn checked_cluster(
     Ok(id)
 }
 
-fn name_taken(e: DomainError) -> ApiError {
+pub(super) fn name_taken(e: DomainError) -> ApiError {
     match e {
         DomainError::Conflict(_) => ApiError::conflict("this cluster already has an environment with that name"),
         e => e.into(),
@@ -199,6 +199,7 @@ pub async fn create_environment(
         cluster_id: Some(cluster_id),
         name: valid_tenancy_name(&req.name)?,
         protected: req.protected,
+        auto_deploy: false,
         created_at: state.clock.now(),
     };
     state.store.create_environment(&e).await.map_err(name_taken)?;
@@ -346,14 +347,6 @@ pub async fn set_environment_cluster(
 }
 
 // ------------------------------------------------------------ users
-
-pub async fn list_users(
-    State(state): State<TenancyState>,
-    caller: Caller,
-) -> ApiResult<Json<Vec<forge_core::model::User>>> {
-    caller.authorize(Action::UserManage, EntityRef::platform()).await?;
-    Ok(Json(state.store.list_users().await?))
-}
 
 pub async fn create_user(
     State(state): State<TenancyState>,
