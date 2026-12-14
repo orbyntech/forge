@@ -112,3 +112,54 @@ pub(crate) async fn node_names(api: &mut Api) -> std::collections::HashMap<Strin
         })
         .collect()
 }
+
+/// Adds `cluster` (the cluster's name, else its id) to each row from its
+/// `cluster_id`, with one call for the whole list. Best effort: without
+/// access to the cluster list the ids stay; a row without a cluster keeps
+/// `null`.
+pub(crate) async fn add_cluster_names(api: &mut Api, rows: &mut [Value]) {
+    // A failed lookup only costs the names, so the ids are shown instead.
+    let all = api.get("/api/v1/clusters").await.unwrap_or(Value::Null);
+    let names: std::collections::HashMap<&str, &str> =
+        all.as_array().into_iter().flatten().filter_map(|c| Some((c["id"].as_str()?, c["name"].as_str()?))).collect();
+
+    for r in rows {
+        let name = r["cluster_id"].as_str().map(|id| names.get(id).copied().unwrap_or(id).to_owned());
+        r["cluster"] = Value::from(name);
+    }
+}
+
+/// Replaces each row's `created_by` principal (`{"type","id"}`) with the
+/// user's name, with one call for the whole list. Best effort: without
+/// access to the user list, or for a non-user principal, it shows `type:id`.
+pub(crate) async fn add_creator_names(api: &mut Api, rows: &mut [Value]) {
+    // A failed lookup only costs the names, so `type:id` is shown instead.
+    let all = api.get("/api/v1/users").await.unwrap_or(Value::Null);
+    let list = if all.is_array() { &all } else { &all["users"] };
+    let names: std::collections::HashMap<&str, &str> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|u| {
+            let name = u["username"].as_str().filter(|n| !n.is_empty()).or_else(|| u["email"].as_str())?;
+            Some((u["id"].as_str()?, name))
+        })
+        .collect();
+
+    for r in rows {
+        let p = &r["created_by"];
+
+        let Some(id) = p["id"].as_str() else {
+            continue;
+        };
+
+        let kind = p["type"].as_str().unwrap_or("principal");
+
+        let shown = match names.get(id) {
+            Some(n) if kind == "user" => (*n).to_owned(),
+            _ => format!("{kind}:{id}"),
+        };
+
+        r["created_by"] = Value::from(shown);
+    }
+}

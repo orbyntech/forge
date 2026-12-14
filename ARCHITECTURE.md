@@ -234,7 +234,10 @@ target.
 
 ### Enforcement points
 
-Authorization is evaluated where an action takes effect, never only in the UI:
+Authorization is evaluated where an action takes effect, never only in the UI.
+Every point asks the same policy engine, which first refuses any principal
+that is disabled or deleted, or a service account whose owner is (D-284; an
+in-memory set, no query per check):
 
 | Point | What is checked |
 | --- | --- |

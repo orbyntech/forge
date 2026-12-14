@@ -24,7 +24,7 @@ Either one gives you an MFA-verified session.
 
 ## Enroll an authenticator app
 
-1. Open **Administration → Profile → Password & security**.
+1. Open **Profile → Password & security** in the account menu.
 2. Under **Multi-factor authentication**, select **Set up authenticator app**.
 3. Scan the QR code with your app, or type the key shown under it.
 4. Enter the code from the app in **Code from the app**. If this is your

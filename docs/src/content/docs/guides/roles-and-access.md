@@ -40,8 +40,8 @@ For how scopes and inheritance work, read
    ```
 
 2. Create a project and an environment of it in a cluster. In the console,
-   open **Projects**, select **New project**, then **New environment**.
-   Pick the **Project**, enter a **Name**, pick the **Cluster** and set
+   open **Projects** and select **New project**. Enter the **Name**, and
+   under **Environments** give each environment a name and a cluster and set
    **Protected** if needed. With the API:
 
    ```http
@@ -55,7 +55,7 @@ For how scopes and inheritance work, read
    Names are unique within a cluster. The same name can exist in another
    cluster. The request is audited as `environment.create`.
 
-3. Create a user. Open **Administration → Members & roles** and select
+3. Create a user. Open **Admin → Team & access** and select
    **Add user**. Enter a **Username**, an **Email** or both, a **Name** and
    an **Initial password** of at least 12 characters. With the API:
 
@@ -66,8 +66,11 @@ For how scopes and inheritance work, read
 
    A user needs a `username`, an `email`, or both, and signs in with either.
    Users signing in through SSO are matched by verified email instead.
+   There are no email invitations: share the initial password securely.
+   After **Create user** the **Grant role** drawer opens for the new account.
 
-4. Grant a role. In **Members & roles**, select **Grant role**. Enter the
+4. Grant a role. On **Team & access**, select **Grant role** (or **Grant role**
+   in a member's row menu). Enter the
    **Username or email**, pick the **Role** and the **Scope**: Platform,
    Workspace, Tenant, Cluster, Project or Environment, then select
    **Grant**. With the
@@ -90,9 +93,9 @@ For how scopes and inheritance work, read
    the role on the environment (or on the workspace).
    :::
 
-5. Revoke a role when it is no longer needed. In **Members & roles**,
-   select the **×** on the role badge (or **Revoke** *role* in the row menu)
-   and confirm with **Revoke**. Or use the API:
+5. Revoke a role when it is no longer needed. On the **Members** tab, open
+   the member's row menu, select **Revoke** *role · scope* and confirm with
+   **Revoke**. Or use the API:
 
    ```http
    DELETE /api/v1/role-bindings/<binding-id>
@@ -101,11 +104,39 @@ For how scopes and inheritance work, read
    Revocation takes effect on the next request, including the next step of
    jobs that are already running.
 
+6. Disable or delete an account when someone leaves. In the member's row
+   menu, select **Disable** (it asks for an MFA check): every action of the
+   account is refused at once, everywhere, including steps of their running
+   jobs, their SFTP access and the tokens of service accounts they own.
+   Their sessions and API keys end, their queued and running jobs are
+   cancelled and the SFTP access they own is revoked. Their roles and
+   history stay, so **Enable** restores access (not the keys, jobs or SFTP
+   access).
+   **Delete** removes the account, its bindings, group memberships, passkeys
+   and API keys; it asks for an MFA check and cannot be undone. Neither is
+   offered for your own account or for the last platform admin. With the API:
+
+   ```http
+   PATCH /api/v1/users/<user-id>
+   {"disabled": true}
+
+   DELETE /api/v1/users/<user-id>
+   ```
+
+   **Edit name** in the row menu sends `{"display_name": "…"}` the same way.
+   Both are audited.
+
+The other tabs of **Team & access**: **Access** shows every resource a user
+or group can reach and why, with groups and custom roles; **Roles** is the
+permission matrix of the built-in roles; **Service accounts** holds the
+accounts that own API keys for CI. The old `/members` and `/access` links
+open these tabs.
+
 ## Verify
 
 - `GET /api/v1/me` returns the caller's bindings and whether the session is
-  MFA-verified. Ask the user to call it, or check their row in
-  **Members & roles**.
+  MFA-verified. Ask the user to call it, or check their row on
+  **Team & access → Members**, which also shows **Last active**.
 - Lists such as `/servers`, `/jobs` and `/environments` only contain what the
   caller may view. Sign in as the user and check that they see the expected
   environments and nodes.
@@ -119,9 +150,9 @@ For how scopes and inheritance work, read
 | --- | --- | --- |
 | **Verify it's you** appears when you grant a role or add a user (`403` `step_up_required`) | Handing out access needs an MFA-verified session | Enter your authenticator code or use your passkey. A user without an authenticator sets one up first under **Profile → Password & security** |
 | `400` when granting a role | Scope kind is not one of `platform`, `workspace`, `tenant`, `cluster`, `project` or `environment` or `platform_admin` on a non-platform scope | Use a supported scope; bind `platform_admin` only on `platform:root` |
-| **Add user** is missing, the **Users** tab shows **Managing users needs the Platform admin role**, or creating a user says **Only platform admins create users** (`403`) | Listing and creating users needs `user.manage` on the platform; an **Admin** holds it only on their workspace | Ask a platform admin to create the account, then grant roles on a scope you manage |
+| **Add user** is missing, the **Members** tab shows an error, or creating a user says **Only platform admins create users** (`403`) | Listing and creating users needs `user.manage` on the platform; an **Admin** holds it only on their workspace | Ask a platform admin to create the account, then grant roles on a scope you manage |
 | `403` when granting a role | You lack `user.manage` on that scope | Ask a workspace or platform admin, or grant on a scope you manage |
-| A developer cannot open a port tunnel to a service (`no role or grant allows a tunnel`) | `network.tunnel` is held on the service's environment, not the cluster | Bind **Developer** or **Operator** on the environment, or create a grant under **Administration → Tunnels → Grants** ([Open a port tunnel](/docs/guides/port-tunnels/)) |
+| A developer cannot open a port tunnel to a service (`no role or grant allows a tunnel`) | `network.tunnel` is held on the service's environment, not the cluster | Bind **Developer** or **Operator** on the environment, or create a grant under **Admin → Tunnels & SFTP → Grants** ([Open a port tunnel](/docs/guides/port-tunnels/)) |
 | An operator on a cluster cannot see or deploy to an environment in it | Cluster bindings do not cover environments | Bind the role on the environment or the workspace |
 | `409` when creating an environment | The cluster already has an environment with that name | Choose another name, or use the existing environment |
 | `400` when creating an environment | Name empty or longer than 100 characters, or `cluster_id` or `project_id` missing or unknown | Send a valid name, an existing cluster id and an existing project id |

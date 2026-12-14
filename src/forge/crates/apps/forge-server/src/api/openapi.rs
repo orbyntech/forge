@@ -56,7 +56,8 @@ fn action_name(ident: &str) -> Option<&'static str> {
 /// Routes that check for an MFA-verified session in the handler
 /// (`Caller::require_mfa`) although their Cedar action is not under the
 /// guardrail: handing out access (#13 inventory).
-pub const MFA_HANDLERS: &[&str] = &["tenancy::create_user", "tenancy::create_binding", "access::assign"];
+pub const MFA_HANDLERS: &[&str] =
+    &["tenancy::create_user", "tenancy::create_binding", "access::assign", "users::delete", "environments::update"];
 
 pub fn mfa_actions() -> &'static HashSet<String> {
     static SET: OnceLock<HashSet<String>> = OnceLock::new();

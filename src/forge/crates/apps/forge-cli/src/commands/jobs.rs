@@ -1,4 +1,4 @@
-//! `forge jobs`: list, watch and cancel jobs.
+//! `forge jobs`: list, watch, cancel and retry jobs.
 
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,23 @@ pub enum JobsCmd {
         /// Only this workspace's jobs (id).
         #[arg(long)]
         workspace: Option<String>,
+        /// Only jobs of this kind, such as `agent.command` or `deploy.rollout`.
+        #[arg(long)]
+        kind: Option<String>,
+        /// Only jobs on this resource, such as `service:<id>` or `server:<id>`.
+        #[arg(long)]
+        resource: Option<String>,
+        /// Only jobs started by this principal, such as `user:<id>`.
+        #[arg(long)]
+        principal: Option<String>,
+        /// Only newer jobs: a duration back from now (`30m`, `12h`, `7d`) or
+        /// epoch milliseconds.
+        #[arg(long)]
+        since: Option<String>,
+        /// Only jobs created before this time (epoch milliseconds): a cursor,
+        /// the `created_at` of the last row you have.
+        #[arg(long)]
+        before: Option<i64>,
         #[command(flatten)]
         paging: out::Paging,
     },
@@ -52,7 +69,13 @@ pub enum JobsCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Run a failed or cancelled job again, as a new job with the same kind,
+    /// resource and payload. Prints the new job.
+    Retry { job: String },
 }
+
+/// The server caps one `GET /jobs` request at this many rows.
+const JOBS_PER_REQUEST: usize = 500;
 
 /// Follows one job: step changes and new live output go to stderr (they are
 /// progress, not the result); the final job is the result on stdout.
@@ -127,21 +150,36 @@ pub async fn jobs(g: &Global, cmd: JobsCmd) -> Result<()> {
     let mut api = connect(g, &t).await?;
 
     match cmd {
-        JobsCmd::List { status, workspace, paging } => {
-            // The API returns the newest `limit` jobs: ask for every row up
-            // to the end of the page, then cut the page out.
-            let page: out::Page = paging.into();
-            let fetch = page.fetch().unwrap_or(10_000);
-            let mut path = format!("/api/v1/jobs?limit={fetch}");
+        JobsCmd::List { status, workspace, kind, resource, principal, since, before, paging } => {
+            let mut filters = Vec::new();
 
-            for (k, v) in [("status", status), ("workspace", workspace)] {
+            for (k, v) in [
+                ("status", status),
+                ("workspace", workspace),
+                ("kind", kind),
+                ("resource", resource),
+                ("principal", principal),
+            ] {
                 if let Some(v) = v {
-                    path.push_str(&format!("&{k}={}", enc(&v)));
+                    filters.push(format!("{k}={}", enc(&v)));
                 }
             }
 
-            let rows = rows_of(api.get(&path).await?);
-            let more = rows.len() >= fetch;
+            if let Some(s) = since {
+                filters.push(format!("since={}", crate::commands::audit::parse_since(&s)?));
+            }
+
+            // The API returns the newest jobs, at most 500 a request: walk
+            // the `before` cursor up to the end of the page, then cut it out.
+            let page: out::Page = paging.into();
+
+            let path = if filters.is_empty() {
+                "/api/v1/jobs".to_owned()
+            } else {
+                format!("/api/v1/jobs?{}", filters.join("&"))
+            };
+
+            let (rows, more) = created_at_pages(&mut api, &path, page.fetch(), JOBS_PER_REQUEST, before).await?;
             out::list(g.output, rows, Some(JOB_COLS), page, if more { out::Total::AtLeast } else { out::Total::Rows });
             Ok(())
         }
@@ -166,6 +204,11 @@ pub async fn jobs(g: &Global, cmd: JobsCmd) -> Result<()> {
             confirm(g, yes, &format!("Cancel job {job} on {}?", t.server))?;
             let v = api.post(&format!("/api/v1/jobs/{}/cancel", enc(&job)), &json!({})).await?;
             show(g, &v, None)
+        }
+        JobsCmd::Retry { job } => {
+            let v =
+                api.post(&format!("/api/v1/jobs/{}/retry", enc(&job)), &Value::Object(serde_json::Map::new())).await?;
+            show(g, &v, Some(JOB_COLS))
         }
     }
 }

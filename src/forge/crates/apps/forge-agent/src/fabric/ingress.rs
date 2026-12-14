@@ -181,7 +181,9 @@ async fn ingress_op(op: &IngressOp) -> FabricResult<Value> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::*;
+    #[cfg(unix)]
     use crate::error::seen;
 
     /// The kinds of an ingress refusal and a failed file write, as the

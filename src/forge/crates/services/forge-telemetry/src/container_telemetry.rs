@@ -213,8 +213,7 @@ mod tests {
     }
 
     async fn telemetry(dir: &std::path::Path) -> ContainerTelemetry {
-        let url = format!("sqlite://{}?mode=rwc", dir.join("t.db").display());
-        let store = forge_store::Store::connect(&url).await.unwrap();
+        let store = forge_store::Store::open_sqlite(&dir.join("t.db")).await.unwrap();
 
         ContainerTelemetry::new(TelemetryDeps {
             settings: Arc::new(store),

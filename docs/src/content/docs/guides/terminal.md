@@ -30,7 +30,7 @@ password or key is stored.
 ## Open a terminal
 
 1. Open a session in one of these ways:
-   - **Network → Terminal**, then pick the node.
+   - **Infrastructure → Terminal**, then pick the node.
    - On a node, select **Open terminal**.
    - Press <kbd>Ctrl</kbd>+<kbd>K</kbd> and type the node's name.
 2. In **Open terminal**, select an account, or type one and select
@@ -164,7 +164,7 @@ accounts you no longer use with `userdel -r <name>` and
 - On the node, `getent passwd forge-ops` prints the user, and
   `sudo -l -U forge-ops` shows the `NOPASSWD: ALL` rule when you allowed
   `sudo`.
-- **Operations → Audit log** shows `server.terminal_account.create` and,
+- **Observe → Audit log** shows `server.terminal_account.create` and,
   when the list changed, `server.logins.update`.
 
 ## Work in the terminal panel
@@ -313,13 +313,13 @@ then on. Remove the two lines to go back, or keep your CA on other nodes.
 
 - The session tab shows the connected state and your shell prompt.
 - The status bar shows `login@node` and a round-trip latency.
-- **Operations → Audit log** shows a `terminal.open` entry for your session.
+- **Observe → Audit log** shows a `terminal.open` entry for your session.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `409` `agent_update_required` when signing in as `root` | The node's agent is older and does not bind terminal certificates to the node, so a `root` certificate would open every such node | Update the agent under **Administration → Forge updates → Agents**, or sign in with another account |
+| `409` `agent_update_required` when signing in as `root` | The node's agent is older and does not bind terminal certificates to the node, so a `root` certificate would open every such node | Update the agent under **Admin → Updates → Agents**, or sign in with another account |
 | **SSH access** says "No SSH endpoint yet" | The node was added with the manual installer | [Set up SSH access for a node](#set-up-ssh-access-for-a-node) |
 | Authentication fails for a valid account | The node does not trust Forge's SSH CA | Re-run the node installer, or follow **Trust Forge's SSH CA manually** |
 | Your own SSH CA's certificates stop working on a node | `AuthorizedPrincipalsCommand` applies to every certificate | Remove the two lines, or keep your CA on other nodes |

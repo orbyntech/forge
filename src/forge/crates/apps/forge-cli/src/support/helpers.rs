@@ -77,3 +77,41 @@ pub(crate) fn rows_of(v: Value) -> Vec<Value> {
         _ => Vec::new(),
     }
 }
+
+/// Rows of a list endpoint that pages with a `before=<created_at ms>`
+/// cursor and caps one request at `per_request` rows (`/jobs`,
+/// `/deployments`): asks page after page until `want` rows (`None`: up to
+/// 10,000) or the end. Returns the rows and whether more may exist.
+pub(crate) async fn created_at_pages(
+    api: &mut Api,
+    path: &str,
+    want: Option<usize>,
+    per_request: usize,
+    mut before: Option<i64>,
+) -> Result<(Vec<Value>, bool)> {
+    let want = want.unwrap_or(10_000);
+    let sep = if path.contains('?') { '&' } else { '?' };
+    let mut rows = Vec::new();
+
+    loop {
+        let per = want.saturating_sub(rows.len()).clamp(1, per_request);
+        let mut p = format!("{path}{sep}limit={per}");
+
+        if let Some(b) = before {
+            p.push_str(&format!("&before={b}"));
+        }
+
+        let page = rows_of(api.get(&p).await?);
+        let full = page.len() >= per;
+        before = page.last().and_then(|r| r["created_at"].as_i64());
+        rows.extend(page);
+
+        if !full || before.is_none() {
+            return Ok((rows, false));
+        }
+
+        if rows.len() >= want {
+            return Ok((rows, true));
+        }
+    }
+}

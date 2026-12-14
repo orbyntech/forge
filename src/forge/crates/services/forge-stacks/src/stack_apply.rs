@@ -126,7 +126,7 @@ impl StackApplyPorts<'_> {
     /// A queued or running `kind` rollout of `stack`, if any.
     pub async fn active_rollout(&self, kind: &str, stack: StackId) -> DomainResult<Option<JobId>> {
         for status in [JobStatus::Queued, JobStatus::Running] {
-            let filter = JobFilter { workspace_id: None, status: Some(status), limit: ACTIVE_SCAN };
+            let filter = JobFilter { status: Some(status), limit: ACTIVE_SCAN, ..JobFilter::default() };
             let found = self
                 .jobs
                 .list_jobs(&filter)

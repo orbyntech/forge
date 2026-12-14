@@ -103,6 +103,7 @@ out at every assignable scope.
 | `file.node` | ✓ | ✓ | | | | | |
 | `job.create` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `job.cancel` | ✓ | ✓ | ✓ | | | | |
+| `job.retry` | ✓ | ✓ | ✓ | | | | |
 | `plugin.manage` † | ✓ | | | | | | |
 | `plugin.invoke` | ✓ | ✓ | ✓ | ✓ | | | |
 | `health.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

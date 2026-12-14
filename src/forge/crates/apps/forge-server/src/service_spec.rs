@@ -325,7 +325,10 @@ pub fn apply_input(
     };
     app.spec = serde_json::to_value(&stored).map_err(DomainError::internal)?;
     app.updated_at = now;
-    build_spec(app, None).map_err(DomainError::Invalid)?;
+    let spec = build_spec(app, None).map_err(DomainError::Invalid)?;
+
+    // A host port the agent holds on every node could never be published.
+    spec.check_reserved_ports()?;
 
     Ok(())
 }

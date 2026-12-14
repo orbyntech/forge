@@ -117,7 +117,7 @@ pub async fn export_environment(
 
 /// `server.manage` on every node a service is added to, and
 /// `stack.privileged` for privileged settings or mounts.
-async fn authorize_plan(caller: &Caller, plan: &ServicesPlan) -> ApiResult<()> {
+pub(super) async fn authorize_plan(caller: &Caller, plan: &ServicesPlan) -> ApiResult<()> {
     let mut nodes: Vec<ServerId> = plan.added_nodes.clone();
     nodes.sort_unstable();
     nodes.dedup();

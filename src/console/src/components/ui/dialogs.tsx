@@ -1,9 +1,10 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, Loader2, type LucideIcon, MoreHorizontal, X } from "lucide-react";
+import { Loader2, type LucideIcon, Maximize2, Minimize2, MoreHorizontal, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { readPref, writePref } from "../../app/prefs";
 import { Button } from "./buttons";
 import { Field, Input } from "./form";
 
@@ -52,20 +53,140 @@ export function Modal({
   );
 }
 
-export function Drawer({ open, onOpenChange, title, children, wide }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; children: ReactNode; wide?: boolean }) {
+const DRW_KEY = "forge.drawer.w";
+const DRW_MIN = 380;
+const DRW_DEF = 440;
+const DRW_WIDE = 820;
+
+const drawerMax = () => Math.max(DRW_MIN, window.innerWidth - 96);
+const clampW = (w: number) => Math.round(Math.min(drawerMax(), Math.max(DRW_MIN, w)));
+
+function savedWidth(wide?: boolean): number {
+  if (wide) return clampW(DRW_WIDE);
+  const v = Number(readPref(DRW_KEY));
+  return clampW(Number.isFinite(v) && v > 0 ? v : DRW_DEF);
+}
+
+/**
+ * Right-hand drawer for short forms and details (redesign `.drawer`).
+ * Resizable: drag the left edge, use the arrow keys on it, or toggle
+ * 440/820 px with the header button; double-click the edge to reset. The
+ * width is remembered. Content adapts through the `drw` container queries.
+ * Full width on phones.
+ */
+export function Drawer({
+  open,
+  onOpenChange,
+  title,
+  sub,
+  footer,
+  children,
+  wide,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  title: string;
+  /** A short line under the title. */
+  sub?: ReactNode;
+  /** Pinned footer (buttons). Without it the body holds its own actions. */
+  footer?: ReactNode;
+  children: ReactNode;
+  /** Opens at 820 px (editors, tables) instead of the remembered width. */
+  wide?: boolean;
+}) {
+  const [width, setWidth] = useState(() => savedWidth(wide));
+  const [resizing, setResizing] = useState(false);
+  const set = (w: number, save: boolean) => {
+    const c = clampW(w);
+    setWidth(c);
+    if (save && !wide) writePref(DRW_KEY, String(c));
+    return c;
+  };
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const grip = e.currentTarget;
+    grip.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const w0 = width;
+    setResizing(true);
+    const move = (ev: PointerEvent) => set(w0 + (x0 - ev.clientX), false);
+    const up = (ev: PointerEvent) => {
+      setResizing(false);
+      set(w0 + (x0 - ev.clientX), true);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  };
+  const onGripKey = (e: React.KeyboardEvent) => {
+    const d = e.key === "ArrowLeft" ? 40 : e.key === "ArrowRight" ? -40 : 0;
+    if (d) {
+      e.preventDefault();
+      set(width + d, true);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      set(drawerMax(), true);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      set(DRW_MIN, true);
+    }
+  };
+  const isWide = width >= 700;
+  const size = width < 520 ? "s" : width < 760 ? "m" : "l";
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg-overlay fixed inset-0 z-40 bg-black/30" />
-        <Dialog.Content className={`drawer-content fixed top-0 right-0 z-50 h-full ${wide ? "w-[min(880px,100vw)]" : "w-[min(480px,100vw)]"} overflow-y-auto border-l border-line bg-panel p-5 shadow-[var(--shadow-pop)]`}>
-          <div className="mb-4 flex items-center justify-between">
-            <Dialog.Title className="font-semibold">{title}</Dialog.Title>
-            <Dialog.Close aria-label="Close" className="text-muted hover:text-fg">
-              <X className="size-5" />
+        <Dialog.Overlay className="dlg-overlay fixed inset-0 z-40 bg-black/30 backdrop-blur-[3px]" />
+        <Dialog.Content
+          className={`drawer drawer-content fixed top-0 right-0 z-50 ${resizing ? "resizing" : ""}`}
+          data-size={size}
+          style={{ width }}
+          aria-describedby={undefined}
+        >
+          <div
+            className="drw-grip"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize drawer"
+            aria-valuenow={width}
+            tabIndex={0}
+            title="Drag to resize · double-click to reset"
+            onPointerDown={onPointerDown}
+            onKeyDown={onGripKey}
+            onDoubleClick={() => {
+              // An empty value reads as "not saved", so the next drawer opens at the default.
+              writePref(DRW_KEY, "");
+              set(wide ? DRW_WIDE : DRW_DEF, false);
+            }}
+          >
+            <i />
+          </div>
+          <div className="hd">
+            <div className="grow">
+              <Dialog.Title asChild>
+                <h2>{title}</h2>
+              </Dialog.Title>
+              {sub && <div className="xs muted">{sub}</div>}
+            </div>
+            <button
+              type="button"
+              className="iconbtn drw-tool"
+              title={isWide ? "Narrow drawer" : "Widen drawer"}
+              aria-label={isWide ? "Narrow drawer" : "Widen drawer"}
+              onClick={() => set(isWide ? DRW_DEF : DRW_WIDE, true)}
+            >
+              {isWide ? <Minimize2 className="i" /> : <Maximize2 className="i" />}
+            </button>
+            <Dialog.Close className="iconbtn" aria-label="Close">
+              <X className="i" />
             </Dialog.Close>
           </div>
-          <Dialog.Description className="sr-only">{title}</Dialog.Description>
-          {children}
+          <div className="bd">{children}</div>
+          {footer && <div className="ft">{footer}</div>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -195,26 +316,6 @@ export function RowMenu({ actions, label = "Actions" }: { actions: RowAction[]; 
         <button aria-label={label} className="press inline-grid size-8 place-items-center rounded-md text-muted hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-accent hover:text-fg data-[state=open]:bg-panel-2 data-[state=open]:text-fg">
           <MoreHorizontal className="size-4" />
         </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} className={menuContent}>
-          <MenuItems actions={actions} />
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-}
-
-/** A labelled button that opens a menu of actions, for one action with several targets (such as one per node). */
-export function MenuButton({ actions, children, title }: { actions: RowAction[]; children: ReactNode; title?: string }) {
-  if (!actions.some((a) => !a.hidden)) return null;
-  return (
-    <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger asChild>
-        <Button title={title} className="data-[state=open]:border-accent/60 data-[state=open]:text-accent">
-          {children}
-          <ChevronDown className="size-3.5 opacity-70" />
-        </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} className={menuContent}>

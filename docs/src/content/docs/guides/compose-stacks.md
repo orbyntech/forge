@@ -138,7 +138,7 @@ To delete the stack and its revisions, take it down first, then select
 
 - The stack page shows each service as `running` (and `healthy` when it has
   a health check).
-- **Operations → Audit log** shows `stack.create`, `stack.update`, `stack.deploy`,
+- **Observe → Audit log** shows `stack.create`, `stack.update`, `stack.deploy`,
   `stack.service` or `stack.down` with the stack name, revision and nodes.
 - On the node: `docker compose ls` lists `forge-<environment>-<stack>`.
 

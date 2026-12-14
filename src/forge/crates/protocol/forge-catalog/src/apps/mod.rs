@@ -17,6 +17,7 @@
 //! systemd and Docker alike without quoting rules.
 
 mod paths;
+mod reserved;
 mod spec;
 mod validate;
 

@@ -103,7 +103,7 @@ forge alerts create-rule --template certificate-expires-3d --certificate <certif
 
 ## Verify
 
-1. Open **Operations → Alerts** and select **Rules**. The new rule is listed
+1. Open **Observe → Alerts** and select **Rules**. The new rule is listed
    with its subject.
 2. Run `forge alerts rules` to see it from the CLI.
 3. When the condition holds, an alarm appears under **Alarms**. An alarm on
@@ -120,7 +120,7 @@ forge alerts create-rule --template certificate-expires-3d --certificate <certif
 | `create-rule` exits with `2`: "does not apply to template" | A target flag does not fit the template's scope | Use `--node` for node templates, `--app` for service templates, `--package` for database templates and `--certificate` for certificate templates |
 | `--package` answers "matches 2 installations" | The package is installed on more than one node | Pass the installation id |
 | A load rule never fires | The node runs Windows, or an agent that does not report its CPU count | Use the CPU templates instead |
-| A rule never fires although the problem is visible | No current evidence: the node is offline or the agent is old | Check **Operations → Alerts** for a node-offline alarm, and [update the agent](/docs/guides/update-agents/) |
+| A rule never fires although the problem is visible | No current evidence: the node is offline or the agent is old | Check **Observe → Alerts** for a node-offline alarm, and [update the agent](/docs/guides/update-agents/) |
 
 ## Next steps
 

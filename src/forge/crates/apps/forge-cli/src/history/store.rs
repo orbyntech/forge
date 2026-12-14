@@ -119,8 +119,10 @@ impl Store {
             ));
         }
 
+        // Read access too: Windows refuses to lock (LockFileEx) a handle
+        // opened for appending only.
         let mut opts = fs::OpenOptions::new();
-        opts.create(true).append(true);
+        opts.create(true).read(true).append(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;

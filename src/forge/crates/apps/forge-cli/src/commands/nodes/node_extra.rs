@@ -16,8 +16,12 @@ use super::*;
 
 #[derive(Subcommand, Debug)]
 pub enum NodeExtraCmd {
-    /// Create a one-time enrollment token for a new node; printed once.
+    /// Create a one-time enrollment token for a new node (printed once), or
+    /// list and revoke unused ones.
+    #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
     EnrollToken {
+        #[command(subcommand)]
+        action: Option<super::EnrollTokenCmd>,
         /// Cluster the node joins (id or name).
         #[arg(long)]
         cluster: Option<String>,
@@ -108,11 +112,16 @@ pub enum NodeExtraCmd {
         #[arg(long)]
         start_time: Option<u64>,
     },
-    /// Reachability between this node and the others.
+    /// Reachability between this node and the others; without a node, the latest
+    /// probe results of every node (or of one cluster) combined.
     Connectivity {
-        node: String,
-        /// Probe again now instead of showing the last result.
-        #[arg(long)]
+        /// One node (id, host name or name). Omit it for the fleet view.
+        node: Option<String>,
+        /// Fleet view of this cluster only (id, name or abbreviation).
+        #[arg(long, conflicts_with = "node")]
+        cluster: Option<String>,
+        /// Probe again now instead of showing the last result (one node only).
+        #[arg(long, requires = "node")]
         probe: bool,
     },
     /// OS logins Forge may use on the node (terminal, files).
@@ -191,6 +200,7 @@ pub(crate) fn window(hours: u32) -> String {
 pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
     let cmd = match cmd {
         NodeExtraCmd::Metrics { node } => return metrics(g, node).await,
+        NodeExtraCmd::EnrollToken { action: Some(a), .. } => return super::enroll_tokens(g, a).await,
         NodeExtraCmd::Health { node, prefix, history, limit } => return health(g, node, prefix, history, limit).await,
         NodeExtraCmd::Terminal { node, login } => return crate::commands::sessions::terminal(g, &node, login).await,
         NodeExtraCmd::Exec { node, login, shell, propagate_exit_code, argv } => {
@@ -203,7 +213,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
     let mut api = connect(g, &t).await?;
 
     match cmd {
-        NodeExtraCmd::EnrollToken { cluster, hostname, ttl_minutes } => {
+        NodeExtraCmd::EnrollToken { action: _, cluster, hostname, ttl_minutes } => {
             let cid = match cluster {
                 Some(c) => Some(cluster_id(&mut api, &c).await?),
                 None => None,
@@ -263,7 +273,10 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
             let body = priority_body(started, nice, class)?;
             show(g, &api.post(&format!("/api/v1/servers/{id}/processes/{pid}/priority"), &body).await?, None)
         }
-        NodeExtraCmd::Connectivity { node, probe } => {
+        NodeExtraCmd::Connectivity { node: None, cluster, .. } => {
+            super::connectivity::fleet(g, &mut api, cluster.as_deref()).await
+        }
+        NodeExtraCmd::Connectivity { node: Some(node), probe, .. } => {
             let id = node_id(&mut api, &node).await?;
             let path = format!("/api/v1/servers/{id}/connectivity");
             let v = if probe { api.post(&path, &json!({})).await? } else { api.get(&path).await? };

@@ -87,7 +87,7 @@ fn parse_outcome(s: &str) -> Option<AuditOutcome> {
 }
 
 /// Builds the store filter; `None` when the query can match nothing (unknown outcome).
-fn filter_of(q: &AuditQuery, raw: Option<&str>, limit: u32) -> ApiResult<Option<AuditFilter>> {
+pub(super) fn filter_of(q: &AuditQuery, raw: Option<&str>, limit: u32) -> ApiResult<Option<AuditFilter>> {
     if let (Some(s), Some(u)) = (q.since, q.until)
         && s >= u
     {

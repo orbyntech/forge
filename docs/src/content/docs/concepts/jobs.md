@@ -45,6 +45,33 @@ Steps already done stay done: Forge does not undo them. The running step is
 stopped, and no further step runs. Cancelling a job that has already finished
 returns `409`.
 
+## Running a job again
+
+`POST /api/v1/jobs/{id}/retry` (`forge jobs retry <id>`) submits a new job
+with the same kind, target and input as a finished job that `failed` or was
+`cancelled`. It needs `job.retry` on the old job, and the new job is
+authorized like any submission of its kind (`job.create` plus the handler's
+action), as the caller, with the caller's MFA state. The old job stays as it
+was; the answer is the new job. Retrying a job that is still queued, running
+or succeeded returns `409`. The retry is audited as `job.retry` (denials
+included), with the old and new job ids.
+
+Only kinds that are safe to run again exactly as they were stored can be
+retried: `diagnostics.sleep`, `docker.endpoint.enable` and
+`docker.endpoint.disable` (each handler says so with
+`JobHandler::retryable`, `false` by default). Other kinds are checked where
+they are started: one rollout at a time, the state of an installation, a
+deploy spec read at the time, a saved credential of the person who started
+it. Replaying them would skip those checks, so their retry returns `409`:
+start the change again where it was made. A job that finished more than 7
+days ago returns `409` too. Retrying a job someone else started also needs
+`workspace.manage` on its workspace.
+
+The runner checks every step as the job's principal, and the policy engine
+refuses every action of a disabled or deleted account (and of a service
+account whose owner is disabled), so their jobs stop at the next step.
+Disabling a person also cancels their queued and running jobs at once.
+
 In the console, the **Jobs** drawer in the header lists running jobs first,
 then the rest grouped by time (just now, earlier today, yesterday, older).
 Each row shows what the job does and on which node, coloured by kind and

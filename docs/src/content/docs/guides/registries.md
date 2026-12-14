@@ -19,14 +19,22 @@ from it.
 
 ## Steps
 
-1. Go to **Settings** → **Registries** and select **Add registry**.
-2. Choose the **Kind**: Docker Hub, GitHub (ghcr.io), GitLab, Amazon ECR or
-   Custom. Forge fills in the host for the known kinds.
+1. Go to **Admin → Secrets & registries → Registries** and select
+   **Registry** in the table bar (the old `/settings/registries` link opens
+   this tab). The form opens in a drawer.
+2. Choose the **Provider**: Docker Hub, GitHub (GHCR), GitLab, Amazon ECR or
+   Other (v2 API). Forge fills in the host for the known providers.
 3. Enter the **Host**, for example `ghcr.io` or `registry.example.com:5000`.
    Docker Hub is always `docker.io`.
-4. Enter the **Username** and the **Password or token**, then select
-   **Add registry**. When you edit a registry, leave **Password or token**
-   empty to keep the stored one.
+4. Enter a **Name**, the **Username** and the **Password or token**, then
+   select **Add registry**. When you edit a registry, leave **Password or
+   token** empty to keep the stored one.
+5. Select **Test** on the registry's row. Forge logs in to the registry from
+   the server, so the token never reaches your browser, and the row shows
+   the result in **Status** and when it ran in **Checked**. The test is
+   audited. With the API: `POST /api/v1/registries/<id>/test` returns
+   `{ ok, status, message, checked_at }`; with the CLI:
+   `forge registries test <id>`.
 
 Forge picks the registry by the image's host: `ghcr.io/acme/app:1` uses the
 `ghcr.io` registry, and `nginx:1.27` uses Docker Hub.
@@ -50,6 +58,7 @@ new one. Pushes are allowed only to registries added here.
 
 ## Verify
 
+- **Status** on the registry's row is `ok` after **Test**.
 - On a node, open **Docker** → **Images** → **Pull image** and pull a private
   image from the registry. The job succeeds.
 - Deploy a container service with a private image, for example
@@ -62,7 +71,8 @@ new one. Pushes are allowed only to registries added here.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `pull access denied` or `unauthorized` | Wrong user name or token, or the token lacks read rights | Update the registry with a new token |
+| `pull access denied` or `unauthorized`, or **Status** shows a failure after **Test** | Wrong user name or token, or the token lacks read rights | Update the registry with a new token, then **Test** again |
+| **Test** says the server cannot test registries yet | The Forge server is older than the console | Update Forge |
 | A service deploy fails with "the registry `<host>` refused to pull … without credentials" | No registry in Forge for the image's host, or its host is spelled differently (`ghcr.io` versus `https://ghcr.io/acme`) | Add a registry whose **Host** is exactly the image's host, then deploy again |
 | A service deploy fails with "the registry `<host>` refused the credentials Forge has for it" | The registry's token expired or cannot read this image (for GitHub, `read:packages` and access to the package) | Update the registry with a token that can read the image, then deploy again |
 | A service deploy fails with `unauthorized` although pulling the same image on the node's **Docker** page works | The node's agent is older than the server and pulls without credentials | Update the agent on the node, then deploy again |

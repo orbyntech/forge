@@ -9,7 +9,6 @@ import { useServers } from "../api/hooks";
 import { PIN_KINDS, PIN_LIMIT, type Pin, type PinKind, type PinRef, pinTarget, useIsPinned, usePin, usePins, useReorderPins, useUnpin } from "../api/pins";
 import type { AgentStatus } from "../api/types";
 import { errorText, useToast } from "../app/toast";
-import type { RowAction } from "./ui";
 
 export const PIN_ICON: Record<PinKind, LucideIcon> = { project: AppWindow, service: Boxes, node: Server, cluster: ServerCog };
 const KIND_LABEL: Record<PinKind, string> = { project: "Projects", service: "Services", node: "Nodes", cluster: "Clusters" };
@@ -56,30 +55,6 @@ export function PinToggle(ref: PinRef) {
       <Icon className={`size-4 ${t.busy ? "animate-spin" : ""}`} />
     </button>
   );
-}
-
-/** A row-menu entry for `ref`; hidden when pins are unavailable. */
-export function usePinAction(): (ref: PinRef) => RowAction {
-  const toast = useToast();
-  const pins = usePins().data;
-  const pin = usePin();
-  const unpin = useUnpin();
-  const items = pins?.items ?? [];
-  return (ref) => {
-    const pinned = items.some((p) => p.kind === ref.kind && p.id === ref.id);
-    const full = !pinned && items.length >= PIN_LIMIT;
-    return {
-      label: pinned ? "Unpin from sidebar" : "Pin to sidebar",
-      icon: pinned ? PinOff : PinIcon,
-      hidden: pins?.available !== true,
-      disabled: full,
-      hint: full ? `Up to ${PIN_LIMIT} pins` : undefined,
-      onSelect: () =>
-        pinned
-          ? unpin.mutate(ref, { onSuccess: () => toast(`Unpinned ${ref.label ?? ref.id}`), onError: (e) => toast(errorText(e), "error") })
-          : pin.mutate(ref, { onSuccess: () => toast(`Pinned ${ref.label ?? ref.id} to the sidebar`), onError: (e) => toast(pinError(e), "error") }),
-    };
-  };
 }
 
 /* ------------------------------------------------------------ sidebar */
@@ -284,46 +259,5 @@ function PinRow({ p, parent, active, dot, canUp, canDown, onMove, onUnpin }: Pin
         </button>
       </div>
     </div>
-  );
-}
-
-/** Collapsed sidebar: one pin icon opening the list. */
-export function PinnedFlyout({ isActive }: { isActive: (to: string) => boolean }) {
-  const pins = usePins().data;
-  if (!pins?.available) return null;
-  const items = pins.items;
-  const active = items.some((p) => isActive(pinTarget(p).to));
-  return (
-    <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger asChild>
-        <button
-          type="button"
-          title={`Pinned · ${items.length}`}
-          aria-label={`Pinned, ${items.length} items`}
-          className={`relative flex w-full items-center justify-center rounded-md py-1.5 transition data-[state=open]:bg-panel-2 ${active ? "text-accent" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
-        >
-          <PinIcon className="size-4" />
-        </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content side="right" align="start" sideOffset={8} className={`${menuContent} max-w-[280px]`}>
-          <DropdownMenu.Label className="px-2 pt-1 pb-1.5 text-[10px] font-semibold tracking-widest text-faint uppercase">Pinned</DropdownMenu.Label>
-          {items.length === 0 && <p className="px-2 pb-1.5 text-2xs text-faint">Pin a project, service, node or cluster from its page.</p>}
-          {items.map((p) => {
-            const Icon = PIN_ICON[p.kind];
-            const t = pinTarget(p);
-            return (
-              <DropdownMenu.Item key={`${p.kind}:${p.id}`} asChild>
-                <Link to={t.to} search={t.search} className={`${menuItem} min-w-0`} title={p.sublabel ? `${p.label} · ${p.sublabel}` : p.label}>
-                  <Icon className="size-3.5 shrink-0" />
-                  <span className="min-w-0 truncate">{p.label}</span>
-                  {p.sublabel && <span className="min-w-0 truncate text-2xs text-faint">{p.sublabel}</span>}
-                </Link>
-              </DropdownMenu.Item>
-            );
-          })}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
   );
 }

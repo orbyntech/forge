@@ -191,6 +191,7 @@ async fn audit_seq_is_unique() {
         workspace_id: None,
         outcome: AuditOutcome::Success,
         details: json!({}),
+        source_ip: None,
         prev_hash: "0".into(),
         hash: "h".into(),
         signature: "s".into(),
@@ -213,6 +214,7 @@ async fn cluster_membership_adds_second_parent() {
         environment_id: None,
         abbr: String::new(),
         icon: None,
+        region: None,
         mode: Default::default(),
         created_at: Timestamp(1),
     };
@@ -283,6 +285,7 @@ async fn resolve_many_matches_resolve_for_servers() {
         description: String::new(),
         environment_id: None,
         abbr: String::new(),
+        region: None,
         icon: None,
         mode: Default::default(),
         created_at: Timestamp(1),
@@ -341,6 +344,7 @@ fn cluster_in(ws: WorkspaceId, name: &str) -> Cluster {
         name: name.into(),
         description: String::new(),
         environment_id: None,
+        region: None,
         abbr: String::new(),
         icon: None,
         mode: Default::default(),
@@ -574,7 +578,7 @@ async fn removing_the_last_swarm_member_clears_the_swarm() {
 /// given.
 #[tokio::test]
 async fn registries_round_trip_one_per_host() {
-    use forge_core::registries::{Registry, RegistryKind, RegistryRepository};
+    use forge_core::registries::{Registry, RegistryCheckStatus, RegistryKind, RegistryRepository};
     let (store, _d) = store().await;
     let (ws, _) = seed_workspace(&store).await;
     let mut r = Registry {
@@ -589,6 +593,8 @@ async fn registries_round_trip_one_per_host() {
         created_by: Principal::User(UserId::new()),
         created_at: Timestamp(1),
         updated_at: Timestamp(1),
+        last_status: None,
+        last_checked: None,
     };
     store.create_registry(&r).await.unwrap();
     let dup = Registry { id: RegistryId::new(), ..r.clone() };
@@ -598,7 +604,20 @@ async fn registries_round_trip_one_per_host() {
     store.update_registry(&r).await.unwrap();
     assert_eq!(store.get_registry(r.id).await.unwrap(), Some(r.clone()));
     assert_eq!(store.list_registries(ws.id).await.unwrap(), vec![r.clone()]);
+
+    // A sign-in check is recorded on the row and survives an update.
+    store.record_registry_check(r.id, RegistryCheckStatus::Unauthorized, Timestamp(3)).await.unwrap();
+    store.update_registry(&r).await.unwrap();
+    let checked = store.get_registry(r.id).await.unwrap().unwrap();
+    assert_eq!(
+        (checked.last_status, checked.last_checked),
+        (Some(RegistryCheckStatus::Unauthorized), Some(Timestamp(3)))
+    );
     store.delete_registry(r.id).await.unwrap();
+    assert!(matches!(
+        store.record_registry_check(r.id, RegistryCheckStatus::Ok, Timestamp(4)).await,
+        Err(DomainError::NotFound(_))
+    ));
     assert!(store.get_registry(r.id).await.unwrap().is_none());
 
     assert!(matches!(store.update_registry(&r).await, Err(DomainError::NotFound(_))), "no silent update")

@@ -1,6 +1,6 @@
-import { Outlet, useRouterState } from "@tanstack/react-router";
-import { ScrollText, ShieldCheck, SquareTerminal } from "lucide-react";
-import { type CSSProperties, Suspense, lazy, useCallback, useState } from "react";
+import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Folder, Home, Logs, Plus, ScrollText, Server, ShieldCheck, SquareTerminal } from "lucide-react";
+import { Suspense, lazy, useCallback, useState } from "react";
 
 import { useVersion, useWorkspace } from "../api/hooks";
 import { useLiveEvents } from "../api/liveEvents";
@@ -11,8 +11,8 @@ import { CommandPalette } from "../components/CommandPalette";
 import { Header } from "../components/Header";
 import { JobsDrawer } from "../components/JobsDrawer";
 import { RouteProgress } from "../components/RouteProgress";
-import { SIDEBAR_WIDTH, Sidebar } from "../components/Sidebar";
-import { usePrefs } from "./prefs";
+import { Sidebar, navActive } from "../components/Sidebar";
+import { CrumbsProvider } from "./crumbs";
 import { RouteGate } from "./RouteGate";
 import { StepUpProvider } from "./stepUp";
 import { TerminalsProvider, useTerminals } from "./terminals";
@@ -33,10 +33,18 @@ export function Layout() {
   );
 }
 
-/** Authenticated shell: sidebar + header + content + terminal dock + footer. */
+/** Phone bottom nav (redesign `.bnav`): four pages and a central "+" for a new service. */
+const BNAV = [
+  { to: "/", label: "Home", icon: Home },
+  { to: "/projects", label: "Projects", icon: Folder },
+  { to: "/services/new", label: "", icon: Plus },
+  { to: "/nodes", label: "Nodes", icon: Server },
+  { to: "/logs", label: "Logs", icon: Logs },
+] as const;
+
+/** Authenticated shell (redesign `.app`): sidebar, top bar, page, terminal dock and status bar. */
 function Shell() {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const { sidebarCollapsed } = usePrefs();
   const workspace = useWorkspace();
   const version = useVersion();
   const terminals = useTerminals();
@@ -44,7 +52,7 @@ function Shell() {
   const [jobs, setJobs] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [dockWanted, setDockWanted] = useState(false);
-  // The phone drawer is open for the page it was opened on, so following a
+  // The phone menu is open for the page it was opened on, so following a
   // link in it closes it without an effect.
   const [mobileNavAt, setMobileNavAt] = useState<string | null>(null);
   const mobileNav = mobileNavAt === path;
@@ -56,71 +64,75 @@ function Shell() {
   const showDock = dockWanted || terminals.sessions.length > 0;
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      <RouteProgress />
-      <Sidebar onSearch={() => setPalette(true)} mobileOpen={mobileNav} />
-      {mobileNav && (
-        <div className="fixed inset-0 z-40 md:hidden" onClick={() => setMobileNavAt(null)} aria-hidden="true">
-          <div className="absolute inset-0 bg-black/40" />
+    <CrumbsProvider>
+      <div className={`app h-screen overflow-hidden ${mobileNav ? "nav-open" : ""}`}>
+        <RouteProgress />
+        <Sidebar onClose={() => setMobileNavAt(null)} />
+        <div className="navscrim" onClick={() => setMobileNavAt(null)} aria-hidden="true" />
+        <div className="main flex h-screen flex-col">
+          <Header onJobs={openJobs} onMobileNav={() => setMobileNavAt(path)} onSearch={() => setPalette(true)} />
+          <main className="min-h-0 flex-1 overflow-y-auto">
+            <div className="page mx-auto">
+              {workspace.isError ? (
+                <p className="text-muted">You don&apos;t have access to this control plane yet. Ask an administrator to grant you a role.</p>
+              ) : (
+                <div key={path}>
+                  <RouteGate path={path}>
+                    <Outlet />
+                  </RouteGate>
+                </div>
+              )}
+            </div>
+          </main>
+          <BottomDrawer open={consoleOpen} onClose={() => setConsoleOpen(false)} lines={lines} onClear={() => setLines([])} />
+          {showDock && (
+            <Suspense fallback={<div className="h-9 border-t border-line bg-panel" />}>
+              <Boundary label="the terminal dock">
+                <TerminalDock onHide={() => setDockWanted(false)} />
+              </Boundary>
+            </Suspense>
+          )}
+          <footer className="statusbar hide-phone flex h-8 shrink-0 items-center gap-4 border-t border-line bg-panel px-4 text-2xs text-faint md:px-6">
+            <button
+              className="flex items-center gap-1.5 hover:text-fg"
+              onClick={() => {
+                if (!showDock) {
+                  setDockWanted(true);
+                  terminals.setDock({ open: true });
+                } else {
+                  terminals.setDock({ open: !terminals.dock.open });
+                }
+              }}
+            >
+              <SquareTerminal className="size-3.5" /> Terminal {terminals.sessions.length > 0 && `(${terminals.sessions.length})`}
+            </button>
+            <button className="flex items-center gap-1.5 hover:text-fg" onClick={() => setConsoleOpen((o) => !o)}>
+              <ScrollText className="size-3.5" /> Events {lines.length > 0 && `(${lines.length})`}
+            </button>
+            <span className="hidden items-center gap-1 lg:flex">
+              <ShieldCheck className="size-3.5 text-ok" /> Every change is recorded in the hash-chained audit log
+            </span>
+            <button className="ml-auto hover:text-fg" onClick={() => setPalette(true)}>
+              <kbd className="rounded border border-line px-1">Ctrl K</kbd> Command
+            </button>
+            <span title={version.data?.build ? `Build ${version.data.build}` : undefined}>Orbyn Forge {version.data?.version}</span>
+          </footer>
         </div>
-      )}
-      <div className="flex min-w-0 flex-1 flex-col transition-[margin] md:ml-(--sidebar-w)" style={{ "--sidebar-w": `${sidebarCollapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.open}px` } as CSSProperties}>
-        <Header onJobs={openJobs} onMobileNav={() => setMobileNavAt(path)} />
-        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">
-          <div className="mx-auto max-w-[1600px]">
-            {workspace.isError ? (
-              <p className="text-muted">You don't have access to this control plane yet. Ask an administrator to grant you a role.</p>
-            ) : (
-              <div key={path} className="view-enter">
-                <RouteGate path={path}>
-                  <Outlet />
-                </RouteGate>
-              </div>
-            )}
-          </div>
-        </main>
-        <BottomDrawer open={consoleOpen} onClose={() => setConsoleOpen(false)} lines={lines} onClear={() => setLines([])} />
-        {showDock && (
-          <Suspense fallback={<div className="h-9 border-t border-line bg-panel" />}>
-            <Boundary label="the terminal dock">
-              <TerminalDock onHide={() => setDockWanted(false)} />
-            </Boundary>
-          </Suspense>
-        )}
-        <footer className="flex h-8 shrink-0 items-center gap-4 border-t border-line bg-panel px-4 text-2xs text-faint md:px-6">
-          <button
-            className="flex items-center gap-1.5 hover:text-fg"
-            onClick={() => {
-              if (!showDock) {
-                setDockWanted(true);
-                terminals.setDock({ open: true });
-              } else {
-                terminals.setDock({ open: !terminals.dock.open });
-              }
-            }}
-          >
-            <SquareTerminal className="size-3.5" /> Terminal {terminals.sessions.length > 0 && `(${terminals.sessions.length})`}
-          </button>
-          <button className="flex items-center gap-1.5 hover:text-fg" onClick={() => setConsoleOpen((o) => !o)}>
-            <ScrollText className="size-3.5" /> Events {lines.length > 0 && `(${lines.length})`}
-          </button>
-          <span className="hidden items-center gap-1 lg:flex">
-            <ShieldCheck className="size-3.5 text-ok" /> Every change is recorded in the hash-chained audit log
-          </span>
-          <button className="ml-auto hover:text-fg" onClick={() => setPalette(true)}>
-            <kbd className="rounded border border-line px-1">Ctrl K</kbd> Command
-          </button>
-          <span title={version.data?.build ? `Build ${version.data.build}` : undefined}>
-            Orbyn Forge {version.data?.version}
-          </span>
-        </footer>
+        <nav className="bnav" aria-label="Quick">
+          {BNAV.map((b) => (
+            <Link key={b.to} to={b.to} className={`${navActive(path, b.to) ? "on" : ""} ${b.label ? "" : "fab"}`} aria-label={b.label || "New service"}>
+              <b.icon className="i" />
+              {b.label && <span>{b.label}</span>}
+            </Link>
+          ))}
+        </nav>
+        <Boundary label="the command palette">
+          <CommandPalette open={palette} onOpenChange={setPalette} onJobs={openJobs} />
+        </Boundary>
+        <Boundary label="the jobs drawer">
+          <JobsDrawer open={jobs} onOpenChange={setJobs} />
+        </Boundary>
       </div>
-      <Boundary label="the command palette">
-        <CommandPalette open={palette} onOpenChange={setPalette} onJobs={openJobs} />
-      </Boundary>
-      <Boundary label="the jobs drawer">
-        <JobsDrawer open={jobs} onOpenChange={setJobs} />
-      </Boundary>
-    </div>
+    </CrumbsProvider>
   );
 }

@@ -17,15 +17,15 @@ const MIN_PASSWORD = 12;
 
 function Alert({ children }: { children: string }) {
   return (
-    <p role="alert" className="rounded-md bg-bad-soft px-3 py-2 text-bad">
-      {children}
-    </p>
+    <div role="alert" className="hint bad">
+      <span className="grow">{children}</span>
+    </div>
   );
 }
 
 function BackLink({ onClick, label = "Back to sign in" }: { onClick: () => void; label?: string }) {
   return (
-    <button type="button" className="inline-flex items-center gap-1 text-xs text-accent hover:underline" onClick={onClick}>
+    <button type="button" className="linkbtn inline-flex items-center gap-1" onClick={onClick}>
       <ArrowLeft className="size-3.5" /> {label}
     </button>
   );
@@ -49,9 +49,9 @@ export function ForgotPassword({ available, onBack }: { available: boolean; onBa
 
   if (!available) {
     return (
-      <div className="w-full max-w-sm space-y-4">
+      <div className="w-full space-y-4">
         <div>
-          <h1 className="text-xl font-semibold">Forgot your password?</h1>
+          <h1 className="text-base font-semibold">Forgot your password?</h1>
           <p className="mt-1 text-muted">
             This server does not send password reset emails. Ask a Forge administrator to help you, or, with root on the
             server host, run <Mono>forge-server reset-password &lt;login&gt; --generate</Mono>.
@@ -64,11 +64,11 @@ export function ForgotPassword({ available, onBack }: { available: boolean; onBa
 
   if (form.sent) {
     return (
-      <div className="w-full max-w-sm space-y-4">
+      <div className="w-full space-y-4">
         <div className="flex items-start gap-3">
           <MailCheck className="mt-0.5 size-5 shrink-0 text-ok" />
           <div>
-            <h1 className="text-xl font-semibold">Check your email</h1>
+            <h1 className="text-base font-semibold">Check your email</h1>
             <p className="mt-1 text-muted">{form.sent}</p>
           </div>
         </div>
@@ -81,9 +81,9 @@ export function ForgotPassword({ available, onBack }: { available: boolean; onBa
   }
 
   return (
-    <form onSubmit={submit} className="w-full max-w-sm space-y-4">
+    <form onSubmit={submit} className="w-full space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">Forgot your password?</h1>
+        <h1 className="text-base font-semibold">Forgot your password?</h1>
         <p className="text-muted">We email a link to set a new one to the address on your account.</p>
       </div>
       <Field label="Username or email">
@@ -141,7 +141,7 @@ export function ResetPassword() {
     body = (
       <div className="space-y-4">
         <div>
-          <h1 className="text-xl font-semibold">This link does not work</h1>
+          <h1 className="text-base font-semibold">This link does not work</h1>
           <p className="mt-1 text-muted">
             {link.isError && !(link.error instanceof ApiError && link.error.code === "invalid_grant")
               ? errorText(link.error)
@@ -159,7 +159,7 @@ export function ResetPassword() {
         <div className="flex items-start gap-3">
           <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-ok" />
           <div>
-            <h1 className="text-xl font-semibold">Password changed</h1>
+            <h1 className="text-base font-semibold">Password changed</h1>
             <p className="mt-1 text-muted">Every session of this account was signed out. Sign in with the new password.</p>
           </div>
         </div>
@@ -172,7 +172,7 @@ export function ResetPassword() {
     body = (
       <form onSubmit={submit} className="space-y-4">
         <div>
-          <h1 className="text-xl font-semibold">Choose a new password</h1>
+          <h1 className="text-base font-semibold">Choose a new password</h1>
           <p className="text-muted">
             For <Mono>{link.data.login}</Mono>. At least {MIN_PASSWORD} characters; a few unrelated words work well.
           </p>
@@ -221,7 +221,7 @@ export function ResetPassword() {
 
   return (
     <AuthShell>
-      <div className="w-full max-w-sm">{body}</div>
+      <div className="w-full">{body}</div>
     </AuthShell>
   );
 }

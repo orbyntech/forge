@@ -29,6 +29,7 @@ mod history;
 mod login;
 mod out;
 mod parity;
+mod password_login;
 #[cfg(test)]
 mod queryparity;
 mod schemacheck;

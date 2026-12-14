@@ -12,5 +12,5 @@
 mod engine;
 mod handler;
 
-pub use engine::{EngineConfig, JobEngine, JobEvent};
+pub use engine::{EngineConfig, JobEngine, JobEvent, RETRY_WINDOW};
 pub use handler::{JobHandler, JobRegistry, StepContext, StepError};

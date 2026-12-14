@@ -159,7 +159,7 @@ impl From<forge_core::analytics::AnalyticsError> for WorkerError {
 
         match e {
             A::Off => WorkerError::Off,
-            A::WorkerDown => WorkerError::Stopped,
+            A::WorkerDown | A::WorkerMissing(_) => WorkerError::Stopped,
             A::Unavailable(reason) => WorkerError::Unavailable { reason },
             A::Busy => WorkerError::Busy,
             A::DiskLow => WorkerError::DiskLow,

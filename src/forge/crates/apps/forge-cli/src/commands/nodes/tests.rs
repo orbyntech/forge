@@ -102,3 +102,27 @@ mod value_text_tests {
         assert_eq!(value_text(&json!({"type": "health", "state": "failing"})), json!("failing"));
     }
 }
+
+#[test]
+fn fleet_links_name_their_nodes() {
+    let v = json!({ "links": [
+        { "from": "n1", "to": "n2", "ok": true, "latency_ms": 0.42, "checked_at": 1_765_000_000_000_i64 },
+        { "from": "n2", "to": "n9", "ok": false, "latency_ms": null, "checked_at": 1_765_000_000_000_i64 },
+    ] });
+    let names: std::collections::HashMap<String, String> =
+        [("n1".to_owned(), "lab-a".to_owned()), ("n2".to_owned(), "lab-b".to_owned())].into();
+    let Ok(rows) = super::connectivity::link_rows(&v, &names) else { panic!("rows") };
+
+    assert_eq!((rows[0]["from"].clone(), rows[0]["to"].clone()), (json!("lab-a"), json!("lab-b")));
+    assert_eq!(rows[1]["to"], "n9", "an unknown node keeps its id");
+}
+
+#[test]
+fn connectivity_takes_a_node_or_a_cluster() {
+    use clap::Parser;
+
+    assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "--cluster", "lab"]).is_ok());
+    assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "lab-b", "--probe"]).is_ok());
+    assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "--probe"]).is_err());
+    assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "lab-b", "--cluster", "lab"]).is_err());
+}

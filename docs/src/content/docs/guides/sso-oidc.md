@@ -65,7 +65,7 @@ also enrol an authenticator app or a passkey and step up when asked. See
 ## Verify
 
 - The sign-in page shows **Sign in with SSO**.
-- **Administration → Profile → Sign-in & MFA policy** shows
+- **Profile → Sign-in & MFA policy** (account menu) shows
   **Single sign-on (OIDC)** as **enabled** with your issuer URL.
 - `GET /api/capabilities` lists `auth.oidc` as enabled.
 
@@ -76,7 +76,7 @@ also enrol an authenticator app or a passkey and step up when asked. See
 | No **Sign in with SSO** button | Discovery failed at start-up, or `[oidc]` is missing | Check the server log at start-up; check that the server reaches `issuer_url` over HTTPS |
 | Provider reports a redirect URI mismatch | The registered URI differs from `<public_url>/api/v1/auth/oidc/callback` | Register the exact URI, including scheme and port |
 | Sign-in succeeds at the provider but Forge refuses the user | No linked user, no matching verified email, and `auto_provision = false` | Create the user with the same email, or turn on `auto_provision` |
-| The user signs in but sees nothing | A provisioned user has no roles | Grant a role in **Members & roles** |
+| The user signs in but sees nothing | A provisioned user has no roles | Grant a role on **Admin → Team & access** |
 
 ## Next steps
 

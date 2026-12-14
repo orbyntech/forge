@@ -20,7 +20,9 @@ service (on the environment for a service the document creates), plus
 `stack.privileged` (MFA) for container volumes outside the app folder.
 `approve` and `reject` need `deploy.approve` and never work on your own
 deployment. `status`, `history`, `releases`, `release` and `slots` need
-`view` on the service.
+`view` on the service. `forge deployments list` shows the deployments of the
+services you can `view`; `forge deployments stats` needs `view` on the
+environment, the project or the workspace it counts.
 
 The sample output below is illustrative: node names, ids and digests are
 placeholders.
@@ -44,6 +46,8 @@ placeholders.
 | [`forge deploy abort`](#forge-deploy-abort) | Stops a deployment |
 | [`forge deploy approve`](#forge-deploy-approve) | Lets a deployment that waits for an approval go on |
 | [`forge deploy reject`](#forge-deploy-reject) | Stops a deployment that waits for an approval |
+| [`forge deployments list`](#forge-deployments-list) | The workspace's deployments of every service, newest first |
+| [`forge deployments stats`](#forge-deployments-stats) | Deployments, failures and rollbacks per hour or day |
 
 Exit codes follow the [common exit codes](/docs/reference/cli/#exit-codes):
 
@@ -418,3 +422,143 @@ forge deploy reject <deployment>
 | Argument | Type | Meaning | Example |
 | --- | --- | --- | --- |
 | `<deployment>` | id, required | Deployment id | `<deployment-id>` |
+
+## The deployments feed
+
+`forge deployments` reads every deployment of the workspace at once, for a
+dashboard or a report, through
+[`GET /deployments` and `GET /deployments/stats`](/docs/reference/rest-api/#deployments-feed).
+To start or steer one rollout, use `forge deploy`.
+
+### forge deployments list
+
+Lists the deployments of every service you can `view`, newest first. A
+deployment of a deleted service stays in the list, without a name; it needs
+`view` on the workspace.
+
+**Synopsis**
+
+```text
+forge deployments list [OPTIONS]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--project <PROJECT>` | project id | none | no | Only services in this project | `--project <project-id>` |
+| `--environment <ENVIRONMENT>` | environment id | none | no | Only services in this environment | `--environment <environment-id>` |
+| `--service <SERVICE>` | service id | none | no | Only this service | `--service <service-id>` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only deployments created at or after this time | `--since 7d` |
+| `--before <MS>` | integer, epoch milliseconds | none | no | Only deployments created before this time: a cursor, the `created_at` of the last row you have | `--before 1794590525506` |
+| `--workspace <WORKSPACE>` | workspace id | the server's | no | The workspace | `--workspace <workspace-id>` |
+| `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
+| `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |
+| `--all` | flag | off | no | Every row on one page (same as `--limit 0`), at most 10,000. Cannot be combined with `--page` | `--all` |
+
+The server returns at most 200 deployments per request; the CLI follows the
+`created_at` cursor until the page is covered.
+
+**Examples**
+
+```sh
+# The latest deployments of the workspace
+forge deployments list
+# This week's deployments in production
+forge deployments list --environment <environment-id> --since 7d
+# Failed deployments of one project, for a script
+forge -o json deployments list --project <project-id> --all | jq -r '.result[] | select(.status == "failed") | .id'
+```
+
+**Output**
+
+```text
+ID                                    SERVICE  RELEASE  STATUS       KIND      BY                                         CREATED (UTC)
+01900000-0000-7000-8000-000000000031  shop     7        succeeded    apply     user:01900000-0000-7000-8000-000000000003  2026-11-16 10:31
+01900000-0000-7000-8000-000000000030  api      12       rolled_back  apply     user:01900000-0000-7000-8000-000000000003  2026-11-16 09:02
+01900000-0000-7000-8000-000000000029  shop     6        succeeded    rollback  user:01900000-0000-7000-8000-000000000003  2026-11-15 17:44
+```
+
+With `-o json`, `result` is an array of feed rows:
+
+```json
+{
+  "result": [
+    {
+      "created_at": 1794590662000,
+      "environment_id": "<environment-id>",
+      "finished_at": 1794590721000,
+      "id": "01900000-0000-7000-8000-000000000031",
+      "kind": "apply",
+      "principal": "user:01900000-0000-7000-8000-000000000003",
+      "project_id": "<project-id>",
+      "release": 7,
+      "service_id": "<service-id>",
+      "service_name": "shop",
+      "status": "succeeded"
+    }
+  ],
+  "schema": "forge.cli/v1"
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `status` | `pending`, `running`, `paused`, `awaiting_approval`, `succeeded`, `failed`, `aborted` or `rolled_back` |
+| `kind` | `apply`, `rollback` or `auto_rollback` |
+| `release` | The release number rolled out |
+| `principal` | Who started it, `user:<id>` |
+| `service_name`, `environment_id`, `project_id` | Where the service lives; `null` once the service is deleted |
+| `created_at`, `finished_at` | Epoch milliseconds; `finished_at` is `null` while it runs |
+
+Shape from the server's schema; not captured on a live system.
+
+Exit codes: `0` success; `2` a bad `--since` or `--before`; `3` not signed in.
+
+### forge deployments stats
+
+Counts deployments per UTC hour or day: all of them, the ones that ended
+`failed` and the ones that were rolled back. Every bucket of the window is
+listed, empty ones included, at most 200. Needs `view` on the environment in
+`--environment`, else the project in `--project`, else the workspace.
+
+**Synopsis**
+
+```text
+forge deployments stats [OPTIONS]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--since <SINCE>` | duration (`48h`, `30d`) or epoch milliseconds | 48 hours back for `hour`, 30 days for `day` | no | Start of the window | `--since 14d` |
+| `--bucket <BUCKET>` | enum: `hour`, `day` | `day` | no | The bucket width | `--bucket hour` |
+| `--project <PROJECT>` | project id | none | no | Only services in this project | `--project <project-id>` |
+| `--environment <ENVIRONMENT>` | environment id | none | no | Only services in this environment | `--environment <environment-id>` |
+| `--workspace <WORKSPACE>` | workspace id | the server's | no | The workspace | `--workspace <workspace-id>` |
+
+**Examples**
+
+```sh
+# Deployments per day over the last 30 days
+forge deployments stats
+# Per hour over the last day, in one environment
+forge deployments stats --bucket hour --since 24h --environment <environment-id>
+```
+
+**Output**
+
+```text
+BUCKET (UTC)      TOTAL  FAILED  ROLLED BACK
+2026-11-14 00:00  3      0       0
+2026-11-15 00:00  5      1       1
+2026-11-16 00:00  2      0       0
+```
+
+With `-o json`, `result` is `{ "buckets": [ { "t", "total", "failed",
+"rolled_back" } ] }`, oldest first; `t` is the bucket's start in epoch
+milliseconds. Shape from the server's schema; not captured on a live system.
+
+Exit codes: `0` success; `2` a bad `--since` or `--bucket`; `3` not signed
+in; `4` no `view` on the scope.

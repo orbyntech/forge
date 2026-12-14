@@ -3,7 +3,7 @@
 
 mod app_files;
 mod commands;
-mod file;
+pub(crate) mod file;
 mod logs;
 mod run;
 mod swarm;

@@ -11,8 +11,10 @@
 //! * Sign-in protection: [`throttle`], [`challenge`] (proof of work) and
 //!   [`captcha`]; [`password_recovery`] and the [`system_email`] it sends
 //!   through; [`mfa_config`], [`access`] and [`console_access`] (S5).
+//! * [`accounts`] — person accounts as an administrator manages them.
 
 pub mod access;
+pub mod accounts;
 pub mod captcha;
 pub mod cbor;
 pub mod challenge;
@@ -27,6 +29,7 @@ pub mod password;
 pub mod password_recovery;
 pub mod pkce;
 mod service;
+pub mod session_activity;
 pub mod system_email;
 pub mod throttle;
 pub mod totp;

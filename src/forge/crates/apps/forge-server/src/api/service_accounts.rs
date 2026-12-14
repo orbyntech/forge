@@ -18,7 +18,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_core::model::User;
-use forge_core::permissions::{PermissionRepository, ServiceAccount};
+use forge_core::permissions::{PermissionRepository, PrincipalLiveness, ServiceAccount};
 use forge_core::ports::{ApiKeyRepository, UserRepository};
 use forge_core::{Action, EntityKind, EntityRef, UserId};
 use serde_json::{Value, json};
@@ -159,8 +159,10 @@ pub async fn create(
         created_at: now,
     };
 
-    // The user and its service-account record in one transaction.
+    // The user and its service-account record in one transaction; the
+    // policy denies it whenever its owner is disabled (D-284).
     state.store.create_service_account(&user, &sa).await?;
+    state.policy.set_owner(user.id, owner.id);
     caller
         .audit(
             forge_core::audit_actions::SERVICE_ACCOUNT_CREATE,
@@ -189,6 +191,13 @@ pub async fn update(
     if let Some(d) = req.disabled {
         if !state.store.set_service_account_disabled(id, d).await? {
             return Err(ApiError::not_found("service account not found"));
+        }
+
+        // The policy follows the flag at once (D-284).
+        if d {
+            state.policy.deactivate(id);
+        } else {
+            state.policy.reactivate(id);
         }
 
         let mut revoked = 0;

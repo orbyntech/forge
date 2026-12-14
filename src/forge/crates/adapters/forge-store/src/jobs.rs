@@ -35,6 +35,12 @@ fn job_row(r: &AnyRow) -> DomainResult<Job> {
     })
 }
 
+/// One bound value of the jobs list query.
+enum JobBind {
+    S(String),
+    I(i64),
+}
+
 fn lease_lost(id: JobId) -> DomainError {
     DomainError::LeaseLost(id.to_string())
 }
@@ -114,17 +120,60 @@ impl JobRepository for Store {
 
     async fn list_jobs(&self, f: &JobFilter) -> DomainResult<Vec<Job>> {
         let limit = i64::from(if f.limit == 0 { 100 } else { f.limit.min(500) });
-        let rows = sqlx::query(
-            "SELECT * FROM jobs
-             WHERE ($1 IS NULL OR workspace_id = $1) AND ($2 IS NULL OR status = $2)
-             ORDER BY created_at DESC LIMIT $3",
-        )
-        .bind(f.workspace_id.map(|o| o.to_string()))
-        .bind(f.status.map(|s| s.as_str().to_owned()))
-        .bind(limit)
-        .fetch_all(self.pool())
-        .await
-        .map_err(db_err)?;
+
+        // Only the filters that are set become conditions, each with a
+        // numbered bind (no values in the SQL text).
+        let mut conds: Vec<String> = Vec::new();
+        let mut binds: Vec<JobBind> = Vec::new();
+        let texts = [
+            ("workspace_id =", f.workspace_id.map(|o| o.to_string())),
+            ("status =", f.status.map(|s| s.as_str().to_owned())),
+            ("kind =", f.kind.clone()),
+            ("resource =", f.resource.as_ref().map(ToString::to_string)),
+            ("principal =", f.principal.as_ref().map(ToString::to_string)),
+        ];
+
+        for (cond, value) in texts {
+            if let Some(v) = value {
+                binds.push(JobBind::S(v));
+                conds.push(format!("{cond} ${}", binds.len()));
+            }
+        }
+
+        if let Some(v) = f.since {
+            binds.push(JobBind::I(v));
+            conds.push(format!("created_at >= ${}", binds.len()));
+        }
+
+        // Keyset: rows strictly after the cursor in (created_at, id) order,
+        // newest first; with only a time, everything older than it.
+        match (f.before, f.before_id) {
+            (Some(at), Some(id)) => {
+                binds.push(JobBind::I(at));
+                binds.push(JobBind::S(id.to_string()));
+                let (a, i) = (binds.len() - 1, binds.len());
+                conds.push(format!("(created_at < ${a} OR (created_at = ${a} AND id < ${i}))"));
+            }
+            (Some(at), None) => {
+                binds.push(JobBind::I(at));
+                conds.push(format!("created_at < ${}", binds.len()));
+            }
+            (None, _) => {}
+        }
+
+        let filter = if conds.is_empty() { String::new() } else { format!(" WHERE {}", conds.join(" AND ")) };
+        binds.push(JobBind::I(limit));
+        let sql = format!("SELECT * FROM jobs{filter} ORDER BY created_at DESC, id DESC LIMIT ${}", binds.len());
+        let mut q = sqlx::query(&sql);
+
+        for b in binds {
+            q = match b {
+                JobBind::S(s) => q.bind(s),
+                JobBind::I(i) => q.bind(i),
+            };
+        }
+
+        let rows = q.fetch_all(self.pool()).await.map_err(db_err)?;
 
         rows.iter().map(job_row).collect()
     }

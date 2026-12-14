@@ -1967,3 +1967,21 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Status.** In force.
 **Decision.** `npm test` in `src/console` runs Vitest (MIT), a dev dependency that reuses the Vite config. Tests are `*.test.ts` files next to the code and run in Node, with no DOM library: they cover pure logic, and stub `fetch`, `document` or `WebSocket` where the code touches them.
 **Why.** Vitest shares the build's transform, so tests need no second toolchain. A DOM environment (jsdom) and browser smoke tests wait until a test needs them.
+
+## D-282 Audit entries record the client address; retries make new jobs and deliveries
+
+**Status.** In force.
+**Decision.** An audit entry written for an API request carries `source_ip`: the TCP peer, or the forwarded client behind a `trusted_proxies` peer (migration 0019). The hash covers it only when present, so older entries verify unchanged. `POST /jobs/{id}/retry` (`job.retry`) and `POST /notification-deliveries/{id}/retry` queue a new job or delivery copied from a failed one; the original stays as history.
+**Why.** The console's audit page shows where a change came from. A job's lease, steps and attempts, and a delivery's attempt numbers and dedupe key, make resetting a row in place unsafe after a crash; a new row keeps every step idempotent.
+
+## D-283 Session list ids are derived; disabling a person deletes their API keys
+
+**Status.** In force.
+**Decision.** `GET /me/sessions` shows each session by the first 24 hex characters of SHA-256 over a label and the stored session hash, never the token or the hash; `DELETE /me/sessions/{id}` matches only the caller's sessions. Session use (time, user agent, client address) is written at most once a minute per session (migration 0020). Disabling a person (`PATCH /users/{id}`) ends their sessions and deletes their API keys, as for service accounts. An environment's `auto_deploy` is stored and shown only; no pipeline reads it yet.
+**Why.** An id that is not a credential can be shown and logged safely. A throttled write keeps the request path cheap. Deleting keys means re-enabling an account never revives a forgotten key.
+
+## D-284 Disabled principals are denied in the policy engine; only some job kinds can be retried
+
+**Status.** In force.
+**Decision.** `PolicyEngine` keeps the disabled users and each service account's owner in memory (loaded at start-up, updated by disable, enable and delete) and denies every decision for a disabled or deleted user, and for a service account whose owner is one, before any policy runs. Disabling also cancels the user's queued and running jobs and revokes the SFTP grants they own. `JobHandler::retryable` defaults to `false`; only kinds safe to re-run as stored opt in. Retries are limited to 7 days, and someone else's job needs `workspace.manage`.
+**Why.** Grants, jobs and plugins act as their principal through Cedar alone, so the denial must live where every check passes, without a query per check. Kinds guarded where they start would skip those checks on a replay.

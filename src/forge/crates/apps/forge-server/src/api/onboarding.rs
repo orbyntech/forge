@@ -210,7 +210,7 @@ pub async fn console(
 /// Nodes being onboarded: assisted jobs and manual installs that reported.
 pub async fn list(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
     let since = state.clock.now().0 - 24 * 3_600_000;
-    let jobs = state.store.list_jobs(&JobFilter { workspace_id: Some(ws), status: None, limit: 500 }).await?;
+    let jobs = state.store.list_jobs(&JobFilter { workspace_id: Some(ws), limit: 500, ..JobFilter::default() }).await?;
     let mut out = Vec::new();
     let bootstrap: Vec<_> = jobs
         .into_iter()

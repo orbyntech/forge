@@ -23,7 +23,7 @@ see [Cluster modes](/docs/concepts/clusters/#cluster-modes).
 
 ## Steps
 
-1. Go to **Clusters** → **New cluster** → **Swarm**. Enter a name, then
+1. Go to **Clusters** → **New cluster**, enter a name and pick **Swarm** under **2. Scheduling mode**, then
    select **Create cluster**. You cannot change the mode later.
 2. Assign your Linux nodes to the cluster: on each node, open **Settings** →
    **Cluster**, or use `PATCH /servers/{id}` with `cluster_id`.

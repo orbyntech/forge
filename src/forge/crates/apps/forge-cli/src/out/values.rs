@@ -17,6 +17,8 @@ pub(super) fn is_time_key(key: &str) -> bool {
             "not_after",
             "not_before",
             "last_seen",
+            "last_active",
+            "last_checked",
             "created",
             "updated",
             "timestamp",

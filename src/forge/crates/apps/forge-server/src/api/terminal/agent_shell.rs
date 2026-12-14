@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::api::areas::RemoteState;
+use crate::api::audit_value::audit_value;
 use crate::auth::Caller;
 
 use super::*;
@@ -48,12 +49,6 @@ pub(crate) struct ExecClosed<'a> {
     pub(crate) exit_code: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) error: Option<&'a str>,
-}
-
-/// Audit details as JSON. Both types hold only strings and numbers, which
-/// always serialise; `Null` is never reached.
-pub(crate) fn audit_value(v: &impl Serialize) -> serde_json::Value {
-    serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
 }
 
 impl AgentShell {

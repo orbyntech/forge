@@ -933,7 +933,7 @@ for every format's answer.
 
 ### 4. Read the logs
 
-1. Go to **Operations → Logs**, or select **Open log stream** on the
+1. Go to **Observe → Logs**, or select **Open log stream** on the
    service's page to open it filtered to that service.
 2. Open the **Service** filter, or keep **All services** to see every
    service you may read. Services are grouped by project, then environment,
@@ -1073,6 +1073,7 @@ manage signals from a script, use the
 | `400 line N is not a JSON object` (server) | A CLEF or JSON line is not one JSON object, or an OTLP or Loki body is not the expected document | Send one JSON object per line, with no wrapping array |
 | `400 a batch holds at most 10000 events` | The request holds more than 10,000 events | Lower the client's batch size |
 | `503 analytics_off` | `[analytics] engine = "off"` | Turn on analytics; see [Configuration](/docs/reference/configuration/#analytics) |
+| `503 analytics_worker_missing`; the **Logs** page and the service's **Logging** section say "analytics unavailable: the forge-analytics-worker binary is not installed next to forge-server" | The `forge-analytics-worker` binary is not installed next to `forge-server` | Install it there (or set `[analytics] worker_binary`); Forge starts it within 30 seconds of the file appearing. See [Configure analytics retention and limits](/docs/guides/analytics-settings/#troubleshooting) |
 | `503 analytics_unavailable` | The analytics database cannot be reached | Check the database; clients that retry (Serilog's durable sink) resend the batch |
 | `503 ingest_busy` | More ingest requests arrive than the analytics database can store: over 4,096 requests, or more than the queued-bytes limit (default 256 MiB), are waiting | Send larger batches less often (Serilog's `batchPostingLimit`, `period`); clients that retry resend the batch. A platform administrator can raise the limit; see [Configure analytics retention and limits](/docs/guides/analytics-settings/) |
 | `503 ingest_disk_low` | The analytics engine has less free disk than the minimum (default 1024 MiB) | Free disk or shorten retention; clients that retry resend the batch |

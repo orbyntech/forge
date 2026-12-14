@@ -6,7 +6,8 @@ import { useCatalog, useInstallations } from "../api/hooks";
 import type { CatalogPackage, PackageCategory } from "../api/types";
 import { InstallWizard } from "../components/InstallWizard";
 import { CATEGORIES, categoryIcon } from "../components/packageCategories";
-import { Badge, Button, Empty, ErrorNote, PageHeader, SearchInput, Skeleton } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, SearchInput, Skeleton } from "../components/ui";
+import { PageHead } from "../components/ui/forge";
 import { usePref } from "../app/prefs";
 
 const VIEW_KEY = "forge.appstore.view";
@@ -49,10 +50,9 @@ export function AppStore() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Packages"
+      <PageHead
         title="App Store"
-        description="Install runtimes, databases, web servers and platform plugins on any node — one or many at a time."
+        sub="Install runtimes, databases, web servers and platform plugins on any node — one or many at a time."
       />
       <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">
         {/* Category rail */}

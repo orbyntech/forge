@@ -31,6 +31,11 @@ impl JobHandler for DiagnosticsJob {
         Action::JobCreate
     }
 
+    /// Sleeps only: nothing to go stale, no secret.
+    fn retryable(&self) -> bool {
+        true
+    }
+
     async fn run_step(&self, index: usize, ctx: &mut StepContext) -> Result<(), StepError> {
         let ms = ctx.job.payload.get("step_ms").and_then(Value::as_u64).unwrap_or(500).min(60_000);
         tokio::time::sleep(Duration::from_millis(ms)).await;

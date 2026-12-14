@@ -367,3 +367,37 @@ fn launcher_puts_runtimes_on_path() {
     s.dependencies.clear();
     assert_eq!(s.launcher_script().lines().count(), 3, "no runtime lines without dependencies");
 }
+
+/// A host port the agent holds (its log listener on 5341, the syslog and
+/// GELF receivers) is refused with a message that names it; other ports,
+/// another protocol and the container side are fine.
+#[test]
+fn reserved_host_ports_are_refused() {
+    let ctr = |ports: &[&str]| -> AppSpec {
+        serde_json::from_value(serde_json::json!({
+            "environment": "ops", "name": "seq", "runtime": "container", "image": "datalust/seq:2024", "ports": ports
+        }))
+        .unwrap()
+    };
+
+    for ports in [&["5341:80"][..], &["127.0.0.1:5341:80"], &["8080:80", "5514:514/udp"], &["12201:12201/tcp"]] {
+        let s = ctr(ports);
+        s.validate().unwrap();
+        assert!(s.check_reserved_ports().is_err(), "{ports:?}");
+    }
+
+    let e = ctr(&["5341:80"]).check_reserved_ports().unwrap_err().to_string();
+    assert!(e.starts_with("host port 5341/tcp is reserved by the Forge agent's log listener"), "{e}");
+    assert!(e.ends_with("publish another host port such as 5380"), "{e}");
+
+    for ports in [&["5380:80"][..], &["5341:5341/udp"], &["5380:5341"]] {
+        ctr(ports).check_reserved_ports().unwrap();
+    }
+
+    let native: AppSpec = serde_json::from_value(serde_json::json!({
+        "environment": "ops", "name": "api", "runtime": "systemd", "command": "./api", "listen_port": 5341
+    }))
+    .unwrap();
+    let e = native.check_reserved_ports().unwrap_err().to_string();
+    assert!(e.contains("listen on another port"), "{e}");
+}

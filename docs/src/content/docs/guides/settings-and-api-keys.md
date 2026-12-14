@@ -10,7 +10,7 @@ and create and revoke API keys and service-account tokens for scripts and CI.
 
 ## Before you begin
 
-- Any signed-in user can open **Administration → Profile** and manage their
+- Any signed-in user can open **Profile** (account menu, top right) and manage their
   own account, security and API keys. The **Workspace** sections appear only
   to users who may read workspace settings.
 - Setting or deleting a business setting needs `workspace.manage` on the
@@ -22,26 +22,27 @@ and create and revoke API keys and service-account tokens for scripts and CI.
 
 ## Where each setting lives
 
-**Profile** has a rail of sections on the left (a row of tabs on a narrow
-window). `/profile` opens **General**; old `/settings/<section>` links
+**Profile** opens from the account menu at the top right. Its header shows
+your name, email and username, and a **Sign out** button; the sections are
+tabs under it. `/profile` opens **General**; old `/settings/<section>` links
 redirect here. Server-level settings, such as the public address, are on the
-separate **Administration → Settings** page
+separate **Admin → Settings** page
 ([Publish Forge on a domain](/docs/guides/publish-forge-on-a-domain/)).
 
 | Group | Section | Panels |
 | --- | --- | --- |
 | **Personal** | **General** | **Your account**, **Appearance** |
-| | **Password & security** | **Password**, **Multi-factor authentication**, **Passkeys** |
+| | **Password & security** | **Password**, **Multi-factor authentication**, **Passkeys**, **Browser sessions** |
 | | **Tokens & API keys** | **Personal API keys**, **Service accounts**, **Connected apps** |
-| | **Tunnels** | Your open port tunnels with **Close**, and the `forge tunnel open` lines to copy; everyone's tunnels and grants are under **Administration ▸ Tunnels** ([Open a port tunnel](/docs/guides/port-tunnels/)) |
-| **Workspace** | **Instance** | Version and the URLs from `forge.toml` (console, node-facing URL, agent endpoint) and whether cookies are `Secure`, plus **About this control plane**. These are bootstrap values: change them in `forge.toml` and restart. |
+| | **Tunnels** | Your open port tunnels with **Close**, and the `forge tunnel open` lines to copy; everyone's tunnels and grants are under **Admin → Tunnels & SFTP** ([Open a port tunnel](/docs/guides/port-tunnels/)) |
+| **Workspace** (administrators) | **Instance** | Version and the URLs from `forge.toml` (console, node-facing URL, agent endpoint) and whether cookies are `Secure`, plus **About this control plane**. These are bootstrap values: change them in `forge.toml` and restart. |
 | | **Sign-in & MFA policy** | Local passwords, single sign-on (see [Single sign-on (OIDC)](/docs/guides/sso-oidc/)), whether this server requires MFA, **MFA adoption** and the actions that need MFA |
 | | **Business settings** | Shared key/value pairs such as `company.domain` or `support.email` |
 | | **Connectors** | AI connectors registered with the workspace |
 
 ## Set a business setting
 
-1. Open **Administration → Profile → Business settings**.
+1. Open **Profile → Business settings** in the account menu.
 2. Under **Business settings**, enter the **Key** (lowercase letters, digits,
    `_`, `.` and `-`) and the **Value**.
 3. Select **Set**.
@@ -52,12 +53,12 @@ refuses unknown names. To delete a setting, open its row menu and select
 **Delete**.
 
 Keys that start with `agents.` cannot be set or deleted here (`400`). They
-belong to **Administration → Forge updates → Automatic updates**. See
+belong to **Admin → Updates → Automatic updates**. See
 [Update agents automatically](/docs/guides/update-agents/#update-agents-automatically).
 
 ## Create an API key
 
-1. Open **Administration → Profile → Tokens & API keys**.
+1. Open **Profile → Tokens & API keys** in the account menu.
 2. Under **Personal API keys**, select **New key**.
 3. Enter a **Name**, for example `GitHub Actions deploy`.
 4. Pick when it **Expires**: **in 30 days**, **in 90 days** (the default),
@@ -134,7 +135,7 @@ restricted this way; give the service account a narrow assignment instead.
 
 ## Issue a service-account token
 
-1. Open **Administration → Profile → Tokens & API keys**.
+1. Open **Profile → Tokens & API keys** in the account menu.
 2. Under **Service accounts**, select **New service account**, enter a
    **Name** (the account is called `svc-<name>`) and a **Description**, and
    select **Create**. You become its accountable owner.
@@ -158,6 +159,21 @@ Revoking needs no MFA. `forge-server reset-mfa` and removing all of a user's
 passkeys revoke their keys too; an ordinary password change keeps them, so
 CI jobs keep working.
 
+## Sign out a browser session
+
+**Profile → Password & security → Browser sessions** lists where you are
+signed in: the browser, its address, when it signed in and when it was last
+active. **this browser** marks the current one.
+
+1. Select **Sign out** on a session you do not recognise or no longer use.
+2. Confirm with **Sign out**.
+
+That browser has to sign in again at once. API keys are not affected; revoke
+them under **Tokens & API keys**. With the API: `GET /api/v1/me/sessions`
+and `DELETE /api/v1/me/sessions/<id>` (the id is not the session token); with
+the CLI: `forge auth sessions list` and `forge auth sessions revoke <id>`. On
+an older server the panel says it cannot list sessions yet.
+
 ## Verify
 
 - The new key is listed under **Personal API keys** with its name and
@@ -167,7 +183,7 @@ CI jobs keep working.
   `outside what this token was given`.
 - `curl -H "Authorization: Bearer $FORGE_KEY" https://<forge-host>/api/v1/me`
   returns your user.
-- **Operations → Audit log** shows `apikey.create` (and `apikey.revoke` after
+- **Observe → Audit log** shows `apikey.create` (and `apikey.revoke` after
   revoking).
 
 ## Troubleshooting
@@ -182,7 +198,7 @@ CI jobs keep working.
 | `403` "…: outside what this token was given" | A restricted key tried an action, or a resource, its list does not cover | Create a key that lists it |
 | A restricted key sees fewer items in a list | Lists show only what both you and the key may see | Add the scope to a new key |
 | `401` with a key that worked before | The key expired or was revoked | Create a new key |
-| `400` when setting a key that starts with `agents.` | Those keys have their own endpoints | Use **Administration → Forge updates** |
+| `400` when setting a key that starts with `agents.` | Those keys have their own endpoints | Use **Admin → Updates** |
 
 ## Next steps
 

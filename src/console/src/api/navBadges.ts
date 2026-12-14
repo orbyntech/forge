@@ -6,7 +6,7 @@ import { useForgeUpdate, useJobs, usePackageUpdates, useProjects, useServers } f
 /** The live counters the sidebar can show; nav items name one in `badge`. */
 export type NavBadgeKey = "nodes" | "alerts" | "updates" | "forge" | "approvals" | "jobs" | "projects";
 
-export type NavTone = "ok" | "warn" | "bad" | "accent" | "muted";
+type NavTone = "ok" | "warn" | "bad" | "accent" | "muted";
 
 /** One sidebar counter. Absent when the count is zero or not loaded. */
 export interface NavBadge {
@@ -23,7 +23,7 @@ export interface NavBadge {
   title: string;
 }
 
-export type NavBadges = Partial<Record<NavBadgeKey, NavBadge>>;
+type NavBadges = Partial<Record<NavBadgeKey, NavBadge>>;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

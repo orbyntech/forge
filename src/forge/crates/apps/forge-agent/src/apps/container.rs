@@ -248,6 +248,32 @@ pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) ->
     apply_container_options(&mut body, spec);
     docker::api("POST", &format!("/containers/create?name={name}"), Some(&body), t).await?;
 
+    // From here the container exists: a failure removes it again, so a
+    // failed deploy leaves no `Created` container behind. It is the one
+    // this deploy made (the old one of the same name went above); another
+    // slot's container from the running release is never touched.
+    discard_on_failure(Path::new(docker::SOCKET), name, t, connect_and_start(spec, name, t)).await
+}
+
+/// Runs `steps` on the just-created container `name`; when they fail,
+/// removes it through the Docker socket at `socket` and returns their error.
+pub(crate) async fn discard_on_failure(
+    socket: &Path,
+    name: &str,
+    t: Duration,
+    steps: impl std::future::Future<Output = AppsResult<()>>,
+) -> AppsResult<()> {
+    if let Err(e) = steps.await {
+        discard_created(socket, name, t).await;
+
+        return Err(e);
+    }
+
+    Ok(())
+}
+
+/// Connects the just-created container `name` to its networks and starts it.
+async fn connect_and_start(spec: &AppSpec, name: &str, t: Duration) -> AppsResult<()> {
     // The cluster container network as a second network, so the
     // default bridge (and its published ports) stays as it was.
     if let Some(net) = &spec.mesh_network {
@@ -263,9 +289,43 @@ pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) ->
             .map_err(|source| AppsError::NetworkConnect { net: net.clone(), source })?;
     }
 
-    docker::api("POST", &format!("/containers/{name}/start"), None, t).await?;
+    docker::api("POST", &format!("/containers/{name}/start"), None, t).await.map_err(|e| start_error(spec, e))?;
 
     Ok(())
+}
+
+/// A start that failed because a published host port is taken names the
+/// ports; any other failure stays as Docker reported it.
+pub(crate) fn start_error(spec: &AppSpec, e: AgentError) -> AppsError {
+    let text = e.to_string();
+    let taken = text.contains("address already in use") || text.contains("port is already allocated");
+
+    if taken && !spec.ports.is_empty() {
+        return AppsError::HostPortInUse { ports: spec.ports.join(", "), source: e };
+    }
+
+    AppsError::Agent(e)
+}
+
+/// Removes container `name`, which a failed deploy just created, through
+/// the Docker socket at `socket`. Gone already is fine. A failure is only
+/// logged: the deploy's own error is the one to report, and the next deploy
+/// removes the leftover before it creates its container.
+pub(crate) async fn discard_created(socket: &Path, name: &str, t: Duration) {
+    let path = format!("/containers/{name}?force=1");
+
+    match docker::call_at(socket, "DELETE", &path, None, t).await {
+        Ok((status, _)) if (200..300).contains(&status) || status == 404 => {
+            tracing::info!(container = name, "removed the container of the failed deploy");
+        }
+        Ok((status, body)) => {
+            let error = docker::docker_error(status, &body);
+            tracing::warn!(container = name, %error, "could not remove the container of the failed deploy");
+        }
+        Err(error) => {
+            tracing::warn!(container = name, %error, "could not remove the container of the failed deploy");
+        }
+    }
 }
 
 pub(crate) async fn container(

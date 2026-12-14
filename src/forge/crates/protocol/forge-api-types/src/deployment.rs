@@ -1,6 +1,9 @@
 //! Deployments: the bodies of `POST /deployments/validate`, `/plan`,
-//! `/deployments` and of redeploying or rolling back a service.
+//! `/deployments` and of redeploying or rolling back a service, and the
+//! answers of the deployments feed (`GET /deployments`, `/deployments/stats`).
 
+use forge_core::deploy::{DeploymentKind, DeploymentState};
+use forge_core::{DeploymentId, EnvironmentId, ProjectId, ServiceId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 /// `POST /deployments/validate`, `/plan` and `/deployments`: a deployment
@@ -24,6 +27,61 @@ pub struct ReleaseInput {
     /// The release to roll out (rollback: default the one before the current).
     #[serde(default)]
     pub release: Option<i64>,
+}
+
+/// One row of `GET /deployments`: a deployment and where its service
+/// lives. The service's name, environment and project are `null` once the
+/// service is deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DeploymentRow {
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub id: DeploymentId,
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub service_id: ServiceId,
+    pub service_name: Option<String>,
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub environment_id: Option<EnvironmentId>,
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub project_id: Option<ProjectId>,
+    /// `pending`, `running`, `paused`, `awaiting_approval`, `succeeded`,
+    /// `failed`, `aborted` or `rolled_back`.
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub status: DeploymentState,
+    /// `apply`, `rollback` or `auto_rollback`.
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub kind: DeploymentKind,
+    /// The release number rolled out.
+    pub release: i64,
+    /// Who started it, as `user:<id>` (the audit log's actor form).
+    pub principal: String,
+    /// Epoch milliseconds.
+    #[cfg_attr(feature = "schema", schemars(with = "i64"))]
+    pub created_at: Timestamp,
+    /// Epoch milliseconds; `null` while it runs.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<i64>"))]
+    pub finished_at: Option<Timestamp>,
+}
+
+/// Deployments started in one bucket of time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DeploymentBucket {
+    /// Start of the bucket, epoch milliseconds (UTC hour or day).
+    pub t: i64,
+    pub total: i64,
+    /// Ended `failed`.
+    pub failed: i64,
+    /// Failed, then the previous release was put back (`rolled_back`).
+    pub rolled_back: i64,
+}
+
+/// `GET /deployments/stats`: every bucket of the window, oldest first (at
+/// most 200).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DeploymentStats {
+    pub buckets: Vec<DeploymentBucket>,
 }
 
 #[cfg(test)]

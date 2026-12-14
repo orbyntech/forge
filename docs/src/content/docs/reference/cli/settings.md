@@ -217,7 +217,7 @@ Exit codes:
 ### forge settings server
 
 Shows the server-level settings that the console lists under
-**Administration → Settings**: the [public address](/docs/reference/configuration/#public-address)
+**Admin → Settings**: the [public address](/docs/reference/configuration/#public-address)
 and the read-only `forge.toml` values. Needs `view` on the platform (a
 platform-scope role). Calls `GET /api/v1/server/settings`.
 

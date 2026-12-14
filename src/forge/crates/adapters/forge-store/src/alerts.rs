@@ -357,6 +357,13 @@ impl AlertRepository for Store {
             sql.push_str(&format!(" AND workspace_id IN ({})", marks.join(", ")));
         }
 
+        for (cond, value) in [("fired_at >=", f.since), ("fired_at <", f.until)] {
+            if let Some(t) = value {
+                binds.push(B::I(t.0));
+                sql.push_str(&format!(" AND {cond} ${}", binds.len()));
+            }
+        }
+
         if let Some((at, id)) = f.before {
             binds.push(B::I(at.0));
             let t = binds.len();

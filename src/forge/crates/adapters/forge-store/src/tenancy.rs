@@ -223,6 +223,23 @@ impl TenancyRepository for Store {
         Ok(())
     }
 
+    async fn save_environment_flags(&self, env: &Environment) -> DomainResult<()> {
+        // The `auto_deploy` column (0020) is left in place unused: nothing
+        // ever read it, so it stays at its default 0.
+        let r = sqlx::query("UPDATE environments SET protected = $1 WHERE id = $2")
+            .bind(b(env.protected))
+            .bind(env.id.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        if r.rows_affected() == 0 {
+            return Err(not_found("environment", env.id));
+        }
+
+        Ok(())
+    }
+
     async fn delete_environment(&self, id: EnvironmentId) -> DomainResult<()> {
         let mut tx = self.pool().begin().await.map_err(db_err)?;
 

@@ -2469,6 +2469,7 @@ version = "0.0.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "forge-authz",
  "forge-core",
  "forge-secrets",
  "ring",

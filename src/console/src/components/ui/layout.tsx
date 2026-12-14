@@ -78,13 +78,30 @@ export function Panel({
   actions,
   children,
   className = "",
+  inset = false,
 }: {
   title?: string;
   description?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Inside a card that already has a header: drop the title and the card chrome, keep a one-line toolbar and a bordered box. */
+  inset?: boolean;
 }) {
+  if (inset) {
+    return (
+      <section className={`space-y-2 ${className}`}>
+        {(description || actions) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="min-w-0 flex-1 text-xs text-muted">{description}</p>
+            {actions}
+          </div>
+        )}
+        <div className="overflow-hidden rounded-md border border-line bg-panel">{children}</div>
+      </section>
+    );
+  }
+
   return (
     <section className={`rounded-lg border border-line bg-panel shadow-[var(--shadow-card)] ${className}`}>
       {(title || actions) && (
@@ -119,7 +136,20 @@ export function Stat({ label, value, hint, icon, tone: t, onClick }: { label: st
   );
 }
 
-export function Empty({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
+export function Empty({ icon, title, children, action, compact }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode; compact?: boolean }) {
+  if (compact) {
+    return (
+      <div className="flex items-center gap-3 px-4 py-3 text-left">
+        {icon && <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-accent [&_svg]:size-4">{icon}</div>}
+        <div className="min-w-0 flex-1">
+          <div className="text-sm-dense font-medium">{title}</div>
+          {children && <div className="text-xs text-muted">{children}</div>}
+        </div>
+        {action}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col items-center px-6 py-12 text-center">
       {icon && <div className="mb-3 grid size-11 place-items-center rounded-full bg-accent-soft text-accent">{icon}</div>}

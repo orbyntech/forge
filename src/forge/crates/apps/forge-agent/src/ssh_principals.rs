@@ -19,6 +19,7 @@
 //! * the agent reports the setup in its facts, and Forge then signs
 //!   certificates with that principal for this node.
 
+#[cfg(unix)]
 use crate::error::{AgentError, AgentResult};
 
 /// This node's server id, for the principals command (root, 0644).

@@ -17,7 +17,7 @@ matching entries over time, and check that no entry was changed.
 
 ## Steps
 
-1. Open **Operations → Audit log**. The page opens on the last 24 hours,
+1. Open **Observe → Audit log**. The page opens on the last 24 hours,
    newest entry first.
 2. Pick a time range in the joined time control: **Last hour**, **24 h**,
    **7 days**, **30 days** or **All**. For a fixed window, click **Custom**,
@@ -75,6 +75,19 @@ The **Chart** above the list counts the matching entries over the chosen
 window, stacked by outcome: green for success, red for denied, amber for
 failed. Hover a bar for its time and counts. Click **Chart** to hide or show
 it; the browser remembers the choice.
+
+### Export the results
+
+To keep a copy of a search, export it as CSV or NDJSON with the same
+filters, at most 100,000 entries:
+
+```sh
+forge audit export --outcome denied --since 30d --out denied.csv
+```
+
+The export is recorded as `audit.export`. See
+[`forge audit export`](/docs/reference/cli/audit/#forge-audit-export) and
+[`GET /audit/export`](/docs/reference/rest-api/#audit).
 
 ## Verify
 

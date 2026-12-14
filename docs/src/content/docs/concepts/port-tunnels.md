@@ -112,7 +112,7 @@ stores nothing about local ports.
   session that opened it, up to its lifetime.
 - **Persistence.** Tunnels are rows, not only memory: after a server restart
   the open ones are recorded as closed with the reason `server_restart`,
-  and **Administration → Tunnels → History** shows every closed tunnel with
+  and **Admin → Tunnels & SFTP → History** shows every closed tunnel with
   its reason, bytes and duration.
 - **Audit.** Opening, closing (with bytes and duration), revoking, and
   creating or revoking grants are audited. The data is never recorded.

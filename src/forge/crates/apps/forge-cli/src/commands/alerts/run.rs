@@ -28,8 +28,30 @@ pub enum AlertsCmd {
         /// Only this workspace's alarms (id).
         #[arg(long)]
         workspace: Option<String>,
+        /// Only alarms fired since: a duration back from now (`30m`, `12h`,
+        /// `7d`) or epoch milliseconds.
+        #[arg(long)]
+        since: Option<String>,
+        /// Only alarms fired before: a duration back from now or epoch
+        /// milliseconds.
+        #[arg(long)]
+        until: Option<String>,
+        /// Cursor: `<fired_at ms>:<alarm id>` of the last row you have.
+        #[arg(long)]
+        before: Option<String>,
         #[command(flatten)]
         paging: out::Paging,
+    },
+    /// Alarm statistics: alarms fired and resolved per day, the rules that
+    /// fire most, the mean time to resolve and how notifications fared.
+    Stats {
+        /// Start of the window: a duration back from now (`7d`, `48h`) or
+        /// epoch milliseconds (default: 30 days back).
+        #[arg(long)]
+        since: Option<String>,
+        /// The workspace (id; default: the server's).
+        #[arg(long)]
+        workspace: Option<String>,
     },
     /// Show one alarm and its timeline.
     Alarm { id: String },
@@ -209,6 +231,40 @@ fn describe_spec(spec: &Value) -> String {
     }
 }
 
+const STATS_COLS: &[Col] = &[("MEASURE", "/measure"), ("VALUE", "/value")];
+
+/// Table rows for `alerts stats`: the totals, the mean time to resolve, the
+/// deliveries and the rules that fire most (JSON keeps the full answer).
+fn stats_rows(v: &Value) -> Value {
+    let days = v["per_day"].as_array().map_or(&[][..], Vec::as_slice);
+    let sum = |key: &str| Value::from(days.iter().filter_map(|d| d[key].as_i64()).sum::<i64>());
+    let mttr =
+        v["mttr_ms"].as_i64().map_or_else(|| "-".to_owned(), |ms| format!("{}m {}s", ms / 60_000, ms / 1000 % 60));
+    let d = &v["deliveries"];
+    let mut rows: Vec<(String, Value)> = vec![
+        ("days".into(), Value::from(days.len())),
+        ("fired".into(), sum("fired")),
+        ("resolved".into(), sum("resolved")),
+        ("mean time to resolve".into(), Value::from(mttr)),
+        ("deliveries sent".into(), d["sent"].clone()),
+        ("deliveries failed".into(), d["failed"].clone()),
+        ("deliveries pending".into(), d["pending"].clone()),
+    ];
+
+    for r in v["per_rule"].as_array().into_iter().flatten() {
+        rows.push((format!("rule {}", r["rule_name"].as_str().unwrap_or("?")), r["fired"].clone()));
+    }
+
+    rows.into_iter()
+        .map(|(measure, value)| {
+            Value::Object(serde_json::Map::from_iter([
+                ("measure".to_owned(), Value::from(measure)),
+                ("value".to_owned(), value),
+            ]))
+        })
+        .collect()
+}
+
 /// The body of `POST /api/v1/alarms/{id}/acknowledge` and `/notes`.
 fn note_body(note: String) -> Result<Value> {
     Ok(serde_json::to_value(NoteInput { note })?)
@@ -224,7 +280,7 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
     let mut api = connect(g, &t).await?;
 
     match cmd {
-        AlertsCmd::Alarms { active, rule, node, workspace, paging } => {
+        AlertsCmd::Alarms { active, rule, node, workspace, since, until, before, paging } => {
             let page: out::Page = paging.into();
 
             // The server caps a request at 500 alarms.
@@ -241,6 +297,18 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
 
             if let Some(r) = rule {
                 q.push_str(&format!("&rule={}", enc(&r)));
+            }
+
+            if let Some(s) = since {
+                q.push_str(&format!("&since={}", crate::commands::audit::parse_since(&s)?));
+            }
+
+            if let Some(u) = until {
+                q.push_str(&format!("&until={}", crate::commands::audit::parse_time_back("--until", &u)?));
+            }
+
+            if let Some(b) = before {
+                q.push_str(&format!("&before={}", enc(&b)));
             }
 
             if let Some(n) = node {
@@ -271,6 +339,31 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
             let total = if rows.len() >= fetch { out::Total::AtLeast } else { out::Total::Rows };
             out::list(g.output, rows, Some(ALARM_COLS), page, total);
             Ok(())
+        }
+        AlertsCmd::Stats { since, workspace } => {
+            let mut q = Vec::new();
+
+            if let Some(s) = since {
+                q.push(format!("since={}", crate::commands::audit::parse_since(&s)?));
+            }
+
+            if let Some(w) = workspace {
+                q.push(format!("workspace={}", enc(&w)));
+            }
+
+            let path = if q.is_empty() {
+                "/api/v1/alarms/stats".to_owned()
+            } else {
+                format!("/api/v1/alarms/stats?{}", q.join("&"))
+            };
+
+            let v = api.get(&path).await?;
+
+            if g.output != out::Format::Table {
+                return show(g, &v, None);
+            }
+
+            show(g, &stats_rows(&v), Some(STATS_COLS))
         }
         AlertsCmd::Alarm { id } => {
             let v = api.get(&format!("/api/v1/alarms/{}", enc(&id))).await?;

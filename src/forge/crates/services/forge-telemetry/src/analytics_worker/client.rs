@@ -4,7 +4,8 @@
 //! in use). Each request has a deadline; a connection that fails or times
 //! out is dropped, never reused, which also tells the worker to abandon
 //! the request. While no worker is connected every call answers
-//! [`AnalyticsError::WorkerDown`] at once.
+//! [`AnalyticsError::WorkerDown`] at once, or
+//! [`AnalyticsError::WorkerMissing`] while its binary is not installed.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -53,6 +54,9 @@ pub enum CallError {
     Off,
     #[error("the analytics worker is not running")]
     Down,
+    /// The worker binary is not installed at this path.
+    #[error("{}", AnalyticsError::WorkerMissing(.0.clone()))]
+    Missing(String),
     #[error("the analytics worker did not answer in time")]
     Timeout,
     #[error("the analytics worker gave an unexpected answer")]
@@ -66,6 +70,7 @@ impl From<CallError> for AnalyticsError {
         match e {
             CallError::Off => AnalyticsError::Off,
             CallError::Down => AnalyticsError::WorkerDown,
+            CallError::Missing(path) => AnalyticsError::WorkerMissing(path),
             CallError::Timeout | CallError::Unexpected => AnalyticsError::Unavailable(e.to_string()),
             CallError::Worker(w) => w.into(),
         }
@@ -122,6 +127,8 @@ async fn open(link: &Link) -> Result<Conn, CallError> {
 pub struct WorkerClient {
     enabled: bool,
     link: RwLock<Option<Arc<Link>>>,
+    /// Where the worker binary was looked for, while it is missing.
+    missing: RwLock<Option<String>>,
     generation: AtomicU64,
     slots: Arc<Semaphore>,
     tuning: watch::Receiver<Tuning>,
@@ -135,6 +142,7 @@ impl WorkerClient {
         Self {
             enabled,
             link: RwLock::new(None),
+            missing: RwLock::new(None),
             generation: AtomicU64::new(0),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
             tuning,
@@ -171,12 +179,23 @@ impl WorkerClient {
         *self.link.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
+    /// Records that the worker binary is missing at `path` (`None`: it is
+    /// installed again), so calls say why no worker answers.
+    pub fn set_missing(&self, path: Option<String>) {
+        *self.missing.write().unwrap_or_else(PoisonError::into_inner) = path;
+    }
+
     fn current(&self) -> Result<Arc<Link>, CallError> {
         if !self.enabled {
             return Err(CallError::Off);
         }
 
-        self.link.read().unwrap_or_else(PoisonError::into_inner).clone().ok_or(CallError::Down)
+        let link = self.link.read().unwrap_or_else(PoisonError::into_inner).clone();
+
+        link.ok_or_else(|| {
+            let missing = self.missing.read().unwrap_or_else(PoisonError::into_inner).clone();
+            missing.map_or(CallError::Down, CallError::Missing)
+        })
     }
 
     /// One request on a pooled connection, within `wait`.

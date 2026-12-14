@@ -1,163 +1,134 @@
+// Services (design/plans/mockups/services.html): every workload, nested
+// Project › Environment, with one KPI per kind.
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { AppWindow, Boxes, FolderInput, Layers, Lock, Plus } from "lucide-react";
-import { useState } from "react";
+import { Boxes, Box, Layers, Plus, Workflow, X } from "lucide-react";
+import { useMemo } from "react";
 
-import { useAllEnvironments, useProjects, useServices, useClusters } from "../api/hooks";
-import type { ServicesSearch } from "../app/router";
-import { one } from "../lib/search";
-import { AdoptEnvironmentDialog } from "../components/AdoptEnvironmentDialog";
-import { FilterBar } from "../components/filters/FilterBar";
-import { ServiceTable } from "../components/ServiceTable";
-import { Badge, Button, Empty, ErrorNote, GroupedSections, PageHeader, Panel, type Section, Skeleton, VIEW_LIST, ViewToggle, groupedView, usePageView } from "../components/ui";
-import type { Service } from "../api/types";
+import { useWorkloads } from "../api/explorer";
+import { useDeploymentFeed, type FeedDeployment } from "../api/workloads";
+import { useCrumbs } from "../app/crumbs";
+import { MiniBars, hourLabel, type MiniPoint } from "../components/charts/Mini";
+import { FEmpty, Kpi, PageHead } from "../components/ui/forge";
+import { ServicesTable, svcStatus } from "../components/workloads/bits";
 
-const VIEWS = [VIEW_LIST, groupedView("env", "By environment", Layers)] as const;
+// The kinds the server runs (ServiceRuntime). The mockup's fourth KPI,
+// Windows service, waits for a Windows runtime on the server.
+const KPIS = [
+  { runtime: "container", label: "Container", icon: <Box className="i" /> },
+  { runtime: "compose-service", label: "Compose stack", icon: <Layers className="i" /> },
+  { runtime: "systemd", label: "Linux daemon", icon: <Workflow className="i" /> },
+] as const;
+
+const HOUR = 3_600_000;
+/** KPI chart: 12 two-hour buckets over the last 24 hours. */
+const BUCKET = 2 * HOUR;
+const BUCKETS = 12;
+/** The feed's own maximum page; the Deployed column and the KPI charts read one page. */
+const FEED_LIMIT = 200;
+
+/** Deploys of one kind per two hours over the last 24 h; failed buckets in red. */
+function deployBars(feed: FeedDeployment[], ids: ReadonlySet<string>, now: number): MiniPoint[] {
+  const start = now - BUCKETS * BUCKET;
+  const bars = Array.from({ length: BUCKETS }, (_, i) => ({ total: 0, failed: 0, t: start + i * BUCKET }));
+  for (const d of feed) {
+    if (!ids.has(d.service_id) || d.created_at < start) continue;
+    const b = bars[Math.min(BUCKETS - 1, Math.floor((d.created_at - start) / BUCKET))];
+    if (!b) continue;
+    b.total += 1;
+    if (["failed", "aborted"].includes(d.status)) b.failed += 1;
+  }
+  return bars.map((b) => ({ v: b.total, label: hourLabel(b.t), color: b.failed ? "bad" : b.total ? "acc" : "mute", note: b.failed ? `${b.failed} failed` : undefined }));
+}
 
 /**
- * Every service across all projects and environments.
- * Route `/services?cluster=&project=&env=&q=&view=`.
+ * Every service across all projects and environments. `/services?cluster=&project=&env=`
+ * (links from cluster and node pages) narrows the list; the chip above the table clears it.
  */
 export function Services() {
   const search = useSearch({ from: "/services" });
   const navigate = useNavigate();
-  const patch = (p: Partial<ServicesSearch>) => void navigate({ from: "/services", to: "/services", search: (s) => ({ ...s, ...p }), replace: true });
-  const [view, setView] = usePageView("forge.services.view", VIEWS, search.view, (v) => patch({ view: v }));
-  const apps = useServices();
-  const nsQ = useAllEnvironments();
-  const environments = nsQ.data ?? [];
-  const groups = useProjects().data ?? [];
-  const clusters = useClusters().data ?? [];
-  const [adopting, setAdopting] = useState(false);
-  const { cluster, project, env, q = "" } = search;
-  const create = () => void navigate({ to: "/services/new", search: { cluster, environment: env } });
+  const w = useWorkloads();
+  const feed = useDeploymentFeed({ limit: FEED_LIMIT });
+  useCrumbs([{ label: "Services" }]);
+  const { cluster, project, env } = search;
+  const rows = w.rows.filter((r) => (!cluster || r.env.clusterId === cluster) && (!project || r.project.id === project) && (!env || r.env.id === env));
+  const scope = [cluster && `cluster ${w.clusterOf(cluster)?.name ?? cluster.slice(0, 8)}`, project && `project ${w.tree.find((p) => p.id === project)?.name ?? project.slice(0, 8)}`, env && `environment ${w.environments.find((e) => e.id === env)?.name ?? env.slice(0, 8)}`].filter(Boolean);
+  const newHref = { environment: env, cluster };
 
-  const nsOf = (id: string) => environments.find((n) => n.id === id);
-  const needle = q.trim().toLowerCase();
-  const all = apps.data ?? [];
-  const rows = all.filter((a) => {
-    const ns = nsOf(a.environment_id);
-    return (
-      (!cluster || ns?.cluster_id === cluster) &&
-      (!project || ns?.project_id === project) &&
-      (!env || a.environment_id === env) &&
-      `${a.name} ${a.runtime} ${a.spec?.image ?? ""} ${ns?.name ?? ""}`.toLowerCase().includes(needle)
-    );
-  });
-  const total = all.length;
-  // Environment choices follow the cluster and project filters.
-  const envChoices = environments.filter((n) => (!cluster || n.cluster_id === cluster) && (!project || n.project_id === project));
-  const unassigned = environments.filter((n) => !n.cluster_id);
-  const clusterName = (id: string | null | undefined) => clusters.find((c) => c.id === id)?.name;
-
-  const sections: Section<Service>[] = envChoices
-    .map((n) => {
-      const g = groups.find((x) => x.id === n.project_id);
-      return {
-        id: n.id,
-        title: (
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <Layers className="size-3.5 shrink-0 text-accent" aria-hidden />
-            <Link to="/projects" search={{ sel: `env:${n.id}` }} className="truncate hover:text-accent" title={`Environment ${n.name}`}>
-              {n.name}
-            </Link>
-            {n.protected && (
-              <Badge tone="warn">
-                <Lock className="mr-1 size-3" /> protected
-              </Badge>
-            )}
-            {!cluster && clusterName(n.cluster_id) && <span className="truncate text-xs font-normal text-faint">· {clusterName(n.cluster_id)}</span>}
-          </span>
-        ),
-        actions: g ? (
-          <Link to="/projects" search={{ sel: `project:${g.id}` }} className="inline-flex max-w-[200px] min-w-0 shrink-0 items-center gap-1 text-xs text-muted hover:text-accent" title={`Project ${g.name}`}>
-            <AppWindow className="size-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{g.name}</span>
-          </Link>
-        ) : undefined,
-        items: rows.filter((a) => a.environment_id === n.id),
-      };
-    })
-    .sort((a, b) => b.items.length - a.items.length);
+  // The feed is newest first, so the first row per service is its latest deploy.
+  const deployed = useMemo(() => {
+    const latest = new Map<string, FeedDeployment>();
+    for (const d of feed.data ?? []) if (d.service_id && !latest.has(d.service_id)) latest.set(d.service_id, d);
+    return { latest, error: feed.isError };
+  }, [feed.data, feed.isError]);
+  const now = feed.dataUpdatedAt || 0;
 
   return (
     <>
-      <PageHeader
-        eyebrow="Projects"
+      <PageHead
         title="Services"
-        description="Every service across all projects and environments: APIs, UIs, databases and containers, with the nodes they run on."
-        actions={
-          <>
-            {cluster && (
-              <Button disabled={!unassigned.length} title={unassigned.length ? "Move an unassigned environment into this cluster" : "No unassigned environments"} onClick={() => setAdopting(true)}>
-                <FolderInput className="size-4" /> Add existing environment
-              </Button>
-            )}
-            <Button variant="primary" onClick={create}>
-              <Plus className="size-4" /> New service
-            </Button>
-          </>
+        sub="Every workload, nested by project and environment."
+        info={
+          <p>
+            A <b>project</b> is your application. It has <b>environments</b> (production, staging), and each environment targets one cluster. An environment holds <b>services</b>: containers, compose services or Linux daemons (systemd, each under its own user). Open one to deploy, scale or configure it.
+          </p>
         }
       />
-      <FilterBar
-        search={{ value: q, onChange: (v) => patch({ q: v || undefined }), placeholder: "Search services" }}
-        filters={[
-          {
-            id: "cluster",
-            label: "Cluster",
-            value: one(cluster),
-            onChange: (v) => patch({ cluster: v[0], env: undefined }),
-            options: clusters.map((c) => ({ value: c.id, label: c.name })),
-          },
-          {
-            id: "project",
-            label: "Project",
-            value: one(project),
-            onChange: (v) => patch({ project: v[0], env: undefined }),
-            hidden: !groups.length,
-            options: groups.map((g) => ({ value: g.id, label: g.name })),
-          },
-          {
-            id: "env",
-            label: "Environment",
-            value: one(env),
-            onChange: (v) => patch({ env: v[0] }),
-            options: envChoices.map((n) => ({ value: n.id, label: cluster ? n.name : `${n.name}${clusterName(n.cluster_id) ? ` · ${clusterName(n.cluster_id)}` : ""}` })),
-          },
-        ]}
-        onClear={() => patch({ q: undefined, cluster: undefined, project: undefined, env: undefined })}
-        view={<ViewToggle view={view} onChange={setView} modes={VIEWS} />}
+      <div className="grid g3 mb">
+        {KPIS.map((k) => {
+          const of = w.rows.filter((r) => r.s.runtime === k.runtime);
+          const down = of.filter((r) => svcStatus(r.s) !== "running").length;
+          const bars = feed.data && now ? deployBars(feed.data, new Set(of.map((r) => r.s.id)), now) : [];
+          return (
+            <Kpi
+              key={k.runtime}
+              label={k.label}
+              value={w.isLoading || w.error ? "—" : of.length}
+              sub={w.error ? "Services unavailable" : of.length ? `${down} not running` : "none yet"}
+              icon={k.icon}
+              tone={of.some((r) => svcStatus(r.s) === "failed") ? "bad" : undefined}
+              art={
+                !of.length ? undefined : feed.isError ? (
+                  <span className="xs faint">Deploy history unavailable</span>
+                ) : bars.some((b) => b.v) ? (
+                  <MiniBars points={bars} unit=" deploys" caption={`${k.label} deploys · 24h`} />
+                ) : feed.data ? (
+                  <span className="xs faint">No deploys · 24h</span>
+                ) : undefined
+              }
+            />
+          );
+        })}
+      </div>
+      {scope.length > 0 && (
+        <div className="tokens mb" style={{ padding: 0, border: 0 }}>
+          <span className="tok">
+            <span className="faint">Only</span> {scope.join(" · ")}
+            <button type="button" aria-label="Show all services" onClick={() => void navigate({ to: "/services", search: {}, replace: true })}>
+              <X className="i" />
+            </button>
+          </span>
+        </div>
+      )}
+      <ServicesTable
+        rows={rows}
+        showEnv
+        deployed={deployed}
+        storageKey="services-list"
+        loading={w.isLoading}
+        error={w.error}
+        empty={
+          <FEmpty icon={<Boxes className="i" />} title="No services yet" action={<Link to="/services/new" search={newHref} className="btn sm pri">New service</Link>}>
+            A service is one part of a project in one environment: an API in a container or a daemon under systemd.
+          </FEmpty>
+        }
+        actions={
+          <Link to="/services/new" search={newHref} className="btn pri sm" title="New service">
+            <Plus className="i" />
+            <span className="hide-phone">New service</span>
+          </Link>
+        }
       />
-      <Panel title={apps.isLoading ? "Services" : `${rows.length} service${rows.length === 1 ? "" : "s"}${rows.length !== total ? ` of ${total}` : ""}`}>
-        <ErrorNote error={apps.error ?? nsQ.error} />
-        {apps.isLoading ? (
-          <Skeleton />
-        ) : apps.error ? null : total === 0 ? (
-          <Empty
-            icon={<Boxes className="size-5" />}
-            title="No services yet"
-            action={
-              <Button variant="primary" onClick={create}>
-                New service
-              </Button>
-            }
-          >
-            A service is one part of a project in one environment: an API as a systemd unit or a container, on one node or as an active/standby pair.
-          </Empty>
-        ) : rows.length === 0 ? (
-          <p className="px-4 py-6 text-center text-xs text-muted">No services match these filters.</p>
-        ) : view === "env" ? (
-          <div className="fade-in">
-            <GroupedSections sections={sections} label="Services by environment">
-              {(list) => <ServiceTable apps={list} />}
-            </GroupedSections>
-          </div>
-        ) : (
-          <div className="fade-in">
-            <ServiceTable apps={rows} environments={environments} />
-          </div>
-        )}
-      </Panel>
-      {adopting && cluster && <AdoptEnvironmentDialog onClose={() => setAdopting(false)} clusterId={cluster} candidates={unassigned} />}
     </>
   );
 }

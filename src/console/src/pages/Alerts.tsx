@@ -1,21 +1,29 @@
+// Alerts (design/plans/mockups/alerts.html): rules raise alarms; policies
+// route alarms to channels; silences mute; delivery history shows every
+// message. KPIs come from `GET /alarms/stats`. The tab and the open alarm live
+// in the URL: `?alarm=<id>` is the link in notification messages.
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { BellOff, Check, Pencil, Plus, Siren, Trash2 } from "lucide-react";
+import { Activity, Bell, BellOff, Check, Clock, Link2, Pencil, Plus, Send, Siren, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 
 import {
   type Alarm,
   type AlarmState,
   type AlertRule,
+  type Severity,
   useAcknowledge,
   useAddNote,
   useAlarm,
+  useAlarmStats,
   useAlarms,
   useAlertRules,
   useDeleteRule,
+  useSaveRule,
 } from "../api/alerts";
 import { useServers } from "../api/hooks";
-import { useDeliveries } from "../api/notifications";
+import { useChannels, useDeliveries, usePolicies } from "../api/notifications";
 import { nodeName } from "../api/types";
+import { useCrumbs } from "../app/crumbs";
 import type { AlertTab } from "../app/router";
 import { errorText, useToast } from "../app/toast";
 import { ChannelsTab } from "../components/alerts/ChannelsTab";
@@ -23,31 +31,23 @@ import { DeliveriesTab } from "../components/alerts/DeliveriesTab";
 import { PoliciesTab } from "../components/alerts/PoliciesTab";
 import { RuleDialog } from "../components/alerts/RuleDialog";
 import { SilenceDialog, type SilencePrefill, SilencedMarker, SilencesTab, prefillFromAlarm } from "../components/alerts/SilencesTab";
-import { DeliveryBadge, POLICY_ROLE_HINT, SEV_TONE, eventLabel, lastResult, useNotificationRights } from "../components/alerts/parts";
-import { Badge, Button, Confirm, Drawer, Empty, ErrorNote, FadeSwitch, Field, IconButton, Mono, PageHeader, Panel, Skeleton, Switch, Table, Td, TextArea, type Tone, ago, short, time, rowOpen } from "../components/ui";
+import { DeliveryBadge, POLICY_ROLE_HINT, eventLabel, lastResult, useNotificationRights } from "../components/alerts/parts";
+import { MiniArea, MiniBars, type MiniPoint, SegBar, dayLabel } from "../components/charts/Mini";
+import { Confirm, Drawer, ErrorNote, Field, Mono, Skeleton, Switch, TextArea, ago, duration, short, time } from "../components/ui";
+import { type Column, DataTable } from "../components/ui/datatable";
+import { FEmpty, type FTone, Kpi, PageHead, StatusBadge, TabBar } from "../components/ui/forge";
 
-const STATE_TONE: Record<AlarmState, Tone> = { firing: "bad", resolved: "ok", ended: "muted" };
+const DAY = 86_400_000;
+const SEV_RANK: Record<Severity, number> = { critical: 0, major: 1, warning: 2, info: 3 };
+const SEV_FTONE: Record<Severity, FTone> = { critical: "bad", major: "or", warning: "warn", info: "acc" };
+const STATE_FTONE: Record<AlarmState, FTone> = { firing: "bad", resolved: "ok", ended: "" };
 const value = (a: Alarm) => (a.fired_value ? String(a.fired_value.value) : "—");
 
-const TABS: { id: AlertTab; label: string }[] = [
-  { id: "alarms", label: "Alarms" },
-  { id: "rules", label: "Rules" },
-  { id: "policies", label: "Policies" },
-  { id: "channels", label: "Channels" },
-  { id: "deliveries", label: "Delivery history" },
-  { id: "silences", label: "Silences" },
-];
+const SevBadge = ({ s }: { s: Severity }) => <StatusBadge status={s} tone={SEV_FTONE[s]} />;
 
-/**
- * Alerts (#11): alarms opened by rules over observations, and the
- * notifications they send (policies, channels, delivery history). An alarm
- * stays firing until recovery evidence holds; acknowledging only says someone
- * is on it. Missing data never resolves an alarm.
- *
- * The tab and the open alarm live in the URL: `?alarm=<id>` is the link in
- * notification messages.
- */
+
 export function Alerts() {
+  useCrumbs([{ label: "Alerts" }]);
   const { tab: tabParam, alarm, silence } = useSearch({ from: "/alerts" });
   const navigate = useNavigate();
   const tab = tabParam ?? "alarms";
@@ -56,99 +56,223 @@ export function Alerts() {
   const openAlarm = (id: string) => go({ tab, alarm: id });
   const openSilence = (id: string) => go({ tab: "silences", silence: id });
   // Mounted only while open, so its form starts from the prefill each time.
-  const [silencing, setSilencing] = useState<SilencePrefill | null>(null);
+  const [silencing, setSilencing] = useState<SilencePrefill | "blank" | null>(null);
+  const [newRule, setNewRule] = useState(false);
   const silenceAlarm = (a: Alarm) => setSilencing(prefillFromAlarm(a));
+  const can = useNotificationRights().policies;
+
+  const firing = useAlarms(true);
+  const rules = useAlertRules();
+  const policies = usePolicies();
+  const channels = useChannels();
+  const stats = useAlarmStats(7 * DAY);
+  const st = stats.data;
+  const firingList = Array.isArray(firing.data) ? firing.data : [];
+  const ruleList = Array.isArray(rules.data) ? rules.data : [];
+  const critical = firingList.filter((a) => a.severity === "critical").length;
+  const perDay: MiniPoint[] = (st?.per_day ?? []).map((d) => ({ v: d.fired, label: dayLabel(d.t), color: d.fired ? "bad" : "mute", note: d.resolved ? `${d.resolved} resolved` : undefined }));
+  const perRule: MiniPoint[] = [...(st?.per_rule ?? [])].sort((a, b) => b.fired - a.fired).slice(0, 12).map((r) => ({ v: r.fired, label: r.rule_name, color: "warn" }));
+  const del = st?.deliveries ?? { sent: 0, failed: 0, pending: 0 };
+  const statsNote = stats.isError ? "Stats unavailable" : st && !st.available ? "Stats need a newer server" : undefined;
+
   return (
     <>
-      <PageHeader eyebrow="Operations" title="Alerts" description="Alarms opened by your rules, the policies that decide which alarms send a message, and the channels the messages go to." />
-      <div className="mb-4 flex flex-wrap gap-1">
-        {TABS.map((t) => (
-          <Button key={t.id} aria-pressed={tab === t.id} variant={tab === t.id ? "primary" : "ghost"} onClick={() => go({ tab: t.id })}>
-            {t.label}
-          </Button>
-        ))}
+      <PageHead
+        title="Alerts"
+        sub="Rules raise alarms; policies decide who hears about them and through which channel."
+        info={
+          <ol>
+            <li>A <b>rule</b> watches a subject and raises an <b>alarm</b> while its condition holds.</li>
+            <li>A <b>policy</b> matches alarms by severity and scope and sends them to <b>channels</b>.</li>
+            <li>A <b>silence</b> holds notifications back for a while; alarms still show.</li>
+            <li><b>Delivery history</b> shows every message, its attempts and errors.</li>
+          </ol>
+        }
+        actions={
+          <>
+            <button type="button" className="btn" disabled={!can} title={can ? "Hold back notifications for a while" : POLICY_ROLE_HINT} onClick={() => setSilencing("blank")}>
+              <Clock className="i" />
+              Silence
+            </button>
+            <button type="button" className="btn pri" onClick={() => setNewRule(true)}>
+              <Plus className="i" />
+              Rule
+            </button>
+          </>
+        }
+      />
+      <div className="grid g4 mb">
+        <Kpi
+          icon={<Bell className="i" />}
+          label="Firing"
+          value={firing.isError ? "—" : firingList.length}
+          sub={firing.isError ? "Alarms unavailable" : critical ? `${critical} critical` : "none critical"}
+          tone={critical ? "bad" : firingList.length ? "warn" : undefined}
+          art={perDay.length ? <MiniBars points={perDay} unit=" fired" caption="Alarms fired per day · 7d" /> : statsNote && <span className="xs faint">{statsNote}</span>}
+        />
+        <Kpi
+          icon={<SlidersHorizontal className="i" />}
+          label="Rules"
+          value={rules.isError ? "—" : ruleList.length}
+          sub={`${ruleList.filter((r) => r.enabled).length} enabled`}
+          art={perRule.length ? <MiniBars points={perRule} unit=" fired" caption="Times fired per rule · 7d" /> : undefined}
+        />
+        <Kpi
+          icon={<Send className="i" />}
+          label="Deliveries (7d)"
+          value={st?.available ? del.sent + del.failed + del.pending : "—"}
+          sub={st?.available ? `${del.failed} failed` : (statsNote ?? " ")}
+          tone={del.failed ? "warn" : undefined}
+          art={
+            st?.available ? (
+              <SegBar
+                parts={[
+                  { v: del.sent, color: "ok", label: "sent" },
+                  { v: del.pending, color: "warn", label: "pending" },
+                  { v: del.failed, color: "bad", label: "failed" },
+                ]}
+              />
+            ) : undefined
+          }
+        />
+        <Kpi
+          icon={<Clock className="i" />}
+          label="Time to resolve"
+          value={st?.mttr_ms ? duration(st.mttr_ms) : "—"}
+          sub={st?.available ? "mean, last 7 days" : (statsNote ?? " ")}
+          art={
+            perDay.length > 1 ? (
+              <MiniArea points={(st?.per_day ?? []).map((d) => ({ v: d.resolved, label: dayLabel(d.t) }))} color="ok" unit=" resolved" caption="Resolved per day · 7d" />
+            ) : undefined
+          }
+        />
       </div>
-      <FadeSwitch k={tab}>
-      {tab === "alarms" ? (
-        <AlarmsTab onOpen={openAlarm} onSilence={silenceAlarm} onOpenSilence={openSilence} />
-      ) : tab === "rules" ? (
-        <RulesTab />
-      ) : tab === "policies" ? (
-        <PoliciesTab onOpenChannels={() => go({ tab: "channels" })} />
-      ) : tab === "channels" ? (
-        <ChannelsTab />
-      ) : tab === "silences" ? (
-        <SilencesTab openId={silence} onOpen={(id) => go({ tab: "silences", silence: id })} onOpenAlarms={() => go({ tab: "alarms" })} />
-      ) : (
-        <DeliveriesTab onOpenAlarm={openAlarm} onOpenSilence={openSilence} />
-      )}
-      </FadeSwitch>
+      <TabBar<AlertTab>
+        label="Alerts sections"
+        value={tab}
+        onChange={(t) => go({ tab: t })}
+        tabs={[
+          { id: "alarms", label: "Alarms", icon: <Bell className="i" />, count: firingList.length },
+          { id: "rules", label: "Rules", icon: <SlidersHorizontal className="i" />, count: ruleList.length },
+          { id: "policies", label: "Policies", icon: <Activity className="i" />, count: Array.isArray(policies.data) ? policies.data.length : undefined },
+          { id: "channels", label: "Channels", icon: <Link2 className="i" />, count: Array.isArray(channels.data) ? channels.data.length : undefined },
+          { id: "deliveries", label: "Delivery history", icon: <Users className="i" /> },
+          { id: "silences", label: "Silences", icon: <BellOff className="i" /> },
+        ]}
+      />
+      <div className="mt">
+        {tab === "alarms" ? (
+          <AlarmsTab onOpen={openAlarm} onSilence={silenceAlarm} onOpenSilence={openSilence} />
+        ) : tab === "rules" ? (
+          <RulesTab />
+        ) : tab === "policies" ? (
+          <PoliciesTab onOpenChannels={() => go({ tab: "channels" })} />
+        ) : tab === "channels" ? (
+          <ChannelsTab />
+        ) : tab === "silences" ? (
+          <SilencesTab openId={silence} onOpen={(id) => go({ tab: "silences", silence: id })} onOpenAlarms={() => go({ tab: "alarms" })} />
+        ) : (
+          <DeliveriesTab onOpenAlarm={openAlarm} onOpenSilence={openSilence} />
+        )}
+      </div>
       {alarm && <AlarmDrawer key={alarm} id={alarm} onClose={() => go({ tab, silence })} onSilence={silenceAlarm} onOpenSilence={openSilence} />}
-      {silencing && <SilenceDialog prefill={silencing} onClose={() => setSilencing(null)} onCreated={openSilence} />}
+      {silencing && <SilenceDialog prefill={silencing === "blank" ? undefined : silencing} onClose={() => setSilencing(null)} onCreated={openSilence} />}
+      {newRule && <RuleDialog rule={null} onClose={() => setNewRule(false)} />}
     </>
   );
 }
 
 function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) => void; onSilence: (a: Alarm) => void; onOpenSilence: (id: string) => void }) {
   const can = useNotificationRights().policies;
-  const [active, setActive] = useState(true);
-  const q = useAlarms(active);
+  const ack = useAcknowledge();
+  const toast = useToast();
+  const q = useAlarms(false);
   const nodes = useServers().data ?? [];
   const name = (a: Alarm) => {
-    const n = nodes.find((s) => s.id === (a.server ?? a.resource.id));
-    const host = n ? nodeName(n) : (a.server ?? a.resource.id).slice(0, 8);
+    const id = a.server ?? a.resource?.id ?? "";
+    const n = nodes.find((s) => s.id === id);
+    const host = n ? nodeName(n) : id.slice(0, 8);
     // Installations and certificates (D-118) say what they are; a package is shown by its node.
-    if (a.resource.kind === "installation") return `package on ${host}`;
-    if (a.resource.kind === "certificate") return `certificate ${a.resource.id.slice(0, 8)}`;
-    return host;
+    if (a.resource?.kind === "installation") return `package on ${host}`;
+    if (a.resource?.kind === "certificate") return `certificate ${(a.resource.id ?? "").slice(0, 8)}`;
+    return host || "—";
   };
+  const columns: Column<Alarm>[] = [
+    { id: "sev", header: "Severity", sort: (a) => SEV_RANK[a.severity] ?? 9, cell: (a) => <SevBadge s={a.severity} /> },
+    {
+      id: "alarm",
+      header: "Alarm",
+      sort: (a) => a.title,
+      cell: (a) => (
+        <span style={{ minWidth: 0, display: "block" }}>
+          <b className="trunc" style={{ display: "block", maxWidth: 360 }} title={a.title}>
+            {a.title}
+          </b>
+          <span className="mono xs faint">{a.subject}</span>
+        </span>
+      ),
+    },
+    { id: "target", header: "Target", sort: (a) => name(a), cell: (a) => <span className="sm">{name(a)}</span> },
+    { id: "value", header: "Value", cell: (a) => <Mono>{value(a)}</Mono> },
+    {
+      id: "state",
+      header: "State",
+      sort: (a) => a.state,
+      cell: (a) => (
+        <span className="row wrap" style={{ gap: 4 }}>
+          <StatusBadge status={a.state} tone={STATE_FTONE[a.state]} />
+          {a.acknowledged_at && a.state === "firing" && <StatusBadge status="acknowledged" />}
+          {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
+        </span>
+      ),
+    },
+    { id: "since", header: "Since", sort: (a) => -a.fired_at, cell: (a) => <span className="sm" title={time(a.fired_at)}>{ago(a.fired_at)}</span> },
+    {
+      id: "act",
+      header: "",
+      label: "Actions",
+      right: true,
+      cell: (a) =>
+        a.state === "firing" ? (
+          <span className="row" style={{ gap: 4, justifyContent: "flex-end" }} onClick={(e) => e.stopPropagation()}>
+            {!a.acknowledged_at && (
+              <button type="button" className="btn sm" disabled={ack.isPending} onClick={() => ack.mutate({ id: a.id, note: "" }, { onSuccess: () => toast("Acknowledged"), onError: (e) => toast(errorText(e), "error") })}>
+                Ack
+              </button>
+            )}
+            {!a.silence && (
+              <button type="button" className="vbtn" aria-label={`Silence ${a.title}`} title={can ? "Silence: hold back its notifications" : POLICY_ROLE_HINT} disabled={!can} onClick={() => onSilence(a)}>
+                <BellOff className="i" />
+              </button>
+            )}
+          </span>
+        ) : null,
+    },
+  ];
   return (
-    <Panel title="Alarms" actions={<Switch checked={active} onChange={setActive} label="Firing only" />}>
-      {q.isLoading ? (
-        <Skeleton rows={3} />
-      ) : q.isError ? (
-        <ErrorNote error={q.error} />
-      ) : (q.data ?? []).length === 0 ? (
-        <Empty icon={<Siren className="size-5" />} title={active ? "Nothing is firing" : "No alarms yet"}>
+    <DataTable
+      rows={q.data}
+      rowKey={(a) => a.id}
+      columns={columns}
+      noun="alarms"
+      storageKey="alarms"
+      sort="sev"
+      loading={q.isLoading}
+      error={q.error}
+      text={(a) => `${a.title} ${a.subject} ${name(a)}`}
+      placeholder="Search alarms, subjects, targets…"
+      quick={{ get: (a) => a.state, tone: (s) => STATE_FTONE[s as AlarmState] ?? "" }}
+      facets={[
+        { label: "Severity", get: (a) => a.severity },
+        { label: "Target", get: (a) => name(a) },
+      ]}
+      onRow={(a) => onOpen(a.id)}
+      empty={
+        <FEmpty icon={<Siren className="i" />} title="No alarms yet">
           Alarms appear here when a rule's condition holds.
-        </Empty>
-      ) : (
-        <Table head={["State", "Severity", "Alarm", "Resource", "Value", "Fired", ""]}>
-          {(q.data ?? []).map((a) => (
-            <tr key={a.id} {...rowOpen(() => onOpen(a.id), "cursor-pointer hover:bg-panel-2")}>
-              <Td>
-                <Badge tone={STATE_TONE[a.state]}>{a.state}</Badge>
-                {a.acknowledged_at && a.state === "firing" && <Badge tone="muted">acknowledged</Badge>}
-                {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
-              </Td>
-              <Td>
-                <Badge tone={SEV_TONE[a.severity]}>{a.severity}</Badge>
-              </Td>
-              <Td className="font-medium">
-                {/* The row opens on click; this button makes it reachable by keyboard. */}
-                <button type="button" className="rounded text-left hover:underline" onClick={() => onOpen(a.id)}>
-                  {a.title}
-                </button>
-              </Td>
-              <Td>{name(a)}</Td>
-              <Td>
-                <Mono>{value(a)}</Mono>
-              </Td>
-              <Td className="text-xs text-muted" title={time(a.fired_at)}>
-                {ago(a.fired_at)}
-              </Td>
-              <Td className="text-right" onClick={(e) => e.stopPropagation()}>
-                {a.state === "firing" && !a.silence && (
-                  <IconButton label={can ? `Silence ${a.title}` : POLICY_ROLE_HINT} title={can ? "Silence: hold back its notifications" : POLICY_ROLE_HINT} disabled={!can} onClick={() => onSilence(a)}>
-                    <BellOff className="size-4" />
-                  </IconButton>
-                )}
-              </Td>
-            </tr>
-          ))}
-        </Table>
-      )}
-    </Panel>
+        </FEmpty>
+      }
+    />
   );
 }
 
@@ -158,33 +282,35 @@ function AlarmNotifications({ alarmId }: { alarmId: string }) {
   const list = q.data ?? [];
   return (
     <div>
-      <h3 className="mb-2 text-xs font-semibold text-muted uppercase">Notifications</h3>
+      <h3 className="mb mt">Notifications</h3>
       {q.isLoading ? (
         <Skeleton rows={2} />
       ) : q.isError ? (
         <ErrorNote error={q.error} />
       ) : list.length === 0 ? (
-        <p className="text-sm-dense text-muted">No message was sent for this alarm. A policy that matches an alarm sends one to its channels.</p>
+        <p className="sm muted">No message was sent for this alarm. A policy that matches an alarm sends one to its channels.</p>
       ) : (
-        <ul className="divide-y divide-line rounded-md border border-line text-sm-dense">
+        <div className="col" style={{ gap: 0 }}>
           {list.map((d) => (
-            <li key={d.id} className="flex min-w-0 items-center gap-2 px-3 py-1.5">
+            <div key={d.id} className="row" style={{ padding: "5px 0", gap: 8, minWidth: 0 }}>
               <DeliveryBadge status={d.status} />
-              <span className="shrink-0">{eventLabel(d)}</span>
-              <span className="min-w-0 flex-1 truncate text-muted" title={`${d.channel_name ?? d.channel_id}${d.policy_name ? ` · ${d.policy_name}` : ""}`}>
+              <span className="sm">{eventLabel(d)}</span>
+              <span className="grow trunc sm muted" title={`${d.channel_name ?? d.channel_id}${d.policy_name ? ` · ${d.policy_name}` : ""}`}>
                 → {d.channel_name ?? short(d.channel_id)}
                 {d.status === "cancelled" && d.detail ? ` · ${d.detail}` : d.status === "failed" ? ` · ${lastResult(d)}` : ""}
               </span>
-              <span className="shrink-0 text-xs text-muted" title={time(d.created_at)}>
+              <span className="xs faint" title={time(d.created_at)}>
                 {ago(d.created_at)}
               </span>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
 }
+
+const EVENT_TONE: Record<string, string> = { fired: "bad", acknowledged: "warn", unacknowledged: "", resolved: "ok", ended: "", note: "" };
 
 function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; onClose: () => void; onSilence: (a: Alarm) => void; onOpenSilence: (id: string) => void }) {
   const can = useNotificationRights().policies;
@@ -195,89 +321,90 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
   const [text, setText] = useState("");
   const a = q.data;
   const run = (p: Promise<unknown>, done: string) =>
-    p.then(() => {
-      toast(done);
-      setText("");
-    }, (e) => toast(errorText(e), "error"));
+    p.then(
+      () => {
+        toast(done);
+        setText("");
+      },
+      (e) => toast(errorText(e), "error"),
+    );
+  const footer =
+    a && a.state === "firing" ? (
+      <>
+        {!a.silence && (
+          <button type="button" className="btn" disabled={!can} title={can ? "Hold back this alarm's notifications for a while" : POLICY_ROLE_HINT} onClick={() => onSilence(a)}>
+            <BellOff className="i" />
+            Silence
+          </button>
+        )}
+        {a.acknowledged_at ? (
+          <button type="button" className="btn" disabled={ack.isPending} onClick={() => run(ack.mutateAsync({ id: a.id, note: "", undo: true }), "Acknowledgement removed")}>
+            Unacknowledge
+          </button>
+        ) : (
+          <button type="button" className="btn pri" disabled={ack.isPending} onClick={() => run(ack.mutateAsync({ id: a.id, note: text }), "Acknowledged")}>
+            <Check className="i" />
+            Acknowledge
+          </button>
+        )}
+      </>
+    ) : undefined;
   return (
-    <Drawer open onOpenChange={(o) => !o && onClose()} title={a?.title ?? "Alarm"}>
+    <Drawer open onOpenChange={(o) => !o && onClose()} title={a?.title ?? "Alarm"} sub="Alarm" footer={footer}>
       {q.isError ? (
         <ErrorNote error={q.error} />
       ) : !a ? (
         <Skeleton rows={4} />
       ) : (
-        <div className="space-y-4 p-4">
-          <div className="flex flex-wrap gap-2">
-            <Badge tone={STATE_TONE[a.state]}>{a.state}</Badge>
-            <Badge tone={SEV_TONE[a.severity]}>{a.severity}</Badge>
-            {a.acknowledged_at && <Badge tone="muted">acknowledged {ago(a.acknowledged_at)}</Badge>}
+        <div>
+          <div className="row wrap mb" style={{ gap: 6 }}>
+            <SevBadge s={a.severity} />
+            <StatusBadge status={a.state} tone={STATE_FTONE[a.state]} />
+            {a.acknowledged_at && <StatusBadge status="acknowledged" label={`acknowledged ${ago(a.acknowledged_at)}`} />}
             {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
           </div>
           {a.silence?.reason && (
-            <p className="rounded-md bg-panel-2 px-3 py-2 text-xs text-muted">
-              Notifications are held back until {time(a.silence.until)}: <span className="text-fg">{a.silence.reason}</span>
+            <p className="hint">
+              Notifications are held back until {time(a.silence.until)}: <b>{a.silence.reason}</b>
             </p>
           )}
-          <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-sm-dense">
-            <dt className="text-muted">Subject</dt>
-            <dd>
-              <Mono>{a.subject}</Mono>
-            </dd>
-            <dt className="text-muted">Value</dt>
-            <dd>
-              <Mono>{value(a)}</Mono>
-            </dd>
-            <dt className="text-muted">Fired</dt>
-            <dd><span title={time(a.fired_at)}>{ago(a.fired_at)}</span></dd>
+          <dl className="dl mb">
+            <dt>Subject</dt>
+            <dd className="mono">{a.subject}</dd>
+            <dt>Value</dt>
+            <dd className="mono">{value(a)}</dd>
+            <dt>Fired</dt>
+            <dd title={time(a.fired_at)}>{ago(a.fired_at)}</dd>
             {a.resolved_at && (
               <>
-                <dt className="text-muted">{a.state === "ended" ? "Ended" : "Resolved"}</dt>
-                <dd>
-                  <span title={time(a.resolved_at)}>{ago(a.resolved_at)}</span>
+                <dt>{a.state === "ended" ? "Ended" : "Resolved"}</dt>
+                <dd title={time(a.resolved_at)}>
+                  {ago(a.resolved_at)}
                   {a.end_reason && ` (${a.end_reason})`}
                 </dd>
               </>
             )}
           </dl>
-          {a.state === "firing" && (
-            <div className="flex gap-2">
-              {a.acknowledged_at ? (
-                <Button variant="ghost" disabled={ack.isPending} onClick={() => run(ack.mutateAsync({ id: a.id, note: "", undo: true }), "Acknowledgement removed")}>
-                  <BellOff className="size-4" /> Unacknowledge
-                </Button>
-              ) : (
-                <Button variant="primary" disabled={ack.isPending} onClick={() => run(ack.mutateAsync({ id: a.id, note: text }), "Acknowledged")}>
-                  <Check className="size-4" /> Acknowledge
-                </Button>
-              )}
-              {!a.silence && (
-                <span title={can ? "Hold back this alarm's notifications for a while" : POLICY_ROLE_HINT}>
-                  <Button disabled={!can} onClick={() => onSilence(a)}>
-                    <BellOff className="size-4" /> Silence
-                  </Button>
-                </span>
-              )}
-            </div>
-          )}
+          <h3 className="mb">Timeline</h3>
+          <div className="timeline">
+            {(Array.isArray(a.events) ? a.events : []).map((e, i) => (
+              <div key={i} className={`ev2 ${EVENT_TONE[e.kind] ?? ""}`}>
+                <b>{e.kind}</b>
+                <div className="sm muted">
+                  <span title={time(e.at)}>{ago(e.at)}</span>
+                  {e.actor && ` · ${e.actor}`}
+                </div>
+                {e.detail?.note && <p className="sm" style={{ whiteSpace: "pre-wrap", margin: "2px 0 0" }}>{e.detail.note}</p>}
+                {e.detail?.reason && <p className="sm muted" style={{ margin: "2px 0 0" }}>{e.detail.reason}</p>}
+              </div>
+            ))}
+          </div>
           <Field label="Note">
             <TextArea rows={3} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} />
           </Field>
-          <Button disabled={!text.trim() || note.isPending} onClick={() => run(note.mutateAsync({ id: a.id, note: text }), "Note added")}>
+          <button type="button" className="btn sm mt" disabled={!text.trim() || note.isPending} onClick={() => run(note.mutateAsync({ id: a.id, note: text }), "Note added")}>
             Add note
-          </Button>
-          <div>
-            <h3 className="mb-2 text-xs font-semibold text-muted uppercase">Timeline</h3>
-            <ol className="space-y-2 text-sm-dense">
-              {(a.events ?? []).map((e, i) => (
-                <li key={i} className="border-l-2 border-line pl-3">
-                  <span className="font-medium">{e.kind}</span> <span className="text-xs text-muted"><span title={time(e.at)}>{ago(e.at)}</span></span>
-                  {e.actor && <span className="text-xs text-muted"> · {e.actor}</span>}
-                  {e.detail?.note && <p className="whitespace-pre-wrap">{e.detail.note}</p>}
-                  {e.detail?.reason && <p className="text-muted">{e.detail.reason}</p>}
-                </li>
-              ))}
-            </ol>
-          </div>
+          </button>
           <AlarmNotifications alarmId={a.id} />
         </div>
       )}
@@ -288,58 +415,102 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
 function RulesTab() {
   const q = useAlertRules();
   const del = useDeleteRule();
+  const save = useSaveRule();
   const toast = useToast();
   const [edit, setEdit] = useState<AlertRule | "new" | null>(null);
   const [deleting, setDeleting] = useState<AlertRule | null>(null);
+  const columns: Column<AlertRule>[] = [
+    {
+      id: "on",
+      header: "On",
+      width: "52px",
+      cell: (r) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          <Switch
+            checked={r.enabled}
+            disabled={save.isPending}
+            label=""
+            title={r.enabled ? "Enabled: click to turn the rule off" : "Disabled: click to turn the rule on"}
+            onChange={(on) =>
+              save.mutate(
+                { id: r.id, rule: { name: r.name, description: r.description, enabled: on, severity: r.severity, scope: r.scope, subject: r.subject, spec: r.spec } },
+                { onSuccess: () => toast(on ? `${r.name} enabled` : `${r.name} disabled`), onError: (e) => toast(errorText(e), "error") },
+              )
+            }
+          />
+        </span>
+      ),
+    },
+    {
+      id: "rule",
+      header: "Rule",
+      sort: (r) => r.name,
+      cell: (r) => (
+        <span style={{ display: "block", minWidth: 0 }}>
+          <b className="trunc" style={{ display: "block", maxWidth: 320 }} title={r.name}>
+            {r.name}
+          </b>
+          {r.description && <span className="xs faint trunc" style={{ display: "block", maxWidth: 320 }}>{r.description}</span>}
+        </span>
+      ),
+    },
+    { id: "subject", header: "Subject", sort: (r) => r.subject, cell: (r) => <span className="mono sm">{r.subject}</span> },
+    { id: "scope", header: "Applies to", cell: (r) => <span className="sm">{r.scope?.kind ?? "—"}{r.scope?.ids?.length ? ` · ${r.scope.ids.length}` : " · all"}</span> },
+    { id: "sev", header: "Severity", sort: (r) => SEV_RANK[r.severity] ?? 9, cell: (r) => <SevBadge s={r.severity} /> },
+    { id: "rev", header: "Revision", hidden: true, right: true, cell: (r) => <span className="mono xs">{r.revision}</span> },
+    {
+      id: "act",
+      header: "",
+      label: "Actions",
+      right: true,
+      cell: (r) => (
+        <span className="row" style={{ gap: 2, justifyContent: "flex-end" }} onClick={(e) => e.stopPropagation()}>
+          <button type="button" className="vbtn" aria-label={`Edit ${r.name}`} onClick={() => setEdit(r)}>
+            <Pencil className="i" />
+          </button>
+          <button type="button" className="vbtn del" aria-label={`Delete ${r.name}`} onClick={() => setDeleting(r)}>
+            <Trash2 className="i" />
+          </button>
+        </span>
+      ),
+    },
+  ];
   return (
-    <Panel
-      title="Rules"
-      description="A rule watches one subject on the nodes, services, databases or certificates in its scope and opens an alarm while its condition holds. Start from a template with New rule."
-      actions={
-        <Button variant="primary" onClick={() => setEdit("new")}>
-          <Plus className="size-4" /> New rule
-        </Button>
-      }
-    >
-      {q.isLoading ? (
-        <Skeleton rows={3} />
-      ) : q.isError ? (
-        <ErrorNote error={q.error} />
-      ) : (q.data ?? []).length === 0 ? (
-        <Empty icon={<Siren className="size-5" />} title="No rules yet">
-          For example: alert when a node goes offline.
-        </Empty>
-      ) : (
-        <Table head={["Name", "Severity", "Subject", "Enabled", "Revision", ""]}>
-          {(q.data ?? []).map((r) => (
-            <tr key={r.id}>
-              <Td className="font-medium">{r.name}</Td>
-              <Td>
-                <Badge tone={SEV_TONE[r.severity]}>{r.severity}</Badge>
-              </Td>
-              <Td>
-                <Mono>{r.subject}</Mono>
-              </Td>
-              <Td>{r.enabled ? "yes" : "no"}</Td>
-              <Td>{r.revision}</Td>
-              <Td className="text-right whitespace-nowrap">
-                <IconButton label="Edit" onClick={() => setEdit(r)}>
-                  <Pencil className="size-4" />
-                </IconButton>
-                <IconButton label="Delete" onClick={() => setDeleting(r)}>
-                  <Trash2 className="size-4" />
-                </IconButton>
-              </Td>
-            </tr>
-          ))}
-        </Table>
-      )}
+    <>
+      <DataTable
+        rows={q.data}
+        rowKey={(r) => r.id}
+        columns={columns}
+        noun="rules"
+        storageKey="alert-rules"
+        loading={q.isLoading}
+        error={q.error}
+        text={(r) => `${r.name} ${r.subject} ${r.description}`}
+        placeholder="Search rules and subjects…"
+        quick={{ get: (r) => r.severity, tone: (s) => SEV_FTONE[s as Severity] ?? "" }}
+        facets={[
+          { label: "Enabled", get: (r) => (r.enabled ? "yes" : "no") },
+          { label: "Applies to", get: (r) => r.scope?.kind },
+        ]}
+        onRow={(r) => setEdit(r)}
+        actions={
+          <button type="button" className="btn sm pri" onClick={() => setEdit("new")}>
+            <Plus className="i" />
+            <span>Rule</span>
+          </button>
+        }
+        empty={
+          <FEmpty icon={<Siren className="i" />} title="No rules yet" action={<button type="button" className="btn sm pri" onClick={() => setEdit("new")}>New rule</button>}>
+            For example: alert when a node goes offline. Start from a template.
+          </FEmpty>
+        }
+      />
       {edit && <RuleDialog rule={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
       <Confirm
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title="Delete rule"
-        body={`Delete the rule "${deleting?.name ?? ""}"? Its alarms stay as history.`}
+        body={`Delete the rule "${deleting?.name ?? ""}"? It stops raising alarms; its alarms stay as history.`}
         confirmLabel="Delete"
         busy={del.isPending}
         onConfirm={() => {
@@ -353,6 +524,6 @@ function RulesTab() {
           );
         }}
       />
-    </Panel>
+    </>
   );
 }

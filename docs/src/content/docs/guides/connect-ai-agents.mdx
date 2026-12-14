@@ -213,7 +213,7 @@ token. See [How approvals work](/docs/concepts/mcp-connectors/#how-approvals-wor
   `forge_list_nodes`. Ask it to list your nodes.
 - Go to **Profile → Tokens & API keys** → **Connected apps**. The connection appears with
   its **App**, **Mode**, **Connected**, **Last used** and **Status**.
-- **Operations → Audit log** shows `connector.approve` with the connector's name, redirect
+- **Observe → Audit log** shows `connector.approve` with the connector's name, redirect
   host and mode. Changes the agent makes in **Auto** mode show your user as
   the actor and a `via` field that names the connector, its connection and
   its mode.
@@ -226,7 +226,7 @@ the approval id and a link to `https://<forge-host>/approvals?id=<approval-id>`.
 You have 15 minutes to decide.
 
 1. Open the link, which opens the request directly, or select **Approvals**
-   under **Administration** in the sidebar. The count next to
+   under **Admin** in the sidebar. The count next to
    it shows how many requests wait for you. **Waiting for you** lists your
    pending requests; **Recent** lists decided and expired ones.
 2. Select a request. Check:
@@ -255,7 +255,7 @@ argument before you approve.
   the error. **Recent** lists it as executed or failed.
 - Ask the agent for the outcome. It calls `forge_approval_status` and gets
   `executed` with the result, or `failed`, `denied` or `expired`.
-- **Operations → Audit log** shows `mcp.approval.request` when the agent asked,
+- **Observe → Audit log** shows `mcp.approval.request` when the agent asked,
   `mcp.approval.decide` when you decided, and the change itself with your
   user as actor and a `via` field that names the approval and the
   connector.

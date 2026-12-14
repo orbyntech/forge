@@ -46,7 +46,16 @@ pub async fn clusters(g: &Global, cmd: ClustersCmd) -> Result<()> {
     match cmd {
         ClustersCmd::List { paging } => {
             let v = api.get("/api/v1/clusters").await?;
-            let cols: &[Col] = &[("ID", "/id"), ("NAME", "/name"), ("ABBR", "/abbr"), ("DESCRIPTION", "/description")];
+            let cols: &[Col] = &[
+                ("ID", "/id"),
+                ("NAME", "/name"),
+                ("ABBR", "/abbr"),
+                ("REGION", "/region"),
+                ("NODES", "/node_count"),
+                ("ENVIRONMENTS", "/environment_count"),
+                ("SERVICES", "/service_count"),
+                ("DESCRIPTION", "/description"),
+            ];
             out::list_value(g.output, v, "", Some(cols), paging);
             Ok(())
         }

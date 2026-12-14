@@ -889,7 +889,7 @@ field schema and is checked by the server only.
 
 The spec covers the whole endpoint: its `placement`, the default rule's
 `kind`, path `rules`, `redirects`, `cache`, `gzip` and `access`, as in the
-[endpoint editor](/docs/guides/ingress/#edit-an-endpoint). Unknown fields are
+[endpoint editor](/docs/guides/ingress/#edit-a-route). Unknown fields are
 refused. Edges whose agent is older than the server refuse the newer fields
 when you apply.
 

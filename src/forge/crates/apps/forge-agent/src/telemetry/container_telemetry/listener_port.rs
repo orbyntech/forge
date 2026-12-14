@@ -23,13 +23,7 @@ impl Collector {
         let first = last.is_none_or(|(at_gw, _)| at_gw != gateway);
 
         // The Seq/OTLP listener, and the syslog and GELF receivers (D-188).
-        let ports = [
-            ("tcp", crate::telemetry::log_listener::PORT),
-            ("tcp", crate::telemetry::node_receivers::SYSLOG_PORT),
-            ("udp", crate::telemetry::node_receivers::SYSLOG_PORT),
-            ("tcp", crate::telemetry::node_receivers::GELF_PORT),
-            ("udp", crate::telemetry::node_receivers::GELF_PORT),
-        ];
+        let ports = forge_core::reserved_ports::AGENT_RESERVED_PORTS.map(|r| (r.protocol.as_str(), r.port));
 
         for (proto, port) in ports {
             match crate::fabric::host_firewall::allow_to(&bridge, proto, port).await {

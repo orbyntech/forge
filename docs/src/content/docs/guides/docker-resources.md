@@ -88,7 +88,7 @@ connected or disconnected here, and `forge.*` labels are reserved.
 ## Verify
 
 - After a create or remove, the list refreshes and shows the change.
-- After a pull, push or prune, the job in **Operations → Jobs** shows
+- After a pull, push or prune, the job in **Observe → Jobs** shows
   `succeeded`, and the **Disk** tab shows the new totals.
 - The **Events** tab lists the operation, for example `image pull` or
   `volume destroy`.

@@ -134,6 +134,10 @@ pub enum Action {
     JobCreate,
     #[serde(rename = "job.cancel")]
     JobCancel,
+    /// Re-submit a failed or cancelled job with the same kind and input.
+    /// The new job is also authorized like a fresh submission of its kind.
+    #[serde(rename = "job.retry")]
+    JobRetry,
     #[serde(rename = "plugin.manage")]
     PluginManage,
     #[serde(rename = "plugin.invoke")]
@@ -233,7 +237,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 54] = [
+    pub const ALL: [Action; 55] = [
         Action::View,
         Action::AuditRead,
         Action::WorkspaceCreate,
@@ -258,6 +262,7 @@ impl Action {
         Action::ProxyManage,
         Action::JobCreate,
         Action::JobCancel,
+        Action::JobRetry,
         Action::PluginManage,
         Action::PluginInvoke,
         Action::HealthView,
@@ -317,6 +322,7 @@ impl Action {
             Action::ProxyManage => "proxy.manage",
             Action::JobCreate => "job.create",
             Action::JobCancel => "job.cancel",
+            Action::JobRetry => "job.retry",
             Action::PluginManage => "plugin.manage",
             Action::PluginInvoke => "plugin.invoke",
             Action::HealthView => "health.view",

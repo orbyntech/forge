@@ -38,7 +38,7 @@ port. Keep your own copy somewhere safe if you need it later.
 
 ## Create a channel
 
-1. Open **Operations → Alerts** and select **Channels**.
+1. Open **Observe → Alerts** and select **Channels**.
 2. Select **New channel**.
 3. Enter a **Name**, for example `Ops webhook`.
 4. Choose the **Kind**: **Webhook** to receive Forge's JSON payload, or
@@ -47,7 +47,7 @@ port. Keep your own copy somewhere safe if you need it later.
 6. Optional, **Webhook** only: turn on **Sign requests** and choose the
    **Signing secret**, a credential vault item whose password signs each
    message. Create the item first under
-   **Administration → Credential vault** (see
+   **Admin → Secrets & registries** (see
    [Credential vault](/docs/guides/credential-vault/)) and give the same password
    to the receiver. Use a random password of at least 16 bytes; Forge refuses
    a shorter one.
