@@ -23,6 +23,7 @@ import { useForm } from "../lib/useForm";
 import { useCrumbs } from "../app/crumbs";
 import { Card, PageHead, TabBar } from "../components/ui/forge";
 import { TokenConsole } from "../components/Console";
+import { PendingTokens } from "../components/onboarding/PendingTokens";
 import { JobDetail } from "../components/JobsDrawer";
 import { type AssistedForm, CredentialHandling, HostKeyStep, HostStep, LoginStep, MfaRequired } from "../components/onboarding/AssistedSteps";
 import { DEFAULT_ACCOUNT, Placement, StepHeading, type TerminalAccount, TerminalAccountFields, accountName } from "../components/onboarding/parts";
@@ -374,6 +375,7 @@ function Manual({ initialCluster }: { initialCluster: string }) {
           )}
         </section>
       )}
+      <PendingTokens />
     </div>
   );
 }

@@ -221,7 +221,6 @@ async fn env() -> Env {
         cluster_id: Some(cluster.id),
         name: "prod".into(),
         protected: false,
-        auto_deploy: false,
         created_at: Timestamp(1),
     };
     store.create_environment(&ns).await.unwrap();

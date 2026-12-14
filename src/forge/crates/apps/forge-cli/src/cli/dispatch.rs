@@ -112,9 +112,8 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
             )
             .await
         }
-        Cmd::Command { server, kind, name } => {
-            nodes::nodes(g, nodes::NodesCmd::Command { node: server, kind, name, no_wait: false, timeout_secs: 25 })
-                .await
+        Cmd::Command { node, kind, name } => {
+            nodes::nodes(g, nodes::NodesCmd::Command { node, kind, name, no_wait: false, timeout_secs: 25 }).await
         }
     }
 }

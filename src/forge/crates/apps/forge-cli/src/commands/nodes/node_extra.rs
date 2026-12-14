@@ -16,8 +16,12 @@ use super::*;
 
 #[derive(Subcommand, Debug)]
 pub enum NodeExtraCmd {
-    /// Create a one-time enrollment token for a new node; printed once.
+    /// Create a one-time enrollment token for a new node (printed once), or
+    /// list and revoke unused ones.
+    #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
     EnrollToken {
+        #[command(subcommand)]
+        action: Option<super::EnrollTokenCmd>,
         /// Cluster the node joins (id or name).
         #[arg(long)]
         cluster: Option<String>,
@@ -196,6 +200,7 @@ pub(crate) fn window(hours: u32) -> String {
 pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
     let cmd = match cmd {
         NodeExtraCmd::Metrics { node } => return metrics(g, node).await,
+        NodeExtraCmd::EnrollToken { action: Some(a), .. } => return super::enroll_tokens(g, a).await,
         NodeExtraCmd::Health { node, prefix, history, limit } => return health(g, node, prefix, history, limit).await,
         NodeExtraCmd::Terminal { node, login } => return crate::commands::sessions::terminal(g, &node, login).await,
         NodeExtraCmd::Exec { node, login, shell, propagate_exit_code, argv } => {
@@ -208,7 +213,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
     let mut api = connect(g, &t).await?;
 
     match cmd {
-        NodeExtraCmd::EnrollToken { cluster, hostname, ttl_minutes } => {
+        NodeExtraCmd::EnrollToken { action: _, cluster, hostname, ttl_minutes } => {
             let cid = match cluster {
                 Some(c) => Some(cluster_id(&mut api, &c).await?),
                 None => None,

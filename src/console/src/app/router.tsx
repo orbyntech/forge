@@ -147,7 +147,7 @@ const clusters = createRoute({
   component: lazyRouteComponent(() => import("../pages/Clusters"), "Clusters"),
 });
 // `overview` is the old name of `topology` (kept so old links open).
-export const CLUSTER_TABS = ["topology", "nodes", "services", "network", "containers", "swarm", "migrate", "settings", "overview"] as const;
+export const CLUSTER_TABS = ["topology", "groups", "nodes", "services", "scheduling", "network", "containers", "swarm", "migrate", "settings", "overview"] as const;
 export type ClusterTab = (typeof CLUSTER_TABS)[number];
 /** Sub-sections of a cluster's Swarm tab (`?section=`). */
 export const SWARM_SECTIONS = ["overview", "nodes", "stacks", "objects", "networks", "volumes"] as const;

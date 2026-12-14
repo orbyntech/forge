@@ -8,21 +8,35 @@ use serde_json::json;
 use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
 use crate::out::Format;
-use crate::{Global, connect, creds, ctx, login, target};
+use crate::{Global, connect, creds, ctx, login, password_login, target};
 
 use crate::support::*;
 
 #[derive(Subcommand, Debug)]
 pub enum AuthCmd {
-    /// Sign in with your browser (password, MFA, passkeys and SSO happen there).
+    /// Sign in with your browser (password, MFA, passkeys and SSO happen
+    /// there), from another device, or with a password on standard input.
     Login {
         /// How long to wait for the sign-in.
         #[arg(long, default_value_t = 600)]
         timeout_secs: u64,
         /// Sign in from another device: print a URL and a code to approve in
         /// the console (for SSH sessions and machines without a browser).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "username")]
         device: bool,
+        /// Sign in headless as this user (username or email); needs
+        /// --password-stdin.
+        #[arg(long, requires = "password_stdin")]
+        username: Option<String>,
+        /// Read the password from the first line of standard input (scripts).
+        #[arg(long, requires = "username")]
+        password_stdin: bool,
+        /// One-time code from the authenticator app, for an account with MFA.
+        #[arg(long, requires = "password_stdin", conflicts_with = "totp_stdin")]
+        totp: Option<String>,
+        /// Read the one-time code from the second line of standard input.
+        #[arg(long, requires = "password_stdin")]
+        totp_stdin: bool,
     },
     /// Verify a one-time code so this session may run MFA-protected actions.
     StepUp {
@@ -39,6 +53,32 @@ pub enum AuthCmd {
     /// Your browser and app sessions on the server: list them, or sign one out.
     #[command(subcommand)]
     Sessions(crate::commands::auth_sessions::AuthSessionsCmd),
+}
+
+/// The password (and code) for `--password-stdin` from standard input,
+/// which must be a pipe or a file: typed on a terminal it would echo.
+fn read_password_login(
+    username: String,
+    totp: Option<String>,
+    totp_stdin: bool,
+) -> Result<password_login::Credentials> {
+    use std::io::IsTerminal;
+
+    if username.trim().is_empty() {
+        return Err(CliError::usage("--username is empty"));
+    }
+
+    let stdin = std::io::stdin();
+
+    if stdin.is_terminal() {
+        return Err(CliError::usage(
+            "--password-stdin reads a pipe or a file, not a terminal: `forge auth login --username <user> --password-stdin < password-file`; to type it, use `forge auth login`",
+        ));
+    }
+
+    let (password, totp) = password_login::read_secrets(&mut stdin.lock(), totp_stdin, totp)?;
+
+    Ok(password_login::Credentials { username, password, totp })
 }
 
 pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
@@ -63,9 +103,12 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
             let v = api.step_up(&code).await?;
             show(g, &v, None)
         }
-        AuthCmd::Login { timeout_secs, device } => {
-            if g.non_interactive {
-                return Err(CliError::usage("interactive sign-in is disabled by --non-interactive; use FORGE_TOKEN"));
+        AuthCmd::Login { timeout_secs, device, username, password_stdin: _, totp, totp_stdin } => {
+            // Password sign-in reads standard input and needs no person.
+            if g.non_interactive && username.is_none() {
+                return Err(CliError::usage(
+                    "interactive sign-in is disabled by --non-interactive; use FORGE_TOKEN or --username with --password-stdin",
+                ));
             }
 
             let t = target(g)?;
@@ -75,7 +118,10 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
                 .ok_or_else(|| CliError::usage("sign-in needs a context: forge contexts add <name> --server <url>"))?;
             let timeout = Duration::from_secs(timeout_secs);
 
-            let tokens = if device {
+            let tokens = if let Some(username) = username {
+                let creds = read_password_login(username, totp, totp_stdin)?;
+                password_login::password(&t.server, t.ca_file.as_deref(), &creds).await?
+            } else if device {
                 login::device(&t.server, t.ca_file.as_deref(), timeout).await?
             } else {
                 login::browser(&t.server, t.ca_file.as_deref(), timeout).await?

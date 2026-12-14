@@ -41,6 +41,7 @@ pub mod ports;
 pub mod public_address;
 pub mod registries;
 pub mod remote;
+pub mod reserved_ports;
 pub mod sign_in;
 pub mod silences;
 pub mod spool;

@@ -47,24 +47,57 @@ runs in a cluster. For the model behind it, see [Clusters](/docs/concepts/cluste
 The ingress is set up separately, on **Traffic → Ingress** (see
 [Ingress](/docs/guides/ingress/#set-up-a-cluster-edge-group)).
 
-Click a cluster's row on **Clusters** to open its page. Its tabs:
+Click a cluster's row on **Clusters** to open its page. The header has
+**Add node** and **Upgrade agents**, which updates the outdated agents of the
+cluster's nodes after a confirmation that names them. It is disabled, with the
+reason in its tooltip, when every agent is current. The **CPU** and **Memory**
+cards show the cluster's average over the last 24 hours. Its tabs:
 
 | Tab | Shows |
 | --- | --- |
-| **Topology** | The cluster's nodes and the services placed on them |
-| **Nodes** | The cluster's nodes |
-| **Services** | The services in the cluster's environments |
-| **Networking** | The cluster network ([Cluster network](/docs/guides/cluster-network/)) and **Node connectivity**, the latest probe from each node |
-| **Containers** | Every Docker container on the cluster's nodes |
+| **Topology** | One column per node group, each node with its status, CPU and the service replicas on it (`web #2` is the second replica of `web`) |
+| **Node groups** | One card per group: its tags, nodes with CPU, services with their replica count, total cores and memory, and **Drain** for every node in the group |
+| **Nodes** | The cluster's nodes, nested by group, with CPU, memory, disk, tags and replicas |
+| **Services** | The services in the cluster's environments, nested by project and environment |
+| **Scheduling** | How the cluster places services, and the CPU, replicas and capacity of each group. Read-only |
+| **Networking** | **Group connectivity** (switch to **Nodes** for node by node), the latest probe from each node; **Environment networks**; and the cluster network ([Cluster network](/docs/guides/cluster-network/)) |
+| **Containers** | Every Docker container on the cluster's nodes, nested by node, with logs, shell, restart and **Adopt** |
 | **Swarm** | The swarm (Swarm clusters only) |
 | **Migrate** | **Convert to Swarm** for a native cluster (see [Run Docker Swarm](/docs/guides/docker-swarm/)) |
-| **Settings** | Name, region, description, badge, environment, tags and **Delete cluster** |
+| **Settings** | Name, region, description, badge, environment, tags, the agent update window and **Delete cluster** |
 
-The **Clusters** list shows each cluster's mode, region, nodes, environments
-and services; filter it by **Mode** and **Region**. The node count opens
+The **Clusters** list shows each cluster's mode, region, nodes, environments,
+services and node groups, with a health dot per node; filter it by **Mode**
+and **Region**. The node count opens
 **Nodes** filtered to the cluster (`/nodes?cluster=<cluster-id>`), and
 `/services?cluster=<cluster-id>` and `/ingress?cluster=<cluster-id>` do the
 same for services and ingress.
+
+## Group a cluster's nodes
+
+A node group is a set of nodes with the same `group:<name>` tag, for example
+`group:app` or `group:edge`. Forge has no separate group object: the cluster
+page groups its nodes by this tag, and nodes without one are listed as
+**Ungrouped** (or **Nodes** when no node has a group). Groups only organise
+the view; each service still runs on the nodes chosen in its placement.
+
+1. Open the node and add the tag `group:<name>` under its tags, or run:
+
+   ```sh
+   forge nodes tags <node-name> --add group:app
+   ```
+
+2. Open the cluster. The node appears in the **app** column on **Topology**
+   and in the **app** card on **Node groups**.
+
+A node is in one group: if it has more than one `group:` tag, the first one
+counts. A group keeps its colour on every page. **Add group** on the **Node
+groups** tab stays disabled, because groups come from the tag.
+
+To take a whole group out of placement, select **Drain** on its card. The
+dialog names the nodes and the services that run on them. Placement then
+skips those nodes, and movable services move to other nodes. Select
+**Undrain** to use them again. You need `node.drain` on each node.
 
 ## Create an environment
 
@@ -145,6 +178,8 @@ the dialog lists them and stays disabled until you move them.
 ## Verify
 
 - The cluster appears on **Infrastructure → Clusters**.
+- A node tagged `group:<name>` appears under that group on the cluster's
+  **Topology** and **Node groups** tabs.
 - A moved environment's page names its new cluster.
 - A moved node is listed on **Nodes** filtered to the new cluster and gets an
   address on the cluster's **Networking** tab.
@@ -157,6 +192,8 @@ the dialog lists them and stays disabled until you move them.
 | **Move node** is refused with an edge message | The node is the old cluster's ingress edge | Move that role to another node first |
 | `403` when moving a node | You lack `server.enroll` on the old or new cluster | Ask for **Operator** on both clusters |
 | **Delete cluster** stays disabled | The cluster still has environments | Move them with **Move to cluster…** |
+| A node is under **Ungrouped** | It has no `group:` tag, or the tag has no name after the colon | Add `group:<name>` to the node's tags |
+| **Upgrade agents** is disabled | Every agent is current, or the outdated ones need a reinstall | Read its tooltip; reinstall from **Forge updates** where needed |
 | A cluster operator cannot deploy to an environment in it | Cluster bindings do not cover environments | Bind the role on the environment, its project or the workspace |
 
 ## Next steps

@@ -1851,7 +1851,7 @@ mismatch.
 | `runtime` | `systemd` or `container` | — (required) | `--runtime` | What runs |
 | `command` | string | `""` | `--command` | One line. Required for a systemd service; for a container it replaces the image's command |
 | `image` | string | `""` | `--image` | Required for a container |
-| `ports` | list of strings | `[]` | `--port` | Container: `[IP:]HOST:CONTAINER[/tcp\|udp]` |
+| `ports` | list of strings | `[]` | `--port` | Container: `[IP:]HOST:CONTAINER[/tcp\|udp]`. Host ports `5341/tcp`, `5514` and `12201` are reserved by the agent and refused ([why](/docs/guides/services/#host-ports-forge-reserves)) |
 | `volumes` | list of strings | `[]` | `--volume` | Container: `HOST_PATH:CONTAINER_PATH[:ro]` (a host folder) or `VOLUME_NAME:CONTAINER_PATH[:ro]` (a named Docker volume, which never needs `stack.privileged`). A folder or file inside `/etc` is allowed only read-only, as a privileged setting. See [Configuration sections](/docs/guides/services/#configuration-sections) for which host paths need `stack.privileged` |
 | `listen_port` | integer, 1 to 65535, or `null` | `null` | `--listen-port` | Native service only: the TCP port it listens on |
 | `restart` | bool | `true` | `--restart` | Restart it when it stops |

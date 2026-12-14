@@ -1,7 +1,7 @@
 //! Changing an environment, promoting another environment's services into
 //! it, and redeploying all of its services.
 //!
-//! * `PATCH /api/v1/environments/{id}`: name, `protected`, `auto_deploy`
+//! * `PATCH /api/v1/environments/{id}`: name and `protected`
 //!   (`workspace.manage`; turning `protected` off also needs an
 //!   MFA-verified session).
 //! * `POST /api/v1/environments/{id}/promote`: the source environment's
@@ -73,7 +73,7 @@ pub async fn update(
     }
 
     let name = req.name.as_deref().map(valid_tenancy_name).transpose()?;
-    let edit = EnvironmentEdit { name, protected: req.protected, auto_deploy: req.auto_deploy };
+    let edit = EnvironmentEdit { name, protected: req.protected };
     let ws = e.workspace_id;
 
     let (e, changes) = match state.environments.update(e, edit).await {

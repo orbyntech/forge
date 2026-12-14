@@ -24,6 +24,7 @@ pub mod deployments;
 pub(crate) mod device;
 mod docker;
 mod docker_resources;
+mod enrollment_tokens;
 mod environments;
 mod events;
 pub(crate) mod fabric;
@@ -198,7 +199,8 @@ pub fn router(state: AppState) -> Router {
         // registry
         .route("/workspace", get(tenancy::current_workspace))
         .route("/tenants", get(tenancy::list_tenants).post(tenancy::create_tenant))
-        .route("/enrollment-tokens", post(servers::create_enrollment_token))
+        .route("/enrollment-tokens", get(enrollment_tokens::list).post(servers::create_enrollment_token))
+        .route("/enrollment-tokens/{id}", delete(enrollment_tokens::revoke))
         .route("/projects", get(projects::list).post(projects::create))
         .route("/projects/{id}", get(projects::get).put(projects::update).delete(projects::delete))
         .route("/environments", get(tenancy::list_environments).post(tenancy::create_environment))

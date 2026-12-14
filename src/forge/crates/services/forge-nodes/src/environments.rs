@@ -1,4 +1,4 @@
-//! Environments of a cluster: reading one, changing its name and flags, and
+//! Environments of a cluster: reading one, changing its name and protection, and
 //! listing its services for a redeploy. The handlers authorize and audit
 //! around these calls; promoting and redeploying run through the workloads
 //! area, which still lives in `forge-server`.
@@ -16,7 +16,6 @@ use serde::Serialize;
 pub struct EnvironmentEdit {
     pub name: Option<String>,
     pub protected: Option<bool>,
-    pub auto_deploy: Option<bool>,
 }
 
 /// A rename, as audited.
@@ -33,8 +32,6 @@ pub struct EnvironmentChanges {
     pub name: Option<NameChange>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protected: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub auto_deploy: Option<bool>,
 }
 
 /// An update that failed, with what it had already saved (a rename before
@@ -75,7 +72,7 @@ impl Environments {
 
     /// Applies `edit` to `env` (as read with [`Environments::get`]) and
     /// returns the environment as saved with what changed. The rename and
-    /// the flags are two writes, not one transaction (compensated by
+    /// the `protected` flag are two writes, not one transaction (compensated by
     /// reporting): a failed flag write after a rename leaves the new name,
     /// which a retry keeps, and the failure carries the rename in
     /// `applied`. `Conflict` when the cluster already has an environment
@@ -95,18 +92,14 @@ impl Environments {
             changes.name = Some(NameChange { from: std::mem::replace(&mut env.name, name.clone()), to: name });
         }
 
-        let flags = (edit.protected.unwrap_or(env.protected), edit.auto_deploy.unwrap_or(env.auto_deploy));
-
-        if flags != (env.protected, env.auto_deploy) {
-            let before = (env.protected, env.auto_deploy);
-            (env.protected, env.auto_deploy) = flags;
+        if let Some(protected) = edit.protected.filter(|p| *p != env.protected) {
+            env.protected = protected;
 
             if let Err(error) = self.tenancy.save_environment_flags(&env).await {
                 return Err(UpdateFailure { applied: changes, error });
             }
 
-            changes.protected = (flags.0 != before.0).then_some(flags.0);
-            changes.auto_deploy = (flags.1 != before.1).then_some(flags.1);
+            changes.protected = Some(protected);
         }
 
         Ok((env, changes))

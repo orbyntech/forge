@@ -19,7 +19,6 @@ async fn seed() -> (Store, tempfile::TempDir, WorkspaceId, EnvironmentId, Server
         project_id: None,
         name: "web".into(),
         protected: false,
-        auto_deploy: false,
         created_at: Timestamp(1),
     };
     s.create_environment(&ns).await.unwrap();

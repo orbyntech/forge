@@ -5,7 +5,7 @@ import { nodeName, type Server } from "../../api/types";
 import { ago } from "../ui";
 
 /** The link from `a` to `b`, else the reverse one. */
-const linkBetween = (links: FleetLink[], a: string, b: string) => links.find((l) => l.from === a && l.to === b) ?? links.find((l) => l.from === b && l.to === a);
+export const linkBetween = (links: FleetLink[], a: string, b: string) => links.find((l) => l.from === a && l.to === b) ?? links.find((l) => l.from === b && l.to === a);
 
 /** A matrix of the given nodes; cells show latency, ✕ for down, — for never probed. */
 export function ConnectivityMatrix({ nodes, links }: { nodes: Server[]; links: FleetLink[] }) {

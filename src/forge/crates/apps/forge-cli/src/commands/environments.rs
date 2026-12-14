@@ -41,7 +41,7 @@ pub enum EnvironmentsCmd {
         #[arg(long)]
         protected: bool,
     },
-    /// Rename an environment, protect or unprotect it, or set its auto-deploy mark.
+    /// Rename an environment, or protect or unprotect it.
     Update {
         /// The environment (id or name).
         environment: String,
@@ -51,9 +51,6 @@ pub enum EnvironmentsCmd {
         /// `true` or `false`. Turning protection off needs a step-up (MFA).
         #[arg(long)]
         protected: Option<bool>,
-        /// `true` or `false`. Stored and shown; nothing deploys on it yet.
-        #[arg(long)]
-        auto_deploy: Option<bool>,
     },
     /// Make an environment's services match another environment's services file.
     Promote {
@@ -93,7 +90,7 @@ pub enum EnvironmentsCmd {
 /// The body of `forge environments update`: only the fields that were given.
 fn update_body(change: UpdateEnvironment) -> Result<Value> {
     if change == UpdateEnvironment::default() {
-        return Err(CliError::usage("pass --name, --protected and/or --auto-deploy"));
+        return Err(CliError::usage("pass --name and/or --protected"));
     }
 
     Ok(serde_json::to_value(change)?)
@@ -208,20 +205,20 @@ pub async fn environments(g: &Global, cmd: EnvironmentsCmd) -> Result<()> {
                 format!("/api/v1/environments?{}", query.join("&"))
             };
 
-            let v = api.get(&path).await?;
-            out::list_value(
+            let mut rows = crate::support::rows_of(api.get(&path).await?);
+            crate::support::lookup::add_cluster_names(&mut api, &mut rows).await;
+            out::list(
                 g.output,
-                v,
-                "",
+                rows,
                 Some(&[
                     ("ID", "/id"),
                     ("NAME", "/name"),
                     ("PROJECT", "/project_id"),
-                    ("CLUSTER", "/cluster_id"),
+                    ("CLUSTER", "/cluster"),
                     ("PROTECTED", "/protected"),
-                    ("AUTO DEPLOY", "/auto_deploy"),
                 ]),
-                paging,
+                paging.into(),
+                out::Total::Rows,
             );
             Ok(())
         }
@@ -236,8 +233,8 @@ pub async fn environments(g: &Global, cmd: EnvironmentsCmd) -> Result<()> {
                 .await?;
             show(g, &v, None)
         }
-        EnvironmentsCmd::Update { environment: env, name, protected, auto_deploy } => {
-            let body = update_body(UpdateEnvironment { name, protected, auto_deploy })?;
+        EnvironmentsCmd::Update { environment: env, name, protected } => {
+            let body = update_body(UpdateEnvironment { name, protected })?;
             let ns = id_of(&environment(&mut api, &env).await?);
             let v = api.call(Method::PATCH, &format!("/api/v1/environments/{}", enc(&ns)), Some(&body)).await?;
             show(g, &v, None)
@@ -283,21 +280,21 @@ mod tests {
 
     #[test]
     fn update_takes_explicit_true_or_false() {
-        let EnvironmentsCmd::Update { environment, name, protected, auto_deploy } =
-            parse(&["forge", "environments", "update", "shop-prod", "--protected", "false", "--auto-deploy", "true"])
+        let EnvironmentsCmd::Update { environment, name, protected } =
+            parse(&["forge", "environments", "update", "shop-prod", "--protected", "false"])
         else {
             panic!("update")
         };
 
-        assert_eq!((environment.as_str(), name, protected, auto_deploy), ("shop-prod", None, Some(false), Some(true)));
+        assert_eq!((environment.as_str(), name, protected), ("shop-prod", None, Some(false)));
         assert!(Cli::try_parse_from(["forge", "environments", "update", "shop-prod", "--protected"]).is_err());
     }
 
     #[test]
     fn update_sends_only_what_was_given() {
-        let body = UpdateEnvironment { auto_deploy: Some(true), ..UpdateEnvironment::default() };
+        let body = UpdateEnvironment { protected: Some(true), ..UpdateEnvironment::default() };
 
-        assert_eq!(update_body(body).ok(), Some(json!({ "auto_deploy": true })));
+        assert_eq!(update_body(body).ok(), Some(json!({ "protected": true })));
         assert_eq!(update_body(UpdateEnvironment::default()).map_err(|e| e.exit).err(), Some(Exit::Usage));
     }
 

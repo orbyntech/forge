@@ -11,11 +11,10 @@
 //! job engine on every step; the node helper re-validates against its own
 //! compiled-in catalog.
 
-use std::collections::BTreeMap;
-
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+pub use forge_api_types::package::InstallRequest;
 use forge_core::model::{Installation, Job};
 use forge_core::{Action, EntityRef, InstallationId, ServerId};
 use forge_nodes::packages::{Packages, RunAs, Started};
@@ -73,16 +72,6 @@ pub async fn list(
     Ok(Json(all.into_iter().zip(allowed).filter_map(|(i, ok)| ok.then_some(i)).collect()))
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct InstallRequest {
-    pub package: String,
-    pub version: String,
-    #[serde(default)]
-    pub params: BTreeMap<String, String>,
-    #[schemars(with = "Vec<String>")]
-    pub server_ids: Vec<ServerId>,
-}
-
 /// Who a package job started by `caller` runs as.
 pub(crate) fn run_as(caller: &Caller) -> RunAs {
     RunAs { principal: caller.principal(), context: caller.ctx() }
@@ -91,7 +80,7 @@ pub(crate) fn run_as(caller: &Caller) -> RunAs {
 pub async fn install(
     State(state): State<NodesState>,
     caller: Caller,
-    Json(req): Json<InstallRequest>,
+    Json(req): Json<forge_api_types::package::InstallRequest>,
 ) -> ApiResult<(StatusCode, Json<Vec<Started>>)> {
     Ok((StatusCode::ACCEPTED, Json(start_install(&state, &caller, req).await?)))
 }

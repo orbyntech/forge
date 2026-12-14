@@ -1,9 +1,10 @@
 // Node › Networks (design/plans/mockups/node.md): the interfaces the agent
 // reports, the cluster mesh address, connectivity to the other nodes, and the
 // node's Docker networks. Host networks as their own entity are not built.
-import { Network, Waypoints } from "lucide-react";
+import { Network } from "lucide-react";
 
 import { isDockerUnavailable, isMissingEndpoint, useDockerNetworks } from "../../api/dockerResources";
+import { useConnectivity, useServers } from "../../api/hooks";
 import { nodeInterfaces } from "../../api/infra";
 import type { Server } from "../../api/types";
 import { leaseOf, useClusterFabric } from "../IpTag";
@@ -13,6 +14,13 @@ import { DataTable } from "../ui/datatable";
 import { Card, FEmpty, Hint } from "../ui/forge";
 import { Connectivity } from "./Connectivity";
 
+/** `2/3 reachable` for one network; `—` without peers on it. */
+function PeerCount({ c, checked }: { c?: { total: number; up: number }; checked: boolean }) {
+  if (!c || !c.total) return <span className="faint">—</span>;
+  if (!checked) return <span className="muted">{c.total} peer{c.total === 1 ? "" : "s"} · not checked</span>;
+  return <span className={c.up < c.total ? "t-warn" : undefined}>{c.up}/{c.total} reachable</span>;
+}
+
 /** Interfaces, mesh address, peers and Docker networks of one node. */
 export function NodeNetworks({ node }: { node: Server }) {
   const ifaces = nodeInterfaces(node);
@@ -20,6 +28,19 @@ export function NodeNetworks({ node }: { node: Server }) {
   const mesh = leaseOf(fabric, "node", node.id);
   const docker = useDockerNetworks(node.id, node.status === "online");
   const noDocker = docker.error && (isDockerUnavailable(docker.error) || isMissingEndpoint(docker.error));
+  const probes = useConnectivity(node.id).data;
+  const servers = useServers().data;
+  const runs = Array.isArray(probes?.runs) ? probes.runs : [];
+  const last = runs[runs.length - 1];
+  const results = Array.isArray(last?.results) ? last.results : [];
+
+  // Peers with an address on the same network, and how many answered the last probe.
+  const peersOn = (cidr?: string) => {
+    if (!cidr) return undefined;
+    const on = (Array.isArray(servers) ? servers : []).filter((s) => s.id !== node.id && nodeInterfaces(s).some((i) => i.cidr === cidr));
+    const up = on.filter((s) => results.some((r) => r.server_id === s.id && r.reachable)).length;
+    return { total: on.length, up };
+  };
 
   return (
     <div className="col">
@@ -36,6 +57,7 @@ export function NodeNetworks({ node }: { node: Server }) {
                   <th>Device</th>
                   <th>Network</th>
                   <th>Address</th>
+                  <th>Peers</th>
                   <th />
                 </tr>
               </thead>
@@ -48,6 +70,9 @@ export function NodeNetworks({ node }: { node: Server }) {
                       {i.address}
                       {i.prefix !== undefined && <span className="faint">/{i.prefix}</span>}
                     </td>
+                    <td data-label="Peers" className="sm">
+                      <PeerCount c={peersOn(i.cidr)} checked={!!last} />
+                    </td>
                     <td className="r">
                       <CopyButton text={i.address} />
                     </td>
@@ -58,6 +83,7 @@ export function NodeNetworks({ node }: { node: Server }) {
                     <td data-label="Device" className="mono nm">forge-mesh</td>
                     <td data-label="Network">{fabric?.spec?.subnet ? <NetChip label={`forge-mesh · ${fabric.spec.subnet}`} /> : <span className="faint">—</span>}</td>
                     <td data-label="Address" className="mono">{mesh}</td>
+                    <td data-label="Peers" className="sm faint">—</td>
                     <td className="r">
                       <CopyButton text={mesh} />
                     </td>
@@ -69,17 +95,15 @@ export function NodeNetworks({ node }: { node: Server }) {
         )}
       </Card>
 
-      <Card title="Connectivity to other nodes" icon={<span className="hd-ic"><Waypoints className="i" /></span>} aside={<span className="xs faint">Checks run from this node, over its own path</span>} flush>
-        <Connectivity node={node} />
-      </Card>
+      <Connectivity node={node} />
 
       <div>
-        <h3 className="mb sm">Docker networks on this node</h3>
+        <h3 className="mb sm" style={{ marginTop: 0 }}>Docker networks on this node</h3>
         {node.status !== "online" ? (
           <Hint>The node is not online, so its Docker networks can't be read.</Hint>
         ) : noDocker ? (
           <Card>
-            <FEmpty title="No Docker on this node">Native services use the host network.</FEmpty>
+            <FEmpty title="No Docker on this node">Docker is not installed or not reachable here. Native services (Linux daemons) use the host network.</FEmpty>
           </Card>
         ) : (
           <DataTable

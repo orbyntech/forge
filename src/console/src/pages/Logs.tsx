@@ -8,7 +8,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, CircleOff, KeyRound, Loader2, Search, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 
-import { analyticsUnavailable } from "../api/analytics";
+import { analyticsUnavailable, analyticsWorkerMissing } from "../api/analytics";
 import { type EnvPath, serviceFullPath, useEnvPaths } from "../api/envPaths";
 import { useServices, useServers } from "../api/hooks";
 import { LOG_LEVELS, LOG_SOURCES, type LogEvent, type LogFilter, type LogHistogram, type LogLevel, type LogSource, parseLevels, parseList, useLogEvents, useLogHistogram, useLogTail } from "../api/logs";
@@ -122,6 +122,7 @@ export function Logs() {
   const tail = useLogTail(filter, live && events.isSuccess);
 
   const off = analyticsUnavailable(events.error) ?? analyticsUnavailable(histogram.error);
+  const workerMissing = analyticsWorkerMissing(events.error) || analyticsWorkerMissing(histogram.error);
   const pages = events.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.events.map((e) => ({ e, fresh: !!p.arrived })));
   const onlyService = filter.services?.length === 1 && !filter.instances?.length ? filter.services[0] : undefined;
@@ -132,7 +133,7 @@ export function Logs() {
     showSource: !filter.source && new Set(rows.map((r) => r.e.source)).size > 1,
   };
   const filtered = !!(filter.q || filter.levels || filter.services || filter.instances || filter.nodes || filter.container || filter.stack || filter.source);
-  const liveWhy = off ? "Analytics is off" : !events.isSuccess ? "Waiting for the first page" : undefined;
+  const liveWhy = off ? "Analytics is not available" : !events.isSuccess ? "Waiting for the first page" : undefined;
 
   const appendToken = (t: string) => setFilter({ ...filter, q: [filter.q?.trim(), t].filter(Boolean).join(" ") });
   const run = (q: string) => {
@@ -166,7 +167,8 @@ export function Logs() {
       {off ? (
         <div className="card">
           <FEmpty icon={<CircleOff className="i" />} title="Log analytics is not available" action={<Link className="btn sm" to="/settings">Open Settings</Link>}>
-            {off} Logs are stored in the analytics database. Turn analytics on in Settings to collect and search application events.
+            {off} Logs are stored in the analytics database.{" "}
+            {workerMissing ? "Install the worker on the Forge server, or point forge.toml at it, then logs work without a restart." : "Turn analytics on in Settings to collect and search application events."}
           </FEmpty>
         </div>
       ) : (

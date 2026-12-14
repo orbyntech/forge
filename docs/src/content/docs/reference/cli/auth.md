@@ -16,7 +16,7 @@ command takes the [global flags](/docs/reference/cli/#global-flags).
 
 | Command | What it does |
 | --- | --- |
-| [`forge auth login`](#forge-auth-login) | Sign in with your browser, or from another device with `--device` |
+| [`forge auth login`](#forge-auth-login) | Sign in with your browser, from another device with `--device`, or with a password on standard input |
 | [`forge auth step-up`](#forge-auth-step-up) | Verify a one-time code so this session may run MFA-protected actions |
 | [`forge auth logout`](#forge-auth-logout) | Revoke the session on the server and forget it locally |
 | [`forge auth status`](#forge-auth-status) | Show whether a login is stored |
@@ -40,6 +40,18 @@ prints a URL (`<public_url>/device`) and an 8-letter code such as
 device. A device sign-in gets the MFA state of the browser session that
 approves it.
 
+With `--username` and `--password-stdin`, the CLI signs in without a browser
+or a person, for scripts and first-run setup. It reads the password from the
+first line of standard input, which must be a pipe or a file, never a
+terminal. It solves the server's login proof of work itself (SHA-256 with
+leading zero bits, the same challenge the console solves), signs in, and
+trades that sign-in for the same token pair the browser flow stores. The short
+browser session it used is signed out at the end. For an account with an
+authenticator app, pass the 6-digit code with `--totp` or on the second line
+of standard input with `--totp-stdin`; the sign-in is then MFA-verified. An
+account with only passkeys cannot sign in this way; use the browser or
+`--device`. `--non-interactive` does not block a password sign-in.
+
 **Synopsis**
 
 ```text
@@ -51,7 +63,11 @@ forge auth login [OPTIONS]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--timeout-secs` | integer (seconds) | `600` | no | How long to wait for the sign-in. With `--device`, the code's lifetime of 600 seconds also caps the wait | `--timeout-secs 120` |
-| `--device` | flag | off | no | Sign in from another device. For SSH sessions and machines without a browser | `--device` |
+| `--device` | flag | off | no | Sign in from another device. For SSH sessions and machines without a browser. Not with `--username` | `--device` |
+| `--username` | string | none | with `--password-stdin` | Sign in headless as this user: a username or an email address. Needs `--password-stdin` | `--username admin` |
+| `--password-stdin` | flag | off | with `--username` | Read the password from the first line of standard input. The line ending is removed; spaces are kept. A terminal is refused, because typing would echo the password | `--password-stdin < ~/.forge-pass` |
+| `--totp` | string, 6 digits | none | no | One-time code from your authenticator app, for an account with MFA. Needs `--password-stdin`. Not with `--totp-stdin` | `--totp 123456` |
+| `--totp-stdin` | flag | off | no | Read the one-time code from the second line of standard input. Needs `--password-stdin` | `--totp-stdin` |
 
 :::caution
 With `--device`, check that the code in the console matches the code in your
@@ -70,7 +86,23 @@ forge auth login --device
 
 # Sign in to a context other than the current one
 forge -C prod auth login
+
+# Sign in from a script: the password comes from a file only you can read
+forge auth login --username admin --password-stdin < ~/.forge-pass
+
+# The same with a secret manager, for an account with an authenticator app
+printf '%s\n%s\n' "$(secret-tool lookup forge password)" "$(oathtool --totp -b "$SEED")" \
+  | forge --non-interactive auth login --username admin --password-stdin --totp-stdin
 ```
+
+:::caution
+Never put the password in an argument or an environment variable: other
+users on the machine can read process arguments, and shells keep history.
+Pipe it from a file with mode `0600` or a secret manager. For long-running
+automation, sign in once, then create an API key with
+[`forge api-keys create`](/docs/reference/cli/api-keys/#forge-api-keys-create) and use it as
+`FORGE_TOKEN`.
+:::
 
 **Output**
 
@@ -91,12 +123,41 @@ server's workspace id. When the context already recorded a different one, the
 CLI discards the new login and exits `7` (`instance_mismatch`): the URL now
 points at a different deployment.
 
+With `--password-stdin`, the output is the same. Captured on a local
+development server (table output, the default on a terminal; MFA is off on
+that server, so the session counts as verified):
+
+```text
+$ forge auth login --username admin --password-stdin < ~/.forge-pass
+Signed in to `devlocal` as admin (token kept in the OS credential store).
+context      devlocal
+instance_id  01900000-0000-7000-8000-000000000001
+mfa          yes
+user         admin
+```
+
+A wrong password, and the refusal after repeated failures:
+
+```text
+$ echo "wrong" | forge auth login --username admin --password-stdin
+error: invalid email or password [invalid_credentials]
+$ forge auth login --username admin --password-stdin < ~/.forge-pass
+error: after failed sign-ins the server asks for an image CAPTCHA, which needs a person: sign in with `forge auth login` (browser) or `--device`, or wait 15 minutes [captcha_required]
+```
+
 Exit codes:
 
 - `0`: signed in.
-- `2`: no context, or `--non-interactive` is set. Interactive sign-in is
-  refused in scripts; use `FORGE_TOKEN` there.
-- `3`: the device sign-in was denied.
+- `2`: no context; `--non-interactive` without `--username`; no password on
+  standard input, or standard input is a terminal; a code that is not 6
+  digits; or the server sent a login challenge the CLI cannot solve.
+- `3`: the device sign-in was denied; the username or password is wrong
+  (`invalid_credentials`); the one-time code is wrong (`invalid_mfa`); or,
+  after failed sign-ins, the server asks for the image CAPTCHA
+  (`captcha_required`), which needs a person: use the browser or `--device`,
+  or wait 15 minutes.
+- `4`: the account is disabled, or it is a service account.
+- `5`: the account has MFA and no code was given (`mfa_required`).
 - `7`: the server is a different deployment than the context recorded
   (`instance_mismatch`).
 - `8`: the wait ran out.

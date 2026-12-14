@@ -1,9 +1,11 @@
 // Cluster › Settings: name, description, badge, region, environment, tags,
-// and Delete (unavailable while environments target the cluster).
-import { useNavigate } from "@tanstack/react-router";
-import { Loader2, Settings, Trash2, TriangleAlert } from "lucide-react";
+// the (fleet-wide) agent update window, and Delete (unavailable while
+// environments target the cluster).
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Download, Loader2, Settings, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
+import { useAutoUpdate } from "../../api/agentUpdates";
 import { useAllEnvironments, useDeleteCluster, useSaveCluster } from "../../api/hooks";
 import { useSetClusterRegion } from "../../api/infra";
 import type { Cluster } from "../../api/types";
@@ -11,8 +13,8 @@ import { errorText, useToast } from "../../app/toast";
 import { ClusterBadge, imageToDataUrl, initials } from "../ClusterBadge";
 import { EnvLink } from "../infra/parts";
 import { TagEditor } from "../TagEditor";
-import { Confirm, Input, Select, TextArea } from "../ui";
-import { Card } from "../ui/forge";
+import { Confirm, ErrorNote, Input, Select, Skeleton, TextArea } from "../ui";
+import { Card, Pill } from "../ui/forge";
 
 /** The Settings tab of one cluster. */
 export function ClusterSettings({ cluster }: { cluster: Cluster }) {
@@ -140,25 +142,28 @@ export function ClusterSettings({ cluster }: { cluster: Cluster }) {
         </form>
       </Card>
 
-      <Card title="Danger zone" icon={<span className="hd-ic"><TriangleAlert className="i" /></span>}>
-        <div className="setrow">
-          <div className="grow">
-            <b>Delete cluster</b>
-            <p>{blocking.length ? `${blocking.length} environment${blocking.length === 1 ? "" : "s"} still target this cluster; move them first.` : "Its nodes stay enrolled and become unassigned. Nothing is uninstalled."}</p>
+      <div className="col">
+        <AgentUpdatesCard />
+        <Card title="Danger zone" icon={<span className="hd-ic"><TriangleAlert className="i" /></span>}>
+          <div className="setrow">
+            <div className="grow">
+              <b>Delete cluster</b>
+              <p>{blocking.length ? `${blocking.length} environment${blocking.length === 1 ? "" : "s"} still target this cluster; move them first.` : "Its nodes stay enrolled and become unassigned. Nothing is uninstalled."}</p>
+            </div>
+            <button type="button" className="btn danger sm" disabled={blocking.length > 0} title={blocking.length ? "Move its environments to another cluster first" : undefined} onClick={() => setDeleting(true)}>
+              <Trash2 className="i" />
+              Delete
+            </button>
           </div>
-          <button type="button" className="btn danger sm" disabled={blocking.length > 0} title={blocking.length ? "Move its environments to another cluster first" : undefined} onClick={() => setDeleting(true)}>
-            <Trash2 className="i" />
-            Delete
-          </button>
-        </div>
-        {blocking.length > 0 && (
-          <div className="row wrap mt" style={{ gap: 4 }}>
-            {blocking.map((e) => (
-              <EnvLink key={e.id} env={e} className="badge b-line" />
-            ))}
-          </div>
-        )}
-      </Card>
+          {blocking.length > 0 && (
+            <div className="row wrap mt" style={{ gap: 4 }}>
+              {blocking.map((e) => (
+                <EnvLink key={e.id} env={e} className="badge b-line" />
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
 
       {deleting && (
         <Confirm
@@ -196,5 +201,42 @@ export function ClusterSettings({ cluster }: { cluster: Cluster }) {
         />
       )}
     </div>
+  );
+}
+
+/** The agent auto-update window. It is one setting for the whole fleet, edited under Forge updates. */
+function AgentUpdatesCard() {
+  const q = useAutoUpdate();
+  const a = q.data;
+
+  return (
+    <Card title="Agent updates" icon={<span className="hd-ic"><Download className="i" /></span>} aside={<Link to="/admin/updates" className="btn sm">Forge updates</Link>}>
+      {q.error ? (
+        <ErrorNote error={q.error} />
+      ) : q.isLoading ? (
+        <Skeleton rows={2} />
+      ) : !a ? (
+        <p className="sm muted">This server has no automatic agent updates.</p>
+      ) : (
+        <>
+          <div className="setrow">
+            <div className="grow">
+              <b>Agent auto-update</b>
+              <p>{a.batch > 0 ? `For every cluster; ${a.batch} node${a.batch === 1 ? "" : "s"} at a time.` : "For every cluster."}</p>
+            </div>
+            <Pill tone={a.enabled ? "ok" : "line"}>{a.enabled ? "on" : "off"}</Pill>
+          </div>
+          <div className="setrow">
+            <div className="grow">
+              <b>Maintenance window</b>
+              <p>When automatic updates may run. A per-cluster window is not available.</p>
+            </div>
+            <span className="sm mono" title={a.timezone}>
+              {a.days.length ? a.days.map((d) => d[0]!.toUpperCase() + d.slice(1)).join(", ") : "Every day"} {a.start}–{a.end} {a.timezone}
+            </span>
+          </div>
+        </>
+      )}
+    </Card>
   );
 }

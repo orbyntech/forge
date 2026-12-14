@@ -21,7 +21,7 @@ Every command takes the [global flags](/docs/reference/cli/#global-flags).
 | [`forge environments list`](#forge-environments-list) | Lists the environments you can see |
 | [`forge environments create`](#forge-environments-create) | Creates an environment in a cluster |
 | [`forge environments move`](#forge-environments-move) | Moves an environment, with its services, to another cluster |
-| [`forge environments update`](#forge-environments-update) | Renames an environment, or changes its protection or auto-deploy flag |
+| [`forge environments update`](#forge-environments-update) | Renames an environment, or changes its protection |
 | [`forge environments promote`](#forge-environments-promote) | Makes an environment's services match another environment's |
 | [`forge environments redeploy`](#forge-environments-redeploy) | Deploys every service of an environment again |
 
@@ -162,8 +162,8 @@ forge -o json environments list --project shop | jq -r '.result[].name'
 
 ```text
 $ forge environments list
-ID                                    NAME  PROJECT                               CLUSTER                               PROTECTED  AUTO DEPLOY
-01900000-0000-7000-8000-000000000018  test  01900000-0000-7000-8000-000000000060  01900000-0000-7000-8000-000000000005  false      false
+ID                                    NAME  PROJECT                               CLUSTER  PROTECTED
+01900000-0000-7000-8000-000000000018  test  01900000-0000-7000-8000-000000000060  lab      false
 ```
 
 ```json
@@ -171,9 +171,9 @@ $ forge -o json environments list
 {
   "result": [
     {
+      "cluster": "lab",
       "cluster_id": "01900000-0000-7000-8000-000000000005",
       "created_at": 1794554498041,
-      "auto_deploy": false,
       "id": "01900000-0000-7000-8000-000000000018",
       "name": "test",
       "project_id": "01900000-0000-7000-8000-000000000060",
@@ -185,8 +185,10 @@ $ forge -o json environments list
 }
 ```
 
-`PROJECT` and `CLUSTER` are ids. `project_id` is the project the environment
-belongs to.
+`PROJECT` is the project's id. `CLUSTER` is the cluster's name, from one
+call to the cluster list; it falls back to the id when you cannot see the
+cluster. In the JSON output the CLI adds that name as `cluster`, next to the
+API's `cluster_id`. `project_id` is the project the environment belongs to.
 
 Exit codes: `0` success; `3` not signed in; `9` server unreachable.
 
@@ -300,7 +302,7 @@ or cluster; `7` the target cluster already has an environment with that name;
 
 ### forge environments update
 
-Changes an environment's name, its protection or its auto-deploy flag. Only
+Changes an environment's name or its protection. Only
 the flags you pass change; pass at least one. Uses
 `PATCH /api/v1/environments/{id}`. Needs `workspace.manage` on the
 environment. Turning protection off also needs an MFA-verified session: run
@@ -320,7 +322,6 @@ forge environments update [OPTIONS] <ENVIRONMENT>
 | `<environment>` | environment id or name | — | yes | The environment to change. A name is matched without regard to case; when several clusters have an environment with that name, use the id | `staging` |
 | `--name <NAME>` | string, 1 to 100 characters | unchanged | no | New name, unique in the environment's cluster | `--name preprod` |
 | `--protected <BOOL>` | `true` or `false` | unchanged | no | Protect the environment from deletion, or lift the protection. The value is required: a bare `--protected` is a usage error | `--protected true` |
-| `--auto-deploy <BOOL>` | `true` or `false` | unchanged | no | The auto-deploy flag shown in the console. It is stored and shown; nothing deploys on it yet | `--auto-deploy false` |
 
 **Examples**
 
@@ -339,7 +340,6 @@ forge auth step-up && forge environments update prod --protected false
 
 ```text
 $ forge environments update staging --name preprod
-auto_deploy  false
 cluster_id   01900000-0000-7000-8000-000000000005
 created_at   2026-11-12 09:41:38
 id           01900000-0000-7000-8000-000000000018

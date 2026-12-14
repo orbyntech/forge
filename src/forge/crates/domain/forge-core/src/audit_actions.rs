@@ -280,6 +280,8 @@ pub const SERVER_ASSIGN: &str = "server.assign";
 pub const SERVER_DNS_RENAME: &str = "server.dns_rename";
 /// `server.enrollment_token.create`.
 pub const SERVER_ENROLLMENT_TOKEN_CREATE: &str = "server.enrollment_token.create";
+/// `server.enrollment_token.revoke`.
+pub const SERVER_ENROLLMENT_TOKEN_REVOKE: &str = "server.enrollment_token.revoke";
 /// `server.logins.update`.
 pub const SERVER_LOGINS_UPDATE: &str = "server.logins.update";
 /// `server.remove`.

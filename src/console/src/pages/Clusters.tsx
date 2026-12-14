@@ -1,6 +1,6 @@
 // Redesign page (design/plans/mockups/clusters.html): every cluster as a card
-// (or a table), with its mode, counts and a health dot per node. Node groups
-// are not built, so cards show the nodes directly.
+// (or a table), with its mode, counts and its node groups (the `group:` node
+// tag) with a health dot per node.
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { LayoutGrid, List, MapPin, Network, Plus } from "lucide-react";
 
@@ -8,6 +8,7 @@ import { useAllEnvironments, useClusters, useServers } from "../api/hooks";
 import { nodeName, type Cluster, type Server } from "../api/types";
 import { useCrumbs } from "../app/crumbs";
 import type { ClustersSearch } from "../app/router";
+import { GroupChip, groupNodes, groupPalette, groupSource } from "../components/cluster/groups";
 import { ClusterBadge } from "../components/ClusterBadge";
 import { ModeBadge, schedulerOf } from "../components/infra/parts";
 import { ErrorNote, Skeleton } from "../components/ui";
@@ -46,6 +47,8 @@ export function Clusters() {
   const view = search.view === "list" ? "list" : "cards";
   const envCount = (c: Cluster) => c.environment_count ?? envs.filter((e) => e.cluster_id === c.id).length;
   const members = (c: Cluster) => nodes.filter((n) => n.cluster_id === c.id);
+  const palette = groupPalette(nodes);
+  const groupsOf = (c: Cluster) => groupNodes(members(c), palette);
   const nodeLine = (c: Cluster) => (c.node_count ? `${c.nodes_online ?? 0}/${c.node_count}` : "—");
 
   const newBtn = (
@@ -128,9 +131,21 @@ export function Clusters() {
                       <div className="xs faint">services</div>
                     </div>
                   </div>
-                  <div className="row wrap mt" style={{ gap: 5 }} aria-label="Node health">
+                  <div className="col mt" style={{ gap: 6 }} aria-label="Node groups and node health">
                     {ns.length ? (
-                      ns.map((n) => <span key={n.id} className={`dot ${dotTone(n)}`} title={`${nodeName(n)} · ${n.drained ? "drained" : n.status}`} />)
+                      groupsOf(c).map((g) => (
+                        <div key={g.key} className="row sm" style={{ minWidth: 0 }}>
+                          <GroupChip group={g} />
+                          <span className="grow faint xs trunc" title={groupSource(g)}>
+                            {g.nodes.length} node{g.nodes.length === 1 ? "" : "s"}
+                          </span>
+                          <span className="row wrap" style={{ gap: 4, justifyContent: "flex-end" }}>
+                            {g.nodes.map((n) => (
+                              <span key={n.id} className={`dot ${dotTone(n)}`} title={`${nodeName(n)} · ${n.drained ? "drained" : n.status}`} />
+                            ))}
+                          </span>
+                        </div>
+                      ))
                     ) : (
                       <span className="xs faint">No nodes yet</span>
                     )}
@@ -192,6 +207,22 @@ export function Clusters() {
                   {nodeLine(c)}
                 </Link>
               ),
+            },
+            {
+              id: "groups",
+              header: "Groups",
+              cell: (c) => {
+                const gs = groupsOf(c).filter((g) => !g.ungrouped);
+                return gs.length ? (
+                  <span className="row wrap" style={{ gap: 4 }}>
+                    {gs.map((g) => (
+                      <GroupChip key={g.key} group={g} />
+                    ))}
+                  </span>
+                ) : (
+                  <span className="faint">—</span>
+                );
+              },
             },
             { id: "envs", header: "Environments", right: true, sort: envCount, cell: (c) => envCount(c) },
             { id: "services", header: "Services", right: true, sort: (c) => c.service_count ?? -1, cell: (c) => c.service_count ?? <span className="faint">—</span> },

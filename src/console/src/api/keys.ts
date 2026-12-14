@@ -25,6 +25,7 @@ export const keys = {
   installations: (serverId: string | undefined) => ["installations", serverId ?? "all"] as const,
   installationUpdates: ["installations", "updates"] as const,
   onboardingNodes: ["onboarding-nodes"] as const,
+  enrollmentTokens: ["enrollment-tokens"] as const,
   onboardingConsoleAll: ["onboarding-console"] as const,
   onboardingConsole: (q: string) => ["onboarding-console", q] as const,
   me: ["me"] as const,

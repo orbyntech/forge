@@ -14,9 +14,6 @@ pub struct UpdateEnvironment {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protected: Option<bool>,
-    /// Stored and shown; nothing deploys on it yet.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auto_deploy: Option<bool>,
 }
 
 /// `POST /environments/{id}/promote`: make the environment's services match

@@ -93,8 +93,6 @@ export interface Environment {
   name: string;
   protected: boolean;
   created_at: number;
-  /** Deploys new releases without a manual step; absent (false) on older servers. */
-  auto_deploy?: boolean;
 }
 
 /** `default`: Forge orchestration (system and container services). `swarm`: Docker Swarm (containers only). */

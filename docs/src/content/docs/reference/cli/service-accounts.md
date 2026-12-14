@@ -280,7 +280,7 @@ Revokes a token: requests with it fail at once, and terminals opened with it end
 **Synopsis**
 
 ```text
-forge service-accounts token-revoke [OPTIONS] <ACCOUNT> <TOKEN>
+forge service-accounts token-revoke [OPTIONS] <ACCOUNT> <TOKEN_ID>
 ```
 
 **Arguments and flags**
@@ -288,7 +288,7 @@ forge service-accounts token-revoke [OPTIONS] <ACCOUNT> <TOKEN>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<account>` | id or `svc-<name>` | — | yes | The service account, by id or name (the `svc-` prefix may be left out) | `ci-deploy` |
-| `<token>` | id | — | yes | From `forge service-accounts tokens` | `<token-id>` |
+| `<token-id>` | id | — | yes | From `forge service-accounts tokens` | `<token-id>` |
 | `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**

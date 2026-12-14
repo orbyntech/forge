@@ -451,3 +451,72 @@ async fn runner_errors_are_pinned() {
     // A refused pull is a denial.
     assert_eq!(seen(refused_pull("nginx", "1", false, "x")).0, "Denied");
 }
+
+/// Found on the lab: a deploy whose start failed (host port 5341 taken)
+/// left its container in `Created`. A failed start now removes the
+/// container it just created; a deploy that starts removes nothing.
+#[tokio::test]
+async fn a_failed_start_removes_the_container_it_created() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, seen) = fake_docker(dir.path(), "204 No Content", "");
+    let t = std::time::Duration::from_secs(5);
+    let refused =
+        crate::docker::docker_error(500, br#"{"message":"listen tcp4 0.0.0.0:8080: bind: address already in use"}"#);
+
+    let e = discard_on_failure(&socket, "forge-app-ops-seq", t, async { Err(super::error::AppsError::Agent(refused)) })
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("address already in use"), "the start's own error is returned: {e}");
+
+    let seen_now = seen.lock().unwrap().clone();
+    assert_eq!(seen_now.len(), 1, "{seen_now:?}");
+    assert!(
+        seen_now[0].starts_with("DELETE http://docker/v1.43/containers/forge-app-ops-seq?force=1 "),
+        "{}",
+        seen_now[0]
+    );
+
+    discard_on_failure(&socket, "forge-app-ops-seq", t, async { Ok(()) }).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "a started container stays");
+}
+
+/// Removing a container that is already gone (a retried step) is fine.
+#[tokio::test]
+async fn discarding_a_container_that_is_gone_is_fine() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, seen) = fake_docker(dir.path(), "404 Not Found", r#"{"message":"No such container"}"#);
+
+    discard_created(&socket, "forge-app-ops-seq", std::time::Duration::from_secs(5)).await;
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+/// A start refused because a host port is taken names the service's ports.
+#[test]
+fn a_taken_host_port_is_named() {
+    let spec: AppSpec = serde_json::from_value(json!({
+        "environment": "ops", "name": "seq", "runtime": "container", "image": "datalust/seq:2024", "ports": ["8080:80"]
+    }))
+    .unwrap();
+    let taken = crate::docker::docker_error(
+        500,
+        br#"{"message":"driver failed programming external connectivity: Bind for 0.0.0.0:8080 failed: port is already allocated"}"#,
+    );
+    let e = start_error(&spec, taken).to_string();
+    assert!(e.starts_with("a host port this service publishes (8080:80) is already in use"), "{e}");
+
+    let other = crate::docker::docker_error(500, br#"{"message":"OCI runtime create failed"}"#);
+    assert_eq!(start_error(&spec, other).to_string(), "Docker: OCI runtime create failed (HTTP 500)");
+}
+
+/// A deploy of a spec that publishes a reserved host port (saved before
+/// the server refused it) fails before anything is pulled or created.
+#[tokio::test]
+async fn a_deploy_on_a_reserved_host_port_is_refused_first() {
+    let spec: AppSpec = serde_json::from_value(json!({
+        "environment": "ops", "name": "seq", "runtime": "container", "image": "datalust/seq:2024", "ports": ["5341:80"]
+    }))
+    .unwrap();
+
+    let e = run("deploy", &spec, 0, None).await.unwrap_err().to_string();
+    assert!(e.contains("host port 5341/tcp is reserved"), "{e}");
+}

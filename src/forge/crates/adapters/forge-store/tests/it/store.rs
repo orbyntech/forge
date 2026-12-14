@@ -26,7 +26,6 @@ async fn seed_workspace(s: &Store) -> (Workspace, Environment) {
         project_id: None,
         name: "prod".into(),
         protected: true,
-        auto_deploy: false,
         created_at: Timestamp(1),
     };
     s.create_environment(&env).await.unwrap();
@@ -360,7 +359,6 @@ fn environment_in(ws: WorkspaceId, cluster: ClusterId, name: &str) -> Environmen
         cluster_id: Some(cluster),
         project_id: None,
         name: name.into(),
-        auto_deploy: false,
         protected: false,
         created_at: Timestamp(2),
     }

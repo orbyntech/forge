@@ -84,12 +84,10 @@ async fn environment_flags_cluster_region_and_project_details_round_trip() {
         cluster_id: Some(cluster.id),
         name: "prod".into(),
         protected: false,
-        auto_deploy: false,
         created_at: Timestamp(1),
     };
     s.create_environment(&env).await.unwrap();
     env.protected = true;
-    env.auto_deploy = true;
     s.save_environment_flags(&env).await.unwrap();
     assert_eq!(s.get_environment(env.id).await.unwrap(), env);
 

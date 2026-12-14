@@ -22,8 +22,6 @@ export const DEPLOYERS: Role[] = [
 
 export type Kind = "container" | "system";
 
-export type KindFilter = "all" | Kind;
-
 export const kindOf = (a: Service): Kind =>
   a.runtime === "container" || a.runtime === "compose-service"
     ? "container"

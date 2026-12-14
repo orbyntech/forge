@@ -197,6 +197,13 @@ The token does not carry the terminal account; the installer URL does. Add
 `?terminal_account=<name>`, and `&terminal_account_sudo=1` for `sudo`, to
 `/install.sh` (see [Node installer](/docs/reference/cli/node-installer/#the-endpoint)).
 
+A token you no longer need stays valid until it expires. **Unused tokens**
+at the bottom of the **Manual** tab lists them; **Revoke** ends one at once.
+From the CLI, run `forge nodes enroll-token list`, then
+`forge nodes enroll-token revoke <token-id>` (see
+[`forge nodes enroll-token revoke`](/docs/reference/cli/nodes/#forge-nodes-enroll-token-revoke)).
+Both need `server.enroll`.
+
 ## The terminal account
 
 Both onboarding paths create the terminal account the same way, as root,

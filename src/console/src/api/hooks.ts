@@ -114,7 +114,6 @@ function toEnvironment(x: unknown): Environment[] {
       project_id: optId(o.project_id),
       protected: o.protected === true,
       created_at: typeof o.created_at === "number" ? o.created_at : 0,
-      auto_deploy: o.auto_deploy === true,
     },
   ];
 }
@@ -516,7 +515,7 @@ export const useCreateEnrollmentToken = () =>
   useAction(
     (b: { ttl_minutes: number; environment_id?: string; cluster_id?: string; hostname?: string }) =>
       post<EnrollmentToken>(`/api/v1/enrollment-tokens`, b),
-    [keys.onboardingNodes],
+    [keys.onboardingNodes, keys.enrollmentTokens],
   );
 
 export const useProbeNode = () =>

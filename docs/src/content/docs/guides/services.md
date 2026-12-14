@@ -51,7 +51,7 @@ use **Settings → Project → Change…** to attach it. See
 ## Create and deploy a service
 
 1. Open the environment (**Projects** → project → environment) and select
-   **+ Service**. You can also select **New service** on **Services**, or
+   **+ Service**. You can also select **+** (**New service**) in the table bar on **Services**, or
    **+** in the top bar. The **New service** wizard has four steps:
    **Type**, **Where**, **Configure** and **Review**.
 2. Under **Type**, pick the kind. **Compose stack** opens **New stack** and
@@ -437,6 +437,30 @@ connect. Keep the database's own authentication on, and do not open the
 port to other addresses.
 :::
 
+## Host ports Forge reserves
+
+The agent on every node listens on these host ports itself, on loopback and
+the Docker bridge gateway, so a service cannot use them:
+
+| Port | Held by |
+| --- | --- |
+| `5341/tcp` | The local log listener (Seq, OTLP and JSON lines) |
+| `5514/tcp`, `5514/udp` | The syslog receiver |
+| `12201/tcp`, `12201/udp` | The GELF receiver |
+
+Saving a service that publishes one of them on the host (`--port 5341:80`,
+with or without a bind address), or a systemd service whose **Listening
+port** is one of them, is refused, for example:
+
+```text
+host port 5341/tcp is reserved by the Forge agent's log listener (Seq, OTLP and JSON lines) on every Forge node; publish another host port such as 5380
+```
+
+Only the host side counts: `--port 5380:5341` is fine, and so is
+`5341/udp`. To run Seq on a node, publish its web UI on another port such as
+`5380:80`; services on the node already send their logs to Forge through
+`forge-node:5341`. See [Network ports](/docs/reference/network-ports/#nodes).
+
 ## Redeploy when an image tag moves
 
 A single-container service can follow a moving image tag such as `:latest`
@@ -583,6 +607,29 @@ symlink, not a folder, or not owned by root, and the deploy fails with
 `… is a symlink or not a directory` or `… is not owned by root`. Remove
 `<app>/.forge` as root and deploy again; Forge recreates it.
 :::
+
+## The Services list
+
+**Services** in the sidebar lists every service you can see, nested by
+project and environment. Each environment row shows its mode (**Native** or
+**Swarm**) and its cluster.
+
+- **KPIs**: one per kind (**Container**, **Compose stack**, **Linux daemon**)
+  with how many are not running, and the kind's deploys over the last 24 hours.
+- **Columns**: **Service** (with its image or command), **Type**, **Status**,
+  **Replicas** (running/wanted, in amber when short), **Placement** (the nodes,
+  each a link) and **Deployed** (the last recorded deploy; hover for the exact
+  time, result, release and who). **Deployed** shows `—` for a service with
+  no deploy in the deployments feed.
+- **Status pills** filter by status. **Filters** narrows by type, project,
+  environment and cluster.
+- **View** switches between **Nested** and **Flat**, and turns columns on or off:
+  **Project / env** (useful in **Flat**) and **Updated**, when the service's
+  definition last changed. Your choice is remembered in this browser.
+- On a phone each service becomes a card.
+
+Links from cluster and node pages open the list narrowed to that cluster or
+project; select **×** on the chip above the table to show everything.
 
 ## The service page
 
@@ -856,6 +903,8 @@ the form as you type.
 | A deploy answers `the service is not placed on any node yet: choose its nodes first …` | No node is placed | Run `forge services place <service> --node <node-name>`, or use **Placement** |
 | Saving answers `` volume `/etc/…` is not allowed: …; mount it read-only (`:ro`) … `` | A writable mount inside `/etc` | Add `:ro`; deploying it then needs an administrator with MFA |
 | Saving answers `` volume `…` is not allowed: …; copy what the service needs into its own folder or an approved file root, or use a compose stack `` | A system path, a credential file under `/etc`, or a Forge folder | Copy the files into the service's folder or an approved root, or [convert the service into a stack](#turn-a-service-into-a-compose-stack) |
+| Saving or deploying answers `host port 5341/tcp is reserved by the Forge agent's log listener …` | The service publishes, or listens on, a port the agent holds on every node (`5341/tcp`, `5514`, `12201`). A deploy says so for a service saved before Forge checked | Publish another host port, such as `5380:80`. See [Host ports Forge reserves](#host-ports-forge-reserves) |
+| A container deploy fails with `a host port this service publishes (…) is already in use on the node …` | Another program or container on the node holds that host port | Publish a free host port, or stop what holds it (`ss -ltnup` on the node), then deploy again. The failed deploy removes the container it created |
 | A container cannot connect to `forge-node:<port>` | The host service listens only on `127.0.0.1`, or the node's firewall blocks the bridge range | See [Reach services on the node](#reach-services-on-the-node) |
 | Deploy fails with `… is a symlink or not a directory` or `… is not owned by root` | `<app>/.forge` was replaced by the app's user | Remove `<app>/.forge` as root and deploy again |
 | Deploy fails with "the account names for `<environment>-<service>` (…) belong to accounts Orbyn Forge did not create" | Accounts with both the readable and the shortened name already exist on the node, without Forge's comment | Rename or remove those accounts on the node, or rename the app, then deploy again |

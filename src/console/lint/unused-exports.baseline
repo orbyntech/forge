@@ -27,7 +27,6 @@ src/api/alerts.ts SubjectInfo
 src/api/alerts.ts SubjectList
 src/api/alerts.ts alertKeys
 src/api/analytics.ts NodeHistory
-src/api/analytics.ts NodePoint
 src/api/analytics.ts NodeReport
 src/api/analytics.ts analyticsKeys
 src/api/analyticsSettings.ts ANALYTICS_SETTING_NAMES
@@ -115,7 +114,6 @@ src/api/hooks.ts ForgeReleases
 src/api/hooks.ts OnboardRequest
 src/api/hooks.ts OnboardingInfo
 src/api/hooks.ts Peer
-src/api/hooks.ts ProbeRun
 src/api/hooks.ts ServicePorts
 src/api/hooks.ts ServicesFileBody
 src/api/hooks.ts SshEndpoint
@@ -314,13 +312,10 @@ src/components/ingress/endpointForm.ts FormRedirect
 src/components/logColor.tsx Severity
 src/components/logColor.tsx severityOf
 src/components/node/services/ContainerRuntime.tsx ContainerLine
-src/components/node/services/ContainerRuntime.tsx nsSlug
 src/components/node/services/ContainerRuntime.tsx servicePorts
-src/components/node/services/ContainerRuntime.tsx useContainerNames
 src/components/node/services/PortMapping.tsx PortCard
 src/components/node/services/PortMapping.tsx PortChip
 src/components/node/services/PortMapping.tsx chip
-src/components/node/services/ServiceStatus.tsx deployTone
 src/components/node/services/types.ts Kind
 src/components/node/services/utils/ports.ts WILDCARDS
 src/components/node/services/utils/ports.ts collapse

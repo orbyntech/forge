@@ -723,7 +723,7 @@ request is queued; the audit log keeps the record.
 | GET | `/environments?cluster_id=<id>&project_id=<id>` | `view` (filtered per environment). See [Environments](#environments) |
 | POST | `/environments` | `workspace.manage` on the cluster and on the project → `201`. See [Environments](#environments) |
 | PUT | `/environments/{id}` | `workspace.manage` on the environment — rename → `200`; `409` when the cluster has that name |
-| PATCH | `/environments/{id}` | `workspace.manage` on the environment; turning `protected` off also needs an MFA-verified session — `{name?, protected?, auto_deploy?}` → `200`. See [Environments](#environments) |
+| PATCH | `/environments/{id}` | `workspace.manage` on the environment; turning `protected` off also needs an MFA-verified session — `{name?, protected?}` → `200`. See [Environments](#environments) |
 | POST | `/environments/{id}/promote` | `view` on the source, `deploy` on this environment, plus what applying the plan needs — `{from, dry_run?, prune?}`. See [Environments](#environments) |
 | POST | `/environments/{id}/redeploy` | `deploy` on the environment (each service deploy authorizes itself) → `{job_ids, skipped}`. See [Environments](#environments) |
 | PUT | `/environments/{id}/cluster` | `workspace.manage` on the environment and on the target cluster → `200`. See [Environments](#environments) |
@@ -801,7 +801,6 @@ clusters.
 | `project_id` | string or null | The project this environment belongs to. Always set for an environment created through the API |
 | `name` | string | 1–100 characters, trimmed; unique within the cluster |
 | `protected` | bool | Marks a production environment such as `prod`. Shown in the console; turning it off needs an MFA-verified session, no other guardrail enforces it yet |
-| `auto_deploy` | bool | Stored and shown only: no pipeline reads it yet. Default `false` |
 | `created_at` | number | Epoch milliseconds |
 
 **`GET /environments`** returns an array of environment objects the caller
@@ -876,7 +875,6 @@ nothing is not audited.
 | --- | --- | --- | --- |
 | `name` | string | unchanged | 1–100 characters; `409` when the cluster has that name |
 | `protected` | bool | unchanged | |
-| `auto_deploy` | bool | unchanged | Stored only; nothing acts on it yet |
 
 **`POST /environments/{id}/promote`** copies another environment's services
 into this one: it exports the source environment's
@@ -959,7 +957,9 @@ environment of the project and their services.
 | --- | --- | --- |
 | GET | `/servers?workspace=&tag=` | `view` (filtered). Each node carries `facts` and `tags`. `tag` is repeatable or comma-separated; a node must carry every given tag (case-insensitive) |
 | GET | `/servers/{id}` | `view` — includes `facts`, `tags` and `dns` (the node's [local name](#local-names)) |
+| GET | `/enrollment-tokens` | `server.enroll` on each token's scope (the workspace, or its environment); others are left out — the workspace's tokens that have not enrolled a node and have not expired. [Details](#enrollment-tokens) |
 | POST | `/enrollment-tokens` | `server.enroll` on the workspace, or on the environment when `environment_id` is set; with `cluster_id` also `server.enroll` on the cluster. Body below → `201` |
+| DELETE | `/enrollment-tokens/{id}` | `server.enroll` on the token's scope — revokes an unused token → `204`. [Details](#enrollment-tokens) |
 | POST | `/servers/{id}/revoke` | `server.manage` — `{confirm_hostname, totp_code?}`: the exact machine hostname, plus a fresh authenticator code when the caller has MFA enrolled. Where MFA is required, a service account's token must be [elevated](/docs/reference/cli/service-accounts/#forge-service-accounts-token-create), with `[security] allow_elevated_tokens` on; otherwise it gets `403 step_up_required`. Where MFA is required, a person with no authenticator gets `403 step_up_required` and is told to set one up, unless the session already verified a passkey. After 10 wrong codes in 15 minutes (shared with `/auth/step-up`) → `429`. Refusals are audited; a throttled refusal once per person and window |
 | DELETE | `/servers/{id}` | `server.manage` — same body and confirmations as revoke → `204`. Revokes the agent certificate, then deletes the node and its data in one transaction: facts, saved logins, SSH and Docker settings, file roots, uploads and grants, installations, app instances, stack parts, deploy slots and events, tunnels and tunnel grants, observations, alarms, DNS label, tags, role bindings and access assignments scoped to `server:<id>`. Queued jobs on the node are cancelled. A stack whose default node it was moves to another of its nodes, or is deleted when it has none. The audit log and the revocation entry stay. The host name and DNS name are free afterwards. `400` hostname mismatch, `403` missing or wrong code, `403 step_up_required` a service account's token that is not elevated, or (where MFA is required) a person with no authenticator, `404` unknown node, `409` the control node. Audited as `server.remove` with `hostname`, `display_name`, `cluster_id`, `cert_serial` |
 | POST | `/servers/{id}/drain` | `node.drain` — no body. Drains the node: placement skips it and the service reconciler moves its movable services elsewhere. Idempotent → the server with `drained: true`. Audited as `server.drain` |
@@ -1280,7 +1280,8 @@ percent, memory in bytes, network and block I/O in bytes per second.
 | `exclude` | list of strings | `[]` | Containers left out: a container name, or `key=value` to match a label. At most 64 entries of up to 256 characters (`400` otherwise) |
 
 The history endpoints answer `503` `analytics_off` when analytics is off,
-`503` `analytics_worker_down` while the analytics worker restarts, and
+`503` `analytics_worker_down` while the analytics worker restarts,
+`503` `analytics_worker_missing` when the worker binary is not installed, and
 `503` `analytics_unavailable` when the engine cannot be reached.
 
 ## Tags
@@ -1321,6 +1322,34 @@ so it stays out of shell history and process lists:
 
 `<forge-url>` is `node_public_url`, or `public_url` when that is not set.
 Audited as `server.enrollment_token.create`.
+
+### Enrollment tokens
+
+**`GET /enrollment-tokens`** returns the workspace's tokens that have not
+enrolled a node and have not expired, newest expiry first, at most 200. Each
+token is authorized on its own scope (`server.enroll` on its environment, or
+on the workspace); others are left out. The secret and its hash are never
+returned.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | string | Token id, as `POST /enrollment-tokens` returned it |
+| `workspace_id` | string | Owning workspace |
+| `environment_id` | string or null | Environment the node is registered in |
+| `cluster_id` | string or null | Cluster the node joins when it enrolls |
+| `hostname` | string or null | Expected host name given at creation |
+| `created_by` | string | Principal that created it, such as `user:<id>` |
+| `expires_at` | number | Epoch milliseconds |
+| `used_at` | null | Always `null` in this list |
+| `server_id` | null | Always `null` in this list |
+
+**`DELETE /enrollment-tokens/{id}`** revokes an unused token: its validity
+ends now, so it can no longer enroll a node. An installer that is running
+with it fails at the enroll step. Needs `server.enroll` on the token's scope,
+the permission that created it. `404` for an unknown token or one of another
+workspace; `409` when it already enrolled a node or has expired. Audited as
+`server.enrollment_token.revoke` with `token_id` (a refusal or conflict is
+audited too).
 
 ## Observations
 
@@ -1820,7 +1849,7 @@ returned by `GET /analytics/status`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `status` | string | `off` (analytics is off; no worker), `starting`, `running`, `restarting` (waiting out the back-off), `incompatible` (a worker binary of another protocol version; not restarted until `forge-server` restarts) or `stopped` |
+| `status` | string | `off` (analytics is off; no worker), `starting`, `running`, `restarting` (waiting out the back-off), `incompatible` (a worker binary of another protocol version; not restarted until `forge-server` restarts), `binary_missing` (the worker binary is not installed; started when the file appears, checked every 30 seconds) or `stopped` |
 | `pid` | integer or `null` | Process id of the running worker |
 | `rss_bytes` | integer or `null` | Resident memory at the last check (every 5 seconds; Linux) |
 | `memory_limit_bytes` | integer or `null` | `[analytics] worker_memory_limit_mb` in bytes; `null` when there is no limit |
@@ -1828,7 +1857,7 @@ returned by `GET /analytics/status`.
 | `started_at` | epoch ms or `null` | When the running worker started |
 | `last_restart_at` | epoch ms or `null` | When it was last restarted |
 | `last_restart_reason` | string or `null` | `exited`, `unresponsive` (three health checks unanswered, or its agent listener certificate could not be renewed with less than a day left), `memory_limit` or `start_failed` |
-| `last_error` | string or `null` | Why the last start failed, or why the worker is incompatible |
+| `last_error` | string or `null` | Why the last start failed, why the worker is incompatible, or where the missing binary was looked for |
 
 Each restart is audited as `analytics.worker.restart` (actor `system:forge`)
 with `details.reason` and `details.detail`.
@@ -2226,7 +2255,7 @@ rm -f report-header
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/services?environment_id=&cluster_id=` | `view` (filtered: on the environment, or on the service itself for a grant at one service) — with instances and `can_deploy`; secret values never included. `cluster_id` keeps services in that cluster's environments and is ignored when `environment_id` is given |
-| POST | `/services` | `deploy` on the environment — `{environment_id, name, runtime, command, working_dir, listen_port, image, ports, volumes, env_files, restart, env:[{key, value, secret}], dependencies:[{package, version, params}], cpu_millis, memory_mb, entrypoint, user, hostname, labels, extra_hosts, healthcheck, stop_timeout_secs, read_only, log_max_mb, restart_policy, restart_max_attempts, cap_add, cap_drop, ulimits, tmpfs, dns, sysctls, devices, init, networks, secret_files:[{kind: secret\|config, item, target, mode?, uid?, gid?}], console?, inject_log_key?, collect_logs?, log_files?}`; only `environment_id`, `name` and `runtime` are required. `runtime` is `systemd` or `container` (`400` otherwise). Every field, with its type and default, is listed under [Service definition](/docs/reference/cli/services/#service-definition). `listen_port` (integer 1–65535, optional) is the TCP port a `systemd` service listens on; Forge's default health check connects to it. It is refused for containers (containers publish `ports`). Container `volumes` may not mount the Docker socket, system paths (`/`, `/etc`, `/var/lib/docker`, …) or Forge's folders (`/opt/forge`, `/var/lib/forge-agent`, `/etc/forge`); the node checks the resolved path again. The one exception is a folder or file inside `/etc` mounted read-only (`/etc/letsencrypt:/certs:ro`), which is a privileged setting (`stack.privileged`, MFA, at deploy). `/etc` itself, `/etc/shadow*`, `/etc/gshadow*`, `/etc/sudoers*`, `/etc/ssh` and `/etc/forge` stay refused, even read-only. A refusal says what to change: mount a writable `/etc` folder read-only (`:ro`); for other paths, copy what the service needs into its own folder or an approved file root, or use a compose stack. `extra_hosts` entries are `NAME:IPV4` or `NAME:host-gateway` (the node itself, through Docker's bridge gateway); another form answers `400` (`invalid host entry … (name:ipv4 or name:host-gateway)`). `secret_files` names credential vault items (never values) mounted as files ([secrets and configs](/docs/reference/services-yaml/#secrets-and-configs)); each item not referenced before needs the vault attach rules (platform administrator and `secret.read` with MFA, from a browser session or an elevated API key; a plain API key answers `403`, with a message naming both ways), else `403` audited as a denial. The same rules apply to `PUT /services/{id}` and `POST /services/apply`; an unknown name answers `400`. Refused for Swarm services. Audit records list the items as `vault_items` |
+| POST | `/services` | `deploy` on the environment — `{environment_id, name, runtime, command, working_dir, listen_port, image, ports, volumes, env_files, restart, env:[{key, value, secret}], dependencies:[{package, version, params}], cpu_millis, memory_mb, entrypoint, user, hostname, labels, extra_hosts, healthcheck, stop_timeout_secs, read_only, log_max_mb, restart_policy, restart_max_attempts, cap_add, cap_drop, ulimits, tmpfs, dns, sysctls, devices, init, networks, secret_files:[{kind: secret\|config, item, target, mode?, uid?, gid?}], console?, inject_log_key?, collect_logs?, log_files?}`; only `environment_id`, `name` and `runtime` are required. `runtime` is `systemd` or `container` (`400` otherwise). Every field, with its type and default, is listed under [Service definition](/docs/reference/cli/services/#service-definition). `listen_port` (integer 1–65535, optional) is the TCP port a `systemd` service listens on; Forge's default health check connects to it. It is refused for containers (containers publish `ports`). A host port the agent holds on every node (`5341/tcp`, `5514/tcp`, `5514/udp`, `12201/tcp`, `12201/udp`), as a `ports` host port (any bind address) or as `listen_port`, answers `400` with a message naming the port and another to use (`host port 5341/tcp is reserved by the Forge agent's log listener … publish another host port such as 5380`); see [Host ports Forge reserves](/docs/guides/services/#host-ports-forge-reserves). Container `volumes` may not mount the Docker socket, system paths (`/`, `/etc`, `/var/lib/docker`, …) or Forge's folders (`/opt/forge`, `/var/lib/forge-agent`, `/etc/forge`); the node checks the resolved path again. The one exception is a folder or file inside `/etc` mounted read-only (`/etc/letsencrypt:/certs:ro`), which is a privileged setting (`stack.privileged`, MFA, at deploy). `/etc` itself, `/etc/shadow*`, `/etc/gshadow*`, `/etc/sudoers*`, `/etc/ssh` and `/etc/forge` stay refused, even read-only. A refusal says what to change: mount a writable `/etc` folder read-only (`:ro`); for other paths, copy what the service needs into its own folder or an approved file root, or use a compose stack. `extra_hosts` entries are `NAME:IPV4` or `NAME:host-gateway` (the node itself, through Docker's bridge gateway); another form answers `400` (`invalid host entry … (name:ipv4 or name:host-gateway)`). `secret_files` names credential vault items (never values) mounted as files ([secrets and configs](/docs/reference/services-yaml/#secrets-and-configs)); each item not referenced before needs the vault attach rules (platform administrator and `secret.read` with MFA, from a browser session or an elevated API key; a plain API key answers `403`, with a message naming both ways), else `403` audited as a denial. The same rules apply to `PUT /services/{id}` and `POST /services/apply`; an unknown name answers `400`. Refused for Swarm services. Audit records list the items as `vault_items` |
 | POST | `/services/adopt` | `deploy` on the environment, `server.manage` on the node, and for a container `container.inspect_env` (MFA) on the node — `{environment_id, server_id, container?, unit?, listen_port?, name?}`, with exactly one of `container` and `unit`. With `container`: reads a running container on the node into a new `container` service and records an instance on that node, deployed and running, without recreating or restarting the container. With `unit` (a systemd unit such as `postgresql.service`; `.service` is added when missing, `forge-…` units are refused): records a native `systemd` service whose actions and default health check act on that unit; `listen_port` (integer) adds a TCP check. Forge never deploys over an adopted unit (`409`) and removing the service leaves the unit alone. → `201 {service, instance}`. See [Adopt a container as a service](/docs/guides/adopt-container/). `409 agent_update_required` when the node's agent does not report the `adopted_containers` (container) or `adopted_units` (unit) fact; `409` when the unit does not exist. Audited as `service.adopt` |
 | GET / PUT / DELETE | `/services/{id}` | `GET`: `view` on the service (a grant on its environment covers it); includes `can_deploy` and `version`. `PUT` / `DELETE`: `deploy` on the environment. In a PUT, an empty secret value keeps the stored one. A PUT that carries `version` saves only when the stored version still matches; otherwise it answers `409` (`this service changed since you opened it; reload to see the latest version`) and changes nothing. Every save increases `version` by one. `secrets_changed_at` (epoch ms or `null`) is set when a vault item the service mounts as a file is rotated or renamed (`PUT /vault/items/{id}`, audited with `services_to_redeploy`) and cleared by the next successful deploy that started after it |
 | POST | `/services/{id}/convert-to-stack` | `deploy` on the service, `stack.manage` on its environment and, when the service has sealed variables, `secret.read` on the environment (MFA step-up; refused with an API key, `403` audited as a denial) — `{name?, server_id?, dry_run?}` → `201 {stack, preview}`. With `dry_run: true` (default `false`), only `deploy` on the service is checked and nothing is created: → `200 {stack, compose, variables, sealed}`, the stack name, the compose file and the variable names (all, and the sealed ones), never values. Creates a compose stack from a single-container service: the compose file has one service named after the stack, with the image, ports, volumes and other settings, and references every variable as `${KEY}`. The values, sealed ones included, go into the stack's sealed `.env` on the server and never into the answer. `name` defaults to the service's name; `server_id` defaults to the one node the service is placed on (`400` when it is on no node or on several). The first revision's note is `converted from service <name>`. Nothing is deployed and the service stays. Refused (`400`) for a native service, a Swarm service and a service that mounts credential vault files (`secret_files`). Audited as `service.convert_to_stack` with `service`, `stack`, `variables` and `sealed` (names only) |
@@ -3595,6 +3624,7 @@ and answer `409` to a reveal.
 | `404` | | Unknown service or key |
 | `503` | `analytics_off` | `[analytics] engine = "off"` |
 | `503` | `analytics_worker_down` | The analytics worker process is restarting; clients should retry |
+| `503` | `analytics_worker_missing` | The `forge-analytics-worker` binary is not installed. The message does not name the path, because log senders with an ingest key receive this error too; `GET /api/v1/analytics/status` and the server log name it. Retrying does not help until the binary is installed |
 | `503` | `analytics_unavailable` | The analytics database cannot be reached, or the worker did not answer in time; clients should retry |
 | `503` | `ingest_busy` | Ingest: more than 4,096 requests, or more than `ingest_max_queued_mb` of parsed events, are waiting to be stored; clients should retry shortly |
 | `503` | `ingest_disk_low` | Ingest: the analytics engine has less free disk than `min_free_disk_mb`; clients should retry later |

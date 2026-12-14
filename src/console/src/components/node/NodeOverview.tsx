@@ -1,13 +1,20 @@
-import { Activity, Cpu, HardDrive, MemoryStick, Network } from "lucide-react";
+// Node › Overview (design/plans/mockups/node.html#overview): CPU, memory and
+// disk KPIs with a 24 h sparkline, then two columns (charts on the left,
+// System and Replicas here on the right), then storage and container charts.
+import { Activity, Cpu, HardDrive, MemoryStick } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
+import { useNodeReport, type NodePoint } from "../../api/analytics";
 import { useNodeMetrics, type MetricSample, type Volume } from "../../api/hooks";
 import type { Server } from "../../api/types";
-import { ContainerCharts } from "../containers/ContainerCharts";
-import { TimeSeries, fmtPct } from "../charts/TimeSeries";
 import { bytes, bytesRate, uptime } from "../../lib/format";
-import { ErrorNote, FadeSwitch, Panel, Segmented, Select, Table, Td, Meter } from "../ui";
+import { MiniArea, type MiniPoint } from "../charts/Mini";
+import { TimeSeries, fmtPct } from "../charts/TimeSeries";
+import { ContainerCharts } from "../containers/ContainerCharts";
+import { ErrorNote, Meter, Select } from "../ui";
+import { Card, Kpi } from "../ui/forge";
 import { NodeHistory } from "./NodeHistory";
+import { ReplicasCard, SystemCard } from "./NodeSystem";
 
 const RANGES = [
   { label: "5 min", ms: 5 * 60_000 },
@@ -21,254 +28,284 @@ const REFRESH = [
   { label: "30 s", ms: 30_000 },
   { label: "Paused", ms: 0 },
 ];
+const KEEP = 60 * 60_000;
 
 const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
+const hhmm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-function Tile({ icon, label, value, sub, ratio }: { icon: React.ReactNode; label: string; value: string; sub?: string; ratio?: number }) {
-  const tone = ratio === undefined ? "bg-accent" : ratio > 90 ? "bg-bad" : ratio > 75 ? "bg-warn" : "bg-accent";
+/** At most `n` points: averages of equal slices, so a 24 h minute series fits a sparkline. */
+function squeeze<T extends { t: number }>(rows: T[], n: number, val: (r: T) => number | null): MiniPoint[] {
+  if (!rows.length) return [];
+  const size = Math.max(1, Math.ceil(rows.length / n));
+  const out: MiniPoint[] = [];
+  for (let i = 0; i < rows.length; i += size) {
+    const part = rows.slice(i, i + size);
+    const vs = part.map(val).filter((v): v is number => v !== null && Number.isFinite(v));
+    out.push({ v: vs.length ? Math.round((vs.reduce((a, b) => a + b, 0) / vs.length) * 10) / 10 : null, label: hhmm(part[0]!.t) });
+  }
+  return out;
+}
+
+/** The three KPI tiles. Sparklines show the last 24 h from analytics, or the live window when analytics is off. */
+function KpiRow({ latest, samples, points }: { latest?: MetricSample; samples: MetricSample[]; points: NodePoint[] }) {
+  const hist = points.length > 1;
+  const win = hist ? "24h" : "live";
+  const series = (fromHist: (p: NodePoint) => number | null, fromLive: (s: MetricSample) => number | null) => (hist ? squeeze(points, 48, fromHist) : squeeze(samples, 48, fromLive));
+  const cpu = series((p) => p.cpu_avg, (s) => s.cpu);
+  const mem = series((p) => (p.mem_total ? pct(p.mem_used, p.mem_total) : null), (s) => (s.mem_total ? pct(s.mem_used, s.mem_total) : null));
+  const disk = series((p) => (p.disk_total ? pct(p.disk_used, p.disk_total) : null), (s) => (s.disk_total ? pct(s.disk_used, s.disk_total) : null));
+  const art = (pts: MiniPoint[], cap: string, color: "acc" | "acc2" | "vio") => (pts.length > 1 ? <MiniArea points={pts} unit="%" color={color} caption={`${cap} · ${win}`} max={100} /> : undefined);
+  const memPct = latest?.mem_total ? pct(latest.mem_used, latest.mem_total) : undefined;
+  const diskPct = latest?.disk_total ? pct(latest.disk_used, latest.disk_total) : undefined;
+  const tone = (v?: number) => (v === undefined ? undefined : v > 90 ? ("bad" as const) : v > 80 ? ("warn" as const) : undefined);
   return (
-    <div className="rounded-lg border border-line bg-panel p-3.5 shadow-[var(--shadow-card)]">
-      <div className="flex items-center gap-2 text-xs text-muted">
-        {icon}
-        {label}
-      </div>
-      <div className="mt-1.5 text-xl font-semibold tabular-nums">{value}</div>
-      {ratio !== undefined && (
-        <Meter value={ratio} bar={`transition-[width] duration-500 ${tone}`} className="mt-2 h-1.5" />
-      )}
-      {sub && <div className="mt-1.5 truncate text-xs text-faint">{sub}</div>}
+    <div className="grid g3">
+      <Kpi label="CPU" icon={<Cpu className="i" />} value={latest ? fmtPct(latest.cpu) : "—"} sub={latest ? `${latest.cpus} cores · load ${latest.load1.toFixed(2)}` : "no sample yet"} art={art(cpu, "CPU", "acc")} tone={tone(latest?.cpu)} />
+      <Kpi label="Memory" icon={<MemoryStick className="i" />} value={memPct !== undefined ? fmtPct(memPct) : "—"} sub={latest ? `${bytes(latest.mem_used)} of ${bytes(latest.mem_total)}` : "no sample yet"} art={art(mem, "Memory", "acc2")} tone={tone(memPct)} />
+      <Kpi label="Disk" icon={<HardDrive className="i" />} value={diskPct !== undefined ? fmtPct(diskPct) : "—"} sub={latest?.disk_total ? `of ${bytes(latest.disk_total)}` : "no sample yet"} art={art(disk, "Disk", "vio")} tone={tone(diskPct)} />
     </div>
   );
 }
 
-function ChartPanel({ title, legend, children }: { title: string; legend?: { label: string; color: string; value?: string }[]; children: React.ReactNode }) {
+/** A chart card with an inline legend in the header. */
+function ChartCard({ title, legend, children }: { title: string; legend?: { label: string; color: string; value?: string }[]; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-line bg-panel p-3.5 shadow-[var(--shadow-card)]">
-      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-        <h3 className="text-sm-dense font-semibold">{title}</h3>
-        {legend?.map((l) => (
-          <span key={l.label} className="flex items-center gap-1.5 text-xs text-muted">
-            <span className="size-2 rounded-full" style={{ background: l.color }} />
-            {l.label}
-            {l.value && <span className="font-medium text-fg tabular-nums">{l.value}</span>}
-          </span>
-        ))}
-      </div>
+    <Card
+      title={title}
+      aside={legend?.map((l) => (
+        <span key={l.label} className="row xs muted" style={{ gap: 5 }}>
+          <span className="size-2 rounded-full" style={{ background: l.color }} />
+          {l.label}
+          {l.value && <b className="mono" style={{ color: "var(--color-fg)" }}>{l.value}</b>}
+        </span>
+      ))}
+    >
       {children}
-    </section>
+    </Card>
   );
 }
 
-/** Overview tab: live resource usage, or the history from the analytics database. */
-export function NodeOverview({ node }: { node: Server }) {
+/** Overview tab. The right column (System, Replicas here) stays put; the left switches between live and history. */
+export function NodeOverview({ node, canEdit }: { node: Server; canEdit: boolean }) {
   const [mode, setMode] = useState<"live" | "history">("live");
-  // The toggle leads the one-line toolbar each view renders (status left, range/refresh right).
-  const toggle = (
-    <Segmented
-      label="Live or history"
-      value={mode}
-      onChange={setMode}
-      options={[
-        { id: "live", label: "Live" },
-        { id: "history", label: "History" },
-      ]}
-    />
-  );
+  const [range, setRange] = useState(RANGES[1]?.ms ?? 900_000);
+  const [refresh, setRefresh] = useState(3000);
+  const online = node.status === "online";
+  const { samples, volumes, error } = useNodeMetrics(node.id, online ? refresh : 0, KEEP);
+  const day = useNodeReport(node.id, 24);
+  const latest: MetricSample | undefined = samples[samples.length - 1];
+
   return (
-    <div className="space-y-4">
-      <FadeSwitch k={mode}>{mode === "live" ? <LiveOverview node={node} lead={toggle} /> : <NodeHistory node={node} lead={toggle} />}</FadeSwitch>
+    <div className="col">
+      <div className="split">
+        <div className="col">
+          <KpiRow latest={latest} samples={samples} points={day.data?.points ?? []} />
+          <div className="row wrap" style={{ gap: 10 }}>
+            <div className="seg" role="tablist" aria-label="Live or history">
+              {(["live", "history"] as const).map((m) => (
+                <button key={m} type="button" role="tab" aria-selected={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
+                  {m === "live" ? "Live" : "History"}
+                </button>
+              ))}
+            </div>
+            {mode === "live" && (
+              <>
+                <span className={`row xs ${online && refresh ? "t-ok" : "faint"}`} style={{ gap: 6 }}>
+                  <span className={`size-2 rounded-full ${online && refresh ? "animate-pulse bg-ok" : "bg-faint"}`} />
+                  {online ? (refresh ? "Live" : "Paused") : "Agent offline: the last samples received"}
+                  {latest && <span className="faint">· up {uptime(latest.uptime)}</span>}
+                </span>
+                <div className="row xs muted" style={{ marginLeft: "auto", gap: 8 }}>
+                  <label className="row" style={{ gap: 6 }}>
+                    Range
+                    <Select className="w-auto py-1 text-xs" value={range} onChange={(e) => setRange(Number(e.target.value))}>
+                      {RANGES.map((r) => (
+                        <option key={r.ms} value={r.ms}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="row" style={{ gap: 6 }}>
+                    Refresh
+                    <Select className="w-auto py-1 text-xs" value={refresh} onChange={(e) => setRefresh(Number(e.target.value))} disabled={!online}>
+                      {REFRESH.map((r) => (
+                        <option key={r.ms} value={r.ms}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                </div>
+              </>
+            )}
+          </div>
+          <ErrorNote error={error} />
+          {mode === "live" ? <LiveCharts samples={samples} range={range} part="main" /> : <NodeHistory node={node} />}
+        </div>
+        <div className="col">
+          <SystemCard node={node} canEdit={canEdit} />
+          <ReplicasCard node={node} />
+        </div>
+      </div>
+
+      {mode === "live" && (
+        <div className="grid g2">
+          <LiveCharts samples={samples} range={range} part="more" />
+        </div>
+      )}
+
+      <Card title="Storage" aside={<span className="xs faint">{volumes.length ? `${volumes.length} mounted volume${volumes.length === 1 ? "" : "s"}, reported with each sample` : undefined}</span>} flush>
+        <Volumes volumes={volumes} online={online} />
+      </Card>
+
       <ContainerCharts server={node.id} />
     </div>
   );
 }
 
-/** Live resource usage and connectivity to the node's peers. */
-function LiveOverview({ node, lead }: { node: Server; lead?: ReactNode }) {
-  const [range, setRange] = useState(RANGES[1]?.ms ?? 900_000);
-  const [refresh, setRefresh] = useState(3000);
-  const online = node.status === "online";
-  const { samples, volumes, error } = useNodeMetrics(node.id, online ? refresh : 0, RANGES[RANGES.length - 1]?.ms ?? 3_600_000);
+/** The live charts over the chosen window: CPU and memory (`main`, left column) or network and disk (`more`, below). */
+function LiveCharts({ samples, range, part }: { samples: MetricSample[]; range: number; part: "main" | "more" }) {
   const now = samples.length ? Math.max(Date.now(), samples[samples.length - 1]?.t ?? 0) : Date.now();
   const from = now - range;
   const shown = useMemo(() => samples.filter((s) => s.t >= from), [samples, from]);
-  const latest: MetricSample | undefined = samples[samples.length - 1];
+  const latest = samples[samples.length - 1];
   const times = shown.map((s) => s.t);
-
   const accent = "var(--color-accent)";
   const accent2 = "var(--color-accent-2)";
   const warn = "var(--color-warn)";
 
+  if (part === "more") {
+    return (
+      <>
+      <ChartCard
+        title="Network"
+        legend={[
+          { label: "↓ in", color: accent, value: latest ? bytesRate(latest.rx) : undefined },
+          { label: "↑ out", color: accent2, value: latest ? bytesRate(latest.tx) : undefined },
+        ]}
+      >
+        <TimeSeries
+          times={times}
+          from={from}
+          to={now}
+          format={bytesRate}
+          series={[
+            { label: "In", color: accent, values: shown.map((s) => s.rx) },
+            { label: "Out", color: accent2, values: shown.map((s) => s.tx) },
+          ]}
+        />
+      </ChartCard>
+      <ChartCard title="Disk & load" legend={[{ label: "disk used", color: accent, value: latest?.disk_total ? fmtPct(pct(latest.disk_used, latest.disk_total)) : undefined }, { label: "load per core", color: warn }]}>
+        <TimeSeries
+          times={times}
+          from={from}
+          to={now}
+          max={100}
+          format={(v) => v.toFixed(0)}
+          series={[
+            { label: "Disk %", color: accent, values: shown.map((s) => (s.disk_total ? pct(s.disk_used, s.disk_total) : null)) },
+            { label: "Load/core %", color: warn, values: shown.map((s) => (s.cpus ? (s.load1 / s.cpus) * 100 : null)) },
+          ]}
+        />
+      </ChartCard>
+      </>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {lead}
-        <span className={`flex min-w-0 items-center gap-1.5 text-xs ${online && refresh ? "text-ok" : "text-faint"}`}>
-          <span className={`size-2 rounded-full ${online && refresh ? "animate-pulse bg-ok" : "bg-faint"}`} />
-          {online ? (refresh ? "Live" : "Paused") : "Agent offline — showing the last samples received"}
-        </span>
-        <div className="ml-auto flex items-center gap-2 text-xs text-muted">
-          <label className="flex items-center gap-1.5">
-            Range
-            <Select className="w-auto py-1 text-xs" value={range} onChange={(e) => setRange(Number(e.target.value))}>
-              {RANGES.map((r) => (
-                <option key={r.ms} value={r.ms}>
-                  {r.label}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label className="flex items-center gap-1.5">
-            Refresh
-            <Select className="w-auto py-1 text-xs" value={refresh} onChange={(e) => setRefresh(Number(e.target.value))} disabled={!online}>
-              {REFRESH.map((r) => (
-                <option key={r.ms} value={r.ms}>
-                  {r.label}
-                </option>
-              ))}
-            </Select>
-          </label>
-        </div>
-      </div>
-      <ErrorNote error={error} />
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile
-          icon={<Cpu className="size-4" />}
-          label="CPU"
-          value={latest ? fmtPct(latest.cpu) : "—"}
-          ratio={latest?.cpu}
-          sub={latest ? `${latest.cpus} cores · load ${latest.load1.toFixed(2)}` : undefined}
-        />
-        <Tile
-          icon={<MemoryStick className="size-4" />}
-          label="Memory"
-          value={latest ? fmtPct(pct(latest.mem_used, latest.mem_total)) : "—"}
-          ratio={latest ? pct(latest.mem_used, latest.mem_total) : undefined}
-          sub={latest ? `${bytes(latest.mem_used)} of ${bytes(latest.mem_total)} · ${bytes(latest.mem_total - latest.mem_used)} free` : undefined}
-        />
-        <Tile
-          icon={<HardDrive className="size-4" />}
-          label="Disk"
-          value={latest?.disk_total ? fmtPct(pct(latest.disk_used, latest.disk_total)) : "—"}
-          ratio={latest?.disk_total ? pct(latest.disk_used, latest.disk_total) : undefined}
-          sub={latest?.disk_total ? `${bytes(latest.disk_used)} of ${bytes(latest.disk_total)}` : undefined}
-        />
-        <Tile
-          icon={<Network className="size-4" />}
-          label="Network"
-          value={latest ? `↓ ${bytesRate(latest.rx)}` : "—"}
-          sub={latest ? `↑ ${bytesRate(latest.tx)} · up ${uptime(latest.uptime)}` : undefined}
-        />
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-2">
-        <ChartPanel title="CPU utilization" legend={[{ label: "busy", color: accent, value: latest ? fmtPct(latest.cpu) : undefined }]}>
-          <TimeSeries times={times} from={from} to={now} max={100} format={fmtPct} series={[{ label: "CPU", color: accent, values: shown.map((s) => s.cpu) }]} />
-        </ChartPanel>
-        <ChartPanel
-          title="Memory"
-          legend={[
-            { label: "used", color: accent, value: latest ? bytes(latest.mem_used) : undefined },
-            { label: "swap", color: warn, value: latest?.swap_total ? bytes(latest.swap_used) : undefined },
+    <>
+      <ChartCard title="CPU" legend={[{ label: "busy", color: accent, value: latest ? fmtPct(latest.cpu) : undefined }]}>
+        <TimeSeries times={times} from={from} to={now} max={100} format={fmtPct} series={[{ label: "CPU", color: accent, values: shown.map((s) => s.cpu) }]} />
+      </ChartCard>
+      <ChartCard
+        title="Memory"
+        legend={[
+          { label: "used", color: accent2, value: latest ? bytes(latest.mem_used) : undefined },
+          { label: "swap", color: warn, value: latest?.swap_total ? bytes(latest.swap_used) : undefined },
+        ]}
+      >
+        <TimeSeries
+          times={times}
+          from={from}
+          to={now}
+          max={latest?.mem_total || undefined}
+          format={bytes}
+          series={[
+            { label: "Used", color: accent2, values: shown.map((s) => s.mem_used) },
+            { label: "Swap", color: warn, values: shown.map((s) => (s.swap_total ? s.swap_used : null)) },
           ]}
-        >
-          <TimeSeries
-            times={times}
-            from={from}
-            to={now}
-            max={latest?.mem_total || undefined}
-            format={bytes}
-            series={[
-              { label: "Used", color: accent, values: shown.map((s) => s.mem_used) },
-              { label: "Swap", color: warn, values: shown.map((s) => (s.swap_total ? s.swap_used : null)) },
-            ]}
-          />
-        </ChartPanel>
-        <ChartPanel
-          title="Network throughput"
-          legend={[
-            { label: "in", color: accent, value: latest ? bytesRate(latest.rx) : undefined },
-            { label: "out", color: accent2, value: latest ? bytesRate(latest.tx) : undefined },
-          ]}
-        >
-          <TimeSeries
-            times={times}
-            from={from}
-            to={now}
-            format={bytesRate}
-            series={[
-              { label: "In", color: accent, values: shown.map((s) => s.rx) },
-              { label: "Out", color: accent2, values: shown.map((s) => s.tx) },
-            ]}
-          />
-        </ChartPanel>
-        <ChartPanel title="Disk usage & load" legend={[{ label: "disk used", color: accent, value: latest?.disk_total ? fmtPct(pct(latest.disk_used, latest.disk_total)) : undefined }, { label: "load per core", color: warn }]}>
-          <TimeSeries
-            times={times}
-            from={from}
-            to={now}
-            max={100}
-            format={(v) => v.toFixed(0)}
-            series={[
-              { label: "Disk %", color: accent, values: shown.map((s) => (s.disk_total ? pct(s.disk_used, s.disk_total) : null)) },
-              { label: "Load/core %", color: warn, values: shown.map((s) => (s.cpus ? (s.load1 / s.cpus) * 100 : null)) },
-            ]}
-          />
-        </ChartPanel>
-      </div>
-      <p className="flex items-center gap-1.5 text-xs text-faint">
-        <Activity className="size-3.5" /> Samples come from the node's agent with each heartbeat. This live view is kept in memory for about an hour; switch to History for the per-minute record in the analytics database.
+        />
+      </ChartCard>
+      <p className="row xs faint" style={{ gap: 6, alignItems: "flex-start" }}>
+        <Activity className="i" style={{ flex: "none" }} /> Samples come from the agent with each heartbeat and are kept in memory for about an hour. Switch to History for the per-minute record.
       </p>
-
-      <Panel title="Storage" description={volumes.length ? `${volumes.length} mounted volume${volumes.length === 1 ? "" : "s"}, as reported by the agent with each sample.` : undefined}>
-        <Volumes volumes={volumes} />
-      </Panel>
-
-    </div>
+    </>
   );
 }
 
-function Volumes({ volumes }: { volumes: Volume[] }) {
-  if (volumes.length === 0) return <p className="px-4 py-6 text-sm-dense text-muted">Waiting for the agent to report its volumes…</p>;
+function Volumes({ volumes, online }: { volumes: Volume[]; online: boolean }) {
+  if (volumes.length === 0) return <p className="sm muted" style={{ padding: "14px 16px" }}>{online ? "Waiting for the agent to report its volumes…" : "No volumes reported while the agent is offline."}</p>;
   const sorted = [...volumes].sort((a, b) => a.mount_point.localeCompare(b.mount_point));
   const total = volumes.reduce((a, v) => a + v.total, 0);
   const used = volumes.reduce((a, v) => a + v.used, 0);
   return (
-    <Table head={["Mount point", "Device", "File system", "Total", "Used", "Available", "Used %"]}>
-      {sorted.map((v) => {
-        const p = pct(v.used, v.total);
-        const tone = p > 90 ? "bg-bad" : p > 75 ? "bg-warn" : "bg-accent";
-        return (
-          <tr key={v.mount_point} className="hover:bg-panel-2/60">
-            <Td className="font-mono text-xs font-medium">{v.mount_point}</Td>
-            <Td className="max-w-[220px] truncate font-mono text-xs text-muted" title={v.device}>
-              {v.device}
-            </Td>
-            <Td className="text-xs text-muted">
-              {v.file_system}
-              {v.removable && " · removable"}
-            </Td>
-            <Td className="tabular-nums">{bytes(v.total)}</Td>
-            <Td className="tabular-nums">{bytes(v.used)}</Td>
-            <Td className="tabular-nums">{bytes(v.available)}</Td>
-            <Td>
-              <div className="flex min-w-[140px] items-center gap-2">
-                <Meter value={p} bar={tone} className="h-1.5 flex-1" />
-                <span className={`w-11 text-right text-xs tabular-nums ${p > 90 ? "text-bad" : p > 75 ? "text-warn" : "text-muted"}`}>{fmtPct(p)}</span>
-              </div>
-            </Td>
+    <div className="tscroll">
+      <table className="t">
+        <thead>
+          <tr>
+            <th>Mount point</th>
+            <th>Device</th>
+            <th>File system</th>
+            <th className="text-right">Total</th>
+            <th className="text-right">Used</th>
+            <th className="text-right">Available</th>
+            <th>Used %</th>
           </tr>
-        );
-      })}
-      {volumes.length > 1 && (
-        <tr className="bg-panel-2/40 text-sm-dense font-medium">
-          <Td colSpan={3}>All volumes</Td>
-          <Td className="tabular-nums">{bytes(total)}</Td>
-          <Td className="tabular-nums">{bytes(used)}</Td>
-          <Td className="tabular-nums">{bytes(total - used)}</Td>
-          <Td className="text-xs text-muted tabular-nums">{fmtPct(pct(used, total))}</Td>
-        </tr>
-      )}
-    </Table>
+        </thead>
+        <tbody>
+          {sorted.map((v) => {
+            const p = pct(v.used, v.total);
+            const tone = p > 90 ? "bg-bad" : p > 75 ? "bg-warn" : "bg-accent";
+            return (
+              <tr key={v.mount_point}>
+                <td data-label="Mount point" className="mono nm">
+                  {v.mount_point}
+                </td>
+                <td data-label="Device" className="mono xs muted trunc" style={{ maxWidth: 220 }} title={v.device}>
+                  {v.device || "—"}
+                </td>
+                <td data-label="File system" className="xs muted">
+                  {v.file_system || "—"}
+                  {v.removable && " · removable"}
+                </td>
+                <td data-label="Total" className="mono text-right">{bytes(v.total)}</td>
+                <td data-label="Used" className="mono text-right">{bytes(v.used)}</td>
+                <td data-label="Available" className="mono text-right">{bytes(v.available)}</td>
+                <td data-label="Used %">
+                  <div className="row" style={{ minWidth: 140, gap: 8 }}>
+                    <Meter value={p} bar={tone} className="h-1.5 flex-1" />
+                    <span className={`mono xs ${p > 90 ? "t-bad" : p > 75 ? "t-warn" : "muted"}`} style={{ width: 44, textAlign: "right" }}>
+                      {fmtPct(p)}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+          {volumes.length > 1 && (
+            <tr>
+              <td colSpan={3}>
+                <b>All volumes</b>
+              </td>
+              <td data-label="Total" className="mono text-right">{bytes(total)}</td>
+              <td data-label="Used" className="mono text-right">{bytes(used)}</td>
+              <td data-label="Available" className="mono text-right">{bytes(total - used)}</td>
+              <td data-label="Used %" className="mono xs muted">{fmtPct(pct(used, total))}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }

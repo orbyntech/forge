@@ -90,8 +90,7 @@ pub trait TenancyRepository: Send + Sync + std::fmt::Debug {
     async fn set_environment_project(&self, id: EnvironmentId, group: Option<ProjectId>) -> DomainResult<()>;
     /// Renames an environment; `Conflict` if its cluster already has that name.
     async fn rename_environment(&self, id: EnvironmentId, name: &str) -> DomainResult<()>;
-    /// Saves the environment's `protected` and `auto_deploy` flags;
-    /// `NotFound` when it is gone.
+    /// Saves the environment's `protected` flag; `NotFound` when it is gone.
     async fn save_environment_flags(&self, env: &Environment) -> DomainResult<()>;
     /// Deletes an empty environment. Callers check for services and stacks
     /// first; rows that still reference it make the delete fail.
@@ -355,6 +354,17 @@ pub trait EnrollmentRepository: Send + Sync + std::fmt::Debug {
     ) -> DomainResult<()>;
     /// `(cluster, hostname)` recorded for a token, if any.
     async fn get_enrollment_target(&self, token_id: &str) -> DomainResult<Option<(Option<ClusterId>, Option<String>)>>;
+    /// A workspace's unused tokens that have not expired at `now`, newest
+    /// expiry first, at most `limit`, each with its recorded target.
+    async fn list_pending_tokens(
+        &self,
+        workspace: WorkspaceId,
+        now: Timestamp,
+        limit: u32,
+    ) -> DomainResult<Vec<PendingEnrollmentToken>>;
+    /// Ends an unused token's validity at `now`, so it can no longer
+    /// enroll. Returns `false` when it was already used or expired.
+    async fn expire_token(&self, id: &str, now: Timestamp) -> DomainResult<bool>;
 }
 
 #[async_trait]

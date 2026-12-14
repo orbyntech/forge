@@ -1,13 +1,17 @@
 //! `forge packages`.
 
+use std::collections::BTreeMap;
+
 use clap::Subcommand;
-use forge_api_types::package::{ActionRequest, PolicyRequest, UpdateRequest};
+use forge_api_types::package::{ActionRequest, InstallRequest, PolicyRequest, UpdateRequest};
 use reqwest::Method;
 use serde_json::{Value, json};
 
+use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 use crate::support::confirm;
+use crate::support::resolve::response_id;
 use crate::{Global, connect, target};
 
 use crate::support::input::*;
@@ -32,10 +36,24 @@ pub enum PackagesCmd {
         #[command(flatten)]
         paging: out::Paging,
     },
-    /// Install a package from a JSON spec (`--file install.json`).
+    /// Install a package on one or more nodes, from flags or a JSON spec (`--file install.json`).
+    #[command(disable_version_flag = true)]
     Install {
+        /// The install request as JSON (`@-` reads stdin); replaces the other flags.
+        #[arg(long, conflicts_with_all = ["package", "nodes", "version", "params"])]
+        file: Option<String>,
+        /// Package id from the catalog, such as `nginx`.
+        #[arg(long, required_unless_present = "file")]
+        package: Option<String>,
+        /// A node to install on (id, hostname or display name); repeat for more.
+        #[arg(long = "node", value_name = "NODE", required_unless_present = "file")]
+        nodes: Vec<String>,
+        /// One of the package's catalog versions (default: its first, the catalog default).
         #[arg(long)]
-        file: String,
+        version: Option<String>,
+        /// A package parameter `KEY=VALUE`; repeat for more. Missing keys take their default.
+        #[arg(long = "param", value_name = "KEY=VALUE")]
+        params: Vec<String>,
     },
     /// Updates available for installed packages.
     Updates {
@@ -123,9 +141,19 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             out::list(g.output, rows, Some(INSTALLED_COLS), paging.into(), out::Total::Rows);
             Ok(())
         }
-        PackagesCmd::Install { file } => {
-            let body = file_body(&mut api, "POST", "/api/v1/packages/install", &file).await?;
-            show(g, &api.post("/api/v1/packages/install", &body).await?, None)
+        PackagesCmd::Install { file, package, nodes, version, params } => {
+            let body = match file {
+                Some(file) => file_body(&mut api, "POST", INSTALL_PATH, &file).await?,
+                None => {
+                    let package = package.ok_or_else(|| CliError::usage("pass --package and --node, or --file"))?;
+                    let flags = InstallFlags { package, nodes, version, params };
+                    let body = install_from_flags(&mut api, flags).await?;
+                    check_body(&mut api, "POST", INSTALL_PATH, &body).await?;
+                    body
+                }
+            };
+
+            show(g, &api.post(INSTALL_PATH, &body).await?, None)
         }
         PackagesCmd::Updates { paging } => {
             let v = api.get("/api/v1/package-updates").await?;
@@ -207,6 +235,63 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             )
         }
     }
+}
+
+const INSTALL_PATH: &str = "/api/v1/packages/install";
+
+/// The flag form of `forge packages install`.
+struct InstallFlags {
+    package: String,
+    nodes: Vec<String>,
+    version: Option<String>,
+    params: Vec<String>,
+}
+
+/// The install body from flags: node names resolved to ids, and the
+/// version defaulted to the package's first catalog version.
+async fn install_from_flags(api: &mut Api, flags: InstallFlags) -> Result<Value> {
+    let params = crate::support::container::pairs(&flags.params, "--param")?;
+
+    let version = match flags.version {
+        Some(v) => v,
+        None => default_version(&api.get("/api/v1/catalog").await?, &flags.package)?,
+    };
+
+    let mut ids = Vec::new();
+
+    for n in &flags.nodes {
+        ids.push(node_id(api, n).await?);
+    }
+
+    install_body(flags.package, version, params, &ids)
+}
+
+/// The first (default) version of `package` in the catalog response.
+pub(super) fn default_version(catalog: &Value, package: &str) -> Result<String> {
+    let found = catalog["packages"].as_array().into_iter().flatten().find(|p| p["id"].as_str() == Some(package));
+
+    let Some(p) = found else {
+        return Err(
+            CliError::new(Exit::NotFound, format!("no package `{package}` in the catalog")).with_code("not_found")
+        );
+    };
+
+    p["versions"][0]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| CliError::usage(format!("package `{package}` lists no versions; pass --version")))
+}
+
+/// The body of `POST /api/v1/packages/install` for resolved node ids.
+pub(super) fn install_body(
+    package: String,
+    version: String,
+    params: BTreeMap<String, String>,
+    ids: &[String],
+) -> Result<Value> {
+    let server_ids = ids.iter().map(|id| response_id(id)).collect::<Result<Vec<_>>>()?;
+
+    Ok(serde_json::to_value(InstallRequest { package, version, params, server_ids })?)
 }
 
 /// The body of `POST /api/v1/installations/{id}/update`.

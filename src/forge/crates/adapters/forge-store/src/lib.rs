@@ -18,6 +18,7 @@ mod connectors;
 mod deploy;
 mod deploy_feed;
 mod docker;
+mod enrollment;
 mod fabrics;
 mod files;
 mod idempotency;

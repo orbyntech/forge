@@ -57,7 +57,6 @@ async fn env() -> Env {
         project_id: None,
         name: "prod".into(),
         protected: false,
-        auto_deploy: false,
         created_at: Timestamp(1),
     };
     store.create_environment(&ns).await.unwrap();

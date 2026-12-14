@@ -292,6 +292,7 @@ const WORKER_TONE: Record<Settings["worker"]["status"], "ok" | "warn" | "bad" | 
   running: "ok",
   restarting: "warn",
   incompatible: "bad",
+  binary_missing: "bad",
   stopped: "muted",
 };
 

@@ -3,7 +3,7 @@
 // Web UI & access tab, autoscale, node-group targeting and Git builds are not
 // built yet (ui-replacement.md); logs open in the bottom dock and on /logs.
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { AlertTriangle, Eye, FileCode, Globe, HeartPulse, Layers, Loader2, Play, RotateCw, Rocket, Scale, Settings2, Square, Trash2, Waypoints } from "lucide-react";
+import { AlertTriangle, Eye, FileCode, Globe, HeartPulse, Layers, Loader2, Play, RotateCw, Rocket, Scale, ScrollText, Settings2, Square, Tag, Trash2, Waypoints, Webhook as WebhookIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ApiError } from "../api/client";
@@ -474,6 +474,43 @@ function ServicePage({ appId }: { appId: string }) {
                   swarm={swarm}
                   basics={<EditBasics service={a} environment={env} project={project} cluster={cluster} nodeNameOf={hostOf} />}
                   facts={facts}
+                  extras={[
+                    { id: "triggers", label: "Deploy triggers", icon: WebhookIcon, hint: "Deploy from CI.", node: <WebhooksTab target={{ kind: "service", id: a.id }} targetName={a.name} inset /> },
+                    { id: "logging", label: "Logging", icon: ScrollText, hint: "Structured log ingest.", node: <LogIngestKeys appId={a.id} appName={a.name} inset /> },
+                    { id: "tags", label: "Tags", icon: Tag, hint: "Labels for search and filters.", node: <TagEditor kind="service" id={a.id} /> },
+                    {
+                      id: "danger",
+                      label: "Danger zone",
+                      icon: AlertTriangle,
+                      hint: "Expose or delete the service.",
+                      node: (
+                        <div>
+                        <div className="setrow">
+                          <div className="grow">
+                            <b>Expose through ingress</b>
+                            <p>{exposeWhy ?? "Create an ingress endpoint that forwards to this service."}</p>
+                          </div>
+                          <button type="button" className="btn sm" disabled={noProfile} onClick={() => setExpose(true)}>
+                            <Globe className="i" />
+                            Expose
+                          </button>
+                        </div>
+                        <div className="setrow">
+                          <div className="grow">
+                            <b>Delete service</b>
+                            <p>{deployedSomewhere ? (swarm ? "Remove it from the swarm first (Swarm tab → Remove)." : "Remove it from its nodes first (Placement → ⋯ → Remove from node).") : "Deletes the definition and its sealed secrets."}</p>
+                          </div>
+                          <span title={deployedSomewhere ? "Remove it from its nodes first" : undefined}>
+                            <button type="button" className="btn sm danger" disabled={deployedSomewhere} onClick={() => setConfirm("delete")}>
+                              <Trash2 className="i" />
+                              Delete
+                            </button>
+                          </span>
+                        </div>
+                        </div>
+                      ),
+                    },
+                  ]}
                   onSave={async (andDeploy) => {
                     setSaving(andDeploy ? "deploy" : "save");
                     setSaveProblem(null);
@@ -499,41 +536,6 @@ function ServicePage({ appId }: { appId: string }) {
                     }
                   }}
                 />
-                <div className="grid g2">
-                  <Card title="Deploy triggers">
-                    <WebhooksTab target={{ kind: "service", id: a.id }} targetName={a.name} />
-                  </Card>
-                  <Card title="Logging">
-                    <LogIngestKeys appId={a.id} appName={a.name} />
-                  </Card>
-                </div>
-                <Card title="Tags">
-                  <TagEditor kind="service" id={a.id} />
-                </Card>
-                <Card title="Danger zone">
-                  <div className="setrow">
-                    <div className="grow">
-                      <b>Expose through ingress</b>
-                      <p>{exposeWhy ?? "Create an ingress endpoint that forwards to this service."}</p>
-                    </div>
-                    <button type="button" className="btn sm" disabled={noProfile} onClick={() => setExpose(true)}>
-                      <Globe className="i" />
-                      Expose
-                    </button>
-                  </div>
-                  <div className="setrow">
-                    <div className="grow">
-                      <b>Delete service</b>
-                      <p>{deployedSomewhere ? (swarm ? "Remove it from the swarm first (Swarm tab → Remove)." : "Remove it from its nodes first (Placement → ⋯ → Remove from node).") : "Deletes the definition and its sealed secrets."}</p>
-                    </div>
-                    <span title={deployedSomewhere ? "Remove it from its nodes first" : undefined}>
-                      <button type="button" className="btn sm danger" disabled={deployedSomewhere} onClick={() => setConfirm("delete")}>
-                        <Trash2 className="i" />
-                        Delete
-                      </button>
-                    </span>
-                  </div>
-                </Card>
               </div>
             )}
           </Boundary>

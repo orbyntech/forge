@@ -69,11 +69,6 @@ pub struct Environment {
     pub name: String,
     /// Protected environments (typically prod) are subject to stricter guardrails.
     pub protected: bool,
-    /// Marks the environment for deploying new releases without a manual
-    /// step. Stored and shown only: no part of the deploy pipeline reads it
-    /// yet.
-    #[serde(default)]
-    pub auto_deploy: bool,
     pub created_at: Timestamp,
 }
 
@@ -259,6 +254,16 @@ pub struct EnrollmentToken {
     pub expires_at: Timestamp,
     pub used_at: Option<Timestamp>,
     pub server_id: Option<ServerId>,
+}
+
+/// An unused, unexpired enrollment token with the cluster and host name
+/// recorded for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PendingEnrollmentToken {
+    #[serde(flatten)]
+    pub token: EnrollmentToken,
+    pub cluster_id: Option<ClusterId>,
+    pub hostname: Option<String>,
 }
 
 // ---------------------------------------------------------------- identity

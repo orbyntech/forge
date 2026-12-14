@@ -158,6 +158,7 @@ export function ServicesTable({
   error,
   empty,
   storageKey,
+  deployed,
 }: {
   rows: WorkloadRow[];
   /** `project`: Project › Environment; `env`: environment only; `flat`: no groups. */
@@ -169,6 +170,8 @@ export function ServicesTable({
   error?: unknown;
   empty?: ReactNode;
   storageKey?: string;
+  /** The latest deploy per service id (from the deployments feed): shows a Deployed column instead of Updated. `error` set when the feed failed. */
+  deployed?: { latest: ReadonlyMap<string, FeedDeployment>; error?: boolean };
 }) {
   const navigate = useNavigate();
   const columns: Column<WorkloadRow>[] = [
@@ -195,6 +198,8 @@ export function ServicesTable({
           {
             id: "env",
             header: "Project / env",
+            // The Project › Environment groups already say where a row sits; turn it on in View for the flat layout.
+            hidden: nest !== "flat",
             sort: envPath,
             cell: (r: WorkloadRow) => (
               <Link to="/projects/$projectId/env/$envId" params={{ projectId: r.project.id ?? "unassigned", envId: r.env.id }} className="muted">
@@ -222,9 +227,30 @@ export function ServicesTable({
       },
     },
     { id: "placement", header: "Placement", cell: (r) => <Placement s={r.s} /> },
+    ...(deployed
+      ? [
+          {
+            id: "deployed",
+            header: "Deployed",
+            sort: (r: WorkloadRow) => -(deployed.latest.get(r.s.id)?.created_at ?? 0),
+            cell: (r: WorkloadRow) => {
+              const d = deployed.latest.get(r.s.id);
+              if (!d) return <span className="faint sm" title={deployed.error ? "Deploy history unavailable" : "No release deploy recorded (or older than the latest 200)"}>—</span>;
+              return (
+                <span className={`sm ${deployTone(d.status) === "bad" ? "text-bad" : "muted"}`} title={[time(d.created_at), d.status.replace(/_/g, " "), d.release && `release ${d.release}`, d.principal && `by ${d.principal}`].filter(Boolean).join(" · ")}>
+                  {ago(d.created_at)}
+                </span>
+              );
+            },
+          },
+        ]
+      : []),
     {
       id: "updated",
       header: "Updated",
+      label: "Updated (definition)",
+      // With a Deployed column, the definition's last change is one click away in View.
+      hidden: !!deployed,
       sort: (r) => -(r.s.service.updated_at ?? 0),
       cell: (r) => (
         <span className="muted sm" title={time(r.s.service.updated_at)}>

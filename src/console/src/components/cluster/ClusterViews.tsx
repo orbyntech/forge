@@ -1,74 +1,23 @@
-// The Topology, Nodes and Services tabs of a cluster (design/plans/mockups/
-// cluster.html). Node groups are not built, so topology is one box per node
-// with the service instances on it.
+// The Nodes and Services tabs of a cluster (design/plans/mockups/
+// cluster.html): nodes nested by node group (the `group:` tag), and the
+// cluster's services in the shared services table.
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Box, ChevronRight, Cog, Layers, Plus, Server, SquareTerminal, UserMinus } from "lucide-react";
-import { useState } from "react";
+import { Box, ChevronRight, Plus, Server, SquareTerminal, UserMinus } from "lucide-react";
+import { useMemo, useState } from "react";
 
-import { nodeAddresses, useAllEnvironments, useAssignServer, useLatestMetrics } from "../../api/hooks";
+import { useWorkloads } from "../../api/explorer";
+import { nodeAddresses, useAssignServer, useLatestMetrics } from "../../api/hooks";
 import { nodeName, type Cluster, type Service, type Server as Node } from "../../api/types";
+import { useDeploymentFeed, type FeedDeployment } from "../../api/workloads";
 import { useTerminals } from "../../app/terminals";
 import { errorText, useToast } from "../../app/toast";
-import { EnvLink, NodeLink, nodeOs, nodeState, Usage, usageOf } from "../infra/parts";
+import { NodeLink, nodeOs, nodeState, Usage, usageOf } from "../infra/parts";
 import { Confirm, Select } from "../ui";
 import { DataTable } from "../ui/datatable";
-import { Card, FEmpty, StatusBadge } from "../ui/forge";
-
-const RUNTIME: Record<string, string> = { container: "container", systemd: "daemon", "compose-service": "stack part" };
-
-/** One word for a service from its instances: failed beats deploying beats running. */
-function serviceStatus(s: Service): string {
-  const st = s.instances.map((i) => i.status.toLowerCase());
-  if (!st.length) return "not placed";
-  if (st.some((x) => x === "failed" || x === "error")) return "failed";
-  if (st.some((x) => x.endsWith("ing") && x !== "running")) return "deploying";
-  if (st.every((x) => x === "running")) return "running";
-  return st[0] ?? "unknown";
-}
-
-/** Each node as a box with its CPU and the service instances placed on it. */
-export function ClusterTopology({ nodes, services }: { nodes: Node[]; services: Service[] }) {
-  const metrics = useLatestMetrics().data;
-  if (!nodes.length) return <NoNodes />;
-  return (
-    <div className="topo">
-      {nodes.map((n) => {
-        const here = services.filter((s) => s.instances.some((i) => i.server_id === n.id));
-        const m = n.status === "online" && metrics && typeof metrics === "object" ? metrics[n.id] : undefined;
-        return (
-          <div key={n.id} className="nodebox">
-            <div className="row">
-              <Server className="i faint" aria-hidden />
-              <NodeLink node={n} className="grow" />
-              <StatusBadge status={nodeState(n)} />
-            </div>
-            <div className="mt">
-              <Usage value={usageOf(m).cpu} title="CPU" />
-            </div>
-            {here.map((s) => (
-              <Link key={s.id} to="/services/$serviceId" params={{ serviceId: s.id }} className="task" title={`${s.name} · ${RUNTIME[s.runtime] ?? s.runtime}`}>
-                {s.runtime === "systemd" ? <Cog className="i" /> : <Box className="i" />}
-                <span className="grow trunc">{s.name}</span>
-                <span className="xs faint">{s.instances.find((i) => i.server_id === n.id)?.role === "standby" ? "standby" : ""}</span>
-              </Link>
-            ))}
-            {!here.length && <div className="xs faint mt">no services here</div>}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function NoNodes() {
-  return (
-    <Card>
-      <FEmpty icon={<Server className="i" />} title="No nodes in this cluster" action={<Link to="/nodes/add" className="btn sm pri">Add a node</Link>}>
-        Add an existing node from the Nodes tab, or onboard a new one.
-      </FEmpty>
-    </Card>
-  );
-}
+import { FEmpty, StatusBadge } from "../ui/forge";
+import { ServicesTable } from "../workloads/bits";
+import { NoNodes } from "./ClusterTopology";
+import { GroupChip, groupSource, useNodeGroups, nodeLabels, replicasOn, sampleOf } from "./groups";
 
 /** Members of a cluster, with Add existing node and Remove from cluster. */
 export function ClusterNodes({ cluster, nodes, unassigned, services }: { cluster: Cluster; nodes: Node[]; unassigned: Node[]; services: Service[] }) {
@@ -79,8 +28,13 @@ export function ClusterNodes({ cluster, nodes, unassigned, services }: { cluster
   const navigate = useNavigate();
   const [adding, setAdding] = useState("");
   const [removing, setRemoving] = useState<Node>();
-  const sample = (n: Node) => (n.status === "online" && metrics && typeof metrics === "object" ? metrics[n.id] : undefined);
-  const count = (n: Node) => services.filter((s) => s.instances.some((i) => i.server_id === n.id)).length;
+  const sample = (n: Node) => sampleOf(metrics, n);
+  const count = (n: Node) => replicasOn(services, n.id).length;
+  const here = (n: Node) => [...new Set(replicasOn(services, n.id).map((r) => r.service.name))];
+  // Nodes in group order (ungrouped last), so the nested view follows the groups.
+  const groups = useNodeGroups(nodes);
+  const groupOf = (n: Node) => groups.find((g) => g.nodes.includes(n));
+  const ordered = groups.flatMap((g) => g.nodes);
   const move = (n: Node, to: string | null, msg: string, done?: () => void) =>
     assign.mutate(
       { id: n.id, cluster_id: to, environment_id: to ? (n.environment_id ?? cluster.environment_id) : n.environment_id },
@@ -96,12 +50,32 @@ export function ClusterNodes({ cluster, nodes, unassigned, services }: { cluster
   return (
     <>
       <DataTable
-        rows={nodes}
+        rows={ordered}
         rowKey={(n) => n.id}
         noun="nodes"
         storageKey="cluster-nodes"
-        text={(n) => `${nodeName(n)} ${nodeAddresses(n).join(" ")} ${nodeOs(n)}`}
+        placeholder="Search name, IP, tag…"
+        text={(n) => `${nodeName(n)} ${nodeAddresses(n).join(" ")} ${nodeOs(n)} ${(n.tags ?? []).join(" ")}`}
         quick={{ get: nodeState }}
+        facets={[{ label: "Group", get: (n) => groupOf(n)?.name ?? "—" }]}
+        groupBy={
+          groups.length > 1
+            ? [
+                {
+                  label: "Group",
+                  get: (n) => groupOf(n)?.key ?? "ungrouped",
+                  render: (_k, rs) => {
+                    const g = rs[0] ? groupOf(rs[0]) : undefined;
+                    return g ? <GroupChip group={g} /> : null;
+                  },
+                  aside: (_k, rs) => {
+                    const g = rs[0] ? groupOf(rs[0]) : undefined;
+                    return g ? <span className="xs faint">{groupSource(g)}</span> : null;
+                  },
+                },
+              ]
+            : undefined
+        }
         onRow={(n) => void navigate({ to: "/nodes/$nodeId", params: { nodeId: n.id } })}
         empty={<NoNodes />}
         actions={
@@ -150,11 +124,40 @@ export function ClusterNodes({ cluster, nodes, unassigned, services }: { cluster
             ),
           },
           { id: "status", header: "Status", sort: nodeState, cell: (n) => <StatusBadge status={nodeState(n)} /> },
-          { id: "os", header: "OS", cell: (n) => <span className="sm trunc">{nodeOs(n)}</span> },
+          { id: "os", header: "OS", hidden: true, cell: (n) => <span className="sm trunc">{nodeOs(n)}</span> },
           { id: "cpu", header: "CPU", width: "120px", sort: (n) => usageOf(sample(n)).cpu ?? -1, cell: (n) => <Usage value={usageOf(sample(n)).cpu} /> },
           { id: "mem", header: "Memory", width: "120px", sort: (n) => usageOf(sample(n)).mem ?? -1, cell: (n) => <Usage value={usageOf(sample(n)).mem} /> },
-          { id: "disk", header: "Disk", width: "120px", hidden: true, cell: (n) => <Usage value={usageOf(sample(n)).disk} /> },
-          { id: "services", header: "Services", right: true, sort: count, cell: (n) => count(n) || <span className="faint">—</span> },
+          { id: "disk", header: "Disk", width: "120px", sort: (n) => usageOf(sample(n)).disk ?? -1, cell: (n) => <Usage value={usageOf(sample(n)).disk} /> },
+          {
+            id: "tags",
+            header: "Tags",
+            cell: (n) =>
+              nodeLabels(n).length ? (
+                <span className="row wrap" style={{ gap: 4 }}>
+                  {nodeLabels(n).map((t) => (
+                    <span key={t} className="badge b-line mono trunc" style={{ maxWidth: 140 }} title={t}>
+                      {t}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="faint">—</span>
+              ),
+          },
+          {
+            id: "replicas",
+            header: "Replicas",
+            right: true,
+            sort: count,
+            cell: (n) =>
+              count(n) ? (
+                <span className="mono" title={here(n).join(", ")}>
+                  {count(n)}
+                </span>
+              ) : (
+                <span className="faint">—</span>
+              ),
+          },
           { id: "agent", header: "Agent", cell: (n) => <span className="mono sm">{n.agent_version || "—"}</span> },
           {
             id: "actions",
@@ -195,7 +198,7 @@ export function ClusterNodes({ cluster, nodes, unassigned, services }: { cluster
               <p>The node stays enrolled and becomes unassigned. New placements in this cluster skip it.</p>
               {count(removing) > 0 && (
                 <p className="t-warn">
-                  {count(removing)} service{count(removing) === 1 ? "" : "s"} run on it: {services.filter((s) => s.instances.some((i) => i.server_id === removing.id)).map((s) => s.name).join(", ")}.
+                  {count(removing)} replica{count(removing) === 1 ? "" : "s"} run on it: {here(removing).join(", ")}.
                 </p>
               )}
             </div>
@@ -209,61 +212,37 @@ export function ClusterNodes({ cluster, nodes, unassigned, services }: { cluster
   );
 }
 
-/** Services of the cluster's environments. */
-export function ClusterServices({ services, nodes, loading, error }: { services: Service[]; nodes: Node[]; loading: boolean; error: unknown }) {
-  const envs = useAllEnvironments().data ?? [];
-  const navigate = useNavigate();
-  const envOf = (s: Service) => envs.find((e) => e.id === s.environment_id);
+/** Services of the cluster's environments, in the shared services table (Project › Environment). */
+export function ClusterServices({ clusterId }: { clusterId: string }) {
+  const w = useWorkloads();
+  const feed = useDeploymentFeed({ limit: 200 });
+  const rows = w.rows.filter((r) => r.env.clusterId === clusterId);
+
+  // The feed is newest first, so the first row per service is its latest deploy.
+  const deployed = useMemo(() => {
+    const latest = new Map<string, FeedDeployment>();
+    for (const d of feed.data ?? []) if (d.service_id && !latest.has(d.service_id)) latest.set(d.service_id, d);
+    return { latest, error: feed.isError };
+  }, [feed.data, feed.isError]);
+
   return (
-    <DataTable
-      rows={services}
-      rowKey={(s) => s.id}
-      noun="services"
+    <ServicesTable
+      rows={rows}
+      deployed={deployed}
       storageKey="cluster-services"
-      loading={loading}
-      error={error}
-      text={(s) => `${s.name} ${envOf(s)?.name ?? ""}`}
-      quick={{ get: serviceStatus }}
-      facets={[
-        { label: "Environment", get: (s) => envOf(s)?.name ?? "—" },
-        { label: "Type", get: (s) => RUNTIME[s.runtime] ?? s.runtime },
-      ]}
-      groupBy={[{ label: "Environment", get: (s) => envOf(s)?.name ?? "—", render: (k) => (<><Layers className="i" /><span className="trunc">{k}</span></>) }]}
-      onRow={(s) => void navigate({ to: "/services/$serviceId", params: { serviceId: s.id } })}
+      loading={w.isLoading}
+      error={w.error}
       empty={
-        <FEmpty icon={<Box className="i" />} title="No services in this cluster" action={<Link to="/services/new" className="btn sm pri">New service</Link>}>
+        <FEmpty icon={<Box className="i" />} title="No services in this cluster" action={<Link to="/services/new" search={{ cluster: clusterId }} className="btn sm pri">New service</Link>}>
           Services live in environments; an environment targets one cluster.
         </FEmpty>
       }
-      columns={[
-        {
-          id: "name",
-          header: "Service",
-          sort: (s) => s.name.toLowerCase(),
-          cell: (s) => (
-            <Link to="/services/$serviceId" params={{ serviceId: s.id }} className="nm trunc" title={s.name}>
-              {s.name}
-            </Link>
-          ),
-        },
-        { id: "env", header: "Environment", cell: (s) => (envOf(s) ? <EnvLink env={envOf(s)!} className="muted" /> : <span className="faint">—</span>) },
-        { id: "type", header: "Type", sort: (s) => s.runtime, cell: (s) => <span className="badge b-line">{RUNTIME[s.runtime] ?? s.runtime}</span> },
-        { id: "status", header: "Status", sort: serviceStatus, cell: (s) => <StatusBadge status={serviceStatus(s)} /> },
-        {
-          id: "nodes",
-          header: "Nodes",
-          cell: (s) =>
-            s.instances.length ? (
-              <div className="row wrap" style={{ gap: 4 }}>
-                {s.instances.map((i) => (
-                  <NodeLink key={i.server_id} node={nodes.find((n) => n.id === i.server_id)} id={i.server_id} className="badge b-line" />
-                ))}
-              </div>
-            ) : (
-              <span className="faint">—</span>
-            ),
-        },
-      ]}
+      actions={
+        <Link to="/services/new" search={{ cluster: clusterId }} className="btn pri sm" title="New service">
+          <Plus className="i" />
+          <span className="hide-phone">New service</span>
+        </Link>
+      }
     />
   );
 }

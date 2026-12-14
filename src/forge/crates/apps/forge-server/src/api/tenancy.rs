@@ -199,7 +199,6 @@ pub async fn create_environment(
         cluster_id: Some(cluster_id),
         name: valid_tenancy_name(&req.name)?,
         protected: req.protected,
-        auto_deploy: false,
         created_at: state.clock.now(),
     };
     state.store.create_environment(&e).await.map_err(name_taken)?;

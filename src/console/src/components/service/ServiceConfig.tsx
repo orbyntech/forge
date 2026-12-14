@@ -2,7 +2,7 @@ import { Loader2, RefreshCw, Rocket, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import type { Service, ServiceInput } from "../../api/types";
-import { ServiceEditor } from "../service-editor/ServiceEditor";
+import { type ExtraSection, ServiceEditor } from "../service-editor/ServiceEditor";
 import { allIssues, type serviceFacts } from "../service-editor/sections";
 import { UnsavedBar } from "../ui";
 
@@ -26,6 +26,7 @@ export function ServiceConfig({
   swarm,
   problem,
   onReload,
+  extras,
 }: {
   a: Service;
   form: ServiceInput;
@@ -39,6 +40,8 @@ export function ServiceConfig({
   swarm: boolean;
   problem: SaveProblem | null;
   onReload: () => Promise<void>;
+  /** Sections after the form's: webhooks, logging, tags, danger zone. */
+  extras?: ExtraSection[];
 }) {
   const [reloading, setReloading] = useState(false);
   const basicsState = { mode: "edit" as const, environment: a.environment_id, name: a.name };
@@ -80,7 +83,7 @@ export function ServiceConfig({
           )}
         </div>
       )}
-      <ServiceEditor mode="edit" swarm={swarm} environmentId={a.environment_id} value={form} onChange={onChange} basics={basics} basicsState={basicsState} facts={facts} serviceId={a.id} />
+      <ServiceEditor mode="edit" swarm={swarm} environmentId={a.environment_id} value={form} onChange={onChange} basics={basics} basicsState={basicsState} facts={facts} serviceId={a.id} extras={extras} />
       <UnsavedBar
         dirty={dirty}
         summary={issues[0]}

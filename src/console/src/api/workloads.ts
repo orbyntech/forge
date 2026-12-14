@@ -138,9 +138,9 @@ export const useDeploymentStats = (f: DeployFilter & { bucket?: "hour" | "day" }
 
 const ENV_KEYS = [fleetKeys.environments, fleetKeys.projects];
 
-/** `PATCH /environments/{id}`: name, protected, auto-deploy. Turning protection off asks for MFA step-up (server side). */
+/** `PATCH /environments/{id}`: name, protected. Turning protection off asks for MFA step-up (server side). */
 export const useUpdateEnvironment = () =>
-  useAction(({ id, ...b }: { id: string; name?: string; protected?: boolean; auto_deploy?: boolean }) => api<Environment>("PATCH", `/api/v1/environments/${enc(id)}`, b), ENV_KEYS);
+  useAction(({ id, ...b }: { id: string; name?: string; protected?: boolean }) => api<Environment>("PATCH", `/api/v1/environments/${enc(id)}`, b), ENV_KEYS);
 
 /** What promoting would change (dry run), or what it started. */
 export interface PromoteResult {

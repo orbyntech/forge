@@ -202,7 +202,8 @@ pub enum Cmd {
     /// (deprecated) Same as `forge nodes command`.
     #[command(hide = true)]
     Command {
-        server: String,
+        // Not `server`: that id is the global `--server`.
+        node: String,
         kind: String,
         #[arg(long)]
         name: Option<String>,
