@@ -8,6 +8,11 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Test-only hooks (`Captchas::issue_known`) for the server's integration tests.
+# Never enabled by a shipped binary.
+test-hooks = []
+
 [dependencies]
 forge-core.workspace = true
 forge-secrets.workspace = true
