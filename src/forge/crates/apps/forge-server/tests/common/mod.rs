@@ -134,6 +134,17 @@ impl Client {
     }
 
     pub async fn call(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.try_call(method, path, body).await.unwrap()
+    }
+
+    /// Like [`call`](Self::call), returning transport errors (a connection
+    /// reset while a test restarts the server) instead of panicking.
+    pub async fn try_call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> reqwest::Result<(StatusCode, Value)> {
         let mut req = self.http.request(method, format!("{}{}", self.base, path));
 
         if let Some(csrf) = &self.csrf {
@@ -148,11 +159,11 @@ impl Client {
             req = req.json(&b);
         }
 
-        let resp = req.send().await.unwrap();
+        let resp = req.send().await?;
         let status = resp.status();
-        let text = resp.text().await.unwrap();
+        let text = resp.text().await?;
 
-        (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+        Ok((status, serde_json::from_str(&text).unwrap_or(Value::String(text))))
     }
 
     pub async fn get(&self, path: &str) -> (StatusCode, Value) {

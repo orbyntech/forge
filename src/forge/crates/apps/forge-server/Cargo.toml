@@ -82,6 +82,7 @@ tracing-subscriber.workspace = true
 clap.workspace = true
 
 [dev-dependencies]
+forge-identity = { workspace = true, features = ["test-hooks"] }
 forge-agent.workspace = true
 tokio-tungstenite = { workspace = true }
 russh.workspace = true
