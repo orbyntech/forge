@@ -163,6 +163,23 @@ impl Onboarding {
         let cred = BootstrapCredential { auth: req.auth, sudo_password: req.sudo_password };
         let plain = serde_json::to_vec(&cred).map_err(DomainError::internal)?;
         let sealed = self.envelope.seal(&plain, &secret_aad(secret_id)).map_err(DomainError::internal)?;
+        let payload = BootstrapPayload {
+            workspace_id: o.workspace,
+            target: target.clone(),
+            secret_id,
+            cluster_id: req.cluster_id,
+            environment_id: req.environment_id,
+            keep_credential: req.keep_credential,
+            hostname: req.hostname.map(|h| h.chars().take(63).collect()),
+            terminal_account_sudo: account.is_some() && req.terminal_account_sudo,
+            terminal_account: account,
+            urls: Some(o.urls),
+        };
+
+        // Serialise before storing the credential: nothing between the store and
+        // the submit may fail without the compensation below.
+        let payload = serde_json::to_value(&payload).map_err(DomainError::internal)?;
+
         let now = self.clock.now();
         self.secrets
             .put_secret(&SecretRecord {
@@ -178,18 +195,6 @@ impl Onboarding {
             })
             .await?;
 
-        let payload = BootstrapPayload {
-            workspace_id: o.workspace,
-            target: target.clone(),
-            secret_id,
-            cluster_id: req.cluster_id,
-            environment_id: req.environment_id,
-            keep_credential: req.keep_credential,
-            hostname: req.hostname.map(|h| h.chars().take(63).collect()),
-            terminal_account_sudo: account.is_some() && req.terminal_account_sudo,
-            terminal_account: account,
-            urls: Some(o.urls),
-        };
         let job = self
             .jobs
             .submit(NewJob {
@@ -199,7 +204,7 @@ impl Onboarding {
                 principal: o.principal,
                 context: o.context,
                 idempotency_key: None,
-                payload: serde_json::to_value(&payload).map_err(DomainError::internal)?,
+                payload,
                 max_attempts: 3,
             })
             .await;
