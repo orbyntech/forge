@@ -49,7 +49,7 @@ names) is done in its own PR.
 
 - **What is parked.** Code-quality R1 step 2 adds error codes to `forge_proto::RefusalCode` so the server can tell agent refusals apart without reading their text.
 - **Why.** New codes change the agent wire format: an older server or agent would not know them.
-- **Decided.** Stays parked until the refactor is finished (maintainer, 2026-12-08). Issue #294 (fabric refusal codes never reach the control plane) belongs with it and stays open.
+- **Decided.** Stays parked until the refactor is finished (maintainer, 2026-12-08). Issue #294 (fabric refusal codes never reach the control plane) was fixed on its own on 2026-12-18: the agent now sends the codes it already had (no new codes, same wire format).
 
 ## Track 3: U6 retry default
 

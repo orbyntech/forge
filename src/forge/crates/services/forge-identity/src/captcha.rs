@@ -197,7 +197,8 @@ impl Captchas {
 
     /// A challenge whose answer is `text`, for integration tests (they run
     /// the server in-process and cannot read the picture). Not reachable
-    /// over the API.
+    /// over the API, and compiled only with the `test-hooks` feature.
+    #[cfg(any(test, feature = "test-hooks"))]
     #[doc(hidden)]
     pub fn issue_known(&self, ip: IpAddr, text: &str) -> String {
         let id = forge_secrets::crypto::random_token::<18>();

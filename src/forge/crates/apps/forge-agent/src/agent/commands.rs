@@ -6,6 +6,7 @@ use forge_core::Clock;
 use forge_proto::messages::{CommandResult, SignedCommand};
 
 use super::{Agent, QUICK_WAIT};
+use crate::executor::CommandError;
 
 impl Agent {
     /// Verifies, checks policy, executes. Returns `None` for commands whose
@@ -170,12 +171,11 @@ impl Agent {
             );
             let (quick_tx, quick_rx) = tokio::sync::oneshot::channel::<CommandResult>();
             let task = tokio::spawn(async move {
-                let r = crate::progress::scope(op.clone(), exec.execute(&cmd, &signed)).await;
+                let r = crate::progress::scope(op.clone(), exec.execute_coded(&cmd, &signed)).await;
 
                 running.lock().unwrap_or_else(PoisonError::into_inner).remove(&op);
 
-                // Only agent updates use `execute_coded` here.
-                let result = to_result(r.map_err(|e| e.message), op);
+                let result = coded_result(r, op);
 
                 // Nobody waits any more (timed out, or not a quick one).
                 if let Err(result) = quick_tx.send(result) {
@@ -197,20 +197,26 @@ impl Agent {
             return None;
         }
 
-        if matches!(command, forge_proto::Command::AgentUpdate(_)) {
-            let r = self.executor.execute_coded(command, cmd).await;
-            return Some(match r {
-                Ok(v) => to_result(Ok(v), body.operation_id),
-                Err(e) => CommandResult {
-                    operation_id: body.operation_id,
-                    ok: false,
-                    error: e.message,
-                    error_code: e.code.map(|c| c.as_str().to_owned()).unwrap_or_default(),
-                    ..Default::default()
-                },
-            });
-        }
-
-        Some(to_result(self.executor.execute(command, cmd).await.map_err(|e| e.message), body.operation_id))
+        Some(coded_result(self.executor.execute_coded(command, cmd).await, body.operation_id))
     }
 }
+
+/// The answer for an executed command. Refusal codes (agent updates, fabric
+/// actions) go back in `error_code`, so the control plane does not retry
+/// them (#294).
+fn coded_result(r: Result<serde_json::Value, CommandError>, operation_id: String) -> CommandResult {
+    match r {
+        Ok(v) => CommandResult { operation_id, ok: true, output: v.to_string(), ..Default::default() },
+        Err(e) => CommandResult {
+            operation_id,
+            ok: false,
+            error: e.message,
+            error_code: e.code.map(|c| c.as_str().to_owned()).unwrap_or_default(),
+            ..Default::default()
+        },
+    }
+}
+
+#[cfg(test)]
+#[path = "commands/tests.rs"]
+mod tests;

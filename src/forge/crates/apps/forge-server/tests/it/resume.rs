@@ -65,8 +65,40 @@ impl Instance {
     }
 }
 
+/// GETs `path`, retrying transport errors for up to 10 seconds: this test
+/// kills and restarts the server, and under load a request can meet a reset
+/// connection (#320). HTTP errors are not retried.
+async fn get_retrying(c: &Client, path: &str) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+
+    loop {
+        match c.try_call(reqwest::Method::GET, path, None).await {
+            Ok((_, body)) => return body,
+            Err(e) => assert!(tokio::time::Instant::now() < deadline, "GET {path} kept failing: {e}"),
+        }
+
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 async fn steps(c: &Client, job: &str) -> Vec<Value> {
-    c.get(&format!("/api/v1/jobs/{job}/steps")).await.1.as_array().cloned().unwrap_or_default()
+    get_retrying(c, &format!("/api/v1/jobs/{job}/steps")).await.as_array().cloned().unwrap_or_default()
+}
+
+/// Polls job `id` until it ends, riding out connection resets like [`steps`].
+async fn wait_job(c: &Client, id: &str, timeout: Duration) -> Value {
+    let deadline = tokio::time::Instant::now() + timeout;
+
+    loop {
+        let job = get_retrying(c, &format!("/api/v1/jobs/{id}")).await;
+
+        if matches!(job["status"].as_str(), Some("succeeded" | "failed" | "cancelled")) {
+            return job;
+        }
+
+        assert!(tokio::time::Instant::now() < deadline, "job {id} did not finish: {job}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 #[tokio::test]
@@ -108,7 +140,7 @@ async fn job_survives_control_plane_kill_and_resumes() {
 
     // Restart. The session lives in the database, so the client stays logged in.
     let mut second = inst.serve(&base).await;
-    let done = crate::common::wait_job(&client, &id, Duration::from_secs(30)).await;
+    let done = wait_job(&client, &id, Duration::from_secs(30)).await;
     let after = steps(&client, &id).await;
     second.kill().unwrap();
     let _ = second.wait();
