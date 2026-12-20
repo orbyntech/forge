@@ -84,12 +84,13 @@ OWN: dict[str, set[str]] = {
 }
 
 # Crates a service crate depends on only through `forge-core` ports. The
-# protocol crates and `forge_secrets` are allowed (existing service crates
-# use them).
+# protocol crates (`forge_analytics_proto` among them), `forge_secrets` and
+# `forge_pki` are allowed: ARCHITECTURE.md lets a service use the protocol
+# layer and lower services (#238).
 FORBIDDEN = (
     "axum", "hyper", "tower", "tower_http", "sqlx", "forge_store", "forge_docker", "forge_ssh",
-    "forge_analytics", "forge_analytics_proto", "forge_authz", "forge_alerts", "forge_audit", "forge_jobs",
-    "forge_pki", "forge_plugin_host", "forge_files", "forge_health", "forge_rules", "forge_identity",
+    "forge_analytics", "forge_authz", "forge_alerts", "forge_audit", "forge_jobs",
+    "forge_plugin_host", "forge_files", "forge_health", "forge_rules", "forge_identity",
     "forge_file_gateway",
 )
 # `name::path`, `use name;`, `use name as x;` and `extern crate name`.

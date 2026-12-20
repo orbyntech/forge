@@ -1719,7 +1719,7 @@ Update this table in the pull request that finishes an item.
 | A8 | Pagination and handler consistency | Medium | Open |
 | A9 | PostgreSQL tests in CI | Medium | Open |
 | A10 | Smaller structural items | Low | Open |
-| R1 | String errors in the agent | High | In progress: forge-agent `Result<_, String>` 367 to 4 and `map_err(to_string)` 115 to 0; the executor is typed; forge-catalog open; new refusal codes on the wire are parked until after the refactor (#294) |
+| R1 | String errors in the agent | High | In progress: forge-agent `Result<_, String>` 367 to 4 and `map_err(to_string)` 115 to 0; the executor is typed; forge-catalog open; new refusal codes on the wire are parked until after the refactor (fabric codes reach the server since #294) |
 | R2 | String actions, statuses, OS | High | In progress: stack node status, stack job op and action, deploy slot state and update policy are serde enums with an `Other` fallback; view states are typed with their area in S7 to S9 |
 | R3 | Untyped JSON responses and CLI | High | In progress: no serialise-then-patch left outside `alerts.rs`; shared bodies in `forge-api-types` (D-216); the remaining `Json<Value>` handlers are typed in S7 to S12; the CLI side is in track 2 |
 | R4 | Swallowed store errors | High | Done (C3) |
