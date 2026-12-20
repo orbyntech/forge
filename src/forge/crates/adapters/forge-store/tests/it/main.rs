@@ -11,8 +11,11 @@
 mod alerts;
 mod audit;
 mod connectors;
+mod console_fields;
 mod deploy;
+mod deploy_feed;
 mod files;
+mod jobs;
 mod log_signals;
 mod migrations;
 mod notifications;

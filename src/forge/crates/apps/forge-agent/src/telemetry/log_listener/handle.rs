@@ -13,8 +13,8 @@ use hyper::body::Incoming;
 use super::{Gate, Refusal, now_ms};
 use crate::telemetry::spool::{Spool, SpoolError};
 
-/// The listener's port (Seq's).
-pub const PORT: u16 = 5341;
+/// The listener's port (Seq's), reserved on every node.
+pub const PORT: u16 = forge_core::reserved_ports::LOG_LISTENER_PORT;
 /// The path Seq clients post to.
 pub const PATH: &str = forge_core::log_formats::SEQ_PATH;
 /// The header carrying the ingest key.

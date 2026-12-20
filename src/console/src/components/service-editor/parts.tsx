@@ -3,20 +3,36 @@ import { type ReactNode, useId } from "react";
 
 import type { RestartPolicy, ServiceInput } from "../../api/types";
 import { Badge, Button, IconButton, Input, Select } from "../ui";
-import { RESTART_POLICIES, policyOf, sectionDomId, type SectionMeta, type SectionStatus } from "./sections";
+import { RESTART_POLICIES, policyOf, type SectionMeta, type SectionStatus } from "./sections";
 import { StatusMark } from "./StatusMark";
 
 /** One always-open section card at full width; its id is the rail's scroll target. */
-export function SectionCard({ meta, status, messages, actions, children }: { meta: SectionMeta; status: SectionStatus; messages: string[]; actions?: ReactNode; children: ReactNode }) {
+export function SectionCard({
+  meta,
+  status,
+  messages,
+  actions,
+  domId,
+  children,
+}: {
+  meta: Pick<SectionMeta, "label" | "icon" | "hint">;
+  status?: SectionStatus;
+  messages?: string[];
+  actions?: ReactNode;
+  /** The element id the rail scrolls to. */
+  domId: string;
+  children: ReactNode;
+}) {
   const Icon = meta.icon;
+  const id = domId;
   return (
-    <section id={sectionDomId(meta.id)} aria-labelledby={`${sectionDomId(meta.id)}-title`} className="scroll-mt-4 rounded-lg border border-line bg-panel">
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-4 rounded-lg border border-line bg-panel">
       <header className="card-head flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg border-b border-line px-4 py-2.5">
         <Icon className="size-4 shrink-0 text-accent" aria-hidden />
-        <h3 id={`${sectionDomId(meta.id)}-title`} className="text-sm-dense font-semibold">
+        <h3 id={`${id}-title`} className="text-sm-dense font-semibold">
           {meta.label}
         </h3>
-        <StatusMark status={status} />
+        {status && <StatusMark status={status} />}
         <span className="min-w-0 flex-1 truncate text-xs text-muted" title={meta.hint}>
           {meta.hint}
         </span>
@@ -24,7 +40,7 @@ export function SectionCard({ meta, status, messages, actions, children }: { met
       </header>
       <div className="space-y-4 px-4 py-4">
         {children}
-        {messages.length > 0 && (
+        {messages && messages.length > 0 && (
           <ul className={`space-y-0.5 text-xs ${status === "error" ? "text-bad" : "text-warn"}`} aria-live="polite">
             {messages.map((m) => (
               <li key={m}>{m}</li>

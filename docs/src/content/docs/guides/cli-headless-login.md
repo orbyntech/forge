@@ -1,13 +1,15 @@
 ---
 title: Sign in to the CLI on a server or over SSH
-description: Sign in the forge CLI on a machine without a browser by approving a short code in the console from another device.
+description: Sign in the forge CLI on a machine without a browser, by approving a short code in the console from another device or, in a script, with a password on standard input.
 sidebar:
   order: 4
 ---
 
 This guide shows you how to sign in the `forge` CLI on a machine that has no
 browser, such as a server you reach over SSH or a container. The CLI shows a
-short code; you approve it in the Forge console on your laptop or phone.
+short code; you approve it in the Forge console on your laptop or phone. For
+scripts with no person at hand, see
+[Sign in from a script](#sign-in-from-a-script).
 
 ## Before you begin
 
@@ -72,6 +74,41 @@ forge auth whoami
 
 It prints your user, roles and whether the session is MFA-verified.
 
+## Sign in from a script
+
+A setup script can sign in with a username and password, with no browser and
+no approval. The CLI solves the server's login challenge itself.
+
+1. Put the password in a file only you can read, or get it from a secret
+   manager. Never pass it as an argument or an environment variable.
+
+   ```sh
+   install -m 600 /dev/null ~/.forge-pass
+   printf '%s\n' '<password>' > ~/.forge-pass
+   ```
+
+2. Sign in, with the password on standard input:
+
+   ```sh
+   forge auth login --username <user> --password-stdin < ~/.forge-pass
+   ```
+
+   If the account has an authenticator app, add `--totp <code>`, or put the
+   code on the second line of standard input and add `--totp-stdin`.
+
+3. For automation that runs for a long time, create an API key and use it as
+   `FORGE_TOKEN` from then on:
+
+   ```sh
+   forge api-keys create setup-script
+   ```
+
+`--password-stdin` refuses a terminal, because a typed password would echo.
+An account with only passkeys, and a sign-in that the server holds for the
+image CAPTCHA after failed attempts, need the browser or `--device`. See
+[`forge auth login`](/docs/reference/cli/auth/#forge-auth-login) for every flag
+and exit code.
+
 ## Run MFA-protected actions
 
 Some actions, such as deploying a privileged stack or updating agents, need
@@ -106,6 +143,9 @@ or run them in the console. See [MFA](/docs/guides/mfa/).
 | `... is now a different deployment` (exit `7`) | The context's server was reinstalled or points to another Forge | If intended, run `forge contexts remove <name>`, add it again and sign in |
 | `interactive sign-in is disabled by --non-interactive` | Device sign-in needs a person | Run it without `--non-interactive`. For scripts, use an API key in `FORGE_TOKEN` |
 | `pass the code with --code (no terminal to ask on)` (exit `5`) | `forge auth step-up` without a terminal | Run `forge auth step-up --code <code>` |
+| `this account needs a one-time code` (exit `5`) | A password sign-in for an account with MFA, without a code | Add `--totp <code>` or `--totp-stdin` |
+| `--password-stdin reads a pipe or a file, not a terminal` (exit `2`) | Standard input is the terminal | Redirect the password from a file or pipe it from a secret manager. To type it, run `forge auth login` |
+| `the server asks for an image CAPTCHA` (exit `3`) | Several failed sign-ins for this name or from this address | Sign in with the browser or `--device`, or wait 15 minutes |
 
 The server may ask the CLI to poll less often (`slow_down`). The CLI handles
 this by itself; you do not need to do anything.

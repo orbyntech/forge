@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use forge_core::model::{OAuthCode, PasswordReset, Session, SessionKind, User};
+use forge_core::model::{OAuthCode, PasswordReset, Session, SessionActivity, SessionKind, User};
 use forge_core::ports::{PasswordResetRepository, SessionRepository, UserRepository};
 use forge_core::*;
 use sqlx::any::AnyRow;
@@ -184,6 +184,35 @@ impl UserRepository for Store {
             .map_err(db_err)?;
         Ok(())
     }
+
+    async fn set_user_disabled(&self, id: UserId, disabled: bool) -> DomainResult<bool> {
+        let r = sqlx::query("UPDATE users SET disabled = $1 WHERE id = $2 AND kind = 'person'")
+            .bind(b(disabled))
+            .bind(id.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        Ok(r.rows_affected() == 1)
+    }
+
+    async fn last_active(&self) -> DomainResult<std::collections::HashMap<UserId, Timestamp>> {
+        let rows = sqlx::query("SELECT id, last_active FROM users WHERE last_active IS NOT NULL")
+            .fetch_all(self.pool())
+            .await
+            .map_err(db_err)?;
+        let mut out = std::collections::HashMap::with_capacity(rows.len());
+
+        for r in &rows {
+            out.insert(parsed(r, "id")?, ts(r, "last_active")?);
+        }
+
+        Ok(out)
+    }
+
+    async fn delete_user(&self, id: UserId) -> DomainResult<()> {
+        crate::user_delete::delete_user(self, id).await
+    }
 }
 
 #[async_trait]
@@ -242,6 +271,46 @@ impl SessionRepository for Store {
             .execute(self.pool())
             .await
             .map_err(db_err)?;
+        Ok(())
+    }
+
+    async fn list_user_sessions(&self, user: UserId) -> DomainResult<Vec<(Session, SessionActivity)>> {
+        let rows = sqlx::query("SELECT * FROM sessions WHERE user_id = $1 ORDER BY created_at DESC")
+            .bind(user.to_string())
+            .fetch_all(self.pool())
+            .await
+            .map_err(db_err)?;
+        let mut out = Vec::with_capacity(rows.len());
+
+        for r in &rows {
+            let activity = SessionActivity {
+                last_seen: opt_ts(r, "last_seen")?,
+                user_agent: opt_text(r, "user_agent")?,
+                ip: opt_text(r, "ip")?,
+            };
+            out.push((session_row(r)?, activity));
+        }
+
+        Ok(out)
+    }
+
+    async fn touch_session(&self, id_hash: &str, user: UserId, activity: &SessionActivity) -> DomainResult<()> {
+        let at = activity.last_seen.map(|t| t.0);
+        sqlx::query("UPDATE sessions SET last_seen = $1, user_agent = $2, ip = $3 WHERE id_hash = $4")
+            .bind(at)
+            .bind(activity.user_agent.clone())
+            .bind(activity.ip.clone())
+            .bind(id_hash)
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+        sqlx::query("UPDATE users SET last_active = $1 WHERE id = $2")
+            .bind(at)
+            .bind(user.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
         Ok(())
     }
 

@@ -182,6 +182,11 @@ namespace Forge {
   action "job.cancel" in ["role:platform_admin", "role:workspace_admin", "role:operator"]
     appliesTo { principal: [User], resource: [Job], context: RequestContext };
 
+  // Run a finished failed or cancelled job again. The new job is also
+  // authorized as a fresh submission (job.create and the kind's action).
+  action "job.retry" in ["role:platform_admin", "role:workspace_admin", "role:operator"]
+    appliesTo { principal: [User], resource: [Job], context: RequestContext };
+
   action "plugin.manage" in ["role:platform_admin"]
     appliesTo { principal: [User], resource: [Platform, Plugin], context: RequestContext };
 

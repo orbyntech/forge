@@ -237,6 +237,7 @@ impl Services {
         // Access profiles (D-086): built-ins equal to their roles, then every
         // active profile's latest revision and every unexpired assignment.
         forge_identity::access::load(&store, policy.as_ref(), clock.now()).await?;
+        forge_identity::accounts::load_liveness(&store, &store, policy.as_ref()).await?;
         let authz: Arc<dyn Authorizer> = Arc::new(CedarAuthorizer::new(policy.clone(), Arc::new(store.clone())));
 
         let audit = Arc::new(AuditLog::new(
@@ -322,6 +323,8 @@ impl Services {
         )
         .with_connectors(Arc::new(store.clone()), config.mcp.enabled)
         .with_password_resets(Arc::new(store.clone()));
+        let session_activity =
+            Arc::new(forge_identity::session_activity::SessionActivityLog::new(Arc::new(store.clone()), clock.clone()));
         let passkeys = forge_identity::passkeys::PasskeyService::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -386,6 +389,8 @@ impl Services {
             repo: Arc::new(store.clone()),
             envelope: envelope.clone(),
             clock: clock.clone(),
+            login: Arc::new(crate::registry_login::HttpRegistryLogin::new()),
+            test_cooldown: forge_identity::once_per_window::OncePerWindow::new(crate::registries::TEST_COOLDOWN),
         });
         let app_job = Arc::new(crate::jobs::AppJob {
             hub: hub.clone(),
@@ -807,6 +812,8 @@ impl Services {
                 Arc::new(platform.store.clone()),
                 platform.config.node_agent_url(),
             )),
+            fleet_containers: forge_nodes::fleet_containers::FleetContainers::new(node_rpc.clone()),
+            fleet_metrics: forge_telemetry::fleet::FleetMetrics { analytics: analytics_client.clone() },
         });
         let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
             clock: platform.clock.clone(),
@@ -835,6 +842,11 @@ impl Services {
                 max_per_workspace: platform.config.alerts.max_rules_per_workspace as usize,
             }),
             alarms: Arc::new(forge_alerts::alarms::Alarms {
+                alerts: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
+            stats: Arc::new(forge_alerts::stats::AlertStats {
+                counts: Arc::new(platform.store.clone()),
                 alerts: Arc::new(platform.store.clone()),
                 clock: platform.clock.clone(),
             }),
@@ -942,6 +954,7 @@ impl Services {
                 fabrics: Arc::new(platform.store.clone()),
                 tenancy: Arc::new(platform.store.clone()),
                 swarm_members: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
                 clock: platform.clock.clone(),
             }),
             enrolment: Arc::new(forge_nodes::enrolment::Enrolment {
@@ -1107,11 +1120,17 @@ impl Services {
             envelope: envelope.clone(),
             jobs: platform.jobs.clone(),
         });
+        let environments = forge_nodes::environments::Environments {
+            tenancy: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+        };
         let workloads = crate::api::areas::WorkloadsState::new(crate::api::areas::WorkloadsArea {
             platform: platform.clone(),
             audit: audit.clone(),
             envelope: envelope.clone(),
             deploy,
+            deploy_feed: Arc::new(platform.store.clone()),
+            environments: environments.clone(),
             service_files,
             service_adopt,
             docker_resources,
@@ -1158,6 +1177,15 @@ impl Services {
             policy: policy.clone(),
             signed_out: signed_out.clone(),
             remote_sessions: remote_sessions.clone(),
+            session_activity,
+            accounts: forge_identity::accounts::UserAccounts {
+                users: Arc::new(platform.store.clone()),
+                bindings: Arc::new(platform.store.clone()),
+                api_keys: Arc::new(platform.store.clone()),
+                sessions: Arc::new(platform.store.clone()),
+                liveness: policy.clone(),
+            },
+            environments,
         });
         let admin = crate::api::areas::AdminState::new(crate::api::areas::AdminArea {
             platform: platform.clone(),

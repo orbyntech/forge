@@ -74,17 +74,17 @@ The person sees one folder per shared root, such as `/node` or `/Vendor-Drop`.
 ## Verify
 
 - The access appears under **Temporary access** and under
-  **Administration → Access → SFTP access** as **active**.
+  **SFTP access** (a tile on **Applications**) as **active**.
 - After someone connects, the entry shows when it was last used and the
   bytes transferred.
-- **Operations → Audit log** shows `file.grant.create`, then `file.sftp.connect`,
+- **Observe → Audit log** shows `file.grant.create`, then `file.sftp.connect`,
   `file.sftp.upload` and `file.sftp.download` as they work, and
   `file.grant.update`, `file.grant.reset_password` and `file.grant.revoke`
   when someone manages the access.
 
 ## See all access
 
-**Administration → Access → SFTP access** lists every access you may see,
+**SFTP access** (a tile on **Applications**) lists every access you may see,
 on every node: name, node, folders, permissions, who created it and when,
 expiry, last use, bytes transferred and status (**active**, **expired** or
 **revoked**). Use the search box and the node and status filters to narrow
@@ -101,7 +101,7 @@ You can change access without giving out a new password. You need the same
 rights as for issuing it: a recent MFA check, every right the changed access
 carries, and either being its issuer or holding `file.admin`.
 
-1. Open **Administration → Access → SFTP access**, or the node's **Files**
+1. Open **SFTP access** (a tile on **Applications**), or the node's **Files**
    tab → **SFTP access**.
 2. Open the row's **⋯** menu and select **Edit**.
 3. Change the **Name**, the **Folders** (only approved folders you can open),

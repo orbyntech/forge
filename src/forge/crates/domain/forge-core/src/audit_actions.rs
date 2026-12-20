@@ -56,6 +56,8 @@ pub const APIKEY_CREATE: &str = "apikey.create";
 pub const APIKEY_REVOKE: &str = "apikey.revoke";
 /// `apikey.revoke_all`.
 pub const APIKEY_REVOKE_ALL: &str = "apikey.revoke_all";
+/// `audit.export`.
+pub const AUDIT_EXPORT: &str = "audit.export";
 /// `auth.login`.
 pub const AUTH_LOGIN: &str = "auth.login";
 /// `auth.logout`.
@@ -112,10 +114,16 @@ pub const ENVIRONMENT_CREATE: &str = "environment.create";
 pub const ENVIRONMENT_DELETE: &str = "environment.delete";
 /// `environment.move`.
 pub const ENVIRONMENT_MOVE: &str = "environment.move";
+/// `environment.promote`.
+pub const ENVIRONMENT_PROMOTE: &str = "environment.promote";
+/// `environment.redeploy`.
+pub const ENVIRONMENT_REDEPLOY: &str = "environment.redeploy";
 /// `environment.rename`.
 pub const ENVIRONMENT_RENAME: &str = "environment.rename";
 /// `environment.set_project`.
 pub const ENVIRONMENT_SET_PROJECT: &str = "environment.set_project";
+/// `environment.update`.
+pub const ENVIRONMENT_UPDATE: &str = "environment.update";
 /// `fabric.apply`.
 pub const FABRIC_APPLY: &str = "fabric.apply";
 /// `fabric.delete`.
@@ -198,6 +206,8 @@ pub const FILE_UPLOAD_CHUNK: &str = "file.upload.chunk";
 pub const IDEMPOTENCY_REPLAY: &str = "idempotency.replay";
 /// `ingress.dns.failover`.
 pub const INGRESS_DNS_FAILOVER: &str = "ingress.dns.failover";
+/// `job.retry`.
+pub const JOB_RETRY: &str = "job.retry";
 /// `mcp.approval.cancel`.
 pub const MCP_APPROVAL_CANCEL: &str = "mcp.approval.cancel";
 /// `mcp.approval.decide`.
@@ -222,6 +232,8 @@ pub const NETWORK_TUNNEL_OPEN: &str = "network.tunnel.open";
 pub const NETWORK_TUNNEL_REVOKE: &str = "network.tunnel.revoke";
 /// `node.onboard`.
 pub const NODE_ONBOARD: &str = "node.onboard";
+/// `notification.delivery.retry`.
+pub const NOTIFICATION_DELIVERY_RETRY: &str = "notification.delivery.retry";
 /// `oauth.client.revoke`.
 pub const OAUTH_CLIENT_REVOKE: &str = "oauth.client.revoke";
 /// `oauth.device.approve`.
@@ -268,6 +280,8 @@ pub const SERVER_ASSIGN: &str = "server.assign";
 pub const SERVER_DNS_RENAME: &str = "server.dns_rename";
 /// `server.enrollment_token.create`.
 pub const SERVER_ENROLLMENT_TOKEN_CREATE: &str = "server.enrollment_token.create";
+/// `server.enrollment_token.revoke`.
+pub const SERVER_ENROLLMENT_TOKEN_REVOKE: &str = "server.enrollment_token.revoke";
 /// `server.logins.update`.
 pub const SERVER_LOGINS_UPDATE: &str = "server.logins.update";
 /// `server.remove`.
@@ -296,6 +310,8 @@ pub const SERVICE_DEPLOY: &str = "service.deploy";
 pub const SERVICE_HEALTH_UPDATE: &str = "service.health.update";
 /// `service.place`.
 pub const SERVICE_PLACE: &str = "service.place";
+/// `session.revoke`.
+pub const SESSION_REVOKE: &str = "session.revoke";
 /// `settings.delete`.
 pub const SETTINGS_DELETE: &str = "settings.delete";
 /// `settings.update`.
@@ -350,10 +366,18 @@ pub const TERMINAL_EXEC_CLOSE: &str = "terminal.exec_close";
 pub const TERMINAL_REVOKE: &str = "terminal.revoke";
 /// `user.create`.
 pub const USER_CREATE: &str = "user.create";
+/// `user.delete`.
+pub const USER_DELETE: &str = "user.delete";
+/// `user.disable`.
+pub const USER_DISABLE: &str = "user.disable";
+/// `user.enable`.
+pub const USER_ENABLE: &str = "user.enable";
 /// `user.password.change`.
 pub const USER_PASSWORD_CHANGE: &str = "user.password.change";
 /// `user.profile.update`.
 pub const USER_PROFILE_UPDATE: &str = "user.profile.update";
+/// `user.update`.
+pub const USER_UPDATE: &str = "user.update";
 /// `vault.create`.
 pub const VAULT_CREATE: &str = "vault.create";
 /// `vault.delete`.

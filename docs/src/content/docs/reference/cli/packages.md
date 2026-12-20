@@ -17,7 +17,7 @@ Every command takes the [global flags](/docs/reference/cli/#global-flags).
 | --- | --- |
 | [`forge packages catalog`](#forge-packages-catalog) | Lists the packages you can install |
 | [`forge packages installed`](#forge-packages-installed) | Lists installations on the nodes you can see |
-| [`forge packages install`](#forge-packages-install) | Installs a package on one or more nodes |
+| [`forge packages install`](#forge-packages-install) | Installs a package on one or more nodes, by node name or id |
 | [`forge packages updates`](#forge-packages-updates) | Lists installed, available and running builds per installation |
 | [`forge packages check`](#forge-packages-check) | Asks the nodes for fresh build information now |
 | [`forge packages update`](#forge-packages-update) | Updates one installation to its candidate build, or a build you name |
@@ -217,16 +217,24 @@ per node. Needs `package.manage` on every node, with an MFA-verified session
 **Synopsis**
 
 ```text
-forge packages install [OPTIONS] --file <FILE>
+forge packages install --package <PACKAGE> --node <NODE> [--node <NODE>…] [--version <VERSION>] [--param <KEY=VALUE>…]
+forge packages install --file <FILE>
 ```
+
+Give the request as flags, or as a JSON file. The two forms cannot be
+combined: `--file` conflicts with every other flag.
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `--file <FILE>` | path, `@<path>` or `@-` | — | yes | The install request as JSON (fields below). `@-` reads it from stdin | `--file install.json` |
+| `--package <PACKAGE>` | catalog id | — | yes, unless `--file` | The package to install, as [`forge packages catalog`](#forge-packages-catalog) lists it | `--package nginx` |
+| `--node <NODE>` | node id, host name or display name; repeatable | — | yes, unless `--file` | A node to install on. Repeat for more nodes (1 to 100). Each name must match exactly one node you can see; an ambiguous name exits with `2` and lists the ids | `--node lab-b --node lab-c` |
+| `--version <VERSION>` | string | the package's first catalog version | no | One of the package's `versions` in the catalog. Without it, the CLI reads the catalog and takes the first version, the catalog default | `--version 8.3` |
+| `--param <KEY=VALUE>` | `KEY=VALUE`; repeatable | none | no | A value for one of the package's `params`. The value may be empty and may contain `=`. Missing keys take the parameter's default | `--param listen_port=8080` |
+| `--file <FILE>` | path, `@<path>` or `@-` | — | yes, unless `--package` and `--node` | The install request as JSON (fields below). `@-` reads it from stdin. Node names are not accepted in the file | `--file install.json` |
 
-The JSON body:
+The flags build the same body as the file. The JSON body:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -235,8 +243,8 @@ The JSON body:
 | `params` | object of strings | `{}` | Values for the package's `params`, keyed by `key`. Missing keys take the parameter's default |
 | `server_ids` | list of node ids | — (required) | 1 to 100 nodes. Node names are not accepted |
 
-The CLI checks the body against the server's schema before sending and
-exits with `2` (`invalid_body`) on a mismatch; see
+In both forms the CLI checks the body against the server's schema before
+sending and exits with `2` (`invalid_body`) on a mismatch; see
 [`forge api`](/docs/reference/cli/api/).
 
 Example `install.json`:
@@ -259,13 +267,14 @@ parameters.
 **Examples**
 
 ```sh
+# Install Nginx (its default version) on two nodes found by name
+forge packages install --package nginx --node lab-b --node lab-c
+# Install PHP 8.3 with a parameter, then wait for the job
+JOB_ID=$(forge -o json packages install --package php --version 8.3 --node <node-name> \
+  --param <key>=<value> | jq -r '.result[0].job.id')
+forge jobs wait "$JOB_ID"
 # Install from a file
 forge packages install --file install.json
-# Install Nginx on a node found by name, then wait for the job
-NODE_ID=$(forge -o json nodes get <node-name> | jq -r '.result.id')
-JOB_ID=$(jq -n --arg n "$NODE_ID" '{package: "nginx", version: "stable", server_ids: [$n]}' \
-  | forge -o json packages install --file @- | jq -r '.result[0].job.id')
-forge jobs wait "$JOB_ID"
 ```
 
 **Output**
@@ -291,9 +300,10 @@ returns once the jobs are queued; follow them with
 [`forge jobs wait`](/docs/reference/cli/jobs/#forge-jobs-wait).
 
 Exit codes: `0` the jobs were queued; `2` invalid body, an unknown package,
-version or parameter, an empty or too long node list, or a node whose OS the
-package does not support; `3` not signed in; `4` permission denied; `5` MFA
-needed; `6` no such node; `7` a required package is missing on a node, or
+version or parameter, a `--param` without `=`, an ambiguous node name, an
+empty or too long node list, or a node whose OS the package does not
+support; `3` not signed in; `4` permission denied; `5` MFA needed; `6` no
+such node, or (flag form without `--version`) no such package in the catalog; `7` a required package is missing on a node, or
 the package is busy there; `9` server unreachable.
 
 **See also**: [`forge packages catalog`](#forge-packages-catalog),

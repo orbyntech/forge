@@ -1,28 +1,33 @@
-import { FilterBar as SharedFilterBar } from "../components/filters/FilterBar";
+// Logs (design/plans/mockups/logs.html): Seq-style search across every
+// service's events. `Text` or `Property="value"` (Enter runs it), level pills
+// with counts, a histogram stacked by level (click a bar to zoom), rows with
+// a level stripe and highlighted property values, expanded rows with the
+// exception, the properties and "= filter", and a live tail. The filter lives
+// in the URL.
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, CircleOff, KeyRound, SearchX } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleOff, KeyRound, Loader2, Search, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 
-import { analyticsUnavailable } from "../api/analytics";
+import { analyticsUnavailable, analyticsWorkerMissing } from "../api/analytics";
 import { type EnvPath, serviceFullPath, useEnvPaths } from "../api/envPaths";
 import { useServices, useServers } from "../api/hooks";
 import { LOG_LEVELS, LOG_SOURCES, type LogEvent, type LogFilter, type LogHistogram, type LogLevel, type LogSource, parseLevels, parseList, useLogEvents, useLogHistogram, useLogTail } from "../api/logs";
 import { type Service, nodeName, type Server } from "../api/types";
+import { useCrumbs } from "../app/crumbs";
 import { type TreeGroup, type TreeSelection, TreeMultiSelect } from "../components/TreeMultiSelect";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
 import { LogSignals } from "../components/logs/LogSignals";
-import { FeedTail, Meta, MetaGrid } from "../components/feed/Feed";
-import { QueryInput } from "../components/filters/QueryInput";
-import { Button, CopyIcon, Empty, ErrorNote, PageHeader, Skeleton, time } from "../components/ui";
+import { CopyIcon, ErrorNote, Select, Skeleton, time } from "../components/ui";
+import { FEmpty, PageHead, Pop } from "../components/ui/forge";
 
-/** Severity styling, used for the chip, the row stripe and the histogram. */
-const LEVEL: Record<LogLevel, { short: string; chip: string; stripe: string; bar: string }> = {
-  Verbose: { short: "VRB", chip: "bg-panel-2 text-faint", stripe: "bg-line-strong", bar: "bg-faint/50" },
-  Debug: { short: "DBG", chip: "bg-panel-2 text-muted", stripe: "bg-faint", bar: "bg-faint" },
-  Information: { short: "INF", chip: "bg-accent-soft text-accent", stripe: "bg-accent/60", bar: "bg-accent" },
-  Warning: { short: "WRN", chip: "bg-warn-soft text-warn", stripe: "bg-warn", bar: "bg-warn" },
-  Error: { short: "ERR", chip: "bg-bad-soft text-bad", stripe: "bg-bad", bar: "bg-bad" },
-  Fatal: { short: "FTL", chip: "bg-fatal text-white font-bold", stripe: "bg-fatal", bar: "bg-fatal" },
+/** Level styling: the short tag and the mockup class (`lv-inf` …) that colours the stripe, chip and bar. */
+const LEVEL: Record<LogLevel, { short: string; cls: string; bar: string }> = {
+  Verbose: { short: "VRB", cls: "lv-vrb", bar: "bg-faint/50" },
+  Debug: { short: "DBG", cls: "lv-dbg", bar: "bg-faint" },
+  Information: { short: "INF", cls: "lv-inf", bar: "bg-accent" },
+  Warning: { short: "WRN", cls: "lv-wrn", bar: "bg-warn" },
+  Error: { short: "ERR", cls: "lv-err", bar: "bg-bad" },
+  Fatal: { short: "FTL", cls: "lv-ftl", bar: "bg-fatal" },
 };
 
 const nf = new Intl.NumberFormat();
@@ -31,7 +36,6 @@ const LEVEL_SERIES = LOG_LEVELS.map((l) => ({ key: l, label: l, bar: LEVEL[l].ba
 
 const show = (v: unknown): string => (v === null || v === undefined ? "null" : typeof v === "string" ? v : JSON.stringify(v));
 
-/** A query token for `name = value`, quoted unless it is a bare word. */
 /** Short tag and tooltip of each event source. */
 const SOURCE_TAG: Record<LogSource, string> = { ingest: "app", container: "ctr", journal: "jrnl", file: "file", syslog: "sys", gelf: "gelf" };
 const SOURCE_TITLE: Record<LogSource, string> = {
@@ -43,6 +47,7 @@ const SOURCE_TITLE: Record<LogSource, string> = {
   gelf: "Received by the node's GELF receiver",
 };
 
+/** A query token for `name = value`, quoted unless it is a bare word. */
 function token(name: string, v: unknown): string {
   const s = show(v);
   return `${name}=${/^[\w.-]+$/.test(s) ? s : `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`}`;
@@ -60,9 +65,9 @@ function Message({ e }: { e: LogEvent }) {
     if (m.index > last) out.push(tpl.slice(last, m.index));
     const name = m[2];
     if (m[0] === "{{" || m[0] === "}}") out.push(m[0].charAt(0));
-    else if (name !== undefined && name in e.properties) {
+    else if (name !== undefined && e.properties && name in e.properties) {
       out.push(
-        <span key={m.index} className="text-accent">
+        <span key={m.index} className="prop" title={name}>
           {show(e.properties[name])}
         </span>,
       );
@@ -74,6 +79,7 @@ function Message({ e }: { e: LogEvent }) {
 }
 
 export function Logs() {
+  useCrumbs([{ label: "Logs" }]);
   const search = useSearch({ from: "/logs" });
   const navigate = useNavigate();
   const filter: LogFilter = useMemo(() => {
@@ -116,6 +122,7 @@ export function Logs() {
   const tail = useLogTail(filter, live && events.isSuccess);
 
   const off = analyticsUnavailable(events.error) ?? analyticsUnavailable(histogram.error);
+  const workerMissing = analyticsWorkerMissing(events.error) || analyticsWorkerMissing(histogram.error);
   const pages = events.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.events.map((e) => ({ e, fresh: !!p.arrived })));
   const onlyService = filter.services?.length === 1 && !filter.instances?.length ? filter.services[0] : undefined;
@@ -125,107 +132,174 @@ export function Logs() {
     node: filter.nodes?.length === 1 ? filter.nodes[0] : onlyInstance?.[1],
     showSource: !filter.source && new Set(rows.map((r) => r.e.source)).size > 1,
   };
+  const filtered = !!(filter.q || filter.levels || filter.services || filter.instances || filter.nodes || filter.container || filter.stack || filter.source);
+  const liveWhy = off ? "Analytics is not available" : !events.isSuccess ? "Waiting for the first page" : undefined;
 
   const appendToken = (t: string) => setFilter({ ...filter, q: [filter.q?.trim(), t].filter(Boolean).join(" ") });
+  const run = (q: string) => {
+    // Run is a one-off load, so it ends live mode. A changed query applies
+    // through the URL; the same query reloads.
+    setLive(false);
+    if ((q.trim() || undefined) !== (filter.q?.trim() || undefined)) setFilter({ ...filter, q });
+    else {
+      void events.refetch();
+      void histogram.refetch();
+    }
+  };
 
   return (
     <>
-      <PageHeader
-        eyebrow="Operations"
+      <PageHead
         title="Logs"
-        description="Structured events sent by your services (Seq / CLEF) and container output collected by the nodes. Newest first."
+        sub="Structured events from every service: CLEF/Seq ingest, container output, journald, log files, syslog and GELF."
+        info={
+          <>
+            <p>
+              Type text, or a property query like <code>StatusCode="503"</code>, and press Enter.
+            </p>
+            <p>
+              Click a level to filter, a histogram bar to zoom into that slice, or <b>= filter</b> on any property of an event. <b>Live</b> keeps loading new events.
+            </p>
+          </>
+        }
       />
       <LogSignals filter={filter} onApply={(f) => setFilter(f)} />
-      <FilterBar
-        filter={filter}
-        onChange={setFilter}
-        live={live}
-        liveDisabled={off ? "Analytics is off" : !events.isSuccess ? "Waiting for the first page" : undefined}
-        onLive={setLive}
-        onRun={(q) => {
-          // Run is a one-off load, so it ends live mode. A changed query
-          // applies through the URL; the same query reloads.
-          setLive(false);
-          if ((q.trim() || undefined) !== (filter.q?.trim() || undefined)) setFilter({ ...filter, q });
-          else {
-            void events.refetch();
-            void histogram.refetch();
-          }
-        }}
-        loading={events.isFetching}
-        groups={groups}
-        histogram={histogram.data}
-      >
-        <SourceFilters filter={filter} onChange={setFilter} servers={servers.data} seen={rows.map((r) => r.e)} />
-      </FilterBar>
       {off ? (
-        <div className="rounded-lg border border-line bg-panel">
-          <Empty icon={<CircleOff className="size-5" />} title="Log analytics is not available">
-            {off} Logs are stored in the analytics database. Turn analytics on in <Link to="/settings" className="text-accent hover:underline">Settings</Link> to collect and search
-            application events.
-          </Empty>
+        <div className="card">
+          <FEmpty icon={<CircleOff className="i" />} title="Log analytics is not available" action={<Link className="btn sm" to="/settings">Open Settings</Link>}>
+            {off} Logs are stored in the analytics database.{" "}
+            {workerMissing ? "Install the worker on the Forge server, or point forge.toml at it, then logs work without a restart." : "Turn analytics on in Settings to collect and search application events."}
+          </FEmpty>
         </div>
       ) : (
-        <>
-          <StackedHistogram
-            storageKey="forge.logs.chart"
-            series={LEVEL_SERIES}
-            buckets={histogram.data?.buckets ?? []}
-            from={histogram.data?.from}
-            to={histogram.data?.to}
-            loading={histogram.isPending}
-            error={histogram.error && !analyticsUnavailable(histogram.error) ? histogram.error : undefined}
-          />
-          <div className="overflow-hidden rounded-lg border border-line bg-panel">
-            {tail.error && !analyticsUnavailable(tail.error) ? <ErrorNote error={tail.error} /> : null}
-            {events.isPending ? (
-              <Skeleton rows={10} />
-            ) : events.isError ? (
-              <ErrorNote error={events.error} />
-            ) : rows.length === 0 ? (
-              filter.q || filter.levels || filter.services || filter.instances || filter.nodes || filter.container || filter.stack || filter.source ? (
-                <Empty icon={<SearchX className="size-5" />} title="No events match" action={<Button onClick={() => setFilter({})}>Clear filters</Button>}>
-                  Nothing in the log matches this filter. Widen the levels or remove search terms.
-                </Empty>
-              ) : (
-                <Empty
-                  icon={<KeyRound className="size-5" />}
-                  title="No log events yet"
-                  action={
-                    <Link to="/services" className="text-accent hover:underline">
-                      Open a service to create an ingest key
-                    </Link>
+        <section className="card seq">
+          <div className="seq-top">
+            <SeqQuery key={filter.q ?? ""} value={filter.q ?? ""} loading={events.isFetching} onRun={run} />
+            <div className="seq-ctl">
+              <div className="treeslot">
+                <TreeMultiSelect
+                  label="Service"
+                  noun="services"
+                  placeholder="All services"
+                  searchPlaceholder="Search projects, environments, services, nodes…"
+                  groups={groups}
+                  value={toSelection(filter)}
+                  onChange={(sel) =>
+                    setFilter({
+                      ...filter,
+                      services: sel.groups.length ? sel.groups : undefined,
+                      instances: sel.leaves.length ? sel.leaves.map((l) => `${l.group}:${l.leaf}`) : undefined,
+                    })
                   }
-                >
-                  Services send events with a log ingest key (Serilog <code className="font-mono text-xs">WriteTo.Seq</code> or CLEF over HTTP). Create a key on the service's page under
-                  <b> Log ingest keys</b>.
-                </Empty>
-              )
-            ) : (
-              <>
-                <ul role="list" className="divide-y divide-line/70">
-                  {rows.map(({ e, fresh }, i) => {
-                    const day = dayKey(e.ts);
-                    const newDay = i === 0 || dayKey(rows[i - 1]?.e.ts) !== day;
-                    return (
-                      <Fragment key={e.id}>
-                        {newDay && (
-                          <li role="presentation" className="bg-panel-2 px-3 py-0.5 text-2xs font-medium text-muted">
-                            {dayLabel(e.ts)}
-                          </li>
-                        )}
-                        <Row e={e} env={envPaths.of(e.environment_id)} fresh={fresh} ctx={ctx} onToken={appendToken} />
-                      </Fragment>
-                    );
-                  })}
-                </ul>
-                <FeedTail hasMore={!!events.hasNextPage} loading={events.isFetchingNextPage} more={() => void events.fetchNextPage()} error={events.isFetchNextPageError} />
-              </>
-            )}
+                />
+              </div>
+              <SourcePop filter={filter} onChange={setFilter} servers={servers.data} seen={rows.map((r) => r.e)} />
+              <button type="button" className={`fbtn live ${live ? "on" : ""}`} aria-pressed={live} disabled={!!liveWhy && !live} title={liveWhy ?? (live ? "Stop following new events" : "Follow new events as they arrive")} onClick={() => setLive(!live)}>
+                <span className="ldot" />
+                <span>Live</span>
+              </button>
+            </div>
           </div>
-        </>
+          <Levels filter={filter} onChange={setFilter} histogram={histogram.data} />
+          <div className="seq-hist">
+            <StackedHistogram
+              storageKey="forge.logs.chart"
+              series={LEVEL_SERIES}
+              buckets={histogram.data?.buckets ?? []}
+              from={histogram.data?.from}
+              to={histogram.data?.to}
+              loading={histogram.isPending}
+              error={histogram.error && !analyticsUnavailable(histogram.error) ? histogram.error : undefined}
+            />
+          </div>
+          <SourceTokens filter={filter} onChange={setFilter} servers={servers.data} />
+          {tail.error && !analyticsUnavailable(tail.error) ? <ErrorNote error={tail.error} /> : null}
+          {events.isPending ? (
+            <Skeleton rows={10} />
+          ) : events.isError ? (
+            <div style={{ padding: 12 }}>
+              <ErrorNote error={events.error} />
+            </div>
+          ) : rows.length === 0 ? (
+            filtered ? (
+              <FEmpty icon={<SearchX className="i" />} title="No events match" action={<button type="button" className="btn sm" onClick={() => setFilter({})}>Clear filters</button>}>
+                Nothing in the log matches this filter. Widen the levels or remove search terms.
+              </FEmpty>
+            ) : (
+              <FEmpty icon={<KeyRound className="i" />} title="No log events yet" action={<Link className="btn sm" to="/services">Open a service to create an ingest key</Link>}>
+                Services send events with a log ingest key (Serilog <code className="mono">WriteTo.Seq</code> or CLEF over HTTP). Container output, journald and files are collected by the nodes.
+              </FEmpty>
+            )
+          ) : (
+            <>
+              <ul className="seq-list" role="list">
+                {rows.map(({ e, fresh }, i) => {
+                  const day = dayKey(e.ts);
+                  const newDay = i === 0 || dayKey(rows[i - 1]?.e.ts) !== day;
+                  return (
+                    <Fragment key={e.id}>
+                      {newDay && (
+                        <li role="presentation" className="seq-day">
+                          {dayLabel(e.ts)}
+                        </li>
+                      )}
+                      <Row e={e} env={envPaths.of(e.environment_id)} fresh={fresh} ctx={ctx} onToken={appendToken} />
+                    </Fragment>
+                  );
+                })}
+              </ul>
+              <div className="pager">
+                <span className="muted sm">
+                  Showing <b>{nf.format(rows.length)}</b> events
+                </span>
+                <span className="grow" />
+                {events.isFetchNextPageError && <span className="sm t-bad">Loading older events failed.</span>}
+                {events.hasNextPage ? (
+                  <button type="button" className="btn sm" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
+                    {events.isFetchingNextPage && <Loader2 className="i animate-spin" />}
+                    Load older events
+                  </button>
+                ) : (
+                  <span className="xs faint">No older events</span>
+                )}
+              </div>
+            </>
+          )}
+        </section>
       )}
     </>
+  );
+}
+
+/** The query box: a draft that runs on Enter. Keyed on the applied query, so a URL change resets it. */
+function SeqQuery({ value, loading, onRun }: { value: string; loading: boolean; onRun: (q: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <form
+      className="fsearch seq-q"
+      role="search"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        onRun(draft);
+      }}
+    >
+      {loading ? <Loader2 className="i animate-spin" /> : <Search className="i" />}
+      <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder='Text, or Property="value"   (Enter to run)' aria-label="Search events" spellCheck={false} />
+      {draft && (
+        <button
+          type="button"
+          className="vbtn"
+          aria-label="Clear the search"
+          onClick={() => {
+            setDraft("");
+            onRun("");
+          }}
+        >
+          <X className="i" />
+        </button>
+      )}
+      <span className="kbd">↵</span>
+    </form>
   );
 }
 
@@ -264,175 +338,6 @@ const toSelection = (f: LogFilter): TreeSelection => ({
   }),
 });
 
-function FilterBar({
-  filter,
-  onChange,
-  onRun,
-  loading,
-  live,
-  liveDisabled,
-  onLive,
-  groups,
-  histogram,
-  children,
-}: {
-  filter: LogFilter;
-  onChange: (f: LogFilter) => void;
-  onRun: (q: string) => void;
-  loading: boolean;
-  live: boolean;
-  liveDisabled?: string;
-  onLive: (on: boolean) => void;
-  groups: TreeGroup[];
-  histogram?: LogHistogram;
-  children?: ReactNode;
-}) {
-  // Row 1: the query across the full width with a Run button. Row 2: the
-  // levels as one joined group, the dropdowns on the right. Every control is
-  // h-7. The source pills render through the shared bar, whose wrapper is
-  // dissolved so they sit in this row. The query input is keyed on the
-  // applied query, so a URL change resets the draft.
-  return (
-    <div className="mb-3 space-y-2">
-      <QueryInput
-        key={filter.q ?? ""}
-        value={filter.q ?? ""}
-        onRun={onRun}
-        loading={loading}
-        live={live}
-        liveDisabled={liveDisabled}
-        onLive={onLive}
-        label="Search events"
-        placeholder='Text, or Property="value"  (Enter to run)'
-      />
-      {/* On a phone: the levels as one full-width row, then the service
-          picker across the width and the other filters two per row in even
-          columns. From `sm` up: one wrapping row, filters on the right. */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <LevelChips filter={filter} onChange={onChange} histogram={histogram} />
-        <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:flex-wrap sm:items-center sm:justify-end">
-          <div className="col-span-2 min-w-0 sm:w-52 [&_button[aria-expanded]]:h-7 [&_button[aria-expanded]]:rounded-full [&_button[aria-expanded]]:text-xs">
-            <TreeMultiSelect
-              label="Service"
-              noun="services"
-              placeholder="All services"
-              searchPlaceholder="Search projects, environments, services, nodes…"
-              groups={groups}
-              value={toSelection(filter)}
-              onChange={(sel) =>
-                onChange({
-                  ...filter,
-                  services: sel.groups.length ? sel.groups : undefined,
-                  instances: sel.leaves.length ? sel.leaves.map((l) => `${l.group}:${l.leaf}`) : undefined,
-                })
-              }
-            />
-          </div>
-          <div className="contents [&>div]:contents">{children}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function LevelChips({ filter, onChange, histogram }: { filter: LogFilter; onChange: (f: LogFilter) => void; histogram?: LogHistogram }) {
-  const counts = useMemo(() => {
-    const c: Partial<Record<LogLevel, number>> = {};
-    for (const b of histogram?.buckets ?? []) for (const l of LOG_LEVELS) c[l] = (c[l] ?? 0) + (b.counts?.[l] ?? 0);
-    return c;
-  }, [histogram]);
-  const on = new Set(filter.levels ?? []);
-  const toggle = (l: LogLevel) => {
-    const next = new Set(on);
-    if (next.has(l)) next.delete(l);
-    else next.add(l);
-    onChange({ ...filter, levels: LOG_LEVELS.filter((x) => next.has(x)) });
-  };
-  return (
-    <div role="group" aria-label="Levels" className="flex max-w-full min-w-0 flex-wrap items-center">
-      {/* On a phone the six levels share the full width evenly and show
-          their dot and count only; the group scrolls inside itself rather
-          than ever widening the page. */}
-      <div className="flex w-full max-w-full overflow-x-auto rounded-full border border-line bg-panel [scrollbar-width:none] sm:inline-flex sm:w-auto">
-      {LOG_LEVELS.map((l) => {
-        const active = on.has(l);
-        const n = histogram ? counts[l] : undefined;
-        return (
-          <button
-            key={l}
-            type="button"
-            aria-pressed={active}
-            onClick={() => toggle(l)}
-            title={`${active ? "Hide" : "Show only"} ${l}${n !== undefined ? ` (${nf.format(n)} in the last window)` : ""}`}
-            className={`press inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1.5 border-l border-line px-2 text-xs transition first:border-l-0 focus-visible:relative focus-visible:outline-2 focus-visible:outline-accent sm:flex-none sm:px-2.5 ${active ? "bg-accent-soft text-fg" : "text-muted hover:bg-panel-2 hover:text-fg"}`}
-          >
-            <span aria-hidden className={`size-2 rounded-full ${LEVEL[l].bar}`} />
-            <span className="sr-only sm:not-sr-only">{l}</span>
-            <span className="font-mono text-2xs text-faint tabular-nums">{n === undefined ? "—" : nf.format(n)}</span>
-          </button>
-        );
-      })}
-      </div>
-      {on.size > 0 && (
-        <button type="button" className="ml-2 text-xs text-accent hover:underline" onClick={() => onChange({ ...filter, levels: undefined })}>
-          All levels
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** "project/environment/service on node" or "container on node", for the row tooltip. */
-const origin = (e: LogEvent, env: EnvPath | undefined) => [e.service ? serviceFullPath(e.service, env) : (e.container_name ?? "—"), e.service && e.container_name ? `(${e.container_name})` : "", e.node ? `on ${e.node}` : "", e.stream ?? ""].filter(Boolean).join(" ");
-
-/** Source, node, container and stack pills; options for container and stack come from the events loaded. */
-function SourceFilters({ filter, onChange, servers, seen }: { filter: LogFilter; onChange: (f: LogFilter) => void; servers: Server[] | undefined; seen: LogEvent[] }) {
-  const uniq = (xs: (string | null)[], cur?: string) => [...new Set([...xs, cur ?? null].filter((x): x is string => !!x))].sort();
-  return (
-    <SharedFilterBar
-      filters={[
-        {
-          id: "source",
-          label: "Source",
-          options: [
-            { value: "ingest", label: "Sent by services" },
-            { value: "container", label: "Container output" },
-            { value: "journal", label: "Native service journal" },
-            { value: "file", label: "Log files" },
-            { value: "syslog", label: "Syslog" },
-            { value: "gelf", label: "GELF" },
-          ],
-          value: filter.source ? [filter.source] : [],
-          onChange: (v) => onChange({ ...filter, source: LOG_SOURCES.find((s) => s === v[0]) }),
-        },
-        {
-          id: "node",
-          label: "Node",
-          multi: true,
-          options: (Array.isArray(servers) ? servers : []).map((s) => ({ value: s.id, label: nodeName(s) })),
-          value: filter.nodes ?? [],
-          onChange: (v) => onChange({ ...filter, nodes: v.length ? v : undefined }),
-        },
-        {
-          id: "container",
-          label: "Container",
-          options: uniq(seen.map((e) => e.container_name), filter.container).map((c) => ({ value: c, label: c })),
-          value: filter.container ? [filter.container] : [],
-          onChange: (v) => onChange({ ...filter, container: v[0] }),
-        },
-        {
-          id: "stack",
-          label: "Stack",
-          options: uniq(seen.map((e) => e.stack), filter.stack).map((c) => ({ value: c, label: c })),
-          value: filter.stack ? [filter.stack] : [],
-          onChange: (v) => onChange({ ...filter, stack: v[0] }),
-        },
-      ]}
-      onClear={() => onChange({ ...filter, source: undefined, nodes: undefined, container: undefined, stack: undefined })}
-    />
-  );
-}
-
 /**
  * A container name without what the row already says: the compose stack
  * prefix (`forge-dev-nodes-node-2-1` in stack `forge-dev-nodes` → `node-2`)
@@ -466,6 +371,149 @@ function clock(ms: number | null | undefined): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
 }
 
+
+function Levels({ filter, onChange, histogram }: { filter: LogFilter; onChange: (f: LogFilter) => void; histogram?: LogHistogram }) {
+  const counts = useMemo(() => {
+    const c: Partial<Record<LogLevel, number>> = {};
+    for (const b of histogram?.buckets ?? []) for (const l of LOG_LEVELS) c[l] = (c[l] ?? 0) + (b.counts?.[l] ?? 0);
+    return c;
+  }, [histogram]);
+  const on = new Set(filter.levels ?? []);
+  const toggle = (l: LogLevel) => {
+    const next = new Set(on);
+    if (next.has(l)) next.delete(l);
+    else next.add(l);
+    onChange({ ...filter, levels: LOG_LEVELS.filter((x) => next.has(x)) });
+  };
+  return (
+    <div className="seq-lv" role="group" aria-label="Levels">
+      <span className="faint xs">Level</span>
+      <div className="lvseg">
+        {LOG_LEVELS.map((l) => {
+          const n = histogram ? counts[l] : undefined;
+          return (
+            <button key={l} type="button" className={on.has(l) ? "on" : ""} aria-pressed={on.has(l)} onClick={() => toggle(l)} title={`${on.has(l) ? "Hide" : "Show only"} ${l}${n !== undefined ? ` (${nf.format(n)} in the window)` : ""}`}>
+              <span className={`ldot ${LEVEL[l].cls}`} />
+              <span className="lname">{l}</span>
+              <span className="lshort">{LEVEL[l].short}</span>
+              <span className="c">{n === undefined ? "—" : nf.format(n)}</span>
+            </button>
+          );
+        })}
+      </div>
+      {on.size > 0 && (
+        <button type="button" className="linkbtn" onClick={() => onChange({ ...filter, levels: undefined })}>
+          All levels
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** "project/environment/service on node" or "container on node", for the row tooltip. */
+const origin = (e: LogEvent, env: EnvPath | undefined) => [e.service ? serviceFullPath(e.service, env) : (e.container_name ?? "—"), e.service && e.container_name ? `(${e.container_name})` : "", e.node ? `on ${e.node}` : "", e.stream ?? ""].filter(Boolean).join(" ");
+
+const SOURCE_LABEL: Record<LogSource, string> = { ingest: "Sent by services (CLEF/Seq)", container: "Container output", journal: "Native service journal", file: "Log files", syslog: "Syslog", gelf: "GELF" };
+
+/** Source, node, container and stack in one popover; options for container and stack come from the events loaded. */
+function SourcePop({ filter, onChange, servers, seen }: { filter: LogFilter; onChange: (f: LogFilter) => void; servers: Server[] | undefined; seen: LogEvent[] }) {
+  const uniq = (xs: (string | null | undefined)[], cur?: string) => [...new Set([...xs, cur ?? null].filter((x): x is string => !!x))].sort();
+  const n = (filter.source ? 1 : 0) + (filter.nodes?.length ?? 0) + (filter.container ? 1 : 0) + (filter.stack ? 1 : 0);
+  return (
+    <Pop
+      width={300}
+      trigger={
+        <button type="button" className="fbtn">
+          <SlidersHorizontal className="i" />
+          <span>Source & node</span>
+          {n > 0 && <b className="fcount">{n}</b>}
+        </button>
+      }
+    >
+      <div className="pop-h">
+        <b>Source & node</b>
+      </div>
+      <div className="pop-b col" style={{ gap: 8, padding: 12 }}>
+        <label className="field">
+          <span className="xs faint">Source</span>
+          <Select value={filter.source ?? ""} onChange={(e) => onChange({ ...filter, source: LOG_SOURCES.find((s) => s === e.target.value) })}>
+            <option value="">Every source</option>
+            {LOG_SOURCES.map((s) => (
+              <option key={s} value={s}>
+                {SOURCE_LABEL[s]}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="field">
+          <span className="xs faint">Node</span>
+          <Select value={filter.nodes?.[0] ?? ""} onChange={(e) => onChange({ ...filter, nodes: e.target.value ? [e.target.value] : undefined })}>
+            <option value="">Every node</option>
+            {(Array.isArray(servers) ? servers : []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {nodeName(s)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="field">
+          <span className="xs faint">Container</span>
+          <Select value={filter.container ?? ""} onChange={(e) => onChange({ ...filter, container: e.target.value || undefined })}>
+            <option value="">Any container</option>
+            {uniq(seen.map((e) => e.container_name), filter.container).map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="field">
+          <span className="xs faint">Stack</span>
+          <Select value={filter.stack ?? ""} onChange={(e) => onChange({ ...filter, stack: e.target.value || undefined })}>
+            <option value="">Any stack</option>
+            {uniq(seen.map((e) => e.stack), filter.stack).map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </Select>
+        </label>
+      </div>
+    </Pop>
+  );
+}
+
+/** The active source, node, container and stack filters as removable tokens. */
+function SourceTokens({ filter, onChange, servers }: { filter: LogFilter; onChange: (f: LogFilter) => void; servers: Server[] | undefined }) {
+  const name = (id: string) => {
+    const s = (Array.isArray(servers) ? servers : []).find((x) => x.id === id);
+    return s ? nodeName(s) : id.slice(0, 8);
+  };
+  const toks: { k: string; label: string; value: string; clear: () => void }[] = [
+    ...(filter.source ? [{ k: "src", label: "Source", value: SOURCE_LABEL[filter.source], clear: () => onChange({ ...filter, source: undefined }) }] : []),
+    ...(filter.nodes ?? []).map((id) => ({ k: `n:${id}`, label: "Node", value: `@${name(id)}`, clear: () => onChange({ ...filter, nodes: (filter.nodes ?? []).filter((x) => x !== id) }) })),
+    ...(filter.container ? [{ k: "ctr", label: "Container", value: filter.container, clear: () => onChange({ ...filter, container: undefined }) }] : []),
+    ...(filter.stack ? [{ k: "stk", label: "Stack", value: filter.stack, clear: () => onChange({ ...filter, stack: undefined }) }] : []),
+  ];
+  if (!toks.length) return null;
+  return (
+    <div className="tokens">
+      {toks.map((t) => (
+        <span key={t.k} className="tok">
+          <span className="faint">{t.label}</span> {t.value}
+          <button type="button" aria-label={`Remove ${t.label} filter`} onClick={t.clear}>
+            <X className="i" />
+          </button>
+        </span>
+      ))}
+      <button type="button" className="linkbtn" onClick={() => onChange({ ...filter, source: undefined, nodes: undefined, container: undefined, stack: undefined })}>
+        Clear
+      </button>
+    </div>
+  );
+}
+
+
 /** What the filter already fixes, so rows don't repeat it on every line. */
 interface RowContext {
   /** Every row comes from this one service. */
@@ -476,87 +524,34 @@ interface RowContext {
   showSource: boolean;
 }
 
-/** Levels loud enough for a wider stripe. */
-const LOUD: ReadonlySet<LogLevel> = new Set<LogLevel>(["Warning", "Error", "Fatal"]);
-
-/**
- * One event, message first. Line 1: time, the level badge, the message and
- * the source tag. Where it came from (muted, without the parts the filter
- * already fixes) ends line 1 on wide screens (`xl`) and is line 2 below that.
- * On phones the message wraps onto its own full-width line, so it is never
- * squeezed by the metadata.
- */
+/** One event: time, level chip, message, then where it came from (without what the filter fixes). */
 function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; ctx: RowContext; onToken: (t: string) => void }) {
   const [open, setOpen] = useState(false);
-  const lv = LEVEL[e.level];
-  const fatal = e.level === "Fatal";
+  const lv = LEVEL[e.level] ?? LEVEL.Information;
   const showService = !(ctx.service && e.service_id === ctx.service);
   const showNode = !!e.node && !(ctx.node && e.server_id === ctx.node);
-  const origins: ReactNode[] = [];
-
-  if (showService) {
-    if (e.service) {
-      origins.push(
-        <span key="svc" className="rounded border border-line px-1 text-muted">
-          {e.service}
-        </span>,
-      );
-      if (env) origins.push(<span key="env">{env.path}</span>);
-    } else origins.push(<span key="ctr" className="font-mono">{shortContainer(e)}</span>);
-  }
-
-  if (showNode) origins.push(<span key="node" className="font-mono">@{e.node}</span>);
-  if (e.stream === "stderr") origins.push(<span key="err" className="font-mono text-bad">stderr</span>);
-  if (e.exception) origins.push(<span key="exc" className="text-bad">exception</span>);
-  if (e.trace_id) origins.push(<span key="trace" className="font-mono" title={e.trace_id}>trace {e.trace_id.slice(0, 8)}</span>);
-
   return (
-    <li className={`relative ${fresh ? "log-fresh" : ""} ${fatal ? "bg-fatal-soft" : ""}`}>
-      <span aria-hidden className={`absolute inset-y-0 left-0 ${LOUD.has(e.level) ? "w-1" : "w-0.5"} ${lv.stripe}`} />
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 items-start gap-2 py-1.5 pr-3 pl-2.5 text-left text-sm-dense hover:bg-panel-2 focus-visible:bg-panel-2"
-      >
-        {open ? <ChevronDown className="mt-0.5 size-3.5 shrink-0 text-faint" /> : <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-faint" />}
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap">
-            <time className="shrink-0 font-mono text-2xs text-faint tabular-nums" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
-              {clock(e.ts)}
-            </time>
-            <span className={`w-8 shrink-0 rounded px-1 text-center font-mono text-[10px] leading-4 ${lv.chip}`} title={e.level}>
-              {lv.short}
-            </span>
-            <span className={`order-last line-clamp-3 min-w-0 basis-full [overflow-wrap:anywhere] sm:order-none sm:line-clamp-2 sm:flex-1 sm:basis-auto ${fatal ? "font-semibold" : ""}`}>
-              <Message e={e} />
-            </span>
-            {origins.length > 0 && (
-              // Wide screens: where it came from sits at the end of the same
-              // line, so a row is one line; narrower screens use line 2.
-              <span className="hidden max-w-[40%] shrink-0 items-baseline gap-x-1.5 truncate text-2xs text-faint xl:inline-flex" title={origin(e, env)}>
-                {origins.map((o, i) => (
-                  <span key={i} className="flex min-w-0 items-baseline gap-x-1.5">
-                    {i > 0 && <span aria-hidden>·</span>}
-                    {o}
-                  </span>
-                ))}
-              </span>
-            )}
-            {ctx.showSource && (
-              <span className="ml-auto shrink-0 rounded bg-panel-2 px-1 text-[10px] leading-4 text-muted sm:ml-0" title={SOURCE_TITLE[e.source]}>
-                {SOURCE_TAG[e.source]}
-              </span>
-            )}
-          </span>
-          {origins.length > 0 && (
-            <span className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-2xs text-faint xl:hidden" title={origin(e, env)}>
-              {origins.map((o, i) => (
-                <span key={i} className="flex min-w-0 items-baseline gap-x-1.5">
-                  {i > 0 && <span aria-hidden>·</span>}
-                  {o}
-                </span>
-              ))}
+    <li className={`ev ${lv.cls} ${e.level === "Fatal" ? "fatal" : ""} ${fresh ? "fresh" : ""}`}>
+      <button type="button" className="ev-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDown className="faint" /> : <ChevronRight className="faint" />}
+        <time className="mono" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
+          {clock(e.ts)}
+        </time>
+        <span className={`lchip ${lv.cls}`} title={e.level}>
+          {lv.short}
+        </span>
+        <span className="msg">
+          <Message e={e} />
+        </span>
+        <span className="origin" title={origin(e, env)}>
+          {showService && (e.service ? <span className="otag">{e.service}</span> : <span className="mono">{shortContainer(e)}</span>)}
+          {showService && e.service && e.container_name && <span className="mono">{shortContainer(e)}</span>}
+          {showNode && <span className="mono">@{e.node}</span>}
+          {e.stream === "stderr" && <span className="mono t-bad">stderr</span>}
+          {e.exception && <span className="t-bad">exception</span>}
+          {ctx.showSource && (
+            <span className="src" title={SOURCE_TITLE[e.source]}>
+              {SOURCE_TAG[e.source] ?? e.source}
             </span>
           )}
         </span>
@@ -569,94 +564,105 @@ function Row({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | unde
 function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; onToken: (t: string) => void }) {
   const props = Object.entries(e.properties ?? {});
   return (
-    <div className="space-y-2 border-t border-line/70 bg-panel-2/40 py-2 pr-3 pl-8 text-sm-dense">
-      <p className="break-words whitespace-pre-wrap select-text">{e.message || "—"}</p>
+    <div className="ev-d">
+      <p className="select-text">{e.message || "—"}</p>
       {e.exception && (
-        <div className="relative">
-          <pre className="max-h-80 overflow-auto rounded-md border border-line bg-term p-2 pr-8 font-mono text-2xs leading-relaxed text-term-fg select-text">{e.exception}</pre>
-          <CopyIcon text={e.exception} label="Copy exception" className="absolute top-1.5 right-1.5" />
+        <div style={{ position: "relative" }}>
+          <pre className="exc select-text">{e.exception}</pre>
+          <span style={{ position: "absolute", top: 6, right: 6 }}>
+            <CopyIcon text={e.exception} label="Copy exception" />
+          </span>
         </div>
       )}
-      <MetaGrid>
-        <Meta label="Time" value={time(e.ts)} />
-        <Meta label="Service">
+      <div className="pgrid">
+        <div className="pk">Time</div>
+        <div className="pv">{time(e.ts)}</div>
+        <div className="pk">Service</div>
+        <div className="pv">
           {e.service_id ? (
-            <Link to="/services/$serviceId" params={{ serviceId: e.service_id }} className="text-accent hover:underline">
+            <Link to="/services/$serviceId" params={{ serviceId: e.service_id }}>
               {e.service || e.service_id.slice(0, 8)}
             </Link>
           ) : (
             "—"
           )}
-        </Meta>
-        {e.service_id && (
+        </div>
+        {e.service_id && env?.projectId && (
           <>
-            <Meta label="Project">
-              {env?.projectId ? (
-                <Link to="/projects" search={{ sel: `project:${env.projectId}` }} className="text-accent hover:underline">
-                  {env.project ?? env.projectId.slice(0, 8)}
-                </Link>
-              ) : (
-                "—"
-              )}
-            </Meta>
-            <Meta label="Environment">
+            <div className="pk">Environment</div>
+            <div className="pv">
               {e.environment_id ? (
-                <Link to="/projects" search={{ sel: `env:${e.environment_id}` }} className="text-accent hover:underline">
-                  {env?.environment ?? e.environment_id.slice(0, 8)}
+                <Link to="/projects/$projectId/env/$envId" params={{ projectId: env.projectId, envId: e.environment_id }}>
+                  {env.path}
                 </Link>
               ) : (
-                "—"
+                (env.path ?? "—")
               )}
-            </Meta>
+            </div>
           </>
         )}
-        <Meta label="Source" value={e.source === "container" ? `container${e.stream ? ` · ${e.stream}` : ""}` : e.source} />
-        {e.container_name && (
-          <Meta label="Container">
-            {e.server_id ? (
-              <Link to="/nodes/$nodeId/containers/$containerId" params={{ nodeId: e.server_id, containerId: e.container_name }} className="font-mono text-accent hover:underline">
-                {e.container_name}
-              </Link>
-            ) : (
-              <span className="font-mono">{e.container_name}</span>
-            )}
-          </Meta>
-        )}
-        {e.container_id && <Meta label="Container id" value={e.container_id} mono copy={e.container_id} />}
-        {e.stack && <Meta label="Stack" value={e.stack} />}
-        <Meta label="Node">
+        <div className="pk">Node</div>
+        <div className="pv">
           {e.server_id ? (
-            <Link to="/nodes/$nodeId" params={{ nodeId: e.server_id }} className="text-accent hover:underline">
+            <Link to="/nodes/$nodeId" params={{ nodeId: e.server_id }}>
               {e.node || e.server_id.slice(0, 8)}
             </Link>
           ) : (
             (e.node ?? "—")
           )}
-        </Meta>
-        <Meta label="Event type" value={e.event_type || "—"} mono copy={e.event_type} />
-        <Meta label="Trace" value={e.trace_id ?? "—"} mono copy={e.trace_id} />
-        <Meta label="Span" value={e.span_id ?? "—"} mono copy={e.span_id} />
-        <Meta label="Ingested" value={time(e.ingest_ts)} />
-      </MetaGrid>
-      {props.length > 0 && (
-        <table className="w-full table-fixed text-xs">
-          <tbody>
-            {props.map(([k, v]) => (
-              <tr key={k} className="group border-t border-line/60 align-top">
-                <td className="w-48 truncate py-1 pr-3 font-mono text-2xs text-muted" title={k}>
-                  {k}
-                </td>
-                <td className="py-1 font-mono text-2xs break-all whitespace-pre-wrap select-text">{show(v)}</td>
-                <td className="w-14 py-0.5 text-right whitespace-nowrap">
-                  <button type="button" className="rounded px-1.5 py-0.5 text-accent opacity-60 group-hover:opacity-100 hover:bg-accent-soft focus-visible:opacity-100" title={`Find ${token(k, v)}`} onClick={() => onToken(token(k, v))}>
-                    Find
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+        </div>
+        <div className="pk">Source</div>
+        <div className="pv">{e.source === "container" ? `container${e.stream ? ` · ${e.stream}` : ""}` : e.source}</div>
+        {e.container_name && (
+          <>
+            <div className="pk">Container</div>
+            <div className="pv">
+              {e.server_id ? (
+                <Link className="mono" to="/nodes/$nodeId/containers/$containerId" params={{ nodeId: e.server_id, containerId: e.container_name }}>
+                  {e.container_name}
+                </Link>
+              ) : (
+                <span className="mono">{e.container_name}</span>
+              )}
+            </div>
+          </>
+        )}
+        {e.stack && (
+          <>
+            <div className="pk">Stack</div>
+            <div className="pv">{e.stack}</div>
+          </>
+        )}
+        {e.event_type && (
+          <>
+            <div className="pk">Event type</div>
+            <div className="pv mono">{e.event_type}</div>
+          </>
+        )}
+        <div className="pk">Trace</div>
+        <div className="pv mono">{e.trace_id ?? "—"}{e.trace_id && <CopyIcon text={e.trace_id} label="Copy trace id" />}</div>
+        {e.span_id && (
+          <>
+            <div className="pk">Span</div>
+            <div className="pv mono">{e.span_id}</div>
+          </>
+        )}
+        <div className="pk">Ingested</div>
+        <div className="pv">{time(e.ingest_ts)}</div>
+        {props.map(([k, v]) => (
+          <Fragment key={k}>
+            <div className="pk" title={k}>
+              {k}
+            </div>
+            <div className="pv">
+              <span className="mono select-text">{show(v)}</span>{" "}
+              <button type="button" className="linkbtn xs" title={`Add ${token(k, v)} to the search`} onClick={() => onToken(token(k, v))}>
+                = filter
+              </button>
+            </div>
+          </Fragment>
+        ))}
+      </div>
     </div>
   );
 }

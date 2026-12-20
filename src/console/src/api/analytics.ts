@@ -55,10 +55,52 @@ export const analyticsKeys = {
   report: (server: string, hours: number) => ["analytics", "report", server, hours] as const,
 };
 
-/** Analytics is off or unreachable: an expected state, shown as a note. */
+/** Error codes for analytics that is off, unreachable or not installed. */
+const UNAVAILABLE_CODES = ["analytics_off", "analytics_unavailable", "analytics_worker_missing"];
+
+/** Analytics is off, unreachable or its worker binary is missing: an expected state, shown as a note with the server's reason. */
 export function analyticsUnavailable(e: unknown): string | undefined {
-  if (e instanceof ApiError && (e.code === "analytics_off" || e.code === "analytics_unavailable")) return e.message;
+  if (e instanceof ApiError && UNAVAILABLE_CODES.includes(e.code)) return e.message;
   return undefined;
+}
+
+/** The server's `forge-analytics-worker` binary is not installed: an install problem, not a setting. */
+export function analyticsWorkerMissing(e: unknown): boolean {
+  return e instanceof ApiError && e.code === "analytics_worker_missing";
+}
+
+const fin = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const peakOf = (v: unknown): Peak | null => {
+  const o = v && typeof v === "object" ? (v as Partial<Peak>) : null;
+  return o && typeof o.t === "number" && typeof o.value === "number" ? { t: o.t, value: o.value } : null;
+};
+const usageOf = (v: unknown): ProcessUsage[] =>
+  (Array.isArray(v) ? v : []).flatMap((x: Partial<ProcessUsage> | null) =>
+    x && typeof x.name === "string"
+      ? [{ name: x.name, user: String(x.user ?? ""), cpu_avg: fin(x.cpu_avg), cpu_max: fin(x.cpu_max), mem_avg: fin(x.mem_avg), mem_max: fin(x.mem_max), minutes: fin(x.minutes), cmd: String(x.cmd ?? "") }]
+      : [],
+  );
+
+/** Defaults every field of a report, so an older or partial answer still renders. */
+function normReport(v: unknown, server: string, from: number, to: number): NodeReport {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const points = (Array.isArray(o.points) ? o.points : []).flatMap((x: Partial<NodePoint> | null) =>
+    x && typeof x.t === "number"
+      ? [{ t: x.t, cpu_avg: fin(x.cpu_avg), cpu_max: fin(x.cpu_max), mem_used: fin(x.mem_used), mem_total: fin(x.mem_total), disk_used: fin(x.disk_used), disk_total: fin(x.disk_total), rx: fin(x.rx), tx: fin(x.tx), load1: fin(x.load1) }]
+      : [],
+  );
+  return {
+    server_id: typeof o.server_id === "string" ? o.server_id : server,
+    from: typeof o.from === "number" ? o.from : from,
+    to: typeof o.to === "number" ? o.to : to,
+    resolution: o.resolution === "hour" ? "hour" : "minute",
+    points,
+    cpu_peak: peakOf(o.cpu_peak),
+    mem_peak: peakOf(o.mem_peak),
+    disk_peak: peakOf(o.disk_peak),
+    top_cpu: usageOf(o.top_cpu),
+    top_mem: usageOf(o.top_mem),
+  };
 }
 
 /**
@@ -74,7 +116,8 @@ export function useNodeReport(server: string, hours: number, enabled = true) {
     retry: (n, e) => !analyticsUnavailable(e) && n < 2,
     queryFn: () => {
       const to = Date.now();
-      return get<NodeReport>(`/api/v1/servers/${encodeURIComponent(server)}/report?from=${to - hours * 3_600_000}&to=${to}`);
+      const from = to - hours * 3_600_000;
+      return get<unknown>(`/api/v1/servers/${encodeURIComponent(server)}/report?from=${from}&to=${to}`).then((v) => normReport(v, server, from, to));
     },
   });
 }

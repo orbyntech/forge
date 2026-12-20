@@ -44,6 +44,8 @@ async fn webhook_caller(
         factor_verified: false,
         elevated_token: false,
         ceiling: None,
+        // The delivery's address is recorded by the hook handler.
+        source_ip: None,
     }))
 }
 

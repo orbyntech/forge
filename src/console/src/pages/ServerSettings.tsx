@@ -18,20 +18,9 @@ import {
 } from "../api/server";
 import { errorText, useToast } from "../app/toast";
 import { SettingsTabs } from "../components/SettingsTabs";
-import {
-  Badge,
-  Button,
-  Confirm,
-  ErrorNote,
-  Field,
-  Input,
-  Mono,
-  PageHeader,
-  Panel,
-  Select,
-  Skeleton,
-  UnsavedBar,
-} from "../components/ui";
+import { Badge, Button, Confirm, ErrorNote, Field, Input, Mono, Select, Skeleton, UnsavedBar } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { Card, PageHead } from "../components/ui/forge";
 
 /** Edits the runtime public address. Keyed on the stored value, so a save or clear resets it. */
 function PublicAddressForm({ view }: { view: PublicAddressView }) {
@@ -482,37 +471,37 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 /** Server-level settings of this Forge instance (D-120). */
 export function ServerSettings() {
+  useCrumbs([{ label: "Settings" }]);
   const q = useServerSettings();
   const denied = q.error instanceof ApiError && q.error.status === 403;
   const s = q.data;
   return (
     <>
-      <PageHeader
-        eyebrow="Administration"
+      <PageHead
         title="Settings"
-        description="Settings of this Forge server. Your own account and preferences are under Profile."
+        sub="Settings of this Forge server. Your own account and preferences are under Profile."
       />
       <SettingsTabs />
       {denied ? (
-        <Panel title="Server settings">
+        <Card flush title="Server settings">
           <p className="p-4 text-sm-dense text-muted">
             Only platform administrators can see and change server settings.
           </p>
-        </Panel>
+        </Card>
       ) : q.isError ? (
-        <Panel title="Server settings">
+        <Card flush title="Server settings">
           <ErrorNote error={q.error} />
-        </Panel>
+        </Card>
       ) : !s ? (
-        <Panel title="Server settings">
+        <Card flush title="Server settings">
           <Skeleton rows={4} />
-        </Panel>
+        </Card>
       ) : (
         <div className="space-y-4">
-          <Panel
+          <Card flush
             title="Public address"
-            description="Optional. The console and nodes use whatever address they reach this server on; pin one when links sent out of band must use a fixed address."
-            actions={
+            sub="Optional. The console and nodes use whatever address they reach this server on; pin one when links sent out of band must use a fixed address."
+            aside={
               <Badge
                 tone={s.public_address.source === "setting" ? "ok" : "muted"}
               >
@@ -549,11 +538,11 @@ export function ServerSettings() {
                 <Mono>{s.public_address.allowed_origins.join(", ")}</Mono>
               </Row>
             </div>
-          </Panel>
-          <Panel
+          </Card>
+          <Card flush
             title="Allowed hosts"
-            description="Which names and IPs the console answers on."
-            actions={
+            sub="Which names and IPs the console answers on."
+            aside={
               <Badge tone={s.allowed_hosts.any ? "muted" : "ok"}>
                 {s.allowed_hosts.any
                   ? "any"
@@ -569,12 +558,12 @@ export function ServerSettings() {
                 s.public_address.source === "config"
               }
             />
-          </Panel>
+          </Card>
           {s.system_email && (
-            <Panel
+            <Card flush
               title="System email"
-              description="The SMTP server Forge sends mail about people's own accounts through, such as password reset links. Alerts keep their own email channels."
-              actions={
+              sub="The SMTP server Forge sends mail about people's own accounts through, such as password reset links. Alerts keep their own email channels."
+              aside={
                 <Badge tone={s.system_email.status === "ready" ? "ok" : "muted"}>
                   {s.system_email.status === "ready" ? "ready" : "not set"}
                 </Badge>
@@ -585,11 +574,11 @@ export function ServerSettings() {
                 view={s.system_email}
                 hasAddress={!!s.public_address.effective}
               />
-            </Panel>
+            </Card>
           )}
-          <Panel
+          <Card flush
             title="From forge.toml"
-            description="Read-only. Change these in the configuration file and restart forge-server."
+            sub="Read-only. Change these in the configuration file and restart forge-server."
           >
             <div className="py-2">
               <Row label="public_url">
@@ -616,7 +605,7 @@ export function ServerSettings() {
                 </Mono>
               </Row>
             </div>
-          </Panel>
+          </Card>
         </div>
       )}
     </>

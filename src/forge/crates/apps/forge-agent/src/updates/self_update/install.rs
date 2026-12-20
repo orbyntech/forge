@@ -30,7 +30,7 @@ pub(crate) const INTENT: &str = "update-intent.json";
 pub(crate) const LOCK: &str = "update.lock";
 
 /// Held while an update runs: one at a time per node, across helper
-/// processes (`flock` on `update.lock`, released when dropped).
+/// processes (an OS file lock on `update.lock`, released when dropped).
 pub(crate) struct UpdateLock {
     pub(crate) _file: std::fs::File,
 }
@@ -45,9 +45,13 @@ impl UpdateLock {
             .open(&path)
             .map_err(|e| UpdatesError::file(&path, e))?;
 
-        #[cfg(unix)]
-        rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
-            .map_err(|_| UpdatesError::Busy)?;
+        // `try_lock` is `flock` on Unix and `LockFileEx` on Windows.
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Err(UpdatesError::Busy),
+            Err(std::fs::TryLockError::Error(e)) => return Err(UpdatesError::file(&path, e)),
+        }
+
         Ok(Self { _file: file })
     }
 }

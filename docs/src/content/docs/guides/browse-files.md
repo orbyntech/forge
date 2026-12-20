@@ -44,7 +44,7 @@ The `node` root covers the node's whole filesystem except
 
 - The breadcrumbs show the path you opened, and the footer shows the number of
   entries.
-- **Operations → Audit log** shows a `file.list` event for each directory you opened and a
+- **Observe → Audit log** shows a `file.list` event for each directory you opened and a
   `file.read` or `file.download` event for each file.
 
 ## Troubleshooting

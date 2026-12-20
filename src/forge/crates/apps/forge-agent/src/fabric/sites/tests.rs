@@ -128,6 +128,7 @@ fn dns_ops_are_validated() {
     assert!(DnsOp::CreateZone { zone: "example.com".into(), nameservers: vec![] }.validate().is_err(), "trailing dot");
 }
 
+#[cfg(unix)]
 fn spec(v: serde_json::Value) -> forge_catalog::SiteSpec {
     serde_json::from_value(v).unwrap()
 }

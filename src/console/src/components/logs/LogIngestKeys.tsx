@@ -1,32 +1,24 @@
-import { Link } from "@tanstack/react-router";
-import { Eye, EyeOff, KeyRound, Loader2, Logs, Plus, Trash2 } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { analyticsUnavailable } from "../../api/analytics";
-import { type CreatedLogKey, type LogKey, revealLogIngestKey, useCreateLogIngestKey, useLogIngestKeys, useRevokeLogIngestKey } from "../../api/logs";
+import { type CreatedLogKey, type LogKey, revealLogIngestKey, useCreateLogIngestKey, useLogIngestKeys, useLogStoreUnavailable, useRevokeLogIngestKey } from "../../api/logs";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Confirm, CopyButton, CopyIcon, Empty, ErrorNote, Field, Input, Modal, Panel, Skeleton, ago, time } from "../ui";
-
-/** Button that opens the log console filtered to one service. */
-export function OpenLogStream({ appId }: { appId: string }) {
-  return (
-    <Link to="/logs" search={{ services: appId }} className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-3 py-1.5 text-sm-dense font-medium text-muted hover:bg-panel-2 hover:text-fg">
-      <Logs className="size-4" /> Open log stream
-    </Link>
-  );
-}
 
 /** How long a revealed key stays on screen (and in memory). */
 const REVEAL_SECONDS = 30;
 
 /** Keys a service uses to send Seq/CLEF events to Forge. */
-export function LogIngestKeys({ appId, appName }: { appId: string; appName: string }) {
+export function LogIngestKeys({ appId, appName, inset = false }: { appId: string; appName: string; inset?: boolean }) {
   const keys = useLogIngestKeys(appId);
   const revoke = useRevokeLogIngestKey(appId);
   const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<LogKey | null>(null);
   const off = analyticsUnavailable(keys.error);
+  // Keys list without analytics; the store says whether events can land.
+  const storeOff = useLogStoreUnavailable(appId);
   const list = keys.data ?? [];
   // Tokens fetched on request, by key id; each drops out after REVEAL_SECONDS.
   const [revealed, setRevealed] = useState<Record<string, { token: string; until: number }>>({});
@@ -58,6 +50,8 @@ export function LogIngestKeys({ appId, appName }: { appId: string; appName: stri
 
   return (
     <Panel
+      inset={inset}
+      description={inset ? "The service sends structured logs (Seq / CLEF) to Forge with one of these keys." : undefined}
       title={list.length ? `Log ingest keys · ${list.length}` : "Log ingest keys"}
       actions={
         <Button className="h-7 px-2 text-xs" onClick={() => setCreating(true)} disabled={!!off} title={off ? "Analytics is off" : "The service sends structured logs (Seq / CLEF) with one of these keys"}>
@@ -65,6 +59,7 @@ export function LogIngestKeys({ appId, appName }: { appId: string; appName: stri
         </Button>
       }
     >
+      {storeOff && !off && <p className="border-b border-line px-4 py-2 text-xs text-warn">{storeOff} Events sent with these keys are refused until analytics is available.</p>}
       {keys.isPending ? (
         <Skeleton rows={2} />
       ) : off ? (
@@ -72,8 +67,8 @@ export function LogIngestKeys({ appId, appName }: { appId: string; appName: stri
       ) : keys.isError ? (
         <ErrorNote error={keys.error} />
       ) : list.length === 0 ? (
-        <Empty icon={<KeyRound className="size-5" />} title="No ingest keys" action={<Button onClick={() => setCreating(true)}>Create a key</Button>}>
-          The service sends structured logs (Seq / CLEF) with a key. Create one and configure the service's logger to send events to Forge.
+        <Empty compact={inset} icon={<KeyRound className="size-5" />} title="No ingest keys" action={inset ? undefined : <Button onClick={() => setCreating(true)}>Create a key</Button>}>
+          {inset ? "Create one and point the service's logger at Forge." : "The service sends structured logs (Seq / CLEF) with a key. Create one and configure the service's logger to send events to Forge."}
         </Empty>
       ) : (
         <ul className="divide-y divide-line">

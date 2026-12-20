@@ -36,38 +36,45 @@ create those first. You do this once per product and once per stage.
 
 1. Open **Projects** in the sidebar and select **New project**. Enter the
    **Name** (the product, for example `shop`; lower-case letters, digits and
-   dashes) and a **Description**. Select **Create**.
-2. Select the project in the tree and select **New environment**. Enter the
-   **Name** (free text: `test`, `staging`, `uat`, `production`…), pick the
-   **Cluster** it runs in and tick **Protected** for production-like stages.
-   Select **Create**.
+   dashes) and a **Description**.
+2. Under **Environments**, keep or rename `production` and `staging`, pick
+   the **Cluster** each runs in, and toggle **Protected** for
+   production-like stages. **Add environment** adds another (free text:
+   `test`, `uat`…).
+3. Select **Create project**.
 
-The **Unassigned** bucket in the tree lists environments without a project.
-Open an environment's row menu and select **Attach to project…** to place it.
+To add an environment later, open the project and select **+ Environment**.
+Environments without a project are on the **Unassigned** card; open one and
+use **Settings → Project → Change…** to attach it. See
+[Work with projects and environments](/docs/guides/project-explorer/).
 
 ## Create and deploy a service
 
-1. In **Projects**, open the environment's row menu and select **New service
-   here**. You can also open **Services** and select **New service**; then
-   pick the **Project** and the **Environment** under **Basics**. The
-   cluster follows from the environment.
-2. At the top, pick the kind:
+1. Open the environment (**Projects** → project → environment) and select
+   **+ Service**. You can also select **+** (**New service**) in the table bar on **Services**, or
+   **+** in the top bar. The **New service** wizard has four steps:
+   **Type**, **Where**, **Configure** and **Review**.
+2. Under **Type**, pick the kind. **Compose stack** opens **New stack** and
+   **Database** opens **Templates** instead:
 
    | Kind | Runtime | What runs | On the node |
    | --- | --- | --- | --- |
-   | **Systemd** | `systemd` | A long-running command (gunicorn, `dotnet app.dll`, `java -jar`, `php artisan queue:work`, `node server.js`…) | systemd unit `forge-app-<env>-<svc>.service` (`Restart=always`), or Forge's supervisor where there is no systemd |
-   | **Container** | `container` | A Docker image with ports, volumes and an optional command | Container `forge-app-<env>-<svc>`, restart unless stopped; it has its own [container page](/docs/guides/containers/) |
+   | **Linux daemon** | `systemd` | A long-running command (gunicorn, `dotnet app.dll`, `java -jar`, `php artisan queue:work`, `node server.js`…) | systemd unit `forge-app-<env>-<svc>.service` (`Restart=always`), or Forge's supervisor where there is no systemd |
+   | **Container image** | `container` | A Docker image with ports, volumes and an optional command | Container `forge-app-<env>-<svc>`, restart unless stopped; it has its own [container page](/docs/guides/containers/) |
 
-3. Under **Basics**, enter the **Name** (lower-case letters, digits and
-   dashes). Together with the environment it names the unit or container on
-   the node: `forge-app-<environment>-<service>`. Under **Placement**, pick
-   the nodes; each chosen node runs a replica.
-4. Fill in the other sections (see
+3. Under **Where**, pick the **Project** and the **Environment** (the **+**
+   buttons create one), then enter the **Name** (lower-case letters, digits
+   and dashes, up to 40). Together with the environment it names the unit or
+   container on the node: `forge-app-<environment>-<service>`. Pick the
+   nodes to run on; each chosen node runs a replica. On a Swarm cluster,
+   Docker places the replicas; set them under **Configure → Swarm**.
+4. Under **Configure**, fill in the sections (see
    [Configuration sections](#configuration-sections)). The rail on the left
    marks each section as complete, needing input or in error; select one to
    scroll to it.
-5. Select **Create service**, or **Create and deploy** to deploy at once
-   (needs at least one node).
+5. Under **Review**, check what Forge will run. Leave **Deploy now** on to
+   deploy at once (needs at least one node) and select **Create & deploy**,
+   or turn it off and select **Create**.
 
    For a systemd service on a Linux node, Forge prepares each placed node in
    a `prepare` job: it creates the service's account and its folder
@@ -114,7 +121,7 @@ Each node row shows its role as a `replica` or `standby` chip. Change it at
 any time with **Make it a standby** or **Make it a replica** in the row's
 **⋯** menu; apply the endpoint again so Nginx picks up the change. The **Routes** panel lists
 every endpoint that targets the service, with its balancing rule and the
-number of replicas and standbys it fans out to. On **Ingress → Routing**, filtered to the cluster, each upstream carries a `replica` or `standby` badge.
+number of replicas and standbys it fans out to. On **Ingress**, on the cluster's **Upstreams** tab, each upstream carries a `replica` or `standby` badge.
 
 :::note
 Two replicas of a stateful service, such as a database, do not replicate
@@ -430,6 +437,30 @@ connect. Keep the database's own authentication on, and do not open the
 port to other addresses.
 :::
 
+## Host ports Forge reserves
+
+The agent on every node listens on these host ports itself, on loopback and
+the Docker bridge gateway, so a service cannot use them:
+
+| Port | Held by |
+| --- | --- |
+| `5341/tcp` | The local log listener (Seq, OTLP and JSON lines) |
+| `5514/tcp`, `5514/udp` | The syslog receiver |
+| `12201/tcp`, `12201/udp` | The GELF receiver |
+
+Saving a service that publishes one of them on the host (`--port 5341:80`,
+with or without a bind address), or a systemd service whose **Listening
+port** is one of them, is refused, for example:
+
+```text
+host port 5341/tcp is reserved by the Forge agent's log listener (Seq, OTLP and JSON lines) on every Forge node; publish another host port such as 5380
+```
+
+Only the host side counts: `--port 5380:5341` is fine, and so is
+`5341/udp`. To run Seq on a node, publish its web UI on another port such as
+`5380:80`; services on the node already send their logs to Forge through
+`forge-node:5341`. See [Network ports](/docs/reference/network-ports/#nodes).
+
 ## Redeploy when an image tag moves
 
 A single-container service can follow a moving image tag such as `:latest`
@@ -577,6 +608,29 @@ symlink, not a folder, or not owned by root, and the deploy fails with
 `<app>/.forge` as root and deploy again; Forge recreates it.
 :::
 
+## The Services list
+
+**Services** in the sidebar lists every service you can see, nested by
+project and environment. Each environment row shows its mode (**Native** or
+**Swarm**) and its cluster.
+
+- **KPIs**: one per kind (**Container**, **Compose stack**, **Linux daemon**)
+  with how many are not running, and the kind's deploys over the last 24 hours.
+- **Columns**: **Service** (with its image or command), **Type**, **Status**,
+  **Replicas** (running/wanted, in amber when short), **Placement** (the nodes,
+  each a link) and **Deployed** (the last recorded deploy; hover for the exact
+  time, result, release and who). **Deployed** shows `—` for a service with
+  no deploy in the deployments feed.
+- **Status pills** filter by status. **Filters** narrows by type, project,
+  environment and cluster.
+- **View** switches between **Nested** and **Flat**, and turns columns on or off:
+  **Project / env** (useful in **Flat**) and **Updated**, when the service's
+  definition last changed. Your choice is remembered in this browser.
+- On a phone each service becomes a card.
+
+Links from cluster and node pages open the list narrowed to that cluster or
+project; select **×** on the chip above the table to show everything.
+
 ## The service page
 
 The page has the tabs **Overview**, **Configuration**, **Health**, **Storage** and **Releases**. The first two are:
@@ -669,7 +723,7 @@ port**, see [Configure health checks](/docs/guides/health-checks/).
 Forge's service reconciler checks every instance every 15 seconds and acts
 as the person who ran its last job (deploy, start or restart). It skips a
 service while a deployment of it runs. Each action is a job under
-**Operations → Jobs** and is audited as `system:reconciler`.
+**Observe → Jobs** and is audited as `system:reconciler`.
 
 - **Exited container.** On an online node, an instance that should run
   (you did not stop it) and whose container exited is started again; a
@@ -715,7 +769,7 @@ self-contained .NET publish.
 
 On **Deploy**, Forge installs any runtime that is missing on a node. These are
 normal App Store installs: they need `package.manage` and an MFA session, they
-appear under **Packages → Installed**, and their output streams live. The deploy waits for
+appear under **Installed packages** (a tile on **Applications**), and their output streams live. The deploy waits for
 them (up to 45 minutes) and fails clearly if an install fails. Installs on one node run one at a time, even when one deploy needs
 several runtimes: the node's package manager allows only one run at a time.
 On Debian and Ubuntu, each `apt-get` run also waits up to five minutes for
@@ -838,7 +892,7 @@ the form as you type.
 - The node's row on the **Overview** tab shows **Deploy** `deployed` and
   **State** `running`.
 - **Logs** in the node's row opens a tab in the bottom panel with the service's output.
-- **Operations → Jobs** lists one succeeded deploy job per node.
+- **Observe → Jobs** lists one succeeded deploy job per node.
 
 ## Troubleshooting
 
@@ -849,13 +903,15 @@ the form as you type.
 | A deploy answers `the service is not placed on any node yet: choose its nodes first …` | No node is placed | Run `forge services place <service> --node <node-name>`, or use **Placement** |
 | Saving answers `` volume `/etc/…` is not allowed: …; mount it read-only (`:ro`) … `` | A writable mount inside `/etc` | Add `:ro`; deploying it then needs an administrator with MFA |
 | Saving answers `` volume `…` is not allowed: …; copy what the service needs into its own folder or an approved file root, or use a compose stack `` | A system path, a credential file under `/etc`, or a Forge folder | Copy the files into the service's folder or an approved root, or [convert the service into a stack](#turn-a-service-into-a-compose-stack) |
+| Saving or deploying answers `host port 5341/tcp is reserved by the Forge agent's log listener …` | The service publishes, or listens on, a port the agent holds on every node (`5341/tcp`, `5514`, `12201`). A deploy says so for a service saved before Forge checked | Publish another host port, such as `5380:80`. See [Host ports Forge reserves](#host-ports-forge-reserves) |
+| A container deploy fails with `a host port this service publishes (…) is already in use on the node …` | Another program or container on the node holds that host port | Publish a free host port, or stop what holds it (`ss -ltnup` on the node), then deploy again. The failed deploy removes the container it created |
 | A container cannot connect to `forge-node:<port>` | The host service listens only on `127.0.0.1`, or the node's firewall blocks the bridge range | See [Reach services on the node](#reach-services-on-the-node) |
 | Deploy fails with `… is a symlink or not a directory` or `… is not owned by root` | `<app>/.forge` was replaced by the app's user | Remove `<app>/.forge` as root and deploy again |
 | Deploy fails with "the account names for `<environment>-<service>` (…) belong to accounts Orbyn Forge did not create" | Accounts with both the readable and the shortened name already exist on the node, without Forge's comment | Rename or remove those accounts on the node, or rename the app, then deploy again |
 | Deploy fails with `usermod: user fa-… is currently used by process …` | A process outside the app's service still runs as the old account while Forge renames it | Stop that process, then deploy again |
 | A job without systemd fails with "the app's account is missing" | The account was removed by hand | Deploy the app again |
-| The app's folder or file root is missing after you placed the app | The `prepare` job failed (see **Operations → Jobs**), or the node's agent is too old for `prepare` (`unknown app action`) | Fix the cause or update the agent, then run the `prepare` action (`forge services action <service> prepare --node <node-name>`) or deploy |
-| Deploy waits, then fails on a runtime | A runtime install failed on the node | Open the install job under **Packages → Installed**, fix the cause, deploy again |
+| The app's folder or file root is missing after you placed the app | The `prepare` job failed (see **Observe → Jobs**), or the node's agent is too old for `prepare` (`unknown app action`) | Fix the cause or update the agent, then run the `prepare` action (`forge services action <service> prepare --node <node-name>`) or deploy |
+| Deploy waits, then fails on a runtime | A runtime install failed on the node | Open the install job under **Installed packages** (a tile on **Applications**), fix the cause, deploy again |
 | A runtime install fails with `Could not get lock /var/lib/dpkg/lock-frontend` | Another apt or dpkg run (outside Forge) held the lock for more than five minutes | Wait for that run to finish (`ps -C apt-get,dpkg`), then deploy again |
 | A runtime install is refused | Installing needs `package.manage` with MFA | Verify with MFA, or ask an operator to deploy |
 | An instance is `failed` with "stopped 5 times in 30 minutes" | The container keeps exiting, so Forge stopped restarting it | Read its logs, fix the cause, then **Start** or **Deploy** |

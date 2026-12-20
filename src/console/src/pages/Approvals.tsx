@@ -6,7 +6,9 @@ import { ApiError } from "../api/client";
 import { actionTitle, effectiveStatus, useApproval, useApprovals, useDecideApproval, type Approval } from "../api/approvals";
 import { useMe } from "../api/hooks";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, CopyIcon, Empty, ErrorNote, Modal, PageHeader, Panel, Skeleton, Status, Table, Td, ago, time, rowOpen } from "../components/ui";
+import { Badge, Button, CopyIcon, Empty, ErrorNote, Modal, Skeleton, Status, Table, Td, ago, time, rowOpen } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { Card, PageHead } from "../components/ui/forge";
 
 /** Re-renders every `every` ms so countdowns stay current between polls. */
 function useNow(every: number) {
@@ -46,6 +48,7 @@ const isEmptyJson = (v: unknown) => v === null || v === undefined || (typeof v =
  * as you. `?id=` (the link the agent sends) opens one approval directly.
  */
 export function Approvals() {
+  useCrumbs([{ label: "Approvals" }]);
   const { id } = useSearch({ from: "/approvals" });
   const navigate = useNavigate();
   const q = useApprovals();
@@ -58,28 +61,28 @@ export function Approvals() {
 
   return (
     <div>
-      <PageHeader
+      <PageHead
         title="Approvals"
-        description="Changes your AI connectors asked for in Ask mode. Nothing runs until you approve it here; then it runs once, as you, with your permissions."
+        sub="Changes your AI connectors asked for in Ask mode. Nothing runs until you approve it here; then it runs once, as you, with your permissions."
       />
 
       {q.isLoading ? (
-        <Panel>
+        <Card flush>
           <Skeleton rows={4} />
-        </Panel>
+        </Card>
       ) : r?.status === "off" ? (
-        <Panel>
+        <Card flush>
           <Empty icon={<ClipboardCheck className="size-5" />} title="Approvals are not available">
             This Forge server does not support approvals yet. Update the server to use Ask mode for AI connectors.
           </Empty>
-        </Panel>
+        </Card>
       ) : r && r.status !== "ok" ? (
-        <Panel>
+        <Card flush>
           <ErrorNote error={r.error || "Could not load approvals."} />
-        </Panel>
+        </Card>
       ) : (
         <div className="space-y-4">
-          <Panel title="Waiting for you" description={pending.length ? `${pending.length} pending` : undefined}>
+          <Card flush title="Waiting for you" sub={pending.length ? `${pending.length} pending` : undefined}>
             {pending.length === 0 ? (
               <Empty icon={<ShieldCheck className="size-5" />} title="Nothing waiting">
                 When a connector in <strong>Ask</strong> mode wants to change something, the request appears here. Manage connectors in{" "}
@@ -121,9 +124,9 @@ export function Approvals() {
                 ))}
               </ul>
             )}
-          </Panel>
+          </Card>
 
-          <Panel title="Recent" description="Decided and expired requests, newest first.">
+          <Card flush title="Recent" sub="Decided and expired requests, newest first.">
             {recent.length === 0 ? (
               <p className="px-4 py-3 text-xs text-muted">No decided requests yet.</p>
             ) : (
@@ -154,7 +157,7 @@ export function Approvals() {
                 ))}
               </Table>
             )}
-          </Panel>
+          </Card>
         </div>
       )}
 

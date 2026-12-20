@@ -37,6 +37,21 @@ fn valid_description(d: &str) -> String {
     d.trim().chars().take(500).collect()
 }
 
+/// An owner: trimmed, up to 100 characters, no control characters; empty
+/// is none.
+fn valid_owner(o: Option<&str>) -> ApiResult<Option<String>> {
+    let o = o.unwrap_or("").trim();
+    if o.is_empty() {
+        return Ok(None);
+    }
+
+    if o.chars().count() > 100 || o.chars().any(char::is_control) {
+        return Err(ApiError::bad_request("owner: up to 100 characters"));
+    }
+
+    Ok(Some(o.to_owned()))
+}
+
 fn name_taken(e: DomainError) -> ApiError {
     match e {
         DomainError::Conflict(_) => ApiError::conflict("this workspace already has a project with that name"),
@@ -64,6 +79,11 @@ pub struct ProjectView {
     pub workspace_id: WorkspaceId,
     pub name: String,
     pub description: String,
+    /// Who owns it (free text), or `null`.
+    pub owner: Option<String>,
+    /// Palette colour name, or `null`.
+    #[schemars(with = "Option<String>")]
+    pub color: Option<forge_core::model::ProjectColor>,
     #[schemars(with = "i64")]
     pub created_at: Timestamp,
     pub environments: Vec<EnvironmentSummary>,
@@ -94,6 +114,8 @@ async fn view(state: &TenancyState, caller: &Caller, g: Project) -> ApiResult<Pr
         workspace_id: g.workspace_id,
         name: g.name,
         description: g.description,
+        owner: g.owner,
+        color: g.color,
         created_at: g.created_at,
         environments,
         service_count,
@@ -128,6 +150,8 @@ pub async fn create(
         workspace_id: ws,
         name: valid_project_name(&req.name)?,
         description: valid_description(&req.description),
+        owner: valid_owner(req.owner.as_deref())?,
+        color: req.color,
         created_at: state.clock.now(),
     };
     state.store.create_project(&g).await.map_err(name_taken)?;
@@ -169,13 +193,21 @@ pub async fn update(
         g.description = valid_description(d);
     }
 
-    state.store.update_project(id, &g.name, &g.description).await.map_err(name_taken)?;
+    if let Some(o) = &req.owner {
+        g.owner = valid_owner(o.as_deref())?;
+    }
+
+    if let Some(c) = req.color {
+        g.color = c;
+    }
+
+    state.store.update_project(&g).await.map_err(name_taken)?;
     caller
         .audit(
             forge_core::audit_actions::PROJECT_UPDATE,
             &group_ref(id),
             Some(g.workspace_id),
-            json!({ "from": from, "name": g.name }),
+            json!({ "from": from, "name": g.name, "owner": g.owner, "color": g.color }),
         )
         .await;
 
@@ -223,5 +255,13 @@ mod tests {
         for bad in ["", "Shop", "shop_2", "shop 2", "a.b", &"x".repeat(64)] {
             assert!(valid_project_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn owners_are_short_free_text_and_empty_clears() {
+        assert_eq!(valid_owner(Some(" web team ")).ok(), Some(Some("web team".to_owned())));
+        assert_eq!(valid_owner(Some("")).ok(), Some(None));
+        assert_eq!(valid_owner(None).ok(), Some(None));
+        assert!(valid_owner(Some(&"x".repeat(101))).is_err());
     }
 }

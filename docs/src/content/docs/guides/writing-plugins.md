@@ -146,15 +146,15 @@ POST /api/v1/plugins/acme.uptime-probe/invoke   {"scope": "workspace:<id>", "inp
 → {"output": 1, "fuel_used": 1234}
 ```
 
-**Administration → Plugins** lists installed plugins with their state and
+**Admin → Plugins** lists installed plugins with their state and
 fault count, and offers **Enable**, **Disable** and pinning. A quarantined
 plugin shows **Release** instead of **Enable**.
 
 ## Verify
 
-- **Administration → Plugins** lists the plugin as `enabled`.
+- **Admin → Plugins** lists the plugin as `enabled`.
 - The invoke call returns an `output` and `fuel_used`.
-- **Operations → Audit log** shows the install and enable.
+- **Observe → Audit log** shows the install and enable.
 
 ## Troubleshooting
 

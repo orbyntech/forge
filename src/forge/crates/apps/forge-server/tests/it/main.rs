@@ -32,6 +32,7 @@ mod analytics_settings;
 // Every test in this module is Unix-only; its helpers are dead code elsewhere.
 #[cfg(unix)]
 mod analytics_worker;
+mod analytics_worker_missing;
 mod any_address;
 mod api_authz;
 mod app_deploy;
@@ -53,6 +54,7 @@ mod endpoints;
 mod enroll_limit;
 mod environments;
 mod fabric;
+mod feeds;
 mod files;
 mod idempotency;
 mod installer_docs;
@@ -89,5 +91,6 @@ mod tags;
 mod terminal_accounts;
 mod terminal_cli;
 mod tunnels;
+mod user_disable;
 mod webhooks;
 mod workspace;

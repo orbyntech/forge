@@ -9,6 +9,8 @@ use crate::{Global, connect, target};
 
 use crate::support::*;
 
+mod export;
+
 #[derive(Subcommand, Debug)]
 #[allow(clippy::large_enum_variant, reason = "parsed once per run")]
 pub enum AuditCmd {
@@ -47,6 +49,18 @@ pub enum AuditCmd {
     },
     /// Verify the hash chain and signatures (exit 1 if broken).
     Verify,
+    /// Download the matching entries as CSV or NDJSON, newest first (at
+    /// most 100,000 rows). The export itself is recorded as `audit.export`.
+    Export {
+        /// csv or ndjson.
+        #[arg(long, value_enum, default_value_t = export::ExportFormat::Csv)]
+        format: export::ExportFormat,
+        /// The file to write (refuses an existing one); `-` for stdout.
+        #[arg(long)]
+        out: std::path::PathBuf,
+        #[command(flatten)]
+        filter: export::ExportFilter,
+    },
 }
 
 /// `--since`: epoch milliseconds, or a duration back from now (`90s`, `30m`, `12h`, `7d`).
@@ -161,6 +175,7 @@ pub async fn audit(g: &Global, cmd: AuditCmd) -> Result<()> {
             );
             Ok(())
         }
+        AuditCmd::Export { format, out, filter } => export::run(g, &mut api, format, &out, filter).await,
         AuditCmd::Verify => {
             let v = api.get("/api/v1/audit/verify").await?;
             show(g, &v, None)?;

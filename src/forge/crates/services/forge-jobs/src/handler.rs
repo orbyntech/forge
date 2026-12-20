@@ -65,6 +65,16 @@ pub trait JobHandler: Send + Sync + std::fmt::Debug {
     fn required_action(&self, payload: &Value) -> Action;
     /// Runs step `index`. Must be idempotent: it may run again after a crash.
     async fn run_step(&self, index: usize, ctx: &mut StepContext) -> Result<(), StepError>;
+
+    /// Whether a finished job of this kind may be run again as it was
+    /// (`POST /jobs/{id}/retry`), with its stored payload and the retrying
+    /// user's rights. Only kinds whose payload stays valid and whose rules
+    /// all live in the job itself opt in: not a kind guarded by a check made
+    /// where it was started (a single-rollout rule, a status guard, a spec
+    /// read at the time), nor one that uses another principal's secrets.
+    fn retryable(&self) -> bool {
+        false
+    }
 }
 
 /// Kind → handler map.

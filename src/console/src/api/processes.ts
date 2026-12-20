@@ -6,7 +6,7 @@ import { post, get } from "./client";
 import type { MutationCallbacks } from "./mutation";
 
 /** Columns the node can sort processes by. */
-export type SortKey = "cpu" | "mem" | "pid" | "time" | "name";
+type SortKey = "cpu" | "mem" | "pid" | "time" | "name";
 
 /** One process row. */
 export interface Proc {
@@ -37,7 +37,7 @@ interface ProcessCapabilities {
 }
 
 /** One poll: the node summary, the matching processes and what may be done to them. */
-interface ProcessSnapshot {
+export interface ProcessSnapshot {
   summary: {
     os?: string;
     cpus: number[];
@@ -57,6 +57,57 @@ interface ProcessSnapshot {
   actions?: ProcessCapabilities;
 }
 
+const n0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+function normProc(v: unknown): Proc | null {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  if (typeof o.pid !== "number") return null;
+  const name = typeof o.name === "string" ? o.name : String(o.pid);
+  return {
+    pid: o.pid,
+    ppid: typeof o.ppid === "number" ? o.ppid : null,
+    user: typeof o.user === "string" ? o.user : "",
+    state: typeof o.state === "string" ? o.state : null,
+    cpu: n0(o.cpu),
+    mem: n0(o.mem),
+    virt: n0(o.virt),
+    mem_pct: n0(o.mem_pct),
+    time: n0(o.time),
+    started: n0(o.started),
+    nice: typeof o.nice === "number" ? o.nice : null,
+    name,
+    cmd: typeof o.cmd === "string" && o.cmd ? o.cmd : name,
+  };
+}
+
+/** Defaults every field of a snapshot, so an older agent or a partial answer still renders. */
+function normSnapshot(v: unknown): ProcessSnapshot {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const s = (o.summary && typeof o.summary === "object" ? o.summary : {}) as Record<string, unknown>;
+  const load = Array.isArray(s.load) && s.load.length === 3 && s.load.every((x) => typeof x === "number") ? (s.load as [number, number, number]) : null;
+  const a = o.actions && typeof o.actions === "object" ? (o.actions as Record<string, unknown>) : null;
+  const processes = (Array.isArray(o.processes) ? o.processes : []).map(normProc).filter((p): p is Proc => p !== null);
+  return {
+    summary: {
+      os: typeof s.os === "string" ? s.os : undefined,
+      cpus: Array.isArray(s.cpus) ? s.cpus.map(n0) : [],
+      cpu_total: n0(s.cpu_total),
+      load,
+      mem_total: n0(s.mem_total),
+      mem_used: n0(s.mem_used),
+      swap_total: n0(s.swap_total),
+      swap_used: n0(s.swap_used),
+      tasks: n0(s.tasks),
+      running: n0(s.running),
+      uptime: n0(s.uptime),
+    },
+    matched: typeof o.matched === "number" ? o.matched : processes.length,
+    processes,
+    actions: a ? { signals: strs(a.signals), tree: a.tree === true, nice: a.nice === true, priority_classes: strs(a.priority_classes) } : undefined,
+  };
+}
+
 /** Query keys of process snapshots. */
 const processKeys = {
   list: (serverId: string, sort: SortKey, filter: string) => ["processes", serverId, sort, filter] as const,
@@ -70,7 +121,7 @@ const processKeys = {
 export const useProcesses = (serverId: string, sort: SortKey, filter: string, interval: number | false) =>
   useQuery({
     queryKey: processKeys.list(serverId, sort, filter),
-    queryFn: () => get<ProcessSnapshot>(`/api/v1/servers/${serverId}/processes?sort=${sort}&limit=150&filter=${encodeURIComponent(filter)}`),
+    queryFn: () => get<unknown>(`/api/v1/servers/${serverId}/processes?sort=${sort}&limit=150&filter=${encodeURIComponent(filter)}`).then(normSnapshot),
     enabled: interval !== false,
     refetchInterval: interval,
     placeholderData: (prev) => prev,

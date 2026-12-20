@@ -90,6 +90,8 @@ pub trait TenancyRepository: Send + Sync + std::fmt::Debug {
     async fn set_environment_project(&self, id: EnvironmentId, group: Option<ProjectId>) -> DomainResult<()>;
     /// Renames an environment; `Conflict` if its cluster already has that name.
     async fn rename_environment(&self, id: EnvironmentId, name: &str) -> DomainResult<()>;
+    /// Saves the environment's `protected` flag; `NotFound` when it is gone.
+    async fn save_environment_flags(&self, env: &Environment) -> DomainResult<()>;
     /// Deletes an empty environment. Callers check for services and stacks
     /// first; rows that still reference it make the delete fail.
     async fn delete_environment(&self, id: EnvironmentId) -> DomainResult<()>;
@@ -102,8 +104,9 @@ pub trait ProjectRepository: Send + Sync + std::fmt::Debug {
     async fn create_project(&self, group: &Project) -> DomainResult<()>;
     async fn get_project(&self, id: ProjectId) -> DomainResult<Project>;
     async fn list_projects(&self, ws: WorkspaceId) -> DomainResult<Vec<Project>>;
-    /// Sets name and description; `Conflict` on a duplicate name.
-    async fn update_project(&self, id: ProjectId, name: &str, description: &str) -> DomainResult<()>;
+    /// Saves name, description, owner and colour; `Conflict` on a
+    /// duplicate name.
+    async fn update_project(&self, project: &Project) -> DomainResult<()>;
     /// Deletes a group. Callers refuse while environments still point at it.
     async fn delete_project(&self, id: ProjectId) -> DomainResult<()>;
 }
@@ -144,6 +147,18 @@ pub trait UserRepository: Send + Sync + std::fmt::Debug {
     /// user), so the code must be refused.
     async fn claim_totp_step(&self, id: UserId, step: i64) -> DomainResult<bool>;
     async fn set_oidc_subject(&self, id: UserId, subject: &str) -> DomainResult<()>;
+    /// Disables or enables a person account (not a service account);
+    /// `false` when there is no such person.
+    async fn set_user_disabled(&self, id: UserId, disabled: bool) -> DomainResult<bool>;
+    /// When each user last made an authenticated request; users who never
+    /// did are left out.
+    async fn last_active(&self) -> DomainResult<std::collections::HashMap<UserId, Timestamp>>;
+    /// Deletes a person account and what only it holds (sessions, API keys,
+    /// passkeys, pins, tunnels and grants, connector connections and their
+    /// approvals, role bindings), in one transaction. `Conflict` while it
+    /// owns service accounts, holds access profile assignments or is in an
+    /// access group; `NotFound` when there is no such person.
+    async fn delete_user(&self, id: UserId) -> DomainResult<()>;
 }
 
 #[async_trait]
@@ -153,6 +168,10 @@ pub trait SessionRepository: Send + Sync + std::fmt::Debug {
     async fn find_by_refresh(&self, refresh_hash: &str) -> DomainResult<Option<Session>>;
     async fn delete_session(&self, id_hash: &str) -> DomainResult<()>;
     async fn delete_user_sessions(&self, user: UserId) -> DomainResult<()>;
+    /// The user's sessions with their last use, newest first.
+    async fn list_user_sessions(&self, user: UserId) -> DomainResult<Vec<(Session, SessionActivity)>>;
+    /// Records a session's last use and its user's last activity.
+    async fn touch_session(&self, id_hash: &str, user: UserId, activity: &SessionActivity) -> DomainResult<()>;
     async fn create_oauth_code(&self, code: &OAuthCode) -> DomainResult<()>;
     /// Atomically removes and returns the code (single use).
     async fn take_oauth_code(&self, code_hash: &str) -> DomainResult<Option<OAuthCode>>;
@@ -335,6 +354,17 @@ pub trait EnrollmentRepository: Send + Sync + std::fmt::Debug {
     ) -> DomainResult<()>;
     /// `(cluster, hostname)` recorded for a token, if any.
     async fn get_enrollment_target(&self, token_id: &str) -> DomainResult<Option<(Option<ClusterId>, Option<String>)>>;
+    /// A workspace's unused tokens that have not expired at `now`, newest
+    /// expiry first, at most `limit`, each with its recorded target.
+    async fn list_pending_tokens(
+        &self,
+        workspace: WorkspaceId,
+        now: Timestamp,
+        limit: u32,
+    ) -> DomainResult<Vec<PendingEnrollmentToken>>;
+    /// Ends an unused token's validity at `now`, so it can no longer
+    /// enroll. Returns `false` when it was already used or expired.
+    async fn expire_token(&self, id: &str, now: Timestamp) -> DomainResult<bool>;
 }
 
 #[async_trait]
@@ -424,6 +454,8 @@ pub trait ClusterRepository: Send + Sync + std::fmt::Debug {
     async fn update_cluster(&self, cluster: &Cluster) -> DomainResult<()>;
     /// Switches the cluster's mode (a checked conversion, D-171).
     async fn set_cluster_mode(&self, id: ClusterId, mode: ClusterMode) -> DomainResult<()>;
+    /// Sets or clears the cluster's region; `NotFound` when it is gone.
+    async fn set_cluster_region(&self, id: ClusterId, region: Option<&str>) -> DomainResult<()>;
     /// Deletes a cluster; its nodes become unassigned.
     async fn delete_cluster(&self, id: ClusterId) -> DomainResult<()>;
     async fn assign_server(

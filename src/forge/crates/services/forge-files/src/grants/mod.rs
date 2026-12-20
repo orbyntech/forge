@@ -7,6 +7,7 @@
 //! as its creator, so losing a role removes the access too.
 
 mod manage;
+mod owner_gone;
 mod policy;
 mod session;
 mod types;

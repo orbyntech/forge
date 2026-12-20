@@ -20,51 +20,58 @@ export function eventLine(ev: LiveEvent): StreamLine {
   return { at, tone, text: `node ${ev.server_id.slice(0, 8)} → ${ev.status}` };
 }
 
-const toneClass = { info: "text-accent", ok: "text-ok", warn: "text-warn", bad: "text-bad" };
+
+/** Level chip per tone, reusing the log level colours (`.lchip.lv-*`). */
+const LEVEL = { info: ["lv-inf", "INF"], ok: ["lv-inf", "OK"], warn: ["lv-wrn", "WRN"], bad: ["lv-err", "ERR"] } as const;
 
 /**
- * Bottom console drawer. Phase 1 streams live job and node events; browser
- * SSH/RDP sessions (Phase 2) will open as additional tabs here.
+ * Bottom console dock (`.dock`): streams live job and node events. Browser
+ * SSH, RDP and SQL sessions open in their own terminal dock.
  */
 export function BottomDrawer({ open, onClose, lines, onClear }: { open: boolean; onClose: () => void; lines: StreamLine[]; onClear: () => void }) {
   const end = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
+
   useEffect(() => {
     if (follow) end.current?.scrollIntoView({ block: "end" });
   }, [lines, follow]);
+
   if (!open) return null;
+
   return (
-    <section aria-label="Console" className="flex h-64 shrink-0 flex-col border-t border-line bg-panel">
-      <div className="flex items-center gap-1 border-b border-line px-3">
-        <button className="flex items-center gap-1.5 border-b-2 border-accent px-2 py-2 text-xs font-medium text-accent">
-          <Radio className="size-3.5" /> Unified event stream
-        </button>
-        <span
-          className="ml-1 cursor-help px-2 py-2 text-xs text-faint"
-          title="Browser SSH, RDP and database consoles arrive in Phase 2 and will open as tabs here."
-        >
-          SSH · RDP · SQL (Phase 2)
-        </span>
-        <div className="ml-auto flex items-center gap-2 text-xs text-muted">
-          <label className="flex items-center gap-1">
-            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow
-          </label>
-          <button onClick={onClear} className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-panel-2" aria-label="Clear">
-            <Trash2 className="size-3.5" /> Clear
-          </button>
-          <button onClick={onClose} className="rounded p-1 hover:bg-panel-2" aria-label="Close console">
-            <ChevronDown className="size-4" />
+    <section aria-label="Event stream" className="dock" style={{ position: "relative", left: 0, height: 260, flex: "none", zIndex: "auto" }}>
+      <div className="dock-bar">
+        <div className="dock-tabs" role="tablist" aria-label="Console tabs">
+          <button type="button" role="tab" aria-selected className="dock-tab on">
+            <Radio />
+            Live events
+            <span className="faint">{lines.length}</span>
           </button>
         </div>
+        <span className="grow" />
+        <button type="button" className={`dock-tab ${follow ? "on" : ""}`} aria-pressed={follow} onClick={() => setFollow((f) => !f)} title="Keep the newest event in view">
+          Follow
+        </button>
+        <button type="button" className="iconbtn sm" onClick={onClear} aria-label="Clear events" title="Clear">
+          <Trash2 className="i" />
+        </button>
+        <button type="button" className="iconbtn sm" onClick={onClose} aria-label="Close console" title="Close">
+          <ChevronDown className="i" />
+        </button>
       </div>
-      <div className="flex-1 overflow-y-auto bg-panel-2/60 p-3 font-mono text-xs leading-relaxed">
-        {lines.length === 0 && <div className="text-faint">Waiting for events… jobs and node status changes appear here live.</div>}
-        {lines.map((l, i) => (
-          <div key={i}>
-            <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
-            <span className={toneClass[l.tone]}>{l.text}</span>
-          </div>
-        ))}
+      <div className="dock-logs" style={{ flex: 1, minHeight: 0 }} role="log" aria-live="polite">
+        {lines.length === 0 && <div className="dl"><span className="faint">Waiting for events… jobs and node status changes appear here live.</span></div>}
+        {lines.map((l, i) => {
+          const [lv, tag] = LEVEL[l.tone];
+
+          return (
+            <div key={i} className={`dl ${lv}`}>
+              <span className="ts">{new Date(l.at).toLocaleTimeString([], { hour12: false })}</span>
+              <span className="lchip">{tag}</span>
+              <span className="msg">{l.text}</span>
+            </div>
+          );
+        })}
         <div ref={end} />
       </div>
     </section>

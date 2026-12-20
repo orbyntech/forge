@@ -271,6 +271,30 @@ pub trait AccessPolicy: Send + Sync + std::fmt::Debug {
     fn drop_group(&self, group: GroupId);
 }
 
+/// Which principals may act at all (D-284). Implemented by
+/// `forge_authz::PolicyEngine`, which denies every decision for an inactive
+/// principal whatever its roles, profiles or groups. Kept in memory, so a
+/// check costs no query; no I/O.
+pub trait PrincipalLiveness: Send + Sync + std::fmt::Debug {
+    /// Replaces the whole picture (start-up): the disabled users, and the
+    /// owner of each service account as `(account, owner)`.
+    fn load_liveness(&self, disabled: &[UserId], owners: &[(UserId, UserId)]);
+
+    /// `user` was disabled or deleted: every decision for them, and for the
+    /// service accounts they own, is a denial from now on.
+    fn deactivate(&self, user: UserId);
+
+    /// A disabled `user` was enabled again.
+    fn reactivate(&self, user: UserId);
+
+    /// Records the owner of a (new) service account.
+    fn set_owner(&self, account: UserId, owner: UserId);
+
+    /// Whether `user` is inactive: disabled or deleted, or a service account
+    /// whose owner is.
+    fn is_inactive(&self, user: UserId) -> bool;
+}
+
 /// Storage for profiles, assignments and service accounts.
 #[async_trait]
 pub trait PermissionRepository: Send + Sync + std::fmt::Debug {

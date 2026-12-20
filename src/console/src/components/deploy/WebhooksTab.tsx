@@ -35,7 +35,7 @@ const OUTCOME: Record<DeliveryOutcome, "ok" | "warn" | "bad"> = { accepted: "ok"
 type Dialog = { k: "create" } | { k: "edit"; w: Webhook } | { k: "rotate"; w: Webhook } | { k: "delete"; w: Webhook } | { k: "deliveries"; w: Webhook } | { k: "issued"; issued: WebhookIssued; rotated: boolean };
 
 /** Webhooks that deploy `target` (a service or a stack). */
-export function WebhooksTab({ target, targetName }: { target: WebhookTarget; targetName: string }) {
+export function WebhooksTab({ target, targetName, inset = false }: { target: WebhookTarget; targetName: string; inset?: boolean }) {
   const q = useWebhooks(target);
   const update = useUpdateWebhook();
   const rotate = useRotateWebhook();
@@ -64,11 +64,12 @@ export function WebhooksTab({ target, targetName }: { target: WebhookTarget; tar
 
   return (
     <Panel
+      inset={inset}
       title="Deploy webhooks"
       description={`Secret URLs CI calls to deploy this ${what}. Each delivery runs with its creator's permissions.`}
       actions={
-        <Button variant="primary" onClick={() => setDialog({ k: "create" })} disabled={missing || denied} title={missing ? "This Forge server does not offer webhooks yet" : undefined}>
-          <Plus className="size-4" /> Create webhook
+        <Button variant={inset ? undefined : "primary"} className={inset ? "h-7 px-2 text-xs" : undefined} onClick={() => setDialog({ k: "create" })} disabled={missing || denied} title={missing ? "This Forge server does not offer webhooks yet" : undefined}>
+          <Plus className={inset ? "size-3.5" : "size-4"} /> Create webhook
         </Button>
       }
     >
@@ -82,10 +83,11 @@ export function WebhooksTab({ target, targetName }: { target: WebhookTarget; tar
         <Skeleton rows={3} />
       ) : rows.length === 0 ? (
         <Empty
+          compact={inset}
           icon={<WebhookIcon className="size-5" />}
           title="No webhooks"
           action={
-            <Button variant="primary" onClick={() => setDialog({ k: "create" })}>
+            inset ? undefined : <Button variant="primary" onClick={() => setDialog({ k: "create" })}>
               <Plus className="size-4" /> Create webhook
             </Button>
           }

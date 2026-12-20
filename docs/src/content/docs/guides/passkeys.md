@@ -40,7 +40,7 @@ passkeys only on HTTPS or `localhost`.
 
 ## Add a passkey
 
-1. Open **Administration → Profile → Password & security**. Under **Passkeys**, select
+1. Open **Profile → Password & security** in the account menu. Under **Passkeys**, select
    **Add passkey**.
 2. In **Add a passkey**, enter a **Name** that tells you which device holds the passkey, for example
    `Work laptop`. Leave it empty to use `Passkey`. Names have up to 60
@@ -78,7 +78,7 @@ You can use a passkey or an authenticator code here, whichever you have. See
 
 ## Rename or remove a passkey
 
-1. Open **Administration → Profile → Password & security** and find the passkey under
+1. Open **Profile → Password & security** in the account menu and find the passkey under
    **Passkeys**.
 2. To rename it, open the row's actions menu (or right-click the row), select **Rename**, enter the
    new **Name** and save. Names have 1 to 60 characters.
@@ -122,7 +122,7 @@ then signs in with their password and adds new ones.
 You need `user.manage` on the platform (role
 **Platform admin**) and an MFA-verified session.
 
-1. Open **Administration → Members & roles**, open the user's row menu and
+1. Open **Admin → Team & access → Members**, open the user's row menu and
    select **Remove passkeys**.
 2. Confirm with **Remove passkeys**.
 
@@ -163,7 +163,7 @@ The command:
 - records `auth.mfa.reset` in the audit log with the actor `system:forge`.
 
 The user then signs in with their password and enrolls MFA again under
-**Administration → Profile → Password & security**. If they lost the password
+**Profile → Password & security** (account menu). If they lost the password
 too, run `forge-server reset-password <username-or-email> --generate` as well;
 see [Recover account access](/docs/guides/recover-access/).
 

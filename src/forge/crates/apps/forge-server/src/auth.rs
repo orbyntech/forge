@@ -47,6 +47,18 @@ pub struct Caller {
     /// The token's ceiling when it is a restricted token (#13): every
     /// decision is the owner's decision AND this list.
     ceiling: Option<std::sync::Arc<Vec<forge_core::permissions::TokenGrant>>>,
+    /// The client address of the request (behind trusted proxies, the
+    /// forwarded client), recorded with every audit entry it writes.
+    source_ip: Option<String>,
+}
+
+/// The client address of a request: the TCP peer, or behind a trusted proxy
+/// the forwarded client (`[security] trusted_proxies`). `None` without a
+/// peer: a request the server dispatched in process (MCP, approvals).
+fn request_ip(parts: &Parts, state: &AppState) -> Option<String> {
+    let peer = parts.extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()?.0;
+
+    Some(crate::client_addr::client_ip(&parts.headers, peer, &state.config.trusted_proxies()).to_string())
 }
 
 /// Marks a request replayed from an approval: its audit names the approval
@@ -58,6 +70,13 @@ pub struct ApprovalExec {
 }
 
 impl Caller {
+    /// Sets the client address the audit entries of this caller record.
+    #[must_use]
+    pub(crate) fn with_source_ip(mut self, ip: Option<String>) -> Self {
+        self.source_ip = ip;
+        self
+    }
+
     /// Whether this request authenticated with a personal API key.
     #[must_use]
     pub fn via_api_key(&self) -> bool {
@@ -253,7 +272,11 @@ impl Caller {
             m.insert("elevated".into(), Value::from(self.elevated_token));
         }
 
-        let ev = AuditEvent::new(self.principal(), action, resource, outcome).in_org(workspace).with_details(details);
+        let ev = AuditEvent::new(self.principal(), action, resource, outcome)
+            .in_org(workspace)
+            .with_details(details)
+            .with_source_ip(self.source_ip.clone());
+
         if let Err(e) = self.state.audit.append(ev).await {
             tracing::error!(error = %e, "audit write failed");
         }
@@ -284,10 +307,12 @@ impl FromRequestParts<AppState> for Caller {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let source_ip = request_ip(parts, state);
+
         if let Some(token) = bearer(&parts.headers)
             && token.starts_with("fk_")
         {
-            return api_key_caller(state, token).await;
+            return api_key::api_key_caller(state, token).await.map(|c| c.with_source_ip(source_ip));
         }
 
         if let Some(token) = bearer(&parts.headers) {
@@ -312,6 +337,7 @@ impl FromRequestParts<AppState> for Caller {
                 session.session.mfa = false;
             } else {
                 session.session.mfa |= !state.config.mfa_required();
+                activity::record(state, parts, &session.session, source_ip.as_ref()).await;
             }
 
             return Ok(Self {
@@ -322,6 +348,7 @@ impl FromRequestParts<AppState> for Caller {
                 factor_verified,
                 elevated_token: false,
                 ceiling: None,
+                source_ip,
             });
         }
 
@@ -340,6 +367,8 @@ impl FromRequestParts<AppState> for Caller {
             }
         }
 
+        activity::record(state, parts, &session.session, source_ip.as_ref()).await;
+
         let via = parts
             .extensions
             .get::<ApprovalExec>()
@@ -353,6 +382,7 @@ impl FromRequestParts<AppState> for Caller {
             factor_verified,
             elevated_token: false,
             ceiling: None,
+            source_ip,
         })
     }
 }
@@ -377,6 +407,8 @@ pub fn clear_cookies(secure: bool) -> [String; 2] {
     ]
 }
 
+mod activity;
+mod api_key;
 mod sign_in;
 mod webhook;
 
@@ -437,55 +469,6 @@ impl FromRequestParts<AppState> for Ws {
             }
         }
     }
-}
-
-/// Authenticates `Authorization: Bearer fk_…` (personal API key or
-/// service-account token). The key acts as its owner without a second
-/// factor: where MFA is required, MFA-guarded actions (terminal, package
-/// installs, node onboarding…) are possible only with a key marked elevated,
-/// and only while `[security] allow_elevated_tokens` is on (D-097); where the
-/// operator turned MFA off, a key counts as verified like a browser session
-/// (D-064). Connector tokens never do (D-063).
-async fn api_key_caller(state: &AppState, token: &str) -> Result<Caller, ApiError> {
-    use forge_core::ports::{ApiKeyRepository, UserRepository};
-    let hash = forge_secrets::crypto::sha256_hex(token.as_bytes());
-    let key = state.store.api_key_by_hash(&hash).await?.ok_or_else(ApiError::unauthorized)?;
-    let now = state.clock.now();
-    if key.expires_at.is_some_and(|e| e <= now) {
-        return Err(ApiError::unauthorized());
-    }
-
-    let user = state.store.get_user(key.user_id).await.map_err(|_| ApiError::unauthorized())?;
-    if user.disabled {
-        return Err(ApiError::unauthorized());
-    }
-
-    let _ = state.store.touch_api_key(&key.id, now).await;
-    let elevated = key.elevated && state.config.elevated_tokens_allowed();
-    let session = forge_core::model::Session {
-        // A stand-in: no session row exists. Code tells API keys apart by
-        // `Caller::sign_in`, never by this value.
-        id_hash: format!("apikey:{}", key.id),
-        user_id: user.id,
-        kind: SessionKind::Bearer,
-        csrf_hash: None,
-        refresh_hash: None,
-        mfa: token_mfa(state.config.mfa_required(), key.elevated, state.config.elevated_tokens_allowed()),
-        created_at: key.created_at,
-        expires_at: key.expires_at.unwrap_or(forge_core::Timestamp(i64::MAX)),
-        connection_id: None,
-    };
-
-    Ok(Caller {
-        sign_in: SignIn::ApiKey(key.id.clone()),
-        session: AuthenticatedSession { user, session, connection: None },
-        state: state.clone(),
-        via: None,
-        // Never a real second factor: the audit shows "token (elevated)".
-        factor_verified: false,
-        elevated_token: elevated,
-        ceiling: key.restrictions.map(std::sync::Arc::new),
-    })
 }
 
 /// Whether this response's session cookies get `Secure`:

@@ -222,6 +222,10 @@ pub struct AlarmFilter {
     pub active: bool,
     pub rule: Option<AlertRuleId>,
     pub resource: Option<EntityRef>,
+    /// Only alarms fired at or after this time.
+    pub since: Option<Timestamp>,
+    /// Only alarms fired before this time.
+    pub until: Option<Timestamp>,
     /// Only alarms older than this one (`fired_at`, `id`): the next page.
     pub before: Option<(Timestamp, AlarmId)>,
 }

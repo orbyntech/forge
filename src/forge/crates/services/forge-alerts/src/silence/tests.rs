@@ -210,6 +210,7 @@ async fn env() -> Env {
         abbr: String::new(),
         icon: None,
         mode: Default::default(),
+        region: None,
         created_at: Timestamp(1),
     };
     store.create_cluster(&cluster).await.unwrap();

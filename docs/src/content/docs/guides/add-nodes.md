@@ -119,7 +119,7 @@ console.
   and never writes it to job state.
 - It is deleted after onboarding, or after one hour at most.
 - **Keep the credential for repairs** stores it until you delete it under
-  **Administration → Credential vault**.
+  **Admin → Secrets & registries**.
 - After onboarding, Forge no longer uses SSH for management: the node is
   managed through its agent's mTLS certificate.
 :::
@@ -196,6 +196,13 @@ forge nodes enroll-token --cluster <cluster> --hostname <node-name>
 The token does not carry the terminal account; the installer URL does. Add
 `?terminal_account=<name>`, and `&terminal_account_sudo=1` for `sudo`, to
 `/install.sh` (see [Node installer](/docs/reference/cli/node-installer/#the-endpoint)).
+
+A token you no longer need stays valid until it expires. **Unused tokens**
+at the bottom of the **Manual** tab lists them; **Revoke** ends one at once.
+From the CLI, run `forge nodes enroll-token list`, then
+`forge nodes enroll-token revoke <token-id>` (see
+[`forge nodes enroll-token revoke`](/docs/reference/cli/nodes/#forge-nodes-enroll-token-revoke)).
+Both need `server.enroll`.
 
 ## The terminal account
 

@@ -35,7 +35,7 @@ and the recipients.
 
 ## Create the channel
 
-1. Open **Operations → Alerts** and select **Channels**.
+1. Open **Observe → Alerts** and select **Channels**.
 2. Select **New channel**.
 3. Enter a **Name**, for example `Ops mail`.
 4. Set **Kind** to **Email**.

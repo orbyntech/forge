@@ -25,9 +25,9 @@ and a free local port for you. For how it works, see
 
 ## 1. Find the service's ports
 
-Open the service in the console. **Workloads → Services →** *app*,
-**Workloads → Stacks →** *stack* and **Packages → App Store →** *package*
-each show a **Ports** block: port, role, the nodes it runs on and the exact
+Open the service in the console. The service page (**Workloads →
+Services →** *service*), a stack's page and a package's details page (from
+**Workloads → Templates**) each show a **Ports** block: port, role, the nodes it runs on and the exact
 `forge tunnel open` line. Select the line to copy it.
 
 The console lists and closes tunnels but cannot open one: a browser cannot
@@ -122,7 +122,7 @@ forge tunnel close <tunnel-id>
 ```
 
 In the console, **Profile → Tunnels** lists your open tunnels with a
-**Close** button; **Administration → Tunnels** lists everyone's.
+**Close** button; **Admin → Tunnels & SFTP** lists everyone's.
 
 ## Give someone access with a grant
 
@@ -130,7 +130,7 @@ A grant lets one person tunnel to one target without a role on its
 environment, for a limited time. It needs `access.manage` (**Workspace admin**
 or **Platform admin**).
 
-1. Open **Administration → Tunnels → Grants** and select **Create grant**.
+1. Open **Admin → Tunnels & SFTP → Grants** and select **Create grant**.
 2. Pick the **User** and the **Target**: a service, a stack service, a
    database package, SSH on a node, or (administrators only) raw ports on a
    node. Leave **Node** empty to cover every node the service runs on.
@@ -155,7 +155,7 @@ Tunnels opened under a grant end when the grant expires.
 
 - `forge tunnel list` shows the tunnel with its target, node, local address,
   expiry and bytes.
-- **Profile → Tunnels** lists it; **Administration → Tunnels → Open** shows
+- **Profile → Tunnels** lists it; **Admin → Tunnels & SFTP → Open** shows
   it with your name. Closed tunnels move to **History** with the reason.
 - The audit log has `network.tunnel.open`, and `network.tunnel.close` after
   you close it. Grants log `network.tunnel.grant.create` and
@@ -165,7 +165,7 @@ Tunnels opened under a grant end when the grant expires.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `no role or grant allows a tunnel to <service>` | You hold no role on the service's environment and have no grant | Ask for **Developer** or **Operator** on the environment, or for a grant under **Administration → Tunnels → Grants** |
+| `no role or grant allows a tunnel to <service>` | You hold no role on the service's environment and have no grant | Ask for **Developer** or **Operator** on the environment, or for a grant under **Admin → Tunnels & SFTP → Grants** |
 | `raw ports need network.tunnel.any` | `--port` without a service is for administrators | Use `--app`, `--stack --service`, `--db` or `--ssh`, or ask an administrator |
 | `<service> listens on several ports` without a prompt | No terminal to ask on | Pass `--port <n>` or `--all` |
 | `step_up_required` or `mfa_required` | `network.tunnel` needs a verified second factor | Sign in with your authenticator or passkey (`forge auth login`); API keys work only where MFA is off |
@@ -173,7 +173,7 @@ Tunnels opened under a grant end when the grant expires.
 | `the node refused the connection: nothing answers on port 8080` | The service is not running on that node | Start it, or pick another node with `--node` |
 | `never needs [tunnels] allow_never_expiry` | Never-expiring tunnels and grants are off on this server | Use a lifetime up to 7 days, or ask the operator to enable the setting |
 | `you already have 8 open tunnels` | The per-user limit | Close one, or ask an administrator to raise `[tunnels] max_per_user` |
-| The tunnel closes by itself | 15 minutes without traffic, its lifetime ended, its grant was revoked, your sign-in ended, the server restarted or an administrator closed it | **Administration → Tunnels → History** names the reason; open it again |
+| The tunnel closes by itself | 15 minutes without traffic, its lifetime ended, its grant was revoked, your sign-in ended, the server restarted or an administrator closed it | **Admin → Tunnels & SFTP → History** names the reason; open it again |
 | `--bind … lets other machines use the tunnel` | `--bind` is not a loopback address | Add `--allow-remote-bind` if you mean it |
 | `this node is not set up for direct tunnels` | The node does not trust Forge's SSH CA, or its agent predates direct tunnels | Enable the browser terminal on the node and update its agent (`forge agents update`), or open the tunnel without `--direct` |
 | `this node has no SSH endpoint with a pinned host key` | No SSH endpoint was saved for the node | Set it on the node's **Terminal** page, then retry |

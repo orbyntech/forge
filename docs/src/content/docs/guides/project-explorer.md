@@ -1,173 +1,152 @@
 ---
-title: Browse projects in the explorer
-description: Find any service through its project and environment, manage projects and environments, see where services run and how healthy they are, and act on one node without leaving the tree.
+title: Work with projects and environments
+description: Find services through their project and environment, create projects and environments, and redeploy, promote, protect or move an environment from the console.
 sidebar:
   order: 5
 ---
 
-This guide shows you how to use the **Projects** page, the project explorer.
-It shows every project, its environments and their services as one tree,
-with the nodes each service runs on. You can create and change projects and
-environments, find a service, read its logs on one node and restart it there
-without leaving the page. For the model behind the tree, see
+This guide shows you how to use **Workloads → Projects**: the project list,
+each project's page and each environment's page. From there you create and
+change projects and environments, see how their services are doing, and
+redeploy or promote a whole environment. For the model behind them, see
 [Projects, environments and services](/docs/concepts/projects-environments-services/).
 
 ## Before you begin
 
 | Task | Needs |
 | --- | --- |
-| See the tree | `view` on each environment (**Viewer** or higher); environments you cannot view are left out |
-| See health-check status | `health.view` on the service |
-| Read logs | `view` on the environment |
-| Start, restart or stop | `deploy` on the environment (**Developer**, **Operator**, **Admin** or **Platform admin**) |
+| See projects, environments and services | `view` on each environment (**Viewer** or higher); environments you cannot view are left out |
 | Create, edit or delete a project | `workspace.manage` on the workspace or the project (**Admin** or **Platform admin**) |
-| Create, rename, move or delete an environment | `workspace.manage` on the project, the environment and the cluster involved (**Admin** or **Platform admin**) |
+| Create, rename, move, protect or delete an environment | `workspace.manage` on the project, the environment and the cluster involved (**Admin** or **Platform admin**). Turning **Protected** off also needs an MFA-verified session |
+| Redeploy or promote an environment | `deploy` on the environment (**Developer**, **Operator**, **Admin** or **Platform admin**) |
 
-- The explorer works in any browser the console supports. Below the `lg`
-  width (about 1024 px) it shows the tree first and the details after you
-  pick an item.
-- Services of a compose stack appear in the tree, but you act on them from
-  their stack.
+- At least one cluster exists. Every environment lives in one cluster; see
+  [Clusters](/docs/guides/clusters/).
 
 ## Steps
 
-1. **Open the explorer.** Select **Projects** in the sidebar. The header has
-   **New project** and **New environment**; **New environment** preselects
-   the project you have selected.
+1. **Open the project list.** Select **Projects** in the sidebar. Each card
+   shows a project's colour tile, owner, description, its environments (with
+   a lock on protected ones, their service count and an `ok`, `empty` or
+   issue badge) and how many services are containers or native.
+   **Search projects** filters by name and description. **Nested table**
+   switches to one table of every service, grouped by project and
+   environment; **Cards** switches back. The page remembers your choice.
 
-2. **Expand the tree.** Click the arrow next to a project or an
-   environment, or use the keyboard:
+   Environments created before projects were required appear on an
+   **Unassigned** card. Open one of them and use
+   **Settings → Project → Change…** to attach it to a project.
 
-   | Key | Action |
+2. **Create a project.** Select **New project**. Fill in the **Name**
+   (lower-case letters, digits and dashes), the **Owner team**, the
+   **Description** and a **Colour**. Under **Environments**, the form starts
+   with `production` (protected) and `staging`; rename them, pick each one's
+   cluster, toggle **Protected**, or use **Add environment**. The
+   **Summary** shows what will be created. Select **Create project**.
+   Nothing is deployed until you add services.
+
+3. **Open a project.** Click its card. The project page shows four
+   figures (**Environments**, **Services**, **Replicas**, **Deploys (7d)**)
+   and three tabs:
+
+   | Tab | Shows |
    | --- | --- |
-   | <kbd>↑</kbd> / <kbd>↓</kbd> | Previous / next row |
-   | <kbd>→</kbd> | Expand, or go to the first child |
-   | <kbd>←</kbd> | Collapse, or go to the parent |
-   | <kbd>Home</kbd> / <kbd>End</kbd> | First / last row |
-   | <kbd>Enter</kbd> or <kbd>Space</kbd> | Select the row |
-   | A letter | Next row whose name starts with it |
+   | **Environments** | One card per environment with its cluster and services, plus **New environment** |
+   | **Services** | The project's services in a table, grouped by environment |
+   | **Activity** | The project's latest deployments, newest first |
 
-   **Expand all** and **Collapse all** sit in the panel header. Environments
-   without a project appear under **Unassigned**; open one's row menu and
-   select **Attach to project…** to place it.
+   The header has **Edit** (name, owner, description, colour),
+   **+ Environment**, **+ Service** (in the first environment) and a delete
+   button. You can delete a project only once it has no environments.
 
-3. **Search and filter.** Type in the search box. The search matches
-   project, environment, service, runtime and node names. A matching service
-   stays under its environment and project, and the path to it opens. A
-   matching project or environment shows everything in it. Narrow the tree
-   with the filters in the filter bar:
+4. **Add an environment.** Select **+ Environment** on the project page, or
+   **+** in the environment tabs of an environment page. In the
+   **New environment** drawer, enter the **Name** (unique within its
+   cluster), pick the **Cluster**, and optionally **Copy services from**
+   another environment, which starts it with the same service definitions
+   as a promote job. Select **Create**.
 
-   | Filter | Shows |
-   | --- | --- |
-   | **Health** | **Unhealthy**: services that fail or are degraded, or whose last deploy failed. **Deploying**: services with a deploy in progress |
-   | **Runtime** | Services of one runtime (`systemd`, `container`, or a stack runtime) |
-   | **Cluster** | Environments in one cluster (shown when you have two or more clusters) |
-
-   The search, the filters and the selection are kept in the page address
-   (`/projects?q=…&cluster=…&runtime=…&health=unhealthy&sel=service:<service-id>`),
-   so a filtered view is a link you can share.
-
-4. **Read a service row.** Each service appears once in its environment. The
-   row shows:
-   - a dot for whether it runs: green **Running**, amber **Degraded**, pale
-     amber **Stopped**, red **Failed**, grey **Unknown**. A service you
-     stopped shows **Stopped**, not **Failed**, even though its health checks
-     fail. While it runs, the dot follows the health checks of its active
-     nodes; where a node has no check result yet, it uses the state the node
-     last reported;
-   - a **deploying** or **deploy failed** badge while a rollout is in
-     progress or after it failed. Rollout state is shown apart from the dot:
-     a service can run its previous version while a deploy fails;
-   - one tag per node it is placed on. Standby nodes have a dashed border.
-     Hover a tag for its role, deploy status and last error; click it to open
-     the node. After three tags, **+N** shows the rest.
-
-   Projects and environments show the worst dot of what they hold.
-
-5. **Open the details.** Click a row. The right side shows the item's
-   pane. The selection is kept in the page address (`?sel=project:<id>`,
-   `env:<id>` or `service:<id>`), so you can reload the page or share the
-   link.
-
-   - A **project** pane shows its description, id, health, service count,
-     creation time and its environments (each with its cluster and service
-     count), with the buttons **New environment…**, **Edit…** and
-     **Delete…**.
-   - An **environment** pane shows its id, cluster, protection, health,
-     creation time, services and a tags editor,
-     with the buttons **New service here**, **Rename…**, **Move to
-     project…**, **Move to cluster…** and **Delete…**.
-
-    For a service, the **Placements** list
-   has one row per node with the same signals as the service page's **Nodes**
-   table: role (**replica** or **standby**), deploy result, state the node
-   reported (**running**, **stopped**, **failed**, …) and, while it runs, the
-   health-check status. After you start, stop or restart, the row updates
-   within about ten seconds, once the node reports; **Refresh** in the panel
-   header reloads it at once. Each row has buttons for
-   that node; on hover they turn green (start), amber (restart), red (stop)
-   or blue (logs):
+5. **Open an environment.** Click an environment card. The tabs at the top
+   switch between the project's environments. The header names the cluster
+   and its mode, and has:
 
    | Button | Does |
    | --- | --- |
-   | **Logs from `<node-name>`** | Opens the service's log on that node in the console dock |
-   | **Start on `<node-name>`** | Starts the service on that node. Disabled while it already runs there |
-   | **Restart on `<node-name>`** | Restarts it on that node, after you confirm |
-   | **Stop on `<node-name>`** | Stops it on that node, after you confirm. Other nodes keep serving. Disabled while it is already stopped there |
+   | **Logs** | Opens **Logs** filtered to every service of the environment |
+   | **Redeploy** | Redeploys every service as a rolling update, each as its own job, after you confirm. Services on one node have a short outage while they restart |
+   | **Promote** | Copies another environment's service definitions onto this one (see the next step) |
+   | **+ Service** | Opens **New service** in this environment |
 
-   **Logs** above the list opens a side panel where you pick one node or
-   **All nodes**. **All nodes** follows up to eight nodes at once and merges
-   their lines by time, each prefixed with its node name. It keeps the newest
-   5000 lines and has pause, filter, copy and clear. **Open service** opens
-   the full service page, where you deploy a changed definition.
+   The **Services** tab shows a card per service (or a **Table**), with a
+   **Needs attention** list of failed and degraded services and links to
+   their **Deployments**. **Deployments** lists the environment's
+   deployments. **Settings** holds the rest (step 7).
 
-6. **Use the row menu.** Hover a row, focus it with the keyboard or
-   right-click it for its menu:
+6. **Promote between environments.** On the target environment, select
+   **Promote**, pick **From**, then **Preview changes**. The drawer lists
+   each service that would be created, updated or moved, with the fields
+   that change. Select **Promote** to apply the plan as one services-file
+   job; changed services redeploy as rolling updates. Services that exist
+   only in the target stay.
 
-   | Row | Actions |
+7. **Change an environment's settings.** On the **Settings** tab:
+
+   | Setting | Effect |
    | --- | --- |
-   | Project | **New environment…**, **Edit…**, **Delete…** (disabled while it has environments) |
-   | Environment | **New service here** (disabled without a cluster), **Rename…**, **Move to project…** (**Attach to project…** when it has none), **Move to cluster…** (disabled when there is no other cluster), **Delete…** (disabled while it has services) |
-   | Service | **Logs**, **View**, **Edit configuration** |
+   | **Name → Rename** | Changes the label only. Services keep their ids and stay where they are |
+   | **Target cluster → Move…** | Moves the environment to another cluster. Running instances keep running; nothing is redeployed |
+   | **Project → Change…** | Moves the environment to another project, or attaches one that has none |
+   | **Protected** | Marks it as production. Turning it off asks for MFA |
+   | **Routes → Open Ingress** | Opens **Ingress** on the environment's cluster, where its domains live |
+   | **Danger zone → Delete** | Deletes the environment. Enabled only once it has no services |
 
-   Each action opens a dialog: **New project**, **Edit "<name>"**, **Delete
-   project "<name>"?**, **New environment** (with **Project**, **Name**,
-   **Cluster**, **Protected** and an inline **New project**), **Rename
-   "<environment>"**, **Move "<environment>" to another project**, **Move
-   "<environment>" to a cluster** (with a **What happens** list) and **Delete
-   environment "<environment>"?**. Changes are audited as `project.*` and
-   `environment.*`.
+   Changes are audited as `project.*` and `environment.*`.
 
 :::note
-Disabled buttons say why when you hover them: for example, you lack `deploy`
-on the environment, the node has no deployment yet, or another action is
-running. The console hides nothing for security: the server authorizes every
-action again, and an action that needs MFA asks for your code.
+Old links of the form `/projects?sel=project:<id>`, `?sel=env:<id>` and
+`?sel=service:<id>` still work: they open the project page
+(`/projects/<project-id>`), the environment page
+(`/projects/<project-id>/env/<environment-id>`) or the service page.
 :::
+
+## Read a service's status
+
+Service cards and table rows show one status:
+
+| Status | Meaning |
+| --- | --- |
+| `deploying` | A rollout is in progress |
+| `failed` | The last rollout failed, or the health checks fail |
+| `running` | The health checks of its active nodes pass |
+| `degraded` | Some checks fail |
+| `stopped` | You stopped it |
+| `unknown` | No check result yet |
+| `not placed` | It runs on no node yet |
+
+To start, stop or restart a service on one node, or read its log there,
+open the service page; see [Services](/docs/guides/services/).
 
 ## Verify
 
-- Search for the name of a node that runs a service. The service shows under
-  its environment and project, with the path open.
-- Select a service placed on two nodes. It appears once in the tree, with two
-  node tags, and **Placements** lists both nodes.
-- Click **Logs from `<node-name>`** on one placement. The dock opens a tab
-  named after the service and that node.
+- The new project's card on **Projects** lists its environments with their
+  service counts.
+- The environment page names the cluster you picked.
+- After **Redeploy**, **Observe → Jobs** shows one deploy job per service.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | An environment is missing | You lack `view` on it | Ask an admin for a role on the environment or its project |
-| **Health checks could not be loaded** above the tree | The health summary request failed, or you lack `health.view` | Dots fall back to the state nodes last reported. Reload; check your role |
-| **Health checks cover the first 500 services** | More than 500 services are visible | Dots of the rest use the node-reported state; open a service's **Health** tab for its checks |
-| Start, Restart and Stop are disabled | No `deploy` on the environment, a stack service, a node not deployed yet, or a job in progress | Hover the button for the reason |
-| **Delete…** is disabled on an environment | It still has services | Delete or move its services first |
-| **All nodes** shows an error badge for a node | That node's agent is offline or the log read failed | Pick the node alone to see the error, or check the node's page |
+| "There is no cluster yet" on **New project** | No cluster exists | Select **Create a cluster** first |
+| **+ Service** is disabled on a project | The project has no environment | Add an environment first |
+| **Promote** is disabled | The project has no other environment | Add another environment |
+| Deleting a project is refused: "a project can only be deleted when it is empty" | The project still has environments | Delete or move its environments first |
+| **Delete** is disabled on an environment | It still has services | Delete or move its services first |
+| **Deploy stats unavailable** under **Deploys (7d)** | The server has no deployments feed, or the request failed | Reload. The rest of the page works without it |
 
 ## Next steps
 
 - [Services](/docs/guides/services/): create, place and deploy services.
-- [Health checks](/docs/guides/health-checks/): configure what the dots measure.
-- [REST API](/docs/reference/rest-api/): `GET /services/health-summary` and
-  `can_deploy`.
+- [Health checks](/docs/guides/health-checks/): configure what the status measures.
+- [Clusters](/docs/guides/clusters/): create the clusters environments live in.

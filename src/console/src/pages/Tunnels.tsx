@@ -7,12 +7,15 @@ import { errorText, useToast } from "../app/toast";
 import { useIsWorkspaceAdmin } from "../components/settings/SettingsSections";
 import { CreateGrantDialog } from "../components/tunnels/CreateGrant";
 import { CannotOpenNote, Expires, KindChip, TunnelTable, useTargetLinks } from "../components/tunnels/parts";
-import { Badge, Button, Confirm, Empty, ErrorNote, IconButton, Mono, PageHeader, Panel, Skeleton, Table, Td, ago, time } from "../components/ui";
+import { Badge, Button, Confirm, Empty, ErrorNote, IconButton, Mono, Skeleton, Table, Td, ago, time } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { Card, PageHead } from "../components/ui/forge";
 
 type Tab = "open" | "history" | "grants";
 
 /** Administration → Tunnels: everyone's open tunnels, the closed ones, and explicit grants. */
 export function Tunnels() {
+  useCrumbs([{ label: "Tunnels & SFTP" }]);
   const [tab, setTab] = useState<Tab>("open");
   const open = useTunnels(true);
   const history = useTunnelHistory(tab === "history");
@@ -29,10 +32,9 @@ export function Tunnels() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Administration"
+      <PageHead
         title="Tunnels"
-        description="Port tunnels opened with forge tunnel, and the grants that let people reach a service without a role on its environment."
+        sub="Port tunnels opened with forge tunnel, and the grants that let people reach a service without a role on its environment."
         actions={
           tab === "grants" ? (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={grants.data?.supported === false} title={grants.data?.supported === false ? "This server has no tunnel grants" : undefined}>
@@ -57,13 +59,13 @@ export function Tunnels() {
       </div>
       <div key={tab} className="view-enter">
         {tab === "open" && (
-          <Panel>
+          <Card flush>
             <TunnelTable tunnels={open.data?.tunnels ?? []} loading={open.isLoading} supported={open.data?.supported ?? true} error={open.data?.error ?? null} showUser />
             <CannotOpenNote />
-          </Panel>
+          </Card>
         )}
         {tab === "history" && (
-          <Panel>
+          <Card flush>
             <TunnelTable
               tunnels={history.data?.tunnels ?? []}
               loading={history.isLoading}
@@ -73,7 +75,7 @@ export function Tunnels() {
               history
               emptyHint="Closed tunnels appear here with the reason: closed by the user, idle, expired, grant revoked, sign-in ended or server restart."
             />
-          </Panel>
+          </Card>
         )}
         {tab === "grants" && <GrantsTab admin={admin} />}
       </div>
@@ -93,8 +95,8 @@ function GrantsTab({ admin }: { admin: boolean }) {
   const rows = [...(d?.grants ?? [])].sort((a, b) => Number(!!a.revoked_at) - Number(!!b.revoked_at) || (b.created_at ?? 0) - (a.created_at ?? 0));
 
   return (
-    <Panel
-      description={
+    <Card flush
+      sub={
         d?.supported ? (
           <>
             A grant adds to roles: people with <Mono>developer</Mono> or <Mono>operator</Mono> on an environment can already tunnel to its services. Never-expiring grants{" "}
@@ -201,6 +203,6 @@ function GrantsTab({ admin }: { admin: boolean }) {
           ).finally(() => setBusyId(undefined));
         }}
       />
-    </Panel>
+    </Card>
   );
 }

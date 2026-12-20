@@ -1,204 +1,477 @@
-import { Activity, FileKey2, Globe, Network, RefreshCw, Route, Settings2, Sparkles, Waypoints } from "lucide-react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Activity, FileCode2, Globe, Lock, Network, Plus, RefreshCw, Route, Scale, Server, Settings2, Sparkles, Tag, Waypoints } from "lucide-react";
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 
-import { useClusters } from "../api/hooks";
-import { Certificates } from "../components/ingress/Certificates";
-import { Endpoints } from "../components/ingress/Endpoints";
-import { Health } from "../components/ingress/Health";
-import { ProfileEditor } from "../components/ingress/ProfileEditor";
-import { Routing } from "../components/ingress/Routing";
-import { MODES, useClusterLive, useClusterProfile } from "../api/ingress";
-import { ClusterWizard } from "../components/setup/ClusterWizard";
-import { FilterBar } from "../components/filters/FilterBar";
-import { Badge, Button, Empty, ErrorNote, FadeSwitch, GroupedSections, IconButton, PageHeader, Skeleton, Status, VIEW_LIST, ViewToggle, groupedView, tabTrigger, usePageView } from "../components/ui";
-import type { IngressSearch } from "../app/router";
-import type { Cluster } from "../api/types";
+import { useClusters, useServers } from "../api/hooks";
+import { MODES, type ProfileResponse, type Site, useCertificates, useClusterLive, useClusterProfiles, useSitePreview, useSites } from "../api/ingress";
+import { useTraffic } from "../api/traffic";
+import { type Cluster, nodeName } from "../api/types";
+import { useCrumbs } from "../app/crumbs";
 import { readPref, writePref } from "../app/prefs";
+import { MiniBars, SegBar } from "../components/charts/Mini";
+import { CodeView } from "../components/CodeField";
+import { Certificates } from "../components/ingress/Certificates";
+import { formFromSite, toBody } from "../components/ingress/endpointForm";
+import { Health } from "../components/ingress/Health";
+import { IngressRoutes, siteRps } from "../components/ingress/IngressRoutes";
+import { ProfileEditor } from "../components/ingress/ProfileEditor";
+import { RouteDrawer } from "../components/ingress/RouteDrawer";
+import { Routing } from "../components/ingress/Routing";
+import { ClusterWizard } from "../components/setup/ClusterWizard";
+import { bytesRate } from "../components/Traffic";
+import { ErrorNote, Select, Skeleton } from "../components/ui";
+import { FEmpty, Hint, Kpi, PageHead, Pop, StatusBadge, type TabDef, TabBar } from "../components/ui/forge";
 
-const VIEWS = [VIEW_LIST, groupedView("cluster", "By cluster", Network)] as const;
+/** One ingress controller: a cluster's Nginx edge group, or Nginx on a single node. */
+type Controller =
+  | { key: string; kind: "cluster"; name: string; cluster: Cluster; profile?: ProfileResponse; loading: boolean; error: unknown; sites: Site[] }
+  | { key: string; kind: "node"; name: string; nodeId: string; sites: Site[] };
 
-type Tab = "endpoints" | "profile" | "routing" | "certificates" | "health";
+type Tab = "routes" | "upstreams" | "settings" | "health" | "certs" | "config";
 const TAB_KEY = "forge.ingress.tab";
-const CLUSTER_KEY = "forge.ingress.cluster";
-const load = (k: string) => readPref(k) ?? "";
-const store = writePref;
+const SEL_KEY = "forge.ingress.cluster";
+const TABS: Tab[] = ["routes", "upstreams", "settings", "health", "certs", "config"];
+const NGINX = { "--c": "var(--color-ok)" } as CSSProperties;
 
-/** Ingress per cluster: `/ingress?cluster=<id>&view=list|cluster`. */
+/** Status of a controller for the rail dot and the header badge. */
+function ctlStatus(c: Controller): { status: string; label: string } {
+  if (c.kind === "cluster") {
+    if (c.loading) return { status: "pending", label: "loading" };
+    if (c.error) return { status: "failed", label: "unreachable" };
+    if (!c.profile?.profile?.ingress) return { status: "draft", label: "not set up" };
+    const edges = Object.values(c.profile.status?.edges ?? {});
+    if (edges.some((e) => e.status === "failed")) return { status: "failed", label: "edge failed" };
+    if (c.profile.status?.dirty) return { status: "warning", label: "unapplied changes" };
+
+    return edges.length && edges.every((e) => e.status === "applied") ? { status: "running", label: "running" } : { status: "pending", label: "not applied" };
+  }
+
+  const st = c.sites.map((s) => s.edge_status[c.nodeId]?.status);
+  if (st.some((s) => s === "failed")) return { status: "failed", label: "route failed" };
+
+  return st.length && st.every((s) => s === "applied") ? { status: "running", label: "running" } : { status: "pending", label: "not applied" };
+}
+
+const dotTone = (s: string) => (s === "running" ? "t-ok" : s === "failed" ? "t-bad" : s === "warning" || s === "pending" ? "t-warn" : "");
+
+/**
+ * Ingress: controllers on the left (a cluster's Nginx edge group, or Nginx on
+ * one node), the selected one's routes, upstreams, settings, health,
+ * certificates and generated config on the right.
+ */
 export function Ingress() {
-  const clusters = useClusters();
+  useCrumbs([{ label: "Ingress" }]);
   const search = useSearch({ from: "/ingress" });
   const navigate = useNavigate();
-  const patch = (p: Partial<IngressSearch>) => void navigate({ from: "/ingress", to: "/ingress", search: (s) => ({ ...s, ...p }), replace: true });
-  const [view, setView] = usePageView("forge.ingress.view", VIEWS, search.view, (v) => patch({ view: v }));
-  const list = clusters.data ?? [];
-  // The URL's cluster, else the last one opened, else the first.
-  const valid = (id: string | undefined) => (id && list.some((c) => c.id === id) ? id : undefined);
-  const clusterId = valid(search.cluster) ?? valid(load(CLUSTER_KEY)) ?? list[0]?.id ?? "";
-  const setClusterId = (id: string) => patch({ cluster: id || undefined });
-  const [tab, setTab] = useState<Tab>(() => (["endpoints", "profile", "routing", "certificates", "health"].includes(load(TAB_KEY)) ? (load(TAB_KEY) as Tab) : "endpoints"));
+  const clustersQ = useClusters();
+  const sitesQ = useSites();
+  const nodes = useServers().data ?? [];
+  const certsQ = useCertificates();
+  const traffic = useTraffic().data;
+  const clusters = useMemo(() => clustersQ.data ?? [], [clustersQ.data]);
+  const profiles = useClusterProfiles(clusters.map((c) => c.id));
+  const sites = useMemo(() => sitesQ.data ?? [], [sitesQ.data]);
+  const certs = certsQ.data ?? [];
+  const [tab, setTabState] = useState<Tab>(() => {
+    const t = readPref(TAB_KEY) as Tab | null;
+
+    return t && TABS.includes(t) ? t : "routes";
+  });
+  const [drawer, setDrawer] = useState<{ site?: Site } | null>(null);
   const [wizard, setWizard] = useState(false);
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    writePref(TAB_KEY, t);
+  };
+  const host = (id: string) => {
+    const n = nodes.find((x) => x.id === id);
 
-  useEffect(() => {
-    if (clusterId) store(CLUSTER_KEY, clusterId);
-  }, [clusterId]);
-  useEffect(() => store(TAB_KEY, tab), [tab]);
+    return n ? nodeName(n) : id.slice(0, 8);
+  };
 
-  const profile = useClusterProfile(clusterId);
-  const live = useClusterLive(clusterId, !!profile.data?.profile, tab === "routing" ? 10_000 : 30_000);
+  // Controllers: every cluster (with or without an ingress yet), then every node that serves node-placed routes.
+  const controllers: Controller[] = clusters.map((c, i) => ({
+    key: c.id,
+    kind: "cluster",
+    name: c.name,
+    cluster: c,
+    profile: profiles[i]?.data,
+    loading: !!profiles[i]?.isLoading,
+    error: profiles[i]?.error,
+    sites: sites.filter((s) => s.config.placement.kind === "cluster" && s.config.placement.cluster_id === c.id),
+  }));
+  const nodeIds = [...new Set(sites.flatMap((s) => (s.config.placement.kind === "nodes" ? s.config.placement.server_ids : [])))];
+  for (const id of nodeIds)
+    controllers.push({ key: `node:${id}`, kind: "node", name: host(id), nodeId: id, sites: sites.filter((s) => s.config.placement.kind === "nodes" && s.config.placement.server_ids.includes(id)) });
 
-  const p = profile.data?.profile;
-  const members = profile.data?.members ?? [];
-  const mode = MODES.find((m) => m.id === p?.ingress?.mode);
-  const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? id.slice(0, 8);
-  const vips = p?.ingress?.vrrp?.vips ?? [];
+  const byKey = (k: string | null | undefined) => (k ? controllers.find((c) => c.key === k) : undefined);
+  const cur = byKey(search.cluster) ?? byKey(readPref(SEL_KEY)) ?? controllers.find((c) => c.kind === "cluster" && c.profile?.profile?.ingress) ?? controllers[0];
+  const select = (k: string) => {
+    writePref(SEL_KEY, k);
+    void navigate({ from: "/ingress", to: "/ingress", search: (s) => ({ ...s, cluster: k }), replace: true });
+  };
+
+  const clusterCur = cur?.kind === "cluster" ? cur : undefined;
+  const ingress = clusterCur?.profile?.profile?.ingress;
+  const live = useClusterLive(clusterCur?.cluster.id ?? "", !!ingress, tab === "upstreams" ? 10_000 : 30_000);
+  const unset = clusters.filter((_c, i) => !profiles[i]?.isLoading && !profiles[i]?.data?.profile?.ingress);
+
+  // Tabs depend on the controller: node controllers have no profile, upstream map or edge health.
+  const tabs: TabDef<Tab>[] = [
+    // A cluster without an ingress opens on its settings, where it is set up; Routes shows only if it already has some.
+    ...(!clusterCur || ingress || clusterCur.loading || clusterCur.sites.length ? [{ id: "routes" as const, label: "Routes", icon: <Route className="i" />, count: cur?.sites.length ?? 0 }] : []),
+    ...(clusterCur && ingress ? [{ id: "upstreams" as const, label: "Upstreams", icon: <Scale className="i" /> }] : []),
+    ...(clusterCur ? [{ id: "settings" as const, label: "Settings", icon: <Settings2 className="i" /> }] : []),
+    ...(clusterCur && ingress ? [{ id: "health" as const, label: "Health", icon: <Activity className="i" /> }] : []),
+    { id: "certs", label: "Certificates", icon: <Lock className="i" /> },
+    { id: "config", label: "Nginx config", icon: <FileCode2 className="i" /> },
+  ];
+  const shown: Tab = tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? "routes");
+
+
+  // KPIs
+  const clusterCtls = controllers.filter((c) => c.kind === "cluster" && c.profile?.profile?.ingress).length;
+  const nodeCtls = controllers.filter((c) => c.kind === "node").length;
+  const rules = sites.reduce((a, s) => a + 1 + (s.config.spec.rules?.length ?? 0), 0);
+  const tlsSites = sites.filter((s) => s.config.spec.tls !== "off");
+  const soon = certs.filter((c) => c.days_left <= 14).length;
+  const totalRps = traffic && traffic.total.requests > 0 ? traffic.total.requests / (traffic.window_secs || 60) : undefined;
+
+  const newRoute = () => setDrawer({});
+  const placement = cur?.kind === "cluster" ? { kind: "cluster" as const, cluster_id: cur.cluster.id } : { kind: "nodes" as const, server_ids: cur ? [cur.nodeId] : [] };
 
   return (
     <>
-      <PageHeader
-        eyebrow="Networking"
+      <PageHead
         title="Ingress"
-        description="How traffic enters each cluster: Nginx on edge nodes in a single-edge, active-standby or active-active layout, routing your domains to the services in the cluster."
+        sub="Public entry points: which Nginx controller serves which hostname, and where each path goes."
+        info={
+          <>
+            <p>
+              An <b>ingress</b> is Nginx that Forge installs and configures: on a cluster&apos;s edge nodes (single edge, active-standby or active-active) or on a single node.
+            </p>
+            <p>
+              A <b>route</b> is a hostname with path rules; each path proxies to Forge services (their healthy replicas), node ports or raw addresses.
+            </p>
+            <p>Forge writes the config, checks it with nginx -t and reloads without dropping connections.</p>
+          </>
+        }
         actions={
-          <Button onClick={() => setWizard(true)}>
-            <Sparkles className="size-4" /> Set up a cluster
-          </Button>
+          <>
+            <AddIngress unset={unset} onPick={(id) => { select(id); setTab("settings"); }} onWizard={() => setWizard(true)} />
+            <button type="button" className="btn pri" onClick={newRoute} disabled={!cur || (!!clusterCur && !ingress)} title={!cur ? "Set up an ingress first" : clusterCur && !ingress ? "Set up this cluster's ingress first" : `Add a route to ${cur.name}`}>
+              <Plus className="i" />
+              Route
+            </button>
+          </>
         }
       />
 
-      {clusters.error ? (
-        <ErrorNote error={clusters.error} />
-      ) : clusters.isLoading ? (
+      <div className="grid g4 mb">
+        <Kpi
+          icon={<Globe className="i" />}
+          label="Ingresses"
+          value={clustersQ.isLoading ? "—" : clusterCtls + nodeCtls}
+          sub={`${clusterCtls} cluster · ${nodeCtls} node`}
+          art={clusterCtls + nodeCtls ? <SegBar parts={[{ v: clusterCtls, color: "teal", label: "cluster" }, { v: nodeCtls, color: "acc", label: "node" }]} /> : undefined}
+        />
+        <Kpi
+          icon={<Route className="i" />}
+          label="Routes"
+          value={sitesQ.isLoading ? "—" : sites.length}
+          sub={`${rules} path rule${rules === 1 ? "" : "s"}`}
+          art={controllers.length ? <MiniBars points={controllers.map((c) => ({ v: c.sites.length, label: c.name }))} unit=" routes" caption="Routes per ingress" /> : undefined}
+        />
+        <Kpi
+          icon={<Lock className="i" />}
+          label="TLS"
+          tone={soon ? "warn" : undefined}
+          value={sitesQ.isLoading ? "—" : <>{tlsSites.length}<span className="faint text-sm">/{sites.length}</span></>}
+          sub={soon ? `${soon} uploaded certificate${soon === 1 ? "" : "s"} expire within 14 days` : `${tlsSites.filter((s) => s.config.spec.tls === "acme").length} via Let's Encrypt`}
+          art={certs.length ? <MiniBars points={certs.map((c) => ({ v: Math.max(0, c.days_left), label: c.name, color: c.days_left <= 14 ? "warn" : "ok" }))} unit=" days left" caption="Days left per uploaded certificate" /> : undefined}
+        />
+        <Kpi
+          icon={<Activity className="i" />}
+          label="Requests / s"
+          value={totalRps === undefined ? "—" : totalRps >= 100 ? totalRps.toFixed(0) : totalRps.toFixed(1)}
+          sub={traffic && totalRps !== undefined ? `↓ ${bytesRate(traffic.total.in_bps)} · ↑ ${bytesRate(traffic.total.out_bps)}` : "no traffic in the last minute"}
+        />
+      </div>
+
+      {clustersQ.error ? (
+        <ErrorNote error={clustersQ.error} />
+      ) : clustersQ.isLoading ? (
         <Skeleton />
-      ) : !clusters.data?.length ? (
-        <>
-          <Endpoints />
-          <Empty icon={<Waypoints className="size-5" />} title="No clusters yet" action={<Button variant="primary" onClick={() => setWizard(true)}>Set up your first cluster</Button>}>
-          A cluster groups nodes that share a network and an ingress. The wizard sets up the members, the cluster network and the Nginx layout in one go.
-          </Empty>
-        </>
-      ) : (
-        <>
-          <FilterBar
-            filters={[
-              {
-                id: "cluster",
-                label: "Cluster",
-                hidden: view === "cluster",
-                value: clusterId ? [clusterId] : [],
-                onChange: (v) => v[0] && setClusterId(v[0]),
-                options: list.map((c) => ({ value: c.id, label: c.name })),
-              },
-            ]}
-            view={<ViewToggle view={view} onChange={setView} modes={VIEWS} />}
-          />
-          {view === "cluster" ? (
-            <FadeSwitch k="cluster" className="rounded-lg border border-line bg-panel shadow-[var(--shadow-card)]">
-              <GroupedSections sections={list.map((c) => ({ id: c.id, title: c.name, items: [c] }))} label="Ingress by cluster">
-                {(items) => items.map((c) => <ClusterEndpoints key={c.id} cluster={c} onOpen={() => patch({ cluster: c.id, view: "list" })} />)}
-              </GroupedSections>
-            </FadeSwitch>
-          ) : (
-          <FadeSwitch k="list">
-          {/* Status strip */}
-          <div className="mb-4 grid gap-3 rounded-lg border border-line bg-panel p-3 shadow-[var(--shadow-card)] sm:grid-cols-[auto_1fr_auto] sm:items-center">
-            <div className="flex items-center gap-2">
-              <span className="grid size-9 place-items-center rounded-lg bg-accent-soft text-accent">
-                <Network className="size-5" />
-              </span>
-              <div>
-                <div className="font-semibold">{mode ? mode.title : "No ingress profile"}</div>
-                <div className="text-xs text-muted">
-                  {p?.ingress ? `Nginx on ${p.ingress.edges.length} edge node${p.ingress.edges.length === 1 ? "" : "s"}` : "Configure it in the Profile tab"}
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {p?.ingress?.edges.map((e) => {
-                const st = live.data?.edges[e.server_id]?.state;
-                const applied = profile.data?.status?.edges?.[e.server_id];
-                const held = st?.vips_held ?? [];
-                return (
-                  <div key={e.server_id} className="flex items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-xs" title={applied?.error ?? undefined}>
-                    <Status value={st ? (st.nginx === "running" ? "online" : "failed") : applied?.status === "applied" ? "online" : applied?.status === "failed" ? "failed" : "pending"} />
-                    <span className="font-medium">{nameOf(e.server_id)}</span>
-                    {p.ingress!.mode === "active_standby" && <Badge tone={e.role === "primary" ? "accent" : "muted"}>{e.role}</Badge>}
-                    {held.length > 0 && <Badge tone="ok">holds {held.join(", ")}</Badge>}
-                    {st && st.keepalived !== "not-installed" && vips.length > 0 && <span className="text-faint">vrrp {st.keepalived}</span>}
-                  </div>
-                );
-              })}
-            </div>
-            <div className="flex items-center gap-2">
-              {profile.data?.status?.dirty && p && <Badge tone="warn">unapplied changes</Badge>}
-              {vips.length > 0 && <Badge tone="accent">VIP {vips.join(", ")}</Badge>}
-              <IconButton label="Refresh live state" onClick={() => void live.refetch()}>
-                <RefreshCw className={`size-4 ${live.isFetching ? "animate-spin" : ""}`} />
-              </IconButton>
-            </div>
-          </div>
-
-          <div role="tablist" aria-label="Ingress sections" className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
-            {(
-              [
-                ["endpoints", "Endpoints", Globe],
-                ["profile", "Profile", Settings2],
-                ["routing", "Routing", Route],
-                ["certificates", "Certificates", FileKey2],
-                ["health", "Health", Activity],
-              ] as const
-            ).map(([id, label, Icon]) => (
-              <button key={id} role="tab" aria-selected={tab === id} data-state={tab === id ? "active" : "inactive"} onClick={() => setTab(id)} className={tabTrigger}>
-                <Icon className="size-4" /> {label}
+      ) : !cur ? (
+        <div className="card">
+          <FEmpty
+            icon={<Waypoints className="i" />}
+            title="No ingress yet"
+            action={
+              <button type="button" className="btn pri" onClick={() => setWizard(true)}>
+                <Sparkles className="i" />
+                Set up a cluster
               </button>
-            ))}
-          </div>
+            }
+          >
+            A cluster groups nodes that share a network and an ingress. The wizard sets up the members, the cluster network and the Nginx layout in one go. For a single machine, install{" "}
+            <Link to="/app-store/$packageId" params={{ packageId: "nginx" }}>
+              Nginx from the App Store
+            </Link>
+            .
+          </FEmpty>
+        </div>
+      ) : (
+        <div className="ing">
+          <aside className="ing-list">
+            <div className="card ingl">
+              <div className="ingl-h">
+                <b>Controllers</b>
+                <span className="badge">{controllers.length}</span>
+                <span className="grow" />
+              </div>
+              <RailGroup title="Clusters" icon={<Network />} items={controllers.filter((c) => c.kind === "cluster")} cur={cur} host={host} traffic={traffic} onPick={select} />
+              <RailGroup title="Single nodes" icon={<Server />} items={controllers.filter((c) => c.kind === "node")} cur={cur} host={host} traffic={traffic} onPick={select} />
+            </div>
+          </aside>
 
-          <FadeSwitch k={tab}>
-          {tab === "endpoints" ? (
-            <Endpoints />
-          ) : profile.error ? (
-            <ErrorNote error={profile.error} />
-          ) : profile.isLoading || !profile.data ? (
-            <Skeleton />
-          ) : tab === "profile" ? (
-            <ProfileEditor key={clusterId} clusterId={clusterId} data={profile.data} />
-          ) : tab === "routing" ? (
-            <Routing clusterId={clusterId} live={live.data} />
-          ) : tab === "certificates" ? (
-            <Certificates clusterId={clusterId} />
-          ) : (
-            <Health data={profile.data} live={live.data} clusterId={clusterId} />
-          )}
-          </FadeSwitch>
-          </FadeSwitch>
-          )}
-
-        </>
+          <section className="ing-main">
+            <Head ctl={cur} host={host} liveFetching={live.isFetching} onRefresh={() => void live.refetch()} onSettings={clusterCur ? () => setTab("settings") : undefined} />
+            <div>
+              <TabBar tabs={tabs} value={shown} onChange={setTab} label="Ingress sections" />
+              {shown === "routes" ? (
+                <IngressRoutes sites={cur.sites} certs={certs} traffic={traffic} loading={sitesQ.isLoading} error={sitesQ.error} onEdit={(s) => setDrawer({ site: s })} onNew={newRoute} canAdd={!clusterCur || !!ingress} />
+              ) : shown === "certs" ? (
+                <Certificates clusterId={clusterCur?.cluster.id} />
+              ) : shown === "config" ? (
+                <ConfigTab sites={cur.sites} error={sitesQ.error} />
+              ) : !clusterCur ? null : clusterCur.error ? (
+                <ErrorNote error={clusterCur.error} />
+              ) : !clusterCur.profile ? (
+                <Skeleton />
+              ) : shown === "settings" ? (
+                <ProfileEditor key={clusterCur.cluster.id} clusterId={clusterCur.cluster.id} data={clusterCur.profile} />
+              ) : shown === "upstreams" ? (
+                <Routing clusterId={clusterCur.cluster.id} live={live.data} />
+              ) : (
+                <Health data={clusterCur.profile} live={live.data} clusterId={clusterCur.cluster.id} />
+              )}
+            </div>
+          </section>
+        </div>
       )}
-      {wizard && <ClusterWizard open onOpenChange={setWizard} onDone={(id) => setClusterId(id)} />}
+
+      {drawer && cur && <RouteDrawer key={drawer.site?.id ?? "new"} site={drawer.site} placement={drawer.site?.config.placement ?? placement} where={cur.name} onClose={() => setDrawer(null)} />}
+      {wizard && <ClusterWizard open onOpenChange={setWizard} onDone={(id) => select(id)} />}
     </>
   );
 }
 
-/** One cluster's section in the "By cluster" layout: its mode, edges and endpoints. */
-function ClusterEndpoints({ cluster, onOpen }: { cluster: Cluster; onOpen: () => void }) {
-  const profile = useClusterProfile(cluster.id);
-  const p = profile.data?.profile;
-  const mode = MODES.find((m) => m.id === p?.ingress?.mode);
-  const edges = p?.ingress?.edges?.length ?? 0;
+/** "+ Ingress": set up a cluster that has none yet, or create a new cluster with the wizard. Only Nginx exists. */
+function AddIngress({ unset, onPick, onWizard }: { unset: Cluster[]; onPick: (id: string) => void; onWizard: () => void }) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <div className="p-3">
-      <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted">
-        <span className="font-medium text-fg">{mode ? mode.title : profile.isLoading ? "…" : "No ingress profile"}</span>
-        {p?.ingress && <span>· Nginx on {edges} edge node{edges === 1 ? "" : "s"}</span>}
-        {profile.data?.status?.dirty && <Badge tone="warn">unapplied changes</Badge>}
-        <button type="button" onClick={onOpen} className="ml-auto text-accent hover:underline">
-          Profile, routing and certificates →
+    <Pop
+      align="end"
+      width={280}
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <button type="button" className="btn">
+          <Plus className="i" />
+          Ingress
         </button>
+      }
+    >
+      <div className="menu">
+        {unset.map((c) => (
+          <button key={c.id} type="button" onClick={() => { setOpen(false); onPick(c.id); }}>
+            <Network className="i" />
+            <span className="trunc">Set up Nginx on {c.name}</span>
+          </button>
+        ))}
+        <button type="button" onClick={() => { setOpen(false); onWizard(); }}>
+          <Sparkles className="i" />
+          New cluster with an ingress…
+        </button>
+        <Link to="/app-store/$packageId" params={{ packageId: "nginx" }} onClick={() => setOpen(false)}>
+          <Server className="i" />
+          Nginx on a single node…
+        </Link>
       </div>
-      <ErrorNote error={profile.error} />
-      <Endpoints scope={cluster.id} />
+      <div className="xs faint" style={{ padding: "0 12px 10px" }}>
+        Forge drives Nginx: on a cluster&apos;s edge nodes, or on one node from the App Store.
+      </div>
+    </Pop>
+  );
+}
+
+/** One group of the controllers rail. */
+function RailGroup({ title, icon, items, cur, host, traffic, onPick }: { title: string; icon: ReactNode; items: Controller[]; cur: Controller; host: (id: string) => string; traffic: ReturnType<typeof useTraffic>["data"]; onPick: (k: string) => void }) {
+  if (!items.length) return null;
+
+  return (
+    <>
+      <div className="ingl-g">
+        {icon}
+        {title}
+      </div>
+      {items.map((c) => {
+        const st = ctlStatus(c);
+        const edges = c.kind === "cluster" ? (c.profile?.profile?.ingress?.edges ?? []).map((e) => host(e.server_id)) : [];
+        const mode = c.kind === "cluster" ? MODES.find((m) => m.id === c.profile?.profile?.ingress?.mode) : undefined;
+        const where = c.kind === "node" ? "single node" : edges.length ? edges.join(", ") : st.label;
+        const rps = c.sites.reduce<number | undefined>((a, s) => {
+          const v = siteRps(s, traffic);
+
+          return v === undefined ? a : (a ?? 0) + v;
+        }, undefined);
+
+        return (
+          <button key={c.key} type="button" className={`ingi ${c.key === cur.key ? "on" : ""}`} aria-current={c.key === cur.key ? "true" : undefined} onClick={() => onPick(c.key)}>
+            <span className="ingi-t" style={NGINX} title="Nginx">N</span>
+            <span className="ingi-m">
+              <span className="ingi-n">
+                <b className="trunc" title={c.name}>{c.name}</b>
+                <span className={`dot ${dotTone(st.status)}`} title={st.label} />
+              </span>
+              <span className="ingi-s trunc" title={`Nginx · ${where}${mode ? ` · ${mode.title}` : ""}`}>
+                Nginx · {where}
+                {mode && mode.id !== "standalone" ? " · HA" : ""}
+              </span>
+            </span>
+            <span className="ingi-r">
+              <span className="ingi-c">
+                {c.sites.length}
+                <small>routes</small>
+              </span>
+              <span className="xs faint" title="Requests per second, last minute">{rps === undefined ? "—" : `${rps.toFixed(1)}/s`}</span>
+            </span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+/** Header card of the selected controller: name, status and facts (where, edges, VIPs, TLS). */
+function Head({ ctl, host, liveFetching, onRefresh, onSettings }: { ctl: Controller; host: (id: string) => string; liveFetching: boolean; onRefresh: () => void; onSettings?: () => void }) {
+  const st = ctlStatus(ctl);
+  const ing = ctl.kind === "cluster" ? ctl.profile?.profile?.ingress : undefined;
+  const mode = MODES.find((m) => m.id === ing?.mode);
+  const vips = ing?.vrrp?.vips ?? [];
+  const tls = ctl.sites.filter((s) => s.config.spec.tls !== "off").length;
+  const failed = ctl.kind === "cluster" ? Object.entries(ctl.profile?.status?.edges ?? {}).filter(([, e]) => e.status === "failed") : [];
+
+  return (
+    <div className="card ing-head">
+      <div className="row wrap">
+        <span className="eng" style={NGINX}>
+          <b>N</b>Nginx
+        </span>
+        <b className="trunc" style={{ fontSize: 15, minWidth: 0 }} title={ctl.name}>{ctl.name}</b>
+        <StatusBadge status={st.status} label={st.label} />
+        <span className="grow" />
+        {ctl.kind === "cluster" && ing && (
+          <button type="button" className="btn sm" onClick={onRefresh} title="Refresh the live state of the edges">
+            <RefreshCw className={`i ${liveFetching ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        )}
+        {onSettings && (
+          <button type="button" className="btn sm" onClick={onSettings}>
+            <Settings2 className="i" />
+            Settings
+          </button>
+        )}
+      </div>
+      <div className="ing-facts">
+        {ctl.kind === "cluster" ? (
+          <span>
+            <Network />
+            <Link to="/clusters/$clusterId" params={{ clusterId: ctl.cluster.id }}>{ctl.cluster.name}</Link>
+          </span>
+        ) : (
+          <span>
+            <Server />
+            <Link to="/nodes/$nodeId" params={{ nodeId: ctl.nodeId }}>{ctl.name}</Link>
+          </span>
+        )}
+        {mode && (
+          <span>
+            <Tag />
+            {mode.title}
+          </span>
+        )}
+        {ing && ing.edges.length > 0 && (
+          <span>
+            <Server />
+            {ing.edges.map((e, i) => (
+              <span key={e.server_id}>
+                {i > 0 && ", "}
+                <Link to="/nodes/$nodeId" params={{ nodeId: e.server_id }}>{host(e.server_id)}</Link>
+                {ing.mode === "active_standby" && <span className="faint"> ({e.role})</span>}
+              </span>
+            ))}
+          </span>
+        )}
+        {vips.length > 0 && (
+          <span className="mono" title="Virtual IPs held by the active edge">
+            VIP {vips.join(", ")}
+          </span>
+        )}
+        <span>
+          <Lock />
+          {tls}/{ctl.sites.length} with TLS
+        </span>
+      </div>
+      {ctl.kind === "cluster" && !ctl.loading && !ing && !ctl.error && <Hint>This cluster has no ingress yet. Choose its edge nodes and layout in Settings, then apply.</Hint>}
+      {failed.length > 0 && (
+        <Hint tone="bad">
+          Applying the profile failed on {failed.map(([id]) => host(id)).join(", ")}: {failed[0]?.[1].error ?? "see Health"}
+        </Hint>
+      )}
+    </div>
+  );
+}
+
+/** The generated Nginx config of one route, read-only. */
+function ConfigTab({ sites, error }: { sites: Site[]; error: unknown }) {
+  const [pick, setPick] = useState<string>();
+  const site = sites.find((s) => s.id === pick) ?? sites[0];
+  const body = useMemo(() => (site ? toBody(formFromSite(site)) : undefined), [site]);
+  const preview = useSitePreview(body);
+  const text = preview.data?.config ?? preview.data?.https ?? preview.data?.http ?? "";
+
+  if (error) return <ErrorNote error={error} />;
+  if (!site)
+    return (
+      <div className="card">
+        <FEmpty icon={<FileCode2 className="i" />} title="Nothing generated yet">
+          Add a route; Forge renders its Nginx server block here.
+        </FEmpty>
+      </div>
+    );
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <div style={{ width: 280, maxWidth: "100%" }}>
+          <Select aria-label="Route" value={site.id} onChange={(e) => setPick(e.target.value)}>
+            {sites.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.config.spec.domains[0] ?? s.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <span className="grow sm muted">Generated from the route; read-only. Forge checks it with nginx -t before every reload.</span>
+        <Link to="/ingress/endpoints/$siteId" params={{ siteId: site.id }} className="btn sm">
+          Advanced editor
+        </Link>
+      </div>
+      {preview.error ? <ErrorNote error={preview.error} /> : preview.isLoading ? <Skeleton /> : <CodeView value={text || "# no config"} lang="nginx" minLines={12} maxLines={40} aria-label={`Nginx config of ${site.name}`} />}
     </div>
   );
 }

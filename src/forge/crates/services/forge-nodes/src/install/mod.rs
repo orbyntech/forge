@@ -456,7 +456,19 @@ mod tests {
         assert!(s.contains("OFFERED=$(as_agent"));
 
         // The rendered script parses as POSIX sh where a shell is present.
-        if let Ok(out) = std::process::Command::new("sh").arg("-n").arg("-c").arg(&s).output() {
+        // It goes in on stdin: Windows mangles a multi-line `-c` argument.
+        let child = std::process::Command::new("sh")
+            .arg("-n")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+
+        if let Ok(mut child) = child {
+            use std::io::Write as _;
+
+            child.stdin.take().expect("stdin").write_all(s.as_bytes()).expect("write script");
+            let out = child.wait_with_output().expect("sh -n");
             assert!(out.status.success(), "sh -n: {}", String::from_utf8_lossy(&out.stderr));
         }
     }

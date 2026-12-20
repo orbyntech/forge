@@ -19,32 +19,85 @@ runs in a cluster. For the model behind it, see [Clusters](/docs/concepts/cluste
 
 ## Create a cluster
 
-1. Open **Home → Clusters**.
-2. Select **New cluster** and pick a kind:
-   - **Default**: a guided setup of members, the cluster network and the
-     Nginx ingress. Forge places services on nodes.
-   - **Swarm**: Docker Swarm places container services. See
+1. Open **Infrastructure → Clusters** and select **New cluster**. The
+   **New cluster** page opens (`/clusters/new`).
+2. Under **1. Name**, enter the **Cluster name** (letters, digits, spaces
+   and `. _ -`, up to 63), an optional **Region / site** and an optional
+   **Description**.
+3. Under **2. Scheduling mode**, pick one. You cannot switch a Swarm cluster
+   back to native:
+   - **Native** (recommended): Forge runs each service on the nodes it
+     picks, through the agent (`docker run`, systemd or the Windows service
+     manager). Windows and Linux nodes can share the cluster. While it is
+     empty, a native cluster can be converted to Swarm later.
+   - **Swarm**: Forge sets up Docker Swarm, and Docker schedules container
+     services. Linux nodes with Docker only. See
      [Run Docker Swarm](/docs/guides/docker-swarm/).
-   - **Empty**: only a name; add members, network and ingress later.
-3. Enter the **Name** and an optional **Description**. In **Default**, also
-   pick the **Members**; the control node takes part in every cluster. The
-   mode cannot be changed later.
-4. Select **Create cluster** (or run the setup to the end).
+4. Under **3. Nodes**, pick enrolled nodes that are in no cluster yet, or
+   add nodes later. The control-plane node takes part in every cluster.
+5. Under **4. Cluster network**, leave the switch on to create the
+   encrypted WireGuard network with its subnet and internal domain (see
+   [Cluster network](/docs/guides/cluster-network/)), or turn it off and set
+   it up later on the cluster's **Networking** tab.
+6. Check the **Summary** and select **Create cluster**. The summary then
+   lists each setup step as it runs. When every step succeeds the cluster
+   page opens; if a step fails, select **Open the cluster** and redo it
+   from **Settings**, **Nodes** or **Networking**.
 
-Select the cluster's name on **Home → Clusters** to open its page. It has
-three tabs:
+The ingress is set up separately, on **Traffic → Ingress** (see
+[Ingress](/docs/guides/ingress/#set-up-a-cluster-edge-group)).
+
+Click a cluster's row on **Clusters** to open its page. The header has
+**Add node** and **Upgrade agents**, which updates the outdated agents of the
+cluster's nodes after a confirmation that names them. It is disabled, with the
+reason in its tooltip, when every agent is current. The **CPU** and **Memory**
+cards show the cluster's average over the last 24 hours. Its tabs:
 
 | Tab | Shows |
 | --- | --- |
-| **Overview** | The cluster's health (nodes online, services, CPU, memory) and its members |
-| **Network** | The cluster network ([Cluster network](/docs/guides/cluster-network/)) |
-| **Containers** | Every Docker container on the cluster's nodes |
+| **Topology** | One column per node group, each node with its status, CPU and the service replicas on it (`web #2` is the second replica of `web`) |
+| **Node groups** | One card per group: its tags, nodes with CPU, services with their replica count, total cores and memory, and **Drain** for every node in the group |
+| **Nodes** | The cluster's nodes, nested by group, with CPU, memory, disk, tags and replicas |
+| **Services** | The services in the cluster's environments, nested by project and environment |
+| **Scheduling** | How the cluster places services, and the CPU, replicas and capacity of each group. Read-only |
+| **Networking** | **Group connectivity** (switch to **Nodes** for node by node), the latest probe from each node; **Environment networks**; and the cluster network ([Cluster network](/docs/guides/cluster-network/)) |
+| **Containers** | Every Docker container on the cluster's nodes, nested by node, with logs, shell, restart and **Adopt** |
+| **Swarm** | The swarm (Swarm clusters only) |
+| **Migrate** | **Convert to Swarm** for a native cluster (see [Run Docker Swarm](/docs/guides/docker-swarm/)) |
+| **Settings** | Name, region, description, badge, environment, tags, the agent update window and **Delete cluster** |
 
-The **Nodes**, **Services** and **Ingress** cards on **Overview** open the
-fleet pages filtered to the cluster (`/nodes?cluster=<cluster-id>`,
-`/services?cluster=<cluster-id>`, `/ingress?cluster=<cluster-id>`). On those
-pages the **Cluster** filter does the same, and **By cluster** (Nodes,
-Ingress) or **By environment** (Services) groups the list.
+The **Clusters** list shows each cluster's mode, region, nodes, environments,
+services and node groups, with a health dot per node; filter it by **Mode**
+and **Region**. The node count opens
+**Nodes** filtered to the cluster (`/nodes?cluster=<cluster-id>`), and
+`/services?cluster=<cluster-id>` and `/ingress?cluster=<cluster-id>` do the
+same for services and ingress.
+
+## Group a cluster's nodes
+
+A node group is a set of nodes with the same `group:<name>` tag, for example
+`group:app` or `group:edge`. Forge has no separate group object: the cluster
+page groups its nodes by this tag, and nodes without one are listed as
+**Ungrouped** (or **Nodes** when no node has a group). Groups only organise
+the view; each service still runs on the nodes chosen in its placement.
+
+1. Open the node and add the tag `group:<name>` under its tags, or run:
+
+   ```sh
+   forge nodes tags <node-name> --add group:app
+   ```
+
+2. Open the cluster. The node appears in the **app** column on **Topology**
+   and in the **app** card on **Node groups**.
+
+A node is in one group: if it has more than one `group:` tag, the first one
+counts. A group keeps its colour on every page. **Add group** on the **Node
+groups** tab stays disabled, because groups come from the tag.
+
+To take a whole group out of placement, select **Drain** on its card. The
+dialog names the nodes and the services that run on them. Placement then
+skips those nodes, and movable services move to other nodes. Select
+**Undrain** to use them again. You need `node.drain` on each node.
 
 ## Create an environment
 
@@ -54,29 +107,26 @@ An environment is one stage of a project, such as `test`, `staging` or
 Every environment belongs to a project, so create the project first under
 **Projects** if it does not exist.
 
-1. Open **Projects** and select **New environment**, or open the project's
-   row menu and select **New environment…**.
-2. Pick the **Project** (or create one inline with **New project**), enter
-   the **Name**, pick the **Cluster** and tick **Protected** for a
-   production-like stage.
+1. Open **Projects**, open the project and select **+ Environment**.
+2. Enter the **Name**, pick the **Cluster**, and tick **Protected** for a
+   production-like stage. Optionally pick **Copy services from** to start
+   with another environment's service definitions.
 3. Select **Create**. The change is audited as `environment.create`.
 
-**Services**, filtered to the cluster in the **By environment** layout,
-lists the cluster's environments with their project and services.
+The cluster's **Services** tab lists the services of its environments.
 
 ## Move an environment to another cluster
 
-1. Open **Projects** and select the environment in the tree.
-2. Open its row menu (or right-click its row) and select **Move to
-   cluster…**. The menu item is disabled when there is no other cluster.
-3. Pick the **Target cluster**, read **What happens** and confirm.
+1. Open **Projects**, the project, and the environment.
+2. On its **Settings** tab, select **Move…** next to **Target cluster**.
+3. Pick the **Target cluster**, read **What happens** and select **Move**.
 
 The environment moves with its services. You need `workspace.manage` on
 both the environment and the target cluster. The move is audited as
 `environment.move`. An environment always stays in a cluster.
 
-To move an environment to another project, select **Move to project…** in
-the same menu (audited as `environment.set_project`).
+To move an environment to another project, select **Change…** next to
+**Project** on the same tab (audited as `environment.set_project`).
 
 :::note
 A role on a cluster covers the cluster's nodes, not the environments placed in
@@ -86,8 +136,8 @@ it. Moving an environment therefore does not change who can deploy to it. See
 
 ## Move a node to another cluster
 
-1. Open the node and select the **Details** tab.
-2. Under **Placement**, select **Move to cluster…**.
+1. Open the node and select the **Settings** tab.
+2. Under **Placement**, select **Move…** next to **Cluster**.
 3. Check the dialog: it shows the move as *from → to*, what happens, and
    which services in the old cluster run on the node.
 4. Select **Move node**.
@@ -110,7 +160,7 @@ on **Ingress** with the old cluster selected.
 
 ## Set the cluster badge
 
-1. Open **Home → Clusters** and select **Edit cluster** on the cluster.
+1. Open the cluster and select the **Settings** tab.
 2. Under **Badge**, upload a PNG, JPEG, WebP or SVG image (up to 128 KB;
    raster images are scaled to 128 px), or set up to four letters.
 3. Select **Save changes**.
@@ -121,25 +171,29 @@ in the **Clusters** list.
 
 ## Delete a cluster
 
-Select **Delete cluster** on **Home → Clusters**. A cluster that still has
-environments cannot be deleted: the dialog lists them and stays disabled until
-you move them.
+On the cluster's **Settings** tab, select **Delete cluster** under
+**Danger zone**. A cluster that still has environments cannot be deleted:
+the dialog lists them and stays disabled until you move them.
 
 ## Verify
 
-- The cluster appears on **Home → Clusters**.
-- A moved environment shows its new cluster in its pane on **Projects**.
+- The cluster appears on **Infrastructure → Clusters**.
+- A node tagged `group:<name>` appears under that group on the cluster's
+  **Topology** and **Node groups** tabs.
+- A moved environment's page names its new cluster.
 - A moved node is listed on **Nodes** filtered to the new cluster and gets an
-  address on the cluster's **Network** tab.
+  address on the cluster's **Networking** tab.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `409` when moving an environment | The target cluster already has an environment with that name | Rename one of them with **Rename…** in its row menu on **Projects** |
+| `409` when moving an environment | The target cluster already has an environment with that name | Rename one of them with **Rename** on the environment's **Settings** tab |
 | **Move node** is refused with an edge message | The node is the old cluster's ingress edge | Move that role to another node first |
 | `403` when moving a node | You lack `server.enroll` on the old or new cluster | Ask for **Operator** on both clusters |
 | **Delete cluster** stays disabled | The cluster still has environments | Move them with **Move to cluster…** |
+| A node is under **Ungrouped** | It has no `group:` tag, or the tag has no name after the colon | Add `group:<name>` to the node's tags |
+| **Upgrade agents** is disabled | Every agent is current, or the outdated ones need a reinstall | Read its tooltip; reinstall from **Forge updates** where needed |
 | A cluster operator cannot deploy to an environment in it | Cluster bindings do not cover environments | Bind the role on the environment, its project or the workspace |
 
 ## Next steps

@@ -1,6 +1,6 @@
 ---
 title: forge audit
-description: Read and filter the audit log and verify its hash chain and signatures from the command line.
+description: Read, filter and export the audit log and verify its hash chain and signatures from the command line.
 sidebar:
   order: 7
 ---
@@ -16,6 +16,7 @@ takes the [global flags](/docs/reference/cli/#global-flags).
 | --- | --- | --- | --- |
 | `list` | `audit.read` | the platform | no |
 | `list --workspace <ID>` | `audit.read` | that workspace | no |
+| `export` | `audit.read` | the platform, or the workspace in `--workspace` | no |
 | `verify` | `audit.read` | the platform | no |
 
 `audit.read` is in the `platform_admin`, `workspace_admin` and `auditor`
@@ -28,6 +29,7 @@ only passes `--workspace` with that workspace's id. See the [Cedar schema](/docs
 | Command | What it does |
 | --- | --- |
 | [`forge audit list`](#forge-audit-list) | Lists audit entries, newest first, with optional filters |
+| [`forge audit export`](#forge-audit-export) | Downloads the matching entries as CSV or NDJSON |
 | [`forge audit verify`](#forge-audit-verify) | Verifies the hash chain and signatures |
 
 ### forge audit list
@@ -136,6 +138,7 @@ SEQ   AT             ACTOR                                      ACTION          
 | `resource` | What it was done to, such as `server:<id>` |
 | `outcome` | `success`, `denied` or `failure` |
 | `details` | Action-specific data. Never holds passwords, codes or key material |
+| `source_ip` | The client address of the request that caused the entry (behind a trusted proxy, the forwarded client). Absent for entries the system writes itself |
 | `workspace_id` | The organization, or `null` for platform-wide entries |
 | `prev_hash`, `hash` | The previous entry's hash and this entry's hash |
 | `signature` | Ed25519 signature of `hash` with the control plane's audit key |
@@ -144,7 +147,87 @@ Exit codes: `0` success; `2` an invalid `--since` or `--workspace` id; `3`
 not signed in; `4` no `audit.read` on the platform (or on the workspace in
 `--workspace`).
 
-**See also**: [`forge audit verify`](#forge-audit-verify),
+**See also**: [`forge audit export`](#forge-audit-export),
+[`forge audit verify`](#forge-audit-verify),
+[Audit log](/docs/concepts/audit/).
+
+### forge audit export
+
+Downloads the entries that match the filters, newest first, as CSV or
+NDJSON, at most 100,000 rows. The server streams the file; the CLI writes it
+to a `.forge-part` file and renames it when the download is complete. Every
+export is itself recorded as `audit.export`, with its filters, and so is a
+refused one. Needs `audit.read` on the platform, or on the workspace in
+`--workspace`.
+
+**Synopsis**
+
+```text
+forge audit export [OPTIONS] --out <OUT>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--out <OUT>` | file path, or `-` | — | yes | The file to write. An existing file is refused. `-` writes to stdout | `--out audit.csv` |
+| `--format <FORMAT>` | enum: `csv`, `ndjson` | `csv` | no | The file format | `--format ndjson` |
+| `--action <ACTION>` | string, prefix | none | no | Only actions that start with this | `--action auth.` |
+| `--actor <ACTOR>` | string, substring | none | no | Only actors that contain this | `--actor user:<user-id>` |
+| `--outcome <OUTCOME>` | enum: `success`, `denied`, `failure` | none | no | Only entries with this outcome | `--outcome denied` |
+| `--resource <RESOURCE>` | string, substring | none | no | Only resources that contain this | `--resource server:<node-id>` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only entries at or after this time | `--since 30d` |
+| `--until <UNTIL>` | duration or epoch milliseconds | none | no | Only entries before this time | `--until 1d` |
+| `--workspace <WORKSPACE>` | workspace id | none (all entries) | no | Only this workspace's entries. Needs `audit.read` on that workspace instead of the platform | `--workspace <workspace-id>` |
+
+The CSV columns are `seq`, `id`, `at`, `actor`, `action`, `resource`,
+`workspace_id`, `outcome`, `source_ip`, `details` (JSON) and `hash`. A field
+that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in
+front, so a spreadsheet does not run it as a formula. Each NDJSON line is one
+entry, as in [`forge audit list`](#forge-audit-list) with `-o json`.
+
+**Examples**
+
+```sh
+# Denied actions of the last 30 days, for a spreadsheet
+forge audit export --outcome denied --since 30d --out denied.csv
+# One workspace's log as NDJSON, filtered with jq
+forge audit export --workspace <workspace-id> --format ndjson --out - | jq -c 'select(.action | startswith("stack."))'
+```
+
+**Output**
+
+The file holds the entries. On the terminal, a summary of what was written:
+
+```text
+file    denied.csv
+format  csv
+rows    42
+bytes   18311
+```
+
+With `-o json`:
+
+```json
+{
+  "result": {
+    "bytes": 18311,
+    "file": "denied.csv",
+    "format": "csv",
+    "rows": 42
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+With `--out -`, the CLI prints the file itself and no summary. Shape from
+the CLI's source; not captured on a live system.
+
+Exit codes: `0` the file is written; `2` a bad `--since` or `--until`, or
+`--since` not before `--until`; `3` not signed in; `4` no `audit.read`; `9`
+the download was cut short (no file is left); `7` the `--out` file exists.
+
+**See also**: [`forge audit list`](#forge-audit-list),
 [Audit log](/docs/concepts/audit/).
 
 ### forge audit verify

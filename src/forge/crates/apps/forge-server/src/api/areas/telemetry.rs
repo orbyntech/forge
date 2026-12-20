@@ -44,6 +44,10 @@ pub struct TelemetryArea {
     pub analytics_control: Arc<AnalyticsControl>,
     /// The nodes the handlers read, and the peers of a connectivity check.
     pub nodes: Arc<TelemetryNodes>,
+    /// Containers of many nodes at once (`GET /docker/containers`).
+    pub fleet_containers: forge_nodes::fleet_containers::FleetContainers,
+    /// CPU and memory averaged across nodes (`GET /metrics/history`).
+    pub fleet_metrics: forge_telemetry::fleet::FleetMetrics,
 }
 
 impl TelemetryState {

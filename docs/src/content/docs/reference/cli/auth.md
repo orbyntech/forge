@@ -1,6 +1,6 @@
 ---
 title: forge auth
-description: Sign the forge CLI in and out, verify a one-time code for MFA-protected actions, and show who you are signed in as.
+description: Sign the forge CLI in and out, verify a one-time code for MFA-protected actions, show who you are signed in as, and list or sign out your sessions.
 sidebar:
   order: 2
 ---
@@ -16,11 +16,13 @@ command takes the [global flags](/docs/reference/cli/#global-flags).
 
 | Command | What it does |
 | --- | --- |
-| [`forge auth login`](#forge-auth-login) | Sign in with your browser, or from another device with `--device` |
+| [`forge auth login`](#forge-auth-login) | Sign in with your browser, from another device with `--device`, or with a password on standard input |
 | [`forge auth step-up`](#forge-auth-step-up) | Verify a one-time code so this session may run MFA-protected actions |
 | [`forge auth logout`](#forge-auth-logout) | Revoke the session on the server and forget it locally |
 | [`forge auth status`](#forge-auth-status) | Show whether a login is stored |
 | [`forge auth whoami`](#forge-auth-whoami) | Show the signed-in user, roles and MFA state |
+| [`forge auth sessions list`](#forge-auth-sessions-list) | List your browser and app sessions on the server |
+| [`forge auth sessions revoke`](#forge-auth-sessions-revoke) | Sign one of your sessions out |
 
 ### forge auth login
 
@@ -38,6 +40,18 @@ prints a URL (`<public_url>/device`) and an 8-letter code such as
 device. A device sign-in gets the MFA state of the browser session that
 approves it.
 
+With `--username` and `--password-stdin`, the CLI signs in without a browser
+or a person, for scripts and first-run setup. It reads the password from the
+first line of standard input, which must be a pipe or a file, never a
+terminal. It solves the server's login proof of work itself (SHA-256 with
+leading zero bits, the same challenge the console solves), signs in, and
+trades that sign-in for the same token pair the browser flow stores. The short
+browser session it used is signed out at the end. For an account with an
+authenticator app, pass the 6-digit code with `--totp` or on the second line
+of standard input with `--totp-stdin`; the sign-in is then MFA-verified. An
+account with only passkeys cannot sign in this way; use the browser or
+`--device`. `--non-interactive` does not block a password sign-in.
+
 **Synopsis**
 
 ```text
@@ -49,7 +63,11 @@ forge auth login [OPTIONS]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--timeout-secs` | integer (seconds) | `600` | no | How long to wait for the sign-in. With `--device`, the code's lifetime of 600 seconds also caps the wait | `--timeout-secs 120` |
-| `--device` | flag | off | no | Sign in from another device. For SSH sessions and machines without a browser | `--device` |
+| `--device` | flag | off | no | Sign in from another device. For SSH sessions and machines without a browser. Not with `--username` | `--device` |
+| `--username` | string | none | with `--password-stdin` | Sign in headless as this user: a username or an email address. Needs `--password-stdin` | `--username admin` |
+| `--password-stdin` | flag | off | with `--username` | Read the password from the first line of standard input. The line ending is removed; spaces are kept. A terminal is refused, because typing would echo the password | `--password-stdin < ~/.forge-pass` |
+| `--totp` | string, 6 digits | none | no | One-time code from your authenticator app, for an account with MFA. Needs `--password-stdin`. Not with `--totp-stdin` | `--totp 123456` |
+| `--totp-stdin` | flag | off | no | Read the one-time code from the second line of standard input. Needs `--password-stdin` | `--totp-stdin` |
 
 :::caution
 With `--device`, check that the code in the console matches the code in your
@@ -68,7 +86,23 @@ forge auth login --device
 
 # Sign in to a context other than the current one
 forge -C prod auth login
+
+# Sign in from a script: the password comes from a file only you can read
+forge auth login --username admin --password-stdin < ~/.forge-pass
+
+# The same with a secret manager, for an account with an authenticator app
+printf '%s\n%s\n' "$(secret-tool lookup forge password)" "$(oathtool --totp -b "$SEED")" \
+  | forge --non-interactive auth login --username admin --password-stdin --totp-stdin
 ```
+
+:::caution
+Never put the password in an argument or an environment variable: other
+users on the machine can read process arguments, and shells keep history.
+Pipe it from a file with mode `0600` or a secret manager. For long-running
+automation, sign in once, then create an API key with
+[`forge api-keys create`](/docs/reference/cli/api-keys/#forge-api-keys-create) and use it as
+`FORGE_TOKEN`.
+:::
 
 **Output**
 
@@ -89,12 +123,41 @@ server's workspace id. When the context already recorded a different one, the
 CLI discards the new login and exits `7` (`instance_mismatch`): the URL now
 points at a different deployment.
 
+With `--password-stdin`, the output is the same. Captured on a local
+development server (table output, the default on a terminal; MFA is off on
+that server, so the session counts as verified):
+
+```text
+$ forge auth login --username admin --password-stdin < ~/.forge-pass
+Signed in to `devlocal` as admin (token kept in the OS credential store).
+context      devlocal
+instance_id  01900000-0000-7000-8000-000000000001
+mfa          yes
+user         admin
+```
+
+A wrong password, and the refusal after repeated failures:
+
+```text
+$ echo "wrong" | forge auth login --username admin --password-stdin
+error: invalid email or password [invalid_credentials]
+$ forge auth login --username admin --password-stdin < ~/.forge-pass
+error: after failed sign-ins the server asks for an image CAPTCHA, which needs a person: sign in with `forge auth login` (browser) or `--device`, or wait 15 minutes [captcha_required]
+```
+
 Exit codes:
 
 - `0`: signed in.
-- `2`: no context, or `--non-interactive` is set. Interactive sign-in is
-  refused in scripts; use `FORGE_TOKEN` there.
-- `3`: the device sign-in was denied.
+- `2`: no context; `--non-interactive` without `--username`; no password on
+  standard input, or standard input is a terminal; a code that is not 6
+  digits; or the server sent a login challenge the CLI cannot solve.
+- `3`: the device sign-in was denied; the username or password is wrong
+  (`invalid_credentials`); the one-time code is wrong (`invalid_mfa`); or,
+  after failed sign-ins, the server asks for the image CAPTCHA
+  (`captcha_required`), which needs a person: use the browser or `--device`,
+  or wait 15 minutes.
+- `4`: the account is disabled, or it is a service account.
+- `5`: the account has MFA and no code was given (`mfa_required`).
 - `7`: the server is a different deployment than the context recorded
   (`instance_mismatch`).
 - `8`: the wait ran out.
@@ -362,3 +425,133 @@ Exit codes:
 
 **See also**: [`forge auth status`](#forge-auth-status),
 [Roles and access](/docs/guides/roles-and-access/).
+
+### forge auth sessions list
+
+Lists your own sessions on the server: each browser, app and CLI signed in as
+you, newest first. Uses `GET /api/v1/me/sessions`. Any signed-in user can
+list their own; nobody sees another user's sessions here. Terminal and exec
+sessions on nodes are a different thing: see
+[`forge sessions`](/docs/reference/cli/sessions/).
+
+**Synopsis**
+
+```text
+forge auth sessions list [OPTIONS]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
+| `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
+| `--all` | flag | off | no | Every row on one page (same as `--limit 0`). Cannot be combined with `--page` | `--all` |
+
+**Examples**
+
+```sh
+# Your sessions
+forge auth sessions list
+
+# Ids of every session but the one this CLI uses
+forge -o json auth sessions list | jq -r '.result[] | select(.current | not) | .id'
+```
+
+**Output**
+
+```text
+$ forge auth sessions list
+ID                                    KIND     CURRENT  IP          LAST SEEN            CREATED              EXPIRES              USER AGENT
+01900000-0000-7000-8000-0000000000c1  cli      true     192.0.2.10  2026-12-13 10:04:19  2026-12-13 08:30:02  2026-12-14 08:30:02  forge-cli/0.9.0
+01900000-0000-7000-8000-0000000000c2  browser  false    192.0.2.24  2026-12-12 17:40:55  2026-12-12 09:12:44  2026-12-13 21:12:44  Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0
+```
+
+```json
+$ forge -o json auth sessions list
+{
+  "result": [
+    {
+      "created_at": 1797150602000,
+      "current": true,
+      "expires_at": 1797237002000,
+      "id": "01900000-0000-7000-8000-0000000000c1",
+      "ip": "192.0.2.10",
+      "kind": "cli",
+      "last_seen": 1797156259000,
+      "user_agent": "forge-cli/0.9.0"
+    }
+  ],
+  "schema": "forge.cli/v1"
+}
+```
+
+`current` is `true` for the session this CLI is using. Times are in epoch
+milliseconds. `ip` and `user_agent` are what the server saw when the session
+was last used, and can be `null`. The ids are not tokens: knowing one does not
+let anyone use the session. Shape from the API types; not captured on a live
+system.
+
+Exit codes: `0` success; `3` not signed in; `9` server unreachable.
+
+**See also**: [`forge auth sessions revoke`](#forge-auth-sessions-revoke),
+[`forge auth logout`](#forge-auth-logout).
+
+### forge auth sessions revoke
+
+Signs one of your sessions out, for example a browser on a machine you no
+longer use. Uses `DELETE /api/v1/me/sessions/{id}`. You can give the full id
+or a prefix that matches one session only. Asks first unless you pass
+`--yes`; when the session is the one this CLI uses, the prompt says so, and
+you are signed out. Audited as `session.revoke`.
+
+**Synopsis**
+
+```text
+forge auth sessions revoke [OPTIONS] <ID>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<id>` | session id, or a unique prefix of one | — | yes | The session to sign out, from [`forge auth sessions list`](#forge-auth-sessions-list) | `01900000-0000-7000-8000-0000000000c2` |
+| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
+
+**Examples**
+
+```sh
+# Sign out a browser session, with a prompt
+forge auth sessions revoke 01900000-0000-7000-8000-0000000000c2
+
+# Sign out every other session
+forge -o json auth sessions list \
+  | jq -r '.result[] | select(.current | not) | .id' \
+  | xargs -n1 forge auth sessions revoke --yes
+```
+
+**Output**
+
+```text
+$ forge auth sessions revoke 01900000-0000-7000-8000-0000000000c2
+Sign out the session 01900000-0000-7000-8000-0000000000c2? [y/N] y
+revoked  01900000-0000-7000-8000-0000000000c2
+```
+
+```json
+$ forge -o json auth sessions revoke 01900000-0000-7000-8000-0000000000c2 --yes
+{
+  "result": { "revoked": "01900000-0000-7000-8000-0000000000c2" },
+  "schema": "forge.cli/v1"
+}
+```
+
+Shape from the CLI source; not captured on a live system.
+
+Exit codes: `0` signed out; `1` you did not confirm; `2` the prefix matches
+more than one session (`ambiguous`), or `--yes` is missing without a
+terminal; `3` not signed in; `6` no session of yours has that id; `9` server
+unreachable.
+
+**See also**: [`forge auth sessions list`](#forge-auth-sessions-list),
+[`forge auth logout`](#forge-auth-logout).

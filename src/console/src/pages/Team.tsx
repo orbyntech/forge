@@ -1,0 +1,110 @@
+// Team & access (design/plans/mockups/team.html): members, the Access
+// dashboard (users, groups and custom roles on every resource), the built-in
+// role matrix, and service accounts. Invitations are not built: users are
+// created with a password. `/members` and `/access` redirect here.
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Bot, KeyRound, Shield, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { useState } from "react";
+
+import { useMyCapabilities } from "../api/access";
+import { useUsers } from "../api/hooks";
+import { loginOf } from "../api/users";
+import type { TeamTab } from "../app/router";
+import { useCrumbs } from "../app/crumbs";
+import { AccessDashboard, type AccessView } from "../components/access/Dashboard";
+import { ServiceAccountsPanel } from "../components/settings/SettingsSections";
+import { MembersTab } from "../components/team/MembersTab";
+import { RolesTab } from "../components/team/RolesTab";
+import { AddUserDrawer, GrantRoleDrawer } from "../components/team/UserDrawers";
+import { Skeleton } from "../components/ui";
+import { Hint, PageHead, TabBar } from "../components/ui/forge";
+
+type Dialog = { kind: "add" } | { kind: "grant"; login?: string };
+
+export function Team() {
+  const search = useSearch({ from: "/team" });
+  const navigate = useNavigate();
+  const go = (s: { tab: TeamTab; view?: AccessView; id?: string }) => void navigate({ to: "/team", search: s, replace: true });
+  const capsQ = useMyCapabilities();
+  // The page opens with users_manage or access_manage, but the user list
+  // (GET /users) needs users_manage: without it Members is hidden and the
+  // page starts on Access.
+  const canUsers = capsQ.data?.users_manage === true;
+  const capsLoading = capsQ.isPending;
+  const requested: TeamTab = search.tab ?? "members";
+  const tab: TeamTab = requested === "members" && !canUsers && !capsLoading ? "access" : requested;
+  const users = useUsers(canUsers);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  useCrumbs([{ label: "Team & access" }]);
+
+  const logins = (users.data ?? []).map(loginOf);
+  const addUser = canUsers ? () => setDialog({ kind: "add" }) : undefined;
+
+  return (
+    <>
+      <PageHead
+        title="Team & access"
+        sub="People, groups, roles and service accounts, with a role per project, environment or cluster."
+        info={
+          <>
+            <p>
+              <b>Members</b> sign in with a password or single sign-on. A <b>role</b> grants a set of actions on a scope and everything below it.
+            </p>
+            <p>Built-in roles are granted from Members; custom roles and groups live under Access. Every change is checked by Cedar on the server and audited.</p>
+          </>
+        }
+        actions={
+          <>
+            {canUsers && (
+              <button type="button" className="btn" onClick={() => setDialog({ kind: "add" })}>
+                <UserPlus className="i" />
+                Add user
+              </button>
+            )}
+            <button type="button" className="btn pri" onClick={() => setDialog({ kind: "grant" })}>
+              <KeyRound className="i" />
+              Grant role
+            </button>
+          </>
+        }
+      />
+
+      <TabBar
+        label="Team sections"
+        value={tab}
+        onChange={(t) => go({ tab: t })}
+        tabs={[
+          ...(canUsers || capsLoading ? [{ id: "members" as const, label: "Members", icon: <Users className="i" />, count: users.data?.length }] : []),
+          { id: "access", label: "Access", icon: <ShieldCheck className="i" /> },
+          { id: "roles", label: "Roles", icon: <Shield className="i" /> },
+          { id: "accounts", label: "Service accounts", icon: <Bot className="i" /> },
+        ]}
+      />
+
+      {tab === "members" && capsLoading && <Skeleton rows={6} />}
+      {tab === "members" && canUsers && <MembersTab canManage onAdd={addUser} onGrant={(login) => setDialog({ kind: "grant", login })} onAccess={(id) => go({ tab: "access", view: "users", id })} />}
+      {tab === "access" && <AccessDashboard view={search.view ?? "users"} id={search.id} onSelect={(view, id) => go({ tab: "access", view, id })} onAddUser={addUser} />}
+      {tab === "roles" && <RolesTab />}
+      {tab === "accounts" && (
+        <div className="col">
+          <Hint>
+            Service accounts own API keys for CI and scripts, so a key keeps working when a person leaves. Your own keys are on your{" "}
+            <Link to="/profile/$section" params={{ section: "tokens" }}>
+              profile
+            </Link>
+            .
+          </Hint>
+          <ServiceAccountsPanel />
+        </div>
+      )}
+
+      {dialog?.kind === "add" && (
+        <AddUserDrawer
+          onClose={() => setDialog(null)}
+          onCreated={(login) => setDialog({ kind: "grant", login })}
+        />
+      )}
+      {dialog?.kind === "grant" && <GrantRoleDrawer login={dialog.login} logins={logins} onClose={() => setDialog(null)} />}
+    </>
+  );
+}

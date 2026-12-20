@@ -1,9 +1,12 @@
-import { BellOff, ChevronRight, Loader2, Send } from "lucide-react";
+import { BellOff, Loader2, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
 
-import { DELIVERY_LIMIT, DELIVERY_STATUSES, type Delivery, type DeliveryFilter, type DeliveryStatus, type RecipientSkip, deliveryOpen, useChannels, useDeliveries, useDelivery } from "../../api/notifications";
-import { Badge, CopyIcon, Drawer, Empty, ErrorNote, IconButton, Mono, Panel, Select, Skeleton, Table, Td, ago, duration, short, time, rowOpen } from "../ui";
-import { DeliveryBadge, attemptText, errorHelp, eventLabel, lastResult } from "./parts";
+import { DELIVERY_LIMIT, type Delivery, type RecipientSkip, deliveryOpen, useDeliveries, useDelivery, useRetryDelivery } from "../../api/notifications";
+import { errorText, useToast } from "../../app/toast";
+import { Badge, CopyIcon, Drawer, ErrorNote, Mono, Skeleton, Table, Td, ago, duration, short, time } from "../ui";
+import { type Column, DataTable } from "../ui/datatable";
+import { FEmpty } from "../ui/forge";
+import { CHANNEL_ROLE_HINT, DeliveryBadge, attemptText, errorHelp, eventLabel, lastResult, useNotificationRights } from "./parts";
 
 const recipientCount = (n: number) => `${n} ${n === 1 ? "recipient" : "recipients"}`;
 const SKIP_LABEL: Record<RecipientSkip, string> = { no_email: "no email", no_access: "no access", disabled: "disabled", too_many: "over the limit" };
@@ -12,104 +15,96 @@ const alarmText = (d: Pick<Delivery, "event" | "alarm_id" | "alarm_title">) => (
 
 /** Delivery history: every message a policy sent (or tried to send) to a channel, newest first. */
 export function DeliveriesTab({ onOpenAlarm, onOpenSilence }: { onOpenAlarm: (id: string) => void; onOpenSilence: (id: string) => void }) {
-  const [filter, setFilter] = useState<DeliveryFilter>({});
   const [open, setOpen] = useState<string | null>(null);
-  const q = useDeliveries(filter);
-  const channels = useChannels();
+  const q = useDeliveries({});
   const list = q.data ?? [];
-  const filtered = !!filter.status || !!filter.channel;
+  const columns: Column<Delivery>[] = [
+    { id: "when", header: "When", sort: (d) => -d.created_at, cell: (d) => <span className="sm" title={time(d.created_at)}>{ago(d.created_at)}</span> },
+    {
+      id: "alarm",
+      header: "Alarm",
+      sort: (d) => alarmText(d),
+      cell: (d) =>
+        d.alarm_id ? (
+          <button
+            type="button"
+            className="linkbtn trunc"
+            style={{ maxWidth: 260 }}
+            title={alarmText(d)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenAlarm(d.alarm_id ?? "");
+            }}
+          >
+            {alarmText(d)}
+          </button>
+        ) : (
+          <span className="muted">{alarmText(d)}</span>
+        ),
+    },
+    { id: "event", header: "Event", cell: (d) => <span className="badge b-line">{eventLabel(d)}</span> },
+    {
+      id: "channel",
+      header: "Channel",
+      sort: (d) => d.channel_name ?? d.channel_id,
+      cell: (d) => (
+        <span className="trunc" style={{ display: "block", maxWidth: 200 }} title={d.channel_name ?? d.channel_id}>
+          {d.channel_name ?? short(d.channel_id)}
+          {d.recipients && <span className="xs muted"> · {recipientCount(d.recipients.count)}</span>}
+        </span>
+      ),
+    },
+    { id: "policy", header: "Policy", hidden: true, cell: (d) => d.policy_name ?? (d.policy_id ? short(d.policy_id) : "—") },
+    {
+      id: "status",
+      header: "Status",
+      sort: (d) => d.status,
+      cell: (d) => (
+        <span className="row" style={{ gap: 4 }}>
+          <DeliveryBadge status={d.status} />
+          {d.silence_id && <SilenceLink id={d.silence_id} after={d.after_silence} onOpen={onOpenSilence} />}
+        </span>
+      ),
+    },
+    { id: "attempts", header: "Attempts", right: true, sort: (d) => d.attempts, cell: (d) => <span className="mono xs">{d.attempts}</span> },
+    {
+      id: "error",
+      header: "Last error",
+      cell: (d) => (
+        <span className="mono xs trunc" style={{ display: "block", maxWidth: 220 }} title={d.status === "cancelled" || d.status === "suppressed" ? d.detail : errorHelp(d.last_error)}>
+          {(d.status === "cancelled" || d.status === "suppressed") && d.detail ? <span className="muted">{d.detail}</span> : lastResult(d)}
+        </span>
+      ),
+    },
+  ];
 
   return (
-    <Panel
-      title="Delivery history"
-      description="Each message to a channel with its attempts. Final deliveries are kept for 30 days."
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          {q.isFetching && !q.isLoading && <Loader2 className="size-3.5 animate-spin text-faint" aria-label="Refreshing" />}
-          <Select aria-label="Status" className="w-36" value={filter.status ?? ""} onChange={(e) => setFilter((f) => ({ ...f, status: (e.target.value || undefined) as DeliveryStatus | undefined }))}>
-            <option value="">All statuses</option>
-            {DELIVERY_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </Select>
-          <Select aria-label="Channel" className="w-44" value={filter.channel ?? ""} onChange={(e) => setFilter((f) => ({ ...f, channel: e.target.value || undefined }))}>
-            <option value="">All channels</option>
-            {(channels.data ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      }
-    >
-      {q.isLoading ? (
-        <Skeleton rows={4} />
-      ) : q.isError ? (
-        <ErrorNote error={q.error} />
-      ) : list.length === 0 ? (
-        <Empty icon={<Send className="size-5" />} title={filtered ? "No deliveries match these filters" : "Nothing has been sent yet"}>
-          {filtered ? "Change the status or channel filter to see more." : "When an alarm matches a policy, each message to a channel is recorded here with its attempts. Add a channel and a policy to start sending."}
-        </Empty>
-      ) : (
-        <>
-          <Table head={["Time", "Event", "Alarm", "Channel", "Policy", "Status", "Attempts", "Last error", ""]}>
-            {list.map((d) => (
-              <tr key={d.id} {...rowOpen(() => setOpen(d.id), "cursor-pointer hover:bg-panel-2")}>
-                <Td className="text-xs whitespace-nowrap text-muted" title={time(d.created_at)}>
-                  {ago(d.created_at)}
-                </Td>
-                <Td className="whitespace-nowrap">{eventLabel(d)}</Td>
-                <Td className="max-w-[240px] truncate" title={alarmText(d)}>
-                  {d.alarm_id ? (
-                    <button
-                      type="button"
-                      className="max-w-full truncate rounded font-medium hover:text-accent hover:underline"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenAlarm(d.alarm_id ?? "");
-                      }}
-                    >
-                      {alarmText(d)}
-                    </button>
-                  ) : (
-                    <span className="text-muted">{alarmText(d)}</span>
-                  )}
-                </Td>
-                <Td className="max-w-[180px] truncate" title={d.channel_name ?? d.channel_id}>
-                  {d.channel_name ?? short(d.channel_id)}
-                  {d.recipients && <span className="text-xs text-muted"> · {recipientCount(d.recipients.count)}</span>}
-                </Td>
-                <Td className="max-w-[180px] truncate" title={d.policy_name ?? d.policy_id}>
-                  {d.policy_name ?? (d.policy_id ? short(d.policy_id) : "—")}
-                </Td>
-                <Td className="whitespace-nowrap">
-                  <DeliveryBadge status={d.status} />
-                  {d.silence_id && <SilenceLink id={d.silence_id} after={d.after_silence} onOpen={onOpenSilence} />}
-                </Td>
-                <Td className="font-mono text-2xs tabular-nums">{d.attempts}</Td>
-                <Td className="max-w-[200px] truncate font-mono text-2xs" title={d.status === "cancelled" || d.status === "suppressed" ? d.detail : errorHelp(d.last_error)}>
-                  {(d.status === "cancelled" || d.status === "suppressed") && d.detail ? <span className="font-sans text-xs text-muted">{d.detail}</span> : lastResult(d)}
-                </Td>
-                <Td className="text-right">
-                  <IconButton
-                    label="Details"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpen(d.id);
-                    }}
-                  >
-                    <ChevronRight className="size-4" />
-                  </IconButton>
-                </Td>
-              </tr>
-            ))}
-          </Table>
-          {list.length >= DELIVERY_LIMIT && <p className="border-t border-line px-4 py-2 text-xs text-faint">Showing the newest {DELIVERY_LIMIT}. Filter by status or channel to find older ones.</p>}
-        </>
-      )}
+    <>
+      <DataTable
+        rows={list}
+        rowKey={(d) => d.id}
+        columns={columns}
+        noun="deliveries"
+        storageKey="alert-deliveries"
+        sort="-when"
+        loading={q.isLoading}
+        error={q.error}
+        text={(d) => `${alarmText(d)} ${d.channel_name ?? ""} ${d.policy_name ?? ""} ${d.id}`}
+        placeholder="Search alarm, channel, policy…"
+        quick={{ get: (d) => d.status, tone: (s) => (s === "sent" ? "ok" : s === "failed" ? "bad" : s === "pending" || s === "sending" ? "warn" : "") }}
+        facets={[
+          { label: "Channel", get: (d) => d.channel_name ?? short(d.channel_id) },
+          { label: "Event", get: (d) => eventLabel(d) },
+          { label: "Policy", get: (d) => d.policy_name ?? null },
+        ]}
+        onRow={(d) => setOpen(d.id)}
+        empty={
+          <FEmpty icon={<Send className="i" />} title="Nothing has been sent yet">
+            When an alarm matches a policy, each message to a channel is recorded here with its attempts. Add a channel and a policy to start sending.
+          </FEmpty>
+        }
+      />
+      {list.length >= DELIVERY_LIMIT && <p className="xs faint mt">Showing the newest {DELIVERY_LIMIT}; final deliveries are kept for 30 days.</p>}
       {open && (
         <DeliveryDrawer
           key={open}
@@ -125,7 +120,27 @@ export function DeliveriesTab({ onOpenAlarm, onOpenSilence }: { onOpenAlarm: (id
           }}
         />
       )}
-    </Panel>
+    </>
+  );
+}
+
+/** Retry for a failed delivery: re-queues it; the dispatch loop sends it within seconds. */
+function RetryDelivery({ d }: { d: Pick<Delivery, "id" | "status"> }) {
+  const retry = useRetryDelivery();
+  const toast = useToast();
+  const can = useNotificationRights().channels;
+  if (d.status !== "failed") return null;
+  return (
+    <button
+      type="button"
+      className="btn pri"
+      disabled={!can || retry.isPending}
+      title={can ? "Send this message again" : CHANNEL_ROLE_HINT}
+      onClick={() => retry.mutate(d.id, { onSuccess: () => toast("Retry queued"), onError: (e) => toast(errorText(e), "error") })}
+    >
+      {retry.isPending ? <Loader2 className="i animate-spin" /> : <RotateCcw className="i" />}
+      Retry
+    </button>
   );
 }
 
@@ -133,7 +148,7 @@ function DeliveryDrawer({ id, onClose, onOpenAlarm, onOpenSilence }: { id: strin
   const q = useDelivery(id);
   const d = q.data;
   return (
-    <Drawer open onOpenChange={(o) => !o && onClose()} title="Delivery" wide>
+    <Drawer open onOpenChange={(o) => !o && onClose()} title="Delivery" wide footer={d && d.status === "failed" ? <RetryDelivery d={d} /> : undefined}>
       {q.isLoading ? (
         <Skeleton rows={4} />
       ) : q.isError || !d ? (

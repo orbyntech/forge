@@ -1,38 +1,39 @@
 import {
-  AppWindow,
-  BellRing,
+  Activity,
+  Bell,
+  Box,
+  Boxes,
   Cable,
   CircleArrowUp,
-  Boxes,
   ClipboardCheck,
   Container,
+  Folder,
   FolderLock,
+  Globe,
   KeyRound,
-  Logs,
-  ShieldCheck,
   LayoutDashboard,
+  LayoutGrid,
+  LayoutTemplate,
+  Logs,
   type LucideIcon,
   Network,
   PackageCheck,
   PlugZap,
-  ScrollText,
   Server,
   ServerCog,
   Settings,
-  Siren,
+  ShieldCheck,
   SquareTerminal,
   Store,
-  UserCog,
   UserRound,
   Users,
   Waypoints,
-  Workflow,
 } from "lucide-react";
 
 import type { Capability, ConsoleCapabilities } from "../api/access";
 import type { NavBadgeKey } from "../api/navBadges";
 
-export type NavTag = "new" | "beta";
+type NavTag = "new" | "beta";
 
 export interface NavItem {
   to: string;
@@ -50,10 +51,12 @@ export interface NavItem {
   badge?: NavBadgeKey;
   /** A small static label, e.g. `new` for a recently added page. */
   tag?: NavTag;
+  /** Left out of the command palette: an old path that only redirects to a listed page. */
+  redirect?: true;
 }
 
 /** A collapsible group. Children are items or (one level deeper) sub-groups: group → sub-group → item. */
-export interface NavGroup {
+interface NavGroup {
   /** Stable id, used to remember the expanded state. */
   id: string;
   label: string;
@@ -61,7 +64,7 @@ export interface NavGroup {
   children: NavEntry[];
 }
 
-export type NavEntry = NavItem | NavGroup;
+type NavEntry = NavItem | NavGroup;
 
 /** A headed block of top-level entries (WORKLOADS, OPERATIONS, ...). No heading: shown first, unlabelled. */
 export interface NavSection {
@@ -76,18 +79,25 @@ export const isGroup = (e: NavEntry): e is NavGroup => "children" in e;
 const ACCESS_ADMIN: Capability[] = ["users_manage", "access_manage"];
 
 /**
- * Fleet navigation: headed sections of links and collapsible groups. Nest at
- * most two group levels. A group is only used for two or more pages; after
- * capability filtering a group left with one page renders as that page.
- * Every route stays reachable; routes are never renamed here.
+ * Fleet navigation, as in the console redesign (design/plans/mockups): flat
+ * headed sections. Every route stays reachable; pages the mockups fold into
+ * others (DNS, terminal, tunnels, plugins) keep an entry in the closest section.
  */
 export const NAV_SECTIONS: NavSection[] = [
-  { id: "home", entries: [{ to: "/", label: "Overview", icon: LayoutDashboard }] },
+  {
+    id: "home",
+    entries: [
+      { to: "/", label: "Overview", icon: LayoutDashboard },
+      { to: "/apps", label: "Applications", icon: LayoutGrid, cap: "fleet_view" },
+    ],
+  },
   {
     id: "workloads",
     heading: "Workloads",
     entries: [
-      { to: "/projects", label: "Projects", icon: AppWindow, cap: "fleet_view", badge: "projects" },
+      { to: "/projects", label: "Projects", icon: Folder, cap: "fleet_view", badge: "projects" },
+      { to: "/services", label: "Services", icon: Box, cap: "fleet_view" },
+      { to: "/templates", label: "Templates", icon: LayoutTemplate, cap: "package_install" },
     ],
   },
   {
@@ -96,64 +106,39 @@ export const NAV_SECTIONS: NavSection[] = [
     entries: [
       { to: "/clusters", label: "Clusters", icon: ServerCog, cap: "fleet_view" },
       { to: "/nodes", label: "Nodes", icon: Server, cap: "fleet_view", badge: "nodes" },
-      {
-        id: "network",
-        label: "Network",
-        icon: Network,
-        children: [
-          { to: "/dns", label: "DNS", icon: Network, cap: "fleet_view" },
-          { to: "/ingress", label: "Ingress", icon: Waypoints, cap: "fleet_view" },
-          { to: "/terminal", label: "Terminal", icon: SquareTerminal, cap: "terminal" },
-        ],
-      },
+      { to: "/networks", label: "Networks", icon: Network, cap: "fleet_view" },
+      { to: "/docker", label: "Docker", icon: Container, cap: "fleet_view" },
+      { to: "/terminal", label: "Terminal", icon: SquareTerminal, cap: "terminal" },
     ],
   },
   {
-    id: "operations",
-    heading: "Operations",
+    id: "traffic",
+    heading: "Traffic",
     entries: [
-      { to: "/alerts", label: "Alerts", icon: Siren, cap: "alerts_view", badge: "alerts" },
-      { to: "/logs", label: "Logs", icon: Logs, cap: "fleet_view", tag: "new" },
-      { to: "/jobs", label: "Jobs", icon: Workflow, cap: "fleet_view", badge: "jobs" },
-      { to: "/audit", label: "Audit log", icon: ScrollText, cap: "audit_view" },
+      { to: "/ingress", label: "Ingress", icon: Globe, cap: "fleet_view" },
+      { to: "/dns", label: "DNS", icon: Waypoints, cap: "fleet_view" },
     ],
   },
   {
-    id: "packages",
-    heading: "Packages",
+    id: "observe",
+    heading: "Observe",
     entries: [
-      { to: "/app-store", label: "App Store", icon: Store, cap: "package_install" },
-      { to: "/apps-installed", label: "Installed", icon: PackageCheck, cap: "fleet_view" },
-      { to: "/apps-updates", label: "Updates", icon: BellRing, cap: "software_updates", badge: "updates" },
+      { to: "/logs", label: "Logs", icon: Logs, cap: "fleet_view" },
+      { to: "/alerts", label: "Alerts", icon: Bell, cap: "alerts_view", badge: "alerts" },
+      { to: "/jobs", label: "Jobs", icon: Activity, cap: "fleet_view", badge: "jobs" },
+      { to: "/audit", label: "Audit log", icon: ShieldCheck, cap: "audit_view" },
     ],
   },
   {
     id: "admin",
     heading: "Admin",
     entries: [
+      { to: "/team", label: "Team & access", icon: Users, cap: ACCESS_ADMIN },
+      { to: "/secrets", label: "Secrets & registries", icon: KeyRound, cap: ["vault", "platform_settings"] },
       { to: "/approvals", label: "Approvals", icon: ClipboardCheck, badge: "approvals" },
-      {
-        id: "admin.access",
-        label: "Access",
-        icon: UserCog,
-        children: [
-          { to: "/sftp-access", label: "SFTP access", icon: FolderLock, cap: "sftp_access" },
-          { to: "/admin/tunnels", label: "Tunnels", icon: Cable, cap: "tunnels" },
-        ],
-      },
-      {
-        id: "admin.accessControl",
-        label: "Access Control",
-        icon: ShieldCheck,
-        children: [
-          { to: "/access", label: "Access", icon: ShieldCheck, cap: ACCESS_ADMIN },
-          { to: "/members", label: "Members", icon: Users, cap: "users_manage" },
-        ],
-      },
-      { to: "/vault", label: "Credential vault", icon: KeyRound, cap: "vault" },
-      { to: "/admin/updates", label: "Forge updates", icon: CircleArrowUp, cap: "forge_updates", badge: "forge" },
+      { to: "/admin/tunnels", label: "Tunnels & SFTP", icon: Cable, cap: ["tunnels", "sftp_access"] },
+      { to: "/admin/updates", label: "Updates", icon: CircleArrowUp, cap: ["forge_updates", "software_updates"], badge: "forge" },
       { to: "/plugins", label: "Plugins", icon: PlugZap, cap: "plugins" },
-      { to: "/profile", label: "Profile", icon: UserRound },
       { to: "/settings", label: "Settings", icon: Settings, cap: "platform_settings" },
     ],
   },
@@ -197,19 +182,8 @@ export function gateOf(path: string): Capability | Capability[] | undefined {
 }
 
 /** Every item with the labels of the groups it sits in (for the palette and the header). */
-export function flatItems(entries: NavEntry[] = NAV, trail: string[] = []): (NavItem & { trail: string[] })[] {
+function flatItems(entries: NavEntry[] = NAV, trail: string[] = []): (NavItem & { trail: string[] })[] {
   return entries.flatMap((e) => (isGroup(e) ? flatItems(e.children, [...trail, e.label]) : [{ ...e, trail }]));
-}
-
-/** Ids of the groups that contain `to` (outermost first). */
-export function ancestorsOf(match: (to: string) => boolean, entries: NavEntry[] = NAV): string[] {
-  for (const e of entries) {
-    if (!isGroup(e)) continue;
-    if (e.children.some((c) => !isGroup(c) && match(c.to))) return [e.id];
-    const inner = ancestorsOf(match, e.children);
-    if (inner.length) return [e.id, ...inner];
-  }
-  return [];
 }
 
 /**
@@ -217,8 +191,24 @@ export function ancestorsOf(match: (to: string) => boolean, entries: NavEntry[] 
  * from the sidebar. Listed so they keep their capability gate and header title.
  */
 const UNLISTED_ITEMS: NavItem[] = [
-  { to: "/services", label: "Services", icon: Boxes, cap: "fleet_view" },
-  { to: "/stacks", label: "Stacks", icon: Container, cap: "fleet_view" },
+  { to: "/stacks", label: "Stacks", icon: Boxes, cap: "fleet_view" },
+  { to: "/app-store", label: "App Store", icon: Store, cap: "package_install" },
+  { to: "/apps-installed", label: "Installed", icon: PackageCheck, cap: "fleet_view" },
+  { to: "/apps-updates", label: "Package updates", icon: CircleArrowUp, cap: "software_updates" },
+  { to: "/access", label: "Access control", icon: ShieldCheck, cap: ACCESS_ADMIN, redirect: true },
+  { to: "/members", label: "Members", icon: Users, cap: "users_manage", redirect: true },
+  { to: "/vault", label: "Credential vault", icon: KeyRound, cap: "vault", redirect: true },
+  { to: "/sftp-access", label: "SFTP access", icon: FolderLock, cap: "sftp_access" },
+  { to: "/profile", label: "Profile", icon: UserRound },
 ];
 
 export const ALL_ITEMS: NavItem[] = [...flatItems(), ...UNLISTED_ITEMS];
+
+/**
+ * What the command palette lists under Pages: the sidebar plus the pages
+ * reached only from other pages (so e.g. Package updates can be found), less
+ * the old paths that just redirect.
+ */
+export function paletteItems(): (NavItem & { trail: string[] })[] {
+  return [...flatItems(), ...UNLISTED_ITEMS.filter((i) => !i.redirect).map((i) => ({ ...i, trail: [] }))];
+}

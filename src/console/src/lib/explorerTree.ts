@@ -1,22 +1,21 @@
 /**
- * Pure tree logic for the Service Explorer (issue #74): build the
- * Service → Environment → Service hierarchy from the flat API lists,
- * filter it while keeping ancestry, and flatten the visible rows for
- * keyboard navigation. No React, no I/O.
+ * Pure tree logic for the workload pages: build the
+ * Project → Environment → Service hierarchy from the flat API lists,
+ * with health and rollout rolled up. No React, no I/O.
  */
 import type { Project, Service, ServiceInstance, Environment, Server } from "../api/types";
 import { RUNNING_STATES, liveState, type LiveState } from "../components/InstanceState";
 
 /** Running state of a service or placement, kept apart from rollout state. */
-export type RunHealth = "ok" | "warn" | "bad" | "stopped" | "unknown";
+type RunHealth = "ok" | "warn" | "bad" | "stopped" | "unknown";
 /** Health-check status of one placement, from `GET /services/health-summary`. */
 export type CheckStatus = "healthy" | "degraded" | "unhealthy" | "unknown";
 /** `serviceId → serverId → status`. */
 export type HealthMap = ReadonlyMap<string, ReadonlyMap<string, CheckStatus>>;
 /** Rollout state: whether a deploy is in flight or failed. Never merged into `RunHealth`. */
-export type Rollout = "idle" | "deploying" | "failed";
+type Rollout = "idle" | "deploying" | "failed";
 
-export interface TreePlacement {
+interface TreePlacement {
   key: string;
   serverId: string;
   nodeName: string;
@@ -60,16 +59,15 @@ export interface TreeProject {
   envs: TreeEnv[];
   health: RunHealth;
 }
-export type TreeNode = TreeProject | TreeEnv | TreeService;
 
-export const UNASSIGNED_KEY = "project:unassigned";
+const UNASSIGNED_KEY = "project:unassigned";
 
 /**
  * One dot per placement. A stopped service is `stopped`, not a failure, even
  * though its checks fail; a failed unit is `bad`. While it runs, health checks
  * decide when they have evidence, otherwise the reported state.
  */
-export function placementHealth(i: ServiceInstance, check?: CheckStatus, live: LiveState = liveState(i, undefined)): RunHealth {
+function placementHealth(i: ServiceInstance, check?: CheckStatus, live: LiveState = liveState(i, undefined)): RunHealth {
   if (live.kind === "stopped" || live.kind === "not-deployed") return "stopped";
   if (live.kind === "failed") return "bad";
   if (live.kind === "node-offline") return "unknown";
@@ -81,14 +79,14 @@ export function placementHealth(i: ServiceInstance, check?: CheckStatus, live: L
   return "unknown";
 }
 
-export function placementRollout(i: ServiceInstance): Rollout {
+function placementRollout(i: ServiceInstance): Rollout {
   if (i.status === "failed") return "failed";
   if (i.status.endsWith("ing")) return "deploying";
   return "idle";
 }
 
 /** Worst child wins; no children is `unknown`. */
-export function rollupHealth(hs: RunHealth[]): RunHealth {
+function rollupHealth(hs: RunHealth[]): RunHealth {
   if (hs.includes("bad")) return "bad";
   if (hs.includes("warn")) return "warn";
   if (hs.length > 0 && hs.every((h) => h === "ok")) return "ok";
@@ -150,101 +148,4 @@ export function buildTree(projects: Project[], environments: Environment[], serv
   const tree = projects.map((g) => mk(g.id, `project:${g.id}`, g.name, g.description)).sort(byName);
   if (envsByProject.has(null)) tree.push(mk(null, UNASSIGNED_KEY, "Unassigned", "Environments without a project"));
   return tree;
-}
-
-export type HealthFilter = "all" | "unhealthy" | "deploying";
-
-export interface TreeFilter {
-  query: string;
-  health: HealthFilter;
-  runtime: string;
-  cluster: string;
-}
-
-export const EMPTY_FILTER: TreeFilter = { query: "", health: "all", runtime: "", cluster: "" };
-
-function serviceMatchesFilters(s: TreeService, f: TreeFilter, env: TreeEnv): boolean {
-  if (f.runtime && s.runtime !== f.runtime) return false;
-  if (f.cluster && env.clusterId !== f.cluster) return false;
-  if (f.health === "unhealthy" && s.health !== "bad" && s.health !== "warn" && s.rollout !== "failed") return false;
-  if (f.health === "deploying" && s.rollout !== "deploying") return false;
-  return true;
-}
-
-function serviceMatchesText(s: TreeService, q: string): boolean {
-  return s.name.toLowerCase().includes(q) || s.runtime.toLowerCase().includes(q) || s.placements.some((p) => p.nodeName.toLowerCase().includes(q));
-}
-
-export interface FilterResult {
-  tree: TreeProject[];
-  /** Keys to expand so every match is visible with its ancestors. */
-  expand: Set<string>;
-  serviceCount: number;
-}
-
-/**
- * Filter the tree without flattening it: a matching service keeps its
- * environment and project; a matching environment or project keeps
- * all of its descendants (that pass the attribute filters).
- */
-export function filterTree(tree: TreeProject[], f: TreeFilter): FilterResult {
-  const q = f.query.trim().toLowerCase();
-  const attrFilter = f.health !== "all" || !!f.runtime || !!f.cluster;
-  const expand = new Set<string>();
-  let serviceCount = 0;
-  const out: TreeProject[] = [];
-  for (const app of tree) {
-    const appHit = !!q && app.name.toLowerCase().includes(q);
-    const envs: TreeEnv[] = [];
-    for (const env of app.envs) {
-      if (f.cluster && env.clusterId !== f.cluster) continue;
-      const envHit = appHit || (!!q && env.name.toLowerCase().includes(q));
-      const services = env.services.filter((s) => serviceMatchesFilters(s, f, env) && (!q || envHit || serviceMatchesText(s, q)));
-      const keepEmptyEnv = !attrFilter && (!q || envHit);
-      if (services.length === 0 && !keepEmptyEnv) continue;
-      envs.push({ ...env, services });
-      serviceCount += services.length;
-      if (q || attrFilter) {
-        expand.add(app.key);
-        if (services.length) expand.add(env.key);
-      }
-    }
-    if (envs.length === 0 && !(!attrFilter && (!q || appHit))) continue;
-    out.push({ ...app, envs });
-  }
-  return { tree: out, expand, serviceCount };
-}
-
-export interface VisibleRow {
-  node: TreeNode;
-  depth: number;
-  parentKey: string | null;
-  hasChildren: boolean;
-}
-
-/** The rows shown for the current expansion, in display order. */
-export function flattenVisible(tree: TreeProject[], expanded: ReadonlySet<string>): VisibleRow[] {
-  const rows: VisibleRow[] = [];
-  for (const app of tree) {
-    rows.push({ node: app, depth: 0, parentKey: null, hasChildren: app.envs.length > 0 });
-    if (!expanded.has(app.key)) continue;
-    for (const env of app.envs) {
-      rows.push({ node: env, depth: 1, parentKey: app.key, hasChildren: env.services.length > 0 });
-      if (!expanded.has(env.key)) continue;
-      for (const s of env.services) rows.push({ node: s, depth: 2, parentKey: env.key, hasChildren: false });
-    }
-  }
-  return rows;
-}
-
-/** Find a node and its ancestor keys by key. */
-export function locate(tree: TreeProject[], key: string): { node: TreeNode; path: TreeNode[] } | null {
-  for (const app of tree) {
-    if (app.key === key) return { node: app, path: [app] };
-    for (const env of app.envs) {
-      if (env.key === key) return { node: env, path: [app, env] };
-      for (const s of env.services) if (s.key === key) return { node: s, path: [app, env, s] };
-    }
-  }
-  return null;
 }

@@ -12,7 +12,7 @@ or change its priority.
 ## Before you begin
 
 - Viewing a node needs the `view` action, which every role holds.
-- **Collect facts**, **Run checks** and the **Processes** panel need
+- **Collect facts**, **Run checks** and the **Task manager** need
   `server.manage` on the node (**Operator**, **Admin** or **Platform admin**).
   **Collect facts** also needs `job.create`.
 - Ending a process or changing its priority needs `process.manage` on the
@@ -25,17 +25,24 @@ or change its priority.
 ## Open a node
 
 Open **Nodes** and select the node; the **Cluster** filter narrows the list to
-one cluster. The node page has the tabs
-**Overview**, **Processes**, **Services**, **Packages**, **Docker**, **Files**,
-**SSH / Terminal**, **Credentials** (when you may manage it) and **Details**
-(identity, placement, agent commands, facts and recent jobs).
+one cluster. The header shows the node's OS, address, cluster with its mode,
+node group (its `group:` tag) and uptime, with **Terminal ▾** (pick an
+account, then a terminal opens in the bottom panel) and **Drain**. The tabs
+are **Overview**, **Networks**, **Services**, **Docker**, **Task manager**,
+**Packages**, **Files**, **Credentials** (when you may manage it) and
+**Settings**. Forge has no reboot action yet.
 
 ## Check system specs
 
 
-The **System** panel on the **Overview** tab shows the node's OS, kernel,
-architecture, CPUs, RAM, disk and agent version, plus its
-[tags](/docs/guides/tags/). These are the node's *facts*:
+The **Overview** tab starts with **CPU**, **Memory** and **Disk** tiles, each
+with a sparkline of the last 24 hours (the live window when analytics is
+off). The charts sit on the left; on the right, the **System** card shows the
+node's OS, kernel, CPUs, RAM, disk, agent version, Docker (the engine version
+when the Docker API endpoint is enabled), node group, labels
+([tags](/docs/guides/tags/)), interfaces and last heartbeat, and **Replicas
+here** lists the services placed on the node with their state there. These
+are the node's *facts*:
 
 - Forge asks the agent for them (`collect_facts`) when the node connects and
   then once a day. A failed attempt is retried after 10 minutes.
@@ -45,7 +52,7 @@ architecture, CPUs, RAM, disk and agent version, plus its
   one. A value taken from live telemetry says so in its tooltip.
 - SSH host keys and other large fields are not stored.
 
-To refresh facts now, open **Details** and select **Collect facts**. The node lists show the same specs, and
+To refresh facts now, open **Settings** and select **Collect facts**. The node lists show the same specs, and
 `GET /api/v1/servers` returns them in each node's `facts` field.
 
 ## Watch live metrics
@@ -55,7 +62,9 @@ cgroup limit when the agent runs in a container), swap, disk, network
 throughput, load and uptime. Heartbeats are long polls, so a node that nobody
 is looking at reports every 20 to 25 seconds. While the Overview is open, the
 control plane answers that node's heartbeats sooner, so the charts update at
-the refresh interval you pick (3, 5, 10 or 30 seconds, or paused).
+the refresh interval you pick (3, 5, 10 or 30 seconds, or paused). CPU and
+memory charts sit in the left column; network and disk/load charts follow
+below.
 
 The live view is kept **in memory** on the control plane (up to 3,600 samples
 per node, about an hour or two of live viewing) and is lost when Forge
@@ -72,7 +81,7 @@ node and minute, plus the ten processes that used the most CPU and the ten
 that used the most memory.
 
 1. Open the node and select **Overview**.
-2. Select **History** above the tiles.
+2. Select **History** above the charts.
 3. Pick a **Window**: **1 hour**, **24 hours**, **7 days** or **30 days**.
    Windows up to 48 hours show one point per minute; longer windows show one
    point per hour.
@@ -90,7 +99,7 @@ forge nodes report <node> --hours 168
 
 Per-minute rows are kept 7 days and hourly trends 365 days by default
 (`[analytics.retention]`). Platform administrators change this at runtime in
-**Administration → Settings → Analytics**; see
+**Admin → Settings → Analytics**; see
 [Configure analytics retention and limits](/docs/guides/analytics-settings/).
 
 ## Check storage
@@ -102,10 +111,13 @@ out. Volumes above 75 % turn amber, above 90 % red.
 
 ## Check connectivity between nodes
 
-In the **Inter-node connectivity** panel on the **Overview** tab,
-**Run checks** asks the node's agent to probe its peers: the other members of
-its cluster and the control-plane node (the control-plane node itself checks
-every node). Checks run *on the node*, so they show that node's own network
+The **Networks** tab lists the node's interfaces (with how many peers on each
+network answered the last check), then **Connectivity to other nodes**: every
+other node, nested by node group, with the networks both nodes share, the
+peer's address, status, latency and a trend. **Run checks** asks the node's
+agent to probe its peers: the other members of its cluster and the
+control-plane node (the control-plane node itself checks every node). Other
+nodes show `not probed`. Checks run *on the node*, so they show that node's own network
 path. Each peer gets ICMP ping; when `ping` is missing, not permitted or
 filtered, the agent measures a TCP connect instead: to the peer's SSH endpoint,
 or to the control plane's agent port. Results show reachability, average
@@ -125,23 +137,32 @@ workers *and* the control-plane node, which takes part in every cluster.
 
 ## Inspect processes
 
-The **Processes** tab, next to **Overview**, is an htop-like view of the
-node: per-CPU, memory and swap meters, and the top processes with PID, user,
-state, CPU%, MEM%, VIRT, RES, TIME+ and command.
+The **Task manager** tab shows a live badge and a **Refresh** interval
+(**1 s**, **2 s** (default), **5 s** or **Paused**; this browser remembers
+it), then a strip with CPU (and load average), memory, disk use, network
+throughput and the process count with uptime, each with a sparkline. Values
+update in place, so search, filters, sort and paging keep their state.
+
+**Processes** is a table nested by owner: **Forge & system (protected)**, one
+group per Forge service (container processes are matched through their
+`containerd-shim`, native daemons by their own Linux user), and **System**.
+Each group header shows its total CPU and memory; a child whose parent is in
+the same group is indented. Columns are Name (with the command line), PID,
+CPU, Memory, User and State; **Mem %**, **Virtual**, **CPU time** and **Nice**
+are in the **View** menu. Filter by state with the pills, or by **User** and
+**Owner** under **Filters**. Select a row for the process drawer: facts,
+resources, child processes, priority, signals and **End**.
+
+**Performance** shows per-core CPU, the CPU, memory (with swap) and network
+charts, and the disks. **Ports**, **Sessions** and **Startup** say that the
+agent does not report them yet. Neither does it report threads, disk I/O
+rates, open files, sockets, environment variables, CPU affinity or dumps,
+and processes cannot be suspended yet.
 
 It needs `server.manage` on the node because command lines can carry
-sensitive arguments.
-
-| Control | What it does |
-| --- | --- |
-| Column header | Sorts by that column. PID, CPU%, MEM%, RES, TIME+ and Command sort |
-| **Refresh interval** | **Live (2s)**, **5s** (default), **10s** or **30s**. This browser remembers your choice |
-| **Filter by name, command or user** | Case-insensitive substring match, run on the node |
-| Refresh button | Fetches a snapshot now |
-
-The panel polls only while it is open and the browser tab is visible. Each
-refresh sends a signed, read-only command to the agent. Refreshes are not
-audited; denials are.
+sensitive arguments. The tab polls only while it is open and the browser tab
+is visible. Each refresh sends a signed, read-only command to the agent.
+Refreshes are not audited; denials are.
 
 What the panel shows and offers depends on the node's OS:
 
@@ -156,14 +177,15 @@ What the panel shows and offers depends on the node's OS:
 
 ## End a process or change its priority
 
-Use the row menu in the **Processes** panel. The menu appears only when you
-hold `process.manage` on the node. The CLI equivalents are
+Use the row's **×** (End process or End task), its **⋯** menu or the process
+drawer on the **Task manager** tab. The actions appear only when you hold
+`process.manage` on the node; protected processes show `protected` instead. The CLI equivalents are
 [`forge nodes kill`](/docs/reference/cli/nodes/#forge-nodes-kill) and
 [`forge nodes priority`](/docs/reference/cli/nodes/#forge-nodes-priority).
 
-1. Open the node, then the **Details** tab, and find the process in the
-   **Processes** panel. Type part of its name in
-   **Filter by name, command or user** to narrow the list.
+1. Open the node, then the **Task manager** tab, and find the process. Type
+   part of its name, PID, user or command in the search box to narrow the
+   list.
 2. Open the row's menu and pick the action:
 
    | Goal | Linux | Windows |
@@ -198,36 +220,15 @@ is audited as a failure. See [Audit](/docs/concepts/audit/).
 
 ## See the services on a node
 
-The **Services** tab, after **Processes**, lists every service placed on the
-node, grouped by environment (with its cluster) and, inside it, by compose
-stack; services that aren't part of a stack sit under **Standalone**. Each
-group header collapses and shows a count. Filter by kind (**All**,
-**Container**, **System**) or search by name, stack or environment. Choose
-**List** (a dense table) or **Cards**; the browser remembers the choice.
-
-Each service shows:
-
-- its name (a link to the service page; stack services open their read-only
-  page), kind and when the node last reported;
-- a **state** tag and a **deploy** tag. The state combines the placement role
-  and the live state: an active placement shows what actually runs, a standby
-  placement that isn't running shows `standby`. The deploy tag is the last
-  deployment result (`deployed`, `failed`, `drifted`…);
-- for container services, each container (a link to it) with its network IPs,
-  CPU and memory, and its ports as chips: `20719 → 8080/tcp`, ranges collapsed
-  (`30000-30010 → 30000-30010/udp`). Hover or focus a chip for the full
-  `<node address>:<port> → <target>` mapping, the endpoint domains that route
-  to it (as links) and the node with its mesh IP. The list shows three chips
-  and a **+N** chip with the rest; cards show them all;
-  an unpublished port is marked `internal`. A compose service lists every
-  container it runs on the node. System services show their published ports
-  when they declare any;
-- its **Health** (**Healthy**, **Degraded**, **Unhealthy** or **Unknown**;
-  select it for each check). Compose stack services show a dash.
-
-Container details, metrics and health load as rows come into view. The panel
-description counts how many are running, failed or stopped. See
-[Health checks](/docs/concepts/health-checks/#status-per-node).
+The **Services** tab lists every service placed on the node in the same
+table as the **Services** page, nested by project and environment (with the
+cluster and its mode). Search, filter by state, type, project or
+environment, and pick columns under **View**. Each row shows the service (a
+link), its type, its **state on this node**, replicas across all nodes, its
+placement (this node highlighted, the others as links), the CPU and memory
+of its containers here, and when it was last deployed here. **Containers ·
+ports** (each container with its IPs and port chips) and **Health** are
+extra columns under **View**. **+** starts a new service.
 
 | **State** | Meaning |
 | --- | --- |
@@ -260,7 +261,7 @@ history is on its page (see [Containers](/docs/guides/containers/)).
 
 To change what the node collects:
 
-1. Open the node's **Details** tab and find **Container telemetry**. You
+1. Open the node's **Settings** tab and find **Container telemetry**. You
    need `server.manage` on the node (**Operator** or higher).
 2. Turn **Collect container logs and metrics** off to stop collection
    (this also stops collecting the journal of the node's native services), or
@@ -286,8 +287,8 @@ same. To cut a node off, see [Revoke a node](/docs/guides/add-nodes/#revoke-a-no
 - The charts on **Overview** draw new points at the refresh interval you
   picked.
 - **Run checks** fills the connectivity table with a result per peer.
-- After you end a process, it is gone from the **Processes** panel on the
-  next refresh. After you change its priority, the nice value in its row
+- After you end a process, it is gone from the **Task manager** on the next
+  refresh. After you change its priority, the nice value in its row
   changes on Linux. On Windows, check the class in Task Manager
   (**Details** tab, **Set priority**) on the node.
 - The audit log has a `server.process.signal` or `server.process.priority`

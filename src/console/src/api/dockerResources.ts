@@ -2,7 +2,7 @@
 // the node's root helper (no TLS endpoint needed). Server:
 // `src/forge/crates/apps/forge-server/src/api/docker_resources.rs`. Every reader normalizes
 // the node's JSON so an older server or a missing field never crashes a view.
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 
 import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
@@ -294,6 +294,31 @@ export const useDockerVolumes = (server: string, enabled = true) =>
 
 export const useDockerNetworks = (server: string, enabled = true) =>
   useQuery({ queryKey: dockerResKeys.networks(server), queryFn: () => list(server, "networks", normNetwork), enabled: enabled && !!server, ...common });
+
+/** One node's list in a fleet read: the rows, or why there are none. */
+export interface NodeList<T> {
+  server: string;
+  rows: T[];
+  error: unknown;
+  loading: boolean;
+}
+
+type FleetKind = "images" | "volumes" | "networks";
+const NORM = { images: normImage, volumes: normVolume, networks: normNetwork } as const;
+type RowOf<K extends FleetKind> = ReturnType<(typeof NORM)[K]>;
+
+/** The images, volumes or networks of several nodes (same cache as the per-node hooks); one entry per node, in order. */
+export function useDockerAcross<K extends FleetKind>(kind: K, servers: string[], enabled = true): NodeList<RowOf<K>>[] {
+  const qs = useQueries({
+    queries: servers.map((server) => ({
+      queryKey: dockerResKeys[kind](server),
+      queryFn: () => list(server, kind, NORM[kind] as (v: unknown) => RowOf<K>),
+      enabled: enabled && !!server,
+      ...common,
+    })),
+  });
+  return qs.map((q, i) => ({ server: servers[i] ?? "", rows: (q.data as RowOf<K>[] | undefined) ?? [], error: q.error ?? undefined, loading: q.isLoading }));
+}
 
 export const useDockerDiskUsage = (server: string, enabled = true) =>
   useQuery({

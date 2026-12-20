@@ -179,6 +179,16 @@ pub enum AppsError {
     #[cfg(unix)]
     #[error("network `{net}`: {source}")]
     NetworkConnect { net: String, source: AgentError },
+    /// The spec publishes (or listens on) a host port the agent holds.
+    #[cfg(unix)]
+    #[error(transparent)]
+    ReservedPort(#[from] forge_core::reserved_ports::ReservedPortError),
+    /// Docker could not bind a published host port: something else holds it.
+    #[cfg(unix)]
+    #[error(
+        "a host port this service publishes ({ports}) is already in use on the node by another program or container; publish a free host port and deploy again ({source})"
+    )]
+    HostPortInUse { ports: String, source: AgentError },
     /// Docker has no such container.
     #[cfg(unix)]
     #[error("container not found")]
@@ -283,6 +293,7 @@ impl From<AppsError> for AgentError {
             | A::ImageNotStaged
             | A::StripNeedsOneFolder
             | A::NotAFolder { .. }
+            | A::ReservedPort(_)
             | A::BadSubnet => Self::Invalid(text),
             #[cfg(unix)]
             A::AccountClaimed { .. } | A::NamesTaken { .. } => Self::Exists(text),
@@ -320,6 +331,7 @@ impl From<AppsError> for AgentError {
             | A::UnknownArchive
             | A::HostPath { .. }
             | A::NetworkConnect { .. }
+            | A::HostPortInUse { .. }
             | A::SecretFile { .. }
             | A::NetworkProtected { .. }
             | A::ContainerManaged { .. }

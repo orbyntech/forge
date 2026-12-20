@@ -1,62 +1,75 @@
-import { useRouterState } from "@tanstack/react-router";
-import { PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { X, Zap } from "lucide-react";
+import { useState } from "react";
 
-import { useNavBadges } from "../api/navBadges";
-import { FleetNav } from "./FleetNav";
-import { usePrefs } from "../app/prefs";
+import { useMyCapabilities } from "../api/access";
+import { useNavBadges, type NavBadge } from "../api/navBadges";
+import { isGroup, type NavItem, visibleSections } from "../app/nav";
+import { PinnedNav } from "./Pins";
 
-/** Sidebar width; Layout offsets the page by the same amount. */
-export const SIDEBAR_WIDTH = { open: 216, collapsed: 56 } as const;
-
-/** Fleet navigation: search, the nav tree and the collapse toggle. */
-export function Sidebar({ onSearch, mobileOpen = false }: { onSearch: () => void; mobileOpen?: boolean }) {
-  const { sidebarCollapsed: collapsed, toggleSidebar } = usePrefs();
-  const path = useRouterState({ select: (s) => s.location.pathname });
+/** The live counter beside a nav item: a number, red when it needs attention. */
+function Count({ c }: { c?: NavBadge }) {
+  if (!c || c.n <= 0) return null;
   return (
-    <aside
-      className={`sidebar-ocean fixed inset-y-0 left-0 flex-col border-r transition-[width] ${mobileOpen ? "z-50 flex" : "z-30 hidden md:flex"}`}
-      style={{ width: collapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.open }}
-    >
-      <FleetPanel collapsed={collapsed} path={path} onSearch={onSearch} />
-      <button
-        onClick={toggleSidebar}
-        className="flex items-center gap-2 border-t border-line px-4 py-3 text-muted hover:text-fg"
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-      >
-        {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-        {!collapsed && <span className="text-xs">Collapse</span>}
-      </button>
-    </aside>
+    <span className={`n ${c.tone === "bad" ? "bad" : ""}`} title={c.title}>
+      {c.total ? `${c.n}/${c.total}` : c.n}
+    </span>
   );
 }
 
-function FleetPanel({ collapsed, path, onSearch }: { collapsed: boolean; path: string; onSearch: () => void }) {
-  const isActive = (to: string) => (to === "/" || to === "/clusters" ? path === to : path === to || path.startsWith(`${to}/`));
+/** Whether `to` is the page at `path` (Overview and Clusters match only exactly). */
+export const navActive = (path: string, to: string) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`));
+
+/**
+ * Main navigation (redesign `aside.side`): brand, the pinned list, then flat
+ * headed sections. On phones it slides in over the page (`.nav-open` on the
+ * shell) and closes when a link is followed.
+ */
+export function Sidebar({ onClose }: { onClose: () => void }) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const caps = useMyCapabilities().data;
   const badges = useNavBadges();
+  const sections = visibleSections(caps);
+  const [pinsOpen, setPinsOpen] = useState<Set<string>>(() => new Set(["pins"]));
+  const setGroup = (id: string, v: boolean) =>
+    setPinsOpen((s) => {
+      const n = new Set(s);
+      if (v) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  const item = (it: NavItem) => (
+    <Link key={it.to} to={it.to} className={navActive(path, it.to) ? "on" : ""} onClick={onClose}>
+      <it.icon className="i" aria-hidden />
+      <span>{it.label}</span>
+      <Count c={it.badge ? badges[it.badge] : undefined} />
+    </Link>
+  );
+
   return (
-    <>
-      <div className="flex h-[58px] items-center px-4">
-        {collapsed ? (
-          <span className="mx-auto text-[10px] font-semibold tracking-widest text-faint">FLEET</span>
-        ) : (
-          <div className="leading-tight">
-            <div className="font-semibold tracking-tight">Orbyn Forge</div>
-            <div className="text-[10px] tracking-widest text-faint uppercase">Fleet</div>
-          </div>
-        )}
-      </div>
-      <div className="px-3">
-        <button onClick={onSearch} className="flex w-full items-center justify-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-muted hover:border-accent/50">
-          <Search className="size-4" />
-          {!collapsed && (
-            <>
-              <span className="flex-1 text-left">Search</span>
-              <kbd className="rounded border border-line px-1 text-[10px]">Ctrl K</kbd>
-            </>
-          )}
+    <aside className="side" aria-label="Main">
+      <div className="brand">
+        <div className="logo">
+          <Zap className="i" aria-hidden />
+        </div>
+        <div>
+          Orbyn Forge<small>control plane</small>
+        </div>
+        <button type="button" className="iconbtn only-phone" onClick={onClose} aria-label="Close menu">
+          <X className="i" />
         </button>
       </div>
-      <FleetNav collapsed={collapsed} isActive={isActive} badges={badges} />
-    </>
+      <nav className="nav">
+        <div className="side-pins">
+          <PinnedNav open={pinsOpen} setGroup={setGroup} isActive={(to) => navActive(path, to)} />
+        </div>
+        {sections.map((sec) => (
+          <div key={sec.id} role="group" aria-label={sec.heading ?? "Main"}>
+            {sec.heading && <div className="grp">{sec.heading}</div>}
+            {sec.entries.flatMap((e) => (isGroup(e) ? e.children.filter((c) => !isGroup(c)).map((c) => item(c as NavItem)) : [item(e)]))}
+          </div>
+        ))}
+      </nav>
+    </aside>
   );
 }

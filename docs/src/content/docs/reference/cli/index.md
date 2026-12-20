@@ -121,27 +121,29 @@ Anyone with root or your account on that machine can read the tokens.
 | Page | Commands | For |
 | --- | --- | --- |
 | [contexts](/docs/reference/cli/contexts/) | `add`, `list`, `use`, `current`, `update`, `remove` | Connection profiles |
-| [auth](/docs/reference/cli/auth/) | `login`, `step-up`, `logout`, `status`, `whoami` | Sign-in, MFA step-up |
+| [auth](/docs/reference/cli/auth/) | `login`, `step-up`, `logout`, `status`, `whoami`, `sessions list/revoke` | Sign-in, MFA step-up, your sessions |
 | [nodes](/docs/reference/cli/nodes/) | `list`, `get`, `tags`, `command`, `rename`, `revoke`, `enroll-token`, `metrics`, `processes`, `kill`, `priority`, `connectivity`, `logins`, `ssh`, `terminal`, `exec` | Nodes, shells and commands on them |
 | [nodes files](/docs/reference/cli/nodes-files/) | `roots`, `ls`, `stat`, `cat`, `download`, `upload`, `save`, `mkdir`, `mv`, `cp`, `rm`, `trash`, `search`, `chmod`, `chown`, `acl`, `compress`, `extract`, `archive`, `bulk`, `sftp` … | Files on nodes |
 | [agents](/docs/reference/cli/agents/) | `versions` (alias `list`), `update`, `auto-update` | Agent versions and updates |
-| [jobs](/docs/reference/cli/jobs/) | `list`, `get`, `steps`, `wait`, `watch`, `cancel` | Durable jobs |
-| [audit](/docs/reference/cli/audit/) | `list`, `verify` | The audit log |
+| [jobs](/docs/reference/cli/jobs/) | `list`, `get`, `steps`, `wait`, `watch`, `cancel`, `retry` | Durable jobs |
+| [audit](/docs/reference/cli/audit/) | `list`, `export`, `verify` | The audit log |
 | [logs](/docs/reference/cli/logs/) | `logs` | Search and follow service and container logs |
+| [metrics](/docs/reference/cli/metrics/) | `history` | Fleet or cluster CPU and memory over time |
 | [stacks](/docs/reference/cli/stacks/) | `list`, `show`, `create`, `update`, `deploy`, `rollback`, `down`, `service`, `logs` … | Compose stacks |
-| [docker](/docs/reference/cli/docker/) | `endpoint show/enable/disable/check`, `catalog`, `api`, `inspect`, `images`, `volumes`, `networks` … | A node's Docker Engine API over mutual TLS |
+| [docker](/docs/reference/cli/docker/) | `ps`, `endpoint show/enable/disable/check`, `catalog`, `api`, `inspect`, `images`, `volumes`, `networks` … | A node's Docker Engine API over mutual TLS |
 | [deploy](/docs/reference/cli/deploy/) | `validate`, `plan`, `apply`, `status`, `history`, `releases`, `release`, `slots`, `redeploy`, `rollback`, `pause`, `resume`, `abort`, `approve`, `reject` | Releases and rollouts of services from `forge.deploy.yaml` |
+| [deployments](/docs/reference/cli/deploy/#the-deployments-feed) | `list`, `stats` | The workspace's deployments feed and its counts over time |
 | [projects](/docs/reference/cli/projects/) | `list`, `show`, `create`, `update`, `delete` | Projects: the products whose environments hold your services |
 | [services](/docs/reference/cli/services/) | `list`, `show`, `health`, `create`, `adopt`, `update`, `place`, `deploy`, `action`, `logs`, `log-keys …`, `reveal-env`, `remove`, `delete`, `files …` | Services |
 | [plugins](/docs/reference/cli/plugins/) | `list`, `keygen`, `sign`, `install`, `enable`, `disable`, `pin`, `unpin`, `remove` | Plugins |
 | [approvals](/docs/reference/cli/approvals/) | `list`, `get`, `deny`, `approve` | Requests from AI connectors |
-| [users](/docs/reference/cli/users/) | `list`, `create`, `reset-passkeys` | Accounts |
+| [users](/docs/reference/cli/users/) | `list`, `create`, `reset-passkeys`, `disable`, `enable`, `delete` | Accounts |
 | [access](/docs/reference/cli/access/) | `list`, `grant`, `revoke`, `catalog`, `profiles …`, `assignments …` | Role bindings, access profiles and assignments |
 | [api-keys](/docs/reference/cli/api-keys/) | `list`, `create`, `delete` | Personal API keys |
 | [service-accounts](/docs/reference/cli/service-accounts/) | `list`, `create`, `disable`, `enable`, `tokens`, `token-create`, `token-revoke` | Non-person identities for automation |
 | [connectors](/docs/reference/cli/connectors/) | `list`, `revoke`, `clients`, `revoke-client` | AI apps connected through MCP |
 | [settings](/docs/reference/cli/settings/) | `list`, `set`, `unset`, `server`, `public-address` | Workspace settings and the server's public address |
-| [tenants and environments](/docs/reference/cli/tenants-environments/) | `tenants list/create`, `environments list/create/move` | Tenancy |
+| [tenants and environments](/docs/reference/cli/tenants-environments/) | `tenants list/create`, `environments list/create/update/promote/redeploy/move` | Tenancy |
 | [clusters](/docs/reference/cli/clusters/) | `list`, `get`, `create`, `update`, `delete`, `live`, `routing`, `ingress get/set/apply/remove` | Clusters and their ingress profile |
 | [sites and certificates](/docs/reference/cli/sites-certificates/) | `sites …`, `certificates …` | Domains, ingress, TLS |
 | [tunnel](/docs/reference/cli/tunnel/) | `open`, `list`, `close`, `ports`, `grants …` | Port tunnels to services, databases and SSH |

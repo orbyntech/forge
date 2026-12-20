@@ -17,6 +17,7 @@ takes the [global flags](/docs/reference/cli/#global-flags).
 | Command | What it does |
 | --- | --- |
 | [`forge alerts alarms`](#forge-alerts-alarms) | Lists alarms, newest first |
+| [`forge alerts stats`](#forge-alerts-stats) | Shows alarm statistics: per day, per rule, time to resolve, deliveries |
 | [`forge alerts alarm`](#forge-alerts-alarm) | Shows one alarm and its timeline |
 | [`forge alerts ack`](#forge-alerts-ack) | Acknowledges an alarm |
 | [`forge alerts unack`](#forge-alerts-unack) | Removes an alarm's acknowledgement |
@@ -41,6 +42,7 @@ takes the [global flags](/docs/reference/cli/#global-flags).
 | [`forge alerts policies delete`](#forge-alerts-policies-delete) | Deletes a policy |
 | [`forge alerts deliveries list`](#forge-alerts-deliveries-list) | Lists notification deliveries, newest first |
 | [`forge alerts deliveries show`](#forge-alerts-deliveries-show) | Shows one delivery with its attempts |
+| [`forge alerts deliveries retry`](#forge-alerts-deliveries-retry) | Sends a failed delivery again |
 | [`forge alerts silences list`](#forge-alerts-silences-list) | Lists silences and maintenance windows, latest start first |
 | [`forge alerts silences show`](#forge-alerts-silences-show) | Shows one silence |
 | [`forge alerts silences create`](#forge-alerts-silences-create) | Creates a silence or a maintenance window |
@@ -62,7 +64,7 @@ Lists alarms of the workspace on nodes you can see, newest first. Needs
 **Synopsis**
 
 ```text
-forge alerts alarms [--active] [--rule <RULE>] [--node <NODE>] [--limit <LIMIT>]
+forge alerts alarms [--active] [--rule <RULE>] [--node <NODE>] [--since <SINCE>] [--until <UNTIL>] [--before <CURSOR>] [--limit <LIMIT>]
 ```
 
 **Arguments and flags**
@@ -73,6 +75,9 @@ forge alerts alarms [--active] [--rule <RULE>] [--node <NODE>] [--limit <LIMIT>]
 | `--rule <RULE>` | rule id | — | no | Only this rule's alarms | `--rule <rule-id>` |
 | `--node <NODE>` | node id, host name or display name | — | no | Only this node's alarms | `--node web-01` |
 | `--workspace <WORKSPACE>` | workspace id | none | no | Only this workspace's alarms | `--workspace <workspace-id>` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only alarms fired at or after this time. A duration counts back from now | `--since 7d` |
+| `--until <UNTIL>` | duration or epoch milliseconds | none | no | Only alarms fired before this time | `--until 1d` |
+| `--before <CURSOR>` | `<fired_at ms>:<alarm id>`, or epoch milliseconds | none | no | Only alarms older than this one: a cursor, the `fired_at` and `id` of the last row you have. A plain number is the same as `--until` | `--before 1794590525506:<alarm-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
 | `--all` | flag | off | no | Every row on one page (same as `--limit 0`). Cannot be combined with `--page` | `--all` |
@@ -82,6 +87,8 @@ forge alerts alarms [--active] [--rule <RULE>] [--node <NODE>] [--limit <LIMIT>]
 ```sh
 # Alarms that are firing now
 forge alerts alarms --active
+# Alarms that fired yesterday
+forge alerts alarms --since 2d --until 1d
 # Alarms on one node
 forge alerts alarms --node <node-name>
 # Every alarm of one rule on one page
@@ -105,6 +112,75 @@ ID                                    STATE     SEVERITY  TITLE         NODE    
 the [REST alarm fields](/docs/reference/rest-api/#alerts) (`fired_at` and
 `acknowledged_at` in epoch milliseconds).
 
+### forge alerts stats
+
+Shows the workspace's alarm statistics over a window of UTC days: alarms
+fired and resolved per day, the ten rules that fired most, the mean time to
+resolve and how the notification deliveries of the window fared. Counts
+cover the whole workspace, so this needs `alert.view` and `view` on the
+workspace.
+
+**Synopsis**
+
+```text
+forge alerts stats [--since <SINCE>] [--workspace <WORKSPACE>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--since <SINCE>` | duration (`48h`, `7d`) or epoch milliseconds | 30 days back | no | Start of the window. At most 200 days are counted | `--since 7d` |
+| `--workspace <WORKSPACE>` | workspace id | the server's | no | The workspace | `--workspace <workspace-id>` |
+
+**Examples**
+
+```sh
+# The last 30 days
+forge alerts stats
+# The last week, as JSON for a report
+forge -o json alerts stats --since 7d > alarms-week.json
+```
+
+**Output**
+
+```text
+$ forge alerts stats --since 7d
+MEASURE               VALUE
+days                  8
+fired                 12
+resolved              11
+mean time to resolve  14m 3s
+deliveries sent       20
+deliveries failed     1
+deliveries pending    0
+rule Node offline     7
+rule Disk filling     5
+```
+
+The mean time to resolve covers the alarms fired in the window that have
+resolved; it is `-` when none has. With `-o json`, `result` is the
+[`GET /alarms/stats` answer](/docs/reference/rest-api/#alerts):
+
+```json
+{
+  "result": {
+    "deliveries": { "failed": 1, "pending": 0, "sent": 20 },
+    "mttr_ms": 843000,
+    "per_day": [
+      { "fired": 2, "resolved": 2, "t": 1794009600000 },
+      …
+    ],
+    "per_rule": [
+      { "fired": 7, "rule_id": "<rule-id>", "rule_name": "Node offline" },
+      { "fired": 5, "rule_id": "<rule-id>", "rule_name": "Disk filling" }
+    ]
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+Shape from the server's schema; not captured on a live system.
 
 ### forge alerts alarm
 
@@ -1410,6 +1486,49 @@ A delivery of an alarm also shows `alarm_id`, `alarm_title`, `policy_id`,
 `policy_name` and `resource`; a cancelled one shows `detail`, the reason.
 With `-o json`, `attempts` holds the attempts as objects (`number`, `at`,
 `ok`, `http_status`, `error`, `duration_ms`).
+
+### forge alerts deliveries retry
+
+Sends a failed delivery again. Forge keeps the failed delivery and its
+attempts as they are, and queues a new delivery for the same alarm event,
+policy and channel, due now; it is sent with the usual attempts. A delivery
+is retried once. Needs `notification.manage` on the workspace and `view` on
+the alarm's resource. Every retry, a refused one included, is recorded in
+the audit log as `notification.delivery.retry`.
+
+**Synopsis**
+
+```text
+forge alerts deliveries retry <ID>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<id>` | delivery id | — | yes | The failed delivery | `<delivery-id>` |
+
+**Examples**
+
+```sh
+# Find failed deliveries, then send one again
+forge alerts deliveries list --status failed
+forge alerts deliveries retry <delivery-id>
+```
+
+**Output**
+
+```text
+ID                                    STATUS   EVENT  CHANNEL    ALARM         ATTEMPTS  HTTP  ERROR  CREATED
+01a1e2d0-c3a1-7a2e-9f10-0d3c7b8e2a41  pending  fired  Team chat  Node offline  0         -     -      1794590662000
+```
+
+With `-o json`, `result` is the new delivery, with the fields of
+[`forge alerts deliveries show`](#forge-alerts-deliveries-show) and no
+attempts yet. A delivery that has not failed, or was retried already, exits
+`7`; a test message exits `2` (send a new test with
+[`forge alerts channels test`](#forge-alerts-channels-test)). Shape from the
+server's schema; not captured on a live system.
 
 ## Silences
 

@@ -23,9 +23,9 @@ use tokio::task::JoinHandle;
 use crate::telemetry::spool::Spool;
 
 /// The syslog port (not 514: the agent does not run as root).
-pub const SYSLOG_PORT: u16 = 5514;
+pub const SYSLOG_PORT: u16 = forge_core::reserved_ports::SYSLOG_PORT;
 /// GELF's usual port.
-pub const GELF_PORT: u16 = 12201;
+pub const GELF_PORT: u16 = forge_core::reserved_ports::GELF_PORT;
 /// Longest message read; longer ones are cut (TCP) or dropped (UDP).
 const MAX_MESSAGE: usize = forge_core::node_logs::MAX_MESSAGE_BYTES;
 /// Messages waiting for the writer.

@@ -64,6 +64,13 @@ address for the three listeners, but the server never sets one, so
 devices elsewhere on the network cannot send syslog or GELF to a node. Relay
 them through a syslog daemon on the node instead.
 
+These three ports (`5341/tcp`, `5514/tcp`, `5514/udp`, `12201/tcp` and
+`12201/udp`) are reserved on every node. Forge refuses to save a service
+that publishes one of them as a host port, or a systemd service that
+listens on one, and a deploy of an older service that does fails before it
+creates a container. See
+[Host ports Forge reserves](/docs/guides/services/#host-ports-forge-reserves).
+
 :::caution
 The syslog and GELF receivers check no credential. Any process on the node,
 and any container through the bridge gateway, can write events into any

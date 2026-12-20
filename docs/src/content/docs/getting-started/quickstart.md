@@ -98,20 +98,23 @@ sudo cat /var/lib/forge/initial-admin-password
 
 1. Open a **Console** address from the summary that your computer can reach.
 2. Sign in as `admin` with the password.
-3. Open **Settings → Password & security** and choose your own password. Forge then
+3. Open **Profile → Password & security** in the account menu (top right) and choose your own password. Forge then
    deletes the saved password file.
-4. Optional: in **Settings → General**, add your email so you can sign in
+4. Optional: in **Profile → General**, add your email so you can sign in
    with it.
 
 :::tip
-Set up MFA now in **Settings → Password & security**. See [Enable MFA](/docs/guides/mfa/).
+Set up MFA now in **Profile → Password & security**. See [Enable MFA](/docs/guides/mfa/).
 :::
 
 ## 5. Run a command on your first node
 
-1. Open **Overview**. Your server is listed as a node with status **online**.
-2. Open the node's row menu and select **Ping**.
-3. The jobs drawer opens and shows the job reach **succeeded**.
+1. Open **Infrastructure → Nodes**. Your server is listed as a node with
+   status **online**.
+2. Open the node, select the **Settings** tab, and select **Ping** under
+   **Agent commands**.
+3. The job appears under the buttons and reaches **succeeded**. The jobs
+   button in the top bar opens the same job in the jobs drawer.
 
 Forge reached the node through the agent, which keeps an outbound,
 mutually authenticated connection to the control plane. Your node needs no

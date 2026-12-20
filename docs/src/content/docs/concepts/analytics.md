@@ -150,6 +150,10 @@ console ──/api/v1/logs…──────────▶  authorize, audit
   or when its resident memory passes `[analytics] worker_memory_limit_mb`.
   Each restart is written to the audit log
   (`analytics.worker.restart`) and shown on the Analytics settings page.
+  A missing worker binary is not restarted in a loop: `forge-server` logs
+  one error naming the path, reports the worker as `binary_missing`,
+  answers `503 analytics_worker_missing` (without the path, which only the status and the log show), and starts the
+  worker once the file appears.
 - **Failure stays contained.** While the worker is down, history, log
   search and off-fleet log ingest answer `503 analytics_worker_down`, and
   senders retry. Nodes keep writing to their spools and upload when the

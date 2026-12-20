@@ -64,6 +64,8 @@ pub type ApiResult<T> = Result<T, ApiError>;
 pub const ERR_ANALYTICS_OFF: &str = "analytics_off";
 /// Error code: the analytics worker process is not running (D-141).
 pub const ERR_ANALYTICS_WORKER_DOWN: &str = "analytics_worker_down";
+/// Error code: the analytics worker binary is not installed (no worker can run).
+pub const ERR_ANALYTICS_WORKER_MISSING: &str = "analytics_worker_missing";
 /// Error code: the analytics database is unreachable or refused.
 pub const ERR_ANALYTICS_UNAVAILABLE: &str = "analytics_unavailable";
 /// Error code: the log ingest queue is full.
@@ -89,6 +91,12 @@ impl From<forge_core::analytics::AnalyticsError> for ApiError {
             A::WorkerDown => {
                 busy(ERR_ANALYTICS_WORKER_DOWN, "the analytics worker is not running; retry shortly".into())
             }
+            // The path stays out of the body: ingest senders get this error too.
+            // Admins see it in the analytics status and the server log.
+            A::WorkerMissing(_) => busy(
+                ERR_ANALYTICS_WORKER_MISSING,
+                "analytics unavailable: the forge-analytics-worker binary is not installed next to forge-server; the server log and Settings > Analytics name the path it looks in".into(),
+            ),
             A::Unavailable(m) => {
                 // The reason names internals (hosts, paths): logged, not sent.
                 tracing::warn!(reason = %m, "analytics is unavailable");
