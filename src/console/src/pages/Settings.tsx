@@ -1,9 +1,8 @@
 import { ApiKeysPanel, BusinessSettingsPanel, InstancePanel, ServiceAccountsPanel, SignInPanel, useIsWorkspaceAdmin } from "../components/settings/SettingsSections";
-import { SettingsLayout, type SettingsGroup } from "../components/SettingsLayout";
 import { MyTunnels } from "../components/tunnels/MyTunnels";
 import { ConnectedAppsPanel, RegisteredConnectorsPanel } from "../components/ConnectedApps";
-import { Navigate, useParams } from "@tanstack/react-router";
-import { Building2, Cable, Fingerprint, KeyRound, Loader2, LockKeyhole, Moon, Pencil, PlugZap, Plus, Server, ShieldCheck, Sun, Trash2, UserRound } from "lucide-react";
+import { Navigate, useNavigate, useParams } from "@tanstack/react-router";
+import { Building2, Cable, Fingerprint, KeyRound, Loader2, LockKeyhole, LogOut, type LucideIcon, Monitor, Moon, Pencil, PlugZap, Plus, Server, ShieldCheck, Sun, Trash2, UserRound } from "lucide-react";
 import QRCode from "qrcode";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -12,7 +11,10 @@ import { useBeginTotp, useCapabilities, useChangePassword, useConfirmTotp, useMe
 import type { User } from "../api/types";
 import { usePrefs } from "../app/prefs";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, Confirm, Empty, ErrorNote, Field, Input, Modal, PageHeader, Panel, RowMenu, type RowAction, Skeleton, UnsavedBar, ago, time, useRowMenu } from "../components/ui";
+import { Button, Confirm, Empty, ErrorNote, Field, Input, Modal, RowMenu, type RowAction, Skeleton, UnsavedBar, ago, time, useRowMenu } from "../components/ui";
+import { Card, PageHead, Pill, TabBar } from "../components/ui/forge";
+import { useCrumbs } from "../app/crumbs";
+import { type BrowserSession, loginOf, useMySessions, useRevokeSession, useSignOut } from "../api/users";
 import { type PasskeyInfo, useAddPasskey, usePasskeys, useRemovePasskey, useRenamePasskey } from "../api/passkeys";
 import { isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
 
@@ -87,11 +89,12 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
   };
 
   return (
-    <Panel
+    <Card
       title="Passkeys"
-      description="A passkey signs you in without a password and counts as MFA."
+      sub="A passkey signs you in without a password and counts as MFA."
       className={className}
-      actions={
+      flush
+      aside={
         <Button onClick={openAdd} disabled={!!why || add.isPending} title={why}>
           <Plus className="size-4" /> Add passkey
         </Button>
@@ -200,7 +203,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
         busy={remove.isPending}
         onConfirm={() => removing && remove.mutate(removing.id)}
       />
-    </Panel>
+    </Card>
   );
 }
 
@@ -371,106 +374,199 @@ function PasswordForm({ sso }: { sso: boolean }) {
   );
 }
 
-const PERSONAL: SettingsGroup = {
-  label: "Personal",
-  sections: [
-    { id: "general", label: "General", icon: UserRound },
-    { id: "security", label: "Password & security", icon: ShieldCheck },
-    { id: "tokens", label: "Tokens & API keys", icon: KeyRound },
-    { id: "access", label: "Tunnels", icon: Cable },
-  ],
-};
-const WORKSPACE: SettingsGroup = {
-  label: "Workspace",
-  sections: [
-    { id: "instance", label: "Instance", icon: Server },
-    { id: "sign-in", label: "Sign-in & MFA policy", icon: LockKeyhole },
-    { id: "business", label: "Business settings", icon: Building2 },
-    { id: "connectors", label: "Connectors", icon: PlugZap },
-  ],
-};
-const DESCRIPTION: Record<string, string> = {
-  general: "Your account and how the console looks.",
-  security: "Your password, authenticator app and passkeys.",
-  tokens: "Keys and tokens for scripts, CI and connected apps.",
-  access: "Your open port tunnels, and how to open one with the CLI.",
-  instance: "This control plane's configuration and version.",
-  "sign-in": "Sign-in providers and the MFA policy for this server.",
-  business: "Shared values for service variables.",
-  connectors: "AI connectors registered with this workspace.",
-};
+interface Section {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  admin?: boolean;
+}
+
+const SECTIONS: Section[] = [
+  { id: "general", label: "General", icon: UserRound },
+  { id: "security", label: "Password & security", icon: ShieldCheck },
+  { id: "tokens", label: "Tokens & API keys", icon: KeyRound },
+  { id: "access", label: "Tunnels", icon: Cable },
+  { id: "instance", label: "Instance", icon: Server, admin: true },
+  { id: "sign-in", label: "Sign-in & MFA policy", icon: LockKeyhole, admin: true },
+  { id: "business", label: "Business settings", icon: Building2, admin: true },
+  { id: "connectors", label: "Connectors", icon: PlugZap, admin: true },
+];
 
 function AboutPanel() {
   const version = useVersion();
   const caps = useCapabilities();
   const list = caps.data?.capabilities ?? [];
   return (
-    <Panel title="About this control plane">
-      <div className="space-y-3 p-4">
-        <div className="text-sm-dense">
-          Version <span className="font-mono text-2xs tabular-nums">{version.data?.version ?? "—"}</span> · API{" "}
-          {version.data?.api_versions?.length ? version.data.api_versions.join(", ") : "—"}
+    <Card title="About this control plane">
+      <div className="col" style={{ gap: 10 }}>
+        <div className="sm">
+          Version <span className="mono">{version.data?.version ?? "—"}</span> · API {version.data?.api_versions?.length ? version.data.api_versions.join(", ") : "—"}
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="row wrap" style={{ gap: 4 }}>
           {list.length ? (
             list.map((c) => (
-              <Badge key={c.id} tone={c.enabled ? "ok" : "muted"}>
+              <Pill key={c.id} tone={c.enabled ? "ok" : "line"}>
                 {c.id}
-              </Badge>
+              </Pill>
             ))
           ) : (
-            <span className="text-xs text-faint">—</span>
+            <span className="xs faint">—</span>
           )}
         </div>
       </div>
-    </Panel>
+    </Card>
   );
 }
 
+/** A short browser name from a user agent ("Firefox on Windows"); the raw string stays in the tooltip. */
+function browserOf(ua: string): string {
+  if (!ua) return "Unknown browser";
+  const b = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : /forge-cli|curl/i.test(ua) ? "CLI" : "Browser";
+  const os = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X|Macintosh/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${b} on ${os}` : b;
+}
+
+/** Your browser sessions (`GET /me/sessions`); signing one out ends it at once. */
+function SessionsPanel() {
+  const q = useMySessions();
+  const revoke = useRevokeSession();
+  const toast = useToast();
+  const [ending, setEnding] = useState<BrowserSession | null>(null);
+  const items = q.data?.items ?? [];
+
+  return (
+    <Card title="Browser sessions" sub="Where you are signed in. Signing a session out ends it right away; API keys are not affected." flush>
+      {q.isPending ? (
+        <Skeleton rows={2} />
+      ) : q.isError ? (
+        <ErrorNote error={q.error} />
+      ) : !q.data?.available ? (
+        <p className="sm muted" style={{ padding: "12px 16px", margin: 0 }}>
+          This server does not list sessions yet. Update Forge to see and end them here.
+        </p>
+      ) : items.length === 0 ? (
+        <p className="sm muted" style={{ padding: "12px 16px", margin: 0 }}>
+          —
+        </p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {items.map((x) => (
+            <li key={x.id} className="row" style={{ padding: "9px 16px" }}>
+              <Monitor className="i" />
+              <span className="grow">
+                <span className="row" style={{ gap: 6 }}>
+                  <b className="trunc" title={x.user_agent || undefined}>
+                    {browserOf(x.user_agent)}
+                  </b>
+                  {x.current && <Pill tone="ok">this browser</Pill>}
+                </span>
+                <span className="xs faint">
+                  <span className="mono" style={{ userSelect: "all" }}>
+                    {x.ip || "—"}
+                  </span>
+                  {" · signed in "}
+                  <span title={x.created_at ? time(x.created_at) : undefined}>{x.created_at ? ago(x.created_at) : "—"}</span>
+                </span>
+              </span>
+              <span className="sm muted hide-phone" title={x.last_seen ? time(x.last_seen) : undefined}>
+                {x.last_seen ? `active ${ago(x.last_seen)}` : "—"}
+              </span>
+              {x.current ? (
+                <span className="xs faint" title="Use Sign out at the top of this page">
+                  current
+                </span>
+              ) : (
+                <button type="button" className="btn sm danger" onClick={() => setEnding(x)}>
+                  <LogOut className="i" />
+                  <span className="hide-phone">Sign out</span>
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {ending && (
+        <Confirm
+          open
+          onOpenChange={(o) => !o && !revoke.isPending && setEnding(null)}
+          title="Sign this session out?"
+          body={`${browserOf(ending.user_agent)} at ${ending.ip || "an unknown address"} is signed out right away and has to sign in again.`}
+          confirmLabel="Sign out"
+          busy={revoke.isPending}
+          onConfirm={() =>
+            revoke.mutate(ending.id, {
+              onSuccess: () => {
+                toast("Session signed out");
+                setEnding(null);
+              },
+              onError: (e) => toast(errorText(e), "error"),
+            })
+          }
+        />
+      )}
+    </Card>
+  );
+}
+
+const initials = (s: string) => {
+  const w = s.trim().split(/[\s._@-]+/).filter(Boolean);
+  return ((w[0]?.[0] ?? "") + (w.length > 1 ? (w[1]?.[0] ?? "") : (w[0]?.[1] ?? ""))).toUpperCase() || "?";
+};
+
 export function Settings() {
   const { section } = useParams({ from: "/profile/$section" });
+  const navigate = useNavigate();
   const me = useMe();
+  const signOut = useSignOut();
+  const toast = useToast();
   const { theme, toggleTheme } = usePrefs();
   const admin = useIsWorkspaceAdmin();
-  const groups = admin ? [PERSONAL, WORKSPACE] : [PERSONAL];
-  const all = [...PERSONAL.sections, ...WORKSPACE.sections];
-  const current = all.find((s) => s.id === section);
+  const current = SECTIONS.find((s) => s.id === section);
+  useCrumbs([{ label: "Profile", to: "/profile/general" }, ...(current && current.id !== "general" ? [{ label: current.label }] : [])]);
   if (!current) return <Navigate to="/profile/$section" params={{ section: "general" }} replace />;
 
+  const user = me.data?.user;
+  const name = user ? user.display_name || loginOf(user) : "";
   let body: ReactNode;
   switch (current.id) {
     case "general":
       body = (
         <>
-          <Panel
-            title="Your account"
-            description="Sign in with your username or your email."
-            actions={me.data?.mfa ? <Badge tone="ok">MFA verified</Badge> : <Badge tone="warn">password only</Badge>}
-          >
+          <Card title="Your account" sub="Sign in with your username or your email." aside={me.data?.mfa ? <Pill tone="ok">MFA verified</Pill> : <Pill tone="warn">password only</Pill>} flush>
             {me.data ? <AccountForm key={me.data.user.id} user={me.data.user} /> : me.isError ? <ErrorNote error={me.error} /> : <Skeleton rows={3} />}
-          </Panel>
-          <Panel title="Appearance">
-            <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-sm-dense text-muted">Theme</span>
-              <Button onClick={toggleTheme}>
-                {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
-                {theme === "light" ? "Switch to dark" : "Switch to light"}
-              </Button>
+          </Card>
+          <Card title="Appearance">
+            <div className="setrow">
+              <div className="grow">
+                <b>Theme</b>
+                <p>Ocean light or dark, for this browser.</p>
+              </div>
+              <div className="seg" role="group" aria-label="Theme">
+                <button type="button" className={theme === "light" ? "on" : ""} onClick={() => theme !== "light" && toggleTheme()}>
+                  <Sun className="i" />
+                  Light
+                </button>
+                <button type="button" className={theme === "dark" ? "on" : ""} onClick={() => theme !== "dark" && toggleTheme()}>
+                  <Moon className="i" />
+                  Dark
+                </button>
+              </div>
             </div>
-          </Panel>
+          </Card>
         </>
       );
       break;
     case "security":
       body = (
         <>
-          <Panel title="Password" description="Change the password you sign in with.">
+          <Card title="Password" sub="Change the password you sign in with." flush>
             {me.data ? <PasswordForm sso={!!me.data.user.oidc_subject} /> : me.isError ? <ErrorNote error={me.error} /> : <Skeleton rows={3} />}
-          </Panel>
-          <Panel title="Multi-factor authentication" description="An authenticator app code. Updates, terminals, packages and other sensitive actions need an MFA-verified session.">
+          </Card>
+          <Card title="Multi-factor authentication" sub="Updates, terminals, packages and other sensitive actions need an MFA-verified session." flush>
             <MfaSetup />
-          </Panel>
+          </Card>
           <PasskeysPanel />
+          <SessionsPanel />
         </>
       );
       break;
@@ -488,9 +584,11 @@ export function Settings() {
       break;
     default:
       body = !admin ? (
-        <Panel title={current.label}>
-          <p className="px-4 py-3 text-sm-dense text-muted">Workspace settings are for administrators. Ask one to change them.</p>
-        </Panel>
+        <Card title={current.label}>
+          <p className="sm muted" style={{ margin: 0 }}>
+            Workspace settings are for administrators. Ask one to change them.
+          </p>
+        </Card>
       ) : current.id === "instance" ? (
         <>
           <InstancePanel />
@@ -507,10 +605,32 @@ export function Settings() {
 
   return (
     <>
-      <PageHeader eyebrow="Profile" title={current.label} description={DESCRIPTION[current.id]} />
-      <SettingsLayout groups={groups} active={current.id}>
+      <PageHead
+        title={
+          <span className="row" style={{ gap: 12 }}>
+            <span className="avatar" style={{ width: 44, height: 44, fontSize: 15 }} aria-hidden>
+              {initials(name || "?")}
+            </span>
+            <span className="trunc">{name || "Profile"}</span>
+          </span>
+        }
+        sub={user ? [user.email, user.username].filter(Boolean).join(" · ") || loginOf(user) : undefined}
+        actions={
+          <button type="button" className="btn danger" disabled={signOut.isPending} onClick={() => signOut.mutate(undefined, { onError: (e) => toast(errorText(e), "error") })}>
+            {signOut.isPending ? <Loader2 className="i animate-spin" /> : <LogOut className="i" />}
+            Sign out
+          </button>
+        }
+      />
+      <TabBar
+        label="Profile sections"
+        value={current.id}
+        onChange={(id) => void navigate({ to: "/profile/$section", params: { section: id } })}
+        tabs={SECTIONS.filter((s) => !s.admin || admin).map((s) => ({ id: s.id, label: s.label, icon: <s.icon className="i" /> }))}
+      />
+      <div className="col" key={current.id}>
         {body}
-      </SettingsLayout>
+      </div>
     </>
   );
 }

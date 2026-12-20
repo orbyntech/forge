@@ -1,6 +1,6 @@
 //! Agent self-update (GitHub issue #4), done by the root helper on Linux.
 //!
-//! 0. Take the update lock (`update.lock`, `flock`): a second request is
+//! 0. Take the update lock (`update.lock`, an OS file lock): a second request is
 //!    refused as `busy`. Finish or undo a swap an earlier helper left
 //!    half done ([`recover_in`]). Nothing to do when the installed files
 //!    already have the requested hashes; refuse an older version as

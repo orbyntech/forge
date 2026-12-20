@@ -37,12 +37,14 @@ Tags follow these rules:
 1. To tag a node, open **Nodes** and select the node. On the **Overview** tab, the **System** panel has a **Tags** row. Type a tag in
    **Add tag** and press <kbd>Enter</kbd> or a comma. Select **×** on a tag to
    remove it.
-2. To tag a cluster, open **Home → Clusters** and select the cluster. Use
-   the tag editor on the cluster page in the same way.
-3. To tag an environment, open **Projects** and select the environment in
-   the tree. Use the tag editor in its pane.
-4. To tag a service, open it from **Services**. Use the tag editor on its
-   detail page.
+2. To tag a cluster, open **Infrastructure → Clusters**, select the
+   cluster and open its **Settings** tab. Use the **Tags** row in the same
+   way.
+3. To tag an environment, use the API
+   (`PUT /api/v1/tags/environment/<environment-id>`, shown below for a
+   node). The console has no tag editor for environments.
+4. To tag a service, open it from **Services**. Use the **Tags** card on its
+   **Settings** tab.
 5. To filter nodes by tag, open **Nodes** and pick tags from the **Tags**
    filter. Pick more tags to narrow the list: a node must carry every selected
    tag. The search box also matches tag text. The filter is kept in the URL
@@ -68,7 +70,7 @@ curl "$FORGE_URL/api/v1/servers?tag=dc:fra1&tag=active" \
 
 - The tag appears on the item and in the **Filter by tag** list, with a count.
 - The response of `GET /api/v1/tags/<kind>/<id>` lists it.
-- **Operations → Audit log** shows a `tags.update` event with the old and new set.
+- **Observe → Audit log** shows a `tags.update` event with the old and new set.
 
 ## Troubleshooting
 

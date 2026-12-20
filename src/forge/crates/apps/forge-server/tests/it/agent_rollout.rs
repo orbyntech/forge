@@ -404,9 +404,20 @@ async fn rollouts_skip_offline_and_unsupported_nodes_and_stop_at_a_real_failure(
     let (s, r) = admin.post("/api/v1/agents/rollouts", json!({ "server_ids": [a, c], "batch": 1 })).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{r}");
     let job = wait_job(&admin, r["job"]["id"].as_str().unwrap(), Duration::from_secs(90)).await;
-    assert_eq!(job["status"], "failed", "{job}");
-    let why = job["last_error"].as_str().unwrap();
-    assert!(why.contains("batch 1 of 2") && why.contains(a.as_str()), "{why}");
+
+    // Self-update is Linux-only: elsewhere the test agent refuses it as
+    // `unsupported`, so the node is skipped instead.
+    if cfg!(target_os = "linux") {
+        assert_eq!(job["status"], "failed", "{job}");
+        let why = job["last_error"].as_str().unwrap();
+        assert!(why.contains("batch 1 of 2") && why.contains(a.as_str()), "{why}");
+    } else {
+        assert_eq!(job["status"], "succeeded", "{job}");
+        let nodes = job["state"]["nodes"].as_array().unwrap();
+        let skip = nodes.iter().find(|n| n["server_id"] == a.as_str()).map(|n| n["skip_reason"].clone());
+        assert_eq!(skip, Some(json!("unsupported")), "{job}");
+    }
+
     drop(stop_b);
 }
 

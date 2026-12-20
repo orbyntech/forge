@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
+import { normUsers } from "./users";
 import type {
   ServicesApplied,
   ServicesPlan,
@@ -145,6 +146,8 @@ function toProject(x: unknown): Project[] {
       description: typeof o.description === "string" ? o.description : "",
       created_at: typeof o.created_at === "number" ? o.created_at : 0,
       service_count: typeof o.service_count === "number" ? o.service_count : 0,
+      owner: typeof o.owner === "string" && o.owner ? o.owner : null,
+      color: typeof o.color === "string" && o.color ? o.color : null,
       environments: envs.flatMap((e) => {
         if (!e || typeof e !== "object") return [];
         const n = e as Record<string, unknown>;
@@ -190,8 +193,30 @@ export const useTenants = () =>
     staleTime: 60_000,
   });
 
+/** Normalizes one cluster row; counts and region stay `undefined`/`null` when an older server omits them. */
+function toCluster(x: unknown): Cluster[] {
+  if (!x || typeof x !== "object") return [];
+  const o = x as Record<string, unknown>;
+  if (typeof o.id !== "string" || typeof o.name !== "string") return [];
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+  return [
+    {
+      ...(o as unknown as Cluster),
+      description: typeof o.description === "string" ? o.description : "",
+      environment_id: optId(o.environment_id),
+      mode: o.mode === "swarm" ? "swarm" : "default",
+      node_count: n(o.node_count),
+      nodes_online: n(o.nodes_online),
+      environment_count: n(o.environment_count),
+      service_count: n(o.service_count),
+      region: typeof o.region === "string" && o.region.trim() ? o.region.trim() : null,
+    },
+  ];
+}
+
+/** Every cluster, normalized (always an array of complete rows). */
 export const useClusters = () =>
-  useQuery({ queryKey: keys.clusters, queryFn: () => get<Cluster[]>(`/api/v1/clusters`) });
+  useQuery({ queryKey: keys.clusters, queryFn: () => get<unknown>(`/api/v1/clusters`).then((r) => (Array.isArray(r) ? r.flatMap(toCluster) : [])) });
 
 export const useServers = (enabled = true) =>
   useQuery({ queryKey: keys.servers, enabled, queryFn: () => get<Server[]>(`/api/v1/servers`) });
@@ -248,15 +273,16 @@ export const useJobSteps = (id?: string) =>
     refetchInterval: (q) => (q.state.data?.some((s) => s.status === "running" || s.status === "retrying") || !q.state.data?.length ? 2_000 : false),
   });
 
-export const useUsers = (enabled = true) => useQuery({ queryKey: keys.users, queryFn: () => get<User[]>("/api/v1/users"), retry: false, enabled });
+export const useUsers = (enabled = true) => useQuery({ queryKey: keys.users, queryFn: () => get<unknown>("/api/v1/users").then(normUsers), retry: false, enabled });
 export const useBindings = () =>
   useQuery({ queryKey: keys.bindings, queryFn: () => get<RoleBinding[]>("/api/v1/role-bindings") });
 export const usePlugins = () =>
   useQuery({ queryKey: keys.plugins, queryFn: () => get<Plugin[]>("/api/v1/plugins"), retry: false });
 
-export const useSecrets = () =>
+export const useSecrets = (enabled = true) =>
   useQuery({
     queryKey: keys.secrets,
+    enabled,
     queryFn: () => get<SecretMeta[]>(`/api/v1/secrets`),
     retry: false,
   });
@@ -412,7 +438,7 @@ export const useSetEnvironmentProject = () =>
 /** Create, or rename/describe, a project. 409 on a duplicate name. */
 export const useSaveProject = () =>
   useAction(
-    ({ id, ...b }: { id?: string; name: string; description?: string }) => (id ? api<ProjectBase>("PUT", `/api/v1/projects/${enc(id)}`, b) : post<ProjectBase>(`/api/v1/projects`, b)),
+    ({ id, ...b }: { id?: string; name: string; description?: string; owner?: string | null; color?: string | null }) => (id ? api<ProjectBase>("PUT", `/api/v1/projects/${enc(id)}`, b) : post<ProjectBase>(`/api/v1/projects`, b)),
     [fleetKeys.projects],
   );
 /** Delete a project. 409 while it still has environments. */
@@ -489,7 +515,7 @@ export const useCreateEnrollmentToken = () =>
   useAction(
     (b: { ttl_minutes: number; environment_id?: string; cluster_id?: string; hostname?: string }) =>
       post<EnrollmentToken>(`/api/v1/enrollment-tokens`, b),
-    [keys.onboardingNodes],
+    [keys.onboardingNodes, keys.enrollmentTokens],
   );
 
 export const useProbeNode = () =>

@@ -4,8 +4,9 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::commands::{
     access, agents, alerts, api, api_keys, approvals, audit, auth, certificates, clusters, connectors, contexts,
-    deploy, dns, docker, environments, jobs, logs, nodes, packages, plugins, projects, registries, service_accounts,
-    services, sessions, settings, sites, stacks, swarm, system, tenants, tunnel, users, vault, webhooks,
+    deploy, deployments, dns, docker, environments, jobs, logs, metrics, nodes, packages, plugins, projects,
+    registries, service_accounts, services, sessions, settings, sites, stacks, swarm, system, tenants, tunnel, users,
+    vault, webhooks,
 };
 use crate::out::Format;
 use crate::{VERSION, history, out};
@@ -86,6 +87,9 @@ pub enum Cmd {
     /// Releases and rollouts of services from forge.deploy.yaml: validate, plan, apply, rollback.
     #[command(subcommand)]
     Deploy(deploy::DeployCmd),
+    /// The workspace's deployments feed, newest first, and its counts over time.
+    #[command(subcommand)]
+    Deployments(deployments::DeploymentsCmd),
     /// Alert rules and alarms.
     #[command(subcommand)]
     Alerts(alerts::AlertsCmd),
@@ -100,6 +104,9 @@ pub enum Cmd {
     Audit(audit::AuditCmd),
     /// Search service and container logs; `--follow` for new events.
     Logs(logs::LogsArgs),
+    /// Fleet or cluster CPU and memory over time.
+    #[command(subcommand)]
+    Metrics(metrics::MetricsCmd),
     /// Plugins and publisher tooling.
     #[command(subcommand, alias = "plugin")]
     Plugins(plugins::PluginsCmd),
@@ -195,7 +202,8 @@ pub enum Cmd {
     /// (deprecated) Same as `forge nodes command`.
     #[command(hide = true)]
     Command {
-        server: String,
+        // Not `server`: that id is the global `--server`.
+        node: String,
         kind: String,
         #[arg(long)]
         name: Option<String>,

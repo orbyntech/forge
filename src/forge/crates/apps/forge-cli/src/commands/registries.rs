@@ -3,10 +3,11 @@
 use clap::{Args, Subcommand, ValueEnum};
 use forge_api_types::registry::RegistryBody;
 use reqwest::Method;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::Global;
-use crate::error::Result;
+use crate::error::{CliError, Exit, Result};
 use crate::out::Col;
 use crate::support::confirm;
 use crate::support::lookup::enc;
@@ -70,6 +71,11 @@ pub enum RegistriesCmd {
         #[command(flatten)]
         flags: RegistryFlags,
     },
+    /// Sign in to a registry from the server with its stored credentials (the secret never leaves the server).
+    Test {
+        /// The registry (id or name).
+        registry: String,
+    },
     /// Remove a registry and its stored credentials.
     Remove {
         registry: String,
@@ -85,6 +91,8 @@ const REGISTRY_COLS: &[Col] = &[
     ("HOST", "/host"),
     ("USER", "/username"),
     ("PUSH", "/allow_push"),
+    ("LAST CHECK", "/last_status"),
+    ("CHECKED", "/last_checked"),
 ];
 
 /// The body of `POST /api/v1/registries` and `PUT /api/v1/registries/{id}`;
@@ -93,6 +101,31 @@ pub(super) fn registry_body(name: String, f: RegistryFlags, secret: Option<Strin
     let RegistryFlags { kind, host, username, secret_stdin: _, allow_push } = f;
 
     Ok(serde_json::to_value(RegistryBody { name, kind: kind.into(), host, username, secret, allow_push })?)
+}
+
+/// What [`check_outcome`] reads of `POST /api/v1/registries/{id}/test`.
+#[derive(Deserialize)]
+struct CheckAnswer {
+    #[serde(default)]
+    ok: bool,
+    status: Option<String>,
+    /// Absent reads as no message.
+    #[serde(default)]
+    message: String,
+}
+
+/// A failed sign-in check is an error (exit 1, code `registry_check_failed`).
+pub(super) fn check_outcome(v: &Value) -> Result<()> {
+    let answer = CheckAnswer::deserialize(v)?;
+
+    if answer.ok {
+        return Ok(());
+    }
+
+    let status = answer.status.as_deref().unwrap_or("error");
+    let message = answer.message;
+
+    Err(CliError::new(Exit::General, format!("registry check: {status}: {message}")).with_code("registry_check_failed"))
 }
 
 pub async fn registries(g: &Global, cmd: RegistriesCmd) -> Result<()> {
@@ -115,6 +148,14 @@ pub async fn registries(g: &Global, cmd: RegistriesCmd) -> Result<()> {
             let id = by_name(&mut api, PATH, "registry", &registry).await?;
             let b = body(name, flags)?;
             show(g, &api.call(Method::PUT, &format!("{PATH}/{}", enc(&id)), Some(&b)).await?, None)
+        }
+        RegistriesCmd::Test { registry } => {
+            let id = by_name(&mut api, PATH, "registry", &registry).await?;
+            let v = api.call(Method::POST, &format!("{PATH}/{}/test", enc(&id)), None).await?;
+
+            show(g, &v, None)?;
+
+            check_outcome(&v)
         }
         RegistriesCmd::Remove { registry, yes } => {
             let id = by_name(&mut api, PATH, "registry", &registry).await?;

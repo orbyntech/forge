@@ -5,9 +5,9 @@ use clap::CommandFactory;
 use super::{Cli, Cmd};
 use crate::commands::{
     access, agents, alerts, api, api_keys, approvals, audit, auth, certificates, clusters, connectors, contexts,
-    deploy, dns, docker, environments, jobs, logs, nodes, packages, plugins, projects, registries, service_accounts,
-    services, sessions, settings, sites, stacks, swarm, system, tenants, tunnel, update, users, vault, version,
-    webhooks,
+    deploy, deployments, dns, docker, environments, jobs, logs, metrics, nodes, packages, plugins, projects,
+    registries, service_accounts, services, sessions, settings, sites, stacks, swarm, system, tenants, tunnel, update,
+    users, vault, version, webhooks,
 };
 use crate::error::Result;
 use crate::out::Format;
@@ -57,10 +57,12 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
         Cmd::Registries(c) => registries::registries(g, c).await,
         Cmd::Webhooks(c) => webhooks::webhooks(g, c).await,
         Cmd::Deploy(c) => deploy::run(g, c).await,
+        Cmd::Deployments(c) => deployments::run(g, c).await,
         Cmd::Agents(c) => agents::run(g, c).await,
         Cmd::Jobs(c) => jobs::jobs(g, c).await,
         Cmd::Audit(c) => audit::audit(g, c).await,
         Cmd::Logs(a) => logs::run(g, a).await,
+        Cmd::Metrics(c) => metrics::run(g, c).await,
         Cmd::Plugins(c) => plugins::plugins(g, c).await,
         Cmd::Stacks(c) => stacks::stacks(g, c).await,
         Cmd::Swarm(c) => swarm::run(g, c).await,
@@ -110,9 +112,8 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
             )
             .await
         }
-        Cmd::Command { server, kind, name } => {
-            nodes::nodes(g, nodes::NodesCmd::Command { node: server, kind, name, no_wait: false, timeout_secs: 25 })
-                .await
+        Cmd::Command { node, kind, name } => {
+            nodes::nodes(g, nodes::NodesCmd::Command { node, kind, name, no_wait: false, timeout_secs: 25 }).await
         }
     }
 }

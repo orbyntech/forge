@@ -1,6 +1,7 @@
 //! The spool's types, its shared state and the file-name helpers.
 
 use std::collections::VecDeque;
+#[cfg(unix)]
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};

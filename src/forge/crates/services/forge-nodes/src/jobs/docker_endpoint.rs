@@ -287,6 +287,12 @@ impl JobHandler for DockerEndpointEnableJob {
         Action::ServerCommand
     }
 
+    /// Every step can run twice and the payload names only the node and
+    /// its listener; `server.command` is checked again at each step.
+    fn retryable(&self) -> bool {
+        true
+    }
+
     async fn run_step(&self, index: usize, ctx: &mut StepContext) -> Result<(), StepError> {
         match index {
             0 => self.prepare(ctx).await,
@@ -309,6 +315,12 @@ impl JobHandler for DockerEndpointDisableJob {
 
     fn required_action(&self, _payload: &Value) -> Action {
         Action::ServerCommand
+    }
+
+    /// Every step can run twice and the payload names only the node and
+    /// its listener; `server.command` is checked again at each step.
+    fn retryable(&self) -> bool {
+        true
     }
 
     async fn run_step(&self, index: usize, ctx: &mut StepContext) -> Result<(), StepError> {

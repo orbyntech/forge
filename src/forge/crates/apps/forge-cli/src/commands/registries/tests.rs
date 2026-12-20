@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::{RegistryFlags, RegistryKind, registry_body};
+use super::{RegistryFlags, RegistryKind, check_outcome, registry_body};
 
 #[test]
 fn registry_bodies_keep_their_wire_form() {
@@ -27,4 +27,13 @@ fn registry_bodies_keep_their_wire_form() {
             "allow_push": false,
         }))
     );
+}
+
+#[test]
+fn a_refused_sign_in_check_is_an_error() {
+    let ok = json!({ "ok": true, "status": "ok", "message": "signed in", "checked_at": 1_765_000_000_000_i64 });
+    let refused = json!({ "ok": false, "status": "unauthorized", "message": "the registry refused the credentials" });
+
+    assert!(check_outcome(&ok).is_ok());
+    assert_eq!(check_outcome(&refused).err().map(|e| e.code), Some("registry_check_failed".to_owned()));
 }

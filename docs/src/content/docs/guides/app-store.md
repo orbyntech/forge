@@ -7,7 +7,9 @@ sidebar:
 
 This guide shows you how to install a package from the App Store on one or
 many nodes, manage it and keep it updated. Forge installs from the operating
-system's package manager and starts one durable job per node.
+system's package manager and starts one durable job per node. In the
+console the App Store catalogue is the **Catalogue** section of
+**Workloads → Templates**.
 
 ## Before you begin
 
@@ -20,16 +22,26 @@ system's package manager and starts one durable job per node.
 
 ## Install a package
 
-1. Open **Packages → App Store** and select a package's **Details** (or its
-   name) to read what it does and what it needs.
-2. Select **Install**.
+1. Open **Workloads → Templates** and scroll to **Catalogue**. Narrow the
+   list with **Search templates**, a category, or **Any type**
+   (**Container**, **Native install**, **Plugin**).
+2. Select a package's name to read what it does and what it needs, then
+   select **Install**. Or select **Deploy** on its card to go straight to
+   the installer.
 3. Set the version and options, choose the nodes, review, and start the
    install. Licences that need acceptance (the SQL Server EULA) must be
    ticked explicitly.
 4. Follow the install: each node gets a tab with its live install log.
 
-**Packages → Installed**, and the **Packages** tab of each node, show what
-runs where, with start, stop, restart, status and uninstall.
+**Installed packages** (`/apps-installed`, a tile on **Applications**) and
+the **Packages** tab of each node show what runs where, with start, stop,
+restart, status and uninstall.
+
+:::tip
+The command palette action **Install a package** (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
+**Add package** on a node's **Packages** tab and the **Install** links on
+its **Docker** tab open the full catalogue at `/app-store`.
+:::
 
 ## Catalog
 
@@ -144,7 +156,8 @@ Select a package's name, or **Details**, for its own page:
 ## Update a package
 
 Packages installed from a package repository (apt, dnf or winget) are
-tracked on **Packages → Updates**. Packages that move together (for example
+tracked on **Package updates** (`/apps-updates`; the sidebar has no entry
+for it, so open the address). Packages that move together (for example
 `postgresql-17` and `postgresql-client-17`, or every `php8.3-*` package) are
 updated to the same build in one step. Each row shows:
 
@@ -184,7 +197,7 @@ tracked; update them by reinstalling a newer version.
 
 ## Verify
 
-- **Packages → Installed** lists the package on each node with status
+- **Installed packages** lists the package on each node with status
   `running` (or installed, for packages without a service).
 - The node's **Packages** tab shows the same.
 - For packages that give services variables,

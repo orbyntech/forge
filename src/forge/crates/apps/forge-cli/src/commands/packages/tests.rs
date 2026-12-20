@@ -33,3 +33,60 @@ mod body_tests {
         assert_eq!(action_body("restart".into()).ok(), Some(json!({ "action": "restart" })));
     }
 }
+
+mod install_tests {
+    use clap::Parser;
+    use serde_json::json;
+
+    use super::super::{PackagesCmd, default_version, install_body};
+    use crate::support::container::pairs;
+    use crate::{Cli, Cmd};
+
+    const NODE: &str = "01900000-0000-7000-8000-000000000006";
+
+    fn parse(args: &[&str]) -> Result<PackagesCmd, clap::Error> {
+        match Cli::try_parse_from(args)?.cmd {
+            Cmd::Packages(c) => Ok(c),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn install_takes_flags_or_a_file_but_not_both() {
+        let flags = ["forge", "packages", "install", "--package", "nginx", "--node", "lab-b", "--node", "lab-c"];
+
+        let Ok(PackagesCmd::Install { file, package, nodes, version, params }) = parse(&flags) else {
+            panic!("install")
+        };
+
+        assert_eq!((file, package.as_deref(), version), (None, Some("nginx"), None));
+        assert_eq!((nodes, params), (vec!["lab-b".to_owned(), "lab-c".to_owned()], Vec::<String>::new()));
+        assert!(parse(&["forge", "packages", "install", "--file", "i.json"]).is_ok());
+        assert!(parse(&["forge", "packages", "install", "--file", "i.json", "--package", "nginx"]).is_err());
+        assert!(parse(&["forge", "packages", "install", "--package", "nginx"]).is_err());
+        assert!(parse(&["forge", "packages", "install"]).is_err());
+    }
+
+    #[test]
+    fn install_body_from_flags_keeps_the_wire_form() {
+        let params = pairs(&["port=8080".into(), "args=a=b".into()], "--param").unwrap();
+        let body = install_body("nginx".into(), "stable".into(), params, &[NODE.into()]).unwrap();
+
+        assert_eq!(
+            body,
+            json!({ "package": "nginx", "version": "stable", "params": { "args": "a=b", "port": "8080" }, "server_ids": [NODE] })
+        );
+        assert!(pairs(&["novalue".into()], "--param").is_err());
+        assert!(pairs(&["=x".into()], "--param").is_err());
+    }
+
+    #[test]
+    fn the_default_version_is_the_first_in_the_catalog() {
+        let catalog =
+            json!({ "packages": [{ "id": "php", "versions": ["8.4", "8.3"] }, { "id": "none", "versions": [] }] });
+
+        assert_eq!(default_version(&catalog, "php").ok(), Some("8.4".into()));
+        assert!(default_version(&catalog, "none").is_err());
+        assert!(default_version(&catalog, "missing").is_err());
+    }
+}

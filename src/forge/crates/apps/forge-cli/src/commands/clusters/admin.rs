@@ -1,10 +1,11 @@
 //! Cluster writes.
 
 use clap::Subcommand;
+use forge_api_types::cluster::UpdateCluster;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::error::Result;
+use crate::error::{CliError, Result};
 use crate::out::{self};
 use crate::support::confirm;
 use crate::{Global, connect, target};
@@ -19,11 +20,18 @@ pub enum ClusterAdminCmd {
         #[arg(long)]
         file: String,
     },
-    /// Update a cluster from a JSON spec.
+    /// Update a cluster from a JSON spec, or set its region.
     Update {
         cluster: String,
+        /// JSON spec of the whole cluster (`@-` for stdin), sent as `PUT`.
         #[arg(long)]
-        file: String,
+        file: Option<String>,
+        /// Where the cluster runs, free text up to 64 characters (`eu-west`, `office`).
+        #[arg(long, conflicts_with = "clear_region")]
+        region: Option<String>,
+        /// Remove the region.
+        #[arg(long)]
+        clear_region: bool,
         #[arg(long)]
         yes: bool,
     },
@@ -39,6 +47,13 @@ pub enum ClusterAdminCmd {
     Routing { cluster: String },
 }
 
+/// The `PATCH` body for `--region` / `--clear-region`, or `None` without either.
+pub(crate) fn region_body(region: Option<String>, clear: bool) -> Result<Option<Value>> {
+    let Some(region) = (if clear { Some(None) } else { region.map(Some) }) else { return Ok(None) };
+
+    Ok(Some(serde_json::to_value(UpdateCluster { region: Some(region) })?))
+}
+
 pub async fn cluster_admin(g: &Global, cmd: ClusterAdminCmd) -> Result<()> {
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
@@ -49,11 +64,32 @@ pub async fn cluster_admin(g: &Global, cmd: ClusterAdminCmd) -> Result<()> {
             let v = api.post("/api/v1/clusters", &body).await?;
             show(g, &v, None)
         }
-        ClusterAdminCmd::Update { cluster, file, yes } => {
+        ClusterAdminCmd::Update { cluster, file, region, clear_region, yes } => {
+            let region = region_body(region, clear_region)?;
+
+            if file.is_none() && region.is_none() {
+                return Err(CliError::usage("pass --file, --region or --clear-region"));
+            }
+
             let id = cluster_id(&mut api, &cluster).await?;
-            let body = file_body(&mut api, "PUT", &format!("/api/v1/clusters/{id}"), &file).await?;
+            let path = format!("/api/v1/clusters/{id}");
+
+            let body = match &file {
+                Some(f) => Some(file_body(&mut api, "PUT", &path, f).await?),
+                None => None,
+            };
+
             confirm(g, yes, &format!("Update cluster {cluster}?"))?;
-            let v = api.call(Method::PUT, &format!("/api/v1/clusters/{id}"), Some(&body)).await?;
+            let mut v = Value::Null;
+
+            if let Some(b) = body {
+                v = api.call(Method::PUT, &path, Some(&b)).await?;
+            }
+
+            if let Some(r) = region {
+                v = api.call(Method::PATCH, &path, Some(&r)).await?;
+            }
+
             show(g, &v, None)
         }
         ClusterAdminCmd::Delete { cluster, yes } => {

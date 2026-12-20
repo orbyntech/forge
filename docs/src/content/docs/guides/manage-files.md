@@ -181,7 +181,7 @@ If the result says **stopped at a limit** or **stopped after 50 s**, select
 ## Verify
 
 - The list shows the change after it completes.
-- **Operations → Audit log** shows an event such as `file.upload`, `file.move` or
+- **Observe → Audit log** shows an event such as `file.upload`, `file.move` or
   `file.delete` with the path.
 
 ## Troubleshooting

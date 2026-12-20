@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useCatalog } from "../../api/hooks";
@@ -22,6 +23,17 @@ import { SwarmSection } from "./SwarmSection";
 import { LogFilesField } from "./LogFilesField";
 import { VolumesSection } from "./VolumesSection";
 
+/** A section beside the form's own (webhooks, tags, danger zone …): a rail entry and a card, no status. */
+export interface ExtraSection {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  hint: string;
+  node: ReactNode;
+}
+
+const extraDomId = (id: string) => `service-extra-${id}`;
+
 export interface ServiceEditorProps {
   value: ServiceInput;
   onChange: (v: ServiceInput) => void;
@@ -38,6 +50,8 @@ export interface ServiceEditorProps {
   swarm?: boolean;
   /** The service's environment; the Swarm section lists its cluster's secrets and configs. */
   environmentId?: string;
+  /** Sections after the form's, in the rail and the page. They are not part of the form. */
+  extras?: ExtraSection[];
 }
 
 /**
@@ -46,7 +60,7 @@ export interface ServiceEditorProps {
  * always-open section cards. Shared by **New service** and the service's
  * **Configuration** tab; the page owns the form object and the action bar.
  */
-export function ServiceEditor({ value, onChange, mode, basics, basicsState, facts, serviceId, swarm = false, environmentId }: ServiceEditorProps) {
+export function ServiceEditor({ value, onChange, mode, basics, basicsState, facts, serviceId, swarm = false, environmentId, extras = [] }: ServiceEditorProps) {
   const catalog = useCatalog();
   const packages = catalog.data?.packages ?? [];
   const runtimes = packages.filter((p) => p.category === "runtimes");
@@ -60,8 +74,8 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
     if (mode === "edit") setUi((u) => ({ ...u, pendingKind: k }));
     else onChange(switchKind(value, k));
   };
-  const jump = (id: SectionId) => {
-    const el = document.getElementById(sectionDomId(id));
+  const jump = (domId: string) => {
+    const el = document.getElementById(domId);
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
     el?.querySelector<HTMLElement>("input,select,textarea,button")?.focus({ preventScroll: true });
   };
@@ -156,12 +170,25 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
               <li key={s.id} className="shrink-0">
                 <button
                   type="button"
-                  onClick={() => jump(s.id)}
+                  onClick={() => jump(sectionDomId(s.id))}
                   className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm-dense text-muted hover:bg-panel-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <s.icon className="size-3.5 shrink-0" aria-hidden />
                   <span className="min-w-0 flex-1 truncate">{s.label}</span>
                   <StatusMark status={issues[s.id].status} />
+                </button>
+              </li>
+            ))}
+            {extras.length > 0 && <li aria-hidden className="hidden lg:my-1 lg:block lg:border-t lg:border-line" />}
+            {extras.map((x) => (
+              <li key={x.id} className="shrink-0">
+                <button
+                  type="button"
+                  onClick={() => jump(extraDomId(x.id))}
+                  className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm-dense text-muted hover:bg-panel-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  <x.icon className="size-3.5 shrink-0" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{x.label}</span>
                 </button>
               </li>
             ))}
@@ -171,11 +198,16 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
           {sections.map((s) => {
             const b = body(s.id);
             return (
-              <SectionCard key={s.id} meta={s} status={issues[s.id].status} messages={issues[s.id].messages} actions={b.actions}>
+              <SectionCard key={s.id} meta={s} domId={sectionDomId(s.id)} status={issues[s.id].status} messages={issues[s.id].messages} actions={b.actions}>
                 {b.node}
               </SectionCard>
             );
           })}
+          {extras.map((x) => (
+            <SectionCard key={x.id} meta={x} domId={extraDomId(x.id)}>
+              {x.node}
+            </SectionCard>
+          ))}
         </div>
       </div>
 

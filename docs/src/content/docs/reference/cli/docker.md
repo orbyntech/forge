@@ -1,6 +1,6 @@
 ---
 title: forge docker
-description: Enable, check and disable a node's Docker Engine API over mutual TLS, list the forwarded calls, and make one Engine API call through Forge.
+description: List containers across nodes, enable, check and disable a node's Docker Engine API over mutual TLS, list the forwarded calls, and make one Engine API call through Forge.
 sidebar:
   order: 9
 ---
@@ -26,6 +26,7 @@ the `192.0.2.0/24` documentation range).
 
 | Command | What it does |
 | --- | --- |
+| [`forge docker ps`](#forge-docker-ps) | Lists the containers of every node you may manage, or of one cluster or node |
 | [`forge docker endpoint show`](#forge-docker-endpoint-show) | Shows the endpoint's state, address, versions and last error |
 | [`forge docker endpoint enable`](#forge-docker-endpoint-enable) | Turns the endpoint on: dockerd restarts and listens on TCP with mutual TLS |
 | [`forge docker endpoint disable`](#forge-docker-endpoint-disable) | Turns it off and forgets the node's Docker CA |
@@ -40,6 +41,88 @@ signed in, `4` the action is denied, `5` a second factor is needed, `6` no
 such node or the path is not in the catalog, `7` the endpoint is not
 enabled (`docker_endpoint_unavailable`), `9` the server or dockerd is
 unreachable (`502`), `10` the enable or disable job failed.
+
+### forge docker ps
+
+Lists the containers of many nodes at once. The server asks each node's
+agent for its containers and merges the answers, so it works without the
+Engine API endpoint. Uses `GET /api/v1/docker/containers`. Nodes you may not
+manage (`server.manage`) are left out. A node that does not answer in time
+does not fail the command: the table shows the others, and a
+`not read: <node>: <error>` line on standard error names it.
+
+**Synopsis**
+
+```text
+forge docker ps [OPTIONS]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--cluster <CLUSTER>` | cluster id, name or abbreviation | every cluster | no | Only the nodes of this cluster | `--cluster lab` |
+| `--node <NODE>` | node id, host name or name | every node | no | Only this node | `--node lab-c` |
+
+**Examples**
+
+```sh
+# Every container you may see
+forge docker ps
+
+# The containers of one cluster
+forge docker ps --cluster lab
+
+# Containers that are not running, as node/name pairs
+forge -o json docker ps | jq -r '.result.nodes[] | .node_name as $n | .containers[] | select(.state != "running") | "\($n)/\(.name)"'
+```
+
+**Output**
+
+```text
+$ forge docker ps --cluster lab
+NODE   ID            NAME                       IMAGE                                  STATE    STATUS
+lab-b  3f9a1c0d2e7b  forge-app-shop-prod-api    registry.example.com/shop/api:1.5.0    running  Up 3 hours
+lab-c  b81d44e09c12  forge-app-shop-prod-web    registry.example.com/shop/web:2.0.1    running  Up 3 hours
+lab-c  0c55e7a1f390  redis                      redis:7-alpine                         exited   Exited (0) 2 days ago
+not read: lab-d: agent offline
+```
+
+```json
+$ forge -o json docker ps --node lab-c
+{
+  "result": {
+    "nodes": [
+      {
+        "containers": [
+          {
+            "id": "b81d44e09c12a7f3e5d6c4b2a1908f7e6d5c4b3a2918f7e6d5c4b3a2918f7e6",
+            "image": "registry.example.com/shop/web:2.0.1",
+            "name": "forge-app-shop-prod-web",
+            "state": "running",
+            "status": "Up 3 hours"
+          }
+        ],
+        "node_id": "01900000-0000-7000-8000-000000000022",
+        "node_name": "lab-c",
+        "ok": true
+      }
+    ]
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+The table shortens ids to 12 characters; `-o json` keeps the full id and
+every field the server sends. A node that did not answer has `"ok": false`
+and an `error`. Shape from the API types; not captured on a live system.
+
+Exit codes: `0` success, even when some nodes did not answer; `2` an
+ambiguous cluster or node name; `3` not signed in; `6` no such cluster or
+node; `9` server unreachable.
+
+**See also**: [`forge docker inspect`](#forge-docker-inspect),
+[`forge services list`](/docs/reference/cli/services/#forge-services-list).
 
 ### Endpoint table
 

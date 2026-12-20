@@ -6,11 +6,13 @@ import { useCatalog, useInstallations } from "../api/hooks";
 import { InstallWizard } from "../components/InstallWizard";
 import { PackageList } from "../components/PackageList";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
-import { Badge, Button, Empty, ErrorNote, Mono, PageHeader, Panel, Skeleton, Table, Td } from "../components/ui";
+import { Badge, Button, Empty, ErrorNote, Mono, Skeleton, Table, Td } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { Card, PageHead } from "../components/ui/forge";
 
 const KIND: Record<string, string> = { native: "Native package", container: "Container", plugin: "Plugin" };
 
-function Card({ icon: Icon, title, children }: { icon: typeof Plug; title: string; children: ReactNode }) {
+function InfoCard({ icon: Icon, title, children }: { icon: typeof Plug; title: string; children: ReactNode }) {
   return (
     <section className="rounded-lg border border-line bg-panel shadow-[var(--shadow-card)]">
       <header className="card-head flex items-center gap-2 rounded-t-lg border-b border-line px-4 py-2.5">
@@ -30,13 +32,14 @@ export function PackageDetail() {
   const [installing, setInstalling] = useState(false);
   const packages = catalog.data?.packages ?? [];
   const p = packages.find((x) => x.id === packageId);
+  useCrumbs([{ label: "Templates", to: "/templates" }, { label: p?.name ?? packageId }]);
   if (catalog.isLoading) return <Skeleton />;
   if (catalog.isError) return <ErrorNote error={catalog.error} />;
   if (!p)
     return (
       <Empty icon={<Plug className="size-5" />} title="Unknown package">
-        <Link to="/app-store" className="underline">
-          Back to the App Store
+        <Link to="/templates" className="underline">
+          Back to Templates
         </Link>
       </Empty>
     );
@@ -45,10 +48,9 @@ export function PackageDetail() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="App Store"
+      <PageHead
         title={p.name}
-        description={p.summary}
+        sub={p.summary}
         actions={
           <>
             <a href={p.homepage} target="_blank" rel="noreferrer">
@@ -74,7 +76,7 @@ export function PackageDetail() {
 
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="space-y-4 xl:col-span-2">
-          <Card icon={Workflow} title="How Forge uses it">
+          <InfoCard icon={Workflow} title="How Forge uses it">
             <p>{i?.role ?? p.summary}</p>
             {!!i?.used_by.length && (
               <ul className="mt-3 space-y-1">
@@ -86,10 +88,10 @@ export function PackageDetail() {
               </ul>
             )}
             {p.notes && <p className="mt-3 rounded-md bg-panel-2 px-3 py-2 text-xs text-muted">{p.notes}</p>}
-          </Card>
+          </InfoCard>
 
           {!!i?.usage.length && (
-            <Card icon={BookOpen} title="Using it">
+            <InfoCard icon={BookOpen} title="Using it">
               <ol className="space-y-2">
                 {i.usage.map((u, n) => (
                   <li key={n} className="flex gap-3">
@@ -98,10 +100,10 @@ export function PackageDetail() {
                   </li>
                 ))}
               </ol>
-            </Card>
+            </InfoCard>
           )}
 
-          <Card icon={Settings2} title="Configuration">
+          <InfoCard icon={Settings2} title="Configuration">
             {p.params.length === 0 ? (
               <p className="text-muted">Nothing to configure: the version is the only choice.</p>
             ) : (
@@ -135,9 +137,9 @@ export function PackageDetail() {
               </p>
             )}
             <p className="mt-3 text-xs text-muted">Settings are chosen per install. To change them on a node, install again with new values; data is kept.</p>
-          </Card>
+          </InfoCard>
 
-          <Panel title={`Installed on ${installs.length} node${installs.length === 1 ? "" : "s"}`}>
+          <Card flush title={`Installed on ${installs.length} node${installs.length === 1 ? "" : "s"}`}>
             {installs.length === 0 ? (
               <Empty icon={<Server className="size-5" />} title="Not installed yet" action={<Button variant="primary" onClick={() => setInstalling(true)}>Install</Button>}>
                 Pick the nodes in the installer; each install streams its log live.
@@ -145,12 +147,12 @@ export function PackageDetail() {
             ) : (
               <PackageList items={installs} />
             )}
-          </Panel>
+          </Card>
           <ServicePorts kind="package" service={p.id} />
         </div>
 
         <div className="space-y-4">
-          <Card icon={Variable} title="What it gives services">
+          <InfoCard icon={Variable} title="What it gives services">
             {!i?.exports.length ? (
               <p className="text-muted">No variables.</p>
             ) : (
@@ -175,8 +177,8 @@ export function PackageDetail() {
                 </ul>
               </>
             )}
-          </Card>
-          <Card icon={FolderTree} title="On the node">
+          </InfoCard>
+          <InfoCard icon={FolderTree} title="On the node">
             {!!i?.services.length && (
               <>
                 <div className="mb-1 text-2xs font-semibold tracking-wide text-faint uppercase">Services</div>
@@ -200,7 +202,7 @@ export function PackageDetail() {
                 </li>
               ))}
             </ul>
-          </Card>
+          </InfoCard>
         </div>
       </div>
 

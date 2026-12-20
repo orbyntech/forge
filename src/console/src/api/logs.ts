@@ -112,6 +112,7 @@ export const logKeys = {
   tail: (f: LogFilter) => ["logs", "tail", ...filterKey(f)] as const,
   histogram: (f: LogFilter) => ["logs", "histogram", ...filterKey(f)] as const,
   ingestKeys: (app: string) => ["logs", "keys", app] as const,
+  store: (app: string) => ["logs", "store", app] as const,
   signals: () => ["logs", "signals"] as const,
 };
 
@@ -235,6 +236,23 @@ export function useLogHistogram(f: LogFilter, live = false) {
       };
     },
   });
+}
+
+/**
+ * Why the log store cannot take this service's events (analytics off, or
+ * the worker binary missing on the server), or `undefined` when it answers.
+ * Keys live in the control-plane database and list fine either way, so this
+ * reads the service's newest event to find out. Other errors count as
+ * available: the keys panel is not the place to report them.
+ */
+export function useLogStoreUnavailable(app: string): string | undefined {
+  const q = useQuery({
+    queryKey: logKeys.store(app),
+    retry,
+    staleTime: 60_000,
+    queryFn: () => fetchPage({ services: [app] }, {}, 1),
+  });
+  return analyticsUnavailable(q.error);
 }
 
 export function useLogIngestKeys(app: string) {

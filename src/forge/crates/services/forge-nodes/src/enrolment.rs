@@ -1,17 +1,20 @@
 //! Enrolment tokens: the one-time secrets a new node enrolls with. The
 //! handler authorizes the scope and the cluster between these calls, and
-//! audits the token it gets back.
+//! audits the token it gets back. Unused tokens can be listed and revoked.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_core::model::EnrollmentToken;
+use forge_core::model::{EnrollmentToken, PendingEnrollmentToken};
 use forge_core::ports::{ClusterRepository, EnrollmentRepository, TenancyRepository};
-use forge_core::{Clock, ClusterId, EntityKind, EntityRef, EnvironmentId, Principal, WorkspaceId};
+use forge_core::{Clock, ClusterId, DomainError, EntityKind, EntityRef, EnvironmentId, Principal, WorkspaceId};
 use forge_pki::CertificateAuthority;
 
 use crate::agent_keys::AgentKeys;
 use crate::error::{NodesError, NodesResult};
+
+/// Most pending tokens one list returns.
+pub const PENDING_TOKENS_LIMIT: u32 = 200;
 
 /// What a new token is for.
 #[derive(Debug, Clone)]
@@ -98,5 +101,35 @@ impl Enrolment {
         }
 
         Ok(IssuedToken { token, display: generated.display, ttl_minutes: ttl })
+    }
+
+    /// The workspace's unused tokens that have not expired, at most
+    /// [`PENDING_TOKENS_LIMIT`].
+    pub async fn pending_tokens(&self, workspace: WorkspaceId) -> NodesResult<Vec<PendingEnrollmentToken>> {
+        let now = self.clock.now();
+
+        Ok(self.enrollment.list_pending_tokens(workspace, now, PENDING_TOKENS_LIMIT).await?)
+    }
+
+    /// One token of the workspace; `NotFound` for a token of another
+    /// workspace, so its existence is not revealed.
+    pub async fn token(&self, workspace: WorkspaceId, id: &str) -> NodesResult<EnrollmentToken> {
+        match self.enrollment.get_token(id).await? {
+            Some(t) if t.workspace_id == workspace => Ok(t),
+            _ => Err(DomainError::NotFound(format!("enrollment token {id}")).into()),
+        }
+    }
+
+    /// Revokes an unused token (as read with [`Enrolment::token`]): it can
+    /// no longer enroll a node. `Conflict` when it was already used or has
+    /// expired.
+    pub async fn revoke_token(&self, token: &EnrollmentToken) -> NodesResult<()> {
+        if self.enrollment.expire_token(&token.id, self.clock.now()).await? {
+            return Ok(());
+        }
+
+        let why = if token.used_at.is_some() { "has already enrolled a node" } else { "has already expired" };
+
+        Err(DomainError::Conflict(format!("enrollment token {} {why}", token.id)).into())
     }
 }

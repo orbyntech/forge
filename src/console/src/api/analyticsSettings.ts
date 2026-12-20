@@ -62,7 +62,7 @@ export interface AnalyticsQueue {
   oldest_ms: number | null;
 }
 
-export type WorkerStatus = "off" | "starting" | "running" | "restarting" | "incompatible" | "stopped";
+export type WorkerStatus = "off" | "starting" | "running" | "restarting" | "incompatible" | "binary_missing" | "stopped";
 export type WorkerRestartReason = "exited" | "unresponsive" | "memory_limit" | "start_failed";
 
 /** The analytics worker process that forge-server supervises. */
@@ -160,7 +160,7 @@ function toReport(x: unknown): ApplyReport | null {
   return { at, results };
 }
 
-const WORKER_STATUSES: WorkerStatus[] = ["off", "starting", "running", "restarting", "incompatible", "stopped"];
+const WORKER_STATUSES: WorkerStatus[] = ["off", "starting", "running", "restarting", "incompatible", "binary_missing", "stopped"];
 const RESTART_REASONS: WorkerRestartReason[] = ["exited", "unresponsive", "memory_limit", "start_failed"];
 
 function toWorker(x: unknown): AnalyticsWorker {

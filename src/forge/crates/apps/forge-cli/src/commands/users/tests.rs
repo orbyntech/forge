@@ -19,3 +19,15 @@ mod body_tests {
         );
     }
 }
+
+mod change_tests {
+    use serde_json::json;
+
+    use super::super::disabled_body;
+
+    #[test]
+    fn disable_and_enable_send_only_the_flag() {
+        assert_eq!(disabled_body(true).ok(), Some(json!({ "disabled": true })));
+        assert_eq!(disabled_body(false).ok(), Some(json!({ "disabled": false })));
+    }
+}

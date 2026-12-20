@@ -18,6 +18,7 @@ fn entry_row(r: &AnyRow) -> DomainResult<AuditEntry> {
         workspace_id: opt_parsed(r, "workspace_id")?,
         outcome: enum_col(r, "outcome", AuditOutcome::parse)?,
         details: json(r, "details")?,
+        source_ip: opt_text(r, "source_ip")?,
         prev_hash: text(r, "prev_hash")?,
         hash: text(r, "hash")?,
         signature: text(r, "signature")?,
@@ -140,8 +141,9 @@ impl AuditRepository for Store {
 
     async fn insert_entry(&self, e: &AuditEntry) -> DomainResult<()> {
         sqlx::query(
-            "INSERT INTO audit_log (seq, id, at, actor, action, resource, workspace_id, outcome, details, prev_hash, hash, signature)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            "INSERT INTO audit_log (seq, id, at, actor, action, resource, workspace_id, outcome, details, prev_hash, hash, signature,
+                                    source_ip)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         )
         .bind(e.seq)
         .bind(&e.id)
@@ -155,6 +157,7 @@ impl AuditRepository for Store {
         .bind(&e.prev_hash)
         .bind(&e.hash)
         .bind(&e.signature)
+        .bind(e.source_ip.clone())
         .execute(self.pool())
         .await
         .map_err(db_err)?;

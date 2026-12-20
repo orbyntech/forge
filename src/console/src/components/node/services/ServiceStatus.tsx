@@ -5,22 +5,9 @@ import { useServiceHealth } from "../../../api/hooks";
 import type { Server, ServiceInstance } from "../../../api/types";
 import { InstanceHealthBadge } from "../../health/InstanceHealth";
 import { liveState, type LiveState } from "../../InstanceState";
-import { Tag, time } from "../../ui";
+
 import { useSeen } from "./hooks/useSeen";
 import type { Ctx, Row } from "./types";
-
-export const deployTone = (
-  s: string,
-): "ok" | "bad" | "warn" | "accent" | "muted" =>
-  s === "deployed"
-    ? "ok"
-    : s === "failed" || s === "stranded"
-      ? "bad"
-      : s === "drifted"
-        ? "warn"
-        : s.endsWith("ing")
-          ? "accent"
-          : "muted";
 
 /** Role + live state as one status: active shows what actually runs; standby and disabled say so. */
 export function runStatus(i: ServiceInstance, node: Server): LiveState {
@@ -46,43 +33,6 @@ export function runStatus(i: ServiceInstance, node: Server): LiveState {
       why: "Stopped on purpose; Forge keeps it stopped until you start it",
     };
   return live;
-}
-
-export function StatusTags({
-  r,
-  node,
-  stacked,
-}: {
-  r: Row;
-  node: Server;
-  stacked?: boolean;
-}) {
-  const s = runStatus(r.inst, node);
-  const i = r.inst;
-  return (
-    <div
-      className={`flex min-w-0 gap-1 ${stacked ? "flex-col items-start" : "flex-wrap items-center"}`}
-    >
-      <Tag label="state" tone={s.tone} title={s.why}>
-        {s.label}
-      </Tag>
-      <Tag
-        label="deploy"
-        tone={deployTone(i.status ?? "")}
-        title={`Updated ${time(i.updated_at)}${i.deployed_release ? ` · release ${i.deployed_release}` : ""}`}
-      >
-        {i.status || "—"}
-      </Tag>
-      {i.last_error && (
-        <span
-          className="block max-w-[240px] truncate text-2xs text-bad"
-          title={i.last_error}
-        >
-          {i.last_error}
-        </span>
-      )}
-    </div>
-  );
 }
 
 export function Busy({ r, ctx }: { r: Row; ctx: Ctx }) {

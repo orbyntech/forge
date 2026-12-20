@@ -253,15 +253,3 @@ export function PlacementPicker({
     </div>
   );
 }
-
-/** "node-1" or "cluster prod · 2 edges". */
-export function placementLabel(
-  site: Site,
-  host: (id: string) => string,
-  clusterName: (id: string) => string,
-) {
-  const p = site.config.placement;
-  if (p.kind === "cluster")
-    return `cluster ${clusterName(p.cluster_id)} · ${site.config.edges.length} edge${site.config.edges.length === 1 ? "" : "s"}`;
-  return p.server_ids.length ? p.server_ids.map(host).join(", ") : "—";
-}

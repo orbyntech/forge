@@ -2,7 +2,9 @@
 //! client, the supervisor that runs the worker, and the maps it is fed.
 //! No analytics data, buffer or queue lives in forge-server.
 
+pub mod binary;
 pub mod client;
+mod listener_cert;
 pub mod maps;
 pub mod supervisor;
 

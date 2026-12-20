@@ -99,7 +99,7 @@ pub fn load(text: &str, base: &Path) -> Result<String> {
 }
 
 /// Prints a plan for people.
-fn print_plan(fmt: Format, plan: &Value) {
+pub(crate) fn print_plan(fmt: Format, plan: &Value) {
     if fmt != Format::Table {
         out::result(fmt, plan, None);
         return;
@@ -129,7 +129,7 @@ fn print_plan(fmt: Format, plan: &Value) {
     }
 }
 
-fn is_noop(plan: &Value) -> bool {
+pub(crate) fn is_noop(plan: &Value) -> bool {
     plan["changes"].as_array().into_iter().flatten().all(|c| c["action"] == "unchanged")
 }
 

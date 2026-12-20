@@ -7,7 +7,9 @@ import type { InstalledSearch } from "../app/router";
 import { one } from "../lib/search";
 import { FilterBar } from "../components/filters/FilterBar";
 import { PackageList } from "../components/PackageList";
-import { Button, Empty, ErrorNote, GroupedSections, PageHeader, Panel, type Section, Skeleton, VIEW_LIST, ViewToggle, groupedView, usePageView } from "../components/ui";
+import { Button, Empty, ErrorNote, GroupedSections, type Section, Skeleton, VIEW_LIST, ViewToggle, groupedView, usePageView } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { Card, PageHead } from "../components/ui/forge";
 
 const VIEWS = [VIEW_LIST, groupedView("nodes", "By node", Server)] as const;
 type State = NonNullable<InstalledSearch["status"]>;
@@ -15,6 +17,7 @@ const matches = (i: Installation, s: State) => s === "all" || (s === "busy" ? i.
 
 /** Every App Store package on every node: `/apps-installed?node=&status=&q=&view=list|nodes`. */
 export function Installed() {
+  useCrumbs([{ label: "Applications", to: "/apps" }, { label: "Installed packages" }]);
   const navigate = useNavigate();
   const search = useSearch({ from: "/apps-installed" });
   const patch = (p: Partial<InstalledSearch>) => void navigate({ from: "/apps-installed", to: "/apps-installed", search: (s) => ({ ...s, ...p }), replace: true });
@@ -37,10 +40,9 @@ export function Installed() {
   const count = (s: State) => base.filter((i) => matches(i, s)).length;
   return (
     <>
-      <PageHeader
-        eyebrow="Packages"
+      <PageHead
         title="Installed packages"
-        description="Packages installed from the App Store, per node. Services read their variables from /etc/forge/pkgs/<package>.env."
+        sub="Packages installed from the App Store, per node. Services read their variables from /etc/forge/pkgs/<package>.env."
         actions={
           <Button variant="primary" onClick={() => void navigate({ to: "/app-store", search: {} })}>
             <Store className="size-4" /> App Store
@@ -64,7 +66,7 @@ export function Installed() {
         onClear={() => patch({ q: undefined, node: undefined })}
         view={<ViewToggle view={view} onChange={setView} modes={VIEWS} />}
       />
-      <Panel title={`${rows.length} installation${rows.length === 1 ? "" : "s"}`}>
+      <Card flush title={`${rows.length} installation${rows.length === 1 ? "" : "s"}`}>
         <ErrorNote error={inst.error} />
         {inst.isLoading ? (
           <Skeleton />
@@ -83,7 +85,7 @@ export function Installed() {
             </GroupedSections>
           </div>
         )}
-      </Panel>
+      </Card>
     </>
   );
 }

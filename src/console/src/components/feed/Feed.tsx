@@ -1,10 +1,9 @@
 // Building blocks of the dense, expandable event feeds (Logs, Audit log):
-// the key/value detail grid and the infinite-scroll tail.
+// the key/value detail grid.
 
-import { Loader2, Logs as LogsIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 
-import { Button, CopyIcon } from "../ui";
+import { CopyIcon } from "../ui";
 
 /** The vertical key/value grid of an expanded row; put `Meta` items inside. */
 export function MetaGrid({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -28,57 +27,6 @@ export function Meta({ label, value, children, mono, copy, wrap }: { label: stri
         </span>
         {copy && <CopyIcon text={copy} label={`Copy ${label.toLowerCase()}`} className="-my-1" />}
       </dd>
-    </div>
-  );
-}
-
-/** Infinite scroll: a sentinel loads older items when it scrolls into view; the button is the fallback. */
-export function FeedTail({
-  hasMore,
-  loading,
-  more,
-  error,
-  noun = "events",
-  end = "End of log",
-  children,
-}: {
-  hasMore: boolean;
-  loading: boolean;
-  more: () => void;
-  error: boolean;
-  noun?: string;
-  end?: string;
-  /** Extra text on the right, such as "200 of 1,204". */
-  children?: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const moreRef = useRef(more);
-  moreRef.current = more;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !hasMore || error) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((x) => x.isIntersecting)) moreRef.current();
-      },
-      { rootMargin: "400px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [hasMore, error]);
-  return (
-    <div ref={ref} className="flex items-center justify-center gap-2 border-t border-line py-2 text-xs text-faint">
-      {hasMore ? (
-        <Button variant="ghost" onClick={more} disabled={loading}>
-          {loading && <Loader2 className="size-4 animate-spin" />}
-          {error ? `Retry loading older ${noun}` : "Load more"}
-        </Button>
-      ) : (
-        <span className="inline-flex items-center gap-1.5">
-          <LogsIcon className="size-3.5" /> {end}
-        </span>
-      )}
-      {children && <span className="font-mono text-2xs tabular-nums">{children}</span>}
     </div>
   );
 }

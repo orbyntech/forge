@@ -122,8 +122,7 @@ mod tests {
 
     /// A store with one workspace, and that workspace's id.
     async fn store(dir: &std::path::Path) -> (forge_store::Store, WorkspaceId) {
-        let url = format!("sqlite://{}?mode=rwc", dir.join("t.db").display());
-        let store = forge_store::Store::connect(&url).await.unwrap();
+        let store = forge_store::Store::open_sqlite(&dir.join("t.db")).await.unwrap();
         let ws = Workspace { id: WorkspaceId::new(), name: "Lab".into(), slug: "lab".into(), created_at: Timestamp(1) };
         store.create_workspace(&ws).await.unwrap();
 

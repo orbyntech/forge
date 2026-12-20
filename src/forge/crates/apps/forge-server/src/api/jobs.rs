@@ -1,4 +1,4 @@
-//! Jobs: list, inspect, submit, cancel.
+//! Jobs: list, inspect, submit, cancel, retry.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -25,23 +25,87 @@ pub struct JobQuery {
     #[serde(default)]
     #[schemars(with = "Option<crate::api::schema_types::JobStatus>")]
     pub status: Option<JobStatus>,
+    /// Only jobs of this kind, such as `agent.command`.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Only jobs on this resource, such as `service:<id>`.
+    #[serde(default)]
+    pub resource: Option<String>,
+    /// Only jobs submitted by this principal, such as `user:<id>`.
+    #[serde(default)]
+    pub principal: Option<String>,
+    /// Only jobs created at or after this time (epoch ms).
+    #[serde(default)]
+    pub since: Option<i64>,
+    /// Cursor: `<created_at>:<id>` of the last row of the previous page
+    /// (tie-safe: jobs of the same millisecond are neither skipped nor
+    /// repeated), or a plain time in epoch ms for jobs created before it.
+    #[serde(default)]
+    pub before: Option<String>,
+    /// Rows per page, 1 to 500 (default 100).
     #[serde(default)]
     pub limit: Option<u32>,
 }
 
+/// Default and largest page of `GET /jobs`.
+const DEFAULT_LIMIT: u32 = 100;
+const MAX_LIMIT: u32 = 500;
+
+/// Store pages read at most for one answer while rows are filtered out.
+const MAX_PAGES: usize = 20;
+
+/// A `before` cursor: `<ms>` or `<ms>:<job id>`.
+fn parse_cursor(s: &str) -> ApiResult<(i64, Option<JobId>)> {
+    let bad = || ApiError::bad_request("`before` is `<created_at ms>:<job id>` or a time in epoch ms");
+    let (at, id) = s.split_once(':').map_or((s, None), |(a, i)| (a, Some(i)));
+    let at = at.trim().parse::<i64>().map_err(|_| bad())?;
+    let id = id.map(|i| i.trim().parse::<JobId>().map_err(|_| bad())).transpose()?;
+
+    Ok((at, id))
+}
+
+/// `GET /jobs`: newest first, only the jobs the caller may view. The view
+/// check runs after the query, so store pages are read on until the page is
+/// full or the rows run out (at most [`MAX_PAGES`]).
 pub async fn list(
     State(state): State<AdminState>,
     caller: Caller,
     Query(q): Query<JobQuery>,
 ) -> ApiResult<Json<Vec<Job>>> {
-    let filter = JobFilter { workspace_id: q.workspace, status: q.status, limit: q.limit.unwrap_or(100) };
-    let mut visible = Vec::new();
+    let resource = q.resource.as_deref().map(str::parse::<EntityRef>).transpose().map_err(ApiError::bad_request)?;
+    let principal = q.principal.as_deref().map(str::parse::<Principal>).transpose().map_err(ApiError::bad_request)?;
+    let cursor = q.before.as_deref().filter(|b| !b.is_empty()).map(parse_cursor).transpose()?;
+    let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let mut filter = JobFilter {
+        workspace_id: q.workspace,
+        status: q.status,
+        kind: q.kind.filter(|k| !k.is_empty()),
+        resource,
+        principal,
+        since: q.since,
+        before: cursor.map(|c| c.0),
+        before_id: cursor.and_then(|c| c.1),
+        limit,
+    };
+    let mut visible: Vec<Job> = Vec::new();
 
-    for j in state.store.list_jobs(&filter).await? {
-        if caller.can(Action::View, job_ref(j.id)).await {
-            visible.push(redact_job(j));
+    for _ in 0..MAX_PAGES {
+        let page = state.store.list_jobs(&filter).await?;
+        let full = page.len() == limit as usize;
+
+        if let Some(last) = page.last() {
+            (filter.before, filter.before_id) = (Some(last.created_at.0), Some(last.id));
+        }
+
+        let allowed = caller.can_many(Action::View, page.iter().map(|j| job_ref(j.id)).collect()).await;
+        visible.extend(page.into_iter().zip(allowed).filter(|(_, ok)| *ok).map(|(j, _)| redact_job(j)));
+
+        if visible.len() >= limit as usize || !full {
+            break;
         }
     }
+
+    visible.truncate(limit as usize);
 
     Ok(Json(visible))
 }
@@ -162,4 +226,37 @@ pub async fn cancel(State(state): State<AdminState>, caller: Caller, Path(id): P
     } else {
         Err(ApiError::new(StatusCode::CONFLICT, crate::error_codes::CONFLICT, "job already finished"))
     }
+}
+
+/// `POST /jobs/{id}/retry`: runs a failed or cancelled job again as a new
+/// job with the same kind, resource, payload and attempt budget. Needs
+/// `job.retry` on the job, `workspace.manage` when someone else started it,
+/// and whatever submitting that kind needs; the new job is returned
+/// (`202`). `409` for a job that did not fail and was not cancelled, that
+/// finished more than 7 days ago, or whose kind is not retryable. Every
+/// refusal is audited.
+pub async fn retry(
+    State(state): State<AdminState>,
+    caller: Caller,
+    Path(id): Path<JobId>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    caller.authorize(Action::JobRetry, job_ref(id)).await?;
+
+    let job = match state.jobs.retry(id, caller.principal(), caller.ctx()).await {
+        Ok(job) => job,
+        Err(e @ (DomainError::Denied(_) | DomainError::Conflict(_) | DomainError::StepUpRequired(_))) => {
+            caller.audit_denied(audit_actions::JOB_RETRY, &job_ref(id), None, &e.to_string()).await;
+
+            return Err(e.into());
+        }
+        Err(e) => return Err(e.into()),
+    };
+
+    let details = Value::Object(serde_json::Map::from_iter([
+        ("kind".to_owned(), Value::from(job.kind.clone())),
+        ("job".to_owned(), Value::from(job.id.to_string())),
+    ]));
+    caller.audit(audit_actions::JOB_RETRY, &job_ref(id), job.workspace_id, details).await;
+
+    Ok((StatusCode::ACCEPTED, Json(redact_job(job))))
 }

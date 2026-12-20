@@ -7,7 +7,7 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::api_authz::nodes::test_node;
-use crate::common::{ADMIN_EMAIL, Client, PASSWORD, start};
+use crate::common::{ADMIN_EMAIL, Client, PASSWORD, start, user_with_role};
 
 /// The problem body the API answers a refusal with.
 fn problem(status: StatusCode, code: &str, detail: &str) -> Value {
@@ -45,6 +45,39 @@ async fn enrolment_tokens_answer_as_before() {
     assert!(windows.starts_with("$t = Read-Host 'Enrollment token' -AsSecureString; "), "{windows}");
     assert!(windows.ends_with("/install.ps1 | iex"), "{windows}");
     assert!(!linux.contains(t["token"].as_str().unwrap()) && !windows.contains(t["token"].as_str().unwrap()));
+}
+
+#[tokio::test]
+async fn unused_enrolment_tokens_are_listed_and_revoked() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, t) = admin.post("/api/v1/enrollment-tokens", json!({ "ttl_minutes": 5, "hostname": "web-2" })).await;
+    let id = t["id"].as_str().unwrap().to_owned();
+
+    // Listed with its target, never with the secret or its hash.
+    let (s, list) = admin.get("/api/v1/enrollment-tokens").await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    let row = list.as_array().unwrap().iter().find(|r| r["id"] == id.as_str()).unwrap().clone();
+    assert_eq!(row["hostname"], "web-2");
+    assert!(row.get("token").is_none() && row.get("token_hash").is_none(), "{row}");
+
+    // Someone without `server.enroll` sees none and cannot revoke.
+    let scope = format!("workspace:{}", h.default_org);
+    let dev = user_with_role(&h, &admin, "dev-tokens@example.com", "developer", &scope).await;
+    assert_eq!(dev.get("/api/v1/enrollment-tokens").await.1, json!([]));
+    let path = format!("/api/v1/enrollment-tokens/{id}");
+    assert_eq!(dev.call(Method::DELETE, &path, None).await.0, StatusCode::FORBIDDEN);
+
+    // Revoked: gone from the list; a second revoke conflicts; unknown is 404.
+    assert_eq!(admin.call(Method::DELETE, &path, None).await.0, StatusCode::NO_CONTENT);
+    let (_, list) = admin.get("/api/v1/enrollment-tokens").await;
+    assert!(list.as_array().unwrap().iter().all(|r| r["id"] != id.as_str()), "{list}");
+    assert_eq!(admin.call(Method::DELETE, &path, None).await.0, StatusCode::CONFLICT);
+    assert_eq!(admin.call(Method::DELETE, "/api/v1/enrollment-tokens/nope", None).await.0, StatusCode::NOT_FOUND);
+
+    // The revocation is audited with the token id.
+    let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
+    assert!(audit.to_string().contains("server.enrollment_token.revoke") && audit.to_string().contains(&id));
 }
 
 #[tokio::test]

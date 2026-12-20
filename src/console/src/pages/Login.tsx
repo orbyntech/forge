@@ -3,31 +3,37 @@ import { Fingerprint, Hexagon, KeyRound, Loader2, RefreshCw, ShieldCheck } from 
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { ApiError, get, post } from "../api/client";
+import { useVersion } from "../api/hooks";
 import { keys } from "../api/keys";
 import { Button, Field, Input } from "../components/ui";
 import { solveLoginChallenge } from "../lib/pow";
 import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
 import { ForgotPassword } from "./PasswordRecovery";
 
-/** The sign-in pages' frame: the brand panel on wide screens and a centred column for the form. */
+/** The sign-in pages' frame (mockup login.html): a centred card with the brand and the version underneath. */
 export function AuthShell({ children }: { children: ReactNode }) {
+  const version = useVersion();
   return (
-    <main className="grid min-h-screen lg:grid-cols-2">
-      <section className="ocean-hero hidden flex-col justify-between p-10 text-white lg:flex">
-        <div className="flex items-center gap-2 text-lg font-semibold">
-          <Hexagon className="size-7 fill-white/10" /> Orbyn Forge
+    <main className="login">
+      <div className="col" style={{ width: "min(400px, 100%)", gap: 10 }}>
+        <div className="card" style={{ width: "100%" }}>
+          <div className="brand" style={{ padding: "0 0 20px", position: "static", background: "none", backdropFilter: "none" }}>
+            <div className="logo" aria-hidden>
+              <Hexagon className="i" />
+            </div>
+            <div>
+              Orbyn Forge
+              <small>Sign in to your control plane</small>
+            </div>
+          </div>
+          {children}
         </div>
-        <div>
-          <h2 className="max-w-md text-3xl font-semibold tracking-tight">One secure workspace for every server, cluster and service.</h2>
-          <ul className="mt-6 space-y-2 text-sm text-white/80">
-            <li className="flex gap-2"><ShieldCheck className="size-4" /> Agents dial out over mTLS — no inbound ports</li>
-            <li className="flex gap-2"><ShieldCheck className="size-4" /> Every action authorized by policy and audited</li>
-            <li className="flex gap-2"><ShieldCheck className="size-4" /> Windows and Linux, side by side</li>
-          </ul>
+        <div className="row xs faint" style={{ justifyContent: "center" }}>
+          <ShieldCheck className="i" />
+          <span>Every sign-in is checked and audited</span>
+          {version.data?.version && <span className="mono">· v{version.data.version}</span>}
         </div>
-        <p className="text-xs text-white/50">Self-hosted control plane</p>
-      </section>
-      <section className="grid place-items-center px-4">{children}</section>
+      </div>
     </main>
   );
 }
@@ -149,17 +155,13 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
   };
 
   return (
-    <form onSubmit={submit} className="w-full max-w-sm space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold">Sign in</h1>
-        <p className="text-muted">Use your Orbyn Forge account.</p>
-      </div>
+    <form onSubmit={submit} className="w-full space-y-4">
       <Field label="Username or email">
         <Input autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus value={login} onChange={(e) => setLogin(e.target.value)} />
       </Field>
       <Field label="Password">
         <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        <button type="button" className="mt-1 text-xs text-accent hover:underline" onClick={onForgot}>
+        <button type="button" className="linkbtn mt-1" onClick={onForgot}>
           Forgot password?
         </button>
       </Field>
@@ -189,34 +191,29 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
         </Field>
       )}
       {error && (
-        <p role="alert" className="rounded-md bg-bad-soft px-3 py-2 text-bad">
-          {error}
-        </p>
+        <div role="alert" className="hint bad">
+          <span className="grow">{error}</span>
+        </div>
       )}
-      <Button type="submit" variant="primary" disabled={busy || keyBusy} className="w-full py-2">
+      <button type="submit" className="btn pri" disabled={busy || keyBusy} style={{ width: "100%", height: 40 }}>
+        {busy && <Loader2 className="i animate-spin" />}
         {busy ? (checking ? "Checking your browser…" : "Signing in…") : "Sign in"}
-      </Button>
+      </button>
       <div className="flex items-center gap-3 text-2xs tracking-wide text-faint uppercase" aria-hidden>
         <span className="h-px flex-1 bg-line" />
         or
         <span className="h-px flex-1 bg-line" />
       </div>
       <div>
-        <Button
-          type="button"
-          className="w-full py-2"
-          disabled={!support.ok || busy || keyBusy}
-          title={support.ok ? undefined : support.reason}
-          onClick={() => void withPasskey()}
-        >
-          {keyBusy ? <Loader2 className="size-4 animate-spin" /> : <Fingerprint className="size-4" />}
+        <button type="button" className="btn" style={{ width: "100%", height: 38 }} disabled={!support.ok || busy || keyBusy} title={support.ok ? undefined : support.reason} onClick={() => void withPasskey()}>
+          {keyBusy ? <Loader2 className="i animate-spin" /> : <Fingerprint className="i" />}
           {keyBusy ? "Waiting for your passkey…" : "Sign in with a passkey"}
-        </Button>
+        </button>
         {!support.ok && <p className="mt-1.5 text-center text-xs text-muted">{support.reason}</p>}
       </div>
       {ssoEnabled && (
-        <a href="/api/v1/auth/oidc/login" className="flex items-center justify-center gap-2 rounded-md border border-line py-2 hover:border-accent/60">
-          <KeyRound className="size-4" /> Sign in with SSO
+        <a href="/api/v1/auth/oidc/login" className="btn" style={{ width: "100%", height: 38 }}>
+          <KeyRound className="i" /> Sign in with SSO
         </a>
       )}
     </form>

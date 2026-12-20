@@ -196,6 +196,7 @@ impl Action {
             ),
             Action::JobCreate => info("Jobs", "Start jobs", "Start background jobs.", Write),
             Action::JobCancel => info("Jobs", "Cancel jobs", "Cancel running jobs.", Write),
+            Action::JobRetry => info("Jobs", "Retry jobs", "Run a failed or cancelled job again.", Write),
             Action::FileRead => info("Files", "Read files", "List, read, search and download files.", Read),
             Action::FileWrite => {
                 info("Files", "Write files", "Create, upload, edit, rename, move and copy files.", Write)

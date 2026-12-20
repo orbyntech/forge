@@ -35,7 +35,7 @@ survives restarts and upgrades and wins over `forge.toml` until you reset it.
 
 ## Change a setting
 
-1. Open **Administration → Settings** and select the **Analytics** tab.
+1. Open **Admin → Settings** and select the **Analytics** tab.
    Each setting shows its `forge.toml` value, your override and the value
    in effect, with the engine's current CPU, memory and free disk.
 2. Change the values you want. Leave a field empty, or reset it, to go back
@@ -106,7 +106,7 @@ report analytics as unavailable for a few seconds, and log ingest answers
   Each entry in `settings` has the new `effective` value,
   `pending_restart` is `false`, and `last_apply` lists every setting as
   `applied`.
-- **Administration → Audit log** has an `analytics.settings.update` entry
+- **Observe → Audit log** has an `analytics.settings.update` entry
   with the old and new values.
 
 ## Troubleshooting
@@ -125,7 +125,8 @@ report analytics as unavailable for a few seconds, and log ingest answers
 | Log ingest answers `503 ingest_busy` | More request bodies are queued than `ingest_max_queued_mb`, or over 4,096 requests | Raise `ingest_max_queued_mb`, or have senders batch more |
 | Log searches answer `503 search_busy` | `search_max_concurrent` searches are already running | Retry, or raise the limit if the engine has CPU to spare |
 | Analytics answers `503 analytics_worker_down`; the **Analytics worker** panel shows `restarting` | The worker exited, stopped answering or passed `worker_memory_limit_mb`, and Forge is restarting it | Wait a few seconds. If **Last restart** keeps saying **memory limit**, raise `[analytics] worker_memory_limit_mb` and restart forge-server; each restart is in the audit log as `analytics.worker.restart` |
-| The **Analytics worker** panel shows `restarting` with "cannot start …/forge-analytics-worker" | The worker binary is missing, for example after a self-update from an older release | Install the release package again (`install.sh`), or set `[analytics] worker_binary` |
+| The **Analytics worker** panel shows `binary missing`; **Logs** says "analytics unavailable: the forge-analytics-worker binary is not installed next to forge-server"; analytics answers `503 analytics_worker_missing`; the server log has one error naming the path | The `forge-analytics-worker` binary is not next to `forge-server` (or at `[analytics] worker_binary`), for example after copying only `forge-server` or a self-update from an older release. Forge does not retry starting it in a loop | Install the release package again (`install.sh`), copy `forge-analytics-worker` (`forge-analytics-worker.exe` on Windows) next to `forge-server`, or set `[analytics] worker_binary`. Forge looks for the file every 30 seconds and starts the worker when it appears; a changed `worker_binary` needs a restart of forge-server |
+| The **Analytics worker** panel shows `restarting` with "cannot start …/forge-analytics-worker" | The binary is there but cannot run, for example it is not executable or is for another platform | Install the release package again (`install.sh`), or fix the file's permissions |
 | The **Analytics worker** panel shows `incompatible` | The worker binary is from another release than forge-server | Install the matching release, then restart forge-server |
 
 ## Next steps

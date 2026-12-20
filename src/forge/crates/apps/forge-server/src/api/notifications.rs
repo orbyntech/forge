@@ -48,7 +48,7 @@ pub const AUDIT_POLICY_UPDATE: &str = "notification.policy.update";
 pub const AUDIT_POLICY_DELETE: &str = "notification.policy.delete";
 
 /// `404` with a fixed text for a missing row; any other failure as it is.
-fn or_not_found(e: DomainError, what: &'static str) -> ApiError {
+pub(super) fn or_not_found(e: DomainError, what: &'static str) -> ApiError {
     match e {
         DomainError::NotFound(_) => ApiError::not_found(what),
         other => other.into(),
@@ -60,7 +60,12 @@ fn or_not_found(e: DomainError, what: &'static str) -> ApiError {
 /// not found, so an id of another workspace cannot be told from an id of
 /// nothing. The step-up answer passes: it goes only to a caller whose role
 /// allows the action.
-async fn authorize_found(caller: &Caller, action: Action, ws: WorkspaceId, what: &'static str) -> ApiResult<()> {
+pub(super) async fn authorize_found(
+    caller: &Caller,
+    action: Action,
+    ws: WorkspaceId,
+    what: &'static str,
+) -> ApiResult<()> {
     match caller.authorize(action, EntityRef::workspace(ws)).await {
         Ok(()) => Ok(()),
         Err(e) if e.code == "step_up_required" => Err(e),
@@ -603,7 +608,7 @@ pub struct DeliveryQuery {
 
 /// Drops deliveries of alarms on resources the caller cannot `view`. Test
 /// messages name no resource and stay.
-async fn visible(caller: &Caller, deliveries: Vec<Delivery>) -> Vec<Delivery> {
+pub(super) async fn visible(caller: &Caller, deliveries: Vec<Delivery>) -> Vec<Delivery> {
     let (with, mut out): (Vec<Delivery>, Vec<Delivery>) = deliveries.into_iter().partition(|d| d.resource.is_some());
     let refs: Vec<EntityRef> = with.iter().filter_map(|d| d.resource.clone()).collect();
     let ok = caller.can_many(Action::View, refs).await;
@@ -615,7 +620,7 @@ async fn visible(caller: &Caller, deliveries: Vec<Delivery>) -> Vec<Delivery> {
 
 /// Hides the addresses of deliveries to people from callers who do not
 /// manage notification channels; the count stays.
-async fn shown(caller: &Caller, ws: WorkspaceId, mut deliveries: Vec<Delivery>) -> Vec<Delivery> {
+pub(super) async fn shown(caller: &Caller, ws: WorkspaceId, mut deliveries: Vec<Delivery>) -> Vec<Delivery> {
     if deliveries.iter().any(|d| d.recipients.is_some())
         && !caller.can(Action::NotificationManage, EntityRef::workspace(ws)).await
     {

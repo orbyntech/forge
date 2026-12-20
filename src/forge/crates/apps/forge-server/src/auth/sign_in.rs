@@ -34,6 +34,15 @@ async fn signed_in(state: &crate::platform::Platform, s: &Session, sign_in: &Sig
         return false;
     }
 
+    // A service account stops with its owner (D-284).
+    use forge_core::permissions::PermissionRepository;
+
+    match state.store.get_service_account(s.user_id).await {
+        Ok(None) => {}
+        Ok(Some(sa)) if matches!(state.store.get_user(sa.owner_id).await, Ok(o) if !o.disabled) => {}
+        Ok(Some(_)) | Err(_) => return false,
+    }
+
     if let SignIn::ApiKey(key_id) = sign_in {
         return matches!(state.store.list_api_keys(s.user_id).await, Ok(keys) if keys.iter().any(|k| &k.id == key_id));
     }

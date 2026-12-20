@@ -38,7 +38,7 @@ pub(crate) const NODE_COLS: &[Col] = &[
     ("OS", "/os_label"),
     ("SPECS", "/specs"),
     ("AGENT", "/agent_version"),
-    ("CLUSTER", "/cluster_id"),
+    ("CLUSTER", "/cluster"),
 ];
 
 #[derive(Subcommand, Debug)]
@@ -176,7 +176,9 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
                 s["os_label"] = json!(format!("{os} {}", s["arch"].as_str().unwrap_or_default()).trim().to_owned());
             }
 
-            out::list(g.output, rows_of(v), Some(NODE_COLS), paging.into(), out::Total::Rows);
+            let mut rows = rows_of(v);
+            crate::support::lookup::add_cluster_names(&mut api, &mut rows).await;
+            out::list(g.output, rows, Some(NODE_COLS), paging.into(), out::Total::Rows);
             Ok(())
         }
         NodesCmd::Get { node } => {

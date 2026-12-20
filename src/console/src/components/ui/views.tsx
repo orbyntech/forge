@@ -16,7 +16,7 @@ export interface ViewOption<V extends string = string> {
 }
 
 export const VIEW_LIST: ViewOption<"list"> = { id: "list", label: "List", icon: List };
-export const VIEW_CARDS: ViewOption<"cards"> = { id: "cards", label: "Cards", icon: LayoutGrid };
+const VIEW_CARDS: ViewOption<"cards"> = { id: "cards", label: "Cards", icon: LayoutGrid };
 export const VIEW_EXPLORER: ViewOption<"explorer"> = { id: "explorer", label: "Explorer", icon: ListTree };
 /** A grouped layout ("By cluster", "By environment"). */
 export const groupedView = <V extends string>(id: V, label: string, icon: LucideIcon = Rows3): ViewOption<V> => ({ id, label, icon });

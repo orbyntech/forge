@@ -1,14 +1,16 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, ChevronRight, Eye, EyeOff, Lightbulb, Workflow } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, Eye, EyeOff, Lightbulb, Loader2, RotateCcw, Workflow } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { useJob, useJobSteps, useJobs } from "../api/hooks";
+import { canRetryJob, useRetryJob } from "../api/jobs";
 import type { Job, JobStatus, JobStep } from "../api/types";
 import { CancelJobButton } from "./CancelJob";
 import { JobConsole, jobHasConsole } from "./Console";
 import { JobStatusPill, JsonView, KindIcon, ResultCard, StatusIcon, jobTone, resultFields, statusLabel, toneBand, toneBorder, toneText } from "./JobVisuals";
 import { type JobNames, type JobTarget, elapsed, isActive, isBackground, jobAction, jobTarget, jobTitle, startedAt, useJobNames, useNow } from "./jobMeta";
-import { CopyIcon, Drawer, Empty, ErrorNote, SearchInput, Skeleton, ago, duration, short, time } from "./ui";
+import { Confirm, CopyIcon, Drawer, Empty, ErrorNote, SearchInput, Skeleton, ago, duration, short, time } from "./ui";
+import { errorText, useToast } from "../app/toast";
 import { readPref, writePref } from "../app/prefs";
 
 // ------------------------------------------------------------------ shared bits
@@ -134,10 +136,63 @@ function failureHint(err: string): string | undefined {
   return undefined;
 }
 
+
+/** Retry for a failed or cancelled job, behind a confirmation; renders nothing otherwise. `onRetried` gets the new job id. */
+export function RetryJobButton({ job, title, compact, onRetried }: { job: Job; title?: string; compact?: boolean; onRetried?: (id: string) => void }) {
+  const retry = useRetryJob();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  if (!canRetryJob(job) || isBackground(job)) return null;
+  const busy = retry.isPending;
+  return (
+    <>
+      <button
+        type="button"
+        className={compact ? "vbtn" : "btn"}
+        aria-label={`Retry ${title ?? "job"}`}
+        title="Run it again with the same input"
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(true);
+        }}
+      >
+        {busy ? <Loader2 className="i animate-spin" /> : <RotateCcw className="i" />}
+        {!compact && "Retry"}
+      </button>
+      {open && (
+        <Confirm
+          open
+          onOpenChange={setOpen}
+          title="Retry this job?"
+          body={
+            <>
+              Submits <b>{title ?? job.kind}</b> again as a new job with the same kind and input ({job.kind}). Every step is authorized again; the failed job stays in the history.
+            </>
+          }
+          confirmLabel="Retry"
+          busy={busy}
+          onConfirm={() =>
+            retry.mutate(job.id, {
+              onSuccess: (r) => {
+                setOpen(false);
+                toast(r.id ? `Retry started (job ${short(r.id)})` : "Retry started");
+                if (r.id) onRetried?.(r.id);
+              },
+              onError: (e) => toast(errorText(e), "error"),
+            })
+          }
+        />
+      )}
+    </>
+  );
+}
+
 // ------------------------------------------------------------------ detail
 
 /** One job: status band, step timeline, error, result, console, raw details, cancel. Reused across the console. */
-export function JobDetail({ id, consoleHeight = "h-72", onNavigate }: { id: string; consoleHeight?: string; onNavigate?: () => void }) {
+/** `onOpenJob` opens another job (the one a Retry started). */
+export function JobDetail({ id, consoleHeight = "h-72", onNavigate, onOpenJob }: { id: string; consoleHeight?: string; onNavigate?: () => void; onOpenJob?: (id: string) => void }) {
   const job = useJob(id);
   const steps = useJobSteps(id);
   const names = useJobNames();
@@ -202,6 +257,10 @@ export function JobDetail({ id, consoleHeight = "h-72", onNavigate }: { id: stri
           {active ? (
             <div className="flex items-end justify-end">
               <CancelJobButton job={j} title={jobTitle(j, names)} />
+            </div>
+          ) : canRetryJob(j) && !background ? (
+            <div className="flex items-end justify-end">
+              <RetryJobButton job={j} title={jobTitle(j, names)} onRetried={onOpenJob} />
             </div>
           ) : (
             <Meta k="Created">
@@ -433,7 +492,7 @@ export function JobsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange
           <button onClick={() => setSelected(undefined)} className="inline-flex items-center gap-1 text-xs text-muted hover:text-fg">
             <ArrowLeft className="size-3.5" /> All jobs
           </button>
-          <JobDetail id={selected} onNavigate={close} />
+          <JobDetail key={selected} id={selected} onNavigate={close} onOpenJob={setSelected} />
         </div>
       ) : (
         <div className="space-y-3">

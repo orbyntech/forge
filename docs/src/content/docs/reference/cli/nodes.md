@@ -31,6 +31,8 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes files …`](/docs/reference/cli/nodes-files/) | Browses and manages files on a node (separate page) |
 | [`forge nodes revoke`](#forge-nodes-revoke) | Revokes a node's agent certificate |
 | [`forge nodes enroll-token`](#forge-nodes-enroll-token) | Creates a one-time enrollment token for a new node |
+| [`forge nodes enroll-token list`](#forge-nodes-enroll-token-list) | Lists unused enrollment tokens that have not expired |
+| [`forge nodes enroll-token revoke`](#forge-nodes-enroll-token-revoke) | Revokes an unused enrollment token |
 | [`forge nodes health`](#forge-nodes-health) | Shows a node's health observations, or one check's history |
 | [`forge nodes metrics`](#forge-nodes-metrics) | Shows live metrics of one node, or the latest of every node |
 | [`forge nodes history`](#forge-nodes-history) | Shows a node's resource history from the analytics database |
@@ -39,7 +41,7 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes processes`](#forge-nodes-processes) | Shows the top processes on a node |
 | [`forge nodes kill`](#forge-nodes-kill) | Ends a process, or a process and its descendants |
 | [`forge nodes priority`](#forge-nodes-priority) | Changes a process's priority |
-| [`forge nodes connectivity`](#forge-nodes-connectivity) | Shows or probes reachability between a node and its peers |
+| [`forge nodes connectivity`](#forge-nodes-connectivity) | Shows or probes reachability between a node and its peers, or shows every link |
 | [`forge nodes logins`](#forge-nodes-logins) | Lists the OS logins Forge may use on a node |
 | [`forge nodes ssh`](#forge-nodes-ssh) | Shows a node's SSH endpoint and pinned host key |
 | [`forge nodes terminal`](#forge-nodes-terminal) | Opens an interactive shell on a node |
@@ -83,15 +85,18 @@ forge -o json nodes list | jq -r '.result[] | select(.status != "online") | .hos
 
 ```text
 ID                                    HOSTNAME  NAME  STATUS  OS                                  SPECS                                AGENT                      CLUSTER
-01900000-0000-7000-8000-000000000004  node-01   -     online  Linux (Debian GNU/Linux 13) x86_64  2 vCPU · 0.7 GiB RAM · 7.0 GiB disk  0.1.1-dev.20261113.214755  01900000-0000-7000-8000-000000000005
-01900000-0000-7000-8000-000000000006  node-02   -     online  Linux (Debian GNU/Linux 13) x86_64  2 vCPU · 0.7 GiB RAM · 7.0 GiB disk  0.1.1-dev.20261113.214755  01900000-0000-7000-8000-000000000005
+01900000-0000-7000-8000-000000000004  node-01   -     online  Linux (Debian GNU/Linux 13) x86_64  2 vCPU · 0.7 GiB RAM · 7.0 GiB disk  0.1.1-dev.20261113.214755  lab
+01900000-0000-7000-8000-000000000006  node-02   -     online  Linux (Debian GNU/Linux 13) x86_64  2 vCPU · 0.7 GiB RAM · 7.0 GiB disk  0.1.1-dev.20261113.214755  lab
 ```
 
 `SPECS` comes from the node's saved facts, or from live telemetry when there
 are none. `-` means the value is unknown, for example on an offline node.
+`CLUSTER` is the cluster's name, looked up with one call to the cluster list;
+it falls back to the cluster id when you cannot see the cluster, and is empty
+for a node in no cluster.
 
 With `-o json`, each node also carries its facts, certificate and tags. The
-CLI adds `os_label` and `specs`:
+CLI adds `os_label`, `specs` and `cluster` (the name the table shows):
 
 ```json
 {
@@ -101,6 +106,7 @@ CLI adds `os_label` and `specs`:
       "arch": "x86_64",
       "cert_not_after": 1794640632919,
       "cert_serial": "0d3c0394c733f6524f39f9412649ffc1",
+      "cluster": "lab",
       "cluster_id": "01900000-0000-7000-8000-000000000005",
       "created_at": 1794554232919,
       "display_name": null,
@@ -777,6 +783,11 @@ the token.
 forge nodes enroll-token [--cluster <CLUSTER>] [--hostname <HOSTNAME>] [--ttl-minutes <TTL_MINUTES>]
 ```
 
+`list` and `revoke` are subcommands of `enroll-token`; see
+[`forge nodes enroll-token list`](#forge-nodes-enroll-token-list) and
+[`forge nodes enroll-token revoke`](#forge-nodes-enroll-token-revoke). The
+flags above cannot be combined with them.
+
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
@@ -836,7 +847,132 @@ Exit codes:
 
 **See also**: [Add nodes](/docs/guides/add-nodes/),
 [forge-agent](/docs/reference/cli/forge-agent/),
-[Node installer](/docs/reference/cli/node-installer/).
+[Node installer](/docs/reference/cli/node-installer/),
+[`forge nodes enroll-token revoke`](#forge-nodes-enroll-token-revoke).
+
+### forge nodes enroll-token list
+
+Lists your workspace's enrollment tokens that have not enrolled a node and
+have not expired, newest expiry first (at most 200). Uses
+`GET /api/v1/enrollment-tokens`. Needs `server.enroll` on each token's scope
+(the workspace, or the token's environment); other tokens are left out. The
+secret is never shown again.
+
+**Synopsis**
+
+```text
+forge nodes enroll-token list [--limit <N>] [--page <N>] [--all]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
+| `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
+| `--all` | flag | off | no | Every row on one page (same as `--limit 0`). Cannot be combined with `--page` | `--all` |
+
+**Examples**
+
+```sh
+# Unused tokens
+forge nodes enroll-token list
+# Ids of tokens created for one host name
+forge -o json nodes enroll-token list | jq -r '.result[] | select(.hostname == "<node-name>") | .id'
+```
+
+**Output**
+
+Shape from the server's schema; not captured on a live system.
+
+```text
+$ forge nodes enroll-token list
+ID            HOSTNAME  CLUSTER  EXPIRES              CREATED BY
+Xq3vR8kTn2Lw  web-03    lab      2026-12-14 15:42:10  user:01900000-0000-7000-8000-000000000002
+```
+
+```json
+$ forge -o json nodes enroll-token list
+{
+  "result": [
+    {
+      "cluster": "lab",
+      "cluster_id": "01900000-0000-7000-8000-000000000005",
+      "created_by": "user:01900000-0000-7000-8000-000000000002",
+      "environment_id": null,
+      "expires_at": 1797262930000,
+      "hostname": "web-03",
+      "id": "Xq3vR8kTn2Lw",
+      "server_id": null,
+      "used_at": null,
+      "workspace_id": "01900000-0000-7000-8000-000000000001"
+    }
+  ],
+  "schema": "forge.cli/v1"
+}
+```
+
+`CLUSTER` is the cluster's name (the id when you cannot see the cluster);
+the CLI adds it as `cluster` next to the API's `cluster_id`. `expires_at` is
+epoch milliseconds.
+
+Exit codes: `0` success; `3` not signed in; `9` server unreachable.
+
+**See also**: [`forge nodes enroll-token revoke`](#forge-nodes-enroll-token-revoke).
+
+### forge nodes enroll-token revoke
+
+Revokes an unused enrollment token, so it can no longer enroll a node. An
+installer that is running with it fails at the enroll step. Uses
+`DELETE /api/v1/enrollment-tokens/{id}`. Needs `server.enroll` on the
+token's scope, the permission that created it (**Operator** or higher).
+Asks for confirmation unless you pass `--yes`. Audited as
+`server.enrollment_token.revoke` with the token id.
+
+**Synopsis**
+
+```text
+forge nodes enroll-token revoke [--yes] <ID>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<id>` | token id, or a prefix of it | — | yes | The token to revoke, as [`forge nodes enroll-token list`](#forge-nodes-enroll-token-list) shows it. A prefix must match exactly one unused token; a value that matches none is sent as given, so the server says whether it is unknown, used or expired | `Xq3v` |
+| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
+
+**Examples**
+
+```sh
+# Revoke a token by a prefix of its id
+forge nodes enroll-token revoke Xq3v
+# Revoke every unused token created for one host name, without prompts
+forge -o json nodes enroll-token list | jq -r '.result[] | select(.hostname == "<node-name>") | .id' \
+  | xargs -n1 forge nodes enroll-token revoke --yes
+```
+
+**Output**
+
+Shape from the server's schema; not captured on a live system.
+
+```text
+$ forge nodes enroll-token revoke Xq3v --yes
+revoked  Xq3vR8kTn2Lw
+```
+
+Exit codes:
+
+- `0`: the token was revoked.
+- `1`: you answered something other than `yes` at the prompt (`cancelled`).
+- `2`: the prefix matches more than one unused token (`ambiguous`), or no `--yes` in non-interactive use.
+- `3`: not signed in.
+- `4`: you lack `server.enroll` on the token's scope.
+- `6`: no such token in your workspace.
+- `7`: the token already enrolled a node or has expired.
+
+**See also**: [`forge nodes enroll-token`](#forge-nodes-enroll-token),
+[Add nodes](/docs/guides/add-nodes/).
 
 ### forge nodes health
 
@@ -1521,23 +1657,27 @@ Exit codes:
 
 ### forge nodes connectivity
 
-Shows the node's peers and the last reachability checks from this node to
-them, or runs a new check with `--probe`. Reading needs `view` on the node.
+With a node, shows the node's peers and the last reachability checks from
+this node to them, or runs a new check with `--probe`. Without a node, shows
+the latest check of every link between the nodes you can see, or of one
+cluster with `--cluster` (`GET /api/v1/connectivity`). Reading needs `view`
+on the node; links whose nodes you cannot view are left out.
 `--probe` needs `server.manage` on the node and runs as an `agent.command`
 job, which the job engine authorizes and audits.
 
 **Synopsis**
 
 ```text
-forge nodes connectivity <NODE> [--probe]
+forge nodes connectivity [OPTIONS] [NODE]
 ```
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<node>` | node id, host name or display name | — | yes | The node the checks start from | `web-01` |
-| `--probe` | flag | off | no | Probes every peer now (four echo requests each) instead of showing the last result. The node must be online and have peers in its cluster. Waits up to 40 seconds | `--probe` |
+| `<node>` | node id, host name or display name | none | no | The node the checks start from. Leave it out for every link | `web-01` |
+| `--cluster <CLUSTER>` | cluster id, name or abbreviation | every cluster | no | Without `<node>`: only links inside this cluster. Cannot be combined with `<node>` | `--cluster lab` |
+| `--probe` | flag | off | no | Needs `<node>`. Probes every peer now (four echo requests each) instead of showing the last result. The node must be online and have peers in its cluster. Waits up to 40 seconds | `--probe` |
 
 **Examples**
 
@@ -1547,6 +1687,12 @@ forge nodes connectivity <node>
 
 # Probe every peer now
 forge nodes connectivity <node> --probe
+
+# The latest check of every link you can see
+forge nodes connectivity
+
+# Links that failed in one cluster
+forge -o json nodes connectivity --cluster lab | jq -r '.result.links[] | select(.ok | not) | "\(.from) -> \(.to)"'
 ```
 
 **Output**
@@ -1610,11 +1756,43 @@ from the server's schema; not captured on a live system.
 When the probe job does not succeed, the CLI prints the job's result as the
 server returned it.
 
+Without `<node>`, one row per link, with node names in the table and ids in
+`-o json`. Shape from the API types; not captured on a live system.
+
+```text
+$ forge nodes connectivity --cluster lab
+FROM   TO     OK     LATENCY MS  CHECKED
+lab-a  lab-b  true   0.4         2026-12-13 09:55:02
+lab-a  lab-c  true   0.6         2026-12-13 09:55:02
+lab-b  lab-c  false  -           2026-12-13 09:51:47
+```
+
+```json
+{
+  "result": {
+    "links": [
+      {
+        "checked_at": 1797155702000,
+        "from": "01900000-0000-7000-8000-000000000005",
+        "latency_ms": 0.4,
+        "ok": true,
+        "to": "01900000-0000-7000-8000-000000000006"
+      }
+    ]
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+When no node has been probed yet, the table output says so and suggests
+`--probe`.
+
 Exit codes:
 
 - `0`: success.
 - `2`: with `--probe`, the node is offline or has no peers (add it to a
-  cluster first); or the name is ambiguous.
+  cluster first); `--probe` without `<node>`; `<node>` with `--cluster`; or
+  the name is ambiguous.
 - `3`: not signed in.
 - `4`: you lack `view`, or `server.manage` for `--probe`.
 - `6`: no such node.

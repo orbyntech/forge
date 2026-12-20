@@ -389,6 +389,12 @@ pub enum AnalyticsError {
     /// The analytics worker process is not running or not answering.
     #[error("the analytics worker is not running")]
     WorkerDown,
+    /// The `forge-analytics-worker` binary is not where forge-server looks
+    /// for it (the path), so no worker can start until it is installed.
+    #[error(
+        "analytics unavailable: worker binary not found at {0}; install forge-analytics-worker next to forge-server or set [analytics] worker_binary in forge.toml"
+    )]
+    WorkerMissing(String),
     /// The analytics database is unreachable or refused the request.
     #[error("analytics is unavailable: {0}")]
     Unavailable(String),

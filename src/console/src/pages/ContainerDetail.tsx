@@ -35,7 +35,9 @@ import {
   useServer,
 } from "../api/hooks";
 import { nodeName, type ContainerInspect, type Server } from "../api/types";
+import { useCrumbs } from "../app/crumbs";
 import type { ContainerTab } from "../app/router";
+import { PageHead } from "../components/ui/forge";
 import { sessionLabel, useTerminals } from "../app/terminals";
 import { errorText, useToast } from "../app/toast";
 import { ContainerCharts } from "../components/containers/ContainerCharts";
@@ -55,8 +57,6 @@ import {
   Empty,
   ErrorNote,
   IconButton,
-  PageCrumb,
-  PageHeader,
   SearchInput,
   Skeleton,
   ago,
@@ -91,6 +91,7 @@ export function ContainerDetail() {
   const n = node.data;
   const nodeLabel = n ? nodeName(n) : nodeId.slice(0, 8);
   const title = c?.name || containerId.slice(0, 12);
+  useCrumbs([{ label: "Nodes", to: "/nodes" }, { label: nodeLabel, to: `/nodes/${nodeId}` }, { label: title }]);
 
   const setTab = (t: string) =>
     void navigate({
@@ -154,21 +155,9 @@ export function ContainerDetail() {
 
   return (
     <>
-      <PageCrumb
-        back={
-          <Link
-            to="/nodes/$nodeId"
-            params={{ nodeId }}
-            search={{ tab: "containers" }}
-          >
-            {nodeLabel} / Containers
-          </Link>
-        }
-        current={title}
-      />
-      <PageHeader
+      <PageHead
         title={title}
-        description={
+        sub={
           c
             ? `${c.image || "—"} · ${c.state}${c.started_at && running ? ` · up ${ago(c.started_at).replace(/ ago$/, "")}` : ""}`
             : online

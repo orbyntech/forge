@@ -6,12 +6,14 @@ sidebar:
 ---
 
 This guide shows you how to store an account in the credential vault, reveal
-its password and rotate it. The vault has two tabs under
-**Administration → Credential vault**:
+its password and rotate it. The vault lives under
+**Admin → Secrets & registries** (the old `/vault` link opens it), in tabs:
 
-- **Credentials**: accounts you keep for people.
-- **System secrets**: logins Forge uses for onboarding. These are never
-  shown; you can only delete them.
+- **Vault**: accounts you keep for people.
+- **Node logins**: logins Forge uses for onboarding and repairs. These are
+  never shown; you can only delete them.
+- **Registries**: image registry logins; see
+  [Container registries](/docs/guides/registries/).
 
 ## Before you begin
 
@@ -31,7 +33,8 @@ its password and rotate it. The vault has two tabs under
 
 ## Add a credential
 
-1. Open **Administration → Credential vault** and select **New credential**.
+1. Open **Admin → Secrets & registries** and select **Credential** in the
+   table bar. The form opens in a drawer on the right.
 2. Fill in the fields:
 
    | Field | Notes |
@@ -51,8 +54,8 @@ links. A node's **Credentials** tab lists the credentials linked to it.
 
 ## Reveal a password
 
-1. Select the dots in the password column, or open the row menu and select
-   **Reveal password**.
+1. Select the eye next to the dots in the **Password** column, or open the
+   row menu and select **Reveal password**.
 2. If your session is not MFA-verified, confirm in **Verify it's you**.
 
 The password is shown for 30 seconds, then hidden and removed from the page.
@@ -71,7 +74,7 @@ The **Changed** column's tooltip shows when the password last changed.
 ## Verify
 
 - The credential appears in the list with its tags and links.
-- After a reveal, **Operations → Audit log** shows `vault.reveal`.
+- After a reveal, **Observe → Audit log** shows `vault.reveal`.
 
 ## Troubleshooting
 
@@ -87,4 +90,4 @@ The **Changed** column's tooltip shows when the password last changed.
   `POST /vault/items/{id}/reveal` in the [REST API](/docs/reference/rest-api/).
 - [Multi-factor authentication](/docs/guides/mfa/)
 - [Add nodes](/docs/guides/add-nodes/): onboarding credentials appear under
-  **System secrets** when you keep them.
+  **Node logins** when you keep them.

@@ -73,7 +73,9 @@ pub enum ServiceAccountsCmd {
         /// Service account id or `svc-<name>`.
         account: String,
         /// Token id from `forge service-accounts tokens`.
-        token: String,
+        // Not named `token`: that id is the global `--token` (FORGE_TOKEN),
+        // which a positional of the same name would replace.
+        token_id: String,
         #[arg(long)]
         yes: bool,
     },
@@ -169,7 +171,7 @@ pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()>
 
             show(g, &v, None)
         }
-        ServiceAccountsCmd::TokenRevoke { account, token, yes } => {
+        ServiceAccountsCmd::TokenRevoke { account, token_id: token, yes } => {
             let id = account_id(api, &account).await?;
             confirm(g, yes, &format!("Revoke token {token} of {account}? Anything using it stops working."))?;
             let v = api

@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, Loader2, ScrollText, SearchX, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useApiKeys } from "../api/accessControl";
@@ -11,6 +11,7 @@ import {
   type AuditHistogram,
   type AuditOutcome,
   type VerifyReport,
+  auditExportHref,
   parseAuditSearch,
   useAuditActions,
   useAuditEntries,
@@ -22,11 +23,14 @@ import { useClusters, useProjects, useServers, useServices, useUsers } from "../
 import { nodeName } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
-import { FeedTail, Meta, MetaGrid } from "../components/feed/Feed";
+import { Meta, MetaGrid } from "../components/feed/Feed";
 import { CheckDropdown, type CheckOption } from "../components/filters/CheckDropdown";
 import { QueryInput } from "../components/filters/QueryInput";
 import { TimeRange } from "../components/filters/TimeRange";
-import { Button, CopyIcon, Empty, ErrorNote, PageHeader, Skeleton, ago, short, stamp, time } from "../components/ui";
+import { CopyIcon, Drawer, ago, short, stamp, time } from "../components/ui";
+import { type Column, DataTable } from "../components/ui/datatable";
+import { FEmpty, PageHead, Pop, StatusBadge } from "../components/ui/forge";
+import { useCrumbs } from "../app/crumbs";
 
 const nf = new Intl.NumberFormat();
 
@@ -211,6 +215,9 @@ export function Audit() {
   const names = useNames();
   const users = useUsers();
   const toast = useToast();
+  const [open, setOpen] = useState<AuditEntry | null>(null);
+  const columns = useMemo(() => auditColumns(names), [names]);
+  useCrumbs([{ label: "Audit log" }]);
 
   const forbidden = entries.error instanceof ApiError && entries.error.status === 403;
   const pages = entries.data?.pages ?? [];
@@ -235,15 +242,47 @@ export function Audit() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Operations"
+      <PageHead
         title="Audit log"
-        description="Who did what, and when. Append-only and hash-chained: each entry includes the previous entry's hash and is signed. Newest first."
+        sub="Every action, allowed or denied. Append-only, hash-chained and signed; newest first."
+        info="Each entry includes the previous entry's hash and an Ed25519 signature. Verify chain recomputes every hash and signature from the first entry. Export downloads the entries matching the current filters (up to 100 000 rows)."
         actions={
-          <Button onClick={runVerify} disabled={verify.isPending || forbidden} title={forbidden ? "The auditor or an admin role is required" : "Recompute every hash and signature from the first entry"}>
-            {verify.isPending ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
-            {verify.isPending ? "Verifying…" : "Verify chain"}
-          </Button>
+          <>
+            {verify.data && (
+              <span className={`badge ${verify.data.ok ? "b-ok" : "b-bad"}`} style={{ alignSelf: "center" }} title={verify.data.ok ? `${nf.format(verify.data.entries_checked)} entries verified ${ago(verify.data.at)}` : `First bad record: #${verify.data.first_invalid?.[0] ?? "?"}`}>
+                {verify.data.ok ? <ShieldCheck className="i" /> : <ShieldAlert className="i" />}
+                {verify.data.ok ? "chain verified" : `chain broken at #${verify.data.first_invalid?.[0] ?? "?"}`}
+              </span>
+            )}
+            <Pop
+              align="end"
+              width={220}
+              trigger={
+                <button type="button" className="btn" disabled={forbidden} title={forbidden ? "The auditor or an admin role is required" : "Download the entries matching these filters"}>
+                  <Download className="i" />
+                  Export
+                </button>
+              }
+            >
+              <div className="menu">
+                <a href={auditExportHref(filter, "csv")} download>
+                  <FileSpreadsheet className="i" />
+                  CSV
+                </a>
+                <a href={auditExportHref(filter, "ndjson")} download>
+                  <FileJson className="i" />
+                  NDJSON (one entry per line)
+                </a>
+              </div>
+              <div className="xs faint" style={{ padding: "0 12px 10px" }}>
+                Uses the current search, filters and time range; at most 100 000 rows.
+              </div>
+            </Pop>
+            <button type="button" className="btn" onClick={runVerify} disabled={verify.isPending || forbidden} title={forbidden ? "The auditor or an admin role is required" : "Recompute every hash and signature from the first entry"}>
+              {verify.isPending ? <Loader2 className="i animate-spin" /> : <ShieldCheck className="i" />}
+              {verify.isPending ? "Verifying…" : "Verify chain"}
+            </button>
+          </>
         }
       />
       {verify.data && <VerifyResult v={verify.data} />}
@@ -303,10 +342,10 @@ export function Audit() {
       </div>
 
       {forbidden ? (
-        <div className="rounded-lg border border-line bg-panel">
-          <Empty icon={<ScrollText className="size-5" />} title="You can't read the audit log">
+        <div className="card">
+          <FEmpty icon={<ScrollText className="i" />} title="You can't read the audit log">
             The auditor or an admin role is required.
-          </Empty>
+          </FEmpty>
         </div>
       ) : (
         <>
@@ -322,34 +361,62 @@ export function Audit() {
             total={total}
             empty={histogram.data === null ? "The chart needs a newer Forge server." : undefined}
           />
-          <div className="overflow-hidden rounded-lg border border-line bg-panel">
-            {entries.isPending ? (
-              <Skeleton rows={10} />
-            ) : entries.isError ? (
-              <ErrorNote error={entries.error} />
-            ) : rows.length === 0 ? (
+          <DataTable
+            rows={rows}
+            rowKey={(e) => String(e.seq)}
+            columns={columns}
+            noun="entries"
+            storageKey="audit"
+            pageSize={25}
+            loading={entries.isPending}
+            error={entries.error}
+            quick={{ get: (e) => e.outcome, label: (o) => OUTCOME[o as AuditOutcome]?.label ?? o, tone: (o) => (o === "success" ? "ok" : o === "denied" ? "bad" : "warn") }}
+            facets={[
+              { label: "Actor", get: (e) => describeActor(e, names).name },
+              { label: "Action", get: (e) => e.action },
+            ]}
+            onRow={(e) => setOpen(e)}
+            empty={
               filtered || filter.range !== "all" ? (
-                <Empty icon={<SearchX className="size-5" />} title="No entries match" action={<Button onClick={() => setFilter({ range: "all" })}>Clear filters and show all time</Button>}>
+                <FEmpty icon={<SearchX className="i" />} title="No entries match" action={<button type="button" className="btn sm" onClick={() => setFilter({ range: "all" })}>Clear filters and show all time</button>}>
                   Nothing in this window matches. Widen the time range or remove filters.
-                </Empty>
+                </FEmpty>
               ) : (
-                <Empty icon={<ScrollText className="size-5" />} title="The audit log is empty">
+                <FEmpty icon={<ScrollText className="i" />} title="The audit log is empty">
                   Every sign-in and change is recorded here as it happens.
-                </Empty>
+                </FEmpty>
               )
-            ) : (
-              <>
-                <ul role="list" className="divide-y divide-line/70">
-                  {rows.map((e) => (
-                    <Row key={e.seq} e={e} names={names} verified={verify.data} onFind={(q) => setFilter({ ...filter, q })} />
-                  ))}
-                </ul>
-                <FeedTail hasMore={!!entries.hasNextPage} loading={entries.isFetchingNextPage} more={() => void entries.fetchNextPage()} error={entries.isFetchNextPageError} noun="entries" end="End of audit log">
-                  {total !== undefined ? `${nf.format(rows.length)} of ${nf.format(total)}` : nf.format(rows.length)}
-                </FeedTail>
-              </>
-            )}
-          </div>
+            }
+          />
+          {rows.length > 0 && (
+            <div className="pager">
+              <span className="muted sm">{total !== undefined ? `${nf.format(rows.length)} of ${nf.format(total)} loaded` : `${nf.format(rows.length)} loaded`}</span>
+              <span className="grow" />
+              {entries.isFetchNextPageError && <span className="sm t-bad">Loading older entries failed.</span>}
+              {entries.hasNextPage ? (
+                <button type="button" className="btn sm" disabled={entries.isFetchingNextPage} onClick={() => void entries.fetchNextPage()}>
+                  {entries.isFetchingNextPage && <Loader2 className="i animate-spin" />}
+                  Load older entries
+                </button>
+              ) : (
+                <span className="xs faint">End of audit log</span>
+              )}
+            </div>
+          )}
+          {open && (
+            <Drawer open onOpenChange={(o) => !o && setOpen(null)} title={open.action || "Audit entry"} sub={`#${open.seq} · ${time(open.at)}`} wide>
+              <Detail
+                e={open}
+                actor={describeActor(open, names)}
+                res={describeResource(open, names)}
+                verified={verify.data}
+                onFind={(q) => {
+                  setOpen(null);
+                  setFilter({ ...filter, q });
+                }}
+              />
+            </Drawer>
+          )}
         </>
       )}
     </>
@@ -415,45 +482,80 @@ function OutcomeChips({ filter, onChange, histogram }: { filter: AuditFilter; on
   );
 }
 
-function Row({ e, names, verified, onFind }: { e: AuditEntry; names: Names; verified?: Verified; onFind: (q: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const oc = OUTCOME[e.outcome];
-  const actor = describeActor(e, names);
-  const res = describeResource(e, names);
-  const text = summary(e.details);
-  return (
-    <li className="relative">
-      <span aria-hidden className={`absolute inset-y-0 left-0 ${e.outcome === "success" ? "w-0.5" : "w-1"} ${oc.stripe}`} />
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 items-center gap-2 py-1 pr-3 pl-2.5 text-left text-sm-dense hover:bg-panel-2 focus-visible:bg-panel-2"
-      >
-        {open ? <ChevronDown className="size-3.5 shrink-0 text-faint" /> : <ChevronRight className="size-3.5 shrink-0 text-faint" />}
-        <time className="shrink-0 font-mono text-2xs text-faint tabular-nums" title={`${time(e.at)} · ${ago(e.at)}`} dateTime={new Date(e.at || 0).toISOString()}>
+/** The table's columns: when, actor, action, target, result, source IP (details hidden by default). */
+function auditColumns(names: Names): Column<AuditEntry>[] {
+  return [
+    {
+      id: "when",
+      header: "When",
+      sort: (e) => -e.at,
+      cell: (e) => (
+        <time className="mono xs faint" title={`${time(e.at)} · ${ago(e.at)}`} dateTime={new Date(e.at || 0).toISOString()}>
           {stamp(e.at)}
         </time>
-        <span className={`w-9 shrink-0 rounded px-1 text-center font-mono text-[10px] leading-4 ${oc.chip}`} title={oc.label}>
-          {oc.short}
+      ),
+    },
+    {
+      id: "actor",
+      header: "Actor",
+      sort: (e) => describeActor(e, names).name,
+      cell: (e) => {
+        const a = describeActor(e, names);
+        return (
+          <span className="row" style={{ gap: 6, minWidth: 0 }} title={`${a.name}${a.key ? ` with ${a.key}` : ""} (${e.actor})`}>
+            <Avatar name={a.name} kind={a.kind} />
+            <b className={`trunc ${a.kind === "system" ? "muted" : ""}`} style={{ maxWidth: 160 }}>
+              {a.name}
+            </b>
+            {a.key && <span className="badge b-line">key</span>}
+          </span>
+        );
+      },
+    },
+    {
+      id: "action",
+      header: "Action",
+      sort: (e) => e.action,
+      cell: (e) => (
+        <span className={`trunc rounded px-1 font-mono text-2xs leading-4 ${categoryTone(e.action)}`} style={{ display: "inline-block", maxWidth: 220 }} title={e.action}>
+          {e.action || "—"}
         </span>
-        <span className="flex w-40 min-w-0 shrink-0" title={e.action}>
-          <span className={`min-w-0 truncate rounded px-1 font-mono text-2xs leading-4 ${categoryTone(e.action)}`}>{e.action || "—"}</span>
+      ),
+    },
+    {
+      id: "target",
+      header: "Target",
+      sort: (e) => describeResource(e, names).name,
+      cell: (e) => {
+        const r = describeResource(e, names);
+        return (
+          <span className="row" style={{ gap: 6, minWidth: 0 }} title={e.resource}>
+            <span className="badge b-line">{r.kind || "—"}</span>
+            <span className="trunc sm muted" style={{ maxWidth: 200 }}>
+              {r.name}
+            </span>
+          </span>
+        );
+      },
+    },
+    { id: "result", header: "Result", sort: (e) => e.outcome, cell: (e) => <StatusBadge status={e.outcome === "success" ? "allowed" : e.outcome === "denied" ? "denied" : "failed"} label={OUTCOME[e.outcome].label} /> },
+    {
+      id: "ip",
+      header: "Source IP",
+      sort: (e) => e.source_ip ?? "",
+      cell: (e) => (e.source_ip ? <span className="mono xs muted select-all">{e.source_ip}</span> : <span className="faint">—</span>),
+    },
+    {
+      id: "details",
+      header: "Details",
+      hidden: true,
+      cell: (e) => (
+        <span className="mono xs faint trunc" style={{ display: "block", maxWidth: 320 }} title={summary(e.details)}>
+          {summary(e.details) || "—"}
         </span>
-        <span className="flex w-36 min-w-0 shrink-0 items-center gap-1.5 text-xs" title={`${actor.name}${actor.key ? ` with ${actor.key}` : ""} (${e.actor})`}>
-          <Avatar name={actor.name} kind={actor.kind} />
-          <span className={`min-w-0 truncate ${actor.kind === "system" ? "text-muted" : ""}`}>{actor.name}</span>
-          {actor.key && <span className="shrink-0 rounded bg-panel-2 px-1 text-[10px] leading-4 text-muted">key</span>}
-        </span>
-        <span className="hidden w-48 min-w-0 shrink-0 items-center gap-1 text-xs sm:flex" title={e.resource}>
-          <span className="shrink-0 rounded bg-panel-2 px-1 text-[10px] leading-4 text-muted">{res.kind || "—"}</span>
-          <span className="min-w-0 truncate text-muted">{res.name}</span>
-        </span>
-        <span className="hidden min-w-0 flex-1 font-mono text-2xs text-faint [overflow-wrap:anywhere] md:line-clamp-2">{text}</span>
-      </button>
-      {open && <Detail e={e} actor={actor} res={res} verified={verified} onFind={onFind} />}
-    </li>
-  );
+      ),
+    },
+  ];
 }
 
 function Detail({
@@ -473,7 +575,7 @@ function Detail({
   const sig = signatureStatus(e, verified);
   const actorId = splitRef(e.actor)[1].split(":")[0] ?? "";
   return (
-    <div className="space-y-2 border-t border-line/70 bg-panel-2/40 py-2 pr-3 pl-8 text-sm-dense">
+    <div className="space-y-2 text-sm-dense">
       <MetaGrid>
         <Meta label="Sequence" value={`#${e.seq}`} mono copy={String(e.seq)} />
         <Meta label="Time" value={`${time(e.at)} · ${ago(e.at)}`} />

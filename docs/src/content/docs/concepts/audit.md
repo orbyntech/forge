@@ -23,8 +23,9 @@ entries arrive and reaches the oldest entry.
 | `resource` | e.g. `server:<id>` |
 | `outcome` | `success`, `denied` or `failure` |
 | `details` | JSON (canonicalised before hashing) |
+| `source_ip` | The client address of the API request behind the entry: the TCP peer, or behind a [trusted proxy](/docs/reference/configuration/) the forwarded client. Absent on entries Forge writes on its own (jobs, loops, host commands) and on entries written before the field existed |
 | `prev_hash` | Hash of the previous entry (genesis is 64 zeros) |
-| `hash` | SHA-256 of the canonical JSON of all fields above |
+| `hash` | SHA-256 of the canonical JSON of all fields above. An entry without `source_ip` hashes as if the field did not exist, so older entries still verify |
 | `signature` | Ed25519 signature of `hash` with the control plane's audit key |
 
 Sign-in and second factors record these actions. Entries never contain
@@ -66,6 +67,9 @@ and `file.sftp.download`. SFTP events name the access (`grant:<id>`) as
 the actor. Refusals
 are recorded with outcome `denied` and the reason; failed changes with
 outcome `failure`. File contents are never recorded.
+
+Exporting the log (`GET /api/v1/audit/export`, `forge audit export`) records
+`audit.export` with the format and the filters, a refused export included.
 
 ## What verification detects
 

@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, CircleArrowUp, ExternalLink, Loader2, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { useMyCapabilities } from "../api/access";
 import { get } from "../api/client";
 import {
   FORGE_BUSY_STATES,
@@ -18,7 +19,10 @@ import { useStepUp } from "../app/stepUp";
 import { errorText, useToast } from "../app/toast";
 import { useAgentVersions } from "../api/agentUpdates";
 import { AgentUpdates } from "../components/updates/AgentUpdates";
-import { Badge, Button, Field, Input, Modal, PageHeader, Panel, Select, Skeleton, Status, Switch, ago, time } from "../components/ui";
+import { Badge, Button, Field, Input, Modal, Select, Skeleton, Status, Switch, ago, time } from "../components/ui";
+import { useCrumbs } from "../app/crumbs";
+import { SettingsTabs } from "../components/SettingsTabs";
+import { Card, PageHead } from "../components/ui/forge";
 
 /** Release notes are Markdown; show them as plain text (no HTML from the feed). */
 const plainNotes = (md: string) =>
@@ -82,6 +86,7 @@ const STAGES: { state: ForgeUpdateState; label: string }[] = [
 ];
 
 export function ForgeUpdates() {
+  useCrumbs([{ label: "Settings", to: "/settings" }, { label: "Updates" }]);
   const q = useForgeUpdate();
   const s = q.data;
   const me = useMe().data;
@@ -113,6 +118,7 @@ export function ForgeUpdates() {
   const linuxOnline = linux.filter((n) => n.status === "online");
   const windows = nodes.filter((n) => !n.updatable);
 
+  const canPackages = useMyCapabilities().data?.software_updates === true;
   const busy = !!s && FORGE_BUSY_STATES.includes(s.state);
   const why = reasons(s, { verified: !!me?.mfa, enrolled: !!me?.mfa_enrolled, bearer: me?.session_kind === "bearer" }, rel.data?.error ?? null);
   const blocking = !s || !s.can_update || s.error_status !== null || busy;
@@ -125,19 +131,27 @@ export function ForgeUpdates() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Administration"
+      <PageHead
         title="Forge updates"
-        description="Upgrade the control plane to a newer signed release, then roll its agent out to your nodes. Older versions are never offered."
+        sub="Upgrade the control plane to a newer signed release, then roll its agent out to your nodes. Older versions are never offered."
         actions={
-          <Button onClick={runCheck} disabled={check.isPending || !allowedToTry} title={allowedToTry ? "Ask the update feed for new releases" : "Update status is unavailable"}>
-            <RefreshCw className={`size-4 ${check.isPending ? "animate-spin" : ""}`} /> Check now
-          </Button>
+          <>
+            {canPackages && (
+              <Link to="/apps-updates" className="btn" title="Updates for the packages installed on your nodes">
+                <CircleArrowUp className="i" />
+                Package updates
+              </Link>
+            )}
+            <Button onClick={runCheck} disabled={check.isPending || !allowedToTry} title={allowedToTry ? "Ask the update feed for new releases" : "Update status is unavailable"}>
+              <RefreshCw className={`size-4 ${check.isPending ? "animate-spin" : ""}`} /> Check now
+            </Button>
+          </>
         }
       />
+      <SettingsTabs />
 
       <div className="mb-4 space-y-4">
-        <Panel title="Status">
+        <Card flush title="Status">
           {q.isLoading ? (
             <Skeleton rows={3} />
           ) : (
@@ -188,9 +202,9 @@ export function ForgeUpdates() {
               )}
             </>
           )}
-        </Panel>
+        </Card>
 
-        <Panel title="Upgrade" description="Pick a release. The newest is preselected; installed versions are shown for reference.">
+        <Card flush title="Upgrade" sub="Pick a release. The newest is preselected; installed versions are shown for reference.">
           {rel.isLoading && allowedToTry ? (
             <Skeleton rows={3} />
           ) : !releases.length ? (
@@ -281,7 +295,7 @@ export function ForgeUpdates() {
               )}
             </div>
           )}
-        </Panel>
+        </Card>
       </div>
 
       <AgentUpdates />

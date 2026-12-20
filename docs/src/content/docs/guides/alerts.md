@@ -20,7 +20,7 @@ be told about them, see
 
 ## Create the rule
 
-1. Open **Operations → Alerts** and select **Rules**.
+1. Open **Observe → Alerts** and select **Rules**.
 2. Select **New rule**.
 3. Leave **From template** at **Blank rule** and fill in the form. (The
    **Node offline** template fills in the same rule with a two-minute

@@ -25,6 +25,15 @@ use crate::{Global, connect, target};
 pub enum DockerCmd {
     #[command(flatten)]
     Resources(crate::commands::docker::DockerResCmd),
+    /// Containers of every node you may manage, or of one cluster or node, read through each node's agent.
+    Ps {
+        /// Only the nodes of this cluster (id, name or abbreviation).
+        #[arg(long)]
+        cluster: Option<String>,
+        /// Only this node (id, host name or name).
+        #[arg(long)]
+        node: Option<String>,
+    },
     /// The node's Docker API endpoint (dockerd on TCP with mutual TLS).
     #[command(subcommand)]
     Endpoint(EndpointCmd),
@@ -180,6 +189,7 @@ pub async fn run(g: &Global, cmd: DockerCmd) -> Result<()> {
 
     match cmd {
         DockerCmd::Resources(_) => Ok(()),
+        DockerCmd::Ps { cluster, node } => super::fleet::ps(g, &mut api, cluster.as_deref(), node.as_deref()).await,
         DockerCmd::Endpoint(e) => endpoint(g, &mut api, e).await,
         DockerCmd::Catalog { class } => {
             let v = api.get("/api/v1/docker/catalog").await?;

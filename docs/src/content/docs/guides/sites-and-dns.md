@@ -24,7 +24,7 @@ how an endpoint publishes its own records. To publish a domain through Nginx
 
 ## Manage zones and records
 
-1. Open **Network → DNS**.
+1. Open **Traffic → DNS**.
 2. Select **New zone**, enter the **Domain** and the **Name servers**, and
    create it. Forge creates the zone with an SOA and NS records.
 3. Pick the zone, select **Record**, set the **Name**, **Type** (A, AAAA,

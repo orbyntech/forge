@@ -119,6 +119,30 @@ fn ensure_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Creates (or truncates) `path` for writing, readable by its owner only
+/// (0600 on Unix; on Windows the folder's permissions apply).
+pub fn create_private(path: &Path) -> Result<fs::File> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+
+    let f = opts.open(path)?;
+
+    // A file that already existed keeps its mode on open: tighten it too.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+
+    Ok(f)
+}
+
 /// Writes `data` to `path` atomically with owner-only permissions.
 pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     let dir = path.parent().ok_or_else(|| CliError::new(Exit::General, "bad config path"))?;
@@ -127,14 +151,7 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
         dir.join(format!(".{}.tmp-{}", path.file_name().and_then(|n| n.to_str()).unwrap_or("f"), std::process::id()));
 
     {
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&tmp)?;
+        let mut f = create_private(&tmp)?;
         std::io::Write::write_all(&mut f, data)?;
         f.sync_all()?;
     }

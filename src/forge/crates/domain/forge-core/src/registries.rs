@@ -69,6 +69,73 @@ pub struct Registry {
     pub created_by: Principal,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// The outcome of the last sign-in check (`POST /registries/{id}/test`).
+    #[serde(default)]
+    pub last_status: Option<RegistryCheckStatus>,
+    /// When that check ran.
+    #[serde(default)]
+    pub last_checked: Option<Timestamp>,
+}
+
+/// The outcome of signing in to a registry from the server. Stored and sent
+/// as its snake_case name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegistryCheckStatus {
+    /// The registry accepted the stored credential.
+    Ok,
+    /// The registry refused the user name or the secret.
+    Unauthorized,
+    /// The registry could not be reached (DNS, TCP, TLS or a timeout).
+    Unreachable,
+    /// The registry answered in a way the check does not understand.
+    Error,
+}
+
+impl RegistryCheckStatus {
+    /// The stored and serialised name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Unauthorized => "unauthorized",
+            Self::Unreachable => "unreachable",
+            Self::Error => "error",
+        }
+    }
+}
+
+impl std::str::FromStr for RegistryCheckStatus {
+    type Err = DomainError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "ok" => Ok(Self::Ok),
+            "unauthorized" => Ok(Self::Unauthorized),
+            "unreachable" => Ok(Self::Unreachable),
+            "error" => Ok(Self::Error),
+            other => Err(DomainError::internal(format!("unknown registry check status {other:?}"))),
+        }
+    }
+}
+
+/// What signing in to a registry from the server found. `message` never
+/// carries the secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistryCheck {
+    pub ok: bool,
+    pub status: RegistryCheckStatus,
+    pub message: String,
+    pub checked_at: Timestamp,
+}
+
+/// Signs in to a registry with a user name and secret, as `docker login`
+/// does, and reports whether the registry accepted them. The secret goes to
+/// the registry (and its token service on the same host) only.
+#[async_trait]
+pub trait RegistryLogin: Send + Sync + std::fmt::Debug {
+    /// The status and a short, secret-free message.
+    async fn login(&self, host: &str, username: &str, secret: &str) -> (RegistryCheckStatus, String);
 }
 
 /// The registry host of an image reference: the first path part when it
@@ -126,6 +193,14 @@ pub trait RegistryRepository: Send + Sync + std::fmt::Debug {
     async fn create_registry(&self, r: &Registry) -> DomainResult<()>;
     async fn update_registry(&self, r: &Registry) -> DomainResult<()>;
     async fn delete_registry(&self, id: RegistryId) -> DomainResult<()>;
+    /// Records the outcome of a sign-in check; `NotFound` when the registry
+    /// is gone.
+    async fn record_registry_check(
+        &self,
+        id: RegistryId,
+        status: RegistryCheckStatus,
+        at: Timestamp,
+    ) -> DomainResult<()>;
 }
 
 /// Registry access for features that run images (stacks, services): the

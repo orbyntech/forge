@@ -8,6 +8,7 @@ pub mod analytics_install;
 pub mod analytics_tuning;
 pub mod analytics_worker;
 pub mod container_telemetry;
+pub mod fleet;
 pub mod log_signals;
 pub mod logs;
 pub mod metrics;

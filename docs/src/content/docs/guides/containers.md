@@ -25,16 +25,16 @@ node, read their logs and pull images. To run new containers, see
 All four are held by **Operator**, **Admin** and **Platform admin**. The
 shell needs no terminal account: it runs through the node's agent, which must
 be current (it reports `container_exec`). Update an older agent from
-**Packages → Updates → Agents**.
+**Admin → Updates → Agents**.
 
 ## Steps
 
 1. Open the node and select the **Docker** tab, then **Containers**. The
    **Containers** panel has two views: **Containers** and **Compose**. Images,
    volumes, networks, events and disk use have their own sub-tabs; see
-   [Docker images, volumes and networks](/docs/guides/docker-resources/). The cluster's
-   **Containers** page in the sidebar lists the containers of every Docker
-   node in the cluster, grouped by node. Each node's header shows how many
+   [Docker images, volumes and networks](/docs/guides/docker-resources/). **Infrastructure → Docker**
+   lists the containers of every Docker node, and a cluster's **Containers**
+   tab lists those of the cluster's nodes, grouped by node. Each node's header shows how many
    of its containers run; a node with Docker but no containers shows
    **No containers**. While you filter, only nodes with a match are shown.
 2. In **Containers**, find the container (use **Filter containers** for
@@ -119,7 +119,7 @@ to 25 seconds for a result.
 
 - After **Start** or **Stop**, the **State** column shows the new state.
 - After a pull, the image is listed in **Docker → Images**, and the job in
-  **Operations → Jobs** shows `succeeded`.
+  **Observe → Jobs** shows `succeeded`.
 
 ## Troubleshooting
 
@@ -127,10 +127,10 @@ to 25 seconds for a result.
 | --- | --- | --- |
 | **Create** is disabled with "Install Docker Engine on this node first" | Docker is not installed | Install **Docker Engine** from the App Store |
 | Row actions are refused with `403` | You lack `container.manage` | Ask for **Operator** on the node or its cluster |
-| A pull seems to do nothing | Pulls run in the background | Follow the job in **Operations → Jobs** |
+| A pull seems to do nothing | Pulls run in the background | Follow the job in **Observe → Jobs** |
 | "Another container action is running" | One container action runs at a time | Wait for it to finish |
 | **Open shell** fails with `403` | You lack `container.exec` | Ask for **Operator** on the node or its cluster |
-| **Open shell** fails with `container shells need a current agent` (`agent_update_required`) | The node's agent predates agent-path shells, or the node is not Linux | Update the agent from **Packages → Updates → Agents** |
+| **Open shell** fails with `container shells need a current agent` (`agent_update_required`) | The node's agent predates agent-path shells, or the node is not Linux | Update the agent from **Admin → Updates → Agents** |
 | **Open shell** fails with ``command `container_exec` is not allowed by this agent's local policy`` | The node was enrolled before container shells; updates do not turn them on | Add `"container_exec"` to `allowed_commands` in the agent's `agent.toml` and restart the agent. See [Configuration](/docs/reference/configuration/#agent-agenttoml) |
 | **Open shell** fails with `the agent did not answer: update the agent` | The agent did not take the request within 15 seconds | Update the agent; check that the node is online |
 | **Open shell** fails with `container shell is not supported on Windows nodes` | Windows node | Not supported |

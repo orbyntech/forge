@@ -18,6 +18,7 @@ fn cluster_row(r: &AnyRow) -> DomainResult<Cluster> {
         abbr: text(r, "abbr")?,
         icon: r.try_get::<Option<String>, _>("icon").map_err(db_err)?,
         mode: text(r, "mode")?.parse()?,
+        region: opt_text(r, "region")?,
         created_at: ts(r, "created_at")?,
     })
 }
@@ -26,8 +27,8 @@ fn cluster_row(r: &AnyRow) -> DomainResult<Cluster> {
 impl ClusterRepository for Store {
     async fn create_cluster(&self, c: &Cluster) -> DomainResult<()> {
         sqlx::query(
-            "INSERT INTO clusters (id, workspace_id, name, description, environment_id, abbr, icon, mode, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            "INSERT INTO clusters (id, workspace_id, name, description, environment_id, abbr, icon, mode, created_at, region)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(c.id.to_string())
         .bind(c.workspace_id.to_string())
@@ -38,6 +39,7 @@ impl ClusterRepository for Store {
         .bind(c.icon.clone())
         .bind(c.mode.as_str())
         .bind(c.created_at.0)
+        .bind(c.region.clone())
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -81,6 +83,21 @@ impl ClusterRepository for Store {
     async fn set_cluster_mode(&self, id: ClusterId, mode: ClusterMode) -> DomainResult<()> {
         let done = sqlx::query("UPDATE clusters SET mode = $1 WHERE id = $2")
             .bind(mode.as_str())
+            .bind(id.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        if done.rows_affected() == 0 {
+            return Err(DomainError::NotFound("cluster not found".into()));
+        }
+
+        Ok(())
+    }
+
+    async fn set_cluster_region(&self, id: ClusterId, region: Option<&str>) -> DomainResult<()> {
+        let done = sqlx::query("UPDATE clusters SET region = $1 WHERE id = $2")
+            .bind(region.map(str::to_owned))
             .bind(id.to_string())
             .execute(self.pool())
             .await

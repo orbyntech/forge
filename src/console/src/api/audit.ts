@@ -22,6 +22,8 @@ export interface AuditEntry {
   details: Record<string, unknown>;
   prev_hash: string;
   hash: string;
+  /** Client address of the HTTP request, when one was recorded (null for agents, jobs and older entries). */
+  source_ip: string | null;
   /** Ed25519 signature over `hash`; empty when an older server leaves it out. */
   signature: string;
 }
@@ -131,6 +133,7 @@ function normEntry(e: Partial<AuditEntry> | null | undefined): AuditEntry {
     prev_hash: str(e?.prev_hash),
     hash: str(e?.hash),
     signature: str(e?.signature),
+    source_ip: typeof e?.source_ip === "string" && e.source_ip ? e.source_ip : null,
   };
 }
 
@@ -231,3 +234,13 @@ export function parseAuditSearch(s: { q?: string; action?: string; actor?: strin
     until: custom ? s.until : undefined,
   };
 }
+
+/** Export formats of `GET /audit/export`. */
+type AuditExportFormat = "csv" | "ndjson";
+
+/**
+ * Same-origin link that downloads the entries matching `f` (capped at
+ * 100 000 rows by the server). It carries only filters, never a secret, so
+ * a plain authenticated GET through `<a href download>` is fine.
+ */
+export const auditExportHref = (f: AuditFilter, format: AuditExportFormat) => `/api/v1/audit/export?${params(f, { format })}`;

@@ -83,7 +83,7 @@ tenancy.create_binding         POST    /api/v1/role-bindings            false  C
 tenancy.delete_binding         DELETE  /api/v1/role-bindings/{id}       false  Delete binding
 tenancy.list_tenants           GET     /api/v1/tenants                  false  List tenants
 tenancy.create_tenant          POST    /api/v1/tenants                  false  Create tenant
-tenancy.list_users             GET     /api/v1/users                    false  List users
+users.list                     GET     /api/v1/users                    false  Every account, with when it was last active
 tenancy.create_user            POST    /api/v1/users                    false  Create user
 tenancy.current_workspace      GET     /api/v1/workspace                false  The deployment's single workspace (D-016)
 ```

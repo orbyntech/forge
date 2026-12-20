@@ -5,21 +5,38 @@ sidebar:
   order: 7
 ---
 
-This guide shows you how to publish domains through Nginx. Each domain set is
-an *endpoint*. You serve it from one node with Nginx, or from a cluster's
-edge group, which an ingress profile defines. Every endpoint, wherever it is
-served, is in one list on the **Ingress** page, under **Endpoints**.
+This guide shows you how to publish domains through Nginx. Each set of
+hostnames with its path rules is a *route*; the full editor, the API and the
+CLI call it an *endpoint* or a *site*. You serve it from one node with
+Nginx, or from a cluster's edge group, which an ingress profile defines.
+
+**Traffic → Ingress** lists the Nginx *controllers* in a rail on the left:
+every cluster under **Clusters**, and every node that serves routes of its
+own under **Single nodes**. Each entry shows a status dot, its edges, its
+route count and its requests per second. Pick one to see its tabs:
+
+| Tab | Shown for | What it holds |
+| --- | --- | --- |
+| **Routes** | Every controller | The routes it serves, one row per path rule, grouped by host |
+| **Upstreams** | A cluster with an ingress | Each route's edges, targets and the node addresses Nginx forwards to (see [Check routing and traffic](#check-routing-and-traffic)) |
+| **Settings** | Clusters | The cluster's ingress profile (see [Set up a cluster edge group](#set-up-a-cluster-edge-group)) |
+| **Health** | A cluster with an ingress | Load through the edges, each edge's state and the DNS records |
+| **Certificates** | Every controller | Let's Encrypt and uploaded certificates (see [Choose certificates](#choose-certificates)) |
+| **Nginx config** | Every controller | The generated, read-only Nginx configuration of one route |
+
+A cluster without an ingress opens on **Settings**. The page remembers the
+last controller and tab you picked.
 
 ## Before you begin
 
 | Task | Cedar action | Resource | Roles |
 | --- | --- | --- | --- |
-| Create, edit, delete an endpoint | `workspace.manage` | Workspace | **Platform admin**, **Admin** |
+| Create, edit, delete a route | `workspace.manage` | Workspace | **Platform admin**, **Admin** |
 | Save or apply a non-empty custom configuration | `server.command` (MFA) | Each edge | **Platform admin**, **Admin**, **Operator** |
-| Save an endpoint with a static directory | `file.read` | Each edge | **Platform admin**, **Admin**, **Operator** |
+| Save a route with a static directory | `file.read` | Each edge | **Platform admin**, **Admin**, **Operator** |
 | Apply, remove, renew, clear the cache | `proxy.manage` (MFA) | Each edge | **Platform admin**, **Admin**, **Operator** |
 | Apply with an uploaded certificate | `certificate.use` (MFA) | Workspace | **Platform admin**, **Admin** |
-| Read an endpoint's logs | `server.manage` | That edge | **Platform admin**, **Admin**, **Operator** |
+| Read a route's logs | `server.manage` | That edge | **Platform admin**, **Admin**, **Operator** |
 | Edit a cluster's ingress profile | `workspace.manage` on the cluster, and `proxy.manage` (MFA) on each edge to apply it | Cluster, edges | **Platform admin**, **Admin** |
 
 - Edge nodes run Linux. Windows nodes cannot be edges.
@@ -57,7 +74,11 @@ apply reaches it.
 
 Skip this section when you serve endpoints from single nodes.
 
-1. Open **Ingress**, pick the cluster, and select the **Profile** tab.
+1. Open **Ingress**, pick the cluster in the controllers rail and select
+   the **Settings** tab. For a cluster without an ingress you can also
+   select **+ Ingress → Set up Nginx on** *cluster*. To create a cluster
+   with an ingress in one go, select **+ Ingress → New cluster with an
+   ingress…**.
 2. Under **Layout**, pick one:
    - **Single edge:** one edge serves every endpoint. Point your domains at
      its public IP yourself; Forge needs no DNS.
@@ -80,12 +101,16 @@ Skip this section when you serve endpoints from single nodes.
    - **Failover:** DNS by default. Pick
      **Virtual IP (keepalived, edges on one LAN)** only when the edges share
      one LAN.
-5. Optionally open **Nginx tuning** for worker connections, timeouts, body
-   size, rate limit, gzip, HSTS, server tokens and the access log format.
-   Under **Advanced** are trusted proxies and custom `http {}` directives.
-6. Select **Save & apply**. Forge writes the profile to every edge, runs
-   `nginx -t` (and puts the previous file back if it fails), and publishes
-   DNS. Saves and applies are audited.
+5. Optionally open **Nginx tuning** for worker connections, keep-alive,
+   upstream timeout, body size, rate limit, the access log format, gzip,
+   HSTS and **Show Nginx version**. Under **Advanced** are trusted proxies
+   and custom `http {}` directives. If an edge lacks Nginx, or the DNS node
+   lacks PowerDNS, a **Missing** bar offers **Install**.
+6. Select **Save & apply** in the bar at the bottom, or **Save** to keep
+   the profile without touching the edges and **Apply** later. Forge writes
+   the profile to every edge, runs `nginx -t` (and puts the previous file
+   back if it fails), and publishes DNS. Applying needs an MFA session.
+   Saves and applies are audited.
 
 From the command line:
 
@@ -113,24 +138,41 @@ saving or applying a non-empty block needs `server.command` (MFA) on every
 edge.
 :::
 
-## Create an endpoint
+## Add a route
 
-1. Open **Ingress**, select **Endpoints**, then **New endpoint**.
-2. Enter the **Domains**, one per line. The first is the primary. The
-   **Name** is filled in from it and used for file names.
-3. Under **Default route (/)**, pick what requests to `/` do:
+1. Open **Ingress** and pick the controller that serves the route: a
+   cluster with an ingress, or a single node.
+2. Select **+ Route**. The route drawer opens on the right.
+3. Enter the **Hostnames**, separated by commas. The first is the primary;
+   the route is saved under a name made from it, used for file names. A
+   wildcard hostname needs an uploaded certificate.
+4. Pick **TLS**: **Automatic (Let's Encrypt)** with a **Let's Encrypt
+   contact email**, **Uploaded certificate** with a **Certificate**, or
+   **Off (HTTP only)**. **Redirect HTTP → HTTPS** is on by default while
+   TLS is on.
+5. Fill in card 1, the default route (`/`), which answers every path the
+   other rules do not. Under **Answers with**, pick:
 
    | Type | What you set |
    | --- | --- |
-   | **Proxy** | One **Target** |
-   | **Load balancer** | Several **Targets**. Add standbys and pick the balancing method later in the editor |
-   | **Redirect** | **Redirect to**, a URL. The new endpoint sends `301` and keeps the path |
-   | **Static** | **Directory** on the edges. It must be inside an approved file root on every edge (see [Serve static files](#serve-static-files)) |
+   | **Proxy** | One or more **Endpoints**, each a **Target** and a **Port / address**. With several, pick the **Load balancing** method |
+   | **Redirect** | **Redirect to**, a URL, the **Status** (301 by default) and **keep path** |
+   | **Static files** | **Directory on the edge** and **Index file**; **single-page app** serves the index for unknown paths. The directory must be inside an approved file root on every edge (see [Serve static files](#serve-static-files)) |
 
-4. Under placement, pick **A node with Nginx** and tick the nodes, or
-   **A cluster's edge group** and the cluster.
-5. Select **Create endpoint**. Saving never touches the edges.
-6. In the endpoint's row menu, select **Apply to edges**.
+6. To send a path elsewhere, select **Add path rule** and fill in its card
+   the same way, with a **Path** such as `/api`. Proxy cards also have the
+   **Upstream read timeout** and the chips **strip prefix**, **websockets**,
+   **keep Host header** and **buffering**.
+7. Under **Site options**, set **compress**, **HSTS**, **Max request body**
+   and **Rate limit per client IP** if you need them.
+8. Select **Save & reload**. Forge saves the route and applies it to the
+   controller's edges: Nginx checks the configuration with `nginx -t`, then
+   reloads without dropping connections. If applying fails on an edge, the
+   route stays saved and the previous configuration stays live there.
+
+Access rules, cache, domain redirects, custom configuration, DNS publishing
+and standby targets are in the full editor after the first save (see
+[Edit a route](#edit-a-route)).
 
 A target is one of:
 
@@ -147,14 +189,23 @@ A target is one of:
 - **Node port:** a node and a port.
 - **Address:** any `host:port`.
 
-Targets are resolved again on every apply, so they follow deploys and moves.
-**Expose through ingress** on a service's page opens this dialog with the
-service and its port filled in (see
-[Run on several nodes](/docs/guides/services/#run-on-several-nodes)).
+In the drawer, **Raw endpoint (ip:port)…** is an address target. Targets
+are resolved again on every apply, so they follow deploys and moves.
 
-## Apply an endpoint
+**Expose through ingress**, under **Danger zone** on a service's **Settings** tab,
+opens a **New endpoint** dialog with the service and its port filled in
+(see [Run on several nodes](/docs/guides/services/#run-on-several-nodes)).
+Enter the **Domains**, check **Served by** and create it. Saving there
+does not touch the edges: select **Apply to edges** in the route's **⋯**
+menu on **Ingress** afterwards.
 
-On each edge, **Apply to edges** writes the endpoint's main configuration
+## Apply and remove a route
+
+**Save & reload** in the drawer applies the route. To apply it again
+without changes, select **Apply to edges** in the row's **⋯** menu on
+**Routes**.
+
+On each edge, applying writes the route's main configuration
 to `/etc/nginx/forge/sites/<name>.conf` and its custom configuration to
 `/etc/nginx/forge/custom/<name>.conf`. It then runs `nginx -t` and reloads
 Nginx. If the test fails, the previous files are put back and the `nginx -t`
@@ -162,14 +213,21 @@ error is shown, so a mistake never takes the edge down. With Let's Encrypt
 the endpoint is first served over HTTP for the challenge. Then the
 certificate is issued and HTTPS turned on.
 
-Each edge is an audited `agent.command` job. An endpoint without edges
-cannot be applied or removed. **Remove from edges** takes the files off
-every edge; **Delete** removes the endpoint from Forge.
+Each edge is an audited `agent.command` job. A route without edges cannot
+be applied or removed. **Remove from edges** takes the files off every edge
+and leaves DNS records as they are. **Delete** removes the route from
+Forge; it is enabled only once the route is applied nowhere, so remove it
+from its edges first.
 
-## Edit an endpoint
+## Edit a route
 
-Select **Edit** in the endpoint's row menu. The editor opens as its own page
-(`/ingress/endpoints/<endpoint-id>`), with the sections listed on the left:
+Click a row on **Routes**, or select **Edit route** in its **⋯** menu, to
+open the route drawer. Change what you need and select **Save & reload**.
+
+For everything else, select **Advanced** in the drawer's footer, or
+**Advanced editor** on the **Nginx config** tab. The full editor opens as
+its own page (`/ingress/endpoints/<endpoint-id>`), with the sections listed
+on the left:
 
 | Section | What you set |
 | --- | --- |
@@ -183,17 +241,19 @@ Select **Edit** in the endpoint's row menu. The editor opens as its own page
 | **Logs** | The endpoint's access and error logs on each edge (see [Read the logs](#read-the-logs)) |
 | **Placement** | **Served by**, **Apply status** per edge, and **DNS** |
 
-Select **Save**, then **Apply to edges**. Changes reach the edges only on
-apply. Every save is audited as `site.update`.
+In the full editor, select **Save**, then **Apply to edges**. Changes made
+there reach the edges only on apply. Every save is audited as
+`site.update`.
 
 ### Route by path
 
-The **Default route ( / )** handles every request no path rule matches. Each
-**Path rules** entry has a **Match** (**Prefix**, **Exact** or **Regex**,
-case-sensitive), a **Path** and a **Rule type**: **Proxy**,
-**Load balancer**, **Redirect** or **Static**. Rules are checked before the
-default route; use **Move up** and **Move down** to order them. An endpoint
-has at most 50 path rules.
+The **Default route ( / )** handles every request no path rule matches. In the
+full editor's **Routing** section, each **Path rules** entry has a
+**Match** (**Prefix**, **Exact** or **Regex**, case-sensitive), a **Path**
+and a **Rule type**: **Proxy**, **Load balancer**, **Redirect** or
+**Static**. Rules are checked before the default route; use **Move up** and
+**Move down** to order them. Path rules added in the route drawer are
+prefix rules. A route has at most 50 path rules.
 
 Proxy and load-balancer rules have these options:
 
@@ -246,7 +306,7 @@ raw `POST /api/v1/servers/{id}/commands`) need `server.command` instead.
 | **Max size (MiB per edge)** | 1024 | 1–1048576 |
 | Ignore upstream cache headers | off | Ignores `Cache-Control`, `Expires` and `Set-Cookie` |
 
-**Clear cache**, in the section or the row menu, empties the cache on every
+**Clear cache**, in the section or the row's **⋯** menu, empties the cache on every
 edge. It needs `proxy.manage` (MFA) on each edge and is audited as
 `site.cache_clear`.
 
@@ -326,7 +386,8 @@ The allowed directives are:
 
 ## Choose certificates
 
-In the **SSL** section, pick the certificate source:
+Pick the certificate source with **TLS** in the route drawer, or in the
+full editor's **SSL** section:
 
 - **Let's Encrypt:** enter a **Contact email**. Forge checks every edge every
   6 hours. When 5 days or fewer are left, or the certificate is missing, it
@@ -348,6 +409,11 @@ In the **SSL** section, pick the certificate source:
 With a certificate, **Force HTTPS** (on by default) redirects HTTP to HTTPS
 and **HSTS** (on by default) sends `Strict-Transport-Security`.
 **Disable SSL** serves HTTP only after the next save and apply.
+
+The **Certificates** tab on **Ingress** lists the Let's Encrypt
+certificates, with **Renew now on every edge**, and the uploaded ones.
+Select **Upload a certificate** there to add one; the route drawer then
+offers it under **Uploaded certificate**.
 
 ## Read the logs
 
@@ -417,7 +483,7 @@ page whose own URL holds a token leaks it through the next request's
 The Forge traffic log (`/var/log/nginx/forge-traffic.log`) never holds the
 URI, whatever you choose.
 
-## Publish DNS records for an endpoint
+## Publish DNS records for a route
 
 In **Placement**, under **DNS**, tick
 **Publish DNS records with PowerDNS when applying** and pick the
@@ -429,14 +495,15 @@ When the endpoint's cluster profile publishes DNS, the profile owns the
 records of every endpoint on it. Manage zones and other records on the
 [DNS page](/docs/guides/sites-and-dns/).
 
-## Move an endpoint
+## Move a route
 
-Change **Served by** in **Placement**, save and apply. Forge does not take
-the configuration off the old edges: first select **Remove from edges** in
-the row menu, then change the placement and apply.
+Change **Served by** in the full editor's **Placement** section, save and
+apply. Forge does not take the configuration off the old edges: first
+select **Remove from edges** in the row's **⋯** menu, then change the
+placement and apply.
 
-An endpoint on single nodes that are members of a cluster also shows on
-that cluster's **Routing** tab, with `"source": "edges"` in
+A route on single nodes that are members of a cluster also shows on that
+cluster's **Upstreams** tab, with `"source": "edges"` in
 `GET /api/v1/clusters/{id}/routing`.
 
 ## Which node address the edges use
@@ -459,7 +526,7 @@ traffic. Put the edge in the same cluster network, or use TLS to the backend.
 
 ## Check routing and traffic
 
-The cluster's **Routing** tab shows each endpoint's domain, edges (with
+A cluster's **Upstreams** tab shows each route's domain, edges (with
 Nginx state), target service and its internal name
 (`api.payments.<cluster>.forge.internal`), and the node addresses Nginx
 forwards to, with each placement's last state and role. Offline nodes and
@@ -469,7 +536,7 @@ agents, not health checks; Nginx may still try a dimmed upstream.
 
 Every edge also logs one short line per proxied request to
 `/var/log/nginx/forge-traffic.log`. The agent sums the last minute, so
-**Routing**, **Health** and the cluster's **Overview** and **Nodes** show
+**Routes**, **Upstreams**, **Health** and the controllers rail show
 throughput. `GET /api/v1/traffic?cluster_id=` returns the same figures.
 
 To check an endpoint before saving, send its body to
@@ -479,7 +546,8 @@ See the [REST API reference](/docs/reference/rest-api/#ingress-sites-and-dns).
 
 ## Verify
 
-- **Placement → Apply status** shows every edge applied, with no error.
+- The route's rows on **Routes** show `applied`, and the full editor's
+  **Placement → Apply status** shows every edge applied, with no error.
 - `curl -I https://<domain>` returns your service's response with a valid
   certificate.
 - **Logs → Access log** shows your request.
@@ -489,16 +557,19 @@ See the [REST API reference](/docs/reference/rest-api/#ingress-sites-and-dns).
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| **Apply to edges** is disabled: "No edges" | The endpoint has no placement | **Edit → Placement**, choose a node or cluster |
+| **Apply to edges** is disabled: "No edges serve it yet" | The route has no placement, or its cluster profile has no edges | Pick edge nodes on **Settings** and apply, or choose a node or cluster in the full editor's **Placement** |
+| **+ Route** is disabled | The selected cluster has no ingress yet | Set it up on **Settings** first |
+| "Route saved. It has no edges yet, so nothing was applied" | The cluster profile has no edge nodes | Pick edge nodes on **Settings** and apply, then **Apply to edges** |
+| **Delete** is disabled | The route is still applied on an edge | Select **Remove from edges** first |
 | "this cluster has no ingress profile yet" on save | The cluster placement needs a profile | [Set up the edge group](#set-up-a-cluster-edge-group) first |
-| Apply fails and the previous file is back | `nginx -t` rejected the configuration | Read the error, fix the custom configuration or tuning, apply again |
+| Apply fails and the previous file is back | `nginx -t` rejected the configuration | Read the error, fix the custom configuration or tuning, apply again. **Nginx config** shows the generated file |
 | A custom line is refused on save | The directive is not on the allowlist | Use an editor section or an allowed directive |
 | `403` when saving a custom configuration | No `server.command` (MFA) on an edge | Verify with MFA, or ask an administrator |
 | "static directory … is not inside an approved file root" | The directory is not approved on that edge | Approve the folder under **Files** on every edge |
 | Apply fails with an unknown field error on an edge | The edge's agent is older than the server | Update the agent on that edge, then apply again |
-| Endpoint shows **renewal failing** | Let's Encrypt cannot reach the challenge, or Certbot is missing | Point the domain at the edges, install **Certbot**, **Renew certificate now** |
+| Route shows **renewal failing** | Let's Encrypt cannot reach the challenge, or Certbot is missing | Point the domain at the edges, install **Certbot**, **Renew certificate now** |
 | `502` from the edge | The edge cannot reach the upstream | Check the cluster network and the service's port |
-| **Logs** shows the file is missing | The endpoint was not applied on that edge since its agent was updated | Apply the endpoint again |
+| **Logs** shows the file is missing | The route was not applied on that edge since its agent was updated | Apply the endpoint again |
 | An edge is taken out of DNS | Three failed health checks in a row | Check the agent and Nginx on that edge |
 
 ## Next steps

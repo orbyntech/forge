@@ -34,6 +34,13 @@ pub struct TenancyArea {
     /// Cross-area: remote access, to end a disabled service account's
     /// terminal and exec sessions.
     pub remote_sessions: RemoteSessions,
+    /// Last use of each session, and the caller's own sessions
+    /// (`/me/sessions`). Cross-area: request authentication records into it.
+    pub session_activity: Arc<forge_identity::session_activity::SessionActivityLog>,
+    /// Person accounts: list, disable, enable, delete (`/users`).
+    pub accounts: forge_identity::accounts::UserAccounts,
+    /// Reading and changing environments.
+    pub environments: forge_nodes::environments::Environments,
 }
 
 impl TenancyArea {
@@ -41,6 +48,16 @@ impl TenancyArea {
     pub async fn grant(&self, binding: &RoleBinding) -> DomainResult<()> {
         self.store.create_binding(binding).await?;
         self.policy.link_binding(binding).map_err(forge_core::DomainError::internal)
+    }
+
+    /// Unlinks the role bindings of a deleted account from the policy. A
+    /// failure is logged: the account no longer exists to use them.
+    pub fn forget_bindings(&self, bindings: &[RoleBinding]) {
+        for b in bindings {
+            if let Err(e) = self.policy.unlink_binding(&b.id.to_string()) {
+                tracing::warn!(binding = %b.id, error = %e, "could not unlink a deleted user's role binding");
+            }
+        }
     }
 
     /// Deletes a role binding and unlinks it.

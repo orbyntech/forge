@@ -18,6 +18,13 @@ pub async fn run(action: &str, spec: &AppSpec, tail: u32, registry_auth: Option<
 async fn run_action(action: &str, spec: &AppSpec, tail: u32, auth: Option<&RegistryAuth>) -> AppsResult<Value> {
     spec.validate().map_err(AppsError::Rejected)?;
 
+    // A spec saved before the server refused reserved host ports: say so
+    // before anything is pulled or created. Other actions still run, so
+    // such a service can be stopped and removed.
+    if action == "deploy" {
+        spec.check_reserved_ports()?;
+    }
+
     match spec.runtime {
         Runtime::Container => container(action, spec, tail, auth).await,
         Runtime::Systemd => native(action, spec, tail).await,

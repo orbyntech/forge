@@ -165,6 +165,15 @@ impl ApiKeyRepository for Store {
             .execute(self.pool())
             .await
             .map_err(db_err)?;
+
+        // A request with a key is activity of its owner too.
+        sqlx::query("UPDATE users SET last_active = $1 WHERE id = (SELECT user_id FROM api_keys WHERE id = $2)")
+            .bind(now.0)
+            .bind(id)
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
         Ok(())
     }
 }

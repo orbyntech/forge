@@ -29,6 +29,10 @@ pub struct WorkloadsArea {
     pub envelope: Envelope,
     /// Releases and deployments of services (#73).
     pub deploy: Arc<crate::deploy::DeployService>,
+    /// The workspace's deployments feed and its counts over time.
+    pub deploy_feed: Arc<dyn forge_core::deploy_feed::DeploymentFeed>,
+    /// Environments and their services, for promote and redeploy.
+    pub environments: forge_nodes::environments::Environments,
     /// Plans and applies Compose-format services files (D-178).
     pub service_files: Arc<crate::service_files::ServiceFiles>,
     /// Adopting a running container as a service (D-180).

@@ -24,3 +24,55 @@ fn a_release_sends_null_when_absent_and_reads_missing_as_none() {
     assert_eq!(serde_json::to_value(ReleaseInput::default()).ok(), Some(json!({ "release": null })));
     assert_eq!(serde_json::from_value::<ReleaseInput>(json!({})).ok(), Some(ReleaseInput::default()));
 }
+
+#[test]
+fn a_feed_row_has_the_wire_form_the_console_reads() {
+    use forge_core::deploy::{DeploymentKind, DeploymentState};
+    use forge_core::{DeploymentId, ServiceId, Timestamp};
+
+    use super::DeploymentRow;
+
+    let (id, service) = (DeploymentId::new(), ServiceId::new());
+    let row = DeploymentRow {
+        id,
+        service_id: service,
+        service_name: Some("web".into()),
+        environment_id: None,
+        project_id: None,
+        status: DeploymentState::RolledBack,
+        kind: DeploymentKind::Apply,
+        release: 7,
+        principal: "user:alice".into(),
+        created_at: Timestamp(1_000),
+        finished_at: None,
+    };
+
+    assert_eq!(
+        serde_json::to_value(&row).ok(),
+        Some(json!({
+            "id": id.to_string(),
+            "service_id": service.to_string(),
+            "service_name": "web",
+            "environment_id": null,
+            "project_id": null,
+            "status": "rolled_back",
+            "kind": "apply",
+            "release": 7,
+            "principal": "user:alice",
+            "created_at": 1_000,
+            "finished_at": null,
+        }))
+    );
+}
+
+#[test]
+fn stats_are_a_list_of_buckets() {
+    use super::{DeploymentBucket, DeploymentStats};
+
+    let stats = DeploymentStats { buckets: vec![DeploymentBucket { t: 0, total: 3, failed: 1, rolled_back: 1 }] };
+
+    assert_eq!(
+        serde_json::to_value(&stats).ok(),
+        Some(json!({ "buckets": [{ "t": 0, "total": 3, "failed": 1, "rolled_back": 1 }] }))
+    );
+}

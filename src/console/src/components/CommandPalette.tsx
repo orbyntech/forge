@@ -1,13 +1,10 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate } from "@tanstack/react-router";
 import {
-  ArrowDown,
   AppWindow,
-  ArrowUp,
   Boxes,
   Loader2,
   Clock,
-  CornerDownLeft,
   ListChecks,
   type LucideIcon,
   Moon,
@@ -22,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAllEnvironments, useProjects, useServices, useClusters, useLocalNames, useServers } from "../api/hooks";
 import { nodeName } from "../api/types";
 import { useMyCapabilities } from "../api/access";
-import { allowed, flatItems } from "../app/nav";
+import { allowed, paletteItems } from "../app/nav";
 import { pinTarget, usePins } from "../api/pins";
 import { PIN_ICON } from "./Pins";
 import { usePrefs } from "../app/prefs";
@@ -143,7 +140,7 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
         const t = pinTarget(p);
         return { id: `pin:${p.kind}:${p.id}`, group: "Pinned", label: p.label, hint: [p.kind, p.sublabel].filter(Boolean).join(" · "), keywords: p.id, icon: PIN_ICON[p.kind], run: () => void navigate(t) };
       }),
-      ...flatItems().filter((i) => allowed(i, caps)).map((i) => ({ id: `nav:${i.to}`, group: "Pages", label: i.label, hint: i.trail.join(" › ") || undefined, icon: i.icon, run: go(i.to) })),
+      ...paletteItems().filter((i) => allowed(i, caps)).map((i) => ({ id: `nav:${i.to}`, group: "Pages", label: i.label, hint: i.trail.join(" › ") || undefined, icon: i.icon, run: go(i.to) })),
       ...clusterList.map((c) => {
         const total = c.node_count ?? 0;
         const online = c.nodes_online ?? 0;
@@ -233,117 +230,125 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
     (alt && i.alt ? i.alt.run : i.run)();
   };
 
-  let lastGroup = "";
+  /** Singular label of a group for the trailing `.k` chip. */
+  const kind = (g: string) => ({ Nodes: "Node", Services: "Service", Projects: "Project", Clusters: "Cluster", Pages: "Page", Actions: "Action", Pinned: "Pinned", Recent: "Recent" })[g] ?? g;
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
-        <Dialog.Content className="animate-in fixed top-[12vh] left-1/2 z-50 flex max-h-[70vh] w-[min(640px,calc(100vw-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[var(--shadow-pop)]">
-          <Dialog.Title className="sr-only">Command palette</Dialog.Title>
-          <Dialog.Description className="sr-only">Search pages, nodes, services, clusters and actions</Dialog.Description>
-          <div className="flex items-center gap-3 border-b border-line px-4">
-            <Search className="size-[18px] shrink-0 text-faint" />
-            <input
-              autoFocus
-              data-bare className="h-14 w-full bg-transparent text-[15px] outline-none placeholder:text-faint"
-              placeholder="Search pages, nodes, services, clusters, local names or IDs…"
-              value={q}
-              role="combobox"
-              aria-expanded
-              aria-controls="palette-list"
-              aria-activedescendant={items[active] ? `pal-${items[active].id}` : undefined}
-              onChange={(e) => {
-                setQ(e.target.value);
-                setActive(0);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setActive((a) => (a + 1) % Math.max(1, items.length));
-                } else if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setActive((a) => (a - 1 + items.length) % Math.max(1, items.length));
-                } else if (e.key === "Enter") {
-                  e.preventDefault();
-                  choose(items[active], e.ctrlKey || e.metaKey);
-                }
-              }}
-            />
-            <kbd className="hidden shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] text-faint sm:block">ESC</kbd>
-          </div>
+        <Dialog.Overlay className="scrim">
+          <Dialog.Content className="palette" aria-describedby={undefined}>
+            <Dialog.Title className="sr-only">Command palette</Dialog.Title>
+            <label className="pal-in">
+              <Search className="i" />
+              <input
+                autoFocus
+                data-bare
+                placeholder="Jump to a project, service, node, cluster, page or action…"
+                value={q}
+                role="combobox"
+                aria-label="Search pages, nodes, services, clusters and actions"
+                aria-expanded
+                aria-controls="palette-list"
+                aria-activedescendant={items[active] ? `pal-${items[active].id}` : undefined}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setActive(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setActive((a) => (a + 1) % Math.max(1, items.length));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setActive((a) => (a - 1 + items.length) % Math.max(1, items.length));
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    choose(items[active], e.ctrlKey || e.metaKey);
+                  }
+                }}
+              />
+            </label>
 
-          <div ref={list} id="palette-list" role="listbox" className="min-h-0 flex-1 overflow-y-auto p-2">
-            {items.map((i, n) => {
-              const header = i.group !== lastGroup ? i.group : null;
-              lastGroup = i.group;
-              const on = n === active;
-              const Icon = i.group === "Recent" ? Clock : i.icon;
-              return (
-                <div key={`${i.group}:${i.id}`}>
-                  {header && <div className="px-2.5 pt-3 pb-1.5 text-2xs font-medium text-faint first:pt-1">{header}</div>}
+            <div ref={list} id="palette-list" role="listbox" className="res">
+              {items.map((i, n) => {
+                const on = n === active;
+                const Icon = i.group === "Recent" ? Clock : i.icon;
+
+                return (
                   <div
+                    key={`${i.group}:${i.id}`}
                     id={`pal-${i.id}`}
                     role="option"
                     data-index={n}
                     aria-selected={on}
                     onMouseMove={() => !on && setActive(n)}
                     onClick={() => choose(i)}
-                    className={`group flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 ${on ? "bg-accent-soft" : ""}`}
+                    className={`it ${on ? "on" : ""}`}
                   >
-                    <span className={`relative grid size-8 shrink-0 place-items-center rounded-md border ${on ? "border-accent/30 bg-panel text-accent" : "border-line bg-panel-2 text-muted"}`}>
-                      <Icon className="size-4" />
-                      {i.dot && <span className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-panel ${i.dot}`} />}
+                    <span className="it-ic" style={{ position: "relative", flex: "none" }}>
+                      <Icon className="i" />
+                      {i.dot && <span className={`dot ${i.dot}`} style={{ position: "absolute", right: -2, bottom: -2, boxShadow: "0 0 0 2px var(--color-panel)" }} />}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className={`block truncate text-sm-dense ${on ? "font-medium text-fg" : ""}`}>{i.label}</span>
-                      {i.hint && <span className="block truncate text-xs text-faint">{i.hint}</span>}
+                    <span style={{ minWidth: 0, flex: 1 }}>
+                      <span className="trunc" style={{ display: "block" }}>{i.label}</span>
+                      {i.hint && <span className="xs faint trunc" style={{ display: "block" }} title={i.hint}>{i.hint}</span>}
                     </span>
                     {i.alt && (
                       <button
+                        type="button"
                         tabIndex={-1}
+                        className="btn sm"
+                        style={{ visibility: on ? "visible" : "hidden" }}
                         onClick={(e) => {
                           e.stopPropagation();
                           choose(i, true);
                         }}
-                        className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${on ? "border-accent/30 bg-panel text-accent" : "invisible border-line text-muted group-hover:visible"}`}
                       >
-                        <i.alt.icon className="size-3.5" /> {i.alt.label}
+                        <i.alt.icon className="i" />
+                        {i.alt.label}
                       </button>
                     )}
-                    {on && <CornerDownLeft className="size-3.5 shrink-0 text-accent" />}
+                    <span className="k" style={{ marginLeft: i.alt ? 0 : undefined, flex: "none" }}>{kind(i.group)}</span>
                   </div>
+                );
+              })}
+              {items.length === 0 && (
+                <div className="empty">
+                  <p className="sm muted">No results for “{q}”</p>
+                  <p className="xs faint">
+                    {apps.isLoading ? (
+                      <span className="row" style={{ gap: 6, justifyContent: "center" }}>
+                        <Loader2 className="i animate-spin" /> Loading services…
+                      </span>
+                    ) : (
+                      "Try a node, service or cluster name, a local name like node-1.lab.local, an ID or a page."
+                    )}
+                  </p>
                 </div>
-              );
-            })}
-            {items.length === 0 && (
-              <div className="px-3 py-10 text-center">
-                <p className="text-sm-dense text-muted">No results for “{q}”</p>
-                <p className="mt-1 text-xs text-faint">
-                  {apps.isLoading ? (
-                    <span className="inline-flex items-center gap-1.5"><Loader2 className="size-3.5 animate-spin" /> Loading services…</span>
-                  ) : (
-                    "Try a node, service or cluster name, a local name like node-1.lab.local, an ID or a page."
-                  )}
-                </p>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          <div className="flex items-center gap-4 border-t border-line bg-panel-2/50 px-4 py-2 text-2xs text-faint">
-            <span className="flex items-center gap-1">
-              <kbd className="rounded border border-line bg-panel px-1"><ArrowUp className="inline size-3" /></kbd>
-              <kbd className="rounded border border-line bg-panel px-1"><ArrowDown className="inline size-3" /></kbd>
-              navigate
-            </span>
-            <span className="flex items-center gap-1">
-              <kbd className="rounded border border-line bg-panel px-1">↵</kbd> open
-            </span>
-            <span className="hidden items-center gap-1 sm:flex">
-              <kbd className="rounded border border-line bg-panel px-1">Ctrl ↵</kbd> terminal
-            </span>
-            <span className="ml-auto">{items.length} result{items.length === 1 ? "" : "s"}</span>
-          </div>
-        </Dialog.Content>
+            <div className="pal-f xs faint">
+              <span>
+                <span className="kbd">↑↓</span> move
+              </span>
+              <span>
+                <span className="kbd">↵</span> open
+              </span>
+              <span>
+                <span className="kbd">Ctrl ↵</span> terminal
+              </span>
+              <span>
+                <span className="kbd">esc</span> close
+              </span>
+              <span className="grow" />
+              <span className="mono">
+                {items.length} result{items.length === 1 ? "" : "s"}
+              </span>
+            </div>
+          </Dialog.Content>
+        </Dialog.Overlay>
       </Dialog.Portal>
     </Dialog.Root>
   );

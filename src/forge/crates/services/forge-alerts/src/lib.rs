@@ -21,6 +21,7 @@ pub mod notify_mail;
 pub mod notifying;
 pub mod rules;
 pub mod silence;
+pub mod stats;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

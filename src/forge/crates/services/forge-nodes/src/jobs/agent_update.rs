@@ -143,7 +143,7 @@ pub async fn active_jobs(jobs: &dyn JobRepository, kind: &str) -> DomainResult<V
     let mut out = Vec::new();
 
     for status in [JobStatus::Running, JobStatus::Queued] {
-        let filter = JobFilter { workspace_id: None, status: Some(status), limit: 500 };
+        let filter = JobFilter { status: Some(status), limit: 500, ..JobFilter::default() };
         out.extend(jobs.list_jobs(&filter).await?.into_iter().filter(|j| j.kind == kind));
     }
 

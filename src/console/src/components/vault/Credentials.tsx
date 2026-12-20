@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Copy, Eye, EyeOff, KeyRound, Link2, Pencil, Plus, RefreshCw, Trash2, Wand2, X } from "lucide-react";
+import { Copy, Eye, EyeOff, KeyRound, Link2, Lock, Pencil, Plus, RefreshCw, Trash2, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, post } from "../../api/client";
@@ -7,7 +7,9 @@ import { type VaultItem, useVaultItems, vaultKeys } from "../../api/vault";
 import { useAllEnvironments,useServices, useClusters, useServers } from "../../api/hooks";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
-import { Badge, Button, Confirm, Empty, Field, Input, Modal, Panel, RowMenu, type RowAction, SearchInput, Select, Skeleton, Table, Td, TextArea, ago, useRowMenu } from "../ui";
+import { Button, Confirm, Drawer, Field, Input, RowMenu, type RowAction, Select, TextArea, ago, time } from "../ui";
+import { DataTable, type Column } from "../ui/datatable";
+import { FEmpty, Pill } from "../ui/forge";
 import { COPY_BLOCKED, copyText } from "../../lib/clipboard";
 
 export type { VaultItem };
@@ -33,14 +35,10 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
   const qc = useQueryClient();
   const toast = useToast();
   const items = useVaultItems();
-  const [q, setQ] = useState("");
-  const [tag, setTag] = useState("");
-  const [kind, setKind] = useState("");
   const [editing, setEditing] = useState<VaultItem | "new">();
   const [deleting, setDeleting] = useState<VaultItem>();
   const [revealed, setRevealed] = useState<Record<string, { password: string; until: number }>>({});
   const [, tick] = useState(0);
-  const rm = useRowMenu();
 
   // Hide revealed passwords again after REVEAL_SECONDS; drop them from memory.
   useEffect(() => {
@@ -75,128 +73,162 @@ export function Credentials({ linkFilter }: { linkFilter?: { kind: string; id: s
   const copy = (text: string, what: string) => void copyText(text).then((ok) => (ok ? toast(`${what} copied`) : toast(COPY_BLOCKED, "error")));
 
   const forbidden = items.error instanceof ApiError && items.error.status === 403;
-  const all = items.data ?? [];
-  const tags = [...new Set(all.flatMap((i) => i.tags))].sort();
-  const rows = all.filter(
-    (i) =>
-      (!tag || i.tags.includes(tag)) &&
-      (!kind || i.links.some((l) => l.kind === kind)) &&
-      (!linkFilter || i.links.some((l) => l.kind === linkFilter.kind && l.id === linkFilter.id)) &&
-      `${i.name} ${i.username} ${i.url} ${i.tags.join(" ")} ${i.links.map((l) => l.name).join(" ")}`.toLowerCase().includes(q.toLowerCase()),
-  );
+  const hide = (id: string) => setRevealed((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== id)));
+  const rows = (items.data ?? []).filter((i) => !linkFilter || i.links.some((l) => l.kind === linkFilter.kind && l.id === linkFilter.id));
+  const actionsOf = (i: VaultItem): RowAction[] => {
+    const r = revealed[i.id];
+    return [
+      { label: r ? "Hide password" : "Reveal password", icon: r ? EyeOff : Eye, onSelect: () => (r ? hide(i.id) : void reveal(i)) },
+      { label: "Copy password", icon: Copy, onSelect: () => void copyPassword(i) },
+      { label: "Copy username", icon: Copy, hidden: !i.username, onSelect: () => copy(i.username, "Username") },
+      { label: "Edit", icon: Pencil, onSelect: () => setEditing(i) },
+      { label: "Delete", icon: Trash2, danger: true, onSelect: () => setDeleting(i) },
+    ];
+  };
+  const columns: Column<VaultItem>[] = [
+    {
+      id: "name",
+      header: "Name",
+      sort: (i) => i.name.toLowerCase(),
+      cell: (i) => (
+        <span className="row">
+          <span className="vlock" aria-hidden>
+            <Lock className="i" />
+          </span>
+          <span style={{ minWidth: 0 }}>
+            <b className="nm trunc" title={i.name}>
+              {i.name}
+            </b>
+            {i.url && (
+              <span className="xs faint mono trunc" style={{ display: "block", maxWidth: 260 }} title={i.url}>
+                {i.url}
+              </span>
+            )}
+          </span>
+        </span>
+      ),
+    },
+    {
+      id: "user",
+      header: "Username",
+      sort: (i) => i.username,
+      cell: (i) =>
+        i.username ? (
+          <button type="button" onClick={() => copy(i.username, "Username")} className="linkbtn mono sm" title="Copy username">
+            {i.username} <Copy className="i" style={{ opacity: 0.6 }} />
+          </button>
+        ) : (
+          <span className="faint">—</span>
+        ),
+    },
+    {
+      id: "password",
+      header: "Password",
+      cell: (i) => {
+        const r = revealed[i.id];
+        const left = r ? Math.max(0, Math.ceil((r.until - Date.now()) / 1000)) : 0;
+        return r ? (
+          <span className="row" style={{ gap: 6 }}>
+            <code className="mono" style={{ userSelect: "all" }}>
+              {r.password}
+            </code>
+            <span className="xs faint mono">{left}s</span>
+            <button type="button" className="btn sm ghost" onClick={() => hide(i.id)} title="Hide" aria-label="Hide password">
+              <EyeOff className="i" />
+            </button>
+          </span>
+        ) : (
+          <span className="row" style={{ gap: 4 }}>
+            <span className="mono faint">••••••••</span>
+            <button type="button" className="btn sm ghost" onClick={() => void reveal(i)} title="Reveal (needs MFA; audited)" aria-label={`Reveal password of ${i.name}`}>
+              <Eye className="i" />
+            </button>
+          </span>
+        );
+      },
+    },
+    {
+      id: "tags",
+      header: "Tags",
+      cell: (i) =>
+        i.tags.length ? (
+          <span className="row wrap" style={{ gap: 4 }}>
+            {i.tags.map((t) => (
+              <Pill key={t} tone="line">
+                {t}
+              </Pill>
+            ))}
+          </span>
+        ) : (
+          <span className="faint">—</span>
+        ),
+    },
+    {
+      id: "links",
+      header: "Used by",
+      sort: (i) => i.links.length,
+      cell: (i) =>
+        i.links.length ? (
+          <span className="row wrap" style={{ gap: 4 }}>
+            {i.links.map((l) => (
+              <Pill key={`${l.kind}:${l.id}`} tone="acc">
+                {KIND_LABEL[l.kind]}: {l.name}
+              </Pill>
+            ))}
+          </span>
+        ) : (
+          <span className="faint">—</span>
+        ),
+    },
+    {
+      id: "updated",
+      header: "Changed",
+      sort: (i) => -i.updated_at,
+      cell: (i) => (
+        <span className="sm muted" title={`Updated ${time(i.updated_at)} · password changed ${ago(i.rotated_at)}`}>
+          {ago(i.updated_at)}
+        </span>
+      ),
+    },
+    { id: "act", header: "", label: "Actions", right: true, width: "48px", cell: (i) => <RowMenu actions={actionsOf(i)} label={`Actions for ${i.name}`} /> },
+  ];
 
   if (forbidden)
     return (
-      <Panel>
-        <Empty icon={<KeyRound className="size-5" />} title="Platform administrators only">
-          The credential vault is limited to platform administrators.
-        </Empty>
-      </Panel>
+      <FEmpty icon={<KeyRound className="i" />} title="Platform administrators only">
+        The credential vault is limited to platform administrators with an MFA-verified sign-in.
+      </FEmpty>
     );
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel p-3 shadow-[var(--shadow-card)] lg:flex-nowrap">
-        <div className="min-w-[160px] flex-1 [&_input]:w-full [&_label]:w-full">
-          <SearchInput value={q} onChange={setQ} placeholder="Search name, user, URL, tag or link" />
-        </div>
-        <Select className="!w-40 shrink-0" value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Filter by tag">
-          <option value="">All tags</option>
-          {tags.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </Select>
-        <Select className="!w-40 shrink-0" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Filter by link">
-          <option value="">Any link</option>
-          <option value="node">Linked to a node</option>
-          <option value="service">Linked to a service</option>
-          <option value="cluster">Linked to a cluster</option>
-        </Select>
-        <Button variant="primary" className="shrink-0" onClick={() => setEditing("new")}>
-          <Plus className="size-4" /> New credential
-        </Button>
-      </div>
-
-      <Panel title={`${rows.length} credential${rows.length === 1 ? "" : "s"}`}>
-        {items.isLoading ? (
-          <Skeleton />
-        ) : rows.length === 0 ? (
-          <Empty icon={<KeyRound className="size-5" />} title={all.length ? "Nothing matches" : "No credentials yet"}>
-            {all.length ? "Change the filters above." : "Store accounts for nodes, services and clusters. Passwords are encrypted and shown only to platform administrators after an MFA check."}
-          </Empty>
-        ) : (
-          <Table head={["Name", "Username", "Password", "Tags", "Linked to", "Changed", ""]}>
-            {rows.map((i) => {
-              const r = revealed[i.id];
-              const left = r ? Math.max(0, Math.ceil((r.until - Date.now()) / 1000)) : 0;
-              const actions: RowAction[] = [
-                { label: r ? "Hide password" : "Reveal password", icon: r ? EyeOff : Eye, onSelect: () => (r ? setRevealed((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== i.id))) : void reveal(i)) },
-                { label: "Copy password", icon: Copy, onSelect: () => void copyPassword(i) },
-                { label: "Copy username", icon: Copy, hidden: !i.username, onSelect: () => copy(i.username, "Username") },
-                { label: "Edit", icon: Pencil, onSelect: () => setEditing(i) },
-                { label: "Delete", icon: Trash2, danger: true, onSelect: () => setDeleting(i) },
-              ];
-              return (
-                <tr key={i.id} {...rm.rowProps(actions, `Actions for ${i.name}`)}>
-                  <Td>
-                    <div className="font-medium">{i.name}</div>
-                    {i.url && <div className="max-w-[240px] truncate font-mono text-2xs text-faint">{i.url}</div>}
-                  </Td>
-                  <Td>
-                    {i.username ? (
-                      <button onClick={() => copy(i.username, "Username")} className="inline-flex items-center gap-1 font-mono text-xs hover:text-accent" title="Copy username">
-                        {i.username} <Copy className="size-3 opacity-60" />
-                      </button>
-                    ) : (
-                      <span className="text-faint">—</span>
-                    )}
-                  </Td>
-                  <Td>
-                    {r ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <code className="rounded bg-panel-2 px-1.5 py-0.5 text-xs select-all">{r.password}</code>
-                        <span className="text-[10px] text-faint tabular-nums">{left}s</span>
-                        <button onClick={() => setRevealed((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== i.id)))} title="Hide" className="text-muted hover:text-fg">
-                          <EyeOff className="size-3.5" />
-                        </button>
-                      </span>
-                    ) : (
-                      <button onClick={() => void reveal(i)} className="inline-flex items-center gap-1.5 text-muted hover:text-accent" title="Reveal (MFA)">
-                        <span className="tracking-widest">••••••••</span> <Eye className="size-3.5" />
-                      </button>
-                    )}
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-1">
-                      {i.tags.map((t) => (
-                        <Badge key={t}>{t}</Badge>
-                      ))}
-                    </div>
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-1">
-                      {i.links.map((l) => (
-                        <Badge key={`${l.kind}:${l.id}`} tone="accent">
-                          {KIND_LABEL[l.kind]}: {l.name}
-                        </Badge>
-                      ))}
-                    </div>
-                  </Td>
-                  <Td className="text-muted" title={`Password changed ${ago(i.rotated_at)}`}>
-                    {ago(i.updated_at)}
-                  </Td>
-                  <Td className="text-right">
-                    <RowMenu actions={actions} label={`Actions for ${i.name}`} />
-                  </Td>
-                </tr>
-              );
-            })}
-          </Table>
-        )}
-      </Panel>
-      {rm.menu}
+      <DataTable
+        rows={items.isPending ? undefined : rows}
+        rowKey={(i) => i.id}
+        columns={columns}
+        loading={items.isPending}
+        error={items.error}
+        noun="credentials"
+        storageKey="vault-items"
+        sort="name"
+        placeholder="Search name, user, URL, tag or link"
+        text={(i) => `${i.name} ${i.username} ${i.url} ${i.tags.join(" ")} ${i.links.map((l) => l.name).join(" ")}`}
+        facets={[
+          { label: "Linked to", get: (i) => (i.links.length ? KIND_LABEL[i.links[0]?.kind ?? "node"] : "Not linked") },
+          { label: "Tag", get: (i) => i.tags[0] ?? null },
+        ]}
+        actions={
+          <button type="button" className="btn sm pri" onClick={() => setEditing("new")} title="New credential">
+            <Plus className="i" />
+            <span>Credential</span>
+          </button>
+        }
+        empty={
+          <FEmpty icon={<KeyRound className="i" />} title="No credentials yet" action={<button type="button" className="btn pri" onClick={() => setEditing("new")}><Plus className="i" />New credential</button>}>
+            Store accounts for nodes, services and clusters. Passwords are encrypted and shown only to platform administrators after an MFA check.
+          </FEmpty>
+        }
+      />
 
       {editing && (
         <ItemEditor
@@ -271,7 +303,7 @@ function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; pres
   };
 
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title={item ? `Edit “${item.name}”` : "New credential"} description="Only platform administrators can see this vault. The password is encrypted; everything else is searchable metadata." wide>
+    <Drawer open onOpenChange={(o) => !o && onClose()} title={item ? `Edit “${item.name}”` : "New credential"} sub="Only platform administrators see the vault. The password is encrypted; everything else is searchable metadata.">
       <form
         className="space-y-4"
         onSubmit={async (e) => {
@@ -399,6 +431,6 @@ function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; pres
           </Button>
         </div>
       </form>
-    </Modal>
+    </Drawer>
   );
 }

@@ -36,9 +36,9 @@ through forge-dns (see [Internal names](#internal-names)).
 
 ## Create the network
 
-1. Open the cluster and select **Network** in the sidebar. You can also
-   create the network in **New cluster → Default** with **Create the Forge cluster
-   network now**.
+1. Open the cluster and select the **Networking** tab. You can also
+   create the network on the **New cluster** page, under **4. Cluster
+   network**.
 2. Under **Set up the cluster network**, pick the size:
    - **Class B · /16** (default): 65,534 addresses, up to 239 nodes and 256
      services.
@@ -78,7 +78,7 @@ removing it updates the plan straight away.
 
 ## Apply the mesh
 
-1. On the cluster's **Network** page, select **Apply network**.
+1. On the cluster's **Networking** tab, select **Apply network**.
 2. If asked, confirm in **Verify it's you**.
 
 From the command line, `--wait` waits until every node reports `ok` or
@@ -107,7 +107,7 @@ Who connects to whom:
   node.
 
 If a node is behind NAT but has a port forward, open its row menu in
-**Nodes** on the **Network** page and select **Set public endpoint**. Enter
+**Nodes** on the **Networking** tab and select **Set public endpoint**. Enter
 the `host:port` the router forwards to the node's WireGuard port. From the
 command line, `forge clusters network set <cluster> --endpoint <node-name>=192.0.2.10:51820`
 does the same; the `--endpoint` list replaces the saved one.
@@ -199,7 +199,7 @@ services have no container to attach.
 ## Fix an address
 
 Open a node's or service's row menu (or right-click its row) on the
-**Network** page:
+**Networking** tab:
 
 - For a service, select **Fix this address**. For a node, select
   **Fix mesh address** or **Fix instance block**.
@@ -286,7 +286,7 @@ mesh addresses and internal names. Creating the network again assigns new
 addresses.
 :::
 
-1. On the cluster's **Network** page, select **Remove network**.
+1. On the cluster's **Networking** tab, select **Remove network**.
 2. Read what the dialog lists: the nodes that lose the fabric interface, any
    member that is offline now, and the number of services that lose their
    addresses.
@@ -309,7 +309,7 @@ does the same. The API equivalent is
 
 ## Verify
 
-- The **Status** column on the **Network** page shows **in sync** for every
+- The **Status** column on the **Networking** tab shows **in sync** for every
   node, and `forge clusters network get <cluster>` shows `ok` in `STATE` for
   each.
 - On a Linux member, `sudo wg show` lists the cluster interface with a

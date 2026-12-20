@@ -15,6 +15,8 @@ fn group_row(r: &AnyRow) -> DomainResult<Project> {
         workspace_id: parsed(r, "workspace_id")?,
         name: text(r, "name")?,
         description: text(r, "description")?,
+        owner: opt_text(r, "owner")?,
+        color: opt_text(r, "color")?.map(|c| c.parse()).transpose()?,
         created_at: ts(r, "created_at")?,
     })
 }
@@ -27,13 +29,16 @@ fn not_found(id: ProjectId) -> DomainError {
 impl ProjectRepository for Store {
     async fn create_project(&self, g: &Project) -> DomainResult<()> {
         sqlx::query(
-            "INSERT INTO projects (id, workspace_id, name, description, created_at) VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO projects (id, workspace_id, name, description, created_at, owner, color)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(g.id.to_string())
         .bind(g.workspace_id.to_string())
         .bind(&g.name)
         .bind(&g.description)
         .bind(g.created_at.0)
+        .bind(g.owner.clone())
+        .bind(g.color.map(|c| c.as_str()))
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -58,10 +63,13 @@ impl ProjectRepository for Store {
         rows.iter().map(group_row).collect()
     }
 
-    async fn update_project(&self, id: ProjectId, name: &str, description: &str) -> DomainResult<()> {
-        let r = sqlx::query("UPDATE projects SET name = $1, description = $2 WHERE id = $3")
-            .bind(name)
-            .bind(description)
+    async fn update_project(&self, g: &Project) -> DomainResult<()> {
+        let id = g.id;
+        let r = sqlx::query("UPDATE projects SET name = $1, description = $2, owner = $3, color = $4 WHERE id = $5")
+            .bind(&g.name)
+            .bind(&g.description)
+            .bind(g.owner.clone())
+            .bind(g.color.map(|c| c.as_str()))
             .bind(id.to_string())
             .execute(self.pool())
             .await

@@ -340,7 +340,7 @@ impl ImageRef {
 }
 
 /// `Bearer realm="…",service="…",scope="…"` as a token URL (HTTPS only).
-fn token_url(challenge: &str) -> Option<String> {
+pub(crate) fn token_url(challenge: &str) -> Option<String> {
     let rest = challenge.trim().strip_prefix("Bearer ")?;
     let mut realm = None;
     let mut query = Vec::new();
