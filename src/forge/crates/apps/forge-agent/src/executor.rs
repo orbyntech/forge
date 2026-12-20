@@ -78,8 +78,8 @@ pub trait CommandExecutor: Send + Sync + std::fmt::Debug {
     async fn execute(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, CommandError>;
 
     /// Like [`execute`](Self::execute), keeping a refusal code. The agent
-    /// uses it for commands whose refusals the control plane tells apart
-    /// (agent updates).
+    /// runs every command through it; the code is set for the commands whose
+    /// refusals the control plane tells apart (agent updates, fabric actions).
     async fn execute_coded(&self, cmd: &Command, signed: &SignedCommand) -> Result<Value, CommandError> {
         self.execute(cmd, signed).await
     }
