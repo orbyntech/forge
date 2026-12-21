@@ -6,9 +6,14 @@ use crate::auth::McpDispatch;
 
 use super::*;
 
+/// Every tool any Forge may offer.
+fn all_tools() -> impl Iterator<Item = &'static Tool> {
+    TOOLS.iter().chain(PREVIEW_TOOLS).chain(LIFECYCLE_TOOLS)
+}
+
 #[test]
 fn every_tool_wraps_a_real_route_with_its_method() {
-    for t in TOOLS {
+    for t in all_tools() {
         let full = format!("/api/v1{}", t.route);
         let r = super::super::openapi::ROUTES.iter().find(|r| r.method == t.method && r.path == full);
         assert!(r.is_some(), "{}: no {} {} in the route inventory", t.name, t.method, full);
@@ -27,10 +32,10 @@ fn every_tool_wraps_a_real_route_with_its_method() {
         assert!(t.name.starts_with("forge_") && t.name.len() <= 64, "{}", t.name);
     }
 
-    let mut names: Vec<&str> = TOOLS.iter().map(|t| t.name).collect();
+    let mut names: Vec<&str> = all_tools().map(|t| t.name).collect();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), TOOLS.len(), "tool names are unique");
+    assert_eq!(names.len(), all_tools().count(), "tool names are unique");
 }
 
 #[test]
@@ -147,7 +152,7 @@ fn the_catalog_is_unchanged() {
 /// invalid, and no argument here needs one.
 #[test]
 fn schemas_are_closed_objects_without_header_mirrors() {
-    for t in TOOLS {
+    for t in all_tools() {
         let s = input_schema(t);
         assert_eq!(s["type"], "object", "{}", t.name);
         assert_eq!(s["additionalProperties"], false, "{}", t.name);
@@ -217,4 +222,109 @@ fn modern_results_are_complete_and_never_shared() {
     assert_eq!((r["ttlMs"].as_i64(), r["cacheScope"].as_str()), (Some(0), Some("private")));
     assert_eq!(r["_meta"][protocol::META_SERVER_INFO]["name"], "orbyn-forge");
     assert_eq!(r["_meta"][protocol::META_SERVER_INFO]["version"], env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn preview_tools_are_reads_offered_only_when_enabled() {
+    let preview = Offer { preview: true, lifecycle: false };
+
+    assert!(PREVIEW_TOOLS.iter().all(|t| t.effect == Effect::Read && t.method == "GET"));
+    assert_eq!(catalog(Offer::default()).count(), TOOLS.len());
+    assert_eq!(catalog(preview).count(), TOOLS.len() + PREVIEW_TOOLS.len());
+    assert!(find_tool("forge_search_logs", Offer::default()).is_none());
+    assert!(find_tool("forge_search_logs", preview).is_some());
+    assert!(tool("forge_search_logs").is_none(), "never an approval target");
+}
+
+#[test]
+fn results_keep_only_allowed_fields() {
+    let mut sites = json!([{ "id": "s1", "name": "web", "config": { "spec": { "basic_auth": "$2y$hash" } } }]);
+    project("forge_list_sites", &mut sites);
+    assert_eq!(sites, json!([{ "id": "s1", "name": "web" }]));
+
+    let mut release = json!({
+        "id": "r1", "number": 3, "env": [{ "name": "DB_URL", "value": "postgres://u:pw@db/x" }],
+        "source": "password: hunter2", "spec": {}, "artifact": {}, "policy": {},
+    });
+    project("forge_get_release", &mut release);
+    assert_eq!(release, json!({ "id": "r1", "number": 3 }));
+
+    let mut rules = json!([{ "id": "a1", "name": "cpu", "spec": { "channels": ["c1"] } }]);
+    project("forge_list_alert_rules", &mut rules);
+    assert_eq!(rules, json!([{ "id": "a1", "name": "cpu" }]));
+
+    let mut d = json!({
+        "deployment": { "id": "d1", "state": "running", "plan": { "x": 1 }, "request": "approve" },
+        "service": "api", "steps": [], "events": [], "can_control": true, "can_approve": true,
+    });
+    project("forge_get_deployment", &mut d);
+    let want = json!({ "deployment": { "id": "d1", "state": "running" }, "service": "api", "steps": [], "events": [] });
+    assert_eq!(d, want);
+
+    let mut nodes = json!([{ "id": "n1", "anything": 1 }]);
+    project("forge_list_nodes", &mut nodes);
+    assert_eq!(nodes, json!([{ "id": "n1", "anything": 1 }]), "catalog tools are unchanged");
+}
+
+#[test]
+fn lifecycle_tools_are_offered_only_when_enabled_and_rollouts_always_wait() {
+    let on = Offer { preview: false, lifecycle: true };
+
+    assert!(find_tool("forge_deploy_release", Offer::default()).is_none());
+    assert!(find_tool("forge_deploy_release", on).is_some());
+    assert_eq!(catalog(on).count(), TOOLS.len() + LIFECYCLE_TOOLS.len());
+
+    for name in ["forge_deploy_release", "forge_rollback_release"] {
+        let t = tool(name).unwrap();
+        assert!(lifecycle_tool(name));
+        assert_eq!(decision(t, AgentMode::Auto), Decision::Approve, "{name}");
+        assert_eq!(decision(t, AgentMode::ReadOnly), Decision::Refuse, "{name}");
+        assert!(needs_mfa(t), "{name}");
+        assert_eq!(target_ref(name, &json!({ "service": "s" })).0, forge_agents::TargetKind::Service);
+        assert!(scoped_tool(name), "{name}");
+    }
+}
+
+#[test]
+fn rollouts_bind_an_explicit_release_and_instances_take_only_safe_actions() {
+    let deploy = tool("forge_deploy_release").unwrap();
+    let svc = "01a1d3c4-8250-754a-988c-8474d92c6a86";
+    assert!(plan_request(deploy, &json!({ "service": svc })).is_err(), "release is required");
+    assert!(plan_request(deploy, &json!({ "service": svc, "release": "3" })).is_err());
+    let (_, uri, body) = plan_request(deploy, &json!({ "service": svc, "release": 3 })).unwrap();
+    assert_eq!(uri, format!("/services/{svc}/deployments"));
+    assert_eq!(body, Some(json!({ "release": 3 })));
+
+    let act = tool("forge_service_instance_action").unwrap();
+    let args = |a: &str| json!({ "service": svc, "node": "01a1d3c4-8250-754a-988c-8474d92c6a87", "action": a });
+
+    for ok in ["start", "stop", "restart"] {
+        assert!(plan_request(act, &args(ok)).is_ok(), "{ok}");
+    }
+
+    for bad in ["deploy", "prepare", "remove", "logs", "follow", "status", "START", ""] {
+        assert!(plan_request(act, &args(bad)).is_err(), "{bad}");
+    }
+
+    assert_eq!(input_schema(act)["properties"]["action"]["enum"], json!(["start", "stop", "restart"]));
+
+    // No manifest, spec, environment or path field reaches a lifecycle handler.
+    for t in LIFECYCLE_TOOLS {
+        for a in t.args {
+            assert!(matches!(a.ty, "string" | "integer"), "{}: {}", t.name, a.name);
+        }
+    }
+}
+
+#[test]
+fn a_started_rollout_shows_the_deployment_not_its_plan() {
+    let v = json!({
+        "deployment": { "id": "d1", "state": "running", "job_id": "j1", "plan": { "spec": { "password": "x" } } },
+        "plan": { "env": [{ "name": "DB_PASSWORD", "value": "hunter2" }] },
+        "installs": [],
+    });
+    let out = agent_view("forge_deploy_release", v);
+    assert_eq!(out["deployment"]["job_id"], "j1");
+    assert!(out.get("plan").is_none() && out["deployment"].get("plan").is_none(), "{out}");
+    assert!(!out.to_string().contains("hunter2"));
 }

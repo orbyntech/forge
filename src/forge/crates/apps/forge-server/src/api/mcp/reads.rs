@@ -10,18 +10,21 @@ use crate::api::areas::ConnectorsState;
 use super::changes::via;
 use super::*;
 
-/// A REST result as an agent may see it: text decoded, secrets redacted.
-/// Direct calls and approved requests' stored results both pass here.
-pub(crate) fn agent_view(mut v: Value) -> Value {
+/// A REST result as an agent may see it: text decoded, cut to the tool's
+/// allowed fields, secrets redacted (D-290, D-292). Direct calls and
+/// approved requests' stored results both pass here.
+pub(crate) fn agent_view(tool: &str, mut v: Value) -> Value {
     decode_text(&mut v);
+    project(tool, &mut v);
     forge_agents::redact::redact(&mut v);
 
     v
 }
 
-/// Reads that return contents someone else wrote (files, the audit log):
-/// each call is audited when `[mcp] audit_reads` is on.
-pub(crate) const SENSITIVE_READS: [&str; 3] = ["forge_read_file", "forge_search_files", "forge_audit_log"];
+/// Reads that return contents someone else wrote (files, logs, the audit
+/// log): each call is audited when `[mcp] audit_reads` is on.
+pub(crate) const SENSITIVE_READS: [&str; 4] =
+    ["forge_read_file", "forge_search_files", "forge_search_logs", "forge_audit_log"];
 
 /// How a sensitive read ended, for its audit entry.
 pub(crate) struct ReadOutcome {

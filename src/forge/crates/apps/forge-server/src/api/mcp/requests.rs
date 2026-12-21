@@ -85,6 +85,12 @@ pub(crate) fn plan_request(t: &Tool, args: &Value) -> Result<(Method, String, Op
             return Err(format!("`{}` must be a {}", a.name, a.ty));
         }
 
+        if let Some(values) = allowed_values(t.name, a.name)
+            && !v.as_str().is_some_and(|s| values.contains(&s))
+        {
+            return Err(format!("`{}` must be one of: {}", a.name, values.join(", ")));
+        }
+
         if a.name == "root" && v.as_str().is_some_and(|r| r.trim().is_empty() || r.trim() == NODE_ROOT) {
             return Err("agents cannot use the whole-node root: pick an approved folder or a container from \
                         forge_file_roots"

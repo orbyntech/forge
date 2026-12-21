@@ -75,9 +75,8 @@ pub(crate) fn initialize(params: &Value, c: &AgentConnection) -> Value {
     })
 }
 
-pub(crate) fn list(c: &AgentConnection) -> Vec<Value> {
-    TOOLS
-        .iter()
+pub(crate) fn list(c: &AgentConnection, offer: Offer) -> Vec<Value> {
+    catalog(offer)
         .filter(|t| usable(t, c.mode) && (c.scope.is_none() || scoped_tool(t.name)))
         .map(|t| tool_view(t, decision(t, c.mode) == Decision::Approve))
         .collect()
@@ -92,7 +91,11 @@ pub(crate) fn tool_error(message: impl Into<String>) -> Value {
 pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Value, (i64, String)> {
     let (state, router, token, c, console) = (ctx.state, ctx.router, ctx.token, ctx.connection, ctx.console.as_str());
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-    let Some(t) = tool(name) else { return Err((protocol::INVALID_PARAMS, format!("unknown tool `{name}`"))) };
+
+    let Some(t) = find_tool(name, Offer::of(&state.config.mcp)) else {
+        return Err((protocol::INVALID_PARAMS, format!("unknown tool `{name}`")));
+    };
+
     let mut args = params.get("arguments").cloned().unwrap_or_else(empty);
 
     // Modern schemas say what they mean: a null is not "left out". Legacy
@@ -209,7 +212,7 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
         return Ok(tool_error(m));
     }
 
-    let value = agent_view(value);
+    let value = agent_view(t.name, value);
     changes::finish_direct(state, record.as_deref(), Finish::Executed(&value)).await;
 
     Ok(tool_result(value))

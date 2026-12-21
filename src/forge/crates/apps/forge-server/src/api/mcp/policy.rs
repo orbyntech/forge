@@ -7,8 +7,10 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 
+/// Tools an approval can hold: the catalog and the lifecycle tools.
+/// Preview tools are reads and never wait for a person.
 pub(crate) fn tool(name: &str) -> Option<&'static Tool> {
-    TOOLS.iter().find(|t| t.name == name)
+    TOOLS.iter().chain(LIFECYCLE_TOOLS).find(|t| t.name == name)
 }
 
 /// Whether approving the tool needs an MFA-verified session: the route's
@@ -89,7 +91,10 @@ pub(crate) fn target_ref<'a>(name: &str, args: &'a Value) -> (TargetKind, Option
         | "forge_refresh_stack"
         | "forge_stack_service_action"
         | "forge_deploy_stack" => (TargetKind::Stack, "stack"),
-        "forge_get_service" => (TargetKind::Service, "service"),
+        "forge_get_service"
+        | "forge_service_instance_action"
+        | "forge_deploy_release"
+        | "forge_rollback_release" => (TargetKind::Service, "service"),
         _ => return (TargetKind::None, None),
     };
 
@@ -109,10 +114,14 @@ pub(crate) fn input_schema(t: &Tool) -> Value {
     let mut required = Vec::new();
 
     for a in t.args {
-        let schema = match a.ty {
+        let mut schema = match a.ty {
             "array" => json!({ "type": "array", "items": { "type": "string" }, "description": a.description }),
             ty => json!({ "type": ty, "description": a.description }),
         };
+
+        if let Some(values) = allowed_values(t.name, a.name) {
+            schema["enum"] = Value::from(values.to_vec());
+        }
 
         props.insert(a.name.into(), schema);
 

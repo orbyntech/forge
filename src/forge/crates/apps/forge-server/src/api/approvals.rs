@@ -168,6 +168,10 @@ async fn still_permitted(state: &AdminState, a: &Approval) -> ApiResult<()> {
         return Err(gone());
     }
 
+    if super::mcp::lifecycle_tool(&a.action) && !state.config.mcp.lifecycle_tools {
+        return Err(ApiError::conflict("release and service tools are turned off on this Forge"));
+    }
+
     if !super::mcp::still_allowed(&a.action, c.mode.min(state.config.mcp.max_mode)) {
         return Err(ApiError::conflict("the connector's mode no longer allows this change"));
     }
@@ -253,7 +257,7 @@ pub async fn approve(
     // The stored outcome is what the agent reads back, so it passes the same
     // redaction as a direct call's result (D-290).
     let (status, result, error) = match run(&router, &headers, &a).await {
-        Ok(v) => (ApprovalStatus::Executed, Some(agent_view(v)), None),
+        Ok(v) => (ApprovalStatus::Executed, Some(agent_view(&a.action, v)), None),
         Err(e) => (ApprovalStatus::Failed, None, Some(forge_agents::redact::redact_text(&e))),
     };
 

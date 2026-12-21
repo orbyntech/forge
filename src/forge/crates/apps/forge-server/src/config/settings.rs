@@ -198,6 +198,13 @@ pub struct McpSettings {
     /// Audit each MCP read of file contents, logs or the audit log
     /// (`mcp.tool.read`, without contents, D-290).
     pub audit_reads: bool,
+    /// Offer the read-only preview tools (projects, alarms, alert rules,
+    /// logs, deployments, releases, sites), with field allowlists (D-292).
+    pub preview_tools: bool,
+    /// Offer the release and service tools: roll out or roll back a release,
+    /// start, stop or restart a service instance (D-293). Off until the MCP
+    /// threat model is signed off.
+    pub lifecycle_tools: bool,
 }
 
 impl Default for McpSettings {
@@ -208,6 +215,8 @@ impl Default for McpSettings {
             registrations_per_hour: 30,
             metadata_allow_local: false,
             audit_reads: true,
+            preview_tools: false,
+            lifecycle_tools: false,
         }
     }
 }
