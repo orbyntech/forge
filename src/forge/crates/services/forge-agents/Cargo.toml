@@ -1,0 +1,23 @@
+[package]
+name = "forge-agents"
+description = "Orbyn Forge AI agent policy: where a connector's change lands, connection scopes, approval records and what an agent may read (D-287 to D-291)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+forge-core.workspace = true
+forge-secrets.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

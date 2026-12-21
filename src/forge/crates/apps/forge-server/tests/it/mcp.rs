@@ -56,6 +56,11 @@ async fn register(h: &Harness, uris: Value) -> (StatusCode, Value) {
 
 /// Runs authorize → consent → token for `client_id`; returns the token response.
 async fn connect(h: &Harness, web: &Client, client_id: &str, mode: &str) -> (Value, String) {
+    connect_with(h, web, client_id, json!({ "approve": true, "mode": mode })).await
+}
+
+/// [`connect`] with the consent page's whole answer (mode and scope).
+async fn connect_with(h: &Harness, web: &Client, client_id: &str, answer: Value) -> (Value, String) {
     let res = format!("{}/mcp", h.base);
     let resp = web
         .http
@@ -83,7 +88,7 @@ async fn connect(h: &Harness, web: &Client, client_id: &str, mode: &str) -> (Val
     assert_eq!(page["redirect_host"], "127.0.0.1:47123");
     assert_eq!(page["redirect_uri"], REDIRECT);
 
-    let (s, d) = web.post(&format!("/api/v1/oauth/consent/{id}"), json!({ "approve": true, "mode": mode })).await;
+    let (s, d) = web.post(&format!("/api/v1/oauth/consent/{id}"), answer).await;
     assert_eq!(s, StatusCode::OK, "{d}");
     let target = url::Url::parse(d["redirect"].as_str().unwrap()).unwrap();
     assert!(target.as_str().starts_with(REDIRECT));
@@ -343,7 +348,8 @@ async fn auto_mode_runs_changes_through_the_rest_handlers_and_never_mfa() {
     assert!(names.contains(&"forge_stack_service_action"), "{names:?}");
     assert!(names.contains(&"forge_deploy_stack"), "destructive tools are listed and wait for approval");
 
-    // A change goes through the REST handler: unknown stack → its 404.
+    // A stack Forge has no record of is not a known unprotected target, so
+    // the change waits for a person instead of running (D-287).
     let r = rpc_ok(
         &h,
         &access,
@@ -358,23 +364,7 @@ async fn auto_mode_runs_changes_through_the_rest_handlers_and_never_mfa() {
         }),
     )
     .await;
-    assert_eq!(r["result"]["isError"], true);
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("not found"), "{r}");
-
-    // A malformed id is the handler's own rejection, passed on as text.
-    let r = rpc_ok(
-        &h,
-        &access,
-        "tools/call",
-        json!({
-            "name": "forge_stack_service_action",
-            "arguments": { "stack": "not-a-uuid", "server_id": "x", "action": "restart" },
-        }),
-    )
-    .await;
-    assert_eq!(r["result"]["isError"], true);
-    let text = r["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(!text.ends_with(": "), "the reason is passed on: {r}");
+    assert!(r["result"]["structuredContent"]["approval_id"].is_string(), "{r}");
 
     // Arguments are validated before anything runs.
     let r =
@@ -1277,4 +1267,535 @@ async fn a_refresh_token_is_spent_once_even_by_concurrent_requests() {
     // Replaying the spent token fails too.
     let (s, _) = token(&h, &form).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+// ---------------------------------------------------- agent policy (D-287 to D-291)
+
+/// A stack in a new environment, `protected` or not, on an enrolled (not
+/// running) node: `(stack id, environment id, project id)`.
+async fn seeded_stack(h: &Harness, admin: &Client, name: &str, protected: bool) -> (String, String, String) {
+    use forge_core::ports::TenancyRepository as _;
+    use forge_core::stacks::{Stack, StackKind, StackRepository as _, StackRevision};
+    use forge_core::{Principal, Timestamp};
+
+    let (_, token) = admin.post("/api/v1/enrollment-tokens", json!({ "ttl_minutes": 10 })).await;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = forge_agent::StatePaths::new(dir.path());
+    let config = forge_agent::AgentConfig::new(h.agent_url.clone());
+    let facts =
+        forge_agent::enroll::HostFacts { hostname: format!("lab-{name}"), os: "linux".into(), arch: "x86_64".into() };
+    let node = forge_agent::enroll::enroll(&paths, config, token["token"].as_str().unwrap(), facts).await.unwrap();
+
+    let (_, cl) = admin.post("/api/v1/clusters", json!({ "name": name })).await;
+    let (_, project) = admin.post("/api/v1/projects", json!({ "name": name })).await;
+    let (s, env) = admin
+        .post(
+            "/api/v1/environments",
+            json!({ "name": name, "protected": protected, "cluster_id": cl["id"], "project_id": project["id"] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{env}");
+
+    let env_id: forge_core::EnvironmentId = env["id"].as_str().unwrap().parse().unwrap();
+    let workspace = h.app.state.store.get_environment(env_id).await.unwrap().workspace_id;
+    let id = forge_core::StackId::new();
+    let now = Timestamp(0);
+    let by = Principal::User(forge_core::UserId::new());
+    let stack = Stack {
+        id,
+        workspace_id: workspace,
+        environment_id: env_id,
+        name: name.into(),
+        kind: StackKind::Compose,
+        default_server: node.server_id.to_string().parse().unwrap(),
+        dir: None,
+        revision: 1,
+        deployed_revision: 0,
+        env_sealed: None,
+        env_keys: Vec::new(),
+        created_by: by.clone(),
+        created_at: now,
+        updated_at: now,
+    };
+    let first = StackRevision {
+        stack_id: id,
+        revision: 1,
+        content: "services: {}\n".into(),
+        sha256: String::new(),
+        note: None,
+        author: by,
+        created_at: now,
+    };
+    h.app.state.store.create_stack(&stack, &first).await.unwrap();
+
+    (id.to_string(), env_id.to_string(), project["id"].as_str().unwrap().to_owned())
+}
+
+/// Connects `web`'s user with a fresh client in `mode`; returns the token.
+async fn connected_as(h: &Harness, web: &Client, mode: &str) -> String {
+    let (_, reg) = register(h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_owned();
+    let (tokens, _) = connect(h, web, &client_id, mode).await;
+
+    tokens["access_token"].as_str().unwrap().to_owned()
+}
+
+/// A connection limited to `scope`, through the consent page.
+async fn scoped(h: &Harness, web: &Client, scope: Value) -> String {
+    let (_, reg) = register(h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_owned();
+    let answer = json!({ "approve": true, "mode": "auto", "scope": scope });
+    let (tokens, _) = connect_with(h, web, &client_id, answer).await;
+
+    tokens["access_token"].as_str().unwrap().to_owned()
+}
+
+/// A pinned, MCP-enabled Forge with `tweak` applied to its configuration.
+async fn start_mcp_with(tweak: impl FnOnce(&mut forge_server::config::ServerConfig)) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_config(dir.path());
+    let api = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let agent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    config.public_url = Some(format!("http://{}", api.local_addr().unwrap()));
+    config.mcp.enabled = true;
+    config.dev_skip_mfa = false;
+    tweak(&mut config);
+    let state = Services::build(config).await.unwrap();
+    let init =
+        forge_server::bootstrap::init_admin(&state, None, Some(ADMIN_EMAIL), "Admin", PASSWORD, false).await.unwrap();
+    let app = App::start_with(state, api, agent).unwrap();
+
+    Harness {
+        base: format!("http://{}", app.api_addr),
+        agent_url: format!("https://127.0.0.1:{}", app.agent_addr.port()),
+        default_org: init.workspace_id.to_string(),
+        app,
+        dir,
+    }
+}
+
+/// `mcp.tool.read` entries in the audit log.
+async fn read_entries(web: &Client) -> Vec<Value> {
+    let (_, log) = web.get("/api/v1/audit?action=mcp.tool.read&limit=200").await;
+
+    log.as_array().unwrap().clone()
+}
+
+fn outside(r: &Value) -> bool {
+    r["result"]["isError"] == true
+        && r["result"]["content"][0]["text"].as_str().is_some_and(|t| t.contains("outside this connection's scope"))
+}
+
+#[tokio::test]
+async fn auto_mode_runs_changes_directly_only_outside_protected_environments() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "auto").await;
+    let (staging, ..) = seeded_stack(&h, &web, "staging", false).await;
+    let (prod, ..) = seeded_stack(&h, &web, "prod", true).await;
+    let refresh = |stack: &str| json!({ "name": "forge_refresh_stack", "arguments": { "stack": stack } });
+
+    // Unprotected: runs through the handler, nothing queued.
+    let r = rpc_ok(&h, &access, "tools/call", refresh(&staging)).await;
+    assert!(r["result"]["structuredContent"]["approval_id"].is_null(), "ran directly: {r}");
+    assert_eq!(pending(&web).await, 0);
+
+    // Protected: waits for the person, and the console says why.
+    let r = rpc_ok(&h, &access, "tools/call", refresh(&prod)).await;
+    let id = r["result"]["structuredContent"]["approval_id"].as_str().unwrap_or_else(|| panic!("queued: {r}"));
+    let a = approval(&web, id).await;
+    assert!(a["summary"].as_str().unwrap().contains("protected environment"), "{a}");
+
+    // Unknown: a stack Forge has no record of, or a job, never runs directly.
+    for call in [
+        refresh(STACK),
+        refresh("not-a-uuid"),
+        json!({ "name": "forge_cancel_job", "arguments": { "job": "01a1d3c8-8cd8-7489-8be5-e69b2042ef24" } }),
+    ] {
+        let r = rpc_ok(&h, &access, "tools/call", call.clone()).await;
+        let id = r["result"]["structuredContent"]["approval_id"].as_str();
+        assert!(id.is_some(), "{call} must wait: {r}");
+        let a = approval(&web, id.unwrap()).await;
+        assert!(a["summary"].as_str().unwrap().contains("environment not known"), "{a}");
+    }
+
+    assert_eq!(pending(&web).await, 4);
+}
+
+#[tokio::test]
+async fn concurrent_requests_never_pass_the_pending_approval_cap() {
+    let h = start_mcp("ask").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+
+    for _ in 0..7 {
+        ask(&h, &access, "forge_refresh_stack").await;
+    }
+
+    // Four at once (the per-connection in-flight limit) race for three places.
+    let calls = (0..4).map(|_| {
+        rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_refresh_stack", "arguments": { "stack": STACK } }))
+    });
+    let results = futures::future::join_all(calls).await;
+    let queued = results.iter().filter(|r| r["result"]["structuredContent"]["approval_id"].is_string()).count();
+
+    assert_eq!(queued, 3, "{results:?}");
+    assert_eq!(pending(&web).await, 10);
+}
+
+#[tokio::test]
+async fn scoped_connections_reach_only_their_projects_and_environments() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (a, env_a, _) = seeded_stack(&h, &web, "alpha", false).await;
+    let (b, _, project_b) = seeded_stack(&h, &web, "beta", false).await;
+    let call = |tool: &str, stack: &str| json!({ "name": tool, "arguments": { "stack": stack } });
+
+    // A scope must name something real; a refused answer leaves the request open.
+    let (_, reg) = register(&h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap();
+    let r = web
+        .http
+        .get(format!("{}/oauth/authorize", h.base))
+        .query(&[
+            ("response_type", "code"),
+            ("client_id", client_id),
+            ("redirect_uri", REDIRECT),
+            ("code_challenge", challenge().as_str()),
+            ("code_challenge_method", "S256"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    let id = r.headers()["location"].to_str().unwrap().trim_start_matches("/connect?request=").to_owned();
+
+    for bad in [
+        json!({ "projects": [], "environments": [] }),
+        json!({ "environments": ["01a1d3c8-8cd8-7489-8be5-e69b2042ef24"] }),
+    ] {
+        let (s, e) = web
+            .post(&format!("/api/v1/oauth/consent/{id}"), json!({ "approve": true, "mode": "auto", "scope": bad }))
+            .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+    }
+
+    let (s, _) = web.get(&format!("/api/v1/oauth/consent/{id}")).await;
+    assert_eq!(s, StatusCode::OK, "still open");
+
+    // Limited to environment A: only stack tools and its own approvals.
+    let access = scoped(&h, &web, json!({ "environments": [env_a] })).await;
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let names: Vec<&str> =
+        list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(names.contains(&"forge_refresh_stack") && names.contains(&"forge_approval_status"), "{names:?}");
+    assert!(!names.contains(&"forge_list_nodes") && !names.contains(&"forge_read_file"), "{names:?}");
+
+    let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_nodes", "arguments": {} })).await;
+    assert!(outside(&r), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &b)).await;
+    assert!(outside(&r), "another environment's stack: {r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_refresh_stack", &b)).await;
+    assert!(outside(&r), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_refresh_stack", STACK)).await;
+    assert!(outside(&r), "a stack Forge does not know is in no scope: {r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &a)).await;
+    assert!(!outside(&r), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_refresh_stack", &a)).await;
+    assert!(!outside(&r) && r["result"]["structuredContent"]["approval_id"].is_null(), "{r}");
+    assert_eq!(pending(&web).await, 0, "nothing outside the scope was queued");
+
+    // A project covers its environments.
+    let access = scoped(&h, &web, json!({ "projects": [project_b] })).await;
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &b)).await;
+    assert!(!outside(&r), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &a)).await;
+    assert!(outside(&r), "{r}");
+
+    // The console shows each connection's scope; older ones have none.
+    let (_, apps) = web.get("/api/v1/connected-apps").await;
+    let scopes: Vec<&Value> = apps["connections"].as_array().unwrap().iter().map(|c| &c["scope"]).collect();
+    assert!(scopes.iter().any(|s| s["projects"] == json!([project_b])), "{apps}");
+}
+
+#[tokio::test]
+async fn an_operation_key_names_one_change_however_often_it_is_asked() {
+    let h = start_mcp("ask").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+    let refresh = |stack: &str, key: &str| {
+        json!({ "name": "forge_refresh_stack", "arguments": { "stack": stack, "operation_key": key } })
+    };
+
+    // Change tools take a key; reads do not.
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let schema = |n: &str| tools.iter().find(|t| t["name"] == n).unwrap()["inputSchema"].clone();
+    assert!(schema("forge_refresh_stack")["properties"]["operation_key"].is_object());
+    assert!(schema("forge_list_nodes")["properties"]["operation_key"].is_null());
+
+    // A retry returns the first request; nothing new is queued.
+    let first = rpc_ok(&h, &access, "tools/call", refresh(STACK, "retry-1")).await;
+    let again = rpc_ok(&h, &access, "tools/call", refresh(STACK, "retry-1")).await;
+    let id = first["result"]["structuredContent"]["approval_id"].as_str().unwrap();
+    assert_eq!(again["result"]["structuredContent"]["approval_id"], id, "{again}");
+    assert_eq!(pending(&web).await, 1);
+    assert_eq!(approval(&web, id).await["operation_key"], "retry-1");
+
+    // The key outlives the decision: a denied change stays denied.
+    let (s, _) = web.post(&format!("/api/v1/approvals/{id}/deny"), json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    let after = rpc_ok(&h, &access, "tools/call", refresh(STACK, "retry-1")).await;
+    assert_eq!(after["result"]["structuredContent"]["status"], "denied", "{after}");
+    assert_eq!(pending(&web).await, 0);
+
+    // One key, one change: other arguments are refused.
+    let other = rpc_ok(&h, &access, "tools/call", refresh("01a1d3c4-8250-754a-988c-8474d92c6a86", "retry-1")).await;
+    assert_eq!(other["result"]["isError"], true);
+    assert!(other["result"]["content"][0]["text"].as_str().unwrap().contains("different change"), "{other}");
+
+    // Keys are short plain strings, and only for changes.
+    let r = rpc_ok(&h, &access, "tools/call", refresh(STACK, "no spaces")).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let read = json!({ "name": "forge_list_nodes", "arguments": { "operation_key": "k" } });
+    let r = rpc_ok(&h, &access, "tools/call", read).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // Another connection's keys are its own.
+    let other_access = connected(&h, &web, "ask").await;
+    let r = rpc_ok(&h, &other_access, "tools/call", refresh(STACK, "retry-1")).await;
+    assert_ne!(r["result"]["structuredContent"]["approval_id"], id, "{r}");
+}
+
+#[tokio::test]
+async fn a_run_forge_never_finished_is_unknown_and_never_runs_again() {
+    use forge_core::model::ApprovalStatus;
+    use forge_core::ports::ApprovalRepository as _;
+
+    let h = start_mcp("ask").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+    let id = ask(&h, &access, "forge_refresh_stack").await;
+
+    // Forge stopped after claiming the approval and before recording the
+    // outcome: approved long ago, nothing finished.
+    let a = h.app.state.store.get_approval(&id).await.unwrap().unwrap();
+    let long_ago = forge_core::Timestamp(h.app.state.clock.now().0 - 11 * 60 * 1000);
+    assert!(h.app.state.store.decide_approval(&id, ApprovalStatus::Approved, a.user_id, long_ago).await.unwrap());
+    let claimed = h.app.state.store.get_approval(&id).await.unwrap().unwrap();
+    assert_eq!(claimed.status, ApprovalStatus::Approved, "{claimed:?}");
+
+    let seen = approval(&web, &id).await;
+    assert_eq!(seen["status"], "unknown", "{seen}");
+    assert!(seen["error"].as_str().unwrap().contains("check the target"), "{seen}");
+
+    let (s, _) = web.post(&format!("/api/v1/approvals/{id}/approve"), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "an unknown run is never approved again");
+    let status = json!({ "name": "forge_approval_status", "arguments": { "approval": id } });
+    let st = rpc_ok(&h, &access, "tools/call", status).await;
+    assert_eq!(st["result"]["structuredContent"]["status"], "unknown", "{st}");
+
+    // A run that was only slow still records what happened.
+    let done = json!({ "ok": true });
+    h.app.state.store.finish_approval(&id, ApprovalStatus::Executed, Some(&done), None).await.unwrap();
+    assert_eq!(approval(&web, &id).await["status"], "executed");
+}
+
+#[tokio::test]
+async fn sensitive_reads_are_audited_without_their_contents() {
+    let h = start_mcp_with(|_| {}).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "read_only").await;
+
+    // An ordinary read leaves no read entry; the audit log is a sensitive one.
+    rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_nodes", "arguments": {} })).await;
+    assert!(read_entries(&web).await.is_empty());
+
+    let audit = json!({ "name": "forge_audit_log", "arguments": { "limit": 5 } });
+    let r = rpc_ok(&h, &access, "tools/call", audit).await;
+    assert!(r["result"]["isError"].is_null(), "{r}");
+
+    let entries = read_entries(&web).await;
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let e = entries[0].to_string();
+    assert!(e.contains("forge_audit_log") && e.contains("\"bytes\"") && e.contains("\"http_status\":200"), "{e}");
+    assert!(!e.contains("connector.approve"), "the contents stay out: {e}");
+
+    // Off: nothing is recorded.
+    let quiet = start_mcp_with(|c| c.mcp.audit_reads = false).await;
+    let web = Client::login(&quiet.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&quiet, &web, "read_only").await;
+    rpc_ok(&quiet, &access, "tools/call", json!({ "name": "forge_audit_log", "arguments": {} })).await;
+    assert!(read_entries(&web).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice() {
+    use forge_core::model::ApprovalStatus;
+    use forge_core::ports::ApprovalRepository as _;
+
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "auto").await;
+    let (staging, ..) = seeded_stack(&h, &web, "staging", false).await;
+    let call = json!({ "name": "forge_refresh_stack", "arguments": { "stack": staging, "operation_key": "auto-1" } });
+    let direct = || async {
+        let all = h.app.state.store.list_approvals(None, 200).await.unwrap();
+        all.into_iter().filter(|a| a.kind == "mcp.auto").collect::<Vec<_>>()
+    };
+
+    // The first call runs and leaves one finished record with the key.
+    let first = rpc_ok(&h, &access, "tools/call", call.clone()).await;
+    assert!(first["result"]["structuredContent"]["approval_id"].is_null(), "ran directly: {first}");
+    let records = direct().await;
+    assert_eq!(records.len(), 1, "{records:?}");
+    let rec = &records[0];
+    assert!(matches!(rec.status, ApprovalStatus::Executed | ApprovalStatus::Failed), "{rec:?}");
+    assert_eq!(rec.operation_key.as_deref(), Some("auto-1"));
+    assert!(rec.decided_by.is_none(), "nobody approved it");
+    assert_eq!(pending(&web).await, 0);
+
+    // A retry answers from the record and runs nothing again.
+    let again = rpc_ok(&h, &access, "tools/call", call).await;
+    assert_eq!(again["result"]["isError"], first["result"]["isError"], "{first} / {again}");
+    assert_eq!(direct().await.len(), 1);
+
+    // The console reads it like any approval, and nobody can approve it.
+    let seen = approval(&web, &rec.id).await;
+    assert_eq!(seen["kind"], "mcp.auto", "{seen}");
+    let (s, _) = web.post(&format!("/api/v1/approvals/{}/approve", rec.id), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // A record Forge never finished is settled as unknown, and its key
+    // never runs the change again.
+    let stale = forge_core::model::Approval {
+        id: "ap_stale_direct".into(),
+        operation_key: Some("auto-2".into()),
+        status: ApprovalStatus::Approved,
+        result: None,
+        error: None,
+        decided_at: Some(forge_core::Timestamp(h.app.state.clock.now().0 - 11 * 60 * 1000)),
+        ..rec.clone()
+    };
+    h.app.state.store.create_approval(&stale).await.unwrap();
+    assert_eq!(approval(&web, "ap_stale_direct").await["status"], "unknown");
+    let call = json!({ "name": "forge_refresh_stack", "arguments": { "stack": staging, "operation_key": "auto-2" } });
+    let r = rpc_ok(&h, &access, "tools/call", call).await;
+    assert_eq!(r["result"]["structuredContent"]["status"], "unknown", "{r}");
+    assert_eq!(direct().await.len(), 2);
+}
+
+/// Approving re-reads where the target lives. A stack moved out of the
+/// connection's scope, or an environment that became protected after the
+/// request was queued, is refused with `409` and nothing runs. No API moves
+/// a stack, so the test changes the records directly.
+#[tokio::test]
+async fn approving_refuses_a_target_that_left_the_scope_or_became_protected() {
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (a, env_a, _) = seeded_stack(&h, &web, "gamma", false).await;
+    let (_, env_b, _) = seeded_stack(&h, &web, "delta", false).await;
+    let (_, reg) = register(&h, json!([REDIRECT])).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_owned();
+    let answer = json!({ "approve": true, "mode": "ask", "scope": { "environments": [env_a] } });
+    let (tokens, _) = connect_with(&h, &web, &client_id, answer).await;
+    let access = tokens["access_token"].as_str().unwrap().to_owned();
+    let pool = h.app.state.store.pool();
+    let refresh = |key: &str| {
+        json!({ "name": "forge_refresh_stack", "arguments": { "stack": a, "operation_key": key } })
+    };
+    let queue = |r: Value| r["result"]["structuredContent"]["approval_id"].as_str().unwrap().to_owned();
+
+    // The stack moves to an environment outside the scope.
+    let first = queue(rpc_ok(&h, &access, "tools/call", refresh("move-1")).await);
+    sqlx::query("UPDATE stacks SET environment_id = $1 WHERE id = $2")
+        .bind(&env_b)
+        .bind(&a)
+        .execute(pool)
+        .await
+        .unwrap();
+    let (s, e) = web.post(&format!("/api/v1/approvals/{first}/approve"), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e.to_string().contains("scope"), "{e}");
+    assert_eq!(approval(&web, &first).await["status"], "pending", "nothing ran");
+
+    // Back in scope, but its environment became protected since the request.
+    sqlx::query("UPDATE stacks SET environment_id = $1 WHERE id = $2")
+        .bind(&env_a)
+        .bind(&a)
+        .execute(pool)
+        .await
+        .unwrap();
+    let second = queue(rpc_ok(&h, &access, "tools/call", refresh("protect-1")).await);
+    sqlx::query("UPDATE environments SET protected = 1 WHERE id = $1").bind(&env_a).execute(pool).await.unwrap();
+    let (s, e) = web.post(&format!("/api/v1/approvals/{second}/approve"), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e.to_string().contains("target changed"), "{e}");
+    assert_eq!(approval(&web, &second).await["status"], "pending", "nothing ran");
+    assert_eq!(refusals(&web, &first).await.len() + refusals(&web, &second).await.len(), 2, "each refusal is audited");
+}
+
+/// Two people with access to different environments each connect an agent
+/// with no connection scope: each agent reaches only its person's stacks,
+/// because Cedar runs in the handler as that person.
+#[tokio::test]
+async fn agents_of_people_with_disjoint_access_reach_only_their_own() {
+    let h = start_mcp("auto").await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (a, env_a, _) = seeded_stack(&h, &admin, "east", false).await;
+    let (b, env_b, _) = seeded_stack(&h, &admin, "west", false).await;
+    let dev_a = user_with_role(&h, &admin, "dev-a@example.com", "developer", &format!("environment:{env_a}")).await;
+    let dev_b = user_with_role(&h, &admin, "dev-b@example.com", "developer", &format!("environment:{env_b}")).await;
+    let agent_a = connected_as(&h, &dev_a, "auto").await;
+    let agent_b = connected_as(&h, &dev_b, "auto").await;
+    let call = |tool: &str, stack: &str| json!({ "name": tool, "arguments": { "stack": stack } });
+
+    for (agent, own, other) in [(&agent_a, &a, &b), (&agent_b, &b, &a)] {
+        let r = rpc_ok(&h, agent, "tools/call", call("forge_get_stack", own)).await;
+        assert_ne!(r["result"]["isError"], true, "own stack: {r}");
+        let r = rpc_ok(&h, agent, "tools/call", call("forge_get_stack", other)).await;
+        assert_eq!(r["result"]["isError"], true, "the other person's stack: {r}");
+        let r = rpc_ok(&h, agent, "tools/call", call("forge_refresh_stack", other)).await;
+        assert_eq!(r["result"]["isError"], true, "no change to the other person's stack: {r}");
+
+        // Listing shows only what the person may see.
+        let list = rpc_ok(&h, agent, "tools/call", json!({ "name": "forge_list_stacks", "arguments": {} })).await;
+        let text = list["result"].to_string();
+        assert!(text.contains(own.as_str()) && !text.contains(other.as_str()), "{list}");
+    }
+
+    assert_eq!(pending(&dev_a).await + pending(&dev_b).await, 0, "nothing was queued");
+}
+
+/// A person who loses access after their agent asked cannot run the change
+/// by approving it: the handler authorizes the person at approve time.
+#[tokio::test]
+async fn approving_after_the_owner_lost_access_runs_nothing() {
+    let h = start_mcp("auto").await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (a, env_a, _) = seeded_stack(&h, &admin, "north", false).await;
+    let dev = user_with_role(&h, &admin, "dev-n@example.com", "developer", &format!("environment:{env_a}")).await;
+    let agent = connected_as(&h, &dev, "ask").await;
+    let refresh = json!({ "name": "forge_refresh_stack", "arguments": { "stack": a } });
+    let r = rpc_ok(&h, &agent, "tools/call", refresh).await;
+    let id = r["result"]["structuredContent"]["approval_id"].as_str().unwrap().to_owned();
+
+    // The admin removes the person's only role.
+    let (_, bindings) = admin.get("/api/v1/role-bindings").await;
+    let me = dev.get("/api/v1/me").await.1;
+    let binding = bindings.as_array().unwrap().iter().find(|b| b["user_id"] == me["user"]["id"]).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, _) = admin.call(reqwest::Method::DELETE, &format!("/api/v1/role-bindings/{binding}"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+
+    // Approving runs the request as the person, and the handler refuses it.
+    let (s, d) = dev.post(&format!("/api/v1/approvals/{id}/approve"), json!({})).await;
+    assert_eq!((s, d["status"].as_str()), (StatusCode::OK, Some("failed")), "{d}");
+    assert!(d["error"].is_string(), "{d}");
+
+    // The agent's own reads are refused too.
+    let get = json!({ "name": "forge_get_stack", "arguments": { "stack": a } });
+    let r = rpc_ok(&h, &agent, "tools/call", get).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
 }

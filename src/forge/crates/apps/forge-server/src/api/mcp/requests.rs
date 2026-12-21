@@ -4,7 +4,7 @@ use axum::body::Body;
 use axum::http::{HeaderValue, Method, Request, StatusCode, header};
 use base64::Engine as _;
 use forge_core::model::AgentConnection;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::auth::McpDispatch;
 
@@ -12,10 +12,10 @@ use super::*;
 
 /// An HTTP error as a sentence the agent can act on.
 pub(crate) fn explain(status: StatusCode, v: &Value) -> String {
-    let code = v.get("title").and_then(Value::as_str).unwrap_or_default();
+    let code = v.get("title").and_then(Value::as_str).unwrap_or("");
 
     // Extractor rejections (bad JSON, bad ids) answer with plain text.
-    let detail = v.get("detail").and_then(Value::as_str).or_else(|| v.as_str()).unwrap_or_default();
+    let detail = v.get("detail").and_then(Value::as_str).or_else(|| v.as_str()).unwrap_or("");
     let detail: String = detail.chars().take(500).collect();
 
     match (status, code) {
@@ -38,7 +38,7 @@ pub(crate) fn decode_text(v: &mut Value) {
         let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(s) else { continue };
         if let Ok(text) = String::from_utf8(raw) {
             m.remove(&k);
-            m.insert(format!("{}_text", k.trim_end_matches("_b64")), json!(text));
+            m.insert(format!("{}_text", k.trim_end_matches("_b64")), Value::String(text));
         }
     }
 }
@@ -93,7 +93,7 @@ pub(crate) fn plan_request(t: &Tool, args: &Value) -> Result<(Method, String, Op
 
         match a.loc {
             Loc::Path(p) => {
-                let s = v.as_str().unwrap_or_default();
+                let s = v.as_str().unwrap_or("");
                 if s.is_empty()
                     || s.len() > 128
                     || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')

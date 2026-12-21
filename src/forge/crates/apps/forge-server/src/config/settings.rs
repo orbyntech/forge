@@ -195,6 +195,9 @@ pub struct McpSettings {
     /// Labs and tests only: client metadata documents may be read over
     /// `http` and from private and loopback addresses.
     pub metadata_allow_local: bool,
+    /// Audit each MCP read of file contents, logs or the audit log
+    /// (`mcp.tool.read`, without contents, D-290).
+    pub audit_reads: bool,
 }
 
 impl Default for McpSettings {
@@ -204,6 +207,7 @@ impl Default for McpSettings {
             max_mode: forge_core::model::AgentMode::Auto,
             registrations_per_hour: 30,
             metadata_allow_local: false,
+            audit_reads: true,
         }
     }
 }

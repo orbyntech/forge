@@ -226,10 +226,35 @@ pub trait ClientMetadataSource: Send + Sync + std::fmt::Debug {
     async fn fetch(&self, url: &str) -> DomainResult<Value>;
 }
 
+/// What [`ApprovalRepository::create_approval_capped`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Queued {
+    Created,
+    /// The connection already has this many pending approvals, or is gone.
+    Full,
+    /// The connection used this operation key before: that approval.
+    Existing(Box<Approval>),
+}
+
+/// The times one approval sweep uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ApprovalSweep {
+    pub now: Timestamp,
+    /// Claimed (`approved`) approvals decided before this never finished.
+    pub stale_before: Timestamp,
+    /// Decided approvals created before this are deleted.
+    pub drop_before: Timestamp,
+}
+
 /// Approvals of changes an AI connector asked for (D-073).
 #[async_trait]
 pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
     async fn create_approval(&self, approval: &Approval) -> DomainResult<()>;
+    /// Creates an approval for its connection only while that connection has
+    /// fewer than `cap` unexpired pending ones, unless it already has an
+    /// approval with the same `operation_key` (any status). The lookup, the
+    /// check and the insert are atomic (D-287, D-289).
+    async fn create_approval_capped(&self, approval: &Approval, cap: u64) -> DomainResult<Queued>;
     async fn get_approval(&self, id: &str) -> DomainResult<Option<Approval>>;
     /// Newest first; one person's, or everyone's with `None`.
     async fn list_approvals(&self, user: Option<UserId>, limit: u32) -> DomainResult<Vec<Approval>>;
@@ -244,10 +269,11 @@ pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
         result: Option<&serde_json::Value>,
         error: Option<&str>,
     ) -> DomainResult<()>;
-    /// Housekeeping: marks pending approvals past `now` as `expired`, and
-    /// deletes decided ones created before `drop_before`. Returns the number
-    /// of rows changed.
-    async fn sweep_approvals(&self, now: Timestamp, drop_before: Timestamp) -> DomainResult<u64>;
+    /// Housekeeping: marks pending approvals past `now` as `expired`,
+    /// approvals claimed before `stale_before` but never finished as
+    /// `unknown`, and deletes decided ones created before `drop_before`.
+    /// Returns the number of rows changed.
+    async fn sweep_approvals(&self, sweep: ApprovalSweep) -> DomainResult<u64>;
     /// Cancels a connection's pending approvals (status `cancelled`), for
     /// example when the connection is revoked. Returns their ids.
     async fn cancel_pending_approvals(

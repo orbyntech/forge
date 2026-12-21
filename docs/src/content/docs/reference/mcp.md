@@ -277,7 +277,7 @@ consent page's default is `ask`, or `max_mode` when that is lower.
 | --- | --- | --- | --- | --- | --- |
 | **Read-only** | `read_only` | Listed and run | Not listed; refused | Not listed; refused | Not listed; refused |
 | **Ask** (default) | `ask` | Listed and run | Listed; wait for approval | Listed; wait for approval | Listed; wait for approval |
-| **Auto** | `auto` | Listed and run | Listed and run | Listed; wait for approval | Listed; wait for approval |
+| **Auto** | `auto` | Listed and run | Listed; run only outside protected environments, otherwise wait for approval | Listed; wait for approval | Listed; wait for approval |
 
 An **MFA-guarded tool** is one whose REST endpoint's Cedar action is under
 the `guard:sensitive-requires-mfa` guardrail, whatever its effect. A call
@@ -285,6 +285,48 @@ that runs directly and reaches an MFA-guarded check at run time, such as a
 privileged stack, fails with the MFA message below. Connector sessions
 never count as MFA-verified, also when the server does not require MFA
 (`[security] require_mfa = false`, or the deprecated `dev_skip_mfa`).
+
+### Protected environments in auto mode
+
+In `auto` mode a write tool runs directly only when Forge can name its
+target environment from its own records and that environment is not
+protected (the environment's **Protected** setting, `protected: true` in
+the API). Otherwise the call waits for approval, as in `ask`:
+
+| Target | `auto` |
+| --- | --- |
+| A stack in an unprotected environment | Run |
+| A stack in a protected environment | Wait for approval; the summary ends `(protected environment)` |
+| A stack Forge has no record of, a malformed id, or a job (`forge_cancel_job`) | Wait for approval; the summary ends `(environment not known)` |
+
+Forge never reads the target from the agent's text or from a name. The
+target is recorded with the approval. Approving checks it again: if the
+stack has moved to another environment, or the environment's protection
+changed, approving answers `409` and nothing runs.
+
+## Scopes
+
+On the consent page, under **Where it may act**, the person chooses
+**Everything you can reach** (the default) or **Only the projects and
+environments I choose**. A scope names projects, environments or both, at
+most 50 in all. An environment is in scope when it is named, or its project
+is, so new environments of a named project are covered. The person's own
+permissions apply on top of the scope.
+
+A scoped connection:
+
+| | |
+| --- | --- |
+| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`, `forge_get_service`) and `forge_approval_status` |
+| Calls another tool | Tool error `<tool>: this tool is outside this connection's scope`; audited as `mcp.tool.denied` |
+| Calls a stack outside its scope, or one Forge has no record of | Tool error `<tool>: the target is outside this connection's scope`; nothing is queued |
+| Approval | Approving checks the scope again; outside it, `409` and nothing runs |
+
+Fleet-wide tools (nodes, jobs, files, the audit log) cannot be
+limited to a project, so a scoped connection does not get them. To widen
+or narrow a scope, revoke the connection and connect again. Connections
+approved before scopes existed have no scope and reach everything their
+person can reach.
 
 Not available: mode caps per role or workspace.
 
@@ -324,6 +366,7 @@ other id gives `not found`.
 | `denied` | The person denied it; nothing ran | `null` |
 | `expired` | Nobody decided within 15 minutes; nothing ran | `null` |
 | `cancelled` | The connection or its connector was revoked first; nothing ran | `null` |
+| `unknown` | Approved, but Forge stopped before it recorded the outcome. It may or may not have run; Forge never runs it again | `error`: `Forge stopped before it recorded the outcome: check the target before asking again` |
 
 Rules:
 
@@ -338,7 +381,43 @@ Rules:
 | Use | Single use: the first approve or deny wins; later ones get `409` |
 | Lifetime | 15 minutes from the call |
 | Pending per connection | At most 10 unexpired. Expired requests do not count; they are stored as `expired` when the next request is queued |
+| Unfinished runs | An approval still `approved` 10 minutes after it was approved becomes `unknown` the next time approvals are read, listed or queued. A run that finishes later still records `executed` or `failed` |
 | Storage | Table `approvals` (migration `0014`); survives a restart. Decided, expired and cancelled approvals are deleted 90 days after they were created; the audit log keeps the record |
+
+### Operation keys
+
+Every change tool (write and destructive) takes an optional
+`operation_key`: 1–128 letters, digits, `.`, `_`, `:` or `-`. Read tools
+refuse it as an unknown argument. Send a new key for each change you mean,
+and the same key when you retry one.
+
+| Call | Result |
+| --- | --- |
+| A key this connection has not used | Queued as usual, or run directly in `auto` mode; the record stores the key |
+| The same key, same tool and arguments | The first change, nothing new is queued or run. A direct run that finished answers with its stored result or error; otherwise the record in its current state (`pending`, `denied`, `approved`, `unknown`, …) |
+| The same key with another tool or other arguments | Tool error `` `operation_key` was already used for a different change; use a new key `` |
+
+Keys are unique per connection and last as long as the record
+(90 days after it was created).
+
+### Direct runs in auto mode
+
+A change that runs directly in `auto` mode leaves a record in the same
+`approvals` table, with `kind` `mcp.auto`. Forge writes it as `approved`
+before the request runs and sets `executed` or `failed` when it ends, with
+the same redacted result an agent reads. `decided_by` is empty: nobody
+approved it. Nobody can approve or deny it either; both return `409`.
+
+| Case | Record |
+| --- | --- |
+| The request succeeds | `executed`, `result` set |
+| The request fails | `failed`, `error` set |
+| The response is too large to read but the request succeeded | `executed`, `error` set, no `result` |
+| Forge stops mid-run | `unknown` after 10 minutes, as for approvals; the key never runs it again |
+
+The **Approvals** page lists these records with a note that the change ran
+without approval. If Forge cannot write the outcome, it logs a warning and
+the agent still gets the answer.
 
 For the console and REST side, see
 [REST API: Approvals](/docs/reference/rest-api/#approvals) and
@@ -353,6 +432,20 @@ A successful call returns:
 | `content` | `[{"type": "text", "text": "<JSON of the REST response>"}]` |
 | `structuredContent` | The REST response, when it is a JSON object and the result was not cut |
 
+Before a result reaches the agent, Forge:
+
+1. Decodes text (below).
+2. Redacts secrets: a non-empty value under a field name containing
+   `password`, `passwd`, `secret`, `token`, `private_key`, `api_key`,
+   `authorization`, `credential`, `cookie`, `dsn` or `sealed` (any case)
+   becomes `"[redacted]"`, unless the name ends in `_id`, `_ids`, `_at`,
+   `_count`, `_keys` or `_name`. Passwords in URLs become `***`.
+
+The same steps apply to an approved request's stored `result`, which the
+agent reads with `forge_approval_status`, and URL passwords are masked in
+error messages. Redaction cannot find a secret written into free text,
+such as a file or a log line: treat those as sensitive.
+
 Fields ending in `_b64` whose value decodes to UTF-8 text are replaced by
 `_text` fields (for example `content_b64` becomes `content_text`). Results
 over 64 KiB are cut and end with
@@ -365,13 +458,14 @@ over 64 KiB are cut and end with
 | Request body | 1 MiB, checked before the body is read | `413` |
 | Tool calls per connection | 60 per minute, burst 20 | Tool error `too many tool calls; wait a moment` |
 | Tool calls at once per connection | 4 | Tool error `too many tool calls at once for this connection` |
+| Tool calls at once, all connections | 256 per server process | Tool error `the server is busy; try again shortly` |
 | Connections tracked for rate limits | 10,000; idle ones (no call for 5 minutes) make room, live ones are never dropped | Tool error `the server is busy; try again shortly` |
 | Tool result | 64 KiB | Cut, with a note |
 | Error detail passed to the agent | 500 characters | Cut |
 | `forge_read_file` length | 256 KiB | Limited by the files API |
 | Pending consent requests | 1,000, each valid 10 minutes, kept in memory | `429 throttled`; a restart drops them |
 | Dynamic client registrations | `registrations_per_hour` (default 30), across all callers | `429 throttled` |
-| Pending approvals per connection | 10 | Tool error `too many requests are waiting for approval; ask the person to decide them first` |
+| Pending approvals per connection | 10, checked and written in one transaction | Tool error `too many requests are waiting for approval; ask the person to decide them first` |
 | Approval lifetime | 15 minutes | Status `expired`; approving gives `409` |
 | Approved request's result | 1 MiB | Status `failed`, `error`: `the result is too large` |
 
@@ -432,6 +526,12 @@ item, so the agent can read and act on them:
 | `agents cannot use the whole-node root: pick an approved folder or a container from forge_file_roots` | `root` is empty or `node` |
 | `too many tool calls; wait a moment` | Rate limit |
 | `too many tool calls at once for this connection` | Concurrency limit |
+| `the server is busy; try again shortly` | 256 tool calls already running on this server, or 10,000 recently active connections tracked |
+| `<tool>: this tool is outside this connection's scope` | A [scoped](#scopes) connection called a fleet-wide tool |
+| `<tool>: the target is outside this connection's scope` | A scoped connection named a stack or service outside its scope, or one Forge has no record of |
+| `` `operation_key` must be 1-128 letters, digits, '.', '_', ':' or '-' `` | A bad [operation key](#operation-keys) |
+| `` `operation_key` was already used for a different change; use a new key `` | The key names another change |
+| `this connection was disconnected` | The connection was revoked while a direct change was being recorded |
 
 ## Configuration
 
@@ -443,6 +543,7 @@ item, so the agent can read and act on them:
 | `mcp.max_mode` | string | `"auto"` | `FORGE_MCP_MAX_MODE` | Highest mode a person may give: `read_only`, `ask` or `auto`. Also caps the consent page's default (`ask`). Other values stop Forge from starting |
 | `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers. Also caps clients first seen through a metadata document |
 | `mcp.metadata_allow_local` | boolean | `false` | none | Labs and tests only: read client metadata documents over `http` and from private and loopback addresses |
+| `mcp.audit_reads` | boolean | `true` | none | Record `mcp.tool.read` for each call to `forge_read_file`, `forge_search_files` and `forge_audit_log`: tool, node, HTTP status and size, never the path, query or contents |
 
 `public_url` sets the issuer, the resource identifier `<public_url>/mcp`
 and the allowed `Origin`.
@@ -611,16 +712,17 @@ send `resource`; it gets `400 invalid_target`.
 | Action | Actor | Details | When |
 | --- | --- | --- | --- |
 | `oauth.client.register` | `connector:anonymous` | `client_id`, `client_name`, `redirect_hosts` | A client registers |
-| `connector.approve` | The person | `connection`, `client_id`, `client_name`, `redirect_host`, `mode` | **Approve** on the consent page |
+| `connector.approve` | The person | `connection`, `client_id`, `client_name`, `redirect_host`, `mode`, `scope` (`null` when not limited) | **Approve** on the consent page |
 | `connector.approve` (denied) | The person | `reason: "<name> was not approved"` | **Deny** on the consent page |
 | `connector.revoke` | The person who revoked | `connection`, `client_name`, `owner` | A connection is revoked |
 | `oauth.client.revoke` | The administrator | `client_id`, `client_name` | A registered connector is revoked |
-| `mcp.approval.request` | The person who owns the connection | `approval`, `tool`, `summary`, `via` (`connector`, `client_id`, `connection`, `mode`) | A tool call is queued for approval |
+| `mcp.approval.request` | The person who owns the connection | `approval`, `tool`, `summary`, `target` (`class`: `unprotected`, `protected` or `unknown`, and `environment`), `via` (`connector`, `client_id`, `connection`, `mode`) | A tool call is queued for approval |
 | `mcp.approval.decide` | The person who decided | `approval`, `action` (the tool), `approved: true`, `requester` (connector name) | **Approve and run** |
 | `mcp.approval.decide` (denied) | The person who decided | `reason: "<tool> denied: <approval id>"` | **Deny** |
-| `mcp.approval.decide` (denied) | The person who tried | `reason: "<approval id> (<tool>): <why>"` | An approve or deny was refused: wrong person or session, `step_up_required`, connection or connector revoked, MCP turned off, mode no longer allows it, or already decided or expired |
+| `mcp.approval.decide` (denied) | The person who tried | `reason: "<approval id> (<tool>): <why>"` | An approve or deny was refused: wrong person or session, `step_up_required`, connection or connector revoked, MCP turned off, mode no longer allows it, target moved or became protected, target outside the connection's scope, or already decided or expired |
 | `mcp.approval.cancel` | The person who revoked | `approval`, `connection`, `client_name`, `reason: "connection revoked"` | A pending approval is cancelled because its connection or connector was revoked |
-| `mcp.tool.denied` (denied) | The person who owns the connection | `tool`, `reason`, `via` | Forge refused a call before it reached a handler: a read-only connection, the rate or concurrency limit, or too many pending approvals |
+| `mcp.tool.denied` (denied) | The person who owns the connection | `tool`, `reason`, `via` | Forge refused a call before it reached a handler: a read-only connection, a scope, the rate or concurrency limit, or too many pending approvals |
+| `mcp.tool.read` | The person who owns the connection | `tool`, `node`, `http_status`, `bytes`, `via` | An agent read file contents or the audit log, with `[mcp] audit_reads` on |
 
 Every event the API records during a connector's tool call, including
 denials, keeps the person as the actor and adds:
@@ -635,4 +737,6 @@ person as the actor and add:
 ```json
 "via": {"approval": "ap_<random>", "connector": "Claude"}
 ```
-Reads are not audited, as in the console.
+Other reads are not audited, as in the console. A change that runs directly
+in `auto` mode also leaves an `mcp.auto` record on the **Approvals** page
+([Direct runs in auto mode](#direct-runs-in-auto-mode)).

@@ -77,6 +77,7 @@ fn requests_carry_only_the_token_and_the_marker() {
         created_at: forge_core::Timestamp(0),
         last_used_at: None,
         revoked_at: None,
+        scope: None,
     };
     let t = tool("forge_list_files").unwrap_or_else(|| unreachable!());
     let req =
@@ -160,7 +161,7 @@ fn schemas_are_closed_objects_without_header_mirrors() {
 
 #[test]
 fn the_connection_table_is_bounded_and_never_evicts_a_live_limit() {
-    let limits = McpLimits::with_cap(2);
+    let limits = McpLimits::with_caps(2, MAX_TOTAL_IN_FLIGHT);
     let a = limits.acquire("ac_a");
     let b = limits.acquire("ac_b");
     assert!(a.is_ok() && b.is_ok());
@@ -177,6 +178,36 @@ fn the_connection_table_is_bounded_and_never_evicts_a_live_limit() {
     }
 
     assert!(limits.acquire("ac_x").is_err());
+}
+
+#[test]
+fn the_server_wide_bound_holds_across_connections_and_frees_on_drop() {
+    let limits = McpLimits::with_caps(10_000, 2);
+    let a = limits.acquire("ac_a");
+    let b = limits.acquire("ac_b");
+    assert!(a.is_ok() && b.is_ok());
+    assert!(limits.acquire("ac_c").is_err(), "the whole server is at its bound");
+    drop(a);
+    assert!(limits.acquire("ac_c").is_ok(), "an ended call frees a slot");
+}
+
+#[test]
+fn change_tools_take_an_operation_key_and_reads_do_not() {
+    for t in TOOLS {
+        let s = input_schema(t);
+        let key = &s["properties"]["operation_key"];
+
+        assert_eq!(key.is_object(), t.effect != Effect::Read, "{}", t.name);
+    }
+}
+
+#[test]
+fn scoped_connections_get_only_tools_forge_can_place() {
+    let scoped: Vec<&str> = TOOLS.iter().map(|t| t.name).filter(|n| scoped_tool(n)).collect();
+
+    assert!(scoped.contains(&"forge_refresh_stack") && scoped.contains(&"forge_approval_status"), "{scoped:?}");
+    assert!(!scoped.contains(&"forge_list_nodes") && !scoped.contains(&"forge_read_file"), "{scoped:?}");
+    assert!(!scoped.contains(&"forge_cancel_job"), "a job has no environment: {scoped:?}");
 }
 
 #[test]

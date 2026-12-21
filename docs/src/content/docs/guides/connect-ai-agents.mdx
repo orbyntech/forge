@@ -196,11 +196,19 @@ in.
      should change things): looks freely; every change waits for your
      approval in Forge.
    - **Auto**: also runs reversible changes, such as restarting stack
-     services or cancelling jobs, without asking. Destructive changes and
+     services, without asking, in environments that are not protected.
+     Changes to protected environments, changes whose environment Forge
+     cannot name (such as cancelling a job), destructive changes and
      changes that need MFA still wait for your approval.
 
    Only the modes your administrator allows appear.
-4. Select **Approve**. To refuse, select **Deny**.
+4. Under **Where it may act**, keep **Everything you can reach**, or choose
+   **Only the projects and environments I choose** and tick projects (which
+   also covers their future environments) or single environments. A
+   limited app gets only stack tools inside those environments and the
+   status of its own requests. To change the choice later, revoke the
+   connection and connect again.
+5. Select **Approve**. To refuse, select **Deny**.
 
 The browser returns to the agent, which finishes signing in.
 
@@ -225,7 +233,9 @@ token. See [How approvals work](/docs/concepts/mcp-connectors/#how-approvals-wor
 ## Approve what an agent asks for
 
 In **Ask** mode every change the agent asks for waits for you; in **Auto**
-mode destructive changes and changes that need MFA do. The agent tells you
+mode changes to protected or unknown environments, destructive changes and
+changes that need MFA do. Changes that ran directly in **Auto** mode are
+listed too, marked as run without approval. The agent tells you
 the approval id and a link to `https://<forge-host>/approvals?id=<approval-id>`.
 You have 15 minutes to decide.
 

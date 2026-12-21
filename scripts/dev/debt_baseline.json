@@ -155,15 +155,15 @@
   "forge-server": {
     "allow_attributes": 10,
     "files_over_limit": 22,
-    "json_macro": 558,
+    "json_macro": 555,
     "json_value": 155,
     "map_err_to_string": 29,
     "result_string": 35,
     "services_pub_fields": 42,
-    "state_store_in_api": 192,
+    "state_store_in_api": 190,
     "system_clock": 46,
     "too_many_arguments": 3,
-    "unwrap_or_default": 123
+    "unwrap_or_default": 121
   },
   "forge-ssh": {
     "allow_attributes": 1,

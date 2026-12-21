@@ -178,15 +178,15 @@ async fn legacy(ctx: &Ctx<'_>, id: Value, method: &str, params: &Value) -> Respo
 
     let reply = match method {
         "initialize" => rpc_result(id, initialize(params, c)),
-        "ping" => rpc_result(id, json!({})),
-        "tools/list" => rpc_result(id, json!({ "tools": list(c) })),
+        "ping" => rpc_result(id, empty()),
+        "tools/list" => rpc_result(id, listed("tools", list(c))),
         "tools/call" => match call(ctx, params, Era::Legacy).await {
             Ok(r) => rpc_result(id, r),
             Err((code, m)) => rpc_error(id, code, &m),
         },
-        "resources/list" => rpc_result(id, json!({ "resources": [] })),
-        "resources/templates/list" => rpc_result(id, json!({ "resourceTemplates": [] })),
-        "prompts/list" => rpc_result(id, json!({ "prompts": [] })),
+        "resources/list" => rpc_result(id, listed("resources", Vec::new())),
+        "resources/templates/list" => rpc_result(id, listed("resourceTemplates", Vec::new())),
+        "prompts/list" => rpc_result(id, listed("prompts", Vec::new())),
         _ => rpc_error(id, protocol::METHOD_NOT_FOUND, "method not found"),
     };
 
@@ -200,8 +200,8 @@ async fn modern(ctx: &Ctx<'_>, id: Value, method: &str, params: &Value) -> Respo
 
     let result = match method {
         "server/discover" => cacheable(discover(c)),
-        "ping" => json!({}),
-        "tools/list" => cacheable(json!({ "tools": list(c) })),
+        "ping" => empty(),
+        "tools/list" => cacheable(listed("tools", list(c))),
         "tools/call" => match call(ctx, params, Era::Modern).await {
             Ok(r) => r,
             Err((code, m)) => {

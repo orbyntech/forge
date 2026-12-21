@@ -13,6 +13,7 @@ use crate::support::lookup::*;
 pub(crate) const APPROVAL_COLS: &[Col] = &[
     ("ID", "/id"),
     ("STATUS", "/status"),
+    ("KIND", "/kind"),
     ("ACTION", "/action"),
     ("SUMMARY", "/summary"),
     ("REQUESTER", "/requester"),
@@ -21,9 +22,10 @@ pub(crate) const APPROVAL_COLS: &[Col] = &[
 
 #[derive(Subcommand, Debug)]
 pub enum ApprovalsCmd {
-    /// Changes your AI connectors asked for (Ask mode).
+    /// Changes your AI connectors asked for (`mcp.tool`) or ran directly in
+    /// auto mode (`mcp.auto`).
     List {
-        /// Only this status: pending, approved, denied, executed, failed, expired, cancelled.
+        /// Only this status: pending, approved, denied, executed, failed, expired, cancelled, unknown.
         #[arg(long)]
         status: Option<String>,
         /// Everyone's requests (needs user.manage).

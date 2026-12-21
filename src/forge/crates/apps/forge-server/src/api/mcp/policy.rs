@@ -1,5 +1,7 @@
 //! Which tools an agent mode may call and how they are described.
 
+use forge_agents::TargetKind;
+use forge_agents::operation_key;
 use forge_core::model::AgentMode;
 use serde_json::{Map, Value, json};
 
@@ -78,6 +80,30 @@ pub(crate) fn still_allowed(name: &str, mode: AgentMode) -> bool {
     tool(name).is_some_and(|t| usable(t, mode))
 }
 
+/// Which record names a tool's target environment, and the argument that
+/// holds its id (D-287).
+pub(crate) fn target_ref<'a>(name: &str, args: &'a Value) -> (TargetKind, Option<&'a str>) {
+    let (kind, arg) = match name {
+        "forge_get_stack"
+        | "forge_stack_revisions"
+        | "forge_refresh_stack"
+        | "forge_stack_service_action"
+        | "forge_deploy_stack" => (TargetKind::Stack, "stack"),
+        "forge_get_service" => (TargetKind::Service, "service"),
+        _ => return (TargetKind::None, None),
+    };
+
+    (kind, args.get(arg).and_then(Value::as_str))
+}
+
+/// Tools a scoped connection is offered (D-288): those whose target Forge
+/// resolves to one environment, and the status of its own approvals.
+/// Fleet-wide reads (nodes, jobs, files, the audit log) cannot be limited to
+/// a project, so a scoped connection does not get them.
+pub(crate) fn scoped_tool(name: &str) -> bool {
+    name == "forge_approval_status" || target_ref(name, &Value::Null).0 != TargetKind::None
+}
+
 pub(crate) fn input_schema(t: &Tool) -> Value {
     let mut props = Map::new();
     let mut required = Vec::new();
@@ -93,6 +119,19 @@ pub(crate) fn input_schema(t: &Tool) -> Value {
         if a.required {
             required.push(a.name);
         }
+    }
+
+    // Every change takes the agent's own key for it (D-289).
+    if t.effect != Effect::Read {
+        props.insert(
+            operation_key::ARGUMENT.into(),
+            json!({
+                "type": "string",
+                "description": operation_key::DESCRIPTION,
+                "pattern": operation_key::PATTERN,
+                "maxLength": operation_key::MAX_LEN,
+            }),
+        );
     }
 
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })

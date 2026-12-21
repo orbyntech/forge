@@ -15,9 +15,12 @@ use super::{connectors, openapi};
 
 mod approvals;
 mod catalog;
+mod changes;
 mod limits;
 mod policy;
 pub mod protocol;
+mod reads;
+mod results;
 mod requests;
 mod rpc;
 mod transport;
@@ -26,6 +29,9 @@ mod transport;
 mod tests;
 
 pub(crate) use approvals::*;
+pub(crate) use changes::message;
+pub(crate) use reads::agent_view;
+pub(crate) use results::*;
 pub use catalog::*;
 pub use limits::*;
 pub use policy::*;

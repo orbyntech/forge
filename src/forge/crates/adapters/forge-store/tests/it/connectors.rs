@@ -32,6 +32,7 @@ async fn unknown_connection_mode_reads_as_read_only() {
         created_at: Timestamp(1),
         last_used_at: None,
         revoked_at: None,
+        scope: None,
     };
     s.create_connection(&c).await.unwrap();
     assert_eq!(s.get_connection("ac_test").await.unwrap().map(|c| c.mode), Some(AgentMode::Auto));

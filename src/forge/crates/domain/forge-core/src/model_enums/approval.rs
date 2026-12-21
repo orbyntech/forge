@@ -22,6 +22,9 @@ pub enum ApprovalStatus {
     Expired,
     /// Its connection went away while it was pending.
     Cancelled,
+    /// Claimed to run, but Forge stopped before it recorded the outcome
+    /// (D-289). Forge never runs it again.
+    Unknown,
     /// A name this version does not know, kept as stored.
     Other(String),
 }
@@ -38,6 +41,7 @@ impl ApprovalStatus {
             Self::Denied => "denied",
             Self::Expired => "expired",
             Self::Cancelled => "cancelled",
+            Self::Unknown => "unknown",
             Self::Other(name) => name,
         }
     }
@@ -53,6 +57,7 @@ impl ApprovalStatus {
             "denied" => Self::Denied,
             "expired" => Self::Expired,
             "cancelled" => Self::Cancelled,
+            "unknown" => Self::Unknown,
             other => Self::Other(other.to_owned()),
         }
     }
