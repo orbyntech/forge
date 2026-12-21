@@ -1799,3 +1799,115 @@ async fn approving_after_the_owner_lost_access_runs_nothing() {
     let r = rpc_ok(&h, &agent, "tools/call", get).await;
     assert_eq!(r["result"]["isError"], true, "{r}");
 }
+
+// ---------------------------------------------------- optional tool sets (D-292, D-293)
+
+#[tokio::test]
+async fn preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields() {
+    let off = start_mcp("auto").await;
+    let web = Client::login(&off.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&off, &web, "read_only").await;
+    let list = rpc_ok(&off, &access, "tools/list", json!({})).await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(!names.contains(&"forge_list_projects"), "{names:?}");
+    let r = rpc_ok(&off, &access, "tools/call", json!({ "name": "forge_list_projects", "arguments": {} })).await;
+    assert_eq!(r["error"]["code"], -32602, "unknown while off: {r}");
+
+    let h = start_mcp_with(|c| c.mcp.preview_tools = true).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (s, p) = web.post("/api/v1/projects", json!({ "name": "payments" })).await;
+    assert!(s.is_success(), "{p}");
+    let access = connected(&h, &web, "read_only").await;
+
+    // Listed in read-only mode, as reads.
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+
+    for name in ["forge_list_projects", "forge_list_alarms", "forge_search_logs", "forge_list_sites"] {
+        let t = tools.iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("{name} not listed"));
+        assert_eq!(t["annotations"]["readOnlyHint"], true, "{name}");
+    }
+
+    // They run the REST handlers with the person's permissions.
+    let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_projects", "arguments": {} })).await;
+    assert!(r["result"]["isError"].is_null(), "{r}");
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("payments"), "{r}");
+    let firing = json!({ "name": "forge_list_alarms", "arguments": { "active": true } });
+    let r = rpc_ok(&h, &access, "tools/call", firing).await;
+    assert!(r["result"]["isError"].is_null(), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_sites", "arguments": {} })).await;
+    assert!(r["result"]["isError"].is_null(), "{r}");
+
+    // Arguments are checked before any handler runs.
+    let bad = json!({ "name": "forge_get_release", "arguments": { "service": "../x", "number": "1" } });
+    let r = rpc_ok(&h, &access, "tools/call", bad).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let bad = json!({ "name": "forge_list_alarms", "arguments": { "limit": "lots" } });
+    let r = rpc_ok(&h, &access, "tools/call", bad).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // Reads never create approvals or jobs.
+    assert_eq!(pending(&web).await, 0);
+}
+
+#[tokio::test]
+async fn lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_person() {
+    let names = |list: &Value| -> Vec<String> {
+        list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+    };
+    let service = "01a1d3c4-8250-754a-988c-8474d92c6a86";
+    let deploy = json!({ "name": "forge_deploy_release", "arguments": { "service": service, "release": 2 } });
+
+    // Off: not listed, and calling one is an unknown tool.
+    let h = start_mcp("auto").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "auto").await;
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    assert!(!names(&list).iter().any(|n| n == "forge_deploy_release"), "{list}");
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": deploy.clone() });
+    let r = rpc(&h, Some(&access), call).await;
+    let r: Value = r.json().await.unwrap();
+    assert!(r.get("error").is_some() || r["result"]["isError"] == true, "{r}");
+
+    // On: listed; a rollout waits for approval even in auto mode, with the
+    // release number bound in the stored request.
+    let h = start_mcp_with(|c| c.mcp.lifecycle_tools = true).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "auto").await;
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+
+    let lifecycle = ["forge_deploy_release", "forge_rollback_release", "forge_service_instance_action"];
+
+    for n in lifecycle {
+        assert!(names(&list).iter().any(|x| x == n), "{n} listed: {list}");
+    }
+
+    let r = rpc_ok(&h, &access, "tools/call", deploy).await;
+    let id = r["result"]["structuredContent"]["approval_id"].as_str().unwrap_or_else(|| panic!("queued: {r}"));
+    let a = approval(&web, id).await;
+    assert_eq!(a["request"]["body"], json!({ "release": 2 }), "{a}");
+    assert_eq!(a["mfa_required"], true);
+    assert_eq!(pending(&web).await, 1);
+
+    // A rollback names its release; no default "the one before".
+    let rb = json!({ "name": "forge_rollback_release", "arguments": { "service": service } });
+    let r = rpc_ok(&h, &access, "tools/call", rb).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // Instances take start, stop and restart only.
+    let act = |a: &str| {
+        json!({ "name": "forge_service_instance_action",
+                "arguments": { "service": service, "node": "01a1d3c4-8250-754a-988c-8474d92c6a87", "action": a } })
+    };
+
+    for bad in ["remove", "deploy", "prepare"] {
+        let r = rpc_ok(&h, &access, "tools/call", act(bad)).await;
+        assert_eq!(r["result"]["isError"], true, "{bad}: {r}");
+    }
+
+    // An unknown service is not a known unprotected environment: it waits.
+    let r = rpc_ok(&h, &access, "tools/call", act("restart")).await;
+    assert!(r["result"]["structuredContent"]["approval_id"].is_string(), "{r}");
+    assert_eq!(pending(&web).await, 2);
+}

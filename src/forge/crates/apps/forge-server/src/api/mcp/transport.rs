@@ -179,7 +179,7 @@ async fn legacy(ctx: &Ctx<'_>, id: Value, method: &str, params: &Value) -> Respo
     let reply = match method {
         "initialize" => rpc_result(id, initialize(params, c)),
         "ping" => rpc_result(id, empty()),
-        "tools/list" => rpc_result(id, listed("tools", list(c))),
+        "tools/list" => rpc_result(id, listed("tools", list(c, Offer::of(&ctx.state.config.mcp)))),
         "tools/call" => match call(ctx, params, Era::Legacy).await {
             Ok(r) => rpc_result(id, r),
             Err((code, m)) => rpc_error(id, code, &m),
@@ -201,7 +201,7 @@ async fn modern(ctx: &Ctx<'_>, id: Value, method: &str, params: &Value) -> Respo
     let result = match method {
         "server/discover" => cacheable(discover(c)),
         "ping" => empty(),
-        "tools/list" => cacheable(listed("tools", list(c))),
+        "tools/list" => cacheable(listed("tools", list(c, Offer::of(&ctx.state.config.mcp)))),
         "tools/call" => match call(ctx, params, Era::Modern).await {
             Ok(r) => r,
             Err((code, m)) => {

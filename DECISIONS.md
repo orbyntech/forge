@@ -2034,3 +2034,17 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** A change an agent runs directly in `auto` mode writes an `approvals` row of kind `mcp.auto`, status `approved`, before the REST request runs, under the same connection lock as queued approvals but with no pending cap. The outcome is stored as `executed` or `failed` with the agent's redacted view of the result. A repeated `operation_key` answers from that row and never runs the change again. The sweep settles a row left `approved` as `unknown` (D-289). Nobody can approve or deny an `mcp.auto` row.
 **Why.** Without a record an operation key protected only queued changes, and a stop mid-run left nothing to reconcile. One table gives one history, one sweep and one console page.
 **Trade-offs.** Every direct change adds a row, kept 90 days. The console lists the newest 200 rows, so a busy auto connection can push older ones off; the audit log keeps the full record. A failure to write the outcome is logged, not returned, because the change already ran.
+
+## D-292 More MCP read tools are a preview behind a setting
+
+**Status.** In force.
+**Decision.** Thirteen read-only MCP tools (projects, alarms, alert rules, logs, deployments, releases, sites) wrap existing `GET` endpoints, so each handler's Cedar check and audit apply unchanged. They are listed and callable only with `[mcp] preview_tools = true` (default off), and a scoped connection (D-288) never gets them. Each result passes a per-tool field allowlist before redaction (D-290): sites lose `config`, alert rules lose `spec`, deployments lose `plan` and `request`, releases keep only identity and description fields. `forge_search_logs` is a sensitive read (D-290). Approvals never hold preview tools.
+**Why.** Agents need more than nodes to diagnose a fleet, but these payloads can carry environment values and credentials. A default-off setting lets labs try them without widening what every connection reads.
+**Trade-offs.** Log lines are untrusted data and are not redacted. Allowlists must be updated when an endpoint adds a field an agent should see.
+
+## D-293 MCP release and service tools: existing releases only, behind a switch
+
+**Status.** In force.
+**Decision.** `[mcp] lifecycle_tools` (default off) offers `forge_service_instance_action` (`start`, `stop`, `restart` only; write), `forge_deploy_release` and `forge_rollback_release` (destructive: a person approves each one in every mode, with MFA when the server requires it). Each names a service, which Forge resolves to its environment for the protected-environment guard (D-287) and scopes (D-288). Rollouts take an explicit release number and nothing else; rollback has no "previous release" default. Results keep only the deployment record. Approving a lifecycle approval while the switch is off returns `409`. Deployment documents (plan, validate, apply) and deployment pause, abort or approve are not offered.
+**Why.** Deployment documents can mount host paths, ask for privileged containers or carry secrets, so an agent works only with releases a person created. An explicit number binds what the person approves to what runs. The REST handlers keep their own gates (four-eyes `deploy.approve`, MFA, privileged mounts) and run as the approving person.
+**Trade-offs.** An agent cannot propose a new release. Instance `stop` runs directly in auto mode in an unprotected environment, like the stack service action. The tools stay off until the threat model is signed off.

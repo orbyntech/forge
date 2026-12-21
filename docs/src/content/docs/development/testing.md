@@ -33,6 +33,7 @@ the server binary. Nothing security-relevant is mocked.
 | MCP: an operation key names one change; a run Forge never finished becomes `unknown` and never runs again; direct auto changes are recorded | `mcp.rs` — `an_operation_key_names_one_change_however_often_it_is_asked`, `a_run_forge_never_finished_is_unknown_and_never_runs_again`, `a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice`; `forge-agents` `operation_key.rs` unit tests |
 | MCP: sensitive reads are audited without contents; results and approval results are redacted | `mcp.rs` — `sensitive_reads_are_audited_without_their_contents`; `forge-agents` `redact.rs` unit tests |
 | MCP: each person's agent reaches only what that person may; a person who lost access cannot run a change by approving it | `mcp.rs` — `agents_of_people_with_disjoint_access_reach_only_their_own`, `approving_after_the_owner_lost_access_runs_nothing` |
+| MCP: preview read tools and release and service tools are off by default; field allowlists apply; rollouts always wait and bind an explicit release | `mcp.rs` — `preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields`, `lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_person`; `src/api/mcp/tests.rs` — `results_keep_only_allowed_fields`, `rollouts_bind_an_explicit_release_and_instances_take_only_safe_actions`, `a_started_rollout_shows_the_deployment_not_its_plan` |
 
 ## Per crate
 
