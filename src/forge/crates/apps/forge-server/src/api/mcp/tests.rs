@@ -106,3 +106,84 @@ fn results_decode_base64_text() {
     assert_eq!(v["content_text"], "hello\n");
     assert!(v.get("content_b64").is_none());
 }
+
+/// The tool contract clients depend on: names, routes and effects are
+/// stable across protocol revisions.
+#[test]
+fn the_catalog_is_unchanged() {
+    let golden: &[(&str, &str, &str, Effect)] = &[
+        ("forge_list_nodes", "GET", "/servers", Effect::Read),
+        ("forge_get_node", "GET", "/servers/{id}", Effect::Read),
+        ("forge_node_metrics", "GET", "/servers/{id}/metrics", Effect::Read),
+        ("forge_list_clusters", "GET", "/clusters", Effect::Read),
+        ("forge_list_environments", "GET", "/environments", Effect::Read),
+        ("forge_list_jobs", "GET", "/jobs", Effect::Read),
+        ("forge_get_job", "GET", "/jobs/{id}", Effect::Read),
+        ("forge_job_steps", "GET", "/jobs/{id}/steps", Effect::Read),
+        ("forge_list_services", "GET", "/services", Effect::Read),
+        ("forge_get_service", "GET", "/services/{id}", Effect::Read),
+        ("forge_list_stacks", "GET", "/stacks", Effect::Read),
+        ("forge_get_stack", "GET", "/stacks/{id}", Effect::Read),
+        ("forge_stack_revisions", "GET", "/stacks/{id}/revisions", Effect::Read),
+        ("forge_file_roots", "GET", "/servers/{id}/files/roots", Effect::Read),
+        ("forge_list_files", "GET", "/servers/{id}/files/list", Effect::Read),
+        ("forge_stat_file", "GET", "/servers/{id}/files/stat", Effect::Read),
+        ("forge_read_file", "GET", "/servers/{id}/files/read", Effect::Read),
+        ("forge_search_files", "POST", "/servers/{id}/files/search", Effect::Read),
+        ("forge_audit_log", "GET", "/audit", Effect::Read),
+        ("forge_approval_status", "GET", "/approvals/{id}", Effect::Read),
+        ("forge_refresh_stack", "POST", "/stacks/{id}/refresh", Effect::Write),
+        ("forge_stack_service_action", "POST", "/stacks/{id}/services", Effect::Write),
+        ("forge_cancel_job", "POST", "/jobs/{id}/cancel", Effect::Write),
+        ("forge_deploy_stack", "POST", "/stacks/{id}/deploy", Effect::Destructive),
+    ];
+    let actual: Vec<(&str, &str, &str, Effect)> = TOOLS.iter().map(|t| (t.name, t.method, t.route, t.effect)).collect();
+    assert_eq!(actual, golden, "the order is the tools/list order");
+}
+
+/// Schemas are plain JSON Schema objects. No property carries
+/// `x-mcp-header`: 2026-07-28 clients drop tools whose header mirrors are
+/// invalid, and no argument here needs one.
+#[test]
+fn schemas_are_closed_objects_without_header_mirrors() {
+    for t in TOOLS {
+        let s = input_schema(t);
+        assert_eq!(s["type"], "object", "{}", t.name);
+        assert_eq!(s["additionalProperties"], false, "{}", t.name);
+        assert!(!s.to_string().contains("x-mcp-header"), "{}", t.name);
+
+        for a in t.args {
+            assert!(matches!(a.ty, "string" | "integer" | "boolean" | "array" | "object"), "{}", t.name);
+        }
+    }
+}
+
+#[test]
+fn the_connection_table_is_bounded_and_never_evicts_a_live_limit() {
+    let limits = McpLimits::with_cap(2);
+    let a = limits.acquire("ac_a");
+    let b = limits.acquire("ac_b");
+    assert!(a.is_ok() && b.is_ok());
+    assert!(limits.acquire("ac_c").is_err(), "full: a new connection waits");
+    drop((a, b));
+    assert!(limits.acquire("ac_c").is_err(), "recently used entries are kept, with their limits");
+    assert!(limits.acquire("ac_a").is_ok(), "known connections still run");
+
+    // The rate limit survives: a burst is spent and stays spent.
+    let limits = McpLimits::default();
+
+    for _ in 0..BURST as u32 {
+        assert!(limits.acquire("ac_x").is_ok());
+    }
+
+    assert!(limits.acquire("ac_x").is_err());
+}
+
+#[test]
+fn modern_results_are_complete_and_never_shared() {
+    let r = complete(cacheable(json!({ "tools": [] })));
+    assert_eq!(r["resultType"], "complete");
+    assert_eq!((r["ttlMs"].as_i64(), r["cacheScope"].as_str()), (Some(0), Some("private")));
+    assert_eq!(r["_meta"][protocol::META_SERVER_INFO]["name"], "orbyn-forge");
+    assert_eq!(r["_meta"][protocol::META_SERVER_INFO]["version"], env!("CARGO_PKG_VERSION"));
+}

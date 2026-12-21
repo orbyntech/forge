@@ -1985,3 +1985,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Status.** In force.
 **Decision.** `PolicyEngine` keeps the disabled users and each service account's owner in memory (loaded at start-up, updated by disable, enable and delete) and denies every decision for a disabled or deleted user, and for a service account whose owner is one, before any policy runs. Disabling also cancels the user's queued and running jobs and revokes the SFTP grants they own. `JobHandler::retryable` defaults to `false`; only kinds safe to re-run as stored opt in. Retries are limited to 7 days, and someone else's job needs `workspace.manage`.
 **Why.** Grants, jobs and plugins act as their principal through Cedar alone, so the denial must live where every check passes, without a query per check. Kinds guarded where they start would skip those checks on a replay.
+
+## D-285 One MCP endpoint speaks the legacy and 2026-07-28 protocol eras
+
+**Status.** In force.
+**Decision.** `/mcp` serves the 2026-07-28 revision (no handshake; version and capabilities in `params._meta`, mirrored in `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers that must match the body) next to the `initialize` era, which now prefers 2025-11-25. The era is chosen per request; Forge keeps no session. Every message is parsed strictly (one object, `jsonrpc: "2.0"`, string or integer id, object params, no repeated keys or trailing data) before any method runs. Tools, modes and approvals are the same in both eras. The parser lives in `api/mcp/protocol.rs`: it is wire handling with no business rules, so it stays in the HTTP layer (D-208).
+**Why.** Clients move to 2026-07-28 at different times, and a stateless server can serve both without negotiation state. Headers are checked but never decide access, so a proxy that rewrites them cannot widen what a call may do.
+**Notes.** The 2024-11-05 HTTP+SSE transport is not served. Resources, prompts, streaming, tasks and input requests are not offered in either era. Plan: `design/plans/mcp-plan.md`, step 1.
