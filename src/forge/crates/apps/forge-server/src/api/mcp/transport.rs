@@ -6,13 +6,14 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use forge_core::model::SessionKind;
+use forge_core::model::{AgentConnection, SessionKind};
 use serde_json::{Value, json};
 
 use super::connectors::{resource_url, www_authenticate};
 use crate::api::areas::ConnectorsState;
 use crate::auth::bearer;
 
+use super::protocol::{Era, Fail, Message};
 use super::*;
 
 // ------------------------------------------------------------ transport
@@ -61,7 +62,8 @@ pub async fn not_allowed() -> Response {
     r
 }
 
-/// `POST /mcp`: one JSON-RPC message.
+/// `POST /mcp`: one JSON-RPC message. Every answer, errors and challenges
+/// included, is `no-store`.
 pub async fn post(
     State(state): State<ConnectorsState>,
     Extension(router): Extension<McpRouter>,
@@ -69,28 +71,51 @@ pub async fn post(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    let mut r = handle(&state, &router, &origin, &headers, &body).await;
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+
+    r
+}
+
+/// What a request runs with once it is authenticated.
+pub(crate) struct Ctx<'a> {
+    pub(crate) state: &'a ConnectorsState,
+    pub(crate) router: &'a McpRouter,
+    pub(crate) token: &'a str,
+    pub(crate) connection: &'a AgentConnection,
+    /// The console address approval links name.
+    pub(crate) console: String,
+}
+
+async fn handle(
+    state: &ConnectorsState,
+    router: &McpRouter,
+    origin: &crate::request_origin::RequestOrigin,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Response {
     if !state.config.mcp.enabled {
         return (StatusCode::NOT_FOUND, Json(json!({ "error": "MCP is not enabled on this Forge" }))).into_response();
     }
 
-    if !origin_ok(&state, &origin, &headers) {
+    if !origin_ok(state, origin, headers) {
         return (StatusCode::FORBIDDEN, Json(json!({ "error": "origin not allowed" }))).into_response();
     }
 
-    let resource = match resource_url(&state) {
+    let resource = match resource_url(state) {
         Ok(r) => r,
         Err(e) => return e.into_response(),
     };
 
     // Only a connector's token for this resource; never API keys, CLI or
     // browser sessions (RFC 8707 audience separation).
-    let Some(token) = bearer(&headers).filter(|t| !t.starts_with("fk_")) else {
-        return unauthorized(&state, None);
+    let Some(token) = bearer(headers).filter(|t| !t.starts_with("fk_")) else {
+        return unauthorized(state, None);
     };
 
     let session = match state.identity.authenticate(token, SessionKind::Bearer).await {
         Ok(Some(s)) => s,
-        Ok(None) => return unauthorized(&state, Some("invalid_token")),
+        Ok(None) => return unauthorized(state, Some("invalid_token")),
         Err(e) => {
             tracing::warn!(error = %e, "MCP authentication failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "try again" }))).into_response();
@@ -98,65 +123,112 @@ pub async fn post(
     };
 
     let Some(mut connection) = session.connection.clone().filter(|c| c.resource == resource) else {
-        return unauthorized(&state, Some("invalid_token"));
+        return unauthorized(state, Some("invalid_token"));
     };
 
     // The server-wide cap applies to connections approved before it was lowered.
     connection.mode = connection.mode.min(state.config.mcp.max_mode);
     state.identity.touch_connection(&connection).await;
 
-    if let Some(v) = headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok())
-        && !PROTOCOL_VERSIONS.contains(&v)
-    {
-        return (StatusCode::BAD_REQUEST, Json(rpc_error(Value::Null, -32600, "unsupported MCP-Protocol-Version")))
-            .into_response();
-    }
-
     if body.len() > MAX_REQUEST_BYTES {
-        return (StatusCode::PAYLOAD_TOO_LARGE, Json(rpc_error(Value::Null, -32600, "request too large")))
+        return Fail::new(StatusCode::PAYLOAD_TOO_LARGE, protocol::INVALID_REQUEST, "request too large")
             .into_response();
     }
 
-    let msg: Value = match serde_json::from_slice(&body) {
-        Ok(v) => v,
-        Err(_) => {
-            return (StatusCode::BAD_REQUEST, Json(rpc_error(Value::Null, -32700, "parse error"))).into_response();
-        }
+    if let Err(status) = protocol::check_media(headers) {
+        return Fail::new(status, protocol::INVALID_REQUEST, "send and accept application/json").into_response();
+    }
+
+    // Envelope, then era, then (modern) metadata and mirrored headers: no
+    // message reaches a method before all of it holds.
+    let msg = match protocol::parse(body) {
+        Ok(m) => m,
+        Err(f) => return f.into_response(),
     };
 
-    let Some(obj) = msg.as_object() else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(rpc_error(Value::Null, -32600, "send one JSON-RPC message (no batches)")),
-        )
-            .into_response();
+    let era = match protocol::select(headers, &msg) {
+        Ok(e) => e,
+        Err(f) => return f.into_response(),
     };
 
-    let method = obj.get("method").and_then(Value::as_str).unwrap_or_default();
+    if era == Era::Modern
+        && let Err(f) = protocol::check_modern(headers, &msg)
+    {
+        return f.into_response();
+    }
 
-    let Some(id) = obj.get("id").cloned() else {
-        // Notifications and responses: acknowledged, nothing to return.
+    // Notifications and (legacy) client replies: acknowledged; nothing runs.
+    let Message::Request { id, method, params } = msg else {
         return StatusCode::ACCEPTED.into_response();
     };
 
-    let params = obj.get("params").cloned().unwrap_or(Value::Null);
+    let params = Value::Object(params);
+    let ctx = Ctx { state, router, token, connection: &connection, console: origin.origin() };
+
+    match era {
+        Era::Legacy => legacy(&ctx, id, &method, &params).await,
+        Era::Modern => modern(&ctx, id, &method, &params).await,
+    }
+}
+
+/// Methods of the `initialize` era. Unknown methods answer 200 with a
+/// JSON-RPC error, as before.
+async fn legacy(ctx: &Ctx<'_>, id: Value, method: &str, params: &Value) -> Response {
+    let c = ctx.connection;
 
     let reply = match method {
-        "initialize" => rpc_result(id, initialize(&params, &connection)),
+        "initialize" => rpc_result(id, initialize(params, c)),
         "ping" => rpc_result(id, json!({})),
-        "tools/list" => rpc_result(id, json!({ "tools": list(&connection) })),
-        "tools/call" => match call(&state, &router, token, &connection, &params, &origin.origin()).await {
+        "tools/list" => rpc_result(id, json!({ "tools": list(c) })),
+        "tools/call" => match call(ctx, params, Era::Legacy).await {
             Ok(r) => rpc_result(id, r),
             Err((code, m)) => rpc_error(id, code, &m),
         },
         "resources/list" => rpc_result(id, json!({ "resources": [] })),
         "resources/templates/list" => rpc_result(id, json!({ "resourceTemplates": [] })),
         "prompts/list" => rpc_result(id, json!({ "prompts": [] })),
-        _ => rpc_error(id, -32601, "method not found"),
+        _ => rpc_error(id, protocol::METHOD_NOT_FOUND, "method not found"),
     };
 
-    let mut r = Json(reply).into_response();
-    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Json(reply).into_response()
+}
 
-    r
+/// Methods of the 2026-07-28 era: no handshake, every result complete.
+/// Resources and prompts are not advertised, so they are unknown methods.
+async fn modern(ctx: &Ctx<'_>, id: Value, method: &str, params: &Value) -> Response {
+    let c = ctx.connection;
+
+    let result = match method {
+        "server/discover" => cacheable(discover(c)),
+        "ping" => json!({}),
+        "tools/list" => cacheable(json!({ "tools": list(c) })),
+        "tools/call" => match call(ctx, params, Era::Modern).await {
+            Ok(r) => r,
+            Err((code, m)) => {
+                let status = match code {
+                    protocol::INVALID_PARAMS => StatusCode::BAD_REQUEST,
+                    _ => StatusCode::INTERNAL_SERVER_ERROR,
+                };
+
+                return Fail::new(status, code, m).with_id(&id).into_response();
+            }
+        },
+        "initialize" => {
+            return Fail::new(
+                StatusCode::BAD_REQUEST,
+                protocol::INVALID_REQUEST,
+                "initialize is not part of this protocol version: send requests directly",
+            )
+            .with_id(&id)
+            .with_data(json!({ "supported": protocol::MODERN_VERSIONS }))
+            .into_response();
+        }
+        _ => {
+            return Fail::new(StatusCode::NOT_FOUND, protocol::METHOD_NOT_FOUND, "method not found")
+                .with_id(&id)
+                .into_response();
+        }
+    };
+
+    Json(rpc_result(id, complete(result))).into_response()
 }

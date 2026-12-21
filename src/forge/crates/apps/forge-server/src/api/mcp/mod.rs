@@ -1,5 +1,7 @@
 //! MCP endpoint for AI agents (GitHub issue #6): Streamable HTTP transport,
-//! JSON-RPC 2.0 over `POST /mcp`, stateless (no SSE stream).
+//! JSON-RPC 2.0 over `POST /mcp`, stateless (no SSE stream). Legacy clients
+//! (`initialize`, 2025-11-25 and earlier) and modern clients (2026-07-28,
+//! no handshake) share the endpoint and the tools ([`protocol`]).
 //!
 //! Every tool is a thin wrapper over one REST route. A call is dispatched in
 //! process through the same `/api/v1` router with the connector's own token
@@ -15,6 +17,7 @@ mod approvals;
 mod catalog;
 mod limits;
 mod policy;
+pub mod protocol;
 mod requests;
 mod rpc;
 mod transport;
@@ -30,13 +33,13 @@ pub(crate) use requests::*;
 pub(crate) use rpc::*;
 pub use transport::*;
 
-/// Protocol revisions this server speaks, newest first.
-pub const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+/// Revisions negotiated through `initialize`, newest first.
+pub const PROTOCOL_VERSIONS: &[&str] = protocol::LEGACY_VERSIONS;
 /// Largest tool result returned to the agent; longer results are cut.
 pub const MAX_RESULT_BYTES: usize = 64 * 1024;
 /// Largest handler response read before it is cut to `MAX_RESULT_BYTES`.
 pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-/// Largest JSON-RPC request accepted.
+/// Largest JSON-RPC request accepted (also the `/mcp` route body limit).
 pub(crate) const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 /// Tool calls per connection: sustained rate and burst.
 pub(crate) const CALLS_PER_MINUTE: f64 = 60.0;
