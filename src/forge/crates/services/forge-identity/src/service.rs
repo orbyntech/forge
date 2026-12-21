@@ -52,13 +52,30 @@ impl OAuthClient {
     }
 }
 
-fn loopback_match(allowed: &str, uri: &str) -> bool {
+/// Whether `uri` is the loopback redirect `allowed` on another port: RFC
+/// 8252 §7.3 lets native apps pick a free port each time. Everything else
+/// (scheme, host, path, query) must be equal.
+pub(crate) fn loopback_match(allowed: &str, uri: &str) -> bool {
     let (Ok(a), Ok(u)) = (url::Url::parse(allowed), url::Url::parse(uri)) else { return false };
     a.scheme() == "http"
         && u.scheme() == "http"
-        && matches!(a.host_str(), Some("127.0.0.1" | "[::1]"))
+        && matches!(a.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))
         && a.host_str() == u.host_str()
         && a.path() == u.path()
+        && a.query() == u.query()
+}
+
+/// Whether two resource indicators name the same resource. Scheme and host
+/// compare without case (the URL parser lowercases them); a trailing slash
+/// is ignored; path and query compare exactly.
+#[must_use]
+pub fn same_resource(a: &str, b: &str) -> bool {
+    let parse = |s: &str| url::Url::parse(s.trim_end_matches('/')).ok();
+
+    match (parse(a), parse(b)) {
+        (Some(x), Some(y)) => x.fragment().is_none() && x == y,
+        _ => false,
+    }
 }
 
 /// Settings for the identity service.
@@ -145,6 +162,11 @@ pub struct IdentityService {
     /// `[mcp] enabled`: while off, connector tokens and codes do not work
     /// (connections can still be listed and revoked).
     pub(crate) connectors_enabled: bool,
+    /// Reads client metadata documents (CIMD); `None` until
+    /// [`IdentityService::with_client_metadata`]: URL client ids are refused.
+    pub(crate) client_metadata: Option<Arc<dyn forge_core::ports::ClientMetadataSource>>,
+    /// Labs and tests only: metadata document URLs may use `http`.
+    pub(crate) client_metadata_insecure: bool,
     /// Password reset links (#57); `None` until
     /// [`IdentityService::with_password_resets`].
     resets: Option<Arc<dyn PasswordResetRepository>>,
@@ -160,7 +182,18 @@ impl IdentityService {
         clock: Arc<dyn Clock>,
         config: IdentityConfig,
     ) -> Self {
-        Self { users, sessions, envelope, clock, config, connectors: None, connectors_enabled: false, resets: None }
+        Self {
+            users,
+            sessions,
+            envelope,
+            clock,
+            config,
+            connectors: None,
+            connectors_enabled: false,
+            client_metadata: None,
+            client_metadata_insecure: false,
+            resets: None,
+        }
     }
 
     /// Enables password reset links sent by email (#57).
@@ -682,9 +715,12 @@ impl IdentityService {
         client_id: Option<&str>,
     ) -> Result<TokenPair, IdentityError> {
         let hash = sha256_hex(refresh_token.as_bytes());
+
+        // Taken, not read: a refresh token is single use even when two
+        // requests race with it, and a refused attempt still spends it.
         let old = self
             .sessions
-            .find_by_refresh(&hash)
+            .take_by_refresh(&hash)
             .await?
             .ok_or_else(|| IdentityError::InvalidGrant("unknown refresh token".into()))?;
 
@@ -692,7 +728,6 @@ impl IdentityService {
             return Err(IdentityError::InvalidGrant("AI connectors are turned off on this Forge".into()));
         }
 
-        self.sessions.delete_session(&old.id_hash).await?;
         let refresh_expiry = old.created_at.plus(self.config.refresh_token_ttl);
         if refresh_expiry <= self.clock.now() {
             return Err(IdentityError::InvalidGrant("refresh token expired".into()));
@@ -855,7 +890,7 @@ pub fn sign_in_names(
 /// RFC 8707: a requested resource must be the connection's.
 fn check_resource(resource: Option<&str>, c: &AgentConnection) -> Result<(), IdentityError> {
     match resource {
-        Some(r) if r.trim_end_matches('/') != c.resource => Err(IdentityError::InvalidTarget),
+        Some(r) if !same_resource(r, &c.resource) => Err(IdentityError::InvalidTarget),
         _ => Ok(()),
     }
 }
