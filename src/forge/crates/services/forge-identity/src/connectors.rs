@@ -6,11 +6,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_core::model::{AgentConnection, AgentMode, OAuthClientRecord, OAuthCode};
+use forge_core::model::{AgentConnection, AgentMode, ConnectionScope, OAuthClientRecord, OAuthCode};
 use forge_core::ports::{ClientMetadataSource, ConnectorRepository};
-use serde_json::Value;
 use forge_core::{Timestamp, UserId};
 use forge_secrets::crypto::{random_token, sha256_hex};
+use serde_json::Value;
 
 use crate::service::{IdentityError, IdentityService, loopback_match};
 
@@ -22,6 +22,14 @@ const MAX_NAME_LEN: usize = 80;
 /// Custom URI schemes of editors that run MCP clients.
 const EDITOR_SCHEMES: &[&str] = &["cursor", "vscode", "vscode-insiders", "windsurf", "zed"];
 const FORBIDDEN_SCHEMES: &[&str] = &["javascript", "data", "file", "vbscript", "about", "blob", "ftp", "ws", "wss"];
+
+/// What a person grants a connector on the consent page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    pub mode: AgentMode,
+    /// `None`: everything the person can reach (D-288).
+    pub scope: Option<ConnectionScope>,
+}
 
 impl IdentityService {
     /// Enables connectors (dynamic registration and consent).
@@ -188,7 +196,7 @@ impl IdentityService {
         redirect_uri: &str,
         code_challenge: &str,
         resource: &str,
-        mode: AgentMode,
+        grant: Grant,
     ) -> Result<(AgentConnection, String), IdentityError> {
         let client = self.check_connector_request(client_id, redirect_uri, code_challenge, "S256").await?;
         let repo = self.connector_repo()?;
@@ -200,10 +208,11 @@ impl IdentityService {
             client_name: client.name.clone(),
             redirect_host: redirect_host(redirect_uri),
             resource: resource.to_owned(),
-            mode,
+            mode: grant.mode,
             created_at: now,
             last_used_at: None,
             revoked_at: None,
+            scope: grant.scope,
         };
         repo.create_connection(&connection).await?;
         let code = random_token::<32>();

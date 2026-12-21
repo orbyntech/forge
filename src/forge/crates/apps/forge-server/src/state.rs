@@ -1169,6 +1169,14 @@ impl Services {
             sftp_host_key,
             sftp_bound: std::sync::OnceLock::new(),
         });
+        let agents = forge_agents::AgentPolicy::new(forge_agents::AgentPolicyPorts {
+            stacks: Arc::new(platform.store.clone()),
+            services: Arc::new(platform.store.clone()),
+            tenancy: Arc::new(platform.store.clone()),
+            projects: Arc::new(platform.store.clone()),
+            approvals: Arc::new(platform.store.clone()),
+            clock: platform.clock.clone(),
+        });
         let connectors = crate::api::areas::ConnectorsState::new(crate::api::areas::ConnectorsArea {
             platform: platform.clone(),
             audit: audit.clone(),
@@ -1176,6 +1184,7 @@ impl Services {
             consents: crate::api::connectors::ConsentRequests::default(),
             device_requests: crate::api::device::DeviceRequests::default(),
             mcp_limits: crate::api::mcp::McpLimits::default(),
+            agents: agents.clone(),
             sign_in: sign_in.clone(),
         });
         let tenancy = crate::api::areas::TenancyState::new(crate::api::areas::TenancyArea {
@@ -1207,6 +1216,7 @@ impl Services {
             tenancy: tenancy.clone(),
             remote_sessions: remote_sessions.clone(),
             nodes: nodes.clone(),
+            agents,
         });
         let tunnels = forge_remote::tunnels::Tunnels::default();
         let exec_streams = forge_remote::container_exec::ExecStreams::default();

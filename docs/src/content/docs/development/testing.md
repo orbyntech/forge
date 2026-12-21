@@ -27,6 +27,12 @@ the server binary. Nothing security-relevant is mocked.
 | MCP OAuth: connectors named by a metadata document sign in; anonymous requests fetch nothing; internal addresses are never fetched | `mcp.rs` — `connectors_named_by_a_metadata_document_sign_in_without_registering`, `metadata_documents_on_internal_addresses_are_never_fetched`; `forge-identity` `connectors.rs` unit tests; `client_metadata.rs` unit tests |
 | MCP OAuth: a refresh token is single use under concurrency | `mcp.rs` — `a_refresh_token_is_spent_once_even_by_concurrent_requests` |
 | MCP: stable tool catalog, bounded rate-limit table | `src/api/mcp/tests.rs` — `the_catalog_is_unchanged`, `schemas_are_closed_objects_without_header_mirrors`, `the_connection_table_is_bounded_and_never_evicts_a_live_limit` |
+| MCP: auto mode runs changes directly only in unprotected environments; unknown targets wait | `mcp.rs` — `auto_mode_runs_changes_directly_only_outside_protected_environments`; `forge-agents` `target.rs` unit tests |
+| MCP: concurrent requests never pass the pending-approval cap; the server-wide call bound holds | `mcp.rs` — `concurrent_requests_never_pass_the_pending_approval_cap`; `src/api/mcp/tests.rs` — `the_server_wide_bound_holds_across_connections_and_frees_on_drop` |
+| MCP: scoped connections reach only their projects and environments; bad scopes are refused; approving re-checks scope and target | `mcp.rs` — `scoped_connections_reach_only_their_projects_and_environments`, `approving_refuses_a_target_that_left_the_scope_or_became_protected`; `forge-agents` `scope.rs` unit tests |
+| MCP: an operation key names one change; a run Forge never finished becomes `unknown` and never runs again; direct auto changes are recorded | `mcp.rs` — `an_operation_key_names_one_change_however_often_it_is_asked`, `a_run_forge_never_finished_is_unknown_and_never_runs_again`, `a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice`; `forge-agents` `operation_key.rs` unit tests |
+| MCP: sensitive reads are audited without contents; results and approval results are redacted | `mcp.rs` — `sensitive_reads_are_audited_without_their_contents`; `forge-agents` `redact.rs` unit tests |
+| MCP: each person's agent reaches only what that person may; a person who lost access cannot run a change by approving it | `mcp.rs` — `agents_of_people_with_disjoint_access_reach_only_their_own`, `approving_after_the_owner_lost_access_runs_nothing` |
 
 ## Per crate
 

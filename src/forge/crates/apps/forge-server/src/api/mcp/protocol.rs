@@ -45,6 +45,8 @@ pub const INVALID_REQUEST: i64 = -32600;
 pub const METHOD_NOT_FOUND: i64 = -32601;
 /// JSON-RPC: bad parameters (also missing modern `_meta`, unknown tool).
 pub const INVALID_PARAMS: i64 = -32602;
+/// JSON-RPC: the server failed; the agent may try again.
+pub const INTERNAL_ERROR: i64 = -32603;
 /// MCP: an HTTP header mirror is missing or differs from the body.
 pub const HEADER_MISMATCH: i64 = -32020;
 /// MCP: the requested modern revision is not spoken here.
