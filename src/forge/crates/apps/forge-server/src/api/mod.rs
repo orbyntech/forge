@@ -38,6 +38,7 @@ mod log_signals;
 pub(crate) mod logins;
 mod logs;
 pub(crate) mod mcp;
+mod mcp_status;
 mod meta;
 mod names;
 mod nodes;
@@ -192,6 +193,7 @@ pub fn router(state: AppState) -> Router {
         .route("/approvals/{id}/approve", post(approvals::approve))
         .route("/approvals/{id}/deny", post(approvals::deny))
         .route("/connected-apps", get(connectors::connections))
+        .route("/mcp/status", get(mcp_status::status))
         .route("/connected-apps/{id}/revoke", post(connectors::revoke_connection))
         .route("/oauth/clients", get(connectors::clients))
         .route("/oauth/clients/{id}/revoke", post(connectors::revoke_client))

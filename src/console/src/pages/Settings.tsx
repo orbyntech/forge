@@ -1,5 +1,6 @@
 import { ApiKeysPanel, BusinessSettingsPanel, InstancePanel, ServiceAccountsPanel, SignInPanel, useIsWorkspaceAdmin } from "../components/settings/SettingsSections";
 import { MyTunnels } from "../components/tunnels/MyTunnels";
+import { AiIntegrationsPanel } from "../components/AiIntegrations";
 import { ConnectedAppsPanel, RegisteredConnectorsPanel } from "../components/ConnectedApps";
 import { Navigate, useNavigate, useParams } from "@tanstack/react-router";
 import { Building2, Cable, Fingerprint, KeyRound, Loader2, LockKeyhole, LogOut, type LucideIcon, Monitor, Moon, Pencil, PlugZap, Plus, Server, ShieldCheck, Sun, Trash2, UserRound } from "lucide-react";
@@ -575,6 +576,7 @@ export function Settings() {
         <>
           <ApiKeysPanel />
           <ServiceAccountsPanel />
+          <AiIntegrationsPanel />
           <ConnectedAppsPanel />
         </>
       );

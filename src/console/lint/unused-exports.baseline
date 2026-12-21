@@ -48,7 +48,6 @@ src/api/approvals.ts ApprovalResult
 src/api/approvals.ts ApprovalStatus
 src/api/approvals.ts ApprovalsResult
 src/api/approvals.ts Availability
-src/api/approvals.ts toApproval
 src/api/audit.ts AUDIT_PAGE_SIZE
 src/api/audit.ts AuditActionCount
 src/api/audit.ts AuditHistogramBucket

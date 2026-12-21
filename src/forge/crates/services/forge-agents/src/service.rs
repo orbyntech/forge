@@ -217,6 +217,20 @@ impl AgentPolicy {
         self.ports.approvals.sweep_approvals(sweep).await
     }
 
+    /// Waiting approvals per connection, after a sweep so only live ones
+    /// count. The answer has one entry per id, in the same order.
+    pub async fn pending_counts(&self, connections: &[&str]) -> DomainResult<Vec<u64>> {
+        self.sweep().await?;
+
+        let mut out = Vec::with_capacity(connections.len());
+
+        for id in connections {
+            out.push(self.ports.approvals.count_pending(id).await?);
+        }
+
+        Ok(out)
+    }
+
     /// Records a change before anything runs. A queued change counts
     /// against the connection's pending cap; a direct one does not, but its
     /// operation key is checked under the same lock (D-289, D-291).
