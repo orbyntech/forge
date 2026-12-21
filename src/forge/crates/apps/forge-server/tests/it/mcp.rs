@@ -1911,3 +1911,45 @@ async fn lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_perso
     assert!(r["result"]["structuredContent"]["approval_id"].is_string(), "{r}");
     assert_eq!(pending(&web).await, 2);
 }
+
+#[tokio::test]
+async fn the_console_reads_the_mcp_setup_and_pending_counts() {
+    let h = start_mcp("ask").await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "ask").await;
+    ask(&h, &access, "forge_refresh_stack").await;
+    ask(&h, &access, "forge_refresh_stack").await;
+
+    // The address agents use, and checks made inside Forge only.
+    let (s, st) = web.get("/api/v1/mcp/status").await;
+    assert_eq!(s, StatusCode::OK, "{st}");
+    assert_eq!(st["enabled"], true);
+    assert!(st["url"].as_str().unwrap().ends_with("/mcp"), "{st}");
+    assert_eq!(st["max_mode"], "ask");
+    let check = |id: &str| st["checks"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap().clone();
+    assert_eq!(check("enabled")["ok"], true);
+    assert_eq!(check("https")["ok"], false, "the test server is plain http");
+    assert_eq!(check("reachable_name")["ok"], false, "127.0.0.1 is loopback");
+
+    // The caller's own connection carries its waiting requests.
+    let own = st["pending_by_connection"].as_object().unwrap();
+    assert_eq!(own.len(), 1, "{st}");
+    assert_eq!(own.values().next().unwrap(), 2, "{st}");
+
+    // Administrators also get settings and totals.
+    assert_eq!(st["admin"]["active_connections"], 1, "{st}");
+    assert_eq!(st["admin"]["pending_approvals"], 2, "{st}");
+    assert_eq!(st["admin"]["audit_reads"], true);
+    assert_eq!(st["admin"]["lifecycle_tools"], false);
+    h.app.stop().await;
+
+    // Without a pinned address there is no URL to copy, and the check says why.
+    let h = start_mcp_pinned("ask", false).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (s, st) = web.get("/api/v1/mcp/status").await;
+    assert_eq!(s, StatusCode::OK, "{st}");
+    assert!(st["url"].is_null(), "{st}");
+    let public = st["checks"].as_array().unwrap().iter().find(|c| c["id"] == "public_url").unwrap().clone();
+    assert_eq!(public["ok"], false);
+    h.app.stop().await;
+}
