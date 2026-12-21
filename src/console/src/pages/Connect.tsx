@@ -114,7 +114,14 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
                 </span>
               )}
             </div>
-            <p className="mt-1 text-xs text-muted">Any app can choose this name. Check where you go next before you approve.</p>
+            {req.client.metadata_host ? (
+              <p className="mt-1 text-xs text-muted">
+                Published by <strong className="font-mono text-fg">{req.client.metadata_host}</strong>, which serves this
+                app's description. The name is still the app's own choice.
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-muted">Any app can choose this name. Check where you go next before you approve.</p>
+            )}
           </dd>
         </div>
 

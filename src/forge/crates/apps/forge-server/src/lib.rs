@@ -20,6 +20,7 @@ pub mod app_roots;
 pub mod auth;
 pub mod bootstrap;
 mod client_addr;
+pub mod client_metadata;
 pub mod config;
 pub mod container_runtime;
 pub mod deploy;

@@ -49,9 +49,11 @@ impl StdError for Blocked {}
 /// is not allowed: a name that answers with a public and an internal
 /// address is not one to send to. The client connects only to the addresses
 /// returned here.
+/// Also used by the server for MCP client metadata documents.
 #[derive(Debug, Clone, Copy)]
-struct GuardedResolver {
-    rules: TargetRules,
+pub struct GuardedResolver {
+    /// The address rules every resolved address must pass.
+    pub rules: TargetRules,
 }
 
 impl reqwest::dns::Resolve for GuardedResolver {

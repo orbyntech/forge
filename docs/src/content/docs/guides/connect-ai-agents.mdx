@@ -99,7 +99,8 @@ The MCP server URL is `https://<forge-host>/mcp` for every agent. The
 examples below show where each agent takes it. Menus and file formats are
 the agents' own and can change; if yours differ, look for the option to add
 a custom or remote MCP server with a URL. No agent needs a client id,
-secret or API key: they register and sign in by themselves.
+secret or API key. They identify themselves either by registering or by
+the URL of a metadata document they publish, and then sign in.
 
 <Tabs>
 <TabItem label="Claude">
@@ -108,7 +109,7 @@ settings and enter the URL `https://<forge-host>/mcp`. Leave the OAuth
 client fields empty. Then connect it; Claude opens the Forge sign-in page.
 
 Custom connectors run from Anthropic's cloud, also in Claude Desktop, so
-Forge must be reachable from the internet.
+Forge must be reachable from the internet, on the default HTTPS port (443).
 </TabItem>
 <TabItem label="Claude Code">
 ```sh
@@ -122,7 +123,8 @@ the Forge sign-in page in your browser.
 In ChatGPT, turn on developer mode in the connector settings if your plan
 requires it, then create a connector with the MCP server URL
 `https://<forge-host>/mcp` and OAuth authentication. ChatGPT opens the
-Forge sign-in page when you connect.
+Forge sign-in page when you connect. It identifies itself by its published
+metadata document, so it does not appear as a new registration each time.
 
 ChatGPT connects from OpenAI's cloud, so Forge must be reachable from the
 internet.
@@ -141,7 +143,9 @@ a project):
 }
 ```
 
-Start Gemini CLI and run `/mcp auth forge` to sign in.
+Start Gemini CLI and run `/mcp auth forge` to sign in. Gemini CLI receives
+the sign-in on a local port it picks each time; Forge accepts any port on a
+loopback address.
 </TabItem>
 <TabItem label="Codex CLI">
 Add the server to `~/.codex/config.toml`:
@@ -296,6 +300,8 @@ with it (`oauth.client.revoke`).
 | Sign-in fails after discovery, or links point to `http://localhost` | `public_url` is not the URL the agent uses, or the proxy forwards only some paths | Set `public_url` to the exact HTTPS URL, forward every path, restart |
 | Registration fails with `invalid_redirect_uri` | The agent's redirect URI is not allowed: `http` on a non-loopback host, a fragment, a wildcard, user info or a blocked scheme | Use an agent version with an `https`, loopback or app-scheme redirect URI. See [Redirect URI rules](/docs/reference/mcp/#redirect-uri-rules) |
 | Registration fails with `429 throttled` | The hourly registration cap is reached | Wait, or raise `[mcp] registrations_per_hour` |
+| The sign-in page shows `could not read the client's metadata document` | The agent named itself by a metadata document URL, and Forge could not read it: the host is unreachable from Forge, resolves to a private address, answered with an error or a redirect, or sent more than 64 KiB | Let Forge reach the agent's host over outbound HTTPS. See [Client metadata documents](/docs/reference/mcp/#client-metadata-documents-cimd) |
+| The sign-in page shows `client metadata document: …` | The agent's document failed a check, such as a `client_id` that differs from its URL or a redirect URI that is not allowed | Report it to the agent's vendor |
 | **This sign-in request expired or was already answered** | The consent page waited more than 10 minutes, was already answered, or Forge restarted | Start the connection again from the agent |
 | `403 origin not allowed` | A browser-based client sends an `Origin` that is not Forge's own | Use a client that connects server-to-server or from your machine |
 | A tool fails with `this connection is read-only` | The connection's mode is **Read-only** | Revoke the connection in **Profile → Tokens & API keys** → **Connected apps** and connect again with **Ask** or **Auto**, if your administrator allows it |
