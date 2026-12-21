@@ -1953,3 +1953,130 @@ async fn the_console_reads_the_mcp_setup_and_pending_counts() {
     assert_eq!(public["ok"], false);
     h.app.stop().await;
 }
+
+
+/// A read-only connection asks for every change tool, the hidden
+/// lifecycle ones included, and nothing is queued or run.
+#[tokio::test]
+async fn read_only_refuses_every_change_tool_and_queues_nothing() {
+    let h = start_mcp_with(|c| c.mcp.lifecycle_tools = true).await;
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let access = connected(&h, &web, "read_only").await;
+    let id = "01a1d3c4-8250-754a-988c-8474d92c6a86";
+    let calls = [
+        json!({ "name": "forge_refresh_stack", "arguments": { "stack": id } }),
+        json!({ "name": "forge_stack_service_action",
+                "arguments": { "stack": id, "server_id": id, "action": "restart" } }),
+        json!({ "name": "forge_cancel_job", "arguments": { "job": id } }),
+        json!({ "name": "forge_deploy_stack", "arguments": { "stack": id } }),
+        json!({ "name": "forge_service_instance_action",
+                "arguments": { "service": id, "node": id, "action": "restart" } }),
+        json!({ "name": "forge_deploy_release", "arguments": { "service": id, "release": 1 } }),
+        json!({ "name": "forge_rollback_release", "arguments": { "service": id, "release": 1 } }),
+    ];
+
+    let jobs = || async {
+        let (_, j) = web.get("/api/v1/jobs").await;
+        j.as_array().map(Vec::len).or_else(|| j["jobs"].as_array().map(Vec::len)).unwrap_or(0)
+    };
+    let before = jobs().await;
+
+    // None is listed for a read-only connection.
+    let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
+    let listed = list["result"]["tools"].to_string();
+
+    for call in &calls {
+        let name = call["name"].as_str().unwrap();
+        assert!(!listed.contains(&format!("\"{name}\"")), "{name} listed");
+
+        let r = rpc_ok(&h, &access, "tools/call", call.clone()).await;
+        assert_eq!(r["result"]["isError"], true, "{name}: {r}");
+        assert!(r["result"]["structuredContent"]["approval_id"].is_null(), "{name}: {r}");
+    }
+
+    assert_eq!(pending(&web).await, 0);
+    assert_eq!(jobs().await, before, "no job ran");
+}
+
+/// Headers a client or a hostile proxy controls, naming another host.
+const SPOOFED: &[(&str, &str)] = &[
+    ("host", "attacker.example"),
+    ("x-forwarded-host", "attacker.example"),
+    ("x-forwarded-proto", "http"),
+    ("x-forwarded-for", "192.0.2.66"),
+    ("forwarded", "for=192.0.2.66;host=attacker.example;proto=http"),
+];
+
+/// GET `path` with [`SPOOFED`] headers; returns the status and the body.
+async fn spoofed_get(h: &Harness, path: &str) -> (StatusCode, String) {
+    let mut r = reqwest::Client::new().get(format!("{}{path}", h.base));
+
+    for (k, v) in SPOOFED {
+        r = r.header(*k, *v);
+    }
+
+    let resp = r.send().await.unwrap();
+    let status = resp.status();
+
+    (status, resp.text().await.unwrap())
+}
+
+/// Discovery, the `401` challenge and token audiences come from the pinned
+/// public address only. Host and forwarded headers never change the
+/// issuer, the resource or where a client is sent, and a Forge without a
+/// pinned address does not fall back to them.
+#[tokio::test]
+async fn forwarded_headers_never_change_the_issuer_or_the_resource() {
+    // Once from an untrusted peer, once through a proxy Forge trusts.
+    pinned_address_wins(start_mcp("auto").await).await;
+    pinned_address_wins(start_mcp_with(|c| c.security.trusted_proxies = vec!["127.0.0.1".into()]).await).await;
+
+    // Without a pinned address the headers are not used as one.
+    let h = start_mcp_pinned("auto", false).await;
+    let mut headers: Vec<(&str, &str)> = SPOOFED.to_vec();
+    headers.push(("content-type", "application/json"));
+
+    for path in ["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource/mcp"] {
+        let (s, body) = spoofed_get(&h, path).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{path}: {body}");
+        assert!(!body.contains("attacker.example"), "{path}: {body}");
+    }
+
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }).to_string();
+    let r = raw(&h, None, &headers, body).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    h.app.stop().await;
+}
+
+/// The checks of [`forwarded_headers_never_change_the_issuer_or_the_resource`]
+/// on a Forge with a pinned address.
+async fn pinned_address_wins(h: Harness) {
+    let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+
+    // Discovery documents name the pinned address.
+    for path in ["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource/mcp"] {
+        let (s, body) = spoofed_get(&h, path).await;
+        assert_eq!(s, StatusCode::OK, "{path}: {body}");
+        assert!(!body.contains("attacker.example"), "{path}: {body}");
+        assert!(body.contains(&h.base), "{path}: {body}");
+    }
+
+    // The challenge points at the pinned metadata.
+    let mut headers: Vec<(&str, &str)> = SPOOFED.to_vec();
+    headers.push(("content-type", "application/json"));
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }).to_string();
+    let r = raw(&h, None, &headers, body).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    let wa = r.headers()["www-authenticate"].to_str().unwrap().to_owned();
+    assert!(wa.contains(&h.base) && !wa.contains("attacker.example"), "{wa}");
+
+    // A token for the pinned resource keeps working whatever the headers
+    // say, and tool calls still run as its person.
+    let access = connected_as(&h, &web, "ask").await;
+    let list = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }).to_string();
+    let r = raw(&h, Some(&access), &headers, list).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v: Value = r.json().await.unwrap();
+    assert!(v["result"]["tools"].as_array().is_some_and(|t| !t.is_empty()), "{v}");
+    h.app.stop().await;
+}

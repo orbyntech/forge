@@ -34,6 +34,10 @@ the server binary. Nothing security-relevant is mocked.
 | MCP: sensitive reads are audited without contents; results and approval results are redacted | `mcp.rs` — `sensitive_reads_are_audited_without_their_contents`; `forge-agents` `redact.rs` unit tests |
 | MCP: each person's agent reaches only what that person may; a person who lost access cannot run a change by approving it | `mcp.rs` — `agents_of_people_with_disjoint_access_reach_only_their_own`, `approving_after_the_owner_lost_access_runs_nothing` |
 | MCP: preview read tools and release and service tools are off by default; field allowlists apply; rollouts always wait and bind an explicit release | `mcp.rs` — `preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields`, `lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_person`; `src/api/mcp/tests.rs` — `results_keep_only_allowed_fields`, `rollouts_bind_an_explicit_release_and_instances_take_only_safe_actions`, `a_started_rollout_shows_the_deployment_not_its_plan` |
+| MCP: the console reads the setup checks and pending counts | `mcp.rs` — `the_console_reads_the_mcp_setup_and_pending_counts`; `src/api/mcp_status.rs` unit tests; console `src/api/mcp.test.ts` |
+| MCP: a read-only connection refuses every change tool and queues nothing | `mcp.rs` — `read_only_refuses_every_change_tool_and_queues_nothing` |
+| MCP: Host and forwarded headers never change the issuer, the resource or the challenge | `mcp.rs` — `forwarded_headers_never_change_the_issuer_or_the_resource` |
+| MCP store: the pending cap and operation keys hold under races on SQLite and PostgreSQL; connections and approvals survive the upgrade | `forge-store/tests/it/approvals.rs`. The PostgreSQL test runs when `FORGE_TEST_POSTGRES_URL` names a disposable database; CI's **Store on PostgreSQL** job sets it |
 
 ## Per crate
 

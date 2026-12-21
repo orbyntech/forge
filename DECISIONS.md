@@ -2055,3 +2055,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** `GET /api/v1/mcp/status` gives any signed-in person the MCP address, checks made from Forge's own settings (MCP on, a pinned public address, https, not a loopback or private host) and the waiting requests of their own connections. Holders of `user.manage` also get the `[mcp]` switches and totals. The console shows it under **Profile → Tokens & API keys → AI integrations**, with setup steps per app, and never edits `[mcp]`: it stays in `forge.toml`.
 **Why.** People need the exact address and a plain reason when an app cannot connect. Forge makes no outbound call to test reachability.
 **Trade-offs.** A passing check does not prove a cloud AI provider reaches Forge. Per-app steps can go stale between app versions.
+
+## D-295 Forge's MCP endpoint is set up directly, not listed in vendor directories
+
+**Status.** In force.
+**Decision.** Forge supports AI apps by direct setup only: a person adds their own Forge's `/mcp` address. Orbyn submits to no vendor directory and runs no relay, hosted OAuth broker or tenant registry. An MCP Registry entry with a templated host (`design/mcp/server.json.draft`) may be published after the P0 provider tests pass and the owner approves. Public claims follow `design/plans/mcp-qualification.md`.
+**Why.** The Claude and ChatGPT directories list one live endpoint the publisher runs. Each Forge lives at its owner's address, and a central endpoint would route their credentials and data through Orbyn.
+**Trade-offs.** Forge is not in in-app directories, so people need the setup guide. A central broker would need its own architecture and security decision.
