@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.orbyntech/forge",
+  "title": "Orbyn Forge",
+  "description": "Self-hosted fleet orchestration. Each Forge serves its own MCP endpoint; connect to your own server's address.",
+  "repository": { "url": "https://github.com/orbyntech/forge", "source": "github" },
+  "version": "0.0.3",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{forge_host}/mcp",
+      "variables": {
+        "forge_host": {
+          "description": "The public address of your own Forge server, for example forge.example.com",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}
