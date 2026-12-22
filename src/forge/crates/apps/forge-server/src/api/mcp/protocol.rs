@@ -63,7 +63,7 @@ pub struct Fail {
     pub id: Value,
     pub code: i64,
     pub message: String,
-    pub data: Option<Value>,
+    pub data: Option<Box<Value>>,
 }
 
 impl Fail {
@@ -80,7 +80,7 @@ impl Fail {
 
     /// Adds `error.data`.
     pub fn with_data(mut self, data: Value) -> Self {
-        self.data = Some(data);
+        self.data = Some(Box::new(data));
         self
     }
 }
@@ -90,7 +90,7 @@ impl IntoResponse for Fail {
         let mut error = json!({ "code": self.code, "message": self.message });
 
         if let Some(d) = self.data {
-            error["data"] = d;
+            error["data"] = *d;
         }
 
         (self.status, Json(json!({ "jsonrpc": "2.0", "id": self.id, "error": error }))).into_response()
@@ -562,7 +562,7 @@ mod tests {
             .err()
             .unwrap_or_else(|| unreachable!());
         assert_eq!((f.code, f.status, f.id.clone()), (UNSUPPORTED_PROTOCOL_VERSION, StatusCode::BAD_REQUEST, json!(9)));
-        assert_eq!(f.data, Some(json!({ "supported": ["2026-07-28"], "requested": "2099-01-01" })));
+        assert_eq!(f.data.as_deref(), Some(&json!({ "supported": ["2026-07-28"], "requested": "2099-01-01" })));
 
         // A legacy revision inside modern metadata is not a modern request.
         let mut old = Map::new();
