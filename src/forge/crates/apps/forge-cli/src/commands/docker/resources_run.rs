@@ -6,8 +6,8 @@ use crate::Global;
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::Col;
-use crate::support::confirm;
 use crate::support::lookup::{enc, node_id};
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{connect, target};
 
 use super::resources::{DockerResCmd, Driver, ImageCmd, NetworkCmd, VolumeCmd};
@@ -76,12 +76,15 @@ async fn image(g: &Global, api: &mut Api, cmd: ImageCmd) -> Result<()> {
             op(g, api, &node, DockerOp::ImageTag { id: image, repo, tag }, None).await
         }
         ImageCmd::Remove { node, image, force, yes } => {
-            confirm(g, yes, &format!("Remove image {image} from {node}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Remove image {image} from {node}?"), expected: &image, yes },
+            )?;
             op(g, api, &node, DockerOp::ImageRemove { id: image, force }, None).await
         }
         ImageCmd::Prune { node, all, yes } => {
             let what = if all { "every unused image" } else { "dangling images" };
-            confirm(g, yes, &format!("Remove {what} on {node}?"))?;
+            confirm_delete(g, &DeletePrompt { what: &format!("Remove {what} on {node}?"), expected: &node, yes })?;
             op(g, api, &node, DockerOp::ImagePrune { all }, None).await
         }
     }
@@ -129,11 +132,21 @@ async fn volume(g: &Global, api: &mut Api, cmd: VolumeCmd) -> Result<()> {
             op(g, api, &node, DockerOp::VolumeCreate { name, labels, remote }, None).await
         }
         VolumeCmd::Remove { node, name, force, yes } => {
-            confirm(g, yes, &format!("Remove volume {name} and its data on {node}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Remove volume {name} and its data on {node}?"), expected: &name, yes },
+            )?;
             op(g, api, &node, DockerOp::VolumeRemove { name, force }, None).await
         }
         VolumeCmd::Prune { node, yes } => {
-            confirm(g, yes, &format!("Remove every unused volume and its data on {node}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Remove every unused volume and its data on {node}?"),
+                    expected: &node,
+                    yes,
+                },
+            )?;
             op(g, api, &node, DockerOp::VolumePrune {}, None).await
         }
     }
@@ -155,7 +168,10 @@ async fn network(g: &Global, api: &mut Api, cmd: NetworkCmd) -> Result<()> {
             op(g, api, &node, o, None).await
         }
         NetworkCmd::Remove { node, network, yes } => {
-            confirm(g, yes, &format!("Remove network {network} on {node}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Remove network {network} on {node}?"), expected: &network, yes },
+            )?;
             op(g, api, &node, DockerOp::NetworkRemove { id: network }, None).await
         }
         NetworkCmd::Connect { node, network, container } => {
@@ -165,7 +181,10 @@ async fn network(g: &Global, api: &mut Api, cmd: NetworkCmd) -> Result<()> {
             op(g, api, &node, DockerOp::NetworkDisconnect { network, container, force }, None).await
         }
         NetworkCmd::Prune { node, yes } => {
-            confirm(g, yes, &format!("Remove every unused network on {node}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Remove every unused network on {node}?"), expected: &node, yes },
+            )?;
             op(g, api, &node, DockerOp::NetworkPrune {}, None).await
         }
     }

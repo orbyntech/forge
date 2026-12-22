@@ -68,13 +68,16 @@ const enc = encodeURIComponent;
 // Polls only while signed in. Signed out, a refetch with no data puts the query
 // back into its loading state, which made the gate remount the login form
 // (losing what was typed) every 30 s and on every window focus.
-export const useMe = () =>
+// `poll: false` reads the shared answer without adding a timer of its own:
+// for components that render many times on a page (one per row).
+export const useMe = (poll = true) =>
   useQuery({
     queryKey: keys.me,
     queryFn: () => get<Me>("/api/v1/me"),
     retry: false,
-    refetchInterval: (q) => (q.state.data ? 30_000 : false),
-    refetchOnWindowFocus: (q) => q.state.data !== undefined,
+    refetchInterval: (q) => (poll && q.state.data ? 30_000 : false),
+    refetchOnWindowFocus: (q) => poll && q.state.data !== undefined,
+    refetchOnMount: poll,
   });
 export const useCapabilities = () =>
   useQuery({ queryKey: keys.caps, queryFn: () => get<Capabilities>("/api/capabilities") });
@@ -1210,7 +1213,10 @@ export interface ForgeUpdateStatus {
   message: string | null;
   enabled: boolean;
   can_update: boolean;
+  /** Target triple the running server was built for (`x86_64-unknown-linux-gnu`). */
   target: string;
+  /** Release platform updates are downloaded for; older servers report only `target`, which was this. */
+  asset_target: string;
   feed_url: string | null;
   /** HTTP status when the request failed (403: no permission, 404: older server). */
   error_status: number | null;
@@ -1248,6 +1254,7 @@ export function normForgeUpdate(raw: unknown, err?: unknown): ForgeUpdateStatus 
     enabled: r.enabled === true,
     can_update: r.can_update === true,
     target: asStr(r.target),
+    asset_target: asStr(r.asset_target) || asStr(r.target),
     feed_url: asOptStr(r.feed_url),
     error_status: err instanceof ApiError ? err.status : err ? 0 : null,
     error: err ? errorText(err) : null,

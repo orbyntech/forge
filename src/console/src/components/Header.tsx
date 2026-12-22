@@ -9,9 +9,10 @@ import { useAlarms } from "../api/alerts";
 import { post } from "../api/client";
 import { useJobs, useMe } from "../api/hooks";
 import { loginOf } from "../api/users";
-import { usePageCrumbs, type Crumb } from "../app/crumbs";
+import { usePageCrumbs } from "../app/crumbs";
 import { ALL_ITEMS } from "../app/nav";
 import { usePrefs } from "../app/prefs";
+import { routeCrumbs } from "../app/routeCrumbs";
 import { UpdateBadge } from "./UpdateBadge";
 
 const initials = (name: string) =>
@@ -22,12 +23,6 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
 
-/** The route's own crumb when the page published none: its nav label. */
-function routeCrumbs(path: string): Crumb[] {
-  const best = ALL_ITEMS.filter((i) => (i.to === "/" ? path === "/" : path === i.to || path.startsWith(`${i.to}/`))).sort((a, b) => b.to.length - a.to.length)[0];
-  if (!best) return [{ label: "Orbyn Forge" }];
-  return path === best.to ? [{ label: best.label }] : [{ label: best.label, to: best.to }, { label: decodeURIComponent(path.slice(best.to.length + 1).split("/")[0] ?? "") }];
-}
 
 /**
  * Top bar (redesign `header.top`): phone menu and back buttons, breadcrumbs,
@@ -39,7 +34,7 @@ export function Header({ onJobs, onMobileNav, onSearch }: { onJobs: () => void; 
   const qc = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const page = usePageCrumbs();
-  const crumbs = page ?? routeCrumbs(path);
+  const crumbs = page ?? routeCrumbs(path, ALL_ITEMS);
   const back = crumbs.length > 1 ? crumbs[crumbs.length - 2] : undefined;
   const jobs = useJobs();
   const caps = useMyCapabilities().data;

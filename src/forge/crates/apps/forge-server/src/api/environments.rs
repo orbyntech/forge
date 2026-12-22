@@ -17,6 +17,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use forge_api_types::environment::{Redeployed, SkippedService};
 use forge_core::audit_actions::{ENVIRONMENT_PROMOTE, ENVIRONMENT_REDEPLOY, ENVIRONMENT_UPDATE};
+use forge_core::deploy_feed::DeploySource;
 use forge_core::model::Environment;
 use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, JobId};
 use forge_nodes::environments::{EnvironmentEdit, EnvironmentServices};
@@ -152,6 +153,7 @@ pub async fn promote(
         .await?;
     let who = Applier { principal: caller.principal(), context: caller.ctx() };
     let applied = state.service_files.apply(plan, &who).await?;
+    super::service_files::note_deploys(&state, &caller, &applied).await;
     let job_ids: Vec<JobId> = applied.jobs.iter().map(|j| j.id).collect();
     details.changes = counts(&applied.plan);
     details.jobs = Some(&job_ids);
@@ -175,7 +177,15 @@ pub async fn redeploy(
 
     for app in services.iter().filter(|s| s.source != REMOVING_SOURCE) {
         // Each deploy authorizes and audits itself (`service.deploy`).
-        match super::services::deploy_service(&state, &caller, app.id, super::services::Approvals::Caller).await {
+        match super::services::deploy_service(
+            &state,
+            &caller,
+            app.id,
+            super::services::Approvals::Caller,
+            DeploySource::Manual,
+        )
+        .await
+        {
             Ok((_, Json(jobs))) => job_ids.extend(jobs.iter().map(|j| j.id)),
             Err(e) => skipped.push(SkippedService { service: app.name.clone(), reason: e.message }),
         }

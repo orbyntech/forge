@@ -287,8 +287,8 @@ Pipes and machine formats never page.
 | Code | JSON `class` | Meaning |
 | --- | --- | --- |
 | `0` | | Success |
-| `1` | `error` | Any other error. Also when you answer anything but `yes` at a confirmation prompt (`cancelled`) |
-| `2` | `invalid_input` | Bad arguments or a `400`/`422` answer. Also `ambiguous` (a name matches more than one item), `invalid_body` (the body does not match the operation's schema), and a change without `--yes` when no prompt is possible |
+| `1` | `error` | Any other error. Also when you answer anything but `yes` at a confirmation prompt, or type the wrong text at a [delete confirmation](#deletes-need-a-typed-confirmation) (`cancelled`) |
+| `2` | `invalid_input` | Bad arguments or a `400`/`422` answer. Also `ambiguous` (a name matches more than one item), `invalid_body` (the body does not match the operation's schema), a change without `--yes` when no prompt is possible, and a delete with no terminal to confirm it (`confirmation_needs_terminal`) |
 | `3` | `unauthenticated` | Not signed in, the session ended, a wrong one-time code, or a device sign-in that was denied |
 | `4` | `permission_denied` | Cedar denied the action |
 | `5` | `mfa_required` | The action needs MFA, a step-up or a fresh code. The JSON `code` is the server's title, such as `step_up_required` |
@@ -308,6 +308,50 @@ will do first. Type `yes` to go on. `--yes` skips the prompt; with
 `--non-interactive`, or without a terminal, a command that would ask fails
 with exit `2` unless you pass `--yes`. `--yes` only skips the question: it
 never bypasses permissions or MFA.
+
+Deletes are the exception: they ask for a typed confirmation that `--yes`
+cannot skip. See the next section.
+
+### Deletes need a typed confirmation
+
+Commands that delete, remove, revoke, purge or prune something ask you to
+type the name of what goes. The command page says what to type for each
+command.
+
+```text
+$ forge projects delete shop
+Delete project shop on https://forge.example.com?
+Type `shop` to confirm: shop
+```
+
+- **What you type.** The item's name. When the item has no name, type the id
+  or argument exactly as you gave it on the command line. Bulk commands (such
+  as `docker image prune`) ask for the node or cluster. Surrounding spaces are
+  ignored; case matters.
+- **Where it is read.** The question goes to the controlling terminal
+  (`/dev/tty` on Linux and macOS, the console's `CONIN$` and `CONOUT$` on
+  Windows), and the answer is read from there, never from standard input. A
+  pipe, a here-document or `yes |` cannot answer it.
+- **Wrong text.** The command exits `1` with code `cancelled`. Nothing is
+  deleted.
+- **No terminal.** In CI, cron, a container without a TTY, or with
+  `--non-interactive`, the delete is refused: exit `2`, code
+  `confirmation_needs_terminal`. The message says deletes need a person at a
+  terminal or the console.
+- **`--yes`.** Delete commands still accept `--yes`, so older scripts get a
+  clear error instead of a parse error, but it is hidden from `--help` and
+  ignored. Passing it prints
+  `note: --yes no longer skips the confirmation of a delete; type the name when asked`
+  on stderr.
+
+Changes that are not deletes (apply, deploy, update, `settings set`, rotate,
+disable, archive, redeploy and the like) keep the `yes` prompt above, and
+`--yes` still skips it.
+
+:::note
+Automation should not delete through the CLI. Remove things in the console,
+or ask a person to run the command at a terminal.
+:::
 
 ## Names and ids
 

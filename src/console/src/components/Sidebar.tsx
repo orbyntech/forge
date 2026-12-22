@@ -1,10 +1,11 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { X, Zap } from "lucide-react";
+import { X } from "lucide-react";
 import { useState } from "react";
 
 import { useMyCapabilities } from "../api/access";
 import { useNavBadges, type NavBadge } from "../api/navBadges";
 import { isGroup, type NavItem, visibleSections } from "../app/nav";
+import { ForgeMark } from "./ForgeMark";
 import { PinnedNav } from "./Pins";
 
 /** The live counter beside a nav item: a number, red when it needs attention. */
@@ -50,7 +51,7 @@ export function Sidebar({ onClose }: { onClose: () => void }) {
     <aside className="side" aria-label="Main">
       <div className="brand">
         <div className="logo">
-          <Zap className="i" aria-hidden />
+          <ForgeMark />
         </div>
         <div>
           Orbyn Forge<small>control plane</small>

@@ -54,7 +54,8 @@ pub enum PluginsCmd {
     /// Uninstall a plugin.
     Remove {
         id: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -111,7 +112,10 @@ pub async fn plugins(g: &Global, cmd: PluginsCmd) -> Result<()> {
                     api.post(&format!("/api/v1/plugins/{}/unpin", enc(&id)), &json!({})).await?
                 }
                 PluginsCmd::Remove { id, yes } => {
-                    confirm(g, yes, &format!("Uninstall plugin {id} on {}?", t.server))?;
+                    confirm_delete(
+                        g,
+                        &DeletePrompt { what: &format!("Uninstall plugin {id} on {}?", t.server), expected: &id, yes },
+                    )?;
                     api.call(reqwest::Method::DELETE, &format!("/api/v1/plugins/{}", enc(&id)), None).await?
                 }
                 PluginsCmd::Keygen { .. } | PluginsCmd::Sign { .. } => Value::Null,

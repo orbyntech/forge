@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self, Col};
-use crate::support::confirm;
 use crate::support::lookup::{enc, pick};
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 const BASE: &str = "/api/v1/projects";
@@ -87,8 +87,8 @@ pub enum ProjectsCmd {
     Delete {
         /// The project (id or name).
         project: String,
-        /// Do not ask first (required with --non-interactive).
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -181,7 +181,10 @@ pub async fn run(g: &Global, cmd: ProjectsCmd) -> Result<()> {
             let a = resolve(&mut api, &project).await?;
             let id = a["id"].as_str().unwrap_or_default();
             let name = a["name"].as_str().unwrap_or(&project).to_owned();
-            confirm(g, yes, &format!("Delete project {name} on {}?", t.server))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Delete project {name} on {}?", t.server), expected: &name, yes },
+            )?;
             api.call(Method::DELETE, &format!("{BASE}/{}", enc(id)), None).await?;
             out::result(g.output, &json!({ "deleted": id, "name": name }), None);
             Ok(())

@@ -1,6 +1,8 @@
-import { Cable, KeyRound, Loader2, Plus, ShieldOff } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Cable, FolderLock, KeyRound, Loader2, Plus, ShieldOff } from "lucide-react";
 import { useState } from "react";
 
+import { useMyCapabilities } from "../api/access";
 import { useRevokeTunnelGrant, useTunnelGrants, useTunnelHistory, useTunnels } from "../api/hooks";
 import type { TunnelGrant } from "../api/types";
 import { errorText, useToast } from "../app/toast";
@@ -10,6 +12,7 @@ import { CannotOpenNote, Expires, KindChip, TunnelTable, useTargetLinks } from "
 import { Badge, Button, Confirm, Empty, ErrorNote, IconButton, Mono, Skeleton, Table, Td, ago, time } from "../components/ui";
 import { useCrumbs } from "../app/crumbs";
 import { Card, PageHead } from "../components/ui/forge";
+import { PrincipalName } from "../components/PrincipalName";
 
 type Tab = "open" | "history" | "grants";
 
@@ -21,6 +24,7 @@ export function Tunnels() {
   const history = useTunnelHistory(tab === "history");
   const grants = useTunnelGrants();
   const admin = useIsWorkspaceAdmin();
+  const sftp = useMyCapabilities().data?.sftp_access === true;
   const [creating, setCreating] = useState(false);
   const activeGrants = (grants.data?.grants ?? []).filter((g) => !g.revoked_at && (!g.expires_at || g.expires_at > Date.now()));
 
@@ -36,11 +40,19 @@ export function Tunnels() {
         title="Tunnels"
         sub="Port tunnels opened with forge tunnel, and the grants that let people reach a service without a role on its environment."
         actions={
-          tab === "grants" ? (
-            <Button variant="primary" onClick={() => setCreating(true)} disabled={grants.data?.supported === false} title={grants.data?.supported === false ? "This server has no tunnel grants" : undefined}>
-              <Plus className="size-4" /> Create grant
-            </Button>
-          ) : undefined
+          <>
+            {sftp && (
+              <Link to="/sftp-access" className="btn" title="Temporary SFTP access on every node">
+                <FolderLock className="i" />
+                SFTP access
+              </Link>
+            )}
+            {tab === "grants" && (
+              <Button variant="primary" onClick={() => setCreating(true)} disabled={grants.data?.supported === false} title={grants.data?.supported === false ? "This server has no tunnel grants" : undefined}>
+                <Plus className="size-4" /> Create grant
+              </Button>
+            )}
+          </>
         }
       />
       <div className="mb-4 flex gap-1 border-b border-line" role="tablist">
@@ -156,7 +168,7 @@ function GrantsTab({ admin }: { admin: boolean }) {
                   )}
                 </Td>
                 <Td className="max-w-[140px] truncate text-xs text-muted" title={`${g.created_by}${g.created_at ? ` · ${time(g.created_at)}` : ""}`}>
-                  {g.created_by || "—"}
+                  <PrincipalName value={g.created_by} />
                   {g.created_at && <span className="text-faint"> · {ago(g.created_at)}</span>}
                 </Td>
                 <Td className="text-right">

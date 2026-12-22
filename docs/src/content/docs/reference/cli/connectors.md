@@ -107,8 +107,8 @@ Exit codes:
 Disconnects one connection. Its access and refresh tokens stop working at
 once, and its pending approval requests are cancelled. You can revoke your
 own connections; revoking someone else's needs `user.manage` on the platform
-(the `platform_admin` role). The CLI asks for confirmation unless you pass
-`--yes`.
+(the `platform_admin` role). Before it runs, it asks you to type the connection id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -121,16 +121,12 @@ forge connectors revoke [OPTIONS] <ID>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | connection id | — | yes | The connection's id from `forge connectors list` | `ac_6DENsJLeQfEB0VsG` |
-| `--yes` | flag | off | no | Skip the confirmation. Required with `--non-interactive` or without a terminal | `--yes` |
 
 **Examples**
 
 ```sh
-# Disconnect one app connection; the CLI asks first
+# Disconnect one app connection; type its id when asked
 forge connectors revoke ac_6DENsJLeQfEB0VsG
-
-# Disconnect without a prompt
-forge connectors revoke ac_6DENsJLeQfEB0VsG --yes
 ```
 
 **Output**
@@ -148,8 +144,8 @@ Shape from the server's schema; not captured on a live system.
 Exit codes:
 
 - `0`: revoked.
-- `1`: you did not answer `yes` at the prompt (`cancelled`).
-- `2`: no `--yes` and no terminal to ask on.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `4`: the connection is someone else's and you lack `user.manage`.
 - `6`: no connection with that id.
 
@@ -228,8 +224,8 @@ Exit codes:
 Revokes a registered OAuth client. Every connection made with it ends, their
 tokens stop working, and their pending approval requests are cancelled. The
 app cannot sign in with that client again. Needs `user.manage` on the platform
-(the `platform_admin` role). The CLI asks for confirmation unless you pass
-`--yes`.
+(the `platform_admin` role). Before it runs, it asks you to type the client id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -242,7 +238,6 @@ forge connectors revoke-client [OPTIONS] <ID>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | client id | — | yes | The client's id from `forge connectors clients` | `mcp_z8SyOMVnQ9_4b_Gm-YtCe7Ux` |
-| `--yes` | flag | off | no | Skip the confirmation. Required with `--non-interactive` or without a terminal | `--yes` |
 
 :::caution
 Revoking a client disconnects every user who connected that app, not only
@@ -252,11 +247,8 @@ you.
 **Examples**
 
 ```sh
-# Revoke a client and all its connections; the CLI asks first
+# Revoke a client and all its connections; type its id when asked
 forge connectors revoke-client mcp_z8SyOMVnQ9_4b_Gm-YtCe7Ux
-
-# Revoke without a prompt
-forge connectors revoke-client mcp_z8SyOMVnQ9_4b_Gm-YtCe7Ux --yes
 ```
 
 **Output**
@@ -275,8 +267,8 @@ client's connections.
 Exit codes:
 
 - `0`: revoked.
-- `1`: you did not answer `yes` at the prompt (`cancelled`).
-- `2`: no `--yes` and no terminal to ask on.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `4`: you lack `user.manage`.
 - `6`: no client with that id.
 

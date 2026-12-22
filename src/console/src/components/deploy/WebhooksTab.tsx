@@ -4,11 +4,14 @@ import { AlertTriangle, History, Loader2, Pencil, Plus, RotateCw, Trash2, Webhoo
 import { useState } from "react";
 
 import { ApiError } from "../../api/client";
+import { type ServiceAccount, useServiceAccounts } from "../../api/settings";
 import {
   WEBHOOK_SIGNATURES,
   type DeliveryOutcome,
   type Webhook,
+  type WebhookForm,
   type WebhookIssued,
+  type WebhookRunAs,
   type WebhookSignature,
   type WebhookTarget,
   useCreateWebhook,
@@ -17,6 +20,8 @@ import {
   useUpdateWebhook,
   useWebhookDeliveries,
   useWebhooks,
+  webhookBody,
+  webhookRunAs,
   webhookUrl,
 } from "../../api/webhooks";
 import { errorText, useToast } from "../../app/toast";
@@ -42,6 +47,7 @@ export function WebhooksTab({ target, targetName, inset = false }: { target: Web
   const del = useDeleteWebhook();
   const toast = useToast();
   const rm = useRowMenu();
+  const accounts = useServiceAccounts();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
   const close = () => setDialog(null);
@@ -53,7 +59,8 @@ export function WebhooksTab({ target, targetName, inset = false }: { target: Web
   const setEnabled = (w: Webhook, enabled: boolean) => {
     setToggling(w.id);
     update.mutate(
-      { id: w.id, body: { name: w.name, target: w.target, signature: w.signature, tag_pattern: w.tag_pattern, enabled } },
+      // PUT replaces the webhook: keep its run-as choice.
+      { id: w.id, body: { name: w.name, target: w.target, signature: w.signature, tag_pattern: w.tag_pattern, enabled, run_as: w.run_as } },
       {
         onSuccess: () => toast(`${enabled ? "Enabled" : "Disabled"} ${w.name}`),
         onError: (e) => toast(errorText(e), "error"),
@@ -66,7 +73,7 @@ export function WebhooksTab({ target, targetName, inset = false }: { target: Web
     <Panel
       inset={inset}
       title="Deploy webhooks"
-      description={`Secret URLs CI calls to deploy this ${what}. Each delivery runs with its creator's permissions.`}
+      description={`Secret URLs CI calls to deploy this ${what}. Each delivery runs as its creator or as the service account it is set to.`}
       actions={
         <Button variant={inset ? undefined : "primary"} className={inset ? "h-7 px-2 text-xs" : undefined} onClick={() => setDialog({ k: "create" })} disabled={missing || denied} title={missing ? "This Forge server does not offer webhooks yet" : undefined}>
           <Plus className={inset ? "size-3.5" : "size-4"} /> Create webhook
@@ -95,7 +102,7 @@ export function WebhooksTab({ target, targetName, inset = false }: { target: Web
           Create one to deploy {targetName || `this ${what}`} from GitHub Actions, GitLab CI or any script.
         </Empty>
       ) : (
-        <Table head={["Name", "Signature", "URL", "Tag pattern", "Enabled", "Last delivery", ""]}>
+        <Table head={["Name", "Signature", "URL", "Tag pattern", "Runs as", "Enabled", "Last delivery", ""]}>
           {rows.map((w) => {
             const actions: RowAction[] = [
               { label: "Deliveries", icon: History, tone: "accent", onSelect: () => setDialog({ k: "deliveries", w }) },
@@ -119,6 +126,9 @@ export function WebhooksTab({ target, targetName, inset = false }: { target: Web
                 </Td>
                 <Td className="max-w-[160px] truncate font-mono text-2xs" title={w.tag_pattern ?? "No tag changes allowed"}>
                   {w.tag_pattern ?? <span className="text-faint">—</span>}
+                </Td>
+                <Td className="max-w-[180px]">
+                  <RunsAs id={w.run_as} accounts={accounts.data} />
                 </Td>
                 <Td className="whitespace-nowrap">
                   <span className="inline-flex items-center gap-1.5">
@@ -191,11 +201,13 @@ function WebhookDialog({ target, existing, onClose, onIssued }: { target: Webhoo
   const create = useCreateWebhook();
   const update = useUpdateWebhook();
   const toast = useToast();
-  const [form, setForm] = useState({
+  const accounts = useServiceAccounts();
+  const [form, setForm] = useState<WebhookForm>({
     name: existing?.name ?? "",
-    signature: existing?.signature ?? ("forge" as WebhookSignature),
+    signature: existing?.signature ?? "forge",
     tag_pattern: existing?.tag_pattern ?? "",
     enabled: existing?.enabled ?? true,
+    run_as: existing ? webhookRunAs(existing) : { kind: "creator" },
   });
   const [error, setError] = useState<unknown>();
   const busy = create.isPending || update.isPending;
@@ -204,7 +216,7 @@ function WebhookDialog({ target, existing, onClose, onIssued }: { target: Webhoo
 
   const submit = () => {
     setError(undefined);
-    const body = { name: form.name.trim(), target, signature: form.signature, tag_pattern: form.tag_pattern.trim() || null, enabled: form.enabled };
+    const body = webhookBody(form, target);
     if (existing) {
       update.mutate(
         { id: existing.id, body },
@@ -252,6 +264,7 @@ function WebhookDialog({ target, existing, onClose, onIssued }: { target: Webhoo
         >
           <Input className="font-mono" value={form.tag_pattern} onChange={(e) => set({ tag_pattern: e.target.value })} placeholder="v*" maxLength={128} spellCheck={false} />
         </Field>
+        <RunAsField value={form.run_as} onChange={(run_as) => set({ run_as })} accounts={accounts} target={target} />
         <Switch checked={form.enabled} onChange={(enabled) => set({ enabled })} label="Enabled" />
         {error !== undefined && <p className="rounded-md bg-bad-soft px-3 py-2 text-xs text-bad">{errorText(error)}</p>}
         <div className="flex justify-end gap-2 pt-1">
@@ -265,6 +278,54 @@ function WebhookDialog({ target, existing, onClose, onIssued }: { target: Webhoo
         </div>
       </form>
     </Modal>
+  );
+}
+
+const NEW_ACCOUNT = "new";
+const CREATOR = "creator";
+const runAsValue = (r: WebhookRunAs) => (r.kind === "account" ? `sa:${r.id}` : r.kind === "new" ? NEW_ACCOUNT : CREATOR);
+const runAsParse = (v: string): WebhookRunAs => (v.startsWith("sa:") ? { kind: "account", id: v.slice(3) } : v === NEW_ACCOUNT ? { kind: "new" } : { kind: "creator" });
+
+/** "Run as" select: the creator, an enabled service account, or a new account scoped to the target. */
+function RunAsField({ value, onChange, accounts, target }: { value: WebhookRunAs; onChange: (r: WebhookRunAs) => void; accounts: ReturnType<typeof useServiceAccounts>; target: WebhookTarget }) {
+  const list = (accounts.data ?? []).filter((a) => !a.disabled);
+  const current = value.kind === "account" ? value.id : null;
+  const unknown = current !== null && !list.some((a) => a.id === current);
+  const hint =
+    value.kind === "new"
+      ? `Forge makes a service account that can deploy only this ${target.kind}${target.kind === "stack" ? ", scoped to the stack's environment" : ""}. You become its owner.`
+      : value.kind === "account"
+        ? "Deliveries run with this service account's permissions, not yours."
+        : "Deliveries run with the permissions of whoever saves the webhook.";
+
+  return (
+    <Field label="Run as" hint={hint}>
+      <Select value={runAsValue(value)} onChange={(e) => onChange(runAsParse(e.target.value))} aria-label="Run as">
+        <option value={CREATOR}>You (the person who saves it)</option>
+        {unknown && <option value={`sa:${current}`}>{current}</option>}
+        {list.map((a) => (
+          <option key={a.id} value={`sa:${a.id}`}>
+            {a.name}
+          </option>
+        ))}
+        <option value={NEW_ACCOUNT}>New service account for this webhook</option>
+      </Select>
+      {accounts.error ? <span className="block text-xs text-bad">Service accounts did not load: {errorText(accounts.error)}</span> : null}
+    </Field>
+  );
+}
+
+/** Who a webhook's deliveries run as, with the account name when it is known. */
+function RunsAs({ id, accounts }: { id: string | null; accounts: ServiceAccount[] | null | undefined }) {
+  if (!id) return <span className="text-xs text-muted">Creator</span>;
+  const name = accounts?.find((a) => a.id === id)?.name ?? id;
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <Link to="/team" search={{ tab: "accounts" }} className="min-w-0 truncate font-mono text-2xs text-accent hover:underline" title={`Service account ${name} (${id})`}>
+        {name}
+      </Link>
+      <CopyIcon text={id} label="Copy service account id" />
+    </span>
   );
 }
 

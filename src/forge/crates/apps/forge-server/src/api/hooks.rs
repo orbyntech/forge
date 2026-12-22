@@ -1,5 +1,5 @@
 //! The public end of deploy webhooks (D-159): `POST /hooks/{token}` deploys
-//! the webhook's target as its creator; `GET /hooks/{token}/jobs/{job}`
+//! the webhook's target as its creator, or as its service account (`run_as`); `GET /hooks/{token}/jobs/{job}`
 //! reports a job this webhook started. No session: the secret URL (and the
 //! signature, when set) is the credential. Rate-limited per source address
 //! (before any lookup) and per webhook; every delivery is recorded.
@@ -9,9 +9,10 @@ use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use forge_core::deploy_feed::DeploySource;
 use forge_core::webhooks::{Delivery, DeliveryOutcome, Webhook, WebhookTarget};
 use forge_core::{JobId, WebhookDeliveryId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::api::areas::WorkloadsState;
@@ -27,8 +28,22 @@ pub struct TagQuery {
     pub tag: Option<String>,
 }
 
+/// A refused delivery's answer.
+#[derive(Debug, Serialize)]
+struct Refused<'a> {
+    error: &'a str,
+}
+
+/// An accepted delivery's answer: the jobs started and where to follow the
+/// first.
+#[derive(Debug, Serialize)]
+struct Accepted {
+    jobs: Vec<JobId>,
+    status_url: Option<String>,
+}
+
 fn answer(status: StatusCode, message: &str) -> Response {
-    (status, Json(json!({ "error": message }))).into_response()
+    (status, Json(Refused { error: message })).into_response()
 }
 
 async fn record(
@@ -134,23 +149,17 @@ pub async fn fire(
         }
     };
 
-    let caller = match callers.get(&w.created_by, w.id).await {
+    let caller = match callers.get(&w).await {
         Ok(Some(c)) => c,
         Ok(None) => {
-            record(
-                &state,
-                &w,
-                DeliveryOutcome::Failed,
-                "the webhook's creator is gone or disabled",
-                None,
-                tag,
-                &ip_text,
-            )
-            .await;
-            return answer(StatusCode::FORBIDDEN, "the webhook's creator can no longer deploy");
+            let who = if w.run_as.is_some() { "service account" } else { "creator" };
+            let reason = format!("the webhook's {who} is gone or disabled");
+            record(&state, &w, DeliveryOutcome::Failed, &reason, None, tag, &ip_text).await;
+
+            return answer(StatusCode::FORBIDDEN, &format!("the webhook's {who} can no longer deploy"));
         }
         Err(e) => {
-            tracing::error!(webhook = %w.id, error = %e.message, "loading the webhook's creator failed");
+            tracing::error!(webhook = %w.id, error = %e.message, "loading the webhook's caller failed");
             return answer(StatusCode::SERVICE_UNAVAILABLE, "try again later");
         }
     };
@@ -169,7 +178,7 @@ pub async fn fire(
                 )
                 .await;
             let status_url = first.map(|j| format!("/hooks/{token}/jobs/{j}"));
-            (StatusCode::ACCEPTED, Json(json!({ "jobs": jobs, "status_url": status_url }))).into_response()
+            (StatusCode::ACCEPTED, Json(Accepted { jobs, status_url })).into_response()
         }
         Err(e) => {
             record(&state, &w, DeliveryOutcome::Failed, &e.message, None, tag, &ip_text).await;
@@ -205,8 +214,14 @@ async fn deploy(
             let app = super::services::load_own(state, id).await?;
 
             let Some(t) = tag else {
-                let (_, Json(jobs)) =
-                    super::services::deploy_service(state, caller, id, super::services::Approvals::Earlier).await?;
+                let (_, Json(jobs)) = super::services::deploy_service(
+                    state,
+                    caller,
+                    id,
+                    super::services::Approvals::Earlier,
+                    DeploySource::Webhook,
+                )
+                .await?;
                 return Ok(jobs.into_iter().map(|j| j.id).collect());
             };
 
@@ -216,7 +231,15 @@ async fn deploy(
             // Compensating, not atomic: the deploy reads the stored spec, so
             // the new image is saved first; when the deploy fails, the old
             // spec is put back so a refused delivery changes nothing.
-            match super::services::deploy_service(state, caller, id, super::services::Approvals::Earlier).await {
+            match super::services::deploy_service(
+                state,
+                caller,
+                id,
+                super::services::Approvals::Earlier,
+                DeploySource::Webhook,
+            )
+            .await
+            {
                 Ok((_, Json(jobs))) => {
                     caller
                         .audit(
@@ -249,7 +272,7 @@ async fn deploy(
 
             // Compensating, not atomic: when the deploy is refused, the
             // previous `FORGE_TAG` is put back so the stack runs as before.
-            match super::stacks::deploy(State(state.stacks.clone()), caller.clone(), Path(id), Json(input)).await {
+            match super::stacks::deploy_stack(&state.stacks, caller, id, input, DeploySource::Webhook).await {
                 Ok((_, Json(jobs))) => Ok(jobs.into_iter().map(|j| j.id).collect()),
                 Err(e) => {
                     if let Some(prev) = previous

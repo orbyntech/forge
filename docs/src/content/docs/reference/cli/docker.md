@@ -369,9 +369,11 @@ such node; `7` the node's agent cannot return environment values
 ## Images, volumes and networks
 
 Typed commands for a node's Docker resources (see
-[Docker resources](/docs/guides/docker-resources/)). Reads need `view` on
-the node; changes need `docker.image.manage`, `docker.volume.manage` or
-`docker.network.manage`. Pulls of private images use the credentials of a
+[Docker resources](/docs/guides/docker-resources/)). Reads (lists,
+`inspect`, disk usage, events) need `server.manage` on the node. Changes need
+`docker.image.manage`, `docker.volume.manage` or `docker.network.manage` on
+the node, except `image push`, which needs `registry.manage` on the node
+because it uses the workspace's stored registry credentials. Pulls of private images use the credentials of a
 registry added with `forge registries add`; pushes go only to a registry
 that allows them. Slow operations (pull, push) start a job: add `--wait`.
 
@@ -551,7 +553,8 @@ forge docker image pull <node-name> nginx:1.27 --wait
 
 ### forge docker image push
 
-Push an image to a registry added in Forge with pushes allowed
+Push an image to a registry added in Forge with pushes allowed. Needs
+`registry.manage` on the node.
 
 **Synopsis**
 
@@ -599,7 +602,8 @@ forge docker image tag <node-name> api:1.4 registry.example.com/team/api 1.4
 
 ### forge docker image remove
 
-Remove an image
+Remove an image. Type the image as you gave it to confirm; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -614,18 +618,18 @@ forge docker image remove [OPTIONS] <NODE> <IMAGE>
 | `<node>` | string | - | yes | Node id, host name or name | - |
 | `<image>` | string | - | yes | Image reference or id | - |
 | `--force` | flag | - | no | Force the operation | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 
 ```sh
 # Remove an image
-forge docker image remove <node-name> nginx:1.25 --yes
+forge docker image remove <node-name> nginx:1.25
 # Force the removal
-forge docker image remove <node-name> nginx:1.25 --force --yes
+forge docker image remove <node-name> nginx:1.25 --force
 ```
 
 ### forge docker image prune
 
-Remove dangling images (`--all`: every unused image)
+Remove dangling images (`--all`: every unused image). Type the node as you gave it to confirm; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -639,13 +643,12 @@ forge docker image prune [OPTIONS] <NODE>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | string | - | yes | Node id, host name or name | - |
 | `--all` | flag | - | no | Every unused image, not only dangling ones | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 
 ```sh
 # Remove dangling images
-forge docker image prune <node-name> --yes
+forge docker image prune <node-name>
 # Remove every image no container uses
-forge docker image prune <node-name> --all --yes
+forge docker image prune <node-name> --all
 ```
 
 ### forge docker volume inspect
@@ -711,7 +714,8 @@ Docker access there.
 
 ### forge docker volume remove
 
-Remove a volume and its data
+Remove a volume and its data. Type the volume name to confirm; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -726,16 +730,16 @@ forge docker volume remove [OPTIONS] <NODE> <NAME>
 | `<node>` | string | - | yes | Node id, host name or name | - |
 | `<name>` | string | - | yes | Name | - |
 | `--force` | flag | - | no | Force the operation | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 
 ```sh
 # Remove a volume
-forge docker volume remove <node-name> app-data --yes
+forge docker volume remove <node-name> app-data
 ```
 
 ### forge docker volume prune
 
-Remove unused volumes and their data
+Remove unused volumes and their data. Type the node as you gave it to confirm; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -748,11 +752,10 @@ forge docker volume prune [OPTIONS] <NODE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | string | - | yes | Node id, host name or name | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 
 ```sh
 # Remove volumes no container uses
-forge docker volume prune <node-name> --yes
+forge docker volume prune <node-name>
 ```
 
 ### forge docker network inspect
@@ -809,7 +812,8 @@ forge docker network create <node-name> db-net --internal
 
 ### forge docker network remove
 
-Remove a network
+Remove a network. Type the network as you gave it to confirm; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -823,11 +827,10 @@ forge docker network remove [OPTIONS] <NODE> <NETWORK>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | string | - | yes | Node id, host name or name | - |
 | `<network>` | string | - | yes | Network id or name | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 
 ```sh
 # Remove a network
-forge docker network remove <node-name> app-net --yes
+forge docker network remove <node-name> app-net
 ```
 
 ### forge docker network connect
@@ -879,7 +882,8 @@ forge docker network disconnect <node-name> app-net <container>
 
 ### forge docker network prune
 
-Remove unused networks
+Remove unused networks. Type the node as you gave it to confirm; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -892,10 +896,9 @@ forge docker network prune [OPTIONS] <NODE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | string | - | yes | Node id, host name or name | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 
 ```sh
 # Remove networks no container uses
-forge docker network prune <node-name> --yes
+forge docker network prune <node-name>
 ```
 

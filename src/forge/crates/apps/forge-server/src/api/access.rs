@@ -446,16 +446,10 @@ pub async fn assign(
         (None, Some(id), _) => {
             (Some(state.store.get_user(id).await.map_err(|_| ApiError::not_found("no such user"))?.id), None)
         }
-        (None, None, Some(login)) => {
-            let login = login.trim().to_lowercase();
-            let found = if login.contains('@') {
-                state.store.find_user_by_email(&login).await?
-            } else {
-                state.store.find_user_by_username(&login).await?
-            };
-
-            (Some(found.ok_or_else(|| ApiError::not_found("no such user"))?.id), None)
-        }
+        (None, None, Some(login)) => match forge_identity::accounts::find_by_login(&state.store, login).await? {
+            Some(u) => (Some(u.id), None),
+            None => return Err(ApiError::not_found("no such user")),
+        },
         _ => return Err(ApiError::bad_request("user_id, login or group_id required")),
     };
 
@@ -745,8 +739,12 @@ pub async fn remove_member(
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct EffectiveQuery {
-    #[schemars(with = "String")]
-    pub user_id: UserId,
+    #[serde(default)]
+    #[schemars(with = "Option<String>")]
+    pub user_id: Option<UserId>,
+    /// Username or email (alternative to `user_id`).
+    #[serde(default)]
+    pub login: Option<String>,
     /// `<kind>:<id>` from the assignable scopes.
     pub scope: String,
 }
@@ -780,29 +778,31 @@ pub struct Effective {
 /// `GET /access/effective`: which actions `user_id` holds over `scope` and
 /// everything beneath it, judged by the same policies as real requests (as
 /// if signed in with MFA, so step-up is not shown as a denial), and the
-/// assignments that reach it. Needs
-/// `user.manage` on the scope, or asking about oneself.
+/// assignments that reach it. Needs `user.manage` on the scope, or asking
+/// about oneself. The user is named by id or by login; an unknown login
+/// answers `404` only after that check, so it reveals nothing.
 pub async fn effective(
     State(state): State<AccessState>,
     caller: Caller,
     Query(q): Query<EffectiveQuery>,
 ) -> ApiResult<Json<Effective>> {
     let scope = parse_scope(&q.scope)?;
-
-    if q.user_id != caller.session.user.id {
+    let target = forge_identity::accounts::named_user(&state.store, q.user_id, q.login.as_deref()).await?;
+    if target != Some(caller.session.user.id) {
         caller.authorize(Action::UserManage, scope.clone()).await?;
     }
 
+    let user_id = target.ok_or_else(|| ApiError::not_found("no such user"))?;
     let resolved = state.resolver.resolve(&scope).await?;
     let requests: Vec<AccessRequest> = Action::ALL
         .iter()
-        .map(|a| AccessRequest::new(Principal::User(q.user_id), *a, scope.clone(), AuthzContext { mfa: true }))
+        .map(|a| AccessRequest::new(Principal::User(user_id), *a, scope.clone(), AuthzContext { mfa: true }))
         .collect();
     let allowed = state.authz.holds_over(&requests).await;
     let actions = Action::ALL.iter().zip(allowed).map(|(a, ok)| EffectiveAction { action: *a, allowed: ok }).collect();
 
     // Assignments whose scope is the target or one of its ancestors.
-    let groups = state.policy.groups_of(q.user_id);
+    let groups = state.policy.groups_of(user_id);
     let group_names: std::collections::HashMap<GroupId, String> =
         state.store.list_groups().await?.into_iter().map(|g| (g.id, g.name)).collect();
     let now = state.clock.now();
@@ -814,7 +814,7 @@ pub async fn effective(
         }
 
         let via = match (a.user_id, a.group_id) {
-            (Some(u), _) if u == q.user_id => "direct",
+            (Some(u), _) if u == user_id => "direct",
             (_, Some(g)) if groups.contains(&g) => "group",
             _ => continue,
         };
@@ -835,5 +835,5 @@ pub async fn effective(
         });
     }
 
-    Ok(Json(Effective { user_id: q.user_id, scope, actions, sources }))
+    Ok(Json(Effective { user_id, scope, actions, sources }))
 }

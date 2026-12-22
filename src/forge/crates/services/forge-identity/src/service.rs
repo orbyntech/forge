@@ -376,12 +376,7 @@ impl IdentityService {
 
     /// Finds a user by username, or by email when `login` contains `@`.
     async fn find_by_login(&self, login: &str) -> Result<Option<User>, IdentityError> {
-        let login = login.trim();
-        Ok(if login.contains('@') {
-            self.users.find_user_by_email(login).await?
-        } else {
-            self.users.find_user_by_username(login).await?
-        })
+        Ok(crate::accounts::find_by_login(self.users.as_ref(), login).await?)
     }
 
     // ------------------------------------------------------------ login

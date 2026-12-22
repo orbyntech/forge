@@ -48,9 +48,9 @@ export function Team() {
         info={
           <>
             <p>
-              <b>Members</b> sign in with a password or single sign-on. A <b>role</b> grants a set of actions on a scope and everything below it.
+              <b>Members</b> sign in with a password or single sign-on; service accounts are listed too and use API tokens only. A <b>role</b> grants a set of actions on a scope and everything below it.
             </p>
-            <p>Built-in roles are granted from Members; custom roles and groups live under Access. Every change is checked by Cedar on the server and audited.</p>
+            <p>Built-in roles are granted from Members and shown, read-only, under Access next to custom roles and groups. Every change is checked by Cedar on the server and audited.</p>
           </>
         }
         actions={

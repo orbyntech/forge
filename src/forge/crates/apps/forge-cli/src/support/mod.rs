@@ -3,6 +3,7 @@
 //! bodies, waiting for jobs, the container flags and the WebSocket client.
 
 pub(crate) mod bodies;
+mod confirm_delete;
 pub(crate) mod container;
 mod helpers;
 pub(crate) mod input;
@@ -12,6 +13,7 @@ pub(crate) mod resolve;
 pub(crate) mod tokens;
 mod ws;
 
+pub(crate) use confirm_delete::{DeletePrompt, confirm_delete};
 pub(crate) use helpers::*;
 pub(crate) use jobs::*;
 pub(crate) use ws::*;

@@ -50,7 +50,8 @@ pub enum ApiCmd {
         /// Send the body without checking it against the operation's schema.
         #[arg(long)]
         no_validate: bool,
-        /// Confirm a mutating call (required with --non-interactive).
+        /// Confirm a mutating call (required with --non-interactive). A
+        /// DELETE always asks you to type the path at the terminal instead.
         #[arg(long)]
         yes: bool,
     },
@@ -66,6 +67,8 @@ pub enum ApiCmd {
         /// Send the body without checking it against the operation's schema.
         #[arg(long)]
         no_validate: bool,
+        /// Confirm a mutating call (required with --non-interactive). A
+        /// DELETE always asks you to type the path at the terminal instead.
         #[arg(long)]
         yes: bool,
     },
@@ -155,7 +158,18 @@ fn referenced_schemas(doc: &Value, value: &Value) -> serde_json::Map<String, Val
     found
 }
 
-fn confirm_mutation(g: &Global, method: &str, what: &str, yes: bool) -> Result<()> {
+/// Asks before a request that changes state. A DELETE asks like every
+/// delete: the person retypes `path` at the terminal, which `--yes` cannot skip.
+fn confirm_mutation(g: &Global, method: &str, what: &str, path: &str, yes: bool) -> Result<()> {
+    if method == "DELETE" {
+        let question = format!("{method} {what} deletes on the server.");
+
+        return crate::support::confirm_delete(
+            g,
+            &crate::support::DeletePrompt { what: &question, expected: path, yes },
+        );
+    }
+
     if method == "GET" || yes {
         return Ok(());
     }
@@ -186,7 +200,7 @@ pub async fn run(g: &Global, cmd: ApiCmd) -> Result<()> {
                 return Err(CliError::usage("the path must start with / (e.g. /api/v1/servers)"));
             }
 
-            confirm_mutation(g, m.as_str(), &path, yes)?;
+            confirm_mutation(g, m.as_str(), &path, &path, yes)?;
             let body = read_body(body.as_deref())?;
             if let (Some(b), false) = (&body, no_validate)
                 && let Ok(doc) = api.get("/api/openapi.json").await
@@ -301,7 +315,7 @@ pub async fn run(g: &Global, cmd: ApiCmd) -> Result<()> {
                         path = format!("{path}?{}", q.join("&"));
                     }
 
-                    confirm_mutation(g, m, &format!("{operation} ({path})"), yes)?;
+                    confirm_mutation(g, m, &format!("{operation} ({path})"), &path, yes)?;
                     let body = read_body(body.as_deref())?;
                     if let (Some(b), false) = (&body, no_validate) {
                         crate::schemacheck::validate(&doc, m, p, b)?;

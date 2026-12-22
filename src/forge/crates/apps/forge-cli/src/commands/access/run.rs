@@ -2,12 +2,13 @@
 
 use clap::Subcommand;
 use reqwest::Method;
-use serde_json::json;
+use serde::Serialize;
+use serde_json::Value;
 
-use crate::commands::users::user_id;
 use crate::error::Result;
 use crate::out::{self};
-use crate::support::confirm;
+use crate::support::lookup::looks_like_id;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::lookup::*;
@@ -23,7 +24,8 @@ pub enum AccessCmd {
     Grant {
         /// Username, email or id.
         user: String,
-        /// platform_admin, workspace_admin, operator, developer, dba, auditor or customer.
+        /// platform_admin, workspace_admin, operator, developer, dba, auditor or viewer
+        /// (`customer`, its stored id, works too).
         role: String,
         /// `platform:root`, `workspace:<id>`, `tenant:<id>`, `cluster:<id|name>` or `environment:<id>`.
         scope: String,
@@ -33,7 +35,8 @@ pub enum AccessCmd {
     /// Remove a role binding by id.
     Revoke {
         binding: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Every action an access profile can hold, whether it needs MFA and which roles hold it.
@@ -59,6 +62,36 @@ pub enum AccessCmd {
     },
 }
 
+/// The stored id of a role name: `viewer` becomes `customer`, so servers
+/// that predate the alias accept it too. Anything else is sent as typed and
+/// the server rejects an unknown role.
+pub(crate) fn role_id(name: &str) -> String {
+    let name = name.trim();
+
+    name.parse::<forge_core::Role>().map_or_else(|_| name.to_owned(), |r| r.as_str().to_owned())
+}
+
+/// The body of `POST /api/v1/role-bindings`: the user by id or by login.
+#[derive(Debug, Serialize)]
+struct NewBinding<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    login: Option<&'a str>,
+    role: &'a str,
+    scope: &'a str,
+}
+
+/// The body that gives `user` (an id, a username or an email) `role` on
+/// `scope`. The server looks a login up, so a workspace admin, who may not
+/// list every account, can grant by name.
+pub(crate) fn grant_body(user: &str, role: &str, scope: &str) -> Result<Value> {
+    let by_id = looks_like_id(user);
+    let body = NewBinding { user_id: by_id.then_some(user), login: (!by_id).then_some(user), role, scope };
+
+    Ok(serde_json::to_value(body)?)
+}
+
 pub async fn access(g: &Global, cmd: AccessCmd) -> Result<()> {
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
@@ -82,7 +115,7 @@ pub async fn access(g: &Global, cmd: AccessCmd) -> Result<()> {
             Ok(())
         }
         AccessCmd::Grant { user, role, scope, yes } => {
-            let uid = user_id(&mut api, &user).await?;
+            let role = role_id(&role);
 
             let scope = match scope.split_once(':') {
                 Some(("cluster", c)) => format!("cluster:{}", cluster_id(&mut api, c).await?),
@@ -90,11 +123,14 @@ pub async fn access(g: &Global, cmd: AccessCmd) -> Result<()> {
             };
 
             confirm(g, yes, &format!("Give {user} the role {role} on {scope} at {}?", t.server))?;
-            let v = api.post("/api/v1/role-bindings", &json!({ "user_id": uid, "role": role, "scope": scope })).await?;
+            let v = api.post("/api/v1/role-bindings", &grant_body(&user, &role, &scope)?).await?;
             show(g, &v, None)
         }
         AccessCmd::Revoke { binding, yes } => {
-            confirm(g, yes, &format!("Remove role binding {binding}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Remove role binding {binding}?"), expected: &binding, yes },
+            )?;
             let v = api.call(Method::DELETE, &format!("/api/v1/role-bindings/{}", enc(&binding)), None).await?;
             show(g, &v, None)
         }

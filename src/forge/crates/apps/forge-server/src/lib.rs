@@ -75,6 +75,14 @@ pub const VERSION: &str = match option_env!("FORGE_BUILD_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+/// The Rust target triple this binary was built for (from the build
+/// script). Release asset names use [`update::target`], which can differ:
+/// a local glibc build still updates with the musl release.
+pub const BUILD_TARGET: &str = match option_env!("FORGE_BUILD_TARGET") {
+    Some(t) => t,
+    None => "unknown",
+};
+
 /// A running control plane.
 #[derive(Debug)]
 pub struct App {

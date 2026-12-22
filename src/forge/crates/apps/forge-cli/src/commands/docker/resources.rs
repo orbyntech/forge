@@ -66,7 +66,8 @@ pub enum ImageCmd {
         image: String,
         #[arg(long)]
         force: bool,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Remove dangling images (`--all`: every unused image).
@@ -74,7 +75,8 @@ pub enum ImageCmd {
         node: String,
         #[arg(long)]
         all: bool,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -118,13 +120,15 @@ pub enum VolumeCmd {
         name: String,
         #[arg(long)]
         force: bool,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Remove unused volumes and their data.
     Prune {
         node: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -156,7 +160,8 @@ pub enum NetworkCmd {
     Remove {
         node: String,
         network: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Attach a container to a network.
@@ -172,7 +177,8 @@ pub enum NetworkCmd {
     /// Remove unused networks.
     Prune {
         node: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }

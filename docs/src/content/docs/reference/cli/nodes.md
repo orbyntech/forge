@@ -616,12 +616,14 @@ Exit codes:
 Revokes the node's agent certificate, so the agent is refused on its next
 request and must be enrolled again. Needs `server.manage` on the node
 (**Operator** or higher); audited as `server.revoke`, including refused
-attempts. The CLI asks you to type `yes` unless you pass `--yes`.
+attempts. Before it runs, it asks you to type the node's host name; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
+The CLI sends the host name you typed to the server as its confirmation.
 
 **Synopsis**
 
 ```text
-forge nodes revoke [--code <CODE>] [--yes] <NODE>
+forge nodes revoke [--code <CODE>] <NODE>
 ```
 
 **Arguments and flags**
@@ -630,15 +632,14 @@ forge nodes revoke [--code <CODE>] [--yes] <NODE>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node to revoke | `web-01` |
 | `--code <CODE>` | string (6 digits) | none | no | A one-time code from your authenticator app. Without it, the CLI asks for one on a terminal when the server requires MFA and you have enrolled an authenticator; otherwise it sends no code | `--code <one-time-code>` |
-| `--yes` | flag | off | no | Skips the confirmation prompt. Required with `--non-interactive` or when stdin is not a terminal | `--yes` |
 
-The server asks for two confirmations, and the CLI sends both after you
-confirm: the node's host name, and the one-time code when one is needed.
+The server asks for two confirmations, and the CLI sends both: the host
+name you typed, and the one-time code when one is needed.
 
 :::caution
 Revoking cuts the node off for good: to use it again, enroll it again with a
-new token. In scripts that run where MFA is required, pass `--code`; without
-a terminal the CLI cannot ask for it. Where MFA is required and you have
+new token. Revoking needs a person at a terminal: a script
+cannot confirm it. Use the console instead, or ask a person to run it. Where MFA is required and you have
 no authenticator, the server refuses the revoke: set up an authenticator
 app first.
 :::
@@ -646,11 +647,11 @@ app first.
 **Examples**
 
 ```sh
-# Revoke a node after a confirmation prompt (and a code prompt when MFA is required)
+# Revoke a node; type its host name when asked (and a code when MFA is required)
 forge nodes revoke <node>
 
-# Revoke a node without prompts, with a fresh one-time code
-forge nodes revoke <node> --code <one-time-code> --yes
+# Revoke a node with a fresh one-time code; you still type the host name
+forge nodes revoke <node> --code <one-time-code>
 ```
 
 **Output**
@@ -668,10 +669,10 @@ and `-o json` prints a null result. Not captured on a live system.
 Exit codes:
 
 - `0`: the node is revoked.
-- `1`: you did not type `yes` at the prompt (`cancelled`), or too many code
-  attempts (`throttled`; try again in 15 minutes).
-- `2`: no `--yes` in non-interactive use, a typed code that is not 6 digits,
-  or an ambiguous name.
+- `1`: the host name you typed did not match (`cancelled`), or too many
+  code attempts (`throttled`; try again in 15 minutes).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`), a typed
+  code that is not 6 digits, or an ambiguous name.
 - `3`: not signed in.
 - `4`: you lack `server.manage`, or the code is wrong or missing ("a valid
   authenticator code is required to revoke or remove a node").
@@ -692,13 +693,14 @@ grants, tunnels, saved logins, SSH and Docker settings, metrics history,
 alarms, its DNS name, tags and access assignments scoped to the node. Queued
 jobs for the node are cancelled. The machine itself is not touched. Needs
 `server.manage` on the node (**Operator** or higher); audited as
-`server.remove`, including refused attempts. The CLI asks you to type `yes`
-unless you pass `--yes`.
+`server.remove`, including refused attempts. Before it runs, it asks you to type the node's host name; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
+The CLI sends the host name you typed to the server as its confirmation.
 
 **Synopsis**
 
 ```text
-forge nodes remove [--code <CODE>] [--yes] <NODE>
+forge nodes remove [--code <CODE>] <NODE>
 ```
 
 **Arguments and flags**
@@ -707,10 +709,9 @@ forge nodes remove [--code <CODE>] [--yes] <NODE>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node to remove | `web-01` |
 | `--code <CODE>` | string (6 digits) | none | no | A one-time code from your authenticator app. Without it, the CLI asks for one on a terminal when the server requires MFA and you have enrolled an authenticator; otherwise it sends no code | `--code <one-time-code>` |
-| `--yes` | flag | off | no | Skips the confirmation prompt. Required with `--non-interactive` or when stdin is not a terminal | `--yes` |
 
 The server asks for the same two confirmations as
-[`forge nodes revoke`](#forge-nodes-revoke): the node's host name, and the
+[`forge nodes revoke`](#forge-nodes-revoke): the host name you typed, and the
 one-time code when one is needed. You don't need to revoke the node first.
 
 :::caution
@@ -729,11 +730,11 @@ name and no history.
 **Examples**
 
 ```sh
-# Remove a node after a confirmation prompt (and a code prompt when MFA is required)
+# Remove a node; type its host name when asked (and a code when MFA is required)
 forge nodes remove <node>
 
-# Remove a node without prompts, with a fresh one-time code
-forge nodes remove <node> --code <one-time-code> --yes
+# Remove a node with a fresh one-time code; you still type the host name
+forge nodes remove <node> --code <one-time-code>
 ```
 
 **Output**
@@ -754,10 +755,10 @@ and host name. Not captured on a live system.
 Exit codes:
 
 - `0`: the node is removed.
-- `1`: you did not type `yes` at the prompt (`cancelled`), or too many code
-  attempts (`throttled`; try again in 15 minutes).
-- `2`: no `--yes` in non-interactive use, a typed code that is not 6 digits,
-  or an ambiguous name.
+- `1`: the host name you typed did not match (`cancelled`), or too many
+  code attempts (`throttled`; try again in 15 minutes).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`), a typed
+  code that is not 6 digits, or an ambiguous name.
 - `3`: not signed in.
 - `4`: you lack `server.manage`, or the code is wrong or missing ("a valid
   authenticator code is required to revoke or remove a node").
@@ -926,13 +927,14 @@ Revokes an unused enrollment token, so it can no longer enroll a node. An
 installer that is running with it fails at the enroll step. Uses
 `DELETE /api/v1/enrollment-tokens/{id}`. Needs `server.enroll` on the
 token's scope, the permission that created it (**Operator** or higher).
-Asks for confirmation unless you pass `--yes`. Audited as
+Before it runs, it asks you to type the id or prefix exactly as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Audited as
 `server.enrollment_token.revoke` with the token id.
 
 **Synopsis**
 
 ```text
-forge nodes enroll-token revoke [--yes] <ID>
+forge nodes enroll-token revoke <ID>
 ```
 
 **Arguments and flags**
@@ -940,16 +942,12 @@ forge nodes enroll-token revoke [--yes] <ID>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | token id, or a prefix of it | — | yes | The token to revoke, as [`forge nodes enroll-token list`](#forge-nodes-enroll-token-list) shows it. A prefix must match exactly one unused token; a value that matches none is sent as given, so the server says whether it is unknown, used or expired | `Xq3v` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 **Examples**
 
 ```sh
-# Revoke a token by a prefix of its id
+# Revoke a token by a prefix of its id; type `Xq3v` when asked
 forge nodes enroll-token revoke Xq3v
-# Revoke every unused token created for one host name, without prompts
-forge -o json nodes enroll-token list | jq -r '.result[] | select(.hostname == "<node-name>") | .id' \
-  | xargs -n1 forge nodes enroll-token revoke --yes
 ```
 
 **Output**
@@ -957,15 +955,18 @@ forge -o json nodes enroll-token list | jq -r '.result[] | select(.hostname == "
 Shape from the server's schema; not captured on a live system.
 
 ```text
-$ forge nodes enroll-token revoke Xq3v --yes
+$ forge nodes enroll-token revoke Xq3v
+Revoke enrollment token Xq3vR8kTn2Lw on https://forge.example.com?
+Type `Xq3v` to confirm: Xq3v
 revoked  Xq3vR8kTn2Lw
 ```
 
 Exit codes:
 
 - `0`: the token was revoked.
-- `1`: you answered something other than `yes` at the prompt (`cancelled`).
-- `2`: the prefix matches more than one unused token (`ambiguous`), or no `--yes` in non-interactive use.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: the prefix matches more than one unused token (`ambiguous`), or no
+  terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: you lack `server.enroll` on the token's scope.
 - `6`: no such token in your workspace.

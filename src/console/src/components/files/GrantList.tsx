@@ -5,6 +5,7 @@ import { useState } from "react";
 import { type FileGrant, type GrantChanges, type IssuedGrant, type SftpInfo, grantKeys, resetGrantPassword, revokeGrant, updateGrant, useFileRoots, useSftpInfo } from "../../api/files";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Confirm, CopyValue, Field, Input, Modal, RowMenu, Select, Skeleton, Table, Td, bytes, time } from "../ui";
+import { PrincipalName } from "../PrincipalName";
 
 /** Expiry choices. "never" is offered only when the administrator allows it. */
 export const EXPIRY = [
@@ -175,8 +176,14 @@ export function GrantList({ grants, showNode, rootLabel, onChanged }: { grants: 
             <Td className="text-muted">{permissions(g)}</Td>
             <Td className="text-muted">
               <div>{time(g.created_at)}</div>
-              <div className="text-2xs text-faint">by {g.created_by}</div>
-              {g.owner && g.owner !== g.created_by && <div className="text-2xs text-faint">owner {g.owner}</div>}
+              <div className="truncate text-2xs text-faint">
+                by <PrincipalName value={g.created_by} />
+              </div>
+              {g.owner && g.owner !== g.created_by && (
+                <div className="truncate text-2xs text-faint">
+                  owner <PrincipalName value={g.owner} />
+                </div>
+              )}
             </Td>
             <Td>
               {g.never_expires ? (

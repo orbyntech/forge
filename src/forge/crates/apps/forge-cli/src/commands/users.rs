@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::api::Api;
 use crate::error::Result;
 use crate::out::{self};
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::input::*;
@@ -50,14 +50,16 @@ pub enum UsersCmd {
     Delete {
         /// The user (id, username or email).
         user: String,
-        /// Do not ask first (required with --non-interactive).
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
-    /// Remove all passkeys of a user (lost device). Needs MFA.
+    /// Remove all passkeys of a user (lost device). Needs MFA, and the
+    /// user's name typed at the terminal.
     ResetPasskeys {
         user: String,
-        #[arg(long)]
+        /// Accepted and ignored: removing passkeys always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -109,13 +111,23 @@ pub async fn users(g: &Global, cmd: UsersCmd) -> Result<()> {
         }
         UsersCmd::Delete { user, yes } => {
             let id = user_id(&mut api, &user).await?;
-            confirm(g, yes, &format!("Delete the account {user} on {}?", t.server))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Delete the account {user} on {}?", t.server), expected: &user, yes },
+            )?;
             api.call(Method::DELETE, &format!("/api/v1/users/{}", enc(&id)), None).await?;
             show(g, &serde_json::to_value(Deleted { deleted: &id, user: &user })?, None)
         }
         UsersCmd::ResetPasskeys { user, yes } => {
             let id = user_id(&mut api, &user).await?;
-            confirm(g, yes, &format!("Remove every passkey of {user}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Remove every passkey of {user} on {}?", t.server),
+                    expected: &user,
+                    yes,
+                },
+            )?;
             let v = api.call(Method::DELETE, &format!("/api/v1/users/{id}/passkeys"), None).await?;
             show(g, &v, None)
         }

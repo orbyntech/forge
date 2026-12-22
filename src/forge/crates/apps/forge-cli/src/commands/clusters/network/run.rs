@@ -14,8 +14,8 @@ use super::spec::{SetArgs, merged_spec, parse_endpoint};
 use super::views::{FabricInput, FabricSaved};
 use crate::error::{CliError, Exit, Result};
 use crate::out;
-use crate::support::confirm;
 use crate::support::lookup::{cluster_id, enc, node_id};
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 pub async fn run(g: &Global, cmd: NetworkCmd) -> Result<()> {
@@ -142,14 +142,11 @@ pub async fn run(g: &Global, cmd: NetworkCmd) -> Result<()> {
         }
         NetworkCmd::Remove { cluster, yes } => {
             let id = cluster_id(&mut api, &cluster).await?;
-            confirm(
-                g,
-                yes,
-                &format!(
-                    "Remove the network of cluster {cluster} ({})? Containers on it lose their cluster addresses.",
-                    t.server
-                ),
-            )?;
+            let what = format!(
+                "Remove the network of cluster {cluster} ({})? Containers on it lose their cluster addresses.",
+                t.server
+            );
+            confirm_delete(g, &DeletePrompt { what: &what, expected: &cluster, yes })?;
             let raw = api.call(Method::DELETE, &format!("/api/v1/clusters/{}/fabric", enc(&id)), None).await?;
             out::result(g.output, &raw, None);
 

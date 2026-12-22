@@ -2410,6 +2410,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-deploy-log"
+version = "0.0.4"
+dependencies = [
+ "forge-core",
+ "forge-store",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-dns"
 version = "0.0.4"
 dependencies = [
@@ -2725,6 +2737,7 @@ dependencies = [
  "forge-authz",
  "forge-catalog",
  "forge-core",
+ "forge-deploy-log",
  "forge-docker",
  "forge-file-gateway",
  "forge-files",

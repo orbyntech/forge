@@ -120,7 +120,7 @@ An example session on a new host:
 | `--admin-username` | string | `admin` | No | Sign-in name of the first platform administrator. First install only | `--admin-username <admin-name>` |
 | `--admin-email` | string | none | No | Email of the first administrator. You can add it later in the console. First install only | `--admin-email <admin-email>` |
 | `--public-address` | URL (origin) | none | No | Address people use when Forge is published on a domain through an ingress, for example `https://forge.example.com`. Stored as the runtime [public address](/docs/reference/configuration/#public-address) with `forge-server public-address set`, on a first install and on an upgrade; links in alerts use it, and `--public-url` stays the direct address. Refused (the installer stops) when it has a path, query or user name | `--public-address https://forge.example.com` |
-| `--trusted-proxies` | comma-separated IPs or CIDRs | none (`[]`) | No | Reverse proxies, such as the ingress edge nodes, whose `X-Forwarded-For` and `X-Forwarded-Proto` Forge trusts. Written to `[security] trusted_proxies`. First install only: edit `forge.toml` on an existing install | `--trusted-proxies 192.0.2.20,192.0.2.21` |
+| `--trusted-proxies` | comma-separated IPs or CIDRs | `127.0.0.1` with an `https://` `--public-url` (a TLS proxy on this machine); otherwise none (`[]`) | No | Reverse proxies, such as the ingress edge nodes, whose `X-Forwarded-For` and `X-Forwarded-Proto` Forge trusts. Written to `[security] trusted_proxies`. Pass it to name remote edges instead of `127.0.0.1`. First install only: edit `forge.toml` on an existing install | `--trusted-proxies 192.0.2.20,192.0.2.21` |
 | `--agent-host` | host name or IP | the host part of `--public-url` | No | Name or IP in install commands requested on the pinned address. Sets `agent_public_url = "https://<agent-host>:3843"` and is the first entry of `agent_hostnames`. Ignored without `--public-url`. First install only | `--agent-host <forge-ip>` |
 | `--prefix` | directory | `/opt/forge` | No | Where the binaries and agent binaries go. Also where the installer looks for an existing version. Use the same value on every run | `--prefix /srv/forge` |
 | `--environment` | `production`, `staging`, `development` or `test` | not written, so the server uses `production` | No | Sets the top-level `environment` key in `forge.toml`. Applied on every run where you pass it, including upgrades | `--environment staging` |
@@ -325,7 +325,8 @@ agent_dist_dir = "/opt/forge/dist"
 ```
 
 With `--public-url https://<forge-host>`, it adds `public_url` and
-`agent_public_url`:
+`agent_public_url`, and trusts a proxy on this machine unless you pass
+`--trusted-proxies`:
 
 ```toml
 # Orbyn Forge control plane (written by install.sh; see forge.toml.example).
@@ -347,6 +348,8 @@ enabled = true
 require_mfa = false
 # Elevated API tokens (for CI) skip the MFA prompt when true.
 allow_elevated_tokens = false
+# Reverse proxies (ingress edges) whose X-Forwarded-For/-Proto are trusted.
+trusted_proxies = ["127.0.0.1"]
 ```
 
 `allow_elevated_tokens` follows `--allow-elevated-tokens` or its default.
@@ -618,7 +621,7 @@ Get-Help .\install.ps1
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `-PublicUrl` | string (URL) | none: not pinned | No | Pins the console address (`public_url`). Without it the console answers on any name or IP of the machine. Refused for `0.0.0.0` and non-URLs. An `https://` URL also sets `cookie_secure = true`. First install only | `-PublicUrl https://<forge-host>` |
+| `-PublicUrl` | string (URL) | none: not pinned | No | Pins the console address (`public_url`). Without it the console answers on any name or IP of the machine. Refused for `0.0.0.0` and non-URLs. An `https://` URL also sets `cookie_secure = true` and `[security] trusted_proxies = ["127.0.0.1"]`, for a TLS proxy on the machine (edit the file to name remote edges instead). First install only | `-PublicUrl https://<forge-host>` |
 | `-AdminUsername` | string | `admin` | No | Sign-in name of the first platform administrator. First install only | `-AdminUsername <admin-name>` |
 | `-AdminEmail` | string | none | No | Email of the first administrator. First install only | `-AdminEmail <admin-email>` |
 | `-DbUrl` | string | none (SQLite) | No | PostgreSQL server without database name and password. Password in `FORGE_DATABASE_PASSWORD`, stored in `db-password` next to `forge.toml` (SYSTEM and Administrators only). First install only | `-DbUrl postgres://forge@db1:5432` |

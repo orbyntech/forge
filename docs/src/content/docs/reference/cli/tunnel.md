@@ -505,6 +505,8 @@ Exit code `2` when no target or several are named, `4` without
 
 Revokes a grant. Tunnels that were opened through it close within seconds.
 Needs `access.manage`; audited as `network.tunnel.grant.revoke`.
+Before it runs, it asks you to type the grant id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -517,19 +519,20 @@ forge tunnel grants revoke [OPTIONS] <ID>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | grant id | — | yes | From `forge tunnel grants list` | `01900000-0000-7000-8000-000000000041` |
-| `--yes` | flag | off | no | Do not ask first. Required with `--non-interactive` or without a terminal; the tunnels opened through the grant close | `--yes` |
 
 **Examples**
 
 ```sh
-# Revoke a grant without prompting
-forge tunnel grants revoke <grant-id> --yes
+# Revoke a grant; type its id when asked
+forge tunnel grants revoke <grant-id>
 ```
 
 **Output**
 
 ```text
-$ forge tunnel grants revoke 01900000-0000-7000-8000-000000000041 --yes
+$ forge tunnel grants revoke 01900000-0000-7000-8000-000000000041
+Revoke tunnel grant 01900000-0000-7000-8000-000000000041? Tunnels opened through it close
+Type `01900000-0000-7000-8000-000000000041` to confirm: 01900000-0000-7000-8000-000000000041
 {
   "revoked": "01900000-0000-7000-8000-000000000041"
 }

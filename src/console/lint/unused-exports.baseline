@@ -150,7 +150,6 @@ src/api/server.ts serverKeys
 src/api/silences.ts normSilence
 src/api/silences.ts silenceKeys
 src/api/stacks.ts PreviewNode
-src/api/stacks.ts ServiceState
 src/api/stacks.ts Severity
 src/api/stacks.ts StackKind
 src/api/stacks.ts StackNodeStatus
@@ -267,7 +266,6 @@ src/components/TagEditor.tsx TagChips
 src/components/TreeMultiSelect.tsx TreeLeaf
 src/components/TreeMultiSelect.tsx TreeSection
 src/components/TreeMultiSelect.tsx emptyTreeSelection
-src/components/TreeMultiSelect.tsx treeRules
 src/components/access/AddPopover.tsx AddOption
 src/components/access/AddPopover.tsx TAG_CLASS
 src/components/access/AddPopover.tsx TagState

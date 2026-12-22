@@ -33,7 +33,8 @@ pub use forge_sdk::release::{
     DEFAULT_FEED, RELEASE_PUBLIC_KEY, compare_release, is_prerelease, parse_sums, verify_signature,
 };
 
-/// The Rust target this binary was built for (release asset names).
+/// The release platform this server downloads updates for (release asset
+/// names). [`crate::BUILD_TARGET`] is the triple it was actually built for.
 #[must_use]
 pub fn target() -> &'static str {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {

@@ -5,12 +5,12 @@ use forge_api_types::access::{Duplicate, NewProfile, Publish};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::{group_id, profile_id, scope, show};
+use super::{group_id, profile_id, scope, show, user_key};
 use crate::Global;
 use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 
 #[derive(Subcommand, Debug)]
 pub enum ProfilesCmd {
@@ -86,7 +86,8 @@ pub enum AssignmentsCmd {
     Remove {
         /// Assignment id.
         assignment: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -200,17 +201,18 @@ pub async fn assignments(g: &Global, api: &mut Api, cmd: AssignmentsCmd) -> Resu
 
             if group {
                 body["group_id"] = json!(group_id(api, &user).await?);
-            } else if crate::support::lookup::looks_like_id(&user) {
-                body["user_id"] = json!(user);
             } else {
-                body["login"] = json!(user);
+                body[user_key(&user)] = json!(user);
             }
 
             let v = api.post("/api/v1/access/assignments", &body).await?;
             show(g, &v, None)
         }
         AssignmentsCmd::Remove { assignment, yes } => {
-            confirm(g, yes, &format!("Remove assignment {assignment}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Remove assignment {assignment}?"), expected: &assignment, yes },
+            )?;
             let v = api.call(Method::DELETE, &format!("/api/v1/access/assignments/{}", enc(&assignment)), None).await?;
             show(g, &v, None)
         }

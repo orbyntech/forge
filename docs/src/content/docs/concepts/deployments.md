@@ -49,6 +49,35 @@ object. The service still appears on its environment's page, and the
 **Deploy** action on the service page still deploys the service's current
 definition in place.
 
+### Every deploy in one feed
+
+A release rollout is not the only way a service changes. **Deploy** on a
+service page (or `forge services deploy`), a deploy on one node, a services
+file apply or scale (`forge services apply` and `scale`), an environment
+promote or redeploy, a deploy webhook, a stack deploy or stack document apply
+(`forge stacks apply`) and a tag watch's redeploy only start jobs on the
+nodes. Forge records each of them as a **deploy run**: what was deployed,
+what started it (`manual`, `webhook`, `stack` or `tag_watch`), as whom, and
+the jobs it started. A services file apply records one run per service it
+deploys; a scale down, which deploys nothing, records none. A release
+rollout's `source` is `release`. On a Docker Swarm cluster, a stack deploy
+(`POST /stacks/{id}/deploy` or `/swarm/deploy`) is a `stack` run, and a
+service's deploy or rollback from its **Swarm** tab (`POST
+/services/{id}/swarm`) is a `manual` run; scale, restart and remove deploy
+nothing and record none. App Store installs are not in the feed.
+
+The deployments feed and its counts (the **Deploys today** figure on
+**Overview**, the **Recent deployments** card, a project's and an
+environment's deploy history, `forge deployments`) read rollouts and runs
+together. A run stores no state of its own: its status is read from its jobs
+each time the feed is read. It is `running` while a job is queued or
+running, then `failed`, `aborted` (a job was cancelled) or `succeeded`. Nothing
+has to follow the jobs, and the status cannot fall behind them.
+
+Select a deploy in the feed to watch it: a rollout opens its steps and
+events; any other deploy shows its trigger, its target, who it ran as, and
+each job's steps and output live, one tab per node.
+
 ## Slots
 
 To start a new release without stopping the old one, a node runs two copies

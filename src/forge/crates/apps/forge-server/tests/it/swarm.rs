@@ -227,3 +227,64 @@ async fn converting_addresses_and_swarm_objects_are_checked() {
     let (s, _) = op.post(&objects, json!({"kind": "secret", "name": "db", "value": "x"})).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
+
+/// A Swarm service's deploy and rollback from the Swarm tab are manual runs
+/// in the deployments feed (D-286); a restart is not a deploy. The jobs
+/// fail here (no real manager answers); the runs are recorded all the same.
+#[tokio::test]
+async fn swarm_service_deploys_and_rollbacks_are_in_the_deployments_feed() {
+    use forge_core::model::{AgentStatus, NodeRole};
+    use forge_core::swarm::{MemberRole, MemberState, SwarmMember, SwarmRepository};
+
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, swarm) = admin.post("/api/v1/clusters", json!({"name": "swarm-eu", "mode": "swarm"})).await;
+    let (_, shop) = admin.post("/api/v1/projects", json!({"name": "shop"})).await;
+    let (_, env) = admin
+        .post("/api/v1/environments", json!({"name": "prod", "cluster_id": swarm["id"], "project_id": shop["id"]}))
+        .await;
+    let (s, web) = admin
+        .post(
+            "/api/v1/services",
+            json!({"environment_id": env["id"], "name": "web", "runtime": "container", "image": "nginx:1.27"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{web}");
+    let id = web["id"].as_str().unwrap();
+
+    // A joined manager, recorded as a real join would leave it.
+    let n = crate::api_authz::nodes::test_node(&h, "lab-a", NodeRole::Worker, AgentStatus::Offline);
+    let store = &h.app.state.store;
+    forge_core::ports::ServerRepository::create_server(store, &n).await.unwrap();
+    let member = SwarmMember {
+        server_id: n.id,
+        cluster_id: swarm["id"].as_str().unwrap().parse().unwrap(),
+        node_id: "x".into(),
+        role: MemberRole::Manager,
+        advertise_addr: String::new(),
+        manager_addr: String::new(),
+        state: MemberState::Joined,
+        error: String::new(),
+        updated_at: forge_core::Timestamp(0),
+    };
+    store.put_member(&member).await.unwrap();
+
+    let path = format!("/api/v1/services/{id}/swarm");
+    let mut jobs = Vec::new();
+
+    for kind in ["deploy", "restart", "rollback"] {
+        let (s, job) = admin.post(&path, json!({"kind": kind})).await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{kind}: {job}");
+        jobs.push(job["id"].clone());
+    }
+
+    let (_, feed) = admin.get("/api/v1/deployments").await;
+    let runs: Vec<&Value> = feed.as_array().unwrap().iter().filter(|r| r["service_id"] == id).collect();
+    assert_eq!(runs.len(), 2, "deploy and rollback, not restart: {feed}");
+    assert!(runs.iter().all(|r| r["source"] == "manual"), "{feed}");
+    let mut recorded: Vec<Value> = runs.iter().map(|r| r["jobs"][0].clone()).collect();
+    recorded.sort_by_key(ToString::to_string);
+    let mut expected = vec![jobs[0].clone(), jobs[2].clone()];
+    expected.sort_by_key(ToString::to_string);
+    assert_eq!(recorded, expected, "{feed}");
+}

@@ -2,30 +2,32 @@
 
 use forge_core::Principal;
 use forge_core::model::SessionKind;
+use forge_core::webhooks::Webhook;
 use forge_identity::AuthenticatedSession;
 
 use super::Caller;
 use crate::error::ApiError;
 use crate::state::AppState;
 
-/// A caller for a webhook delivery (D-159): the webhook's creator, never
-/// MFA-verified (MFA-guarded actions are refused), audited as the webhook.
-/// `None` when the creator is gone or disabled.
-async fn webhook_caller(
-    state: &AppState,
-    creator: &Principal,
-    webhook: forge_core::WebhookId,
-) -> Result<Option<Caller>, ApiError> {
+/// A caller for a webhook delivery (D-159): the webhook's service account
+/// when it names one (`run_as`), else its creator; never MFA-verified
+/// (MFA-guarded actions are refused), audited as the webhook. `None` when
+/// that user is gone or disabled.
+async fn webhook_caller(state: &AppState, webhook: &Webhook) -> Result<Option<Caller>, ApiError> {
     use forge_core::ports::UserRepository;
-    let Principal::User(user_id) = creator;
-    let Ok(user) = state.store.get_user(*user_id).await else { return Ok(None) };
+    let Principal::User(creator) = &webhook.created_by;
+    let Ok(user) = state.store.get_user(webhook.run_as.unwrap_or(*creator)).await else { return Ok(None) };
     if user.disabled {
         return Ok(None);
     }
 
+    // A service account acts; the audit still names who answers for it.
+    let created_by = webhook.run_as.map(|_| &webhook.created_by);
+    let via = serde_json::json!({ "webhook": webhook.id, "created_by": created_by });
+
     let now = state.clock.now();
     let session = forge_core::model::Session {
-        id_hash: format!("webhook:{webhook}"),
+        id_hash: format!("webhook:{}", webhook.id),
         user_id: user.id,
         kind: SessionKind::Bearer,
         csrf_hash: None,
@@ -40,7 +42,7 @@ async fn webhook_caller(
         sign_in: super::SignIn::Session(session.id_hash.clone()),
         session: AuthenticatedSession { user, session, connection: None },
         state: state.clone(),
-        via: Some(serde_json::json!({ "webhook": webhook })),
+        via: Some(via),
         factor_verified: false,
         elevated_token: false,
         ceiling: None,
@@ -56,14 +58,9 @@ async fn webhook_caller(
 pub struct WebhookCallers(AppState);
 
 impl WebhookCallers {
-    /// The caller for a delivery to `webhook`, made by `creator`; see
-    /// [`webhook_caller`].
-    pub(crate) async fn get(
-        &self,
-        creator: &Principal,
-        webhook: forge_core::WebhookId,
-    ) -> Result<Option<Caller>, ApiError> {
-        webhook_caller(&self.0, creator, webhook).await
+    /// The caller for a delivery to `webhook`; see [`webhook_caller`].
+    pub(crate) async fn get(&self, webhook: &Webhook) -> Result<Option<Caller>, ApiError> {
+        webhook_caller(&self.0, webhook).await
     }
 }
 

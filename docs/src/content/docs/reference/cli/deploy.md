@@ -46,7 +46,7 @@ placeholders.
 | [`forge deploy abort`](#forge-deploy-abort) | Stops a deployment |
 | [`forge deploy approve`](#forge-deploy-approve) | Lets a deployment that waits for an approval go on |
 | [`forge deploy reject`](#forge-deploy-reject) | Stops a deployment that waits for an approval |
-| [`forge deployments list`](#forge-deployments-list) | The workspace's deployments of every service, newest first |
+| [`forge deployments list`](#forge-deployments-list) | Every deploy of the workspace's services and stacks, newest first |
 | [`forge deployments stats`](#forge-deployments-stats) | Deployments, failures and rollbacks per hour or day |
 
 Exit codes follow the [common exit codes](/docs/reference/cli/#exit-codes):
@@ -78,6 +78,7 @@ of the [deployment object](/docs/reference/rest-api/#releases-and-deployments).
 | `STRATEGY` | `strategy` | `rolling`, `recreate`, `blue-green`, `canary` or `manual` |
 | `STATE` | `state` | `pending`, `running`, `paused`, `awaiting_approval`, `succeeded`, `failed`, `aborted` or `rolled_back` |
 | `STEP` | `step` | Steps of the plan done |
+| `ERROR` | `error` | Why the deployment failed; `-` when none |
 | `ERROR` | `error` | Why it failed |
 
 ### forge deploy validate
@@ -178,9 +179,14 @@ Deployment <deployment-id>
 · route traffic: <node-1> slot b 10%, <node-1> slot a 90%
 · canary at 10%: 412 requests, 0 errors, p95 87 ms
 · release 8 is live
-ID               RELEASE  STATE      ERROR
-<deployment-id>  8        succeeded  -
+ID               RELEASE  FROM  KIND  STRATEGY  STATE      STEP  ERROR
+<deployment-id>  8        -     -     -         succeeded  -     -
 ```
+
+The final row uses the [deployment table](#deployment-table) columns, but
+`--wait` fills in only `ID`, `RELEASE`, `STATE` and `ERROR`; the other
+columns print `-`. Use [`forge deploy status`](#forge-deploy-status) for the
+full row.
 
 Exit `7` means the service already has a deployment running.
 
@@ -432,9 +438,11 @@ To start or steer one rollout, use `forge deploy`.
 
 ### forge deployments list
 
-Lists the deployments of every service you can `view`, newest first. A
-deployment of a deleted service stays in the list, without a name; it needs
-`view` on the workspace.
+Lists every deploy of the services and stacks you can `view`, newest first:
+release rollouts and manual, webhook, stack and tag-watch deploys (the
+`SOURCE` column). A stack deploy needs `view` on the stack's environment. A
+deploy of a deleted service or stack stays in the list, without a name, until
+its record goes with it; it needs `view` on the workspace.
 
 **Synopsis**
 
@@ -473,10 +481,10 @@ forge -o json deployments list --project <project-id> --all | jq -r '.result[] |
 **Output**
 
 ```text
-ID                                    SERVICE  RELEASE  STATUS       KIND      BY                                         CREATED (UTC)
-01900000-0000-7000-8000-000000000031  shop     7        succeeded    apply     user:01900000-0000-7000-8000-000000000003  2026-11-16 10:31
-01900000-0000-7000-8000-000000000030  api      12       rolled_back  apply     user:01900000-0000-7000-8000-000000000003  2026-11-16 09:02
-01900000-0000-7000-8000-000000000029  shop     6        succeeded    rollback  user:01900000-0000-7000-8000-000000000003  2026-11-15 17:44
+ID                                    TARGET      SOURCE   RELEASE  STATUS       KIND      BY                                         CREATED (UTC)
+01900000-0000-7000-8000-000000000032  stack web   webhook  -        running      -         user:01900000-0000-7000-8000-000000000003  2026-11-16 11:05
+01900000-0000-7000-8000-000000000031  shop        release  7        succeeded    apply     user:01900000-0000-7000-8000-000000000003  2026-11-16 10:31
+01900000-0000-7000-8000-000000000030  api         manual   -        failed       -         user:01900000-0000-7000-8000-000000000003  2026-11-16 09:02
 ```
 
 With `-o json`, `result` is an array of feed rows:
@@ -489,12 +497,16 @@ With `-o json`, `result` is an array of feed rows:
       "environment_id": "<environment-id>",
       "finished_at": 1794590721000,
       "id": "01900000-0000-7000-8000-000000000031",
+      "jobs": [],
       "kind": "apply",
       "principal": "user:01900000-0000-7000-8000-000000000003",
       "project_id": "<project-id>",
       "release": 7,
       "service_id": "<service-id>",
       "service_name": "shop",
+      "source": "release",
+      "stack_id": null,
+      "stack_name": null,
       "status": "succeeded"
     }
   ],
@@ -504,11 +516,14 @@ With `-o json`, `result` is an array of feed rows:
 
 | Field | Description |
 | --- | --- |
-| `status` | `pending`, `running`, `paused`, `awaiting_approval`, `succeeded`, `failed`, `aborted` or `rolled_back` |
-| `kind` | `apply`, `rollback` or `auto_rollback` |
-| `release` | The release number rolled out |
-| `principal` | Who started it, `user:<id>` |
-| `service_name`, `environment_id`, `project_id` | Where the service lives; `null` once the service is deleted |
+| `source` | `release`, `manual`, `webhook`, `stack` or `tag_watch` |
+| `status` | `pending`, `running`, `paused`, `awaiting_approval`, `succeeded`, `failed`, `aborted` or `rolled_back`. For any source but `release`, read from the deploy's jobs |
+| `kind` | `apply`, `rollback` or `auto_rollback`; `null` unless `source` is `release` |
+| `release` | The release number rolled out; `null` unless `source` is `release` |
+| `jobs` | The job ids a non-release deploy submitted |
+| `principal` | Who it ran as, `user:<id>` |
+| `service_id`, `stack_id` | The service or the stack deployed; the other is `null` |
+| `service_name`, `stack_name`, `environment_id`, `project_id` | Where the service or stack lives; `null` once it is deleted |
 | `created_at`, `finished_at` | Epoch milliseconds; `finished_at` is `null` while it runs |
 
 Shape from the server's schema; not captured on a live system.
