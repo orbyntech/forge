@@ -475,7 +475,7 @@ What each removal does:
 | `403` `step_up_required` when creating, publishing, assigning or adding a member | These need an MFA-verified session | Step up with your authenticator code or passkey (`forge auth step-up` in the CLI), then try again |
 | `403` `escalation` when assigning | The profile holds an action you don't hold at that scope | Ask someone who holds it there, or assign a narrower profile |
 | `403` `escalation` when adding a group member | The group holds actions you don't hold at one of its scopes; the message names the scope and the actions | Ask someone who holds them there to add the member |
-| `forge access groups add-member` or `forge access effective` fails with `403` for an **Admin** | The CLI looks the person up in the user list, which needs `user.manage` on the platform | Add the member in the console, or ask a platform admin |
+| `forge access groups add-member` or `remove-member` fails with `403` for an **Admin** | These commands look the person up in the user list, which needs `user.manage` on the platform (`forge access grant`, `effective` and `assignments add` send the name to the server instead) | Add the member in the console, or ask a platform admin |
 | `400` "give a group_id or a user, not both" | The request named a group and a user | Send one of `group_id`, `user_id` or `login` |
 | `409` "a group named … exists" | Group names are unique, ignoring case | Choose another name |
 | `409` `escalation` when publishing | The new revision adds an action you lack at a scope where the profile is assigned | Run it with `--dry-run` to see the `blocked` scopes |

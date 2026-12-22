@@ -74,6 +74,36 @@ describe("buildControllers", () => {
     expect(r.unset.map((c) => c.key)).toEqual(["c1"]);
   });
 
+  it("lists a node with Nginx and no route as an empty single node", () => {
+    const r = buildControllers([cluster("c1")], [profile(["A"])], [onNodes("s1", "Z")], host, ["Z", "N"]);
+
+    expect(r.nodes.map((n) => n.key)).toEqual(["node:Z", "node:N"]);
+    expect(r.nodes[1]?.sites).toEqual([]);
+    expect(r.nodes[1]?.name).toBe("host-N");
+    expect(r.count).toBe(3);
+  });
+
+  it("counts Nginx on a cluster edge once, even with no route of its own", () => {
+    const r = buildControllers([cluster("c1")], [profile(["A", "B"])], [], host, ["A", "B"]);
+
+    expect(r.count).toBe(1);
+    expect(r.nodes).toEqual([]);
+    expect(resolveSelection(r.all, "node:A")?.ctl.key).toBe("c1");
+  });
+
+  it("names the cluster of an empty Nginx node whose cluster has no ingress", () => {
+    const r = buildControllers([cluster("c1")], [profile([], ["N"])], [], host, ["N"]);
+
+    expect(r.nodes.map((n) => n.key)).toEqual(["node:N"]);
+    expect(r.nodes[0]?.memberOf).toEqual({ id: "c1", name: "c1" });
+  });
+
+  it("waits for every profile before adding empty Nginx nodes", () => {
+    const r = buildControllers([cluster("c1")], [{ isLoading: true }], [], host, ["A"]);
+
+    expect(r.nodes).toEqual([]);
+  });
+
   it("copes with missing profiles and placements", () => {
     const broken = { ...onNodes("s1", "A"), config: { ...onNodes("s1", "A").config, placement: { kind: "nodes" } as unknown as Placement } };
     const r = buildControllers([cluster("c1"), cluster("c2")], [{ isLoading: true }], [broken], host);

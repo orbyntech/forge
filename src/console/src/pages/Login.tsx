@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Fingerprint, Hexagon, KeyRound, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { Fingerprint, KeyRound, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { ApiError, get, post } from "../api/client";
 import { useVersion } from "../api/hooks";
 import { keys } from "../api/keys";
+import { ForgeMark } from "../components/ForgeMark";
 import { Button, Field, Input } from "../components/ui";
 import { solveLoginChallenge } from "../lib/pow";
 import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
@@ -19,7 +20,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
         <div className="card" style={{ width: "100%" }}>
           <div className="brand" style={{ padding: "0 0 20px", position: "static", background: "none", backdropFilter: "none" }}>
             <div className="logo" aria-hidden>
-              <Hexagon className="i" />
+              <ForgeMark />
             </div>
             <div>
               Orbyn Forge

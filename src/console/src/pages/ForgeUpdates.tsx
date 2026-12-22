@@ -159,7 +159,14 @@ export function ForgeUpdates() {
               <dl className="grid grid-cols-1 gap-x-6 px-4 py-2 text-sm-dense sm:grid-cols-2">
                 <Line k="Running">
                   <span className="font-mono text-2xs tabular-nums">{current || "—"}</span>
-                  {s?.target && <span className="ml-1.5 font-mono text-2xs text-faint">{s.target}</span>}
+                  {s?.target && (
+                    <span
+                      className="ml-1.5 font-mono text-2xs text-faint select-all"
+                      title={s.asset_target && s.asset_target !== s.target ? `Built for ${s.target}; updates install the ${s.asset_target} release build` : `Built for ${s.target}`}
+                    >
+                      {s.target}
+                    </span>
+                  )}
                 </Line>
                 <Line k="Latest">
                   {s?.latest ? (
@@ -253,7 +260,7 @@ export function ForgeUpdates() {
                     <ol className="list-decimal space-y-0.5 pl-4 text-muted">
                       <li>
                         <span className="font-mono text-2xs">forge-server</span> and <span className="font-mono text-2xs">forge-plugin-runner</span> on this host
-                        {s?.target ? ` (${s.target})` : ""}; a few seconds offline.
+                        {s?.asset_target ? ` (the ${s.asset_target} build)` : ""}; a few seconds offline.
                       </li>
                       <li>Agent binaries served to nodes you add or update afterwards.</li>
                       {follow ? (

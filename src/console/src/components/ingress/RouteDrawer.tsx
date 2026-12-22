@@ -33,7 +33,7 @@ import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Drawer, Input, Select } from "../ui";
 import { Hint, InfoTip } from "../ui/forge";
-import { type EndpointForm, type FormRule, blankSpec, formFromSite, formProblems, isProxyKind, lines, newKey, toBody, useTargetContext } from "./endpointForm";
+import { type EndpointForm, type FormRule, blankSpec, formFromSite, formProblems, hstsSwitch, isProxyKind, lines, newKey, toBody, useTargetContext } from "./endpointForm";
 import { appPort } from "./TargetEditor";
 
 /** The editable part of one path card, whether it is the default route or a path rule. */
@@ -123,6 +123,7 @@ export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; 
   const name = site ? site.name : slugFromDomain(f.spec.domains[0] ?? "");
   const problems = [...formProblems(f), ...(!site && !NAME_RE.test(name) ? ["The first hostname must start with a letter (it names the endpoint)."] : [])];
   const cards = [-1, ...f.rules.map((_, i) => i)];
+  const hsts = hstsSwitch(f.spec);
   const set = (i: number, p: CardPatch) => setF((cur) => patchCard(cur, i, p));
 
   const pickTarget = (t: Target, v: string): Target => {
@@ -470,17 +471,22 @@ export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; 
 
       <div className="flabel mb mt">Site options</div>
       <div className="chips mb">
-        {(
-          [
-            ["compress", "gzip responses", !!f.spec.gzip, () => setF((c) => ({ ...c, spec: { ...c.spec, gzip: c.spec.gzip ? undefined : { level: 5, types: [] } } }))],
-            ["HSTS", "Tell browsers to use HTTPS only", f.spec.hsts !== false, () => setF((c) => ({ ...c, spec: { ...c.spec, hsts: c.spec.hsts === false } }))],
-          ] as const
-        ).map(([label, tip, on, toggle]) => (
-          <button key={label} type="button" className={`chip ${on ? "on" : ""}`} aria-pressed={on} title={tip} onClick={toggle}>
-            <Check className="i" />
-            {label}
-          </button>
-        ))}
+        <button type="button" className={`chip ${f.spec.gzip ? "on" : ""}`} aria-pressed={!!f.spec.gzip} title="gzip responses" onClick={() => setF((c) => ({ ...c, spec: { ...c.spec, gzip: c.spec.gzip ? undefined : { level: 5, types: [] } } }))}>
+          <Check className="i" />
+          compress
+        </button>
+        <button
+          type="button"
+          className={`chip ${hsts.on ? "on" : ""}`}
+          aria-pressed={hsts.on}
+          disabled={hsts.disabled}
+          title={hsts.hint ?? "Tell browsers to use HTTPS only (Strict-Transport-Security)"}
+          onClick={() => setF((c) => ({ ...c, spec: { ...c.spec, hsts: c.spec.hsts === false } }))}
+        >
+          <Check className="i" />
+          HSTS
+        </button>
+        {hsts.hint && <span className="xs faint" style={{ alignSelf: "center" }}>{hsts.hint}</span>}
       </div>
       <div className="grid g2">
         <div className="field">

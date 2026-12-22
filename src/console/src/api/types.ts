@@ -21,6 +21,8 @@ export interface User {
   created_at: number;
   /** Last sign-in or request (epoch ms); absent or null when never seen or on older servers. */
   last_active?: number | null;
+  /** `GET /users` only: a person, or a service account (signs in with API tokens). Absent on older servers and in `/me`. */
+  kind?: "person" | "service";
 }
 
 export interface RoleBinding {

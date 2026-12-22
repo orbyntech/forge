@@ -84,3 +84,33 @@ export function uptime(s: number) {
   const m = Math.floor((s % 3600) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
 }
+
+/** State names whose readable label is not just the words of the value. */
+const STATE_LABELS: Record<string, string> = {
+  awaiting_approval: "awaiting approval",
+  rolled_back: "rolled back",
+  not_deployed: "not deployed",
+  "not-deployed": "not deployed",
+  "node-offline": "node offline",
+};
+
+/**
+ * A state or status value as people read it, in the lowercase the chips use:
+ * `awaiting_approval` → `awaiting approval`. One map for every state chip
+ * (deployments, jobs, stacks); unknown values get their underscores as spaces.
+ */
+export function stateLabel(value: string | null | undefined): string {
+  const v = String(value ?? "").trim();
+  if (!v) return "unknown";
+  return STATE_LABELS[v] ?? v.replace(/_+/g, " ");
+}
+
+/**
+ * Time since `startedAt` (epoch ms) as `up 4h 12m`, computed when shown so it
+ * stays right; null when the start is unknown or in the future.
+ */
+export function upFor(startedAt: number | null | undefined, now = Date.now()): string | null {
+  if (!startedAt || !Number.isFinite(startedAt) || startedAt > now + 60_000) return null;
+  const s = Math.max(0, Math.floor((now - startedAt) / 1000));
+  return s < 60 ? `up ${s}s` : `up ${uptime(s)}`;
+}

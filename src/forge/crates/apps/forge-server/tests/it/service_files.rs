@@ -180,3 +180,45 @@ async fn refusals_name_the_key_and_too_few_nodes_are_refused() {
     assert!(s.is_client_error(), "{r}");
     assert!(r.to_string().contains("3 nodes wanted, 1 eligible"), "{r}");
 }
+
+/// A service made in the console, edited in its YAML tab: changing one
+/// variable plans only `environment variables`, not the defaults the
+/// console-made spec leaves out (orchestration, restart, runtime).
+#[tokio::test]
+async fn a_console_service_edited_as_a_file_lists_only_what_changed() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let ns = environment(&admin).await;
+    node(&h, &ns, "lab-a").await;
+
+    let (s, svc) = admin
+        .post(
+            "/api/v1/services",
+            json!({
+                "environment_id": ns["id"], "name": "api", "runtime": "container", "image": "nginx:1.27",
+                "restart": false, "ports": ["8080:80"],
+                "env": [{ "key": "MODE", "value": "one", "secret": false }, { "key": "KEEP", "value": "x", "secret": false }],
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{svc}");
+    let id = svc["id"].as_str().unwrap();
+
+    let (s, exported) = admin.get(&format!("/api/v1/services/{id}/export")).await;
+    assert_eq!(s, StatusCode::OK, "{exported}");
+    let yaml = exported["yaml"].as_str().unwrap();
+    let plan = |file: String| {
+        let admin = &admin;
+        let env = ns["id"].clone();
+        async move { admin.post("/api/v1/services/plan", json!({ "environment_id": env, "file": file })).await }
+    };
+
+    let (s, same) = plan(yaml.to_owned()).await;
+    assert_eq!(s, StatusCode::OK, "{same}");
+    assert_eq!(same["changes"][0]["fields"], json!([]), "{same}\n{yaml}");
+
+    assert!(yaml.contains("one"), "{yaml}");
+    let (s, one) = plan(yaml.replacen("one", "two", 1)).await;
+    assert_eq!(s, StatusCode::OK, "{one}");
+    assert_eq!(one["changes"][0]["fields"], json!(["environment variables"]), "{one}\n{yaml}");
+}

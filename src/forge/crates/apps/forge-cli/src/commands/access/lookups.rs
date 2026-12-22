@@ -1,4 +1,5 @@
-//! Shared helpers: printing a result and resolving profile names and scopes.
+//! Shared helpers: printing a result, naming users and resolving profile
+//! names and scopes.
 
 use serde_json::Value;
 
@@ -6,11 +7,19 @@ use crate::Global;
 use crate::api::Api;
 use crate::error::Result;
 use crate::out::{self, Col};
-use crate::support::lookup::cluster_id;
+use crate::support::lookup::{cluster_id, looks_like_id};
 
 pub(super) fn show(g: &Global, v: &Value, cols: Option<&[Col]>) -> Result<()> {
     out::result(g.output, v, cols);
     Ok(())
+}
+
+/// The field a request names `user` in: `user_id` for an id, else `login`
+/// (a username or an email), which the server looks up. Looking the name up
+/// in `GET /users` instead would need `user.manage` on the platform, which a
+/// workspace admin does not hold.
+pub(super) fn user_key(user: &str) -> &'static str {
+    if looks_like_id(user) { "user_id" } else { "login" }
 }
 
 /// A profile id, or a profile name looked up in the list.

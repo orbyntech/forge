@@ -78,7 +78,8 @@ $ forge -o json system update
     },
     "message": null,
     "state": "idle",
-    "target": "x86_64-unknown-linux-musl"
+    "target": "x86_64-unknown-linux-musl",
+    "asset_target": "x86_64-unknown-linux-musl"
   },
   "schema": "forge.cli/v1"
 }
@@ -94,7 +95,8 @@ $ forge -o json system update
 | `message` | What the update is doing, or why it failed |
 | `enabled` | Whether the server checks the feed on its own (`[update] enabled`) |
 | `can_update` | Whether you hold `system.update` and may install it |
-| `target` | The server's build target, which picks the release files |
+| `target` | The target triple the running server was built for (a local glibc build says `x86_64-unknown-linux-gnu`) |
+| `asset_target` | The release platform whose files an update downloads (release builds use musl). Older servers leave it out; there `target` meant this |
 
 Exit codes:
 

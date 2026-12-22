@@ -148,7 +148,8 @@ The person sees one folder per shared root, such as `/node` or `/Vendor-Drop`.
 
 ## See all access
 
-**SFTP access** (a tile on **Applications**) lists every access you may see,
+**SFTP access** (a tile on **Applications**, or **Admin → Tunnels & SFTP →
+SFTP access**) lists every access you may see,
 on every node: name, node, folders, permissions, who created it and when,
 expiry, last use, bytes transferred and status (**active**, **expired** or
 **revoked**). Use the search box and the node and status filters to narrow

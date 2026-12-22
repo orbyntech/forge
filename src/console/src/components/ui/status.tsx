@@ -1,6 +1,8 @@
 import * as RadixTooltip from "@radix-ui/react-tooltip";
 import { type ReactNode } from "react";
 
+import { stateLabel } from "../../lib/format";
+
 const tone: Record<string, Tone> = {
   online: "ok",
   succeeded: "ok",
@@ -62,7 +64,7 @@ export function Status({ value }: { value: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-xs font-medium ${toneClass[t]}`}>
       <span aria-hidden className={`size-1.5 rounded-full bg-current ${value === "running" ? "animate-pulse" : ""}`} />
-      {value}
+      {stateLabel(value)}
     </span>
   );
 }

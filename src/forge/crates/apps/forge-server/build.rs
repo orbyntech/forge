@@ -49,6 +49,13 @@ fn mime(path: &str) -> &'static str {
 }
 
 fn main() {
+    // The target triple this binary is built for, as the console reports it
+    // (`x86_64-unknown-linux-gnu` for a glibc build, not the release's musl).
+    // Cargo always sets TARGET for build scripts.
+    if let Ok(target) = std::env::var("TARGET") {
+        println!("cargo:rustc-env=FORGE_BUILD_TARGET={target}");
+    }
+
     println!("cargo:rerun-if-env-changed=FORGE_UI_DIST");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let dist =

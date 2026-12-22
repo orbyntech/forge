@@ -49,9 +49,12 @@ Forge keeps the file's encoding, line endings, owner and permissions, so a
 service that reads the file sees no change other than yours.
 
 If someone changed the file since you opened it, Forge does not overwrite
-it. The editor shows the file as it is now on the left and your edit on the
-right. Merge your changes on the right and select **Save merged version**,
-or select **Discard mine and reload**.
+it. In a wide panel the editor shows the file as it is now on the left and
+your edit on the right; merge your changes on the right. In a narrow panel
+it shows one inline diff instead: red lines are only in the file now, green
+lines only in your edit, and you edit the merged text in place. The note
+above the editor says which layout you see. Then select **Save merged
+version**, or select **Discard mine and reload**.
 
 ![The file editor's conflict view after a save that clashed with a newer version of the file](../../../assets/screenshots/manage-files-merge-view.webp)
 

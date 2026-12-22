@@ -161,10 +161,9 @@ pub async fn get_suffix(
     caller: Caller,
     crate::auth::Ws(ws): crate::auth::Ws,
 ) -> ApiResult<Json<Value>> {
-    // Any role in the workspace: every local name a member sees ends in it.
-    if !forge_identity::console_access::is_member(&*state.bindings, &*state.resolver, caller.session.user.id, ws)
-        .await?
-    {
+    // Any role or profile in the workspace: every local name such a user
+    // sees ends in it.
+    if !state.reach.reaches(caller.session.user.id, ws).await? {
         caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
     }
 

@@ -148,7 +148,9 @@ see what Forge stores after a change.
 3. Edit the text. Syntax errors are marked on their line as you type.
 4. Select **Plan**. Each service shows a badge (`create`, `update`, `move`,
    `remove` or `unchanged`), its nodes, and what it changes, adds or takes
-   off.
+   off. Only real changes are listed: Forge compares the file with the
+   service as the same file would store it, so defaults a service made in
+   the console leaves out (orchestration, restart policy) do not show up.
 5. Select **Apply**. A toast says how many jobs started.
 
 The **YAML** tab never removes other services of the same file: it applies

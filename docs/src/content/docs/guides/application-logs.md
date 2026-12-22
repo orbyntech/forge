@@ -969,7 +969,9 @@ for every format's answer.
    Tick a project or an environment to select all its services, or tick
    single services. For a service that runs on two or more nodes, expand it
    and tick single nodes to see only what those nodes sent. Ticking a whole
-   service also shows its events whose node is unknown. The search box at
+   service also shows its events whose node is unknown. Each project and
+   environment shows how many services it holds (`1 service`), and each
+   service how many nodes it runs on (`2 nodes`). The search box at
    the top filters projects, environments, services and node names. Use the arrow keys to move, Space to tick, and Right or Left to
    expand or collapse.
 3. Narrow the stream with the second filter row:

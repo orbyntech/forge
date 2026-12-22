@@ -5,7 +5,7 @@ use forge_api_types::access::NewGroup;
 use reqwest::Method;
 use serde_json::Value;
 
-use super::{group_id, scope, show};
+use super::{group_id, scope, show, user_key};
 use crate::Global;
 use crate::api::Api;
 use crate::error::Result;
@@ -107,10 +107,15 @@ pub(super) fn group_body(name: String, description: String) -> Result<Value> {
     Ok(serde_json::to_value(NewGroup { name, description })?)
 }
 
+/// The `GET /api/v1/access/effective` path for `user` (an id, a username or
+/// an email) at `scope`.
+pub(super) fn effective_path(user: &str, scope: &str) -> String {
+    format!("/api/v1/access/effective?{}={}&scope={}", user_key(user), enc(user), enc(scope))
+}
+
 pub async fn effective(g: &Global, api: &mut Api, user: &str, s: String, allowed: bool) -> Result<()> {
-    let uid = crate::commands::users::user_id(api, user).await?;
     let s = scope(api, s).await?;
-    let mut v = api.get(&format!("/api/v1/access/effective?user_id={}&scope={}", enc(&uid), enc(&s))).await?;
+    let mut v = api.get(&effective_path(user, &s)).await?;
     if allowed && let Some(list) = v["actions"].as_array_mut() {
         list.retain(|a| a["allowed"] == true);
     }

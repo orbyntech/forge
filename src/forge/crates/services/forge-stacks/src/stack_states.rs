@@ -21,9 +21,14 @@ pub struct StatePorts<'a> {
 /// last deploy and stays.
 const PUSHED: &[&str] = &["service", "state", "health", "number", "mesh_ip"];
 
+/// Fields the last `compose ps` read that describe the state it saw
+/// (Docker's `status` text, the start time). A push that changes the state
+/// drops them rather than keep "Up 2 seconds" on an exited container.
+const READ_WITH_STATE: &[&str] = &["status", "started_at"];
+
 /// The stored rows updated with pushed ones, matched by container name.
 /// Containers the push no longer lists are gone and dropped; new ones are
-/// added.
+/// added. A row whose state changes loses its [`READ_WITH_STATE`] fields.
 #[must_use]
 pub fn merge_rows(stored: &Value, pushed: &[Value]) -> Value {
     let old: HashMap<&str, &Value> =
@@ -33,6 +38,14 @@ pub fn merge_rows(stored: &Value, pushed: &[Value]) -> Value {
     for p in pushed {
         let Some(name) = p["name"].as_str() else { continue };
         let mut row = old.get(name).map_or_else(|| json!({ "name": name }), |r| (*r).clone());
+
+        if row.get("state") != p.get("state")
+            && let Some(fields) = row.as_object_mut()
+        {
+            for k in READ_WITH_STATE {
+                fields.remove(*k);
+            }
+        }
 
         for k in PUSHED {
             row[*k] = p.get(*k).cloned().unwrap_or(Value::Null);
@@ -117,5 +130,22 @@ mod tests {
         assert_eq!(rows[0]["mesh_ip"], "10.64.12.4");
         assert_eq!(rows[1]["name"], "p-api-3");
         assert!(rows.iter().all(|r| r["name"] != "p-api-2"));
+    }
+
+    #[test]
+    fn a_state_change_drops_the_status_read_with_the_old_state() {
+        let stored = json!([
+            { "name": "p-api-1", "state": "running", "status": "Up 2 seconds", "started_at": 1_000 },
+            { "name": "p-db-1", "state": "running", "status": "Up 2 seconds", "started_at": 2_000 },
+        ]);
+        let pushed = vec![
+            json!({ "name": "p-api-1", "service": "api", "state": "exited" }),
+            json!({ "name": "p-db-1", "service": "db", "state": "running" }),
+        ];
+        let m = merge_rows(&stored, &pushed);
+
+        assert_eq!(m[0]["state"], "exited");
+        assert!(m[0].get("status").is_none() && m[0].get("started_at").is_none(), "{m}");
+        assert_eq!(m[1]["started_at"], 2_000);
     }
 }

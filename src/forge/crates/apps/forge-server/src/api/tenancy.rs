@@ -443,16 +443,9 @@ pub async fn create_binding(
 
     let user = match (req.user_id, req.email.as_deref()) {
         (Some(id), _) => state.store.get_user(id).await?,
-        (None, Some(login)) => {
-            let login = login.trim();
-            let found = if login.contains('@') {
-                state.store.find_user_by_email(login).await?
-            } else {
-                state.store.find_user_by_username(login).await?
-            };
-
-            found.ok_or_else(|| ApiError::not_found("no user with that username or email"))?
-        }
+        (None, Some(login)) => forge_identity::accounts::find_by_login(&state.store, login)
+            .await?
+            .ok_or_else(|| ApiError::not_found("no user with that username or email"))?,
         _ => return Err(ApiError::bad_request("user_id, username or email required")),
     };
 

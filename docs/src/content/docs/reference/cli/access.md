@@ -120,7 +120,7 @@ forge access grant [OPTIONS] <USER> <ROLE> <SCOPE>
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<user>` | username, email or id | — | yes | The user who gets the role. A name must match exactly one account | `alice` |
+| `<user>` | username, email or id | — | yes | The user who gets the role. The server looks a username or email up, so an **Admin** of the workspace can grant by name without reading the platform's user list | `alice` |
 | `<role>` | enum: `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor`, `viewer` (stored as `customer`, which is accepted too) | — | yes | The role. See [Roles](/docs/concepts/authorization/#roles) for what each one can do | `operator` |
 | `<scope>` | string | — | yes | Where the role applies: `platform:root`, `workspace:<id>`, `tenant:<id>`, `cluster:<id or name>` or `environment:<id>`. Only a cluster takes a name; the CLI looks up its id | `cluster:prod-eu` |
 | `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
@@ -891,7 +891,7 @@ forge access effective [OPTIONS] <USER> <SCOPE>
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<user>` | username, email or id | — | yes | The user to check | `alice` |
+| `<user>` | username, email or id | — | yes | The user to check. The server looks a username or email up, so an **Admin** of the workspace can name the user | `alice` |
 | `<scope>` | `<kind>:<id>` | — | yes | `workspace:<id>`, `cluster:<id or name>`, `project:<id>`, `environment:<id>`, `server:<id>` or `service:<id>` | `service:<service-id>` |
 | `--allowed` | flag | off | no | List only the allowed actions | `--allowed` |
 

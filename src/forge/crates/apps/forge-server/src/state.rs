@@ -942,6 +942,12 @@ impl Services {
             },
         ));
         let deploy_log = forge_deploy_log::DeployLog::new(Arc::new(platform.store.clone()), platform.clock.clone());
+        let reach = Arc::new(forge_identity::console_access::WorkspaceReach {
+            bindings: Arc::new(platform.store.clone()),
+            permissions: Arc::new(platform.store.clone()),
+            resolver: Arc::new(platform.store.clone()),
+            clock: platform.clock.clone(),
+        });
         let nodes = crate::api::areas::NodesState::new(crate::api::areas::NodesArea {
             platform: platform.clone(),
             servers: Arc::new(platform.store.clone()),
@@ -961,8 +967,7 @@ impl Services {
             stacks: Arc::new(platform.store.clone()),
             job_records: Arc::new(platform.store.clone()),
             swarm_members: Arc::new(platform.store.clone()),
-            bindings: Arc::new(platform.store.clone()),
-            resolver: Arc::new(platform.store.clone()),
+            reach: reach.clone(),
             cluster_service: Arc::new(forge_nodes::clusters::Clusters {
                 clusters: Arc::new(platform.store.clone()),
                 cluster_profiles: Arc::new(platform.store.clone()),
@@ -1093,8 +1098,7 @@ impl Services {
                 platform.clock.clone(),
                 envelope.clone(),
             )),
-            bindings: Arc::new(platform.store.clone()),
-            resolver: Arc::new(platform.store.clone()),
+            reach,
             telemetry: telemetry.clone(),
             profiles: ingress_profiles,
             routing: ingress_routing,
@@ -1203,6 +1207,7 @@ impl Services {
                 bindings: Arc::new(platform.store.clone()),
                 api_keys: Arc::new(platform.store.clone()),
                 sessions: Arc::new(platform.store.clone()),
+                service_accounts: Arc::new(platform.store.clone()),
                 liveness: policy.clone(),
             },
             environments,

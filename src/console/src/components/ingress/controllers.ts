@@ -22,7 +22,11 @@ export interface ClusterCtl {
   pinned: Record<string, string[]>;
 }
 
-/** Nginx on one node that is not an edge of any cluster's ingress. */
+/**
+ * Nginx on one node that is not an edge of any cluster's ingress: a node that
+ * serves node-placed routes, or one with Nginx installed and no route yet (an
+ * empty entry, so its first route can be added from the page).
+ */
 interface NodeCtl {
   key: string;
   kind: "node";
@@ -49,7 +53,7 @@ interface Controllers {
   all: Controller[];
   /** Clusters with an ingress (or whose profile is still loading or failed to load). */
   clusters: ClusterCtl[];
-  /** Nodes serving node-placed routes that are no cluster's edge. */
+  /** Nodes serving node-placed routes, or with Nginx installed, that are no cluster's edge. */
   nodes: NodeCtl[];
   /** Clusters whose profile loaded and has no ingress: not an Nginx installation yet. */
   unset: ClusterCtl[];
@@ -68,8 +72,11 @@ const nodeIdsOf = (s: Site): string[] => (s.config.placement.kind === "nodes" ? 
  * that is an edge of a cluster's ingress is part of that cluster's entry (its
  * node-placed routes are listed there, marked as pinned), and only other
  * nodes get a "single node" entry. `profiles[i]` belongs to `clusters[i]`.
+ * `nginxNodes` are the nodes with Nginx installed: those that are no edge and
+ * serve no route yet get an empty entry, once every profile has loaded (until
+ * then an edge could not be told apart from a single node).
  */
-export function buildControllers(clusters: Cluster[], profiles: (ProfileState | undefined)[], sites: Site[], host: (id: string) => string): Controllers {
+export function buildControllers(clusters: Cluster[], profiles: (ProfileState | undefined)[], sites: Site[], host: (id: string) => string, nginxNodes: string[] = []): Controllers {
   const ctls: ClusterCtl[] = clusters.map((c, i) => {
     const p = profiles[i];
     const edges = (p?.data?.profile?.ingress?.edges ?? []).map((e) => e.server_id).filter(Boolean);
@@ -117,6 +124,15 @@ export function buildControllers(clusters: Cluster[], profiles: (ProfileState | 
 
       if (!n.sites.includes(s)) n.sites.push(s);
       nodes.set(id, n);
+    }
+  }
+
+  // Nginx installed, no route yet and no cluster's edge: an empty entry, so the first route can be added.
+  const settled = clusters.every((_c, i) => !profiles[i]?.isLoading);
+
+  if (settled) {
+    for (const id of Array.isArray(nginxNodes) ? nginxNodes : []) {
+      if (id && !edgeOf.has(id) && !nodes.has(id)) nodes.set(id, { key: nodeKey(id), kind: "node", name: host(id), nodeId: id, sites: [] });
     }
   }
 
