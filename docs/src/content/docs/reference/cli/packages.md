@@ -308,7 +308,7 @@ the package is busy there; `9` server unreachable.
 
 **See also**: [`forge packages catalog`](#forge-packages-catalog),
 [`forge jobs`](/docs/reference/cli/jobs/),
-[Install a package](/docs/guides/app-store/#install-a-package).
+[Install a package](/docs/guides/app-store/#2-install-it).
 
 ### forge packages updates
 
@@ -399,7 +399,7 @@ Exit codes: `0` success; `3` not signed in; `9` server unreachable.
 
 **See also**: [`forge packages check`](#forge-packages-check),
 [`forge packages update`](#forge-packages-update),
-[Update a package](/docs/guides/app-store/#update-a-package).
+[Update a package](/docs/guides/app-store/#6-keep-it-updated).
 
 ### forge packages check
 
@@ -511,7 +511,7 @@ installed one, or the installation is busy; `9` server unreachable.
 **See also**: [`forge packages updates`](#forge-packages-updates),
 [`forge packages policy`](#forge-packages-policy),
 [`forge jobs wait`](/docs/reference/cli/jobs/#forge-jobs-wait),
-[Update a package](/docs/guides/app-store/#update-a-package).
+[Update a package](/docs/guides/app-store/#6-keep-it-updated).
 
 ### forge packages policy
 
@@ -557,7 +557,7 @@ invalid id; `3` not signed in; `4` permission denied; `5` MFA needed; `6` no
 such installation; `9` server unreachable.
 
 **See also**: [`forge packages updates`](#forge-packages-updates),
-[Update a package](/docs/guides/app-store/#update-a-package).
+[Update a package](/docs/guides/app-store/#6-keep-it-updated).
 
 ### forge packages action
 
