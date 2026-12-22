@@ -689,7 +689,7 @@ for the model.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/approvals` | authenticated, not a connector — your approvals, newest first, at most 200. `?status=<status>` filters; `?all=true` lists everyone's and needs `user.manage` on the workspace |
+| GET | `/approvals` | authenticated, not a connector — your approvals, pending ones first, then newest first, at most 200. `?status=<status>` filters in the query, so older pending requests are never cut off; `?all=true` lists everyone's and needs `user.manage` on the workspace |
 | GET | `/approvals/{id}` | the owner; anyone with `user.manage` on the workspace; or, through `forge_approval_status`, the connector connection that asked. Others get `404` |
 | POST | `/approvals/{id}/approve` | the owner, from a web session with CSRF; also an MFA-verified session when `mfa_required` is true and the server requires MFA. The connection must still be active, `[mcp] enabled` must still be true, and the connection's mode under the current `[mcp] max_mode` must still allow the tool. Runs the request once as you and returns the approval. Audited (`mcp.approval.decide`); every refusal is audited with outcome denied and the reason |
 | POST | `/approvals/{id}/deny` | the owner, from a web session with CSRF, an API key or a CLI bearer token (`forge approvals deny`); never a connector token. Nothing runs; returns the approval. Audited (`mcp.approval.decide`, outcome denied); refusals are audited the same way, with the reason |

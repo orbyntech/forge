@@ -43,9 +43,9 @@ reviewer signs it off (section 6).**
 | T2 | **Compromised client token** | Tokens stored hashed; short-lived access tokens; revoking a connection or client ends tokens and cancels pending approvals; approvals need the person's web session with CSRF, never a connector token | OAuth/refresh tests (MCP-02), approval tests (`connector tokens cannot decide`) | A stolen token acts until revoked, within mode and scope |
 | T3 | **Prompt injection** via file, log or app content the agent reads | Tool results are data; changes from untrusted content still pass mode, protected guard and approval; approval page shows arguments as data, escaped | Console escaping (MCP-05 AC-05.3 pending) | An injected agent in Auto mode can still change unprotected environments in scope. Mitigation is Ask mode or a narrow scope |
 | T4 | **Privileged but over-scoped human session**: an admin connects an agent and the agent inherits admin rights | Scope picker on consent; `max_mode`; protected environments never run directly; approval re-checks mode, scope and target at approve time (D-287, D-288) | scope tests; approve-time checks in `still_permitted` | Unscoped connections keep the person's full rights; that is the documented default |
-| T5 | **Cross-tenant / cross-resource access** | Cedar in every REST handler; scope IDs must belong to the person's workspace (`check_scope`); targets resolved from Forge's records, never from arguments | scope validation test; unknown stack queues | Tools with no target resolver are treated as Unknown, so a scoped connection cannot use them at all |
+| T5 | **Cross-tenant / cross-resource access** | Cedar in every REST handler; before a change is resolved or queued, the target's own read route is called with the agent's token, so a target the person cannot see is refused without revealing its environment; scope IDs must belong to the person's workspace (`check_scope`); targets resolved from Forge's records, never from arguments; scoped list results cut to the scope | scope validation test; `scoped_connections_reach_only_their_projects_and_environments` | The pre-check is read access; the change's own permission is checked by its handler when it runs |
 | T6 | **Registration abuse** (DCR floods, hostile metadata) | `registrations_per_hour`; global and per-user pending-consent caps (1000 / 10); CIMD fetch blocks local addresses unless `metadata_allow_local` | MCP-02 tests | Rate limits are per process, not distributed |
-| T7 | **Approval floods** | At most 10 pending per connection, checked and inserted in one transaction; 15-minute expiry; per-connection rate (60/min, burst 20) and 4 in flight; global 256 in flight; bounded bucket table (10,000) | `concurrent_requests_never_pass_the_pending_approval_cap` | PostgreSQL path tested in CI's PostgreSQL job once it runs |
+| T7 | **Approval floods** and **load from one agent** | At most 10 pending per connection, checked and inserted in one transaction; 15-minute expiry; per-connection rate (60/min, burst 20) and 4 in flight; global 256 in flight; bounded bucket table (10,000). The slot is taken before any lookup, record or audit write and held until the call is done; limit refusals are logged, not audited; a revoked connection cannot insert approvals | `concurrent_requests_never_pass_the_pending_approval_cap` | PostgreSQL path tested in CI's PostgreSQL job once it runs |
 | T8 | **Stale state**: target moves to production, mode lowered, scope shrunk after queuing | Approve re-reads connection, client, mode, scope and the target's environment; any change → `409`, nothing runs | Mode/revocation tests; `approving_refuses_a_target_that_left_the_scope_or_became_protected` (records changed directly: no API moves a stack) | See section 5 |
 | T9 | **Revocation races**: approve while the connection is revoked | Revocation cancels pending rows with a guarded update; approve claims with a guarded `pending → approved` update; only one wins | cancel/approve tests | Narrow window where approve passed `still_permitted` just before revocation; the claim still wins once |
 | T10 | **Restart / crash mid-run**, and retries running a change twice | Claim before run; sweep marks claims older than 10 minutes `unknown`, never replayed; operation keys deduplicate queued **and** direct runs (D-289, D-291) | `a_run_forge_never_finished_is_unknown_and_never_runs_again`, `a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice`, `an_operation_key_names_one_change_however_often_it_is_asked` | A change Forge started but never recorded must be checked by a person |
@@ -71,6 +71,20 @@ That matches the existing outage policy for console actions.
 - Bounded-state stress (AC-04.5) has unit-level bounds but no recorded
   stress baseline.
 - Limits are per process; several Forge processes multiply them.
+- **Protection race in auto mode:** the target is re-read after the change
+  is recorded and immediately before dispatch, so protection switched on,
+  a move or a scope change before that point stops the call. Protection
+  switched on during the dispatch itself is not seen: the REST handlers do
+  not re-check agent rules. Closing it fully needs the job-acceptance path
+  to carry the agent's expectation; not done. No concurrent test exists.
+- `forge_deploy_stack` without `revision` deploys the latest revision when
+  approved, which may differ from the latest when it was asked; bind an
+  explicit revision in the approval (follow-up).
+- Expired-approval sweeps run inside ordinary requests; moving them to a
+  background task is a follow-up.
+- Secrets in compose YAML or free-text files are not reliably redacted
+  (D-290); safe projections exist only for the tools listed in
+  `api/mcp/project.rs`.
 
 ## 6. Sign-off
 

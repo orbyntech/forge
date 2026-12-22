@@ -230,7 +230,7 @@ pub trait ClientMetadataSource: Send + Sync + std::fmt::Debug {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Queued {
     Created,
-    /// The connection already has this many pending approvals, or is gone.
+    /// The connection already has this many pending approvals, is revoked or is gone.
     Full,
     /// The connection used this operation key before: that approval.
     Existing(Box<Approval>),
@@ -256,8 +256,17 @@ pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
     /// check and the insert are atomic (D-287, D-289).
     async fn create_approval_capped(&self, approval: &Approval, cap: u64) -> DomainResult<Queued>;
     async fn get_approval(&self, id: &str) -> DomainResult<Option<Approval>>;
-    /// Newest first; one person's, or everyone's with `None`.
-    async fn list_approvals(&self, user: Option<UserId>, limit: u32) -> DomainResult<Vec<Approval>>;
+    /// One person's approvals, or everyone's with `None`, filtered by stored
+    /// `status` in the query. `Pending` and `Expired` both select stored
+    /// `pending` rows (expiry is derived when shown). Unfiltered, pending
+    /// rows come first, then newest first, so a waiting request is never
+    /// pushed out of the page by settled ones.
+    async fn list_approvals(
+        &self,
+        user: Option<UserId>,
+        status: Option<ApprovalStatus>,
+        limit: u32,
+    ) -> DomainResult<Vec<Approval>>;
     async fn count_pending(&self, connection_id: &str) -> DomainResult<u64>;
     /// Moves a pending, unexpired approval to `status` (single use): `false`
     /// when it was decided already or expired.

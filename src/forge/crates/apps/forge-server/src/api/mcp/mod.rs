@@ -16,6 +16,7 @@ use super::{connectors, openapi};
 mod approvals;
 mod catalog;
 mod changes;
+mod guard;
 mod limits;
 mod optional;
 mod policy;
@@ -25,6 +26,7 @@ mod reads;
 mod requests;
 mod results;
 mod rpc;
+mod scoped;
 mod transport;
 
 #[cfg(test)]

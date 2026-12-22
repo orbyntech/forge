@@ -83,7 +83,12 @@ impl ApprovalRepository for Store {
 
         // Writing the connection row first serialises racing inserts for it:
         // PostgreSQL holds the row lock and SQLite the write lock until commit.
-        let locked = sqlx::query("UPDATE agent_connections SET last_used_at = last_used_at WHERE id = $1")
+        // A revoked connection matches no row, so a revoke that commits first
+        // stops the insert; one that commits later finds the approval and
+        // cancels it with the connection's others.
+        let locked = sqlx::query(
+            "UPDATE agent_connections SET last_used_at = last_used_at WHERE id = $1 AND revoked_at IS NULL",
+        )
             .bind(conn)
             .execute(&mut *tx)
             .await
@@ -136,23 +141,47 @@ impl ApprovalRepository for Store {
         r.as_ref().map(approval_row).transpose()
     }
 
-    async fn list_approvals(&self, user: Option<UserId>, limit: u32) -> DomainResult<Vec<Approval>> {
-        let rows = match user {
-            Some(u) => {
-                sqlx::query("SELECT * FROM approvals WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2")
-                    .bind(u.to_string())
-                    .bind(i64::from(limit))
-                    .fetch_all(self.pool())
-                    .await
-            }
-            None => {
-                sqlx::query("SELECT * FROM approvals ORDER BY created_at DESC LIMIT $1")
-                    .bind(i64::from(limit))
-                    .fetch_all(self.pool())
-                    .await
-            }
+    async fn list_approvals(
+        &self,
+        user: Option<UserId>,
+        status: Option<ApprovalStatus>,
+        limit: u32,
+    ) -> DomainResult<Vec<Approval>> {
+        // Expiry is derived from `expires_at`, so an expired one is stored as pending.
+        let stored = status.map(|s| match s {
+            ApprovalStatus::Expired => ApprovalStatus::Pending,
+            other => other,
+        });
+
+        let mut sql = String::from("SELECT * FROM approvals WHERE 1 = 1");
+        let mut n = 0;
+
+        if user.is_some() {
+            n += 1;
+            sql.push_str(&format!(" AND user_id = ${n}"));
         }
-        .map_err(db_err)?;
+
+        if stored.is_some() {
+            n += 1;
+            sql.push_str(&format!(" AND status = ${n}"));
+        }
+
+        n += 1;
+        sql.push_str(&format!(
+            " ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT ${n}"
+        ));
+
+        let mut q = sqlx::query(&sql);
+
+        if let Some(u) = user {
+            q = q.bind(u.to_string());
+        }
+
+        if let Some(s) = &stored {
+            q = q.bind(s.as_str().to_owned());
+        }
+
+        let rows = q.bind(i64::from(limit)).fetch_all(self.pool()).await.map_err(db_err)?;
 
         rows.iter().map(approval_row).collect()
     }

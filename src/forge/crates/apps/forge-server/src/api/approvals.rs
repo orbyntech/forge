@@ -69,9 +69,10 @@ pub async fn list(
     state.agents.sweep().await?;
 
     let now = state.clock.now().0;
+    let wanted = q.status.clone().map(ApprovalStatus::from);
     let items: Vec<Value> = state
         .store
-        .list_approvals(user, 200)
+        .list_approvals(user, wanted, 200)
         .await?
         .iter()
         .map(|a| view(a, now))

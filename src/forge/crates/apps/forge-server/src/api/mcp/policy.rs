@@ -100,12 +100,20 @@ pub(crate) fn target_ref<'a>(name: &str, args: &'a Value) -> (TargetKind, Option
     (kind, args.get(arg).and_then(Value::as_str))
 }
 
+/// List tools a scoped connection keeps, so it can find its own resources.
+/// Their results are cut to the scope after Cedar has filtered them.
+pub(crate) const SCOPED_LISTS: [&str; 4] =
+    ["forge_list_projects", "forge_list_environments", "forge_list_stacks", "forge_list_services"];
+
 /// Tools a scoped connection is offered (D-288): those whose target Forge
-/// resolves to one environment, and the status of its own approvals.
-/// Fleet-wide reads (nodes, jobs, files, the audit log) cannot be limited to
-/// a project, so a scoped connection does not get them.
+/// resolves to one environment, the lists in [`SCOPED_LISTS`] and the status
+/// of its own approvals. Fleet-wide reads (nodes, jobs, files, the audit
+/// log) cannot be limited to a project, so a scoped connection does not get
+/// them.
 pub(crate) fn scoped_tool(name: &str) -> bool {
-    name == "forge_approval_status" || target_ref(name, &Value::Null).0 != TargetKind::None
+    name == "forge_approval_status"
+        || SCOPED_LISTS.contains(&name)
+        || target_ref(name, &Value::Null).0 != TargetKind::None
 }
 
 pub(crate) fn input_schema(t: &Tool) -> Value {

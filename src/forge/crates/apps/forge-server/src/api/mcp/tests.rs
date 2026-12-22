@@ -253,12 +253,17 @@ fn results_keep_only_allowed_fields() {
     project("forge_list_alert_rules", &mut rules);
     assert_eq!(rules, json!([{ "id": "a1", "name": "cpu" }]));
 
+    // The shape `DeploymentView` serialises to: the deployment flattened.
     let mut d = json!({
-        "deployment": { "id": "d1", "state": "running", "plan": { "x": 1 }, "request": "approve" },
+        "id": "d1", "state": "running", "release_number": 4, "job_id": "j1", "error": null,
+        "plan": { "x": 1 }, "request": "approve",
         "service": "api", "steps": [], "events": [], "can_control": true, "can_approve": true,
     });
     project("forge_get_deployment", &mut d);
-    let want = json!({ "deployment": { "id": "d1", "state": "running" }, "service": "api", "steps": [], "events": [] });
+    let want = json!({
+        "id": "d1", "state": "running", "release_number": 4, "job_id": "j1", "error": null,
+        "service": "api", "steps": [], "events": [],
+    });
     assert_eq!(d, want);
 
     let mut nodes = json!([{ "id": "n1", "anything": 1 }]);

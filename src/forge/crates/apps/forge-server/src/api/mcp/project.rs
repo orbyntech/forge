@@ -58,7 +58,8 @@ pub(crate) fn project(tool: &str, v: &mut Value) {
         "forge_list_sites" | "forge_get_site" => keep(v, SITE_FIELDS),
         "forge_list_alert_rules" => keep(v, RULE_FIELDS),
         "forge_list_releases" | "forge_get_release" => keep(v, RELEASE_FIELDS),
-        "forge_get_deployment" => keep_deployment(v, &["deployment", "service", "steps", "events"]),
+        // `DeploymentView` flattens the deployment into the top level.
+        "forge_get_deployment" => keep(v, &[DEPLOYMENT_FIELDS, &["service", "steps", "events"]].concat()),
 
         // A started rollout: the deployment record, not its plan (which
         // carries the release's runtime spec) or runtime installs.

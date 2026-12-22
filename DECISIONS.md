@@ -2062,3 +2062,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Forge supports AI apps by direct setup only: a person adds their own Forge's `/mcp` address. Orbyn submits to no vendor directory and runs no relay, hosted OAuth broker or tenant registry. An MCP Registry entry with a templated host (`design/mcp/server.json.draft`) may be published after the P0 provider tests pass and the owner approves. Public claims follow `design/plans/mcp-qualification.md`.
 **Why.** The Claude and ChatGPT directories list one live endpoint the publisher runs. Each Forge lives at its owner's address, and a central endpoint would route their credentials and data through Orbyn.
 **Trade-offs.** Forge is not in in-app directories, so people need the setup guide. A central broker would need its own architecture and security decision.
+
+## D-296 Agent calls are limited, checked and placed before Forge does work for them
+
+**Status.** In force.
+**Decision.** A `tools/call` takes its rate and concurrency slot before any lookup, record or audit write, and limit refusals are logged rather than audited. Before a change's target is resolved or queued, the target's read route is called with the agent's token, so Cedar decides whether the person can see it. In auto mode the target is re-read after the change is recorded and just before dispatch. Scoped connections get the project, environment, stack and service lists, cut to the scope.
+**Why.** This came out of review of the MCP branch: work done before the limits, approvals queued for unseen resources, a protection race, and scoped agents unable to find their resources.
+**Trade-offs.** Protection switched on during dispatch itself is still not seen (threat model, section 5).

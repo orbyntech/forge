@@ -61,7 +61,8 @@ pub(crate) async fn gate(
         return Ok(Gate::Refused(tool_error(format!("{}: {why}", t.name))));
     }
 
-    let scoped = c.scope.is_some() && t.name != "forge_approval_status";
+    // Scoped lists have no single target; their results are cut instead.
+    let scoped = c.scope.is_some() && t.name != "forge_approval_status" && !SCOPED_LISTS.contains(&t.name);
     let change = t.effect != Effect::Read && verdict != Decision::Refuse;
 
     if !scoped && !change {
