@@ -68,13 +68,16 @@ const enc = encodeURIComponent;
 // Polls only while signed in. Signed out, a refetch with no data puts the query
 // back into its loading state, which made the gate remount the login form
 // (losing what was typed) every 30 s and on every window focus.
-export const useMe = () =>
+// `poll: false` reads the shared answer without adding a timer of its own:
+// for components that render many times on a page (one per row).
+export const useMe = (poll = true) =>
   useQuery({
     queryKey: keys.me,
     queryFn: () => get<Me>("/api/v1/me"),
     retry: false,
-    refetchInterval: (q) => (q.state.data ? 30_000 : false),
-    refetchOnWindowFocus: (q) => q.state.data !== undefined,
+    refetchInterval: (q) => (poll && q.state.data ? 30_000 : false),
+    refetchOnWindowFocus: (q) => poll && q.state.data !== undefined,
+    refetchOnMount: poll,
   });
 export const useCapabilities = () =>
   useQuery({ queryKey: keys.caps, queryFn: () => get<Capabilities>("/api/capabilities") });

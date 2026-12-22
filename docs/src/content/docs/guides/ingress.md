@@ -10,9 +10,24 @@ hostnames with its path rules is a *route*; the full editor, the API and the
 CLI call it an *endpoint* or a *site*. You serve it from one node with
 Nginx, or from a cluster's edge group, which an ingress profile defines.
 
-**Traffic → Ingress** lists the Nginx *controllers* in a rail on the left:
-every cluster under **Clusters**, and every node that serves routes of its
-own under **Single nodes**. Each entry shows a status dot, its edges, its
+**Traffic → Ingress** lists the Nginx *controllers* in a rail on the left,
+one entry for each Nginx installation:
+
+- **Clusters** lists every cluster with an ingress. A route placed directly
+  on one of its edge nodes is listed under the cluster too, marked
+  **<node> only**. That route stays on that edge and doesn't follow the
+  cluster to its other edges. The note in the header filters the routes to
+  one edge.
+- **Single nodes** lists nodes that serve routes of their own and aren't an
+  edge of any cluster's ingress. If the node belongs to a cluster that has
+  no ingress, the entry names that cluster.
+- **No ingress yet** lists clusters without an ingress profile, so you can
+  set one up. They don't count as ingresses.
+
+![The Ingress page with the controllers rail listing cluster lab-a with an ingress and lab-b under No ingress yet; lab-a's header notes one route placed on a single edge, and the status.example.com route is marked lab-c only](../../../assets/screenshots/ingress-controllers-rail.webp)
+
+The **Ingresses** figure, the rail's count and the **Routes per ingress**
+bars count the same entries. Each entry shows a status dot, its edges, its
 route count and its requests per second. Pick one to see its tabs:
 
 | Tab | Shown for | What it holds |

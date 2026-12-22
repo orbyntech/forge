@@ -2,9 +2,10 @@
 //! and `forge deploy list` / `stats`.
 //!
 //! * `GET /api/v1/deployments?project=&environment=&service=&since=&before=&limit=`:
-//!   newest first, 1 to 200 rows (default 50). Each row is checked with
-//!   `view` on its service (on the workspace once the service is deleted),
-//!   in one batch per page.
+//!   newest first, 1 to 200 rows (default 50): release rollouts and every
+//!   other deploy (manual, webhook, stack, tag watch). Each row is checked
+//!   with `view` on its service, or on a stack's environment (on the
+//!   workspace once the service or stack is deleted), in one batch per page.
 //! * `GET /api/v1/deployments/stats?since=&bucket=hour|day&project=&environment=`:
 //!   deployments, failures and rollbacks per bucket (at most 200 buckets).
 //!   Counts cover a whole scope, so they need `view` on the environment, else
@@ -81,22 +82,31 @@ pub struct StatsQuery {
     pub environment: Option<EnvironmentId>,
 }
 
-/// What `view` is checked on for a row: its service, or the workspace once
-/// the service is gone.
+/// What `view` is checked on for a row: its service, its stack's
+/// environment (stacks are guarded there), or the workspace once the
+/// service or stack is gone.
 fn row_target(e: &FeedEntry, ws: WorkspaceId) -> EntityRef {
-    if e.service_name.is_some() { EntityRef::new(EntityKind::Service, e.service_id) } else { EntityRef::workspace(ws) }
+    match (e.service_id, e.service_name.is_some(), e.stack_name.is_some(), e.environment_id) {
+        (Some(id), true, _, _) => EntityRef::new(EntityKind::Service, id),
+        (None, _, true, Some(env)) => EntityRef::new(EntityKind::Environment, env),
+        _ => EntityRef::workspace(ws),
+    }
 }
 
 fn row(e: FeedEntry) -> DeploymentRow {
     DeploymentRow {
         id: e.id,
+        source: e.source,
         service_id: e.service_id,
         service_name: e.service_name,
+        stack_id: e.stack_id,
+        stack_name: e.stack_name,
         environment_id: e.environment_id,
         project_id: e.project_id,
         status: e.state,
         kind: e.kind,
         release: e.release_number,
+        jobs: e.jobs,
         principal: e.created_by.to_string(),
         created_at: e.created_at,
         finished_at: e.finished_at,

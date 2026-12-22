@@ -5,8 +5,8 @@ use serde::Serialize;
 
 use crate::Global;
 use crate::error::{CliError, Result};
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{connect, target};
 
 use crate::support::container::{WaitFlags, job_or_wait, show};
@@ -62,7 +62,8 @@ pub enum ServiceSwarmCmd {
     Remove {
         #[command(flatten)]
         svc: ServiceRef,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
         #[command(flatten)]
         wait: WaitFlags,
@@ -127,7 +128,14 @@ pub async fn service_swarm(g: &Global, cmd: ServiceSwarmCmd) -> Result<()> {
             (ServiceAction::Rollback, wait)
         }
         ServiceSwarmCmd::Remove { yes, wait, .. } => {
-            confirm(g, yes, &format!("Remove the Swarm service of {}?", svc.service))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Remove the Swarm service of {}?", svc.service),
+                    expected: &svc.service,
+                    yes,
+                },
+            )?;
             (ServiceAction::Remove, wait)
         }
     };

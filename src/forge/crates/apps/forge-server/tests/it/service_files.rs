@@ -93,6 +93,14 @@ async fn a_services_file_is_planned_applied_scaled_and_exported() {
     assert_eq!(web.source, "shop");
     assert_eq!(h.app.state.store.list_instances(web.id).await.unwrap().len(), 2);
 
+    // Each deployed service is a manual run in the deployments feed (D-286).
+    let (_, feed) = admin.get("/api/v1/deployments").await;
+    let runs = feed.as_array().unwrap();
+    assert_eq!(runs.len(), 2, "{feed}");
+    assert!(runs.iter().all(|r| r["source"] == "manual"), "{feed}");
+    let web_run = runs.iter().find(|r| r["service_id"] == web.id.to_string()).unwrap();
+    assert_eq!(web_run["jobs"].as_array().unwrap().len(), 2, "{web_run}");
+
     // Applying again changes nothing.
     let (_, again) = admin.post("/api/v1/services/apply", body(FILE)).await;
     assert!(again["changes"].as_array().unwrap().iter().all(|c| c["action"] == "unchanged"), "{again}");
@@ -113,6 +121,10 @@ async fn a_services_file_is_planned_applied_scaled_and_exported() {
     assert_eq!(scaled["changes"][0]["removed_nodes"].as_array().unwrap().len(), 1, "{scaled}");
     wait_all(&admin, &scaled).await;
     assert_eq!(h.app.state.store.list_instances(web.id).await.unwrap().len(), 1);
+
+    // Scaling down deploys nothing, so no run is added.
+    let (_, feed) = admin.get("/api/v1/deployments").await;
+    assert_eq!(feed.as_array().unwrap().len(), 2, "{feed}");
 
     // Export round-trips: applying the exported service changes nothing.
     let (s, exported) = admin.get(&format!("/api/v1/services/{}/export", web.id)).await;

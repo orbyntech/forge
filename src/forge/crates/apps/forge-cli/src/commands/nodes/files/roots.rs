@@ -9,7 +9,7 @@ use crate::api::Api;
 use crate::encode::enc;
 use crate::error::{CliError, Result};
 use crate::out;
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm_delete};
 
 use super::*;
 
@@ -41,7 +41,8 @@ pub enum RootsCmd {
     Remove {
         node: String,
         root: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -105,7 +106,14 @@ pub(super) async fn roots(g: &Global, mut api: Api, node: Option<String>, op: Op
         }
         (_, Some(RootsCmd::Remove { node, root, yes })) => {
             let id = node_id(&mut api, &node).await?;
-            confirm(g, yes, &format!("Remove root {root} from {node}? Files stay; access through this root ends."))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Remove root {root} from {node}? Files stay; access through this root ends."),
+                    expected: &root,
+                    yes,
+                },
+            )?;
             let v = api.call(Method::DELETE, &format!("{}/roots/{}", base(&id), enc(&root)), None).await?;
             out::result(g.output, &v, None);
         }

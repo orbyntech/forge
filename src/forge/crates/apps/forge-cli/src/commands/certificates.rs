@@ -5,7 +5,7 @@ use reqwest::Method;
 
 use crate::error::Result;
 use crate::out::{self};
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::input::*;
@@ -26,7 +26,8 @@ pub enum CertificatesCmd {
     /// Delete a certificate.
     Delete {
         id: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -58,7 +59,7 @@ pub async fn certificates(g: &Global, cmd: CertificatesCmd) -> Result<()> {
             show(g, &api.post("/api/v1/certificates", &body).await?, None)
         }
         CertificatesCmd::Delete { id, yes } => {
-            confirm(g, yes, &format!("Delete certificate {id}?"))?;
+            confirm_delete(g, &DeletePrompt { what: &format!("Delete certificate {id}?"), expected: &id, yes })?;
             show(g, &api.call(Method::DELETE, &format!("/api/v1/certificates/{}", enc(&id)), None).await?, None)
         }
     }

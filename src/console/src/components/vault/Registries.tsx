@@ -5,11 +5,11 @@ import { Cloud, Container, GitBranch, KeyRound, Loader2, Package, Pencil, Plus, 
 import { type ReactNode, useState } from "react";
 
 import { ApiError } from "../../api/client";
-import { REGISTRY_KINDS, type Registry, type RegistryBody, type RegistryKind, useCreateRegistry, useDeleteRegistry, useRegistries, useTestRegistry, useUpdateRegistry } from "../../api/registries";
+import { REGISTRY_KINDS, type Registry, type RegistryBody, type RegistryForm, type RegistryKind, registryBody, useCreateRegistry, useDeleteRegistry, useRegistries, useTestRegistry, useUpdateRegistry } from "../../api/registries";
 import { errorText, useToast } from "../../app/toast";
 import { DataTable, type Column } from "../ui/datatable";
 import { FEmpty, type FTone, Hint, StatusBadge } from "../ui/forge";
-import { Confirm, CopyIcon, Drawer, RowMenu, type RowAction, ago, time } from "../ui";
+import { Confirm, CopyIcon, Drawer, RowMenu, type RowAction, Switch, ago, time } from "../ui";
 
 /** Tone per test result the server records: `ok`, `unauthorized`, `unreachable` or `error`. */
 const REGISTRY_TONE: Partial<Record<string, FTone>> = { ok: "ok", unauthorized: "bad", unreachable: "warn", error: "bad" };
@@ -82,6 +82,12 @@ export function RegistriesTab() {
           {r.username || "—"}
         </span>
       ),
+    },
+    {
+      id: "push",
+      header: "Push",
+      sort: (r) => (r.allow_push ? 0 : 1),
+      cell: (r) => (r.allow_push ? <span className="sm">allowed</span> : <span className="faint">—</span>),
     },
     {
       id: "status",
@@ -197,12 +203,13 @@ function RegistryDrawer({ existing, onClose }: { existing?: Registry; onClose: (
   const create = useCreateRegistry();
   const update = useUpdateRegistry();
   const toast = useToast();
-  const [form, setForm] = useState<Required<RegistryBody>>({
+  const [form, setForm] = useState<RegistryForm>({
     name: existing?.name ?? "",
     kind: existing?.kind ?? "ghcr",
     host: existing?.host ?? KIND.ghcr.host,
     username: existing?.username ?? "",
     secret: "",
+    allow_push: existing?.allow_push ?? false,
   });
   const [error, setError] = useState<unknown>();
   const busy = create.isPending || update.isPending;
@@ -212,8 +219,7 @@ function RegistryDrawer({ existing, onClose }: { existing?: Registry; onClose: (
 
   const submit = () => {
     setError(undefined);
-    const body: RegistryBody = { name: form.name.trim(), kind: form.kind, host: form.host.trim(), username: form.username.trim() };
-    if (form.secret) body.secret = form.secret;
+    const body = registryBody(form);
     const done = {
       onSuccess: () => {
         toast(existing ? `Saved ${body.name}` : `Added ${body.name}. Use Test to check the login.`);
@@ -305,6 +311,10 @@ function RegistryDrawer({ existing, onClose }: { existing?: Registry; onClose: (
               required={!existing}
             />
           </div>
+        </div>
+        <div className="field">
+          <Switch checked={form.allow_push} onChange={(v) => set({ allow_push: v })} label="Allow push" title="Let Forge push images to this registry (also needs registry.manage)" />
+          <span className="help">Pushes from a node's Docker tab go only to registries that allow them. The token needs write rights.</span>
         </div>
         <Hint>
           Use a token limited to the repositories nodes need (read, plus write to push). It is stored encrypted and never shown again.

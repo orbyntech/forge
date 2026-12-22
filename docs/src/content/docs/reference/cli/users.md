@@ -165,7 +165,8 @@ Exit codes:
 Removes every passkey of a user, for example after they lost the device that
 held them. It also ends all of that user's sessions, since a session may come
 from a stolen passkey. Needs `user.manage` on the platform and an MFA-verified
-session (step-up). The command asks for confirmation first.
+session (step-up). Before it runs, it asks you to type the user as you gave
+it; `--yes` cannot skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -178,16 +179,12 @@ forge users reset-passkeys [OPTIONS] <USER>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<user>` | username, email or id | — | yes | The user whose passkeys to remove. A name must match exactly one account | `alice` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-# Remove alice's passkeys after a prompt
+# Remove alice's passkeys; type `alice` when asked
 forge users reset-passkeys alice
-# The same in a script, after an MFA step-up
-forge auth step-up
-forge users reset-passkeys alice@example.com --yes --non-interactive
 ```
 
 **Output**
@@ -196,7 +193,7 @@ The command prints how many passkeys it removed. Shape from the server's
 schema; not captured on a live system.
 
 ```json
-$ forge -o json users reset-passkeys alice --yes
+$ forge -o json users reset-passkeys alice
 {
   "result": { "removed": 2 },
   "schema": "forge.cli/v1"
@@ -206,9 +203,9 @@ $ forge -o json users reset-passkeys alice --yes
 Exit codes:
 
 - `0`: the passkeys were removed (`removed` can be `0`).
-- `1`: you answered anything but `yes` at the prompt.
-- `2`: the name matches more than one account, or `--yes` is missing without a
-  terminal.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: the name matches more than one account, or there is no terminal to
+  confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: you lack `user.manage` on the platform.
 - `5`: the action needs an MFA-verified session (`step_up_required`). In a
@@ -328,7 +325,8 @@ not signed in; `4` you lack `user.manage`; `6` no such user.
 
 Deletes an account. Its sessions and API keys stop working; audit records
 keep the user id. Uses `DELETE /api/v1/users/{id}`.
-Asks first unless you pass `--yes`. Needs `user.manage` on the platform and
+Before it runs, it asks you to type the user as you gave it; `--yes`
+cannot skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `user.manage` on the platform and
 an MFA-verified session (step-up). You cannot delete yourself or the last
 enabled platform administrator, nor a user who owns service accounts, holds
 access profile assignments or is in an access group (`409`). Audited as
@@ -345,23 +343,18 @@ forge users delete [OPTIONS] <USER>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<user>` | username, email or id | — | yes | The account to delete. A name must match exactly one account | `alice` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete an account after a prompt
+# Delete an account; type `alice` when asked
 forge users delete alice
-
-# The same in a script, after an MFA step-up
-forge auth step-up
-forge users delete alice@example.com --yes --non-interactive
 ```
 
 **Output**
 
 ```json
-$ forge -o json users delete alice --yes
+$ forge -o json users delete alice
 {
   "result": {
     "deleted": "01900000-0000-7000-8000-000000000031",
@@ -374,8 +367,9 @@ $ forge -o json users delete alice --yes
 `user` is what you typed; `deleted` is the account's id. Shape from the CLI
 source; not captured on a live system.
 
-Exit codes: `0` deleted; `1` you did not confirm; `2` the name matches more
-than one account, `--yes` is missing without a terminal, or the account is
+Exit codes: `0` deleted; `1` the text you typed did not match
+(`cancelled`); `2` the name matches more than one account, no terminal to
+confirm on (`confirmation_needs_terminal`), or the account is
 yours or the last platform administrator; `3` not signed in; `4` you lack
 `user.manage`; `5` the action needs an MFA-verified session
 (`step_up_required`); `6` no such user.

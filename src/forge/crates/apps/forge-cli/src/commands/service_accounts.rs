@@ -11,7 +11,7 @@ use crate::error::Result;
 use crate::out;
 use crate::support::lookup::{enc, looks_like_id};
 use crate::support::tokens::{TokenFlags, token_body};
-use crate::support::{confirm, show};
+use crate::support::{DeletePrompt, confirm, confirm_delete, show};
 
 #[derive(Subcommand, Debug)]
 pub enum ServiceAccountsCmd {
@@ -76,7 +76,8 @@ pub enum ServiceAccountsCmd {
         // Not named `token`: that id is the global `--token` (FORGE_TOKEN),
         // which a positional of the same name would replace.
         token_id: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -91,7 +92,8 @@ pub(super) fn change_body(disabled: bool) -> Result<Value> {
     Ok(serde_json::to_value(Change { disabled: Some(disabled) })?)
 }
 
-async fn account_id(api: &mut Api, a: &str) -> Result<String> {
+/// The id of a service account named by id, `svc-<name>` or `<name>`.
+pub(crate) async fn account_id(api: &mut Api, a: &str) -> Result<String> {
     let list = api.get("/api/v1/service-accounts").await?;
     let want = if a.starts_with("svc-") || looks_like_id(a) { a.to_owned() } else { format!("svc-{a}") };
     let found = list.as_array().into_iter().flatten().find(|x| x["id"] == want.as_str() || x["name"] == want.as_str());
@@ -173,7 +175,14 @@ pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()>
         }
         ServiceAccountsCmd::TokenRevoke { account, token_id: token, yes } => {
             let id = account_id(api, &account).await?;
-            confirm(g, yes, &format!("Revoke token {token} of {account}? Anything using it stops working."))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Revoke token {token} of {account}? Anything using it stops working."),
+                    expected: &token,
+                    yes,
+                },
+            )?;
             let v = api
                 .call(Method::DELETE, &format!("/api/v1/service-accounts/{}/tokens/{}", enc(&id), enc(&token)), None)
                 .await?;

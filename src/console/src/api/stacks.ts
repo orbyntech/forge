@@ -7,6 +7,7 @@ import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
 import type { Job } from "./types";
 import { keys } from "./keys";
+import { principalRef } from "./principals";
 
 const enc = encodeURIComponent;
 
@@ -220,14 +221,6 @@ export function flat(v: unknown): string {
   }
 }
 
-/** A principal (`{type, id}`, a string, or missing) as a short label. */
-function principal(v: unknown): string {
-  if (typeof v === "string") return v;
-  if (isObj(v))
-    return [s(v.type), s(v.id).slice(0, 8)].filter(Boolean).join(":");
-  return "";
-}
-
 export function normStack(v: unknown): Stack | null {
   if (!isObj(v) || typeof v.id !== "string") return null;
   return {
@@ -241,7 +234,7 @@ export function normStack(v: unknown): Stack | null {
     revision: n(v.revision),
     deployed_revision: n(v.deployed_revision),
     env_keys: strs(v.env_keys),
-    created_by: principal(v.created_by),
+    created_by: principalRef(v.created_by),
     created_at: n(v.created_at),
     updated_at: n(v.updated_at),
   };
@@ -393,7 +386,7 @@ function normRevision(v: unknown): StackRevision | null {
     revision: v.revision,
     sha256: s(v.sha256),
     note: typeof v.note === "string" && v.note ? v.note : null,
-    author: principal(v.author),
+    author: principalRef(v.author),
     created_at: n(v.created_at),
     content: typeof v.content === "string" ? v.content : undefined,
   };

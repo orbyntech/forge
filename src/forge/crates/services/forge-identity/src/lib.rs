@@ -10,8 +10,9 @@
 //!   in-house by [`webauthn`] with ring (see DECISIONS.md D-055).
 //! * Sign-in protection: [`throttle`], [`challenge`] (proof of work) and
 //!   [`captcha`]; [`password_recovery`] and the [`system_email`] it sends
-//!   through; [`mfa_config`], [`access`] and [`console_access`] (S5).
+//!   through; [`mfa_config`], [`mfa_policy`], [`access`] and [`console_access`] (S5).
 //! * [`accounts`] — person accounts as an administrator manages them.
+//! * [`webhook_run_as`] — the service accounts deploy webhooks run as.
 
 pub mod access;
 pub mod accounts;
@@ -22,6 +23,7 @@ mod connectors;
 pub mod console_access;
 mod device;
 pub mod mfa_config;
+pub mod mfa_policy;
 pub mod oidc;
 pub mod once_per_window;
 pub mod passkeys;
@@ -34,6 +36,7 @@ pub mod system_email;
 pub mod throttle;
 pub mod totp;
 pub mod webauthn;
+pub mod webhook_run_as;
 
 pub use connectors::{MAX_REDIRECT_URIS, redirect_host, validate_redirect_uri};
 pub use device::device_code_hash;

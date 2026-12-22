@@ -98,6 +98,20 @@ pub fn forwarded_https(headers: &HeaderMap, peer: SocketAddr, trusted: &[Trusted
         .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
 }
 
+/// Whether a request came through a proxy on this machine that Forge does
+/// not trust: the TCP peer is loopback, the request carries
+/// `X-Forwarded-For` or `X-Forwarded-Proto`, and no proxy is trusted. Then
+/// every client looks like `127.0.0.1` and HTTPS is not seen; adding
+/// `127.0.0.1` to `[security] trusted_proxies` fixes both.
+#[must_use]
+pub fn untrusted_local_proxy(headers: &HeaderMap, peer: SocketAddr, trusted: &[TrustedNet]) -> bool {
+    let peer = peer.ip().to_canonical();
+
+    trusted.is_empty()
+        && peer.is_loopback()
+        && (headers.contains_key("x-forwarded-for") || headers.contains_key("x-forwarded-proto"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +147,18 @@ mod tests {
         assert!("10.0.0.0/33".parse::<TrustedNet>().is_err() && "nope".parse::<TrustedNet>().is_err());
         assert!("2001:db8::/32".parse::<TrustedNet>().unwrap().contains("2001:db8::1".parse().unwrap()));
         assert!("0.0.0.0/0".parse::<TrustedNet>().unwrap().contains("8.8.8.8".parse().unwrap()));
+    }
+
+    #[test]
+    fn a_local_proxy_that_is_not_trusted_is_noticed() {
+        let mut proto = HeaderMap::new();
+        proto.insert("x-forwarded-proto", "https".parse().unwrap());
+        assert!(untrusted_local_proxy(&xff("203.0.113.9"), peer("127.0.0.1"), &[]));
+        assert!(untrusted_local_proxy(&proto, peer("::1"), &[]));
+        assert!(untrusted_local_proxy(&proto, peer("::ffff:127.0.0.1"), &[]));
+        assert!(!untrusted_local_proxy(&HeaderMap::new(), peer("127.0.0.1"), &[]), "no proxy headers");
+        assert!(!untrusted_local_proxy(&proto, peer("198.51.100.7"), &[]), "a remote client can send anything");
+        let trusted: Vec<TrustedNet> = vec!["127.0.0.1".parse().unwrap()];
+        assert!(!untrusted_local_proxy(&proto, peer("127.0.0.1"), &trusted), "already trusted");
     }
 }

@@ -46,6 +46,7 @@ mod clusters;
 mod compression;
 mod console_access;
 mod container_shell;
+mod deploy_from_ci;
 mod device_login;
 mod docker_resources;
 mod edge_security;

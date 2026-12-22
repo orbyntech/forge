@@ -7,9 +7,9 @@ use crate::Global;
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::Col;
-use crate::support::confirm;
 use crate::support::lookup::{cluster_id, enc};
 use crate::support::resolve::read_text;
+use crate::support::{DeletePrompt, confirm_delete};
 
 use super::commands::ObjectCmd;
 use super::common::show;
@@ -51,14 +51,24 @@ pub(super) async fn objects(g: &Global, api: &mut Api, kind: &str, cmd: ObjectCm
         }
         ObjectCmd::Rm { cluster, docker_name, yes } => {
             let id = cluster_id(api, &cluster).await?;
-            confirm(g, yes, &format!("Remove {kind} {docker_name}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Remove {kind} {docker_name}?"), expected: &docker_name, yes },
+            )?;
             let path = format!("/api/v1/clusters/{}/swarm/objects/{kind}/{}", enc(&id), enc(&docker_name));
             api.call(Method::DELETE, &path, None).await?;
             show(g, &json!({ "removed": docker_name }), None)
         }
         ObjectCmd::Prune { cluster, yes } => {
             let id = cluster_id(api, &cluster).await?;
-            confirm(g, yes, &format!("Remove every old {kind} version no service uses?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Remove every old {kind} version no service uses?"),
+                    expected: &cluster,
+                    yes,
+                },
+            )?;
             show(
                 g,
                 &api.post(&format!("/api/v1/clusters/{}/swarm/objects/prune", enc(&id)), &json!({ "kind": kind }))

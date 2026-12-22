@@ -53,6 +53,8 @@ pub const INVALID_REDIRECT_URI: &str = "invalid_redirect_uri";
 pub const INVALID_TARGET: &str = "invalid_target";
 /// `invalid_token`.
 pub const INVALID_TOKEN: &str = "invalid_token";
+/// `mfa_not_enrolled`: the caller has no MFA factor of their own.
+pub const MFA_NOT_ENROLLED: &str = "mfa_not_enrolled";
 /// `mfa_required`.
 pub const MFA_REQUIRED: &str = "mfa_required";
 /// `multiple_workspaces`.

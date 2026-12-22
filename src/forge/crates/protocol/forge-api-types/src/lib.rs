@@ -33,3 +33,4 @@ pub mod swarm;
 pub mod system;
 pub mod tag;
 pub mod tenancy;
+pub mod webhook;

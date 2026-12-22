@@ -208,7 +208,7 @@ pub async fn approve(
         return Err(refused(&caller, &a, e).await);
     }
 
-    if a.mfa_required && state.config.mfa_required() && !caller.ctx().mfa {
+    if a.mfa_required && state.sign_in.mfa_policy.required() && !caller.ctx().mfa {
         let e = ApiError::step_up_required("this action needs an MFA-verified session: verify it's you, then approve");
         return Err(refused(&caller, &a, e).await);
     }

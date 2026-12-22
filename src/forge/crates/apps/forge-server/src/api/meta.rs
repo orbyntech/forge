@@ -52,14 +52,16 @@ pub async fn capabilities(State(state): State<AdminState>) -> Json<Capabilities>
         }
     };
 
+    let mfa_required = state.sign_in.mfa_policy.required();
+
     Json(Capabilities {
         capabilities: vec![
             c("auth.local", true),
             c("auth.totp", true),
             c("auth.login_challenge", state.config.security.login_challenge),
-            c("security.mfa_required", state.config.mfa_required()),
+            c("security.mfa_required", mfa_required),
             // Deprecated: the opposite of security.mfa_required, for older consoles.
-            c("dev.skip_mfa", !state.config.mfa_required()),
+            c("dev.skip_mfa", !mfa_required),
             c(
                 match state.config.environment {
                     crate::config::DeploymentMode::Production => "env.production",

@@ -1,9 +1,18 @@
-//! Tests for the access profile and group request bodies.
+//! Tests for the access role names and the profile and group request bodies.
 
 use serde_json::json;
 
 use super::groups::group_body;
 use super::profiles::{duplicate_body, profile_body, publish_body};
+use super::run::role_id;
+
+#[test]
+fn viewer_is_sent_as_its_stored_id() {
+    assert_eq!(role_id("viewer"), "customer");
+    assert_eq!(role_id(" customer "), "customer");
+    assert_eq!(role_id("operator"), "operator");
+    assert_eq!(role_id("nobody"), "nobody");
+}
 
 #[test]
 fn profile_bodies_keep_their_wire_form() {

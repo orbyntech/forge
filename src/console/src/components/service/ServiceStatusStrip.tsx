@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 
 import { analyticsUnavailable } from "../../api/analytics";
 import { useSlots } from "../../api/deployments";
-import { useJob, useUsers } from "../../api/hooks";
+import { useJob } from "../../api/hooks";
 import { useLogIngestKeys } from "../../api/logs";
+import { usePrincipals } from "../../api/principals";
 import type { InstanceHealth, Server, Service } from "../../api/types";
 import { IngressLink } from "../ingress/ServiceRoutes";
 import { sitesForApp, useSites } from "../ingress/sites";
@@ -50,9 +51,8 @@ export function ServiceStatusStrip({ a, nodes, health, onLogKeys }: { a: Service
   const deployTone: Tone = !last ? "muted" : failed ? "bad" : busy ? "warn" : "ok";
   const deployLabel = !last ? "never deployed" : failed ? `failed on ${failed} of ${deployed.length}` : busy ? "in progress" : "succeeded";
   const job = useJob(last?.last_job_id ?? undefined).data;
-  const users = useUsers().data;
-  const who = job?.principal?.type === "user" ? (Array.isArray(users) ? users.find((u) => u.id === job.principal.id) : undefined) : undefined;
-  const by = who ? who.display_name || who.username || who.email || "" : job?.principal?.type === "user" ? "" : job?.principal?.type ?? "";
+  const principal = usePrincipals()(job?.principal);
+  const by = principal.kind === "none" ? "" : principal.name;
   const release = useSlots(a.id).data?.current_release ?? 0;
 
   // Endpoint: the first route, with how many more.

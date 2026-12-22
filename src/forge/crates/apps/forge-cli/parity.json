@@ -390,6 +390,7 @@
     "POST /api/v1/sites/{id}/cache/clear": "the endpoint editor (Performance → Clear cache); `forge api call` for scripts",
     "PUT /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts set` on the host; `forge api call` for scripts",
     "DELETE /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts clear` on the host; `forge api call` for scripts",
+    "PUT /api/v1/server/mfa": "Settings → Sign-in & MFA policy, or `forge-server mfa on|off` on the host; `forge api call` for scripts",
     "GET /api/v1/analytics/settings": "the Analytics settings page; `forge api call` for scripts",
     "PUT /api/v1/analytics/settings": "the Analytics settings page; `forge api call` for scripts",
     "POST /api/v1/analytics/restart": "the Analytics settings page; `forge api call` for scripts",

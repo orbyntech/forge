@@ -324,13 +324,14 @@ project with the new name; `9` server unreachable.
 
 ### forge projects delete
 
-Deletes a project that has no environments. Asks first unless you pass
-`--yes`. Needs `workspace.manage` on the project. Audited as
+Deletes a project that has no environments. Before it runs, it asks you to type the project's name; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `workspace.manage` on the project. Audited as
 `project.delete`.
 
 :::note
-The CLI cannot delete an environment. Delete the project's environments
-in the console (**Projects**, the environment's row menu, **Delete…**) first; see [Services](/docs/guides/services/).
+Delete the project's environments first with
+[`forge environments delete`](/docs/reference/cli/tenants-environments/#forge-environments-delete),
+or in the console (**Projects**, the environment's row menu, **Delete…**).
 :::
 
 **Synopsis**
@@ -344,20 +345,20 @@ forge projects delete [OPTIONS] <PROJECT>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<project>` | project id or name | — | yes | The project to delete | `billing` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` or when stdin is not a terminal | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete a project (asks for confirmation)
+# Delete a project; type `billing` when asked
 forge projects delete billing
-# Delete it in a script
-forge projects delete billing --yes
 ```
 
 **Output**
 
 ```text
+$ forge projects delete billing
+Delete project billing on https://forge.example.com?
+Type `billing` to confirm: billing
 deleted  01900000-0000-7000-8000-000000000061
 name     billing
 ```
@@ -374,8 +375,9 @@ name     billing
 
 `deleted` is the id of the project that was removed.
 
-Exit codes: `0` deleted; `1` you did not answer `yes`; `2` an ambiguous
-name, or no `--yes` where no prompt is possible; `3` not signed in; `4` no
+Exit codes: `0` deleted; `1` the text you typed did not match
+(`cancelled`); `2` an ambiguous name, or no terminal to confirm on
+(`confirmation_needs_terminal`); `3` not signed in; `4` no
 `workspace.manage` on the project; `6` no such project; `7` the
 project still has environments (the message names them); `9` server
 unreachable.

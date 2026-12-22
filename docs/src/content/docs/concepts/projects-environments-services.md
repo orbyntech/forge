@@ -51,8 +51,8 @@ cluster's nodes, and its internal names end in that cluster's domain
 of one project may share a cluster, as `test` and `staging` do above, or
 each may have its own. Names are unique within a cluster.
 
-Mark an environment **protected** when it is production-like. The console
-shows the flag; no guardrail enforces it yet.
+Mark an environment **protected** when it is production-like. A protected
+environment cannot be deleted, and lifting the protection needs MFA.
 
 ## Service
 

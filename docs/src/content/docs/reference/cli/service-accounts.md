@@ -276,6 +276,8 @@ Exit codes:
 ### forge service-accounts token-revoke
 
 Revokes a token: requests with it fail at once, and terminals opened with it end. Needs `user.manage` on the workspace; no MFA, so removing access is never held up.
+Before it runs, it asks you to type the token id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -289,12 +291,12 @@ forge service-accounts token-revoke [OPTIONS] <ACCOUNT> <TOKEN_ID>
 | --- | --- | --- | --- | --- | --- |
 | `<account>` | id or `svc-<name>` | — | yes | The service account, by id or name (the `svc-` prefix may be left out) | `ci-deploy` |
 | `<token-id>` | id | — | yes | From `forge service-accounts tokens` | `<token-id>` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-forge service-accounts token-revoke ci-deploy <token-id> --yes
+# Type the token id when asked
+forge service-accounts token-revoke ci-deploy <token-id>
 ```
 
 **Output**
@@ -304,10 +306,11 @@ Prints nothing on success; with `-o json`, `{"result": null, "schema": "forge.cl
 Exit codes:
 
 - `0`: success.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: not allowed (missing permission).
 - `5`: an MFA-verified session is needed; step up and try again.
-- `1`: you answered anything but `yes` at the prompt.
 - `6`: no such account or token.
 
 **See also**: [`forge service-accounts token-create`](#forge-service-accounts-token-create).

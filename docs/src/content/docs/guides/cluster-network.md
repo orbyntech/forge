@@ -302,8 +302,8 @@ not cleaned. Offline members keep a dead interface; the toast names them so you
 can remove it by hand. The page then shows **Set up the cluster network**
 again.
 
-From the command line, `forge clusters network remove <cluster> --yes`
-does the same. The API equivalent is
+From a terminal, `forge clusters network remove <cluster>` does the same;
+type the cluster when it asks. The API equivalent is
 `DELETE /api/v1/clusters/<cluster-id>/fabric`. Both answer
 `{ "not_cleaned": [...] }` with the members they could not clean.
 

@@ -114,6 +114,10 @@ impl ServerConfig {
         cfg.config_path = path.map(std::path::Path::to_path_buf);
         cfg.validate()?;
 
+        for hint in cfg.hints() {
+            tracing::warn!("{}", hint.message());
+        }
+
         Ok(cfg)
     }
 
@@ -274,10 +278,13 @@ impl ServerConfig {
         self.security.allow_elevated_tokens
     }
 
-    /// Whether MFA-guarded actions need a verified second factor. The
-    /// operator's choice per installation, in any environment (D-064).
+    /// Whether `forge.toml` and the environment ask MFA-guarded actions for
+    /// a verified second factor. The operator's choice per installation, in
+    /// any environment (D-064). A running server applies
+    /// `forge_identity::mfa_policy::MfaPolicy`, where the runtime setting
+    /// overrides this value (D-285); read that one.
     #[must_use]
-    pub fn mfa_required(&self) -> bool {
+    pub fn configured_mfa_required(&self) -> bool {
         self.security.require_mfa && !self.dev_skip_mfa
     }
 }

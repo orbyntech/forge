@@ -17,6 +17,8 @@ export interface Registry {
   kind: RegistryKind;
   host: string;
   username: string;
+  /** Images may be pushed to it from Forge. */
+  allow_push: boolean;
   created_by: string;
   created_at?: number;
   updated_at?: number;
@@ -34,13 +36,31 @@ interface RegistryTest {
   checked_at: number | null;
 }
 
-/** Body of create and update. On update, omit `secret` to keep the stored one. */
+/**
+ * Body of create and update. Update replaces every field, so always send
+ * `allow_push` (absent means `false`). On update, omit `secret` to keep the
+ * stored one.
+ */
 export interface RegistryBody {
   name: string;
   kind: RegistryKind;
   host: string;
   username: string;
   secret?: string;
+  allow_push: boolean;
+}
+
+/** What the registry form holds: the body, with an empty `secret` meaning "keep it". */
+export type RegistryForm = Required<RegistryBody>;
+
+/**
+ * The create or update body of `form`: trimmed text, `allow_push` always
+ * sent (an update without it turns pushes off), and `secret` only when typed.
+ */
+export function registryBody(form: RegistryForm): RegistryBody {
+  const body: RegistryBody = { name: form.name.trim(), kind: form.kind, host: form.host.trim(), username: form.username.trim(), allow_push: form.allow_push };
+  if (form.secret) body.secret = form.secret;
+  return body;
 }
 
 export const registryKeys = {
@@ -61,6 +81,7 @@ function normRegistry(v: unknown): Registry {
     kind: REGISTRY_KINDS.includes(kind) ? kind : "custom",
     host: str(o.host),
     username: str(o.username),
+    allow_push: o.allow_push === true,
     created_by: str(o.created_by),
     created_at: num(o.created_at),
     updated_at: num(o.updated_at),

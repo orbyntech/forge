@@ -9,7 +9,7 @@ use crate::encode::enc;
 use crate::error::Result;
 use crate::out::{self, Col};
 use crate::support::input::read_json;
-use crate::support::{confirm, resolve_node};
+use crate::support::{DeletePrompt, confirm_delete, resolve_node};
 use crate::{Global, connect, target};
 
 #[derive(Subcommand, Debug)]
@@ -106,7 +106,8 @@ pub enum AlertsCmd {
     /// Delete a rule (its alarms stay as history).
     DeleteRule {
         id: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Notification channels: where alarm messages go.
@@ -454,7 +455,14 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
             show(g, &v, None)
         }
         AlertsCmd::DeleteRule { id, yes } => {
-            confirm(g, yes, &format!("Delete alert rule {id} on {}? Its alarms stay as history.", t.server))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Delete alert rule {id} on {}? Its alarms stay as history.", t.server),
+                    expected: &id,
+                    yes,
+                },
+            )?;
             api.call(reqwest::Method::DELETE, &format!("/api/v1/alert-rules/{}", enc(&id)), None).await?;
             show(g, &json!({ "deleted": id }), None)
         }

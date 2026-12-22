@@ -1,146 +1,291 @@
 ---
 title: Containers
-description: Manage Docker containers and images on a node from the console.
+description: Find, start, stop, inspect and open a shell in Docker containers on a node, from the console or the forge CLI.
 sidebar:
   order: 5
 ---
 
-This guide shows you how to start, stop and inspect Docker containers on a
-node, read their logs and pull images. To run new containers, see
-[Create a container](/docs/guides/create-container/) and
-[Deploy a compose stack](/docs/guides/compose-stacks/).
+This guide shows you how to work with the Docker containers that already run
+on your nodes: find them, start and stop them, read their logs, open a shell
+inside one and look at its configuration. To run a new container, see
+[Create a container](/docs/guides/create-container/) or
+[Deploy a compose stack](/docs/guides/compose-stacks/). For images, volumes
+and networks, see [Docker images, volumes and networks](/docs/guides/docker-resources/).
 
 ## Before you begin
 
-- The node runs Linux with **Docker Engine** installed from the
-  [App Store](/docs/guides/app-store/). Container management is not supported on
-  Windows nodes.
-| Action | Needs |
-| --- | --- |
-| List containers and images, open a container, read logs, sample usage | `server.manage` on the node |
-| Start, stop, restart, remove, pull | `container.manage` on the node |
-| Open a shell inside a container | `container.exec` on the node |
-| Reveal environment values | `container.inspect_env` on the node, with an MFA-verified session |
+- **A Linux node with Docker.** The node runs **Docker Engine**, installed
+  from the [App Store](/docs/guides/app-store/) or by hand, and its agent is
+  online. Container management is not supported on Windows nodes.
+- **A current agent** for container shells. The shell runs through the
+  node's agent, which must report `container_exec`. Update older agents from
+  **Admin → Updates** (the **Agents** panel); see
+  [Update agents](/docs/guides/update-agents/).
+- **Permissions** on the node (or on its cluster, which covers its nodes):
 
-All four are held by **Operator**, **Admin** and **Platform admin**. The
-shell needs no terminal account: it runs through the node's agent, which must
-be current (it reports `container_exec`). Update an older agent from
-**Admin → Updates → Agents**.
+  | Task | Cedar action | Roles |
+  | --- | --- | --- |
+  | List containers, open a container, read logs, sample CPU and memory | `server.manage` | **Operator**, **Admin**, **Platform admin** |
+  | Start, stop, restart, remove a container | `container.manage` | **Operator**, **Admin**, **Platform admin** |
+  | Open a shell inside a container | `container.exec` | **Operator**, **Admin**, **Platform admin** |
+  | Reveal environment values | `container.inspect_env`, with an MFA-verified session when MFA is required | **Operator**, **Admin**, **Platform admin** |
+
+  A **Viewer** or **Developer** sees the node but not its containers.
 
 ## Steps
 
-1. Open the node and select the **Docker** tab, then **Containers**. The
-   **Containers** panel has two views: **Containers** and **Compose**. Images,
-   volumes, networks, events and disk use have their own sub-tabs; see
-   [Docker images, volumes and networks](/docs/guides/docker-resources/). **Infrastructure → Docker**
-   lists the containers of every Docker node, and a cluster's **Containers**
-   tab lists those of the cluster's nodes, grouped by node. Each node's header shows how many
-   of its containers run; a node with Docker but no containers shows
-   **No containers**. While you filter, only nodes with a match are shown.
-2. In **Containers**, find the container (use **Filter containers** for
-   many; the filter also matches the compose project). Containers of one
-   compose project are listed together, with the project in the **Compose**
-   column, and the list is paged. **Ports** shows each published port as a
-   chip (`host→container`, or one number when they match). A TCP port
-   published on every address or on a specific one opens in a new tab;
-   loopback-only (`lo`) and UDP ports are not links, and ports that are not
-   published are counted as **internal**. Hover the cell for the full list.
-   Open a container's row menu to **Start**, **Stop**, **Restart** or
-   **Remove** it. The **CPU / memory** column takes a sample on request.
-3. Select the container's name to open its page. It has four tabs:
+### 1. Find the container
 
-   | Tab | What you see |
-   | --- | --- |
-   | **Overview** | **Resource history** charts (CPU, Memory, Network ↓ in / ↑ out) with a **1 h**, **6 h**, **24 h** or **7 d** window: per minute up to two days, hourly beyond, with the restart count when it is not zero. A summary strip with state (uptime, or exit code and stop time), health, image and digest, node, the owning service or stack as a link, and restart policy. Below it: live CPU and memory, entrypoint and command (`image default` when not overridden), created and started times, ports (host → container and protocol, one row per mapping with its IPv4 and IPv6 bind addresses as chips, with an **open** link for published TCP ports), networks with the container's IP, mounts (type, source → target, `ro`/`rw`) and labels (Forge's own `forge.*` labels first and highlighted), which you can collapse and filter |
-   | **Logs** | The container's stored output, from the analytics database, with a filter, **Open in Logs** (the **Logs** page filtered to this container), **Copy** and **Load older lines**. Turn on **Live** to follow the node's output directly instead: pick how many lines to load (100, 500, 2,000 or 5,000), and new lines are added every two seconds, also while the container is stopped, started or restarted. **No stored logs** means collection is off or excludes the container (node **Details → Container telemetry**). See [Container log collection](/docs/concepts/container-logs/) |
-   | **Shell** | **Open shell** starts `bash` (or `sh`) inside the running container as the image's default user, in the terminal dock. Resizing the dock resizes the shell; when the shell ends, the dock shows its exit code. The session stays open while you navigate and can pop out like a node terminal |
-   | **Environment** | The names of the container's environment variables, with a name filter and, when Forge sealed secrets for the service, **All** / **Hide sealed** / **Only sealed**. **Reveal values** shows every value at once after an MFA check; **Hide values** masks them again. Values are cleared when you leave the tab. Secrets that Forge sealed for its own services stay `<sealed>`. Without `container.inspect_env` the button is disabled and says why |
+You start every task from the container list, because it shows which node a
+container runs on and whether it runs.
 
-   Containers that Forge created for a service are named
-   `forge-app-<environment>-<service>`; the **Overview** tab links to that
-   service, and the service's **Nodes** table links back to the container.
-4. To pull an image, open **Docker → Images** and select **Pull image**. See
-   [Docker images, volumes and networks](/docs/guides/docker-resources/).
+**In the console**
 
-Container packages from the App Store, such as SQL Server and RustFS, appear
-here too. **Compose** lists the stacks Forge deployed on the node under
-**Forge stacks**, and compose projects started outside Forge (for example,
-before the agent was installed) under **Other compose projects**. Forge finds
-those from the `com.docker.compose.*` labels Docker Compose puts on each
-container. Expand a project to see its containers with their usual actions,
-or use the project's row menu to **Start all**, **Stop all** or **Restart
-all**. These act on the containers one at a time in list order, not in
-Compose's `depends_on` order, so a service can start before what it depends
-on; run `docker compose start` on the node when the order matters. Forge
-does not read or change their compose files; adopt a container
-as a service to manage it with Forge. **Create** offers
-**Create container** and **Create from Compose**.
+1. Choose where to look:
+   - **One node:** open **Infrastructure → Nodes**, select the node, then the
+     **Docker** tab. The **Containers** sub-tab opens.
+   - **Every node:** open **Infrastructure → Docker**. It lists the
+     containers of every Docker node you may manage, grouped by node.
+   - **One cluster:** open the cluster and select its **Containers** tab.
+
+   Each node's header shows how many of its containers run. A node with
+   Docker but no containers shows **No containers**.
+2. Type in **Filter containers** to narrow a long list. The filter matches
+   the name, the image, the state and the compose project. While you filter, only nodes
+   with a match are shown.
+3. Read the row. Containers of one compose project are listed together, with
+   the project in the **Compose** column. **Ports** shows each published port
+   as a chip (`host→container`, or one number when both are the same):
+   - A TCP port published on every address, or on one address, opens in a
+     new browser tab.
+   - Loopback-only (`lo`) and UDP ports are not links.
+   - Ports that are not published are counted as **internal**.
+
+   Hover the **Ports** cell for the full list. The **CPU / memory** column
+   takes a sample only when you ask for it, so the list stays fast.
+
+![A node's Docker tab on the Containers sub-tab, with containers grouped by compose project and their published ports as chips](../../../assets/screenshots/containers-docker-compose-grouped.webp)
+
+**With the CLI**
+
+`forge docker ps` asks each node's agent for its containers and prints one
+table. It needs no Docker Engine API endpoint.
+
+```sh
+# Every container you may see
+forge docker ps
+
+# Only the nodes of one cluster, or one node
+forge docker ps --cluster <cluster-name>
+forge docker ps --node lab-c
+```
+
+Expected output (the ID column is cut to 12 characters, as `docker ps` does):
+
+```text
+NODE   ID            NAME                     IMAGE                                STATE    STATUS
+lab-b  3f9a1c0d2e7b  forge-app-prod-api       registry.example.com/shop/api:1.5.0  running  Up 3 hours
+lab-c  b81d44e09c12  forge-app-prod-web       registry.example.com/shop/web:2.0.1  running  Up 3 hours
+lab-c  0c55e7a1f390  redis                    redis:7-alpine                       exited   Exited (0) 2 days ago
+not read: lab-d: agent offline
+```
+
+A node that does not answer in time does not fail the command. The table
+shows the others, and a `not read: <node>: <error>` line on standard error
+names the missing node. Add `-o json` to get the full container ids.
+
+### 2. Start, stop, restart or remove it
+
+**In the console**
+
+1. Open the container's row menu at the end of its row.
+2. Select **Start**, **Stop**, **Restart** or **Remove**.
+
+The action runs as an `agent.command` job on the node. The console waits up
+to 25 seconds for the result and then updates the **State** column.
 
 :::caution
-A shell inside a container is a shell as the container's user, usually root.
-In a container that runs privileged, mounts the Docker socket or mounts host
-folders writable, that is a path to root on the node. `container.exec` is
-not MFA-guarded, so grant **Operator** on a node only to people you would
-give that shell to. Every shell is audited as `container.exec`.
+**Remove** deletes the container and its writable layer. If Forge manages the container (a service or a stack), the next deploy
+creates it again; remove it through its service or stack instead.
 :::
 
-## How it works
+**With the CLI**
 
-Access to `/var/run/docker.sock` is root-equivalent, so the agent never gets
-it (it is not added to the `docker` group). The root `forge-agent-helper`
-talks to the Docker Engine API and exposes a closed set of operations:
-`info`, `list`, `images`, `inspect`, `logs`, `stats`, `start`, `stop`,
-`restart`, `remove`, `pull`. There is no arbitrary `run`. Container
-ids and image references are validated by the API and again by the helper.
-`inspect` returns environment variable names only, since values often hold
-secrets; **Reveal values** asks for them explicitly, needs
-`container.inspect_env` with MFA, is audited as `container.env.reveal`, and
-the values are not kept with the job.
+`forge` has no typed command for container start and stop. Call the same
+endpoint the console uses with [`forge api request`](/docs/reference/cli/api/#forge-api-request).
+The path needs the node's id, which `forge nodes list -o json` shows.
 
-The shell goes through the agent and the helper too. Forge signs a request
-for that one container; the helper checks the signature itself, refuses a
-replayed request, and starts a Docker exec with a terminal (`bash`, or `sh`
-when the image has no bash). The agent connects back to Forge and relays the
-bytes; no SSH account or password is involved. A node runs at most eight
-container shells, and you can hold at most eight at once. Ending the session
-(closing the tab, revoking it under **Remote sessions**, or the idle or
-12-hour limit) closes the shell's terminal; Docker has no way to kill an exec,
-so a program that ignores the hang-up keeps running in the container. See
+```sh
+# Restart a container on a node
+forge api request POST /api/v1/servers/<node-id>/containers \
+  --body '{"op": "restart", "id": "<container-name-or-id>"}' --yes
+```
+
+`op` is one of `start`, `stop`, `restart` or `remove`. The answer carries
+the `job_id`, the job's `status` and, when the node answered within 25
+seconds, its `result`.
+
+Why: every change goes through a job so it is authorized at each step and
+written to the audit log, whichever way you start it.
+
+### 3. Open the container's page
+
+Select the container's name. The page has four tabs:
+
+| Tab | What you see |
+| --- | --- |
+| **Overview** | **Resource history** charts (CPU, Memory, Network ↓ in / ↑ out) for **1 h**, **6 h**, **24 h** or **7 d**: per minute up to two days, hourly beyond, with the restart count when it is not zero. A summary strip: state (uptime, or exit code and stop time), health, image and digest, node, the owning service or stack as a link, and restart policy. Below it: live CPU and memory, entrypoint and command (`image default` when not overridden), created and started times, ports (one row per mapping, with its IPv4 and IPv6 bind addresses and an **open** link for published TCP ports), networks with the container's IP, mounts (type, source → target, `ro`/`rw`) and labels (Forge's own `forge.*` labels first) |
+| **Logs** | The container's stored output, with a filter, **Open in Logs**, **Copy** and **Load older lines** |
+| **Shell** | **Open shell** starts a shell inside the running container |
+| **Environment** | The names of the container's environment variables, and **Reveal values** |
+
+Containers that Forge created for a service are named
+`forge-app-<environment>-<service>`. Their **Overview** tab links to that
+service, and the service's **Nodes** table links back to the container.
+
+![A container page's Overview tab with the summary strip, resources, runtime, ports, networks and mounts](../../../assets/screenshots/containers-container-overview.webp)
+
+### 4. Read its logs
+
+1. Select the **Logs** tab. It shows the output Forge stored in the
+   analytics database, so you can read lines from before the last restart.
+2. To follow the node's output as it is written, turn on **Live** and pick
+   how many lines to load first (100, 500, 2,000 or 5,000). New lines arrive
+   every two seconds, also while the container is stopped, started or
+   restarted.
+3. Select **Open in Logs** to search the same lines on the **Logs** page,
+   next to other containers' output.
+
+**No stored logs** means collection is off for this node or excludes this
+container. Change it on the node's **Details** tab, under **Container
+telemetry**; see [Container log collection](/docs/concepts/container-logs/).
+
+### 5. Open a shell inside it
+
+1. Make sure the container is running. A shell needs a running process to
+   attach to.
+2. Select the **Shell** tab, then **Open shell**.
+
+Forge starts `bash` (or `sh` when the image has no bash) as the image's
+default user, in the terminal dock at the bottom of the page. Resizing the
+dock resizes the shell. The session stays open while you move to other pages
+and can pop out into its own window. When the shell ends, the dock shows its
+exit code.
+
+No SSH account or password is involved: Forge signs a request for this one
+container, the node's root helper checks the signature and starts a Docker
+exec, and the agent relays the bytes. See
 [Container shells](/docs/concepts/container-shells/) for the full path.
 
-The REST API and older setups can still take the SSH path: pass `login=` and
-Forge connects as that terminal account and runs `sudo docker exec`. See the
-[REST reference](/docs/reference/rest-api/#terminal-browser-ssh).
+:::caution
+A shell inside a container runs as the container's user, usually root. In a
+container that runs privileged, mounts the Docker socket or mounts host
+folders writable, that is a path to root on the node. `container.exec` is not
+MFA-guarded, so grant **Operator** on a node only to people you would give
+that shell to. Every shell is audited as `container.exec`.
+:::
 
-Every operation is an `agent.command` job and is audited. The API waits up
-to 25 seconds for a result.
+### 6. Reveal environment values
+
+Inspecting a container returns variable *names* only, because values often
+hold secrets. Reveal the values only when you need them.
+
+**In the console**
+
+1. Select the **Environment** tab. Filter by name, and, when Forge sealed
+   secrets for the service, choose **All**, **Hide sealed** or **Only
+   sealed**.
+2. Select **Reveal values**. Complete the MFA check when Forge asks for it.
+3. Select **Hide values** when you are done. Values are also cleared when you
+   leave the tab.
+
+Secrets that Forge sealed for its own services stay `<sealed>`. Without
+`container.inspect_env` the button is disabled and says why.
+
+**With the CLI**
+
+```sh
+# The container's configuration, variable names only
+forge docker inspect lab-c forge-app-prod-web
+
+# With the values (container.inspect_env, MFA when required)
+forge docker inspect lab-c forge-app-prod-web --reveal-env
+```
+
+The reveal is audited as `container.env.reveal`. The values are never stored
+with the job, and the CLI keeps the command's output out of its local
+[history](/docs/reference/cli/history/).
+
+### 7. Manage compose projects on the node
+
+The **Containers** panel has a second view, **Compose**. It lists:
+
+- **Forge stacks**: the stacks Forge deployed on the node.
+- **Other compose projects**: projects started outside Forge, for example
+  before the agent was installed. Forge finds them from the
+  `com.docker.compose.*` labels Docker Compose puts on each container.
+
+Expand a project to see its containers with their usual actions, or use the
+project's row menu to **Start all**, **Stop all** or **Restart all**.
+
+:::note
+These buttons act on the containers one at a time in list order, not in
+Compose's `depends_on` order, so a service can start before what it depends
+on. When the order matters, run `docker compose start` on the node. Forge
+does not read or change the compose files of other projects; to manage such
+a container with Forge, [adopt it as a service](/docs/guides/adopt-container/).
+:::
+
+**Create** in the panel offers **Create container** and **Create from
+Compose**. Container packages from the App Store, such as SQL Server and
+RustFS, appear in the list too.
 
 ## Verify
 
-- After **Start** or **Stop**, the **State** column shows the new state.
-- After a pull, the image is listed in **Docker → Images**, and the job in
-  **Observe → Jobs** shows `succeeded`.
+- After **Start** or **Stop**, the **State** column shows the new state, and
+  `forge docker ps --node <node-name>` shows it in `STATE`.
+- **Observe → Jobs** lists the `agent.command` job as `succeeded`.
+- **Observe → Audit log** lists the action, for example `container.exec`
+  for a shell or `container.env.reveal` for revealed values.
 
 ## Troubleshooting
+
+### Common mistakes
+
+- **Removing a container Forge manages.** It comes back on the next deploy,
+  and the service or stack shows a missing instance until then. Stop or take
+  down the service or stack instead.
+- **Expecting to reach an internal port from your desk.** Ports that a
+  Forge service or stack publishes bind to the node's internal address
+  unless marked public. Use an [ingress site](/docs/guides/ingress/) or a
+  [port tunnel](/docs/guides/port-tunnels/).
+- **Using Restart all for a project with dependencies.** It ignores
+  `depends_on`. Use `docker compose restart` on the node, or deploy the stack
+  again from Forge.
+- **Opening a shell in a stopped container.** The shell closes at once.
+  Start the container first, or read the **Logs** tab to see why it stopped.
+
+### Error messages
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | **Create** is disabled with "Install Docker Engine on this node first" | Docker is not installed | Install **Docker Engine** from the App Store |
 | Row actions are refused with `403` | You lack `container.manage` | Ask for **Operator** on the node or its cluster |
-| A pull seems to do nothing | Pulls run in the background | Follow the job in **Observe → Jobs** |
-| "Another container action is running" | One container action runs at a time | Wait for it to finish |
+| "Another container action is running" | One container action runs at a time on the page | Wait for it to finish |
 | **Open shell** fails with `403` | You lack `container.exec` | Ask for **Operator** on the node or its cluster |
-| **Open shell** fails with `container shells need a current agent` (`agent_update_required`) | The node's agent predates agent-path shells, or the node is not Linux | Update the agent from **Admin → Updates → Agents** |
+| **Open shell** fails with `container shells need a current agent` (`agent_update_required`) | The node's agent predates agent-path shells, or the node is not Linux | Update the agent from **Admin → Updates** |
 | **Open shell** fails with ``command `container_exec` is not allowed by this agent's local policy`` | The node was enrolled before container shells; updates do not turn them on | Add `"container_exec"` to `allowed_commands` in the agent's `agent.toml` and restart the agent. See [Configuration](/docs/reference/configuration/#agent-agenttoml) |
-| **Open shell** fails with `the agent did not answer: update the agent` | The agent did not take the request within 15 seconds | Update the agent; check that the node is online |
+| **Open shell** fails with `the agent did not answer: update the agent` | The agent did not take the request within 15 seconds | Update the agent, and check that the node is online |
 | **Open shell** fails with `container shell is not supported on Windows nodes` | Windows node | Not supported |
-| **Open shell** fails with `this node already has 8 open container shells` | The limit per node (or per user) is reached | Close a shell under **Remote sessions** |
+| **Open shell** fails with `this node already has 8 open container shells` | A node runs at most eight container shells, and you can hold at most eight | Close a shell under **Remote sessions** |
 | The shell closes at once | The container is not running, or its image has neither `bash` nor `sh` | Start the container; for images without a shell, use **Logs** |
-| **Reveal values** is refused | `container.inspect_env` needs an MFA-verified session, or the node's agent is too old (`agent_update_required`) | Verify with MFA; update the agent from **Nodes → Updates** |
+| **Reveal values** is refused | MFA is required and the session is not verified, or the node's agent is too old (`agent_update_required`) | Verify with MFA; update the agent |
+| `forge docker ps` prints `not read: <node>: …` | That node's agent did not answer | Check the node is online; the other nodes are still listed |
 
 ## Next steps
 
 - [Docker images, volumes and networks](/docs/guides/docker-resources/)
 - [Create a container](/docs/guides/create-container/)
 - [Deploy a compose stack](/docs/guides/compose-stacks/)
-- [App Store](/docs/guides/app-store/)
+- [`forge docker` reference](/docs/reference/cli/docker/)
+- [REST API: Containers](/docs/reference/rest-api/#containers)

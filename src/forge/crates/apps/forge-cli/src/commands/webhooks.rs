@@ -1,21 +1,24 @@
 //! `forge webhooks`: deploy webhooks and their deliveries.
 
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{ArgGroup, Args, Subcommand, ValueEnum};
+use forge_api_types::webhook::WebhookBody;
+use forge_core::webhooks::WebhookTarget;
 use reqwest::Method;
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Global;
 use crate::api::Api;
-use crate::error::{CliError, Result};
+use crate::error::Result;
 use crate::out::Col;
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::resolve::response_id;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{connect, target};
 
 use crate::support::container::{by_name, show};
 
-#[derive(ValueEnum, Serialize, Debug, Clone, Copy, Default)]
+#[derive(ValueEnum, Serialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Signature {
     /// The secret URL alone (the tag cannot be changed).
@@ -29,13 +32,15 @@ pub enum Signature {
     Forge,
 }
 
+/// Exactly one of `--service` and `--stack` names what a webhook deploys.
 #[derive(Args, Debug)]
+#[command(group(ArgGroup::new("target").args(["service", "stack"]).required(true).multiple(false)))]
 pub struct WebhookFlags {
-    /// Redeploy this service (id or name) …
-    #[arg(long, group = "target", required = true)]
+    /// Redeploy this service (id or name); or give --stack.
+    #[arg(long)]
     pub service: Option<String>,
-    /// … or this compose stack (id).
-    #[arg(long, group = "target")]
+    /// Redeploy this compose stack (id); or give --service.
+    #[arg(long)]
     pub stack: Option<String>,
     #[arg(long, value_enum, default_value = "none")]
     pub signature: Signature,
@@ -45,6 +50,11 @@ pub struct WebhookFlags {
     /// Create or keep it disabled.
     #[arg(long)]
     pub disabled: bool,
+    /// Run deliveries as this service account (id, `svc-<name>` or
+    /// `<name>`), or `new` for one made for this webhook that may deploy
+    /// only its target. Default: you. Needs `access.manage`.
+    #[arg(long, value_name = "SERVICE_ACCOUNT|new")]
+    pub run_as: Option<String>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -69,7 +79,8 @@ pub enum WebhooksCmd {
     /// Delete a webhook; its URL stops working.
     Delete {
         webhook: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// New URL and secret; the old ones stop working at once.
@@ -107,6 +118,7 @@ const WEBHOOK_COLS: &[Col] = &[
     ("SIGNATURE", "/signature"),
     ("TAGS", "/tag_pattern"),
     ("ENABLED", "/enabled"),
+    ("RUN AS", "/run_as_name"),
     ("URL", "/token_hint"),
 ];
 const DELIVERY_COLS: &[Col] = &[
@@ -118,20 +130,79 @@ const DELIVERY_COLS: &[Col] = &[
     ("JOB", "/job_id"),
 ];
 
+/// The signature kind as the API names it.
+const fn signature(s: Signature) -> forge_core::webhooks::Signature {
+    match s {
+        Signature::None => forge_core::webhooks::Signature::None,
+        Signature::Github => forge_core::webhooks::Signature::Github,
+        Signature::Gitlab => forge_core::webhooks::Signature::Gitlab,
+        Signature::Forge => forge_core::webhooks::Signature::Forge,
+    }
+}
+
+/// `--run-as` as the body's `run_as` and `create_service_account`.
+async fn run_as(api: &mut Api, flag: Option<&str>) -> Result<(Option<forge_core::UserId>, bool)> {
+    match flag {
+        None => Ok((None, false)),
+        Some("new") => Ok((None, true)),
+        Some(a) => {
+            let id = crate::commands::service_accounts::account_id(api, a).await?;
+            Ok((Some(response_id(&id)?), false))
+        }
+    }
+}
+
 async fn webhook_body(api: &mut Api, name: String, f: WebhookFlags) -> Result<Value> {
     let target = match (f.service, f.stack) {
         (Some(s), _) => {
             let app = crate::support::resolve::resolve_app(api, &s, None).await?;
-            json!({"kind": "service", "id": app["id"]})
+            let id = app["id"].as_str().ok_or_else(|| {
+                crate::error::CliError::new(crate::error::Exit::General, "the server returned a service without an id")
+            })?;
+
+            WebhookTarget::Service { id: response_id(id)? }
         }
-        (None, Some(s)) => json!({"kind": "stack", "id": s}),
-        (None, None) => return Err(CliError::usage("give --service or --stack")),
+        (None, Some(s)) => WebhookTarget::Stack {
+            id: s.parse().map_err(|_| crate::error::CliError::usage(format!("--stack takes a stack id, not `{s}`")))?,
+        },
+        (None, None) => return Err(crate::error::CliError::usage("give --service or --stack")),
     };
 
-    Ok(json!({
-        "name": name, "target": target, "signature": f.signature,
-        "tag_pattern": f.tag_pattern, "enabled": !f.disabled,
-    }))
+    let (run_as, create_service_account) = run_as(api, f.run_as.as_deref()).await?;
+    let body = WebhookBody {
+        name,
+        target,
+        signature: signature(f.signature),
+        tag_pattern: f.tag_pattern,
+        enabled: !f.disabled,
+        run_as,
+        create_service_account,
+    };
+
+    Ok(serde_json::to_value(body)?)
+}
+
+/// Adds each webhook's `run_as_name`: its service account's name, or
+/// `creator` when it runs as whoever created or last changed it.
+async fn add_run_as_names(api: &mut Api, rows: &mut Value) {
+    // Names are a convenience: without them the column shows the account id.
+    let accounts = api.get("/api/v1/service-accounts").await.unwrap_or(Value::Null);
+
+    for r in rows.as_array_mut().into_iter().flatten() {
+        let name = match r["run_as"].as_str() {
+            None => "creator".to_owned(),
+            Some(id) => accounts
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|a| a["id"] == id)
+                .and_then(|a| a["name"].as_str())
+                .unwrap_or(id)
+                .to_owned(),
+        };
+
+        r["run_as_name"] = Value::String(name);
+    }
 }
 
 pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
@@ -141,7 +212,11 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
     let api = &mut api;
 
     match cmd {
-        WebhooksCmd::List => show(g, &api.get(PATH).await?, Some(WEBHOOK_COLS)),
+        WebhooksCmd::List => {
+            let mut rows = api.get(PATH).await?;
+            add_run_as_names(api, &mut rows).await;
+            show(g, &rows, Some(WEBHOOK_COLS))
+        }
         WebhooksCmd::Create { name, flags } => {
             let b = webhook_body(api, name.get(), flags).await?;
             let v = api.post(PATH, &b).await?;
@@ -160,7 +235,14 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
         }
         WebhooksCmd::Delete { webhook, yes } => {
             let id = by_name(api, PATH, "webhook", &webhook).await?;
-            confirm(g, yes, &format!("Delete webhook {webhook}? Its URL stops working."))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Delete webhook {webhook}? Its URL stops working."),
+                    expected: &webhook,
+                    yes,
+                },
+            )?;
             api.call(Method::DELETE, &format!("{PATH}/{}", enc(&id)), None).await?;
             Ok(())
         }
@@ -177,3 +259,6 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

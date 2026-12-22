@@ -19,11 +19,11 @@
 
 use std::collections::HashSet;
 
-use forge_core::permissions::AccessPolicy;
-use forge_core::ports::{Authorizer, RoleBindingRepository};
+use forge_core::permissions::{AccessPolicy, PermissionRepository};
+use forge_core::ports::{Authorizer, ResourceResolver, RoleBindingRepository};
 use forge_core::{
-    AccessRequest, Action, AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, Principal, Role, UserId,
-    WorkspaceId,
+    AccessRequest, Action, AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, Principal, Role, Timestamp,
+    UserId, WorkspaceId,
 };
 use serde::Serialize;
 
@@ -50,8 +50,12 @@ pub struct ConsoleCapabilities {
     pub alerts_manage: bool,
     /// `notification.manage` on the workspace.
     pub notifications_manage: bool,
-    /// `audit.read` on the platform: Audit log (the console reads the whole log).
+    /// `audit.read` on the platform or on the workspace's audit log: Audit
+    /// log. Without [`Self::audit_platform`] the console reads only the
+    /// workspace's entries (`?workspace=`).
     pub audit_view: bool,
+    /// `audit.read` on the platform: the whole log and chain verification.
+    pub audit_platform: bool,
     /// `user.manage` on the workspace: Members & roles.
     pub users_manage: bool,
     /// `access.manage` on the workspace: access profiles, service accounts.
@@ -77,7 +81,7 @@ pub struct ConsoleAccess<'a> {
 }
 
 /// Exact probes, in the order [`ConsoleAccess::for_user`] reads them.
-const EXACT: [(Action, Scope); 9] = [
+const EXACT: [(Action, Scope); 10] = [
     (Action::AlertView, Scope::Workspace),
     (Action::AlertManage, Scope::Workspace),
     (Action::NotificationManage, Scope::Workspace),
@@ -87,12 +91,15 @@ const EXACT: [(Action, Scope); 9] = [
     (Action::SystemUpdate, Scope::Platform),
     (Action::AnalyticsConfigure, Scope::Platform),
     (Action::View, Scope::Platform),
+    (Action::AuditRead, Scope::WorkspaceAudit),
 ];
 
 #[derive(Debug, Clone, Copy)]
 enum Scope {
     Platform,
     Workspace,
+    /// The workspace's audit log, the resource `GET /audit?workspace=` authorizes.
+    WorkspaceAudit,
 }
 
 /// Whether `user` holds any role binding on the platform, on workspace `ws`,
@@ -102,25 +109,73 @@ enum Scope {
 /// longer resolves does not count.
 pub async fn is_member(
     bindings: &dyn RoleBindingRepository,
-    resolver: &dyn forge_core::ports::ResourceResolver,
+    resolver: &dyn ResourceResolver,
     user: UserId,
     ws: WorkspaceId,
 ) -> DomainResult<bool> {
-    let ws_ref = EntityRef::new(EntityKind::Workspace, ws);
-
     for b in bindings.list_bindings_for_user(user).await? {
-        if b.scope.kind == EntityKind::Platform || b.scope == ws_ref {
+        if within(resolver, &b.scope, ws).await? {
             return Ok(true);
-        }
-
-        match resolver.resolve(&b.scope).await {
-            Ok(r) if r.ancestors.contains(&ws_ref) => return Ok(true),
-            Ok(_) | Err(DomainError::NotFound(_) | DomainError::Invalid(_)) => {}
-            Err(e) => return Err(e),
         }
     }
 
     Ok(false)
+}
+
+/// Whether `scope` is the platform, workspace `ws` or something inside it.
+/// A scope that no longer resolves is not.
+async fn within(resolver: &dyn ResourceResolver, scope: &EntityRef, ws: WorkspaceId) -> DomainResult<bool> {
+    let ws_ref = EntityRef::new(EntityKind::Workspace, ws);
+
+    if scope.kind == EntityKind::Platform || *scope == ws_ref {
+        return Ok(true);
+    }
+
+    match resolver.resolve(scope).await {
+        Ok(r) => Ok(r.ancestors.contains(&ws_ref)),
+        Err(DomainError::NotFound(_) | DomainError::Invalid(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether `user` holds an unexpired access-profile assignment, directly or
+/// through a group, on the platform, on workspace `ws` or on something
+/// inside it: a service account scoped to one service, for example.
+pub async fn is_assignee(
+    permissions: &dyn PermissionRepository,
+    resolver: &dyn ResourceResolver,
+    user: UserId,
+    ws: WorkspaceId,
+    now: Timestamp,
+) -> DomainResult<bool> {
+    let groups: HashSet<_> =
+        permissions.list_memberships().await?.into_iter().filter(|(_, u)| *u == user).map(|(g, _)| g).collect();
+
+    for a in permissions.list_assignments().await? {
+        let mine = a.user_id == Some(user) || a.group_id.is_some_and(|g| groups.contains(&g));
+
+        if mine && !a.expired(now) && within(resolver, &a.scope, ws).await? {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+/// Whether `user` may read workspace `ws`'s own record (`GET /workspace`)
+/// without `view` on it: a member ([`is_member`]) or an assignee
+/// ([`is_assignee`]). The CLI reads the record to check that a token
+/// reached the deployment it expects, so a service account scoped to one
+/// service must pass too.
+pub async fn reads_workspace<S>(store: &S, user: UserId, ws: WorkspaceId, now: Timestamp) -> DomainResult<bool>
+where
+    S: RoleBindingRepository + PermissionRepository + ResourceResolver,
+{
+    if is_member(store, store, user, ws).await? {
+        return Ok(true);
+    }
+
+    is_assignee(store, store, user, ws, now).await
 }
 
 impl ConsoleAccess<'_> {
@@ -143,6 +198,7 @@ impl ConsoleAccess<'_> {
                 let resource = match scope {
                     Scope::Platform => EntityRef::platform(),
                     Scope::Workspace => ws_ref.clone(),
+                    Scope::WorkspaceAudit => EntityRef::new(EntityKind::AuditLog, ws),
                 };
 
                 AccessRequest::new(Principal::User(user), *action, resource, ctx)
@@ -153,6 +209,7 @@ impl ConsoleAccess<'_> {
         let any = |a: Action| anywhere.contains(&a);
 
         let access_manage = at(5);
+        let audit_platform = at(3);
 
         Ok(ConsoleCapabilities {
             fleet_view: any(Action::View),
@@ -164,7 +221,8 @@ impl ConsoleAccess<'_> {
             alerts_view: at(0),
             alerts_manage: at(1),
             notifications_manage: at(2),
-            audit_view: at(3),
+            audit_view: audit_platform || at(9),
+            audit_platform,
             users_manage: at(4),
             access_manage,
             // The vault endpoints check for a platform_admin binding.

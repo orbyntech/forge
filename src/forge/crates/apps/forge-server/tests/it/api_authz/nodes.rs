@@ -392,7 +392,7 @@ async fn service_account_token(h: &Harness, elevated: bool) -> (Client, Client) 
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
 
     // Without MFA required there is nothing to step up to.
-    if h.app.state.config.mfa_required() {
+    if h.app.state.sign_in.mfa_policy.required() {
         step_up(&mut admin).await;
     }
 

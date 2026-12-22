@@ -1,9 +1,11 @@
-//! Actions on one instance of a service.
+//! Actions on one instance of a service. A `deploy` is recorded in the
+//! deployments feed as a manual deploy run (D-286).
 
 use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use forge_core::deploy_feed::{DeploySource, DeployTarget};
 use forge_core::model::JobStatus;
 use forge_core::ports::{JobRepository, ServiceRepository};
 use forge_core::{Action, ServerId, ServiceId};
@@ -13,6 +15,7 @@ use serde_json::{Value, json};
 use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use forge_deploy_log::DeployRequest;
 
 use super::*;
 
@@ -69,6 +72,17 @@ pub async fn action(
         },
     )
     .await?;
+
+    if req.action == "deploy" {
+        let run = DeployRequest {
+            workspace: app.workspace_id,
+            target: DeployTarget::Service(app.id),
+            source: DeploySource::Manual,
+            jobs: vec![job.id],
+            by: caller.principal(),
+        };
+        state.deploy_log.note(run).await;
+    }
 
     if needed == Action::Deploy {
         caller
