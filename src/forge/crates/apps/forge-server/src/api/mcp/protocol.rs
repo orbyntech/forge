@@ -419,19 +419,16 @@ pub fn check_media(headers: &HeaderMap) -> Result<(), StatusCode> {
         return Ok(());
     }
 
-    let json_ok = accepts
-        .into_iter()
-        .flat_map(|v| v.to_str().unwrap_or_default().split(','))
-        .any(|item| {
-            let mut parts = item.split(';');
-            let range = parts.next().unwrap_or_default().trim().to_ascii_lowercase();
-            let refused = parts.any(|p| {
-                let p = p.trim();
-                p.strip_prefix("q=").and_then(|q| q.trim().parse::<f32>().ok()) == Some(0.0)
-            });
-
-            !refused && matches!(range.as_str(), "application/json" | "application/*" | "*/*")
+    let json_ok = accepts.into_iter().flat_map(|v| v.to_str().unwrap_or_default().split(',')).any(|item| {
+        let mut parts = item.split(';');
+        let range = parts.next().unwrap_or_default().trim().to_ascii_lowercase();
+        let refused = parts.any(|p| {
+            let p = p.trim();
+            p.strip_prefix("q=").and_then(|q| q.trim().parse::<f32>().ok()) == Some(0.0)
         });
+
+        !refused && matches!(range.as_str(), "application/json" | "application/*" | "*/*")
+    });
 
     if json_ok { Ok(()) } else { Err(StatusCode::NOT_ACCEPTABLE) }
 }

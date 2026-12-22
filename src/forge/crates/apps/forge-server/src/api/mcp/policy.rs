@@ -91,10 +91,9 @@ pub(crate) fn target_ref<'a>(name: &str, args: &'a Value) -> (TargetKind, Option
         | "forge_refresh_stack"
         | "forge_stack_service_action"
         | "forge_deploy_stack" => (TargetKind::Stack, "stack"),
-        "forge_get_service"
-        | "forge_service_instance_action"
-        | "forge_deploy_release"
-        | "forge_rollback_release" => (TargetKind::Service, "service"),
+        "forge_get_service" | "forge_service_instance_action" | "forge_deploy_release" | "forge_rollback_release" => {
+            (TargetKind::Service, "service")
+        }
         _ => return (TargetKind::None, None),
     };
 

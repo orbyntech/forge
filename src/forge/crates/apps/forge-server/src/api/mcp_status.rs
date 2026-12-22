@@ -187,10 +187,10 @@ mod tests {
     #[test]
     fn checks_name_what_is_missing() {
         let off = local_checks(false, None);
-        assert_eq!(off.iter().map(|c| (c.id, c.ok)).collect::<Vec<_>>(), [
-            (CheckId::Enabled, false),
-            (CheckId::PublicUrl, false)
-        ]);
+        assert_eq!(
+            off.iter().map(|c| (c.id, c.ok)).collect::<Vec<_>>(),
+            [(CheckId::Enabled, false), (CheckId::PublicUrl, false)]
+        );
 
         let plain = local_checks(true, Some("http://192.168.1.5:8080"));
         assert!(plain.iter().any(|c| c.id == CheckId::Https && !c.ok));

@@ -273,13 +273,8 @@ impl AgentPolicy {
     /// The record for a change.
     fn approval(&self, c: &Change<'_>) -> DomainResult<Approval> {
         let now = self.ports.clock.now();
-        let request = StoredRequest {
-            method: c.method,
-            uri: c.uri,
-            body: c.body,
-            arguments: c.arguments,
-            target: c.target,
-        };
+        let request =
+            StoredRequest { method: c.method, uri: c.uri, body: c.body, arguments: c.arguments, target: c.target };
         let request = serde_json::to_value(request).map_err(DomainError::internal)?;
         let summary = format!("{}: {} {}{}", c.title, c.method, c.uri, c.target.note());
 

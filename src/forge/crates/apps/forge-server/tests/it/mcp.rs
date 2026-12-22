@@ -894,13 +894,7 @@ async fn malformed_or_mismatched_requests_never_dispatch() {
             StatusCode::BAD_REQUEST,
             Some(-32020),
         ),
-        (
-            "no version header",
-            no_version,
-            body(&refresh),
-            StatusCode::BAD_REQUEST,
-            Some(-32020),
-        ),
+        ("no version header", no_version, body(&refresh), StatusCode::BAD_REQUEST, Some(-32020)),
         (
             "notification cannot run a tool",
             modern_headers("tools/call", Some("forge_refresh_stack")),
@@ -1522,9 +1516,7 @@ async fn an_operation_key_names_one_change_however_often_it_is_asked() {
     let h = start_mcp("ask").await;
     let web = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     let access = connected(&h, &web, "ask").await;
-    let refresh = |stack: &str, key: &str| {
-        json!({ "name": "forge_refresh_stack", "arguments": { "stack": stack, "operation_key": key } })
-    };
+    let refresh = |stack: &str, key: &str| json!({ "name": "forge_refresh_stack", "arguments": { "stack": stack, "operation_key": key } });
 
     // Change tools take a key; reads do not.
     let list = rpc_ok(&h, &access, "tools/list", json!({})).await;
@@ -1700,9 +1692,8 @@ async fn approving_refuses_a_target_that_left_the_scope_or_became_protected() {
     let (tokens, _) = connect_with(&h, &web, &client_id, answer).await;
     let access = tokens["access_token"].as_str().unwrap().to_owned();
     let pool = h.app.state.store.pool();
-    let refresh = |key: &str| {
-        json!({ "name": "forge_refresh_stack", "arguments": { "stack": a, "operation_key": key } })
-    };
+    let refresh =
+        |key: &str| json!({ "name": "forge_refresh_stack", "arguments": { "stack": a, "operation_key": key } });
     let queue = |r: Value| r["result"]["structuredContent"]["approval_id"].as_str().unwrap().to_owned();
 
     // The stack moves to an environment outside the scope.
@@ -1953,7 +1944,6 @@ async fn the_console_reads_the_mcp_setup_and_pending_counts() {
     assert_eq!(public["ok"], false);
     h.app.stop().await;
 }
-
 
 /// A read-only connection asks for every change tool, the hidden
 /// lifecycle ones included, and nothing is queued or run.
