@@ -143,7 +143,7 @@ pub(crate) async fn queue(
     };
 
     let ev = AuditEvent::new(
-        &Principal::User(c.user_id).to_string(),
+        Principal::User(c.user_id).to_string(),
         forge_core::audit_actions::MCP_APPROVAL_REQUEST,
         EntityRef::platform(),
         AuditOutcome::Success,
