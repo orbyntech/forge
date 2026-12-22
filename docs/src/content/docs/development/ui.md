@@ -146,6 +146,14 @@ item, extend the test in `tests/it/console_access.rs` and document the field.
   button.
 - Name jobs with `jobTitle` and link their target with `TargetLink`, rather
   than showing raw kinds and ids.
+- Show who created or ran something with `<PrincipalName value={…} />`
+  (`usePrincipals()` from `src/api/principals.ts` in a column or search), never a
+  raw `user:<id>`. It names users and service accounts, Forge's own tasks
+  (`system:tag-watch` is "tag watch"), and falls back to the short id. It
+  fetches `/users` only with `users_manage` and `/service-accounts` only with
+  `access_manage` (`principalLists`), so no viewer ever causes a refused (and
+  audited) request; everyone else sees their own name and short ids. Normalize
+  wire principals (`{ type, id }` or a string) with `principalRef`.
 - Keyboard-first, ARIA labels on controls, Radix for dialogs and menus.
 - Dropdowns are `Select` (`SearchSelect`), never a plain `<select>`.
 - A table row with a `RowMenu` also opens the same actions on right-click:

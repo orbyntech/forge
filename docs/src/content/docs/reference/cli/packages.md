@@ -123,7 +123,7 @@ forge packages installed [OPTIONS]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--node <NODE>` | node id, host name or display name | none | no | Only this node's installations (the API's `server_id` filter) | `--node web-01` |
-| `--package <PACKAGE>` | catalog id | none | no | Only this package | `--package postgres` |
+| `--package <PACKAGE>` | catalog id | none | no | Only this package | `--package postgresql` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
 | `--all` | flag | off | no | Every row on one page (same as `--limit 0`). Cannot be combined with `--page` | `--all` |
@@ -141,12 +141,12 @@ forge -o json packages installed | jq -r '.result[] | select(.state != "running"
 
 ```text
 $ forge packages installed
-ID                                    PACKAGE   NODE   VERSION  STATUS      STATE    POLICY
-01900000-0000-7000-8000-000000000041  docker    lab-c  stable   installed   running  notify
-01900000-0000-7000-8000-000000000042  docker    lab-b  stable   installed   running  notify
-01900000-0000-7000-8000-000000000043  nginx     lab-b  stable   installed   stopped  notify
-01900000-0000-7000-8000-000000000045  postgres  lab-c  17       installing  -        notify
-01900000-0000-7000-8000-000000000046  redis     lab-c  stable   failed      -        notify
+ID                                    PACKAGE     NODE   VERSION  STATUS      STATE    POLICY
+01900000-0000-7000-8000-000000000041  docker      lab-c  stable   installed   running  notify
+01900000-0000-7000-8000-000000000042  docker      lab-b  stable   installed   running  notify
+01900000-0000-7000-8000-000000000043  nginx       lab-b  stable   installed   stopped  notify
+01900000-0000-7000-8000-000000000045  postgresql  lab-c  17       installing  -        notify
+01900000-0000-7000-8000-000000000046  redis       lab-c  stable   failed      -        notify
 ```
 
 | Column | JSON field | Meaning |
@@ -579,7 +579,7 @@ forge packages action [OPTIONS] <INSTALLATION> <ACTION>
 | --- | --- | --- | --- | --- | --- |
 | `<installation>` | installation id | — | yes | The installation to act on | `<installation-id>` |
 | `<action>` | enum: `start`, `stop`, `restart`, `status`, `versions`, `uninstall`, `install` | — | yes | `status` refreshes the service state; `versions` refreshes the build information; `install` runs the install again to repair it. `upgrade` is refused: use [`forge packages update`](#forge-packages-update) | `restart` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
+| `--yes` | flag | off | no | Skip the confirmation prompt. `uninstall` ignores it: it always asks you to type the package's name, such as `postgres` (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)) | `--yes` |
 
 :::caution
 `stop`, `restart` and `uninstall` interrupt the service and every
@@ -591,6 +591,8 @@ service on the node that uses it.
 ```sh
 # Restart the service, with a confirmation prompt
 forge packages action <installation-id> restart
+# Uninstall it; type the package's name when asked
+forge packages action <installation-id> uninstall
 # Refresh the service state and wait for the job
 JOB_ID=$(forge -o json packages action <installation-id> status --yes | jq -r '.result.id')
 forge jobs wait "$JOB_ID"

@@ -67,16 +67,33 @@ The `forge` CLI asks for the code itself when a command needs MFA, or you run
 
 ## Which actions need MFA
 
-The guardrail policy (`policies/guardrails.cedar`) requires an MFA-verified
-session for these Cedar actions:
+The guardrail policy `guard:sensitive-requires-mfa` (`policies/guardrails.cedar`)
+requires an MFA-verified session for these 26 Cedar actions:
 
 | Area | Actions |
 | --- | --- |
-| Nodes | `server.command`, `process.manage`, `node.onboard`, `terminal.open` |
-| Software | `package.manage`, `stack.privileged`, `plugin.manage`, `system.update`, `analytics.configure` |
+| Nodes | `server.command`, `process.manage`, `node.onboard`, `terminal.open`, `health.command` |
+| Network | `network.tunnel`, `network.tunnel.any`, `proxy.manage`, `certificate.use` |
+| Software and platform | `package.manage`, `plugin.manage`, `system.update`, `analytics.configure` |
+| Containers and stacks | `stack.privileged`, `swarm.manage`, `registry.manage`, `container.inspect_env` |
 | Files | `file.write`, `file.delete`, `file.admin` |
-| Network | `proxy.manage`, `network.connect`, `network.manage`, `certificate.use` |
-| Secrets and data | `secret.read`, `db.admin` |
+| Secrets and data | `secret.read`, `secret.manage`, `db.admin` |
+| Access and integrations | `access.manage`, `webhook.manage`, `notification.manage` |
+
+Some requests also need an MFA-verified session although their Cedar action
+is not in that list. The API handler checks it itself:
+
+- creating, disabling and deleting a user;
+- granting a role;
+- assigning an access profile, publishing a profile and adding a group
+  member;
+- creating a webhook that gets its own service account;
+- purging the audit log;
+- turning off an environment's protection;
+- creating an elevated API key or service-account token;
+- writing server settings: the public address, allowed hosts, system email
+  and the runtime MFA switch (**Profile → Sign-in & MFA policy**), and the
+  analytics settings and restarts.
 
 An API key has no second factor behind it, so where MFA is required a
 normal key cannot run these actions. A key or service-account token created

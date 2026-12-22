@@ -7,8 +7,14 @@ sidebar:
 
 This guide shows you how to issue temporary SFTP access to folders on a node,
 hand the connection details to someone, and later find, change, reset or
-revoke that access. Forge runs the SFTP server itself: nobody gets a node
-account or SSH key.
+revoke that access, from the console or with `forge nodes files sftp`.
+
+Forge runs the SFTP server itself, on the control plane: nobody gets a node
+account or SSH key. Each access is a user name and password that works only
+for the folders you chose, only until it expires, and never with more rights
+than you have yourself. Use it when a file is too large for the console
+(over 512 MiB) or when someone outside Forge needs to transfer files with
+FileZilla, Cyberduck or WinSCP.
 
 ## Before you begin
 
@@ -29,17 +35,22 @@ user name, give the shortest expiry that works, and restrict the addresses
 when you know them.
 :::
 
-## Steps
+## Issue access in the console
 
-1. Open the node (cluster → **Nodes** → the node) and select the **Files**
-   tab.
-2. Select **SFTP access**.
+1. Go to **Infrastructure → Nodes**, select the node and open the **Files**
+   tab. Access is issued per node, for roots of that node.
+2. Select **SFTP access** in the root bar. If the panel says
+   **The SFTP gateway is off**, stop here and ask an administrator.
 3. Enter a **Name** that says what the access is for, such as
-   `Vendor attachment upload`.
+   `Vendor attachment upload`. The name is what you search for later when
+   you review or revoke access.
 4. Under **Folders**, choose the roots to share. The current root is
-   selected.
+   selected. Share the narrowest root that does the job: the person sees
+   nothing outside it.
 5. Choose what the person can do: read only (the default), tick
    **Upload and create**, and also **Delete and replace** if needed.
+   **Delete and replace** is also what lets an upload overwrite an existing
+   file.
 6. Choose **Expires after**, or **Custom…** and a number of **Hours**, up
    to the maximum your administrator set (`[sftp] max_hours`). **Never** is
    available only when your administrator allows it and you hold
@@ -50,7 +61,10 @@ when you know them.
    transfer.
 8. Select **Create SFTP access** and enter your code if asked.
 9. Copy the connection details. Click a value, or the copy icon at its end,
-   to copy it. Forge shows the password only once.
+   to copy it. Forge shows the password only once and keeps only a hash, so
+   it cannot show it again; if you lose it, [reset it](#reset-the-password).
+
+![The SFTP access panel after Create SFTP access, showing the host, port, username, one-time password, expiry and host key](../../../assets/screenshots/sftp-access-created.webp)
 
 | Field | Example |
 | --- | --- |
@@ -70,6 +84,56 @@ sftp -P 2022 <username>@<forge-host>
 ```
 
 The person sees one folder per shared root, such as `/node` or `/Vendor-Drop`.
+
+## Issue access with the CLI
+
+1. **Check the gateway.** `sftp info` shows where clients connect and the
+   longest access you may issue. It is safe to share; it holds no secret:
+
+   ```sh
+   forge nodes files sftp info <node-name>
+   ```
+
+   ```text
+   enabled      yes
+   fingerprint  SHA256:<host-key-fingerprint>
+   host         192.0.2.10
+   max_hours    168
+   port         2022
+   protocol     SFTP
+   ```
+
+   When the gateway is off the output is only `enabled  no`.
+
+2. **Find the root to share.** Without `--root`, `grant` shares the whole
+   node, which only administrators may do:
+
+   ```sh
+   forge nodes files roots <node-name>
+   ```
+
+3. **Issue the access.** The lifetime is in minutes (default `60`):
+
+   ```sh
+   forge nodes files sftp grant <node-name> --name "Vendor upload" \
+     --root <root-id> --write --minutes 240 --allow-ip 192.0.2.0/24
+   ```
+
+   The CLI prints the connection details on stdout and a reminder on
+   stderr:
+
+   ```text
+   host        192.0.2.10
+   port        2022
+   username    fg3f9a6c1d2e4b5a7c
+   password    <password>
+   fingerprint SHA256:<host-key-fingerprint>
+   (the password is shown only once)
+   ```
+
+   Add `--delete` to allow deletes and replacing files, `--max-sessions 2`
+   for more connections at once, and `--never` for access without expiry
+   (see [Access that never expires](#access-that-never-expires)).
 
 ## Verify
 
@@ -91,9 +155,27 @@ expiry, last use, bytes transferred and status (**active**, **expired** or
 the list. Each node's **Files** tab → **SFTP access** shows the same list
 for that node under **Temporary access**.
 
+![The SFTP access page listing grants on three nodes with their folders, permissions, expiry and status](../../../assets/screenshots/sftp-access-list.webp)
+
 You see every access on nodes where you hold `file.admin` (**Admin**,
 **Platform admin**, with a recent MFA check), and only your own on nodes
 where you hold `file.read`. Nodes you cannot open are left out.
+
+From the CLI, leave out the node to list every node, and filter by status
+or text:
+
+```sh
+forge nodes files sftp list --status active
+forge nodes files sftp list <node-name> --search vendor
+```
+
+```text
+ID                  NAME           NODE   STATUS  WRITE  DELETE  NEVER  ROOTS
+fg3f9a6c1d2e4b5a7c  Vendor upload  lab-a  active  yes    no      no     fr_3f9a1c2b4d5e6f708192a3b4
+```
+
+`forge nodes files sftp get <node-name> <grant-id>` shows one access with its
+last use, bytes transferred and expiry. Passwords are never shown.
 
 ## Change access
 
@@ -110,6 +192,17 @@ carries, and either being its issuer or holding `file.admin`.
    **Sessions at once**, **Bandwidth per session**, **Transfer allowance**).
    **Keep** leaves the expiry as it is; any other choice counts from now.
 4. Select **Save changes** and enter your code if asked.
+
+From the CLI, `sftp update` changes only the options you pass. A new
+`--minutes` counts from now:
+
+```sh
+# Extend by 2 hours from now and drop delete rights
+forge nodes files sftp update <node-name> <grant-id> --minutes 120 --delete false
+
+# Allow any client address again
+forge nodes files sftp update <node-name> <grant-id> --any-ip
+```
 
 When you add a folder, **Upload and create** or **Delete and replace**, you
 become the access's **owner**: from then on it acts with your rights, not
@@ -130,11 +223,28 @@ reconnects with the new settings.
 The old password stops working and open sessions close. Use this when a
 password may have leaked but the access itself is still needed.
 
+From the CLI, `sftp reset-password` asks you to type `yes` (`--yes` skips
+it) and prints the new connection details once, in the same form as
+`sftp grant`:
+
+```sh
+forge nodes files sftp reset-password <node-name> <grant-id>
+```
+
 ## Revoke access
 
 Open the row's **⋯** menu, select **Revoke** and confirm. New logins are
 refused and open sessions close at once. Revoked access cannot be changed or
 restored; issue new access instead. Access also ends at its expiry.
+
+From the CLI, `sftp revoke` asks you to type the grant id; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)):
+
+```text
+$ forge nodes files sftp revoke <node-name> fg3f9a6c1d2e4b5a7c
+Revoke SFTP access fg3f9a6c1d2e4b5a7c on <node-name>? Open sessions close.
+Type `fg3f9a6c1d2e4b5a7c` to confirm:
+```
 
 Every SFTP operation is checked against the owner's rights at that moment:
 if the owner loses `file.delete`, deletes through the access are refused; if
@@ -158,6 +268,22 @@ allowance**, and review the list regularly. Turning the setting off does not
 end access that already exists: revoke it or give it an expiry.
 :::
 
+## Common mistakes
+
+- **Sending the user name and password in one message.** Send them through
+  two channels, so one leaked message is not enough.
+- **Issuing whole-node access from the CLI by accident.** `grant` without
+  `--root` shares the `node` root. Pass `--root <root-id>`.
+- **Choosing FTP or FTPS in the client.** Forge speaks SFTP only, on port
+  `2022` by default, not `21` or `22`.
+- **Accepting an unknown host key without checking.** Compare the
+  fingerprint with `forge nodes files sftp info` or the **Host key** shown
+  in Forge.
+- **Expecting uploads to overwrite.** Replacing a file needs
+  **Delete and replace** (`--delete`).
+- **Leaving long-lived access around.** Review **SFTP access** regularly and
+  revoke what is no longer used.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -176,6 +302,9 @@ end access that already exists: revoke it or give it an expiry.
 | Clicking a value does not copy it | The browser blocks clipboard access (a notice says "Copy blocked by the browser") | Select the value and press `Ctrl+C` |
 | A transfer stops partway | The access expired or was revoked, or the transfer allowance ran out | Issue new access and resume the transfer |
 | Timestamps or permissions are not kept | Forge does not change times or modes through SFTP | Set them in the **Files** tab or on the node |
+| `sftp grant` exits with `7` (`sftp_disabled`) | The gateway is off | Ask an administrator to set `[sftp] enabled = true` |
+| `sftp grant` exits with `4` | You lack a right the access would carry, such as `file.node` for the whole node | Pass `--root <root-id>`, or drop `--write` or `--delete` |
+| `sftp update` says `nothing to change; pass at least one option` | No option was given | Pass at least one of `--name`, `--root`, `--write`, `--delete`, `--minutes`, `--never`, `--allow-ip`, `--any-ip`, `--max-sessions` and the limit flags |
 
 ## Next steps
 
@@ -183,5 +312,5 @@ end access that already exists: revoke it or give it an expiry.
   gateway checks every request.
 - [REST API: Files](/docs/reference/rest-api/#temporary-sftp-access): issue,
   change and revoke access from scripts.
-- [`forge nodes files sftp`](/docs/reference/cli/nodes-files/#forge-nodes-files-sftp-list):
-  the same from the command line.
+- [`forge nodes files sftp`](/docs/reference/cli/nodes-files/#forge-nodes-files-sftp-grant):
+  every flag of the commands on this page.

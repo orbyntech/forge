@@ -1,6 +1,6 @@
 ---
 title: forge tenants and forge environments
-description: List and create tenants, and list, create, change, promote, redeploy and move environments between clusters.
+description: List and create tenants, and list, create, change, promote, redeploy, delete and move environments between clusters.
 sidebar:
   order: 17
 ---
@@ -24,8 +24,9 @@ Every command takes the [global flags](/docs/reference/cli/#global-flags).
 | [`forge environments update`](#forge-environments-update) | Renames an environment, or changes its protection |
 | [`forge environments promote`](#forge-environments-promote) | Makes an environment's services match another environment's |
 | [`forge environments redeploy`](#forge-environments-redeploy) | Deploys every service of an environment again |
+| [`forge environments delete`](#forge-environments-delete) | Deletes an empty environment |
 
-The CLI cannot rename or delete tenants and environments.
+The CLI cannot rename or delete tenants.
 
 ### forge tenants list
 
@@ -410,7 +411,8 @@ Environment  prod (file `staging`)
   create     worker                   on lab-b
   update     api                      on lab-b, lab-c; changes image
   unchanged  web                      on lab-c
-Promote staging into prod? [y/N] y
+Promote staging into prod?
+Type `yes` to continue: yes
 job  01900000-0000-7000-8000-0000000000a1
 job  01900000-0000-7000-8000-0000000000a2
 ```
@@ -519,3 +521,76 @@ environment; `9` server unreachable.
 
 **See also**: [`forge deploy redeploy`](/docs/reference/cli/deploy/#forge-deploy-redeploy),
 [`forge jobs wait`](/docs/reference/cli/jobs/#forge-jobs-wait).
+
+### forge environments delete
+
+Deletes an empty environment. Uses `DELETE /api/v1/environments/{id}`. The
+server refuses while the environment is protected, while services or stacks
+are still in it, or while it owns an object store; deal with those first. Nodes and clusters
+that carry the environment as a label lose the label. Needs
+`workspace.manage` on the environment. Audited as `environment.delete`.
+
+Before it runs, it asks you to type the environment's name; this command has
+no `--yes` (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
+
+**Synopsis**
+
+```text
+forge environments delete <ENVIRONMENT>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<environment>` | environment id or name | — | yes | The environment to delete. When several clusters have an environment with that name, use the id | `staging` |
+
+**Examples**
+
+```sh
+# Check that the environment is empty
+forge services list --environment staging
+forge stacks list --environment staging
+# Delete it; type `staging` when asked
+forge environments delete staging
+```
+
+**Output**
+
+```text
+$ forge environments delete staging
+Delete environment staging on https://forge.example.com?
+Type `staging` to confirm: staging
+deleted  01900000-0000-7000-8000-0000000000a4
+name     staging
+```
+
+```json
+{
+  "result": {
+    "deleted": "01900000-0000-7000-8000-0000000000a4",
+    "name": "staging"
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+`deleted` is the id of the environment that was removed. Shape from the CLI
+source; not captured on a live system.
+
+When the environment is not empty, the server's message counts what is left
+and the CLI adds the commands that list it:
+
+```text
+error: remove this environment's 2 service(s) and 1 stack(s) first; see them with `forge services list --environment staging` and `forge stacks list --environment staging` [conflict]
+```
+
+Exit codes: `0` deleted; `1` the text you typed did not match
+(`cancelled`); `2` an ambiguous name, or no terminal to confirm on
+(`confirmation_needs_terminal`); `3` not signed in; `4` permission denied;
+`6` no such environment; `7` the environment still has services or stacks,
+or owns an object store; `9` server unreachable.
+
+**See also**: [`forge projects delete`](/docs/reference/cli/projects/#forge-projects-delete),
+[`forge services delete`](/docs/reference/cli/services/#forge-services-delete),
+[`forge stacks delete`](/docs/reference/cli/stacks/#forge-stacks-delete).

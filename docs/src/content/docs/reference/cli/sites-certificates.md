@@ -458,7 +458,8 @@ server unreachable; `10` an edge failed (`site_failed`).
 
 Takes the site off each of its edge nodes. The site definition stays, so you
 can apply it again later. Needs `view` on the workspace and `proxy.manage` on
-every edge, with an MFA-verified session.
+every edge, with an MFA-verified session. Before it runs, it asks you to type the site as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -471,7 +472,6 @@ forge sites remove [OPTIONS] <SITE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<site>` | site id or name | — | yes | The site to take off its edges | `shop` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 :::caution
 The domains stop being served by these edges as soon as each edge reloads.
@@ -481,10 +481,8 @@ DNS records published for the site are not deleted.
 **Examples**
 
 ```sh
-# Take the site off its edges, with a confirmation prompt
+# Take the site off its edges; type `shop` when asked
 forge sites remove shop
-# Remove and delete the definition, without prompting
-forge sites remove shop --yes && forge sites delete shop --yes
 ```
 
 **Output**
@@ -513,9 +511,9 @@ with `<server-id>: <error>` for each failed edge. The table output prints the
 result first; with `-o json`, stdout holds only the error envelope. An edge
 that is still `running` does not count as failed.
 
-Exit codes: `0` removed, or still running, on every edge; `1` you did not
-confirm; `2` the site has no edge nodes, an ambiguous name, or no `--yes`
-where no prompt is possible; `3` not signed in; `4` permission denied; `5`
+Exit codes: `0` removed, or still running, on every edge; `1` the text you
+typed did not match (`cancelled`); `2` the site has no edge nodes, an
+ambiguous name, or no terminal to confirm on (`confirmation_needs_terminal`); `3` not signed in; `4` permission denied; `5`
 MFA needed; `6` no such site; `9` server unreachable; `10` an edge failed
 (`site_failed`).
 
@@ -640,7 +638,8 @@ edge; `6` no such site or node; `9` server unreachable.
 Deletes a site definition. A site that is still applied on any edge cannot be
 deleted; run [`forge sites remove`](#forge-sites-remove) first. The refusal
 names that command, for example `forge sites remove shop`. Needs
-`workspace.manage` on the workspace.
+`workspace.manage` on the workspace. Before it runs, it asks you to type the site as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -653,15 +652,12 @@ forge sites delete [OPTIONS] <SITE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<site>` | site id or name | — | yes | The site to delete | `shop` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete, with a confirmation prompt
+# Delete; type `shop` when asked
 forge sites delete shop
-# Delete without prompting
-forge sites delete shop --yes
 ```
 
 **Output**
@@ -674,8 +670,9 @@ The table output prints nothing. With `-o json`:
 
 Shape from the server's schema; not captured on a live system.
 
-Exit codes: `0` deleted; `1` you did not confirm; `2` an ambiguous name, or
-no `--yes` where no prompt is possible; `3` not signed in; `4` permission
+Exit codes: `0` deleted; `1` the text you typed did not match
+(`cancelled`); `2` an ambiguous name, or no terminal to confirm on
+(`confirmation_needs_terminal`); `3` not signed in; `4` permission
 denied; `6` no such site; `7` the site is still applied on an edge; `9`
 server unreachable.
 
@@ -826,7 +823,8 @@ unreachable.
 Deletes an uploaded certificate and its sealed key. A certificate that a site
 still uses cannot be deleted; switch those sites to another certificate
 first. Needs `workspace.manage` on the workspace. Audited as
-`certificate.delete`.
+`certificate.delete`. Before it runs, it asks you to type the certificate id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -839,16 +837,12 @@ forge certificates delete [OPTIONS] <ID>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | certificate id | — | yes | The certificate's id from `forge certificates list`. Names are not accepted | `<certificate-id>` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete, with a confirmation prompt
+# Delete; type the certificate id when asked
 forge certificates delete <certificate-id>
-# Delete every certificate that no site uses, without prompting
-forge -o json certificates list | jq -r '.result[] | select(.used_by == []) | .id' \
-  | xargs -n1 forge certificates delete --yes
 ```
 
 **Output**
@@ -861,8 +855,8 @@ The table output prints nothing. With `-o json`:
 
 Shape from the server's schema; not captured on a live system.
 
-Exit codes: `0` deleted; `1` you did not confirm; `2` no `--yes` where no
-prompt is possible; `3` not signed in; `4` permission denied; `6` no such
+Exit codes: `0` deleted; `1` the text you typed did not match
+(`cancelled`); `2` no terminal to confirm on (`confirmation_needs_terminal`); `3` not signed in; `4` permission denied; `6` no such
 certificate; `7` a site still uses it (the message names the sites); `9`
 server unreachable.
 

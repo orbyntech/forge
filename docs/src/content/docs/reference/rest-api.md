@@ -114,7 +114,8 @@ up when it acts.
 | `alerts_view` | boolean | `alert.view` on the workspace | **Alerts** |
 | `alerts_manage` | boolean | `alert.manage` on the workspace | (actions on **Alerts**) |
 | `notifications_manage` | boolean | `notification.manage` on the workspace | (notification channels) |
-| `audit_view` | boolean | `audit.read` on the platform | **Audit log** |
+| `audit_view` | boolean | `audit.read` on the platform or on the workspace's audit log | **Audit log** |
+| `audit_platform` | boolean | `audit.read` on the platform | (the whole log and **Verify chain**; without it the page sends `?workspace=` and shows that workspace's entries) |
 | `users_manage` | boolean | `user.manage` on the workspace | **Team & access** (adding and managing users) |
 | `access_manage` | boolean | `access.manage` on the workspace | **Team & access** (access profiles, groups, service accounts) |
 | `vault` | boolean | a `platform_admin` role binding | **Secrets & registries** (**Vault** and **Node logins** tabs) |
@@ -130,7 +131,7 @@ user sees them. A sidebar item with several flags shows when any of them is
 ```json
 {"fleet_view": true, "terminal": true, "package_install": true, "software_updates": true,
  "sftp_access": true, "tunnels": true, "alerts_view": false, "alerts_manage": false,
- "notifications_manage": false, "audit_view": false, "users_manage": false,
+ "notifications_manage": false, "audit_view": false, "audit_platform": false, "users_manage": false,
  "access_manage": false, "vault": false, "forge_updates": false, "analytics_configure": false, "plugins": false,
  "platform_settings": false}
 ```
@@ -713,7 +714,7 @@ request is queued; the audit log keeps the record.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/workspace` | `view` — the deployment's single workspace |
+| GET | `/workspace` | `view` on the workspace, or any role binding or access-profile assignment inside it (a CI service account scoped to one service, for example) — the deployment's single workspace: its id and name |
 | GET / POST | `/tenants` | `view` / `workspace.manage` on the workspace |
 | GET | `/projects` | `view` (filtered per project) — the projects (products) with their environments. See [Projects](#projects) |
 | POST | `/projects` | `workspace.manage` on the workspace → `201` |
@@ -728,7 +729,7 @@ request is queued; the audit log keeps the record.
 | POST | `/environments/{id}/redeploy` | `deploy` on the environment (each service deploy authorizes itself) → `{job_ids, skipped}`. See [Environments](#environments) |
 | PUT | `/environments/{id}/cluster` | `workspace.manage` on the environment and on the target cluster → `200`. See [Environments](#environments) |
 | PUT | `/environments/{id}/project` | `workspace.manage` on the environment and on the project — move an environment to another project, or attach one that has none → `200` |
-| DELETE | `/environments/{id}` | `workspace.manage` on the environment → `204`; `409` while it still has services or stacks |
+| DELETE | `/environments/{id}` | `workspace.manage` on the environment → `204`; `409` while it is protected or still has services or stacks |
 | GET / POST / PUT / DELETE | `/vault/items`, `/vault/items/{id}` | platform administrators only ([Credential vault](/docs/guides/credential-vault/)) |
 | POST | `/vault/items/{id}/reveal` | platform administrator + `secret.read` (step-up MFA), browser session |
 | POST | `/clusters/{id}/fabric/apply`, `/clusters/{id}/fabric/nodes/{node}/resync` | `workspace.manage` + `server.command` (MFA) on the members |
@@ -776,7 +777,8 @@ request is queued; the audit log keeps the record.
 `workspace:<id>`, `tenant:<id>`, `cluster:<id>`, `project:<id>` or
 `environment:<id>`; any
 other kind returns `400`. `platform_admin` is accepted only on
-`platform:root`.
+`platform:root`. `role` also accepts `viewer`, stored and returned as
+`customer`.
 
 Creating accounts and granting roles need an MFA-verified session even
 though `user.manage` itself is not under the MFA guardrail. Otherwise a
@@ -846,8 +848,9 @@ Needs `workspace.manage` on the environment and on the project. Body
 `environment.set_project`.
 
 **`DELETE /environments/{id}`** removes an empty environment. Needs
-`workspace.manage` on the environment. `409` while services or stacks still
-exist in it: remove those first. Audited as `environment.delete`.
+`workspace.manage` on the environment. `409` while it is protected (lift the
+protection first, which needs MFA) or while services or stacks still exist in
+it: remove those first. Audited as `environment.delete`.
 
 **`PUT /environments/{id}/cluster`** moves an environment, with its
 services, into another cluster. Needs `workspace.manage` on the environment
@@ -1580,7 +1583,7 @@ Server-level settings, shown in the console under **Settings → Server**. See
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/server/settings` | `view` on the platform (a platform-scope role) — `{public_address, allowed_hosts, system_email, config}` |
+| GET | `/server/settings` | `view` on the platform (a platform-scope role) — `{public_address, allowed_hosts, system_email, mfa, config}` |
 | PUT | `/server/public-address` | `system.update` on the platform, MFA-verified session — `{value}` pins the public address. Audited as `server.public_address.update` (refusals as `denied`) |
 | DELETE | `/server/public-address` | Same — clears it; background links use `public_url`, else the last administrator address. Audited as `server.public_address.clear` |
 | PUT | `/server/allowed-hosts` | `system.update` on the platform, MFA-verified session — `{hosts: [string]}` replaces the allowed host patterns. Applies at once. Audited as `server.allowed_hosts.update` with `from` and `to` (refusals as `denied`) |
@@ -1588,6 +1591,7 @@ Server-level settings, shown in the console under **Settings → Server**. See
 | PUT | `/server/system-email` | platform administrator role (`system.update` on the platform from another access profile is not enough), MFA-verified session — sets the [system email](#system-email) SMTP server. Audited as `server.system_email.update` without the password (refusals as `denied`) |
 | DELETE | `/server/system-email` | Same — forgets the settings: no account mail, no password reset by email. Audited as `server.system_email.clear` |
 | POST | `/server/system-email/test` | Same — `{to?}` sends a test message now, to `to` or your own email address. At most 5 per minute per person, then `429`. Audited as `server.system_email.test`; a throttled refusal once per person and minute |
+| PUT | `/server/mfa` | `system.update` on the platform, MFA-verified session (or MFA not required now) — `{required: bool}` sets whether MFA-guarded actions need a verified second factor; overrides `[security] require_mfa` and applies at once to every session and token. `true` while you have no authenticator app or passkey of your own is `409` `mfa_not_enrolled`. Audited as `server.mfa_required.update` with `from` and `to` (refusals as `denied`). See [MFA policy at runtime](/docs/reference/configuration/#mfa-policy-at-runtime) |
 
 `PUT` and `DELETE /server/public-address` answer with the `public_address`
 object:
@@ -1609,6 +1613,29 @@ object:
 | --- | --- | --- |
 | `hosts` | string[] | The patterns |
 | `any` | boolean | Whether `*` is in the list |
+
+`GET /server/settings` and `PUT /server/mfa` give the MFA policy as the `mfa`
+object:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `required` | boolean | Whether MFA-guarded actions need a verified second factor now |
+| `source` | `setting` or `config` | Where `required` comes from: the runtime setting, or `forge.toml` and the environment |
+| `configured` | boolean | `[security] require_mfa` from `forge.toml` and the environment |
+| `setting` | boolean or `null` | The runtime setting (`server.require_mfa`) |
+
+There is no `DELETE`: `forge-server mfa on|off` on the server host clears the
+setting at the next start.
+
+```sh
+curl -sS -X PUT https://<forge-host>/api/v1/server/mfa \
+  -H "Authorization: Bearer $FORGE_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"required":true}'
+```
+
+```json
+{"required":true,"source":"setting","configured":false,"setting":true}
+```
 
 `config` holds `public_url` (string or `null`), `node_public_url`,
 `agent_public_url`, `cookie_secure` and `trusted_proxies` from `forge.toml`,
@@ -1928,10 +1955,10 @@ labels (`forge.*`) and Docker's or Forge's own networks (`bridge`, `host`,
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/registries` | `view` on the workspace: `[{id, workspace_id, name, kind, host, username, created_by, created_at, updated_at, last_status, last_checked}]` (never the secret). `last_status` and `last_checked` are the latest `POST /registries/{id}/test`, `null` before the first |
+| GET | `/registries` | `view` on the workspace: `[{id, workspace_id, name, kind, host, username, allow_push, created_by, created_at, updated_at, last_status, last_checked}]` (never the secret). `last_status` and `last_checked` are the latest `POST /registries/{id}/test`, `null` before the first |
 | POST | `/registries/{id}/test` | `registry.manage` (MFA) on the workspace: the server signs in to the registry with the stored credential (`GET https://<host>/v2/`, then basic or token authentication; HTTPS only, no redirects, 15 s timeout, a token realm only on the registry's own domain). The secret never leaves the server and is never logged. → `{ok, status, message, checked_at}`: `status` is `ok`, `unauthorized`, `unreachable` or `error`, `message` says what happened; connection and TLS failures all read `<host> could not be reached`. The host (and a token realm's host) is resolved first: when any address is loopback, link-local (including `169.254.0.0/16` cloud metadata and `fe80::/10`), unspecified, broadcast or multicast, nothing is sent and `status` is `error`; private ranges are allowed. The connection goes to the address that was checked. One check per registry every 5 seconds: sooner is `429` (`throttled`). Stores `last_status` and `last_checked`. Audited (`registry.test`, with the status) |
 | POST | `/registries` | `registry.manage` (MFA): `{name, kind, host, username, secret, allow_push}` → `201` the registry |
-| PUT | `/registries/{id}` | `registry.manage` (MFA): the same body; without `secret` the stored one stays, unless `host`, `kind` or `username` changes (`422`) |
+| PUT | `/registries/{id}` | `registry.manage` (MFA): the same body, replacing every field (a missing `allow_push` is `false`); without `secret` the stored one stays, unless `host`, `kind` or `username` changes (`422`) |
 | DELETE | `/registries/{id}` | `registry.manage` (MFA) → `204` |
 
 `kind` is `docker_hub`, `ghcr`, `gitlab`, `ecr` or `custom`. `host` is
@@ -1945,15 +1972,43 @@ image's host with `allow_push` (default `false`).
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/webhooks` | `view` on the workspace (never the token or secret) |
-| POST | `/webhooks` | `webhook.manage` (MFA) and `deploy` on the service (or `stack.manage` on the stack's environment): `{name, target, signature, tag_pattern, enabled}` → `201 {webhook, token, secret}` (shown once) |
-| PUT | `/webhooks/{id}` | The same: changes `name`, `tag_pattern`, `enabled`; the target and signature stay |
-| POST | `/webhooks/{id}/rotate` | The same: new token and secret → `{webhook, token, secret}` |
+| POST | `/webhooks` | `webhook.manage` (MFA) and `deploy` on the service (or `stack.manage` on the stack's environment), plus what `run_as` needs (below): `{name, target, signature, tag_pattern, enabled, run_as?, create_service_account?}` → `201 {webhook, token, secret}` (shown once) |
+| PUT | `/webhooks/{id}` | The same, and `access.manage` on the workspace when the webhook runs as a service account: the whole body again; changes `name`, `tag_pattern`, `enabled` and `run_as` (left out: back to the creator); the target and signature stay |
+| POST | `/webhooks/{id}/rotate` | As for `PUT`: new token and secret → `{webhook, token, secret}` |
 | DELETE | `/webhooks/{id}` | The same → `204` |
 | GET | `/webhooks/{id}/deliveries` | `view`: the newest 100 deliveries `{at, outcome, reason, job_id, tag, source_ip}` |
 | POST | `/hooks/{token}` | The secret URL (no session); body at most 64 KiB → `202 {jobs, status_url}` |
 | GET | `/hooks/{token}/jobs/{job}` | The secret URL: `{id, kind, status, error}` of a job this webhook started |
 
 `target` is `{"kind": "service", "id"}` or `{"kind": "stack", "id"}`.
+The webhook object also carries `created_by` (`user:<id>`, who created or
+last changed it) and `run_as` (a service account's user id, or `null`).
+
+**Who a delivery runs as.** By default a delivery deploys as `created_by`,
+whose permissions are checked again at every delivery. A webhook can run
+as a service account instead:
+
+- `run_as: "<user id>"`: an existing service account. Needs `access.manage`
+  on the workspace. A person's id, a disabled account or one whose owner is
+  disabled answers `422`.
+- `create_service_account: true`: the server makes a service account for
+  the webhook, `svc-wh-<webhook name>-<6 hex>`, owned by the caller, and
+  gives it the built-in **Developer** profile (the narrowest built-in role
+  with both `deploy` and `stack.manage`) only at the target: the service,
+  or, for a stack, the stack's environment (a stack has no permission scope
+  of its own; `stack.manage` is decided at its environment). Needs
+  `access.manage` on the workspace, `user.manage` at that scope with an
+  MFA-verified session, and every Developer action at that scope (`403`
+  `escalation` otherwise), as assigning a profile does. Not with an API key
+  (`403`). Audited as `service_account.create` and `access.assign` besides
+  `webhook.create` or `webhook.update`. If the webhook cannot then be
+  stored, the account is disabled and its assignment removed.
+- Both together answer `400`.
+
+A delivery of such a webhook is audited with the service account as the
+actor and `via: {webhook, created_by}` in the details. Changing or rotating
+it needs `access.manage` too, since whoever holds the URL acts as the
+account.
 `signature` is `none`, `github` (`X-Hub-Signature-256: sha256=<hmac(body)>`),
 `gitlab` (`X-Gitlab-Token: <secret>` and a required, unique
 `X-Gitlab-Event-UUID`) or `forge` (`X-Forge-Timestamp:
@@ -1994,7 +2049,8 @@ not reuse approvals. `GET /services/{id}/privileged-approvals` shows each
 node's approval and whether it still matches.
 
 Answers: `400` GitLab delivery without `X-Gitlab-Event-UUID`, `401` bad
-signature, `403` disabled, the creator can no longer deploy, or a privileged
+signature, `403` disabled, the creator (or the service account it runs
+as) is gone or disabled, or a privileged
 setting without an approval, `404` unknown URL, `409` replayed delivery,
 `422` refused tag (including `?tag=` on a signed webhook, and a stack whose
 compose file does not use `FORGE_TAG`), `429` rate limit (10 per minute per
@@ -2499,7 +2555,7 @@ under `/services` is the service's id.
 | POST | `/deployments/validate` | Signed in — `{yaml, environment?}` → `{valid, service, environment, runtime, artifact, policy}`. Checks the schema, artifact and policy only; changes nothing. `400` with a dotted path on an invalid document |
 | POST | `/deployments/plan` | As `POST /deployments` — `{yaml, environment?}` → the [plan view](#plan-view). Starts nothing |
 | POST | `/deployments` | `deploy` on the service (on its environment when the document creates it); `server.manage` on each node the placement adds or removes; `stack.privileged` (MFA) on the environment for container volumes outside the app folder — `{yaml, environment?}` → `202` `{deployment, plan, installs}`. `installs` are the runtime install jobs started first (Docker Engine, App Store runtimes), as for `POST /services/{id}/deploy`. `409` when the service has a deployment running. Audited as `deployment.apply` |
-| GET | `/deployments?project=&environment=&service=&since=&before=&limit=&workspace=` | `view` on each row's service — the [deployments feed](#deployments-feed), newest first. `limit` 1–200, default 50 |
+| GET | `/deployments?project=&environment=&service=&since=&before=&limit=&workspace=` | `view` on each row's service (a stack deploy: its environment) — the [deployments feed](#deployments-feed), newest first: release rollouts and every other deploy. `limit` 1–200, default 50 |
 | GET | `/deployments/stats?since=&bucket=hour\|day&project=&environment=&workspace=` | `view` on the environment, else the project, else the workspace — `{buckets: [{t, total, failed, rolled_back}]}` |
 | GET | `/services/{id}/releases?limit=` | `view` on the service — releases, newest first. `limit` 1–200, default 200 |
 | GET | `/services/{id}/releases/{number}` | `view` — one release. `404` when there is no such number |
@@ -2522,18 +2578,36 @@ The rollout job (`deploy.rollout`) also audits `deployment.succeeded`,
 
 ### Deployments feed
 
-`GET /deployments` lists the deployments of every service in the workspace
-(default: the server's), newest first. Each row is checked with `view` on its
-service, in one batch per page; a deployment of a deleted service needs
-`view` on the workspace. The server reads on until the page is full or the
+`GET /deployments` lists every deploy in the workspace (default: the
+server's), newest first. That covers release rollouts and every other
+deploy, each with its `source`:
+
+| `source` | Started by |
+| --- | --- |
+| `release` | A release rollout: `POST /deployments`, a redeploy, a rollback or an automatic rollback |
+| `manual` | `POST /services/{id}/deploy` (the console's **Deploy**, `forge services deploy`), `POST /environments/{id}/redeploy`, and `POST /services/{id}/swarm` with `deploy` or `rollback` (a Swarm service) |
+| `webhook` | A deploy webhook, to a service or a stack |
+| `stack` | `POST /stacks/{id}/deploy`, `POST /stacks/{id}/swarm/deploy` and creating a container with `start` |
+| `tag_watch` | A service or stack tag watch saw a new image |
+
+A row that is not a release rollout lists the jobs the deploy submitted, and
+its `status` comes from them when the feed is read: `running` while one is
+queued or running, then `failed` when one failed, `aborted` when one was
+cancelled, else `succeeded`. Its `finished_at` is the last job's last update.
+A job pruned since no longer counts.
+
+Each row is checked with `view` on its service, or on a stack's environment,
+in one batch per page; a deploy of a deleted service or stack needs `view` on
+the workspace. Deploy runs are deleted with their service or stack, as
+release rollouts are. The server reads on until the page is full or the
 deployments run out, at most 20 store pages. Parameters, all optional:
 
 | Parameter | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `workspace` | string | the server's | The workspace |
-| `project` | string | none | Only services in this project's environments |
-| `environment` | string | none | Only services in this environment |
-| `service` | string | none | Only this service |
+| `project` | string | none | Only services and stacks in this project's environments |
+| `environment` | string | none | Only services and stacks in this environment |
+| `service` | string | none | Only this service (stack deploys drop out) |
 | `since` | integer | none | Epoch ms; only deployments created at or after it |
 | `before` | integer | none | Epoch ms; only deployments created before it. Pass the `created_at` of the last row |
 | `limit` | integer | `50` | Clamped to `1`–`200` |
@@ -2542,17 +2616,20 @@ Each row:
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `id` | string | Deployment id |
-| `service_id` | string | The service |
-| `service_name`, `environment_id`, `project_id` | string or null | Where the service lives; `null` once it is deleted |
+| `id` | string | A release rollout's deployment id (`GET /deployments/{id}`), or the deploy run's id |
+| `source` | string | `release`, `manual`, `webhook`, `stack`, `tag_watch` |
+| `service_id` | string or null | The service; `null` for a stack deploy |
+| `stack_id` | string or null | The stack; `null` for a service deploy |
+| `service_name`, `stack_name`, `environment_id`, `project_id` | string or null | Where the service or stack lives; `null` once it is deleted |
 | `status` | string | `pending`, `running`, `paused`, `awaiting_approval`, `succeeded`, `failed`, `aborted`, `rolled_back` |
-| `kind` | string | `apply`, `rollback`, `auto_rollback` |
-| `release` | integer | The release number rolled out |
-| `principal` | string | Who started it, `user:<id>` |
+| `kind` | string or null | `apply`, `rollback`, `auto_rollback`; `null` unless `source` is `release` |
+| `release` | integer or null | The release number rolled out; `null` unless `source` is `release` |
+| `jobs` | array of strings | The job ids the deploy submitted, in order (`GET /jobs/{id}`); empty for `release` |
+| `principal` | string | Who it ran as, `user:<id>`: the caller, the webhook's owner or the watch's owner |
 | `created_at` | integer | Epoch ms |
 | `finished_at` | integer or null | Epoch ms; `null` while it runs |
 
-`GET /deployments/stats` counts deployments per UTC `hour` or `day` (the
+`GET /deployments/stats` counts the feed's deploys, every source, per UTC `hour` or `day` (the
 default) from `since` (default 48 hours back for `hour`, 30 days for `day`)
 to now. Every bucket is listed, empty ones included, oldest first, at most
 200; `t` is the bucket's start in epoch ms. `failed` counts deployments that
@@ -3330,7 +3407,7 @@ returned.
 | `channels` | list of channel ids | `[]` | Up to 10 channels of the workspace. At least one unless `email_users` or `email_roles` is set |
 | `email_channel` | channel id | None | The `email` channel of the workspace that sends to `email_users` and `email_roles` (`422` for another kind). Required when either is set; dropped when both are empty. Its own `to` addresses are not added |
 | `email_users` | list of user ids | `[]` | Up to 100 users, each with a role on the platform, this workspace or something in it (`422` otherwise). A user is emailed only while they hold `alert.view` on the alarm's resource, the account is enabled and has an email address |
-| `email_roles` | list of role names | `[]` | Up to 20 of `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor`, `customer`. Everyone who holds the role on the alarm's resource or on any of its ancestors (environment, cluster, workspace, platform) is emailed, with the same checks as `email_users`. A binding on a sibling resource does not count |
+| `email_roles` | list of role names | `[]` | Up to 20 of `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor`, `customer` (`viewer` is accepted and stored as `customer`). Everyone who holds the role on the alarm's resource or on any of its ancestors (environment, cluster, workspace, platform) is emailed, with the same checks as `email_users`. A binding on a sibling resource does not count |
 
 ```json
 {

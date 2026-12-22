@@ -63,8 +63,12 @@ and everything inside it. A binding's scope is one of `platform:root`,
 | `operator` | Workspace / cluster / environment | Enroll and manage servers, run and cancel jobs, invoke plugins, approve waiting deployments |
 | `developer` | Environment | View, create jobs, deploy services, invoke plugins |
 | `dba` | Environment | View, create jobs, database administration (Phase 5) |
-| `auditor` | Platform / workspace | View and read the audit log |
-| `customer` | Tenant / environment | View only |
+| `auditor` | Platform / workspace | View and read the audit log. At workspace scope, only that workspace's entries |
+| `customer` (shown as **Viewer**) | Tenant / environment | View only |
+
+The console and these docs call the read-only role **Viewer**. Its id stays
+`customer` in role bindings, the API and Cedar; the CLI and the API also
+accept `viewer` wherever you name a role, and store it as `customer`.
 
 ## Access profiles
 

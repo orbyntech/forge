@@ -54,17 +54,33 @@ plane. Forge orders a release candidate or dev build of `X.Y.Z`
 (`1.0.0-rc-01`, `1.0.0-dev.<stamp>`) below `X.Y.Z`. An agent on a newer
 version than the control plane is **ahead**: updates, rollouts and automatic
 updates leave it alone, so they never downgrade an agent.
-::: To update several nodes from the console, use
-**Update agents**, which starts a [rollout](#roll-out-in-batches-canary).
+:::
+
+To update several nodes from the console, use **Update agents**, which
+starts a [rollout](#roll-out-in-batches-canary).
+
+<!-- screenshot: the Agents panel on Admin → Updates with one node marked outdated and its Update button -->
 
 ### From the CLI
 
-1. List agent versions:
+1. List agent versions, so you know which nodes an update will touch:
 
    ```sh
    forge agents versions
    forge agents versions --outdated
    ```
+
+   The table goes to stdout and the summary line to stderr:
+
+   ```text
+   control plane: 0.0.4 · 1 outdated
+   NODE   STATUS  OS     AGENT  OUTDATED
+   lab-a  online  linux  0.0.4  no
+   lab-b  online  linux  0.0.3  yes
+   ```
+
+   The versions are examples. `OUTDATED` is `yes` only when the agent is
+   older than the control plane.
 
 2. Update named nodes, or every outdated online Linux node:
 
@@ -73,7 +89,16 @@ updates leave it alone, so they never downgrade an agent.
    forge agents update --all
    ```
 
-   Forge asks for confirmation. Pass `--yes` to skip it in scripts.
+   Forge asks you to type `yes`. Pass `--yes` to skip it in scripts:
+
+   ```text
+   Update the agent on lab-b at <forge-url>? Nodes restart their agent (rollback is automatic).
+   Type `yes` to continue:
+   ```
+
+   Without `--wait`, the CLI prints the queued jobs and returns. A node
+   Forge cannot update is listed under `refused` with the reason, and the
+   others go ahead.
 
 3. To wait until the jobs finish, add `--wait`:
 
@@ -81,9 +106,18 @@ updates leave it alone, so they never downgrade an agent.
    forge agents update --all --wait --yes
    ```
 
+   When every job finished, the CLI prints each job's result:
+
+   ```text
+   results:
+     ERROR  JOB_ID    STATUS
+     -      <job-id>  succeeded
+   target  0.0.4
+   ```
+
    The command exits with code `10` when one or more updates did not
-   succeed. `--wait-timeout-secs` (default `900`) limits the wait; the jobs
-   keep running after a timeout.
+   succeed. `--wait-timeout-secs` (default `900`) limits the wait; after a
+   timeout it exits with `8`, and the jobs keep running.
 
 ## What happens on the node
 
@@ -189,6 +223,22 @@ sudo cat /var/lib/forge-agent-helper/update-rolled-back.json
 
 Fix the cause, then run the update again. A new update request for a node
 whose last update failed starts a new `agent.update` job.
+
+## Common mistakes
+
+- **Updating every node at once in production.** Use a rollout with
+  `--canary 1`, so one broken agent stops the rollout before it reaches the
+  rest.
+- **Expecting Windows nodes to update.** They are skipped; run the Windows
+  node installer again.
+- **Running the CLI without a terminal and without `--yes`.** It stops with
+  `confirmation needed; pass --yes in non-interactive use`.
+- **Running it without an MFA-verified session.** `server.command` needs
+  one; run `forge auth step-up` before a non-interactive run.
+- **A short `--wait-timeout-secs` with `--canary`.** One batch can take up
+  to 40 minutes; the wait gives up long before the rollout does.
+- **A firewall or proxy between the node and the control plane.** The node
+  downloads the binaries itself with `curl`, without following redirects.
 
 ## Roll out in batches (canary)
 
@@ -410,8 +460,18 @@ curl -s -X PUT -H "Authorization: Bearer $FORGE_TOKEN" \
   "https://<forge-host>/api/v1/agents/auto-update"
 ```
 
+Or with the CLI. Flags you leave out keep their saved value, and the CLI
+asks you to type `yes` (`--yes` skips it):
+
+```sh
+forge agents auto-update --enable --days sat,sun --start 02:00 --end 05:00 --batch 1
+```
+
+`forge agents auto-update` without flags prints the saved setting.
+
 To turn automatic updates off, clear **Update agents automatically** and
-select **Save**, or send `"enabled": false`.
+select **Save**, send `"enabled": false`, or run
+`forge agents auto-update --disable`.
 
 Forge checks every 5 minutes. When automatic updates are on, the time is
 inside the window, nodes are behind and no rollout is running, Forge starts

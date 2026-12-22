@@ -616,13 +616,13 @@ The rule after the change, in the same shape as create.
 ### forge alerts delete-rule
 
 Deletes a rule. Its alarms stay as history; firing ones end. Needs
-`alert.manage`; audited as `alert.rule.delete`. Asks for confirmation on a
-terminal.
+`alert.manage`; audited as `alert.rule.delete`. Before it runs, it asks you to type the rule id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
 ```text
-forge alerts delete-rule <ID> [--yes]
+forge alerts delete-rule <ID>
 ```
 
 **Arguments and flags**
@@ -630,15 +630,12 @@ forge alerts delete-rule <ID> [--yes]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | rule id | — | yes | The rule | `<rule-id>` |
-| `--yes` | flag | off | no | Do not ask for confirmation | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete a rule after you confirm
+# Delete a rule; type the rule id when asked
 forge alerts delete-rule <rule-id>
-# Delete it without asking (scripts)
-forge alerts delete-rule <rule-id> --yes
 ```
 
 **Output**
@@ -950,13 +947,13 @@ workspace_id  01a1e2d0-b216-7078-988a-a2bbd9e3357f
 
 Deletes a channel. Its delivery history stays. A channel that a policy
 still uses is refused (exit `7`): take it out of the policy first. Needs
-`notification.manage`; audited as `notification.channel.delete`. Asks for
-confirmation on a terminal.
+`notification.manage`; audited as `notification.channel.delete`. Before it runs, it asks you to type the channel's name; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
 ```text
-forge alerts channels delete <CHANNEL> [--yes]
+forge alerts channels delete <CHANNEL>
 ```
 
 **Arguments and flags**
@@ -964,25 +961,26 @@ forge alerts channels delete <CHANNEL> [--yes]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<channel>` | channel id or name | — | yes | The channel | `Chat` |
-| `--yes` | flag | off | no | Do not ask for confirmation (required with `--non-interactive`) | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete a channel after you confirm
+# Delete a channel; type its name when asked
 forge alerts channels delete "Ops webhook"
-# Delete it without asking (scripts)
-forge alerts channels delete "Ops webhook" --yes
 ```
 
 **Output**
 
 ```text
-$ forge alerts channels delete Chat --yes
+$ forge alerts channels delete Chat
+Delete notification channel Chat on https://forge.example.com? Its delivery history stays.
+Type `Chat` to confirm: Chat
 deleted  01a1e2d0-bce2-710e-9d33-2307f06e2127
 name     Chat
 
-$ forge alerts channels delete "Ops webhook" --yes
+$ forge alerts channels delete "Ops webhook"
+Delete notification channel Ops webhook on https://forge.example.com? Its delivery history stays.
+Type `Ops webhook` to confirm: Ops webhook
 error: the channel is used by Critical to ops: remove it from the policy first [conflict]
 ```
 
@@ -1202,7 +1200,7 @@ forge alerts policies create --name <NAME> --min-severity <SEVERITY> --event <EV
 | `--scope-id <ID>` | node id, host name or name with `--scope servers`; service id with `--scope services`; repeatable, up to 500 | all of that kind | no | Only these nodes or services. Needs `--scope`; not allowed with `--scope all` | `--scope-id web-01` |
 | `--repeat <DURATION>` | duration (`30m`, `4h`, `1d`, `1h30m`; units `m`, `h`, `d`, `w`), whole seconds, or `never` | `never` | no | Sends a reminder this often while the alarm fires and nobody has acknowledged it. From `5m` (`300`) to `7d` (`604800`). Needs `--event fired`. An alarm sends at most 50 reminders to a channel | `--repeat 1h` |
 | `--email-user <USER>` | user id, username or email; repeatable, up to 100 | none | no | Emails this person when they may see the alarm (`alert.view` on its resource) and have an email address. Needs `--email-channel` | `--email-user ana@example.com` |
-| `--email-role <ROLE>` | `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor` or `customer`; repeatable, up to 20 | none | no | Emails everyone who holds this role on the alarm's resource or on any resource above it (environment, cluster, workspace, platform). Needs `--email-channel` | `--email-role operator` |
+| `--email-role <ROLE>` | `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor` or `customer` (Viewer; `viewer` is accepted too); repeatable, up to 20 | none | no | Emails everyone who holds this role on the alarm's resource or on any resource above it (environment, cluster, workspace, platform). Needs `--email-channel` | `--email-role operator` |
 | `--email-channel <CHANNEL>` | email channel id or name | — | with `--email-user` or `--email-role` | The email channel (SMTP server) that sends to the people. Its own `--to` addresses are not added | `--email-channel "Ops mail"` |
 | `--no-email-recipients` | flag | off | no | Emails nobody by user or role. On create it is the same as leaving the email flags out. Cannot be combined with the other email flags | `--no-email-recipients` |
 | `--enabled` | flag | on | no | Creates the policy turned on, which is the default. Cannot be combined with `--disabled` | `--enabled` |
@@ -1331,13 +1329,13 @@ error: reminders (--repeat) need --event fired: pass it, or turn reminders off w
 ### forge alerts policies delete
 
 Deletes a policy. Deliveries that are already planned are still sent. Needs
-`alert.manage`; audited as `notification.policy.delete`. Asks for
-confirmation on a terminal.
+`alert.manage`; audited as `notification.policy.delete`. Before it runs, it asks you to type the policy's name; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
 ```text
-forge alerts policies delete <POLICY> [--yes]
+forge alerts policies delete <POLICY>
 ```
 
 **Arguments and flags**
@@ -1345,21 +1343,20 @@ forge alerts policies delete <POLICY> [--yes]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<policy>` | policy id or name | — | yes | The policy | `"Critical to ops"` |
-| `--yes` | flag | off | no | Do not ask for confirmation (required with `--non-interactive`) | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete a policy after you confirm
+# Delete a policy; type its name when asked
 forge alerts policies delete "Critical to ops"
-# Delete it without asking (scripts)
-forge alerts policies delete "Critical to ops" --yes
 ```
 
 **Output**
 
 ```text
-$ forge alerts policies delete "Critical to ops" --yes
+$ forge alerts policies delete "Critical to ops"
+Delete notification policy Critical to ops on https://forge.example.com? Deliveries already planned are still sent.
+Type `Critical to ops` to confirm: Critical to ops
 deleted  01a1e2d0-be2b-717b-9ea8-1aa2b40add10
 name     Critical to ops
 ```

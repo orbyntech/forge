@@ -45,7 +45,7 @@ output does not carry. See
 - To set the service's environment variables you need `deploy` on its
   environment.
 - To read logs you need `log.read` on the service: the roles above, plus
-  `dba` and `auditor`. The `customer` role cannot read logs.
+  `dba` and `auditor`. The **Viewer** role (`customer`) cannot read logs.
 - The service exists in Forge. See [Services](/docs/guides/services/).
 - For a service on a node: the node reaches the control plane on TCP
   `3832` (the analytics worker). See [Network ports](/docs/reference/network-ports/).
@@ -89,9 +89,37 @@ MFA-verified session, is refused with an API key, and is audited as
 cannot be revealed: create a new key, switch the service to it, and revoke
 the old one.
 
-From the command line, `forge services log-keys create <service> --name production`
-creates a key and prints the token. See
+From the command line, create the key and keep the token in a variable. The
+CLI prints the bare token on its own line, so you can pipe it straight into
+your secret store:
+
+```sh
+forge services log-keys create <service> --environment <environment> --name production
+```
+
+```text
+flk_<token>
+```
+
+List a service's keys to see which ones are in use. Tokens are never shown
+in the list:
+
+```sh
+forge services log-keys list <service> --environment <environment>
+```
+
+```text
+ID        NAME        PREFIX      CREATED                  LAST USED
+<key-id>  production  flk_3f9a1c  2026-12-22 09:12:40 UTC  2026-12-22 10:02:11 UTC
+```
+
+`forge services log-keys revoke <key-id>` asks you to type the key id;
+`--yes` cannot skip it. See
 [`forge services log-keys`](/docs/reference/cli/services/#forge-services-log-keys-create).
+
+![A service page's Log ingest keys panel with one active key](../../../assets/screenshots/application-logs-ingest-keys.webp)
+
+![The New key dialog for a log ingest key](../../../assets/screenshots/application-logs-new-key.webp)
 
 ### 2. Give the key and the URL to the service
 
@@ -997,9 +1025,27 @@ for every format's answer.
    The page asks for new events every 2 seconds. Select **Live** again, or
    **Run**, to stop.
 
+![The Logs page filtered to one service, with the level histogram, the filters and one expanded event showing its properties](../../../assets/screenshots/application-logs-logs-page.webp)
+
 To search from a terminal or a script, use
-[`forge logs`](/docs/reference/cli/logs/), for example
-`forge logs -s <service> --environment <environment> --level error --from 2h -f`.
+[`forge logs`](/docs/reference/cli/logs/). It takes the same filters as the
+page, and prints the newest events oldest first:
+
+```sh
+forge logs -s <service> --environment <environment> --level error,fatal --from 2h
+```
+
+```text
+TIME                     LEVEL  SERVICE  NODE   MESSAGE
+2026-12-22 08:14:02 UTC  Error  api      lab-b  Payment provider timed out
+2026-12-22 09:40:51 UTC  Fatal  api      lab-c  Could not open the database
+```
+
+Add `-f` to keep printing new events, one line each, until you press
+<kbd>Ctrl</kbd>+<kbd>C</kbd>. `-q 'Customer="acme" timeout'` searches like
+the search box, `--source container` shows container output, and
+`-o json` gives every field of each event. With no matching events the
+table prints `no rows`.
 
 The histogram above the stream counts events per level over the window
 (the last 24 hours by default). Select **Chart** to hide or show it; the
@@ -1050,6 +1096,22 @@ manage signals from a script, use the
    `forge logs --source file --from 5m`. The event shows the service and
    the path in its `file` property.
 
+## Common mistakes
+
+- **Putting the key in source code.** Pass it as an environment variable,
+  or let Forge inject it with **Inject a log key**.
+- **Sending to the server URL from a node.** Use `FORGE_LOG_URL` on the
+  node: the node keeps events in its spool when the network fails, and
+  node filters work.
+- **Using a gRPC OpenTelemetry exporter.** Forge serves OTLP over HTTP
+  only.
+- **Expecting events at once.** From a node, events appear after the spool
+  uploads them, about 10 seconds.
+- **Searching with `--from` older than the retention or lookback.** Older
+  events are gone or out of reach; the search does not say so.
+- **Piping `forge logs purge` in a script.** Purges ask you to type the
+  service name (or `purge` with `--all`); they need a terminal.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -1096,6 +1158,8 @@ manage signals from a script, use the
 | Lines written before the deploy, or before the node first scanned the file, are missing | The node starts at the end of files that exist at its first scan; it does not import history | Expected. Send older logs another way, for example with a [log shipper](#log-shippers) |
 | A few log file lines show twice, or are missing, after the node restarted | The helper saves file positions every 15 seconds, so a crash repeats or skips up to that window | Expected; send structured logs with an ingest key when you need every line exactly |
 | **No log events yet** | No event arrived for the services you may read | Check the key, the URL and that the client flushed |
+| `forge logs` prints `no rows` | No event matches the filters in the window | Widen `--from`, drop `--level` or `--source`, and check the service name and `--environment` |
+| `forge logs` exits with `2` on a service name | The name matches services in more than one environment | Pass `--environment` |
 
 ## Next steps
 

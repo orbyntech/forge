@@ -319,6 +319,7 @@ Exit codes:
 Revokes the context's session on the server, then deletes the stored login
 and the context. When the removed context was current, no context is current
 afterwards. Revoking your own session needs no permission.
+Before it runs, it asks you to type the context name at the terminal (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -335,7 +336,7 @@ forge contexts remove [OPTIONS] <NAME>
 **Examples**
 
 ```sh
-# Remove a context and revoke its session
+# Remove a context and revoke its session; type `lab` when asked
 forge contexts remove lab
 ```
 
@@ -361,6 +362,8 @@ valid until it expires.
 Exit codes:
 
 - `0`: the context was removed, whether or not the server session was revoked.
+- `1`: the text you typed did not match (`cancelled`); nothing was removed.
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `6`: no context with that name.
 
 **See also**: [`forge auth logout`](/docs/reference/cli/auth/#forge-auth-logout),
