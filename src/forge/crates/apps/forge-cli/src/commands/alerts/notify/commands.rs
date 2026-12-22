@@ -132,8 +132,8 @@ pub enum ChannelsCmd {
     Delete {
         /// The channel (id or name).
         channel: String,
-        /// Do not ask first (required with --non-interactive).
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Send a test message now and show what happened (exit 10 unless sent).
@@ -262,8 +262,8 @@ pub enum PoliciesCmd {
     Delete {
         /// The policy (id or name).
         policy: String,
-        /// Do not ask first (required with --non-interactive).
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }

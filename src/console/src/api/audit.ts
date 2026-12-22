@@ -3,7 +3,9 @@
 
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 
+import { useMyCapabilities } from "./access";
 import { ApiError, get } from "./client";
+import { useWorkspace } from "./hooks";
 
 export const AUDIT_OUTCOMES = ["success", "denied", "failure"] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
@@ -86,11 +88,34 @@ export interface AuditFilter {
   until?: number;
 }
 
+/**
+ * Which part of the log the user reads: the whole log (`workspace`
+ * undefined) with platform `audit.read`, otherwise the current workspace's
+ * entries only. Chain verification is platform-only.
+ */
+interface AuditScope {
+  /** False until the capabilities (and, for a workspace view, the workspace) are known. */
+  ready: boolean;
+  /** Sent as `?workspace=`; undefined for the whole log. */
+  workspace?: string;
+  /** Platform `audit.read`: the whole log and chain verification. */
+  platform: boolean;
+}
+
+/** The signed-in user's audit scope; see [`AuditScope`]. */
+export function useAuditScope(): AuditScope {
+  const caps = useMyCapabilities();
+  const platform = caps.data?.audit_platform === true;
+  const ws = useWorkspace();
+  const workspace = platform ? undefined : ws.data?.id || undefined;
+  return { ready: !!caps.data && (platform || !!workspace), workspace, platform };
+}
+
 export const auditKeys = {
   all: ["audit"] as const,
-  entries: (f: AuditFilter) => ["audit", "entries", ...filterKey(f)] as const,
-  histogram: (f: AuditFilter, buckets: number) => ["audit", "histogram", buckets, ...filterKey(f)] as const,
-  actions: ["audit", "actions"] as const,
+  entries: (f: AuditFilter, ws?: string) => ["audit", "entries", ws ?? "", ...filterKey(f)] as const,
+  histogram: (f: AuditFilter, buckets: number, ws?: string) => ["audit", "histogram", ws ?? "", buckets, ...filterKey(f)] as const,
+  actions: (ws?: string) => ["audit", "actions", ws ?? ""] as const,
 };
 
 function filterKey(f: AuditFilter) {
@@ -141,12 +166,13 @@ function normEntry(e: Partial<AuditEntry> | null | undefined): AuditEntry {
 export const AUDIT_PAGE_SIZE = 100;
 
 /** Matching entries, newest first; `fetchNextPage` loads older ones. `live` polls every 5 s. */
-export function useAuditEntries(f: AuditFilter, live = false) {
+export function useAuditEntries(f: AuditFilter, scope: AuditScope, live = false) {
   return useInfiniteQuery({
-    queryKey: auditKeys.entries(f),
+    queryKey: auditKeys.entries(f, scope.workspace),
+    enabled: scope.ready,
     initialPageParam: undefined as number | undefined,
     queryFn: async ({ pageParam }): Promise<AuditPage> => {
-      const r = await get<Partial<AuditPage>>(`/api/v1/audit/page?${params(f, { limit: AUDIT_PAGE_SIZE, before: pageParam, total: pageParam === undefined ? "true" : undefined })}`);
+      const r = await get<Partial<AuditPage>>(`/api/v1/audit/page?${params(f, { workspace: scope.workspace, limit: AUDIT_PAGE_SIZE, before: pageParam, total: pageParam === undefined ? "true" : undefined })}`);
       return {
         entries: Array.isArray(r?.entries) ? r.entries.map(normEntry) : [],
         next_cursor: typeof r?.next_cursor === "number" ? r.next_cursor : null,
@@ -165,15 +191,16 @@ export function useAuditEntries(f: AuditFilter, live = false) {
  * server predates `/audit/histogram` (404), so the page can say so instead
  * of failing.
  */
-export function useAuditHistogram(f: AuditFilter, buckets: number, live = false) {
+export function useAuditHistogram(f: AuditFilter, buckets: number, scope: AuditScope, live = false) {
   return useQuery({
-    queryKey: auditKeys.histogram(f, buckets),
+    queryKey: auditKeys.histogram(f, buckets, scope.workspace),
+    enabled: scope.ready,
     refetchInterval: live ? 10_000 : 60_000,
     staleTime: 10_000,
     retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2,
     queryFn: async (): Promise<AuditHistogram | null> => {
       try {
-        const r = await get<Partial<AuditHistogram>>(`/api/v1/audit/histogram?${params(f, { buckets })}`);
+        const r = await get<Partial<AuditHistogram>>(`/api/v1/audit/histogram?${params(f, { workspace: scope.workspace, buckets })}`);
         return {
           from: num(r?.from),
           to: num(r?.to),
@@ -191,11 +218,12 @@ export function useAuditHistogram(f: AuditFilter, buckets: number, live = false)
 }
 
 /** Distinct actions with counts, for the type filter. */
-export const useAuditActions = () =>
+export const useAuditActions = (scope: AuditScope) =>
   useQuery({
-    queryKey: auditKeys.actions,
+    queryKey: auditKeys.actions(scope.workspace),
+    enabled: scope.ready,
     queryFn: async () => {
-      const r = await get<unknown>("/api/v1/audit/actions");
+      const r = await get<unknown>(`/api/v1/audit/actions${scope.workspace ? `?workspace=${encodeURIComponent(scope.workspace)}` : ""}`);
       return Array.isArray(r)
         ? r.flatMap((a: Partial<AuditActionCount> | null) => (a && typeof a.action === "string" ? [{ action: a.action, count: num(a.count) }] : []))
         : [];
@@ -204,7 +232,7 @@ export const useAuditActions = () =>
     staleTime: 60_000,
   });
 
-/** Walks the whole chain on the server; the result stays on the mutation. */
+/** Walks the whole chain on the server (platform `audit.read` only); the result stays on the mutation. */
 export const useVerifyAudit = () =>
   useMutation({
     mutationFn: async (): Promise<VerifyReport & { at: number }> => {
@@ -243,4 +271,4 @@ type AuditExportFormat = "csv" | "ndjson";
  * 100 000 rows by the server). It carries only filters, never a secret, so
  * a plain authenticated GET through `<a href download>` is fine.
  */
-export const auditExportHref = (f: AuditFilter, format: AuditExportFormat) => `/api/v1/audit/export?${params(f, { format })}`;
+export const auditExportHref = (f: AuditFilter, scope: AuditScope, format: AuditExportFormat) => `/api/v1/audit/export?${params(f, { workspace: scope.workspace, format })}`;

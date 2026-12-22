@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use forge_core::deploy_feed::DeploySource;
 use forge_core::model::{Job, NewJob};
 use forge_core::stacks::Stack;
 use forge_core::{Action, StackId};
@@ -11,7 +12,7 @@ use serde_json::json;
 
 use super::{AUDIT_STACK, principal, swarm_stack};
 use crate::api::areas::{StacksArea, StacksState};
-use crate::api::stacks::ns_ref;
+use crate::api::stacks::{note_deploy, ns_ref};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 
@@ -76,6 +77,9 @@ pub async fn stack_deploy(
     let (stack, _) = swarm_stack(&state, id).await?;
     let revision = req.revision.unwrap_or(stack.revision);
     let job = start(&state, &caller, &stack, StackAction::Deploy { revision }).await?;
+
+    // In the deployments feed like `POST /stacks/{id}/deploy` (D-286).
+    note_deploy(&state, &caller, &stack, DeploySource::Stack, std::slice::from_ref(&job)).await;
 
     Ok((StatusCode::ACCEPTED, Json(job)))
 }

@@ -20,6 +20,9 @@ pub enum Role {
     Developer,
     Dba,
     Auditor,
+    /// Read-only. Shown to people as **Viewer**; the stored and Cedar id
+    /// stays `customer`, and `viewer` is accepted on input (F7).
+    #[serde(alias = "viewer")]
     Customer,
 }
 
@@ -57,6 +60,11 @@ impl fmt::Display for Role {
 impl FromStr for Role {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        // `viewer` is the name people see for `customer`.
+        if s == "viewer" {
+            return Ok(Role::Customer);
+        }
+
         Role::ALL.into_iter().find(|r| r.as_str() == s).ok_or_else(|| format!("unknown role `{s}`"))
     }
 }
@@ -624,6 +632,13 @@ mod tests {
         for r in Role::ALL {
             assert_eq!(r.as_str().parse::<Role>(), Ok(r));
         }
+    }
+
+    #[test]
+    fn viewer_is_an_input_alias_of_customer() {
+        assert_eq!("viewer".parse::<Role>(), Ok(Role::Customer));
+        assert_eq!(serde_json::from_str::<Role>("\"viewer\"").ok(), Some(Role::Customer));
+        assert_eq!(serde_json::to_string(&Role::Customer).ok().as_deref(), Some("\"customer\""));
     }
 
     #[test]

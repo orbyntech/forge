@@ -42,6 +42,7 @@ pub enum ContextsCmd {
         default_cluster: Option<String>,
     },
     /// Remove a context and its stored login (revoked on the server first).
+    /// Asks you to type the context name at the terminal first.
     Remove { name: String },
 }
 
@@ -152,6 +153,9 @@ pub async fn contexts(g: &Global, cmd: ContextsCmd) -> Result<()> {
         ContextsCmd::Remove { name } => {
             let cfg = ctx::Config::load()?;
             let c = cfg.get(&name)?.clone();
+            let what = format!("Remove context {name} ({}) and its stored login?", c.server);
+            confirm_delete(g, &DeletePrompt { what: &what, expected: &name, yes: false })?;
+
             let revoked = match creds::for_server(&name, &c.server) {
                 Ok(Some(tokens)) => {
                     let mut api = Api::with_context(c.server.clone(), c.ca_file.as_deref(), name.clone(), tokens)?;

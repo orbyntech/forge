@@ -9,8 +9,8 @@ use super::{group_id, scope, show};
 use crate::Global;
 use crate::api::Api;
 use crate::error::Result;
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::{DeletePrompt, confirm_delete};
 
 #[derive(Subcommand, Debug)]
 pub enum GroupsCmd {
@@ -26,7 +26,8 @@ pub enum GroupsCmd {
     Delete {
         /// Group id or name.
         group: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Add a user (needs MFA and every action the group holds at its scopes).
@@ -36,12 +37,16 @@ pub enum GroupsCmd {
         /// Username, email or id.
         user: String,
     },
-    /// Remove a user; their grants through the group end at once.
+    /// Remove a user; their grants through the group end at once. Asks you
+    /// to type the user as given (D-287).
     RemoveMember {
         /// Group id or name.
         group: String,
         /// Username, email or id.
         user: String,
+        /// Accepted for old scripts; removing a member still asks (D-287).
+        #[arg(long, hide = true)]
+        yes: bool,
     },
 }
 
@@ -61,7 +66,14 @@ pub async fn groups(g: &Global, api: &mut Api, cmd: GroupsCmd) -> Result<()> {
         }
         GroupsCmd::Delete { group, yes } => {
             let id = group_id(api, &group).await?;
-            confirm(g, yes, &format!("Delete group {group}? Its members lose every grant through it at once."))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Delete group {group}? Its members lose every grant through it at once."),
+                    expected: &group,
+                    yes,
+                },
+            )?;
             let v = api.call(Method::DELETE, &format!("/api/v1/access/groups/{}", enc(&id)), None).await?;
             show(g, &v, None)
         }
@@ -72,9 +84,17 @@ pub async fn groups(g: &Global, api: &mut Api, cmd: GroupsCmd) -> Result<()> {
             let v = api.call(Method::PUT, &url, None).await?;
             show(g, &v, None)
         }
-        GroupsCmd::RemoveMember { group, user } => {
+        GroupsCmd::RemoveMember { group, user, yes } => {
             let id = group_id(api, &group).await?;
             let uid = crate::commands::users::user_id(api, &user).await?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Remove {user} from group {group}? Their grants through it end at once."),
+                    expected: &user,
+                    yes,
+                },
+            )?;
             let url = format!("/api/v1/access/groups/{}/members/{}", enc(&id), enc(&uid));
             let v = api.call(Method::DELETE, &url, None).await?;
             show(g, &v, None)

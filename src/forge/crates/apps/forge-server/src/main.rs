@@ -60,13 +60,33 @@ async fn main() -> anyhow::Result<()> {
             let data_dir = config.data_dir.clone();
 
             // Off is the default: MFA is each user's choice and guards their
-            // sign-in. `forge-server mfa on` opts in to guarded actions.
-            let mfa_required = config.mfa_required();
-            tracing::info!(required_for_guarded_actions = mfa_required, "MFA policy");
+            // sign-in. `forge-server mfa on`, or a platform administrator in
+            // the console, opts in to guarded actions.
+            let mfa_configured = config.configured_mfa_required();
             let app = App::start(config).await?;
+
+            // `forge-server mfa on|off` asked to clear the console setting.
+            let dir = data_dir.clone();
+            if tokio::task::spawn_blocking(move || forge_identity::mfa_config::take_clear_request(&dir)).await? {
+                use forge_identity::mfa_policy::{AUDIT_CLEAR, MfaChange};
+
+                let policy = &app.state.sign_in.mfa_policy;
+                let from = policy.required();
+
+                if policy.clear().await?.is_some() {
+                    let details = MfaChange { from, to: policy.required() }.audit_details(Some("forge-server mfa"));
+                    app.state.audit_system(AUDIT_CLEAR, details).await;
+                    tracing::info!("the MFA setting made in the console was cleared (forge-server mfa on|off)");
+                }
+            }
+
+            let mfa = app.state.sign_in.mfa_policy.view();
+            tracing::info!(required_for_guarded_actions = mfa.required, source = ?mfa.source, "MFA policy");
             tracing::info!(api = %app.api_addr, agents = %app.agent_addr, version = forge_server::VERSION, "Orbyn Forge control plane started");
 
-            if let Some((old, new)) = forge_identity::mfa_config::changed_since_last_start(&data_dir, mfa_required) {
+            // `config.mfa` records changes of forge.toml and the environment;
+            // the console setting is audited when it changes.
+            if let Some((old, new)) = forge_identity::mfa_config::changed_since_last_start(&data_dir, mfa_configured) {
                 let name = |v: bool| if v { "required" } else { "off" };
                 tracing::info!(old = old.map(name), new = name(new), "MFA setting");
                 app.state
@@ -240,40 +260,7 @@ async fn main() -> anyhow::Result<()> {
             println!("created platform admin {login} ({}) and default org {}", r.user_id, r.workspace_id);
         }
         Cmd::Config => println!("{config:#?}"),
-        Cmd::Mfa { action } => {
-            let path = cli.config.as_deref().ok_or_else(|| {
-                anyhow::anyhow!("pass --config /etc/forge/forge.toml (or set FORGE_CONFIG): the setting lives there")
-            })?;
-            let text = std::fs::read_to_string(path)?;
-            let in_file = forge_identity::mfa_config::read(&text)?;
-            let word = |v: bool| if v { "required" } else { "not required" };
-
-            match action {
-                MfaAction::Status => {
-                    println!("MFA is {} ({}).", word(config.mfa_required()), path.display());
-
-                    if in_file != config.mfa_required() {
-                        println!("The file says {}; an environment variable overrides it.", word(in_file));
-                    }
-                }
-                MfaAction::On | MfaAction::Off => {
-                    let required = matches!(action, MfaAction::On);
-                    if in_file == required {
-                        println!("MFA is already {} in {}.", word(required), path.display());
-                    } else {
-                        let new = forge_identity::mfa_config::set(&text, required)?;
-                        forge_identity::mfa_config::write_atomic(path, &new)?;
-                        println!("MFA is now {} in {}.", word(required), path.display());
-                    }
-
-                    println!("Restart forge-server to apply it: systemctl restart forge-server");
-
-                    if std::env::var("FORGE_REQUIRE_MFA").is_ok() || std::env::var("FORGE_DEV_SKIP_MFA").is_ok() {
-                        println!("Note: FORGE_REQUIRE_MFA or FORGE_DEV_SKIP_MFA is set and overrides the file.");
-                    }
-                }
-            }
-        }
+        Cmd::Mfa { action } => mfa(config, cli.config.as_deref(), action).await?,
         Cmd::ElevatedTokens { action } => {
             let path = cli.config.as_deref().ok_or_else(|| {
                 anyhow::anyhow!("pass --config /etc/forge/forge.toml (or set FORGE_CONFIG): the setting lives there")

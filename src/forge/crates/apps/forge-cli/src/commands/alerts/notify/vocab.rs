@@ -69,6 +69,9 @@ pub enum EmailRole {
     Developer,
     Dba,
     Auditor,
+    /// Shown as Viewer; `customer` is the stored id.
+    #[value(alias = "viewer")]
+    #[serde(alias = "viewer")]
     Customer,
 }
 

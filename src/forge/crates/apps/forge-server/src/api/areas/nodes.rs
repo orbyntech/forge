@@ -122,6 +122,9 @@ pub struct NodesArea {
     pub sign_in: crate::api::areas::SignInState,
     /// Cross-area: the workloads reconciler, told when a node goes away.
     pub reconciler: Arc<ServiceReconciler>,
+    /// Cross-area: the deployments feed, which records Swarm service deploys
+    /// and rollbacks (D-286).
+    pub deploy_log: forge_deploy_log::DeployLog,
 }
 
 impl NodesArea {

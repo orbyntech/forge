@@ -5,8 +5,8 @@ use serde_json::json;
 
 use crate::error::Result;
 use crate::out::{self, Col};
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{Global, connect, target};
 
 #[derive(Subcommand, Debug)]
@@ -22,7 +22,8 @@ pub enum SessionsCmd {
     /// End an open session within a second.
     Revoke {
         id: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -48,7 +49,7 @@ pub async fn sessions(g: &Global, cmd: SessionsCmd) -> Result<()> {
             Ok(())
         }
         SessionsCmd::Revoke { id, yes } => {
-            confirm(g, yes, &format!("End session {id}?"))?;
+            confirm_delete(g, &DeletePrompt { what: &format!("End session {id}?"), expected: &id, yes })?;
             let v = api.post(&format!("/api/v1/terminal-sessions/{}/revoke", enc(&id)), &json!({})).await?;
             out::result(g.output, &v, None);
             Ok(())

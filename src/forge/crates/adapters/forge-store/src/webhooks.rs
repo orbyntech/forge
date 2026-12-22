@@ -19,6 +19,7 @@ fn webhook_row(r: &AnyRow) -> DomainResult<Webhook> {
         tag_pattern: opt_text(r, "tag_pattern")?,
         enabled: flag(r, "enabled")?,
         created_by: parsed(r, "created_by")?,
+        run_as: opt_parsed(r, "run_as")?,
         created_at: ts(r, "created_at")?,
         updated_at: ts(r, "updated_at")?,
         last_delivery_at: opt_ts(r, "last_delivery_at")?,
@@ -70,8 +71,8 @@ impl WebhookRepository for Store {
     async fn create_webhook(&self, w: &Webhook) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO webhooks (id, workspace_id, name, target, token_hash, token_hint, signature, secret_sealed,
-                 tag_pattern, enabled, created_by, created_at, updated_at, last_delivery_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                 tag_pattern, enabled, created_by, created_at, updated_at, last_delivery_at, run_as)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         )
         .bind(w.id.to_string())
         .bind(w.workspace_id.to_string())
@@ -87,6 +88,7 @@ impl WebhookRepository for Store {
         .bind(w.created_at.0)
         .bind(w.updated_at.0)
         .bind(w.last_delivery_at.map(|t| t.0))
+        .bind(w.run_as.map(|u| u.to_string()))
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -96,8 +98,9 @@ impl WebhookRepository for Store {
     async fn update_webhook(&self, w: &Webhook) -> DomainResult<()> {
         let done = sqlx::query(
             "UPDATE webhooks SET name = $1, token_hash = $2, token_hint = $3, signature = $4, secret_sealed = $5,
-                 tag_pattern = $6, enabled = $7, updated_at = $8, last_delivery_at = $9
-             WHERE id = $10",
+                 tag_pattern = $6, enabled = $7, updated_at = $8, last_delivery_at = $9, created_by = $10,
+                 run_as = $11
+             WHERE id = $12",
         )
         .bind(&w.name)
         .bind(&w.token_hash)
@@ -108,6 +111,8 @@ impl WebhookRepository for Store {
         .bind(i64::from(w.enabled))
         .bind(w.updated_at.0)
         .bind(w.last_delivery_at.map(|t| t.0))
+        .bind(w.created_by.to_string())
+        .bind(w.run_as.map(|u| u.to_string()))
         .bind(w.id.to_string())
         .execute(self.pool())
         .await

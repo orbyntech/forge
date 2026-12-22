@@ -42,7 +42,7 @@ const ROLE_LABEL: Record<Role, string> = {
   developer: "Developer",
   dba: "DBA",
   auditor: "Auditor",
-  customer: "Customer",
+  customer: "Viewer",
 };
 
 /** "critical only", "major and worse", "any severity". */

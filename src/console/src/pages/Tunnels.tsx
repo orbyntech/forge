@@ -10,6 +10,7 @@ import { CannotOpenNote, Expires, KindChip, TunnelTable, useTargetLinks } from "
 import { Badge, Button, Confirm, Empty, ErrorNote, IconButton, Mono, Skeleton, Table, Td, ago, time } from "../components/ui";
 import { useCrumbs } from "../app/crumbs";
 import { Card, PageHead } from "../components/ui/forge";
+import { PrincipalName } from "../components/PrincipalName";
 
 type Tab = "open" | "history" | "grants";
 
@@ -156,7 +157,7 @@ function GrantsTab({ admin }: { admin: boolean }) {
                   )}
                 </Td>
                 <Td className="max-w-[140px] truncate text-xs text-muted" title={`${g.created_by}${g.created_at ? ` · ${time(g.created_at)}` : ""}`}>
-                  {g.created_by || "—"}
+                  <PrincipalName value={g.created_by} />
                   {g.created_at && <span className="text-faint"> · {ago(g.created_at)}</span>}
                 </Td>
                 <Td className="text-right">

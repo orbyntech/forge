@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::appspec::{self, Changes, Role};
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self};
-use crate::support::{confirm, resolve_node};
+use crate::support::{DeletePrompt, confirm, confirm_delete, resolve_node};
 use crate::{Global, connect, target};
 
 use crate::support::bodies::*;
@@ -260,14 +260,11 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             };
 
             let node = node.unwrap_or_else(|| server.clone());
-            confirm(
-                g,
-                yes,
-                &format!(
-                    "Remove {app} from {node} ({})? It stops there and its unit or container is removed.",
-                    t.server
-                ),
-            )?;
+            let what = format!(
+                "Remove {app} from {node} ({})? It stops there and its unit or container is removed.",
+                t.server
+            );
+            confirm_delete(g, &DeletePrompt { what: &what, expected: &app, yes })?;
             let v = api
                 .post(&format!("/api/v1/services/{id}/instances/{server}/actions"), &json!({ "action": "remove" }))
                 .await?;
@@ -445,7 +442,10 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
         ServicesCmd::Delete { app, environment, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned();
-            confirm(g, yes, &format!("Delete service {app} ({})?", t.server))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Delete service {app} ({})?", t.server), expected: &app, yes },
+            )?;
             show(g, &api.call(reqwest::Method::DELETE, &format!("/api/v1/services/{id}"), None).await?, None)
         }
     }

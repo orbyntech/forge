@@ -642,12 +642,22 @@ async fn webhooks_round_trip_and_keep_bounded_deliveries() {
         tag_pattern: Some("v*".into()),
         enabled: true,
         created_by: Principal::User(UserId::new()),
+        run_as: None,
         created_at: Timestamp(1),
         updated_at: Timestamp(1),
         last_delivery_at: None,
     };
     store.create_webhook(&w).await.unwrap();
     assert_eq!(store.webhook_by_token_hash("h1").await.unwrap().map(|x| x.id), Some(w.id));
+
+    // Who answers for it and who it runs as are kept on update.
+    let runner = UserId::new();
+    let changed = Webhook { created_by: Principal::User(UserId::new()), run_as: Some(runner), ..w.clone() };
+    store.update_webhook(&changed).await.unwrap();
+    let got = store.get_webhook(w.id).await.unwrap().unwrap();
+    assert_eq!((got.created_by, got.run_as), (changed.created_by.clone(), Some(runner)));
+    store.update_webhook(&w).await.unwrap();
+    assert_eq!(store.get_webhook(w.id).await.unwrap().unwrap().run_as, None);
     assert!(store.webhook_by_token_hash("h2").await.unwrap().is_none());
 
     for i in 0..(DELIVERIES_KEPT + 5) {

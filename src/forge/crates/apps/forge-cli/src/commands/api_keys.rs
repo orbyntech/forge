@@ -5,7 +5,7 @@ use reqwest::Method;
 
 use crate::error::Result;
 use crate::out::{self};
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::lookup::*;
@@ -48,7 +48,8 @@ pub enum ApiKeysCmd {
         /// Another user's key (user id; needs Platform admin).
         #[arg(long)]
         user: Option<String>,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Revoke every API key of a user (platform admins).
@@ -56,7 +57,8 @@ pub enum ApiKeysCmd {
         /// The user id.
         #[arg(long)]
         user: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -101,7 +103,14 @@ pub async fn api_keys(g: &Global, cmd: ApiKeysCmd) -> Result<()> {
             show(g, &v, None)
         }
         ApiKeysCmd::Delete { id, user, yes } => {
-            confirm(g, yes, &format!("Delete API key {id}? Scripts using it stop working."))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Delete API key {id}? Scripts using it stop working."),
+                    expected: &id,
+                    yes,
+                },
+            )?;
 
             let path = match user {
                 Some(u) => format!("/api/v1/users/{}/api-keys/{}", enc(&u), enc(&id)),
@@ -112,7 +121,14 @@ pub async fn api_keys(g: &Global, cmd: ApiKeysCmd) -> Result<()> {
             show(g, &v, None)
         }
         ApiKeysCmd::RevokeAll { user, yes } => {
-            confirm(g, yes, &format!("Revoke every API key of user {user}? Their scripts stop working."))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Revoke every API key of user {user}? Their scripts stop working."),
+                    expected: &user,
+                    yes,
+                },
+            )?;
             let v = api.call(Method::DELETE, &format!("/api/v1/users/{}/api-keys", enc(&user)), None).await?;
             show(g, &v, None)
         }

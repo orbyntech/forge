@@ -17,7 +17,10 @@ export interface ConsoleCapabilities {
   alerts_view: boolean;
   alerts_manage: boolean;
   notifications_manage: boolean;
+  /** `audit.read` on the platform or on the workspace's audit log. */
   audit_view: boolean;
+  /** `audit.read` on the platform: the whole log and chain verification. */
+  audit_platform: boolean;
   users_manage: boolean;
   access_manage: boolean;
   vault: boolean;
@@ -41,6 +44,7 @@ const FIELDS: Capability[] = [
   "alerts_manage",
   "notifications_manage",
   "audit_view",
+  "audit_platform",
   "users_manage",
   "access_manage",
   "vault",
@@ -62,6 +66,7 @@ export const NONE = (): ConsoleCapabilities => ({
   alerts_manage: false,
   notifications_manage: false,
   audit_view: false,
+  audit_platform: false,
   users_manage: false,
   access_manage: false,
   vault: false,

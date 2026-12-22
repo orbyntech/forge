@@ -125,7 +125,8 @@ pub enum FilesCmd {
         /// Delete permanently instead of moving to trash.
         #[arg(long)]
         permanent: bool,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Write stdin (or --from) to a file, with a version check.

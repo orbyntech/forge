@@ -182,7 +182,7 @@ pub async fn put_suffix(
 ) -> ApiResult<Json<Value>> {
     let platform = EntityRef::platform();
 
-    if state.config.mfa_required() && !caller.ctx().mfa {
+    if state.sign_in.mfa_policy.required() && !caller.ctx().mfa {
         caller.audit_denied(forge_core::audit_actions::NAMES_SUFFIX_UPDATE, &platform, None, "MFA required").await;
         return Err(ApiError::step_up_required("changing the local name suffix needs an MFA-verified session"));
     }

@@ -5,8 +5,10 @@
 import { Loader2, Workflow } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { useMyCapabilities } from "../api/access";
 import { useUsers } from "../api/hooks";
 import { JOB_RESOURCE_KINDS, type JobsFilter, jobResourceRef, useJobsPage } from "../api/jobs";
+import { usePrincipals } from "../api/principals";
 import type { Job } from "../api/types";
 import { useCrumbs } from "../app/crumbs";
 import { CancelJobButton } from "../components/CancelJob";
@@ -41,15 +43,14 @@ export function Jobs() {
   const patch = (p: Partial<Ui>) => setUi((u) => ({ ...u, ...p }));
   const setFilter = (p: Partial<JobsFilter>) => setUi((u) => ({ ...u, filter: { ...u.filter, ...p } }));
   const q = useJobsPage(ui.filter);
-  const users = useUsers();
+  // Only `user.manage` may list accounts; others get no "Started by" choices rather than a refused request
+  const users = useUsers(useMyCapabilities().data?.users_manage === true);
   const names = useJobNames();
   const rows = useMemo(() => (q.data?.pages ?? []).flat(), [q.data]);
   const now = useNow(rows.some(isActive));
 
-  const userName = useMemo(() => {
-    const m = new Map((Array.isArray(users.data) ? users.data : []).map((u) => [u.id, u.display_name || u.username || u.email || short(u.id)]));
-    return (p: Job["principal"]) => (p?.type === "user" ? (m.get(p.id) ?? short(p.id)) : p?.type ? `${p.type}${p.id && p.type !== "system" ? ` ${short(p.id)}` : ""}` : "—");
-  }, [users.data]);
+  const who = usePrincipals();
+  const userName = (p: Job["principal"]) => who(p).name;
   const kinds = useMemo(() => [...new Set([...rows.map((j) => j.kind), ui.filter.kind ?? ""].filter(Boolean))].sort(), [rows, ui.filter.kind]);
 
   const columns: Column<Job>[] = [

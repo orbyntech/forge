@@ -43,6 +43,7 @@ import { isStackService } from "../components/stacks/StackBadge";
 import { TagEditor } from "../components/TagEditor";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
 import { Confirm, Drawer, ErrorNote, Skeleton, ago, time } from "../components/ui";
+import { PrincipalName } from "../components/PrincipalName";
 import { Card, FEmpty, Hint, StatusBadge, TabBar } from "../components/ui/forge";
 import { KindBadge, ModeBadge, ProjectTile, schedulerOf, svcStatus } from "../components/workloads/bits";
 
@@ -387,7 +388,7 @@ function ServicePage({ appId }: { appId: string }) {
                                 <StatusBadge status={deploymentActive(d) ? "deploying" : d.state} label={d.state.replace(/_/g, " ")} />
                               </div>
                               <div className="sm muted">
-                                {d.kind} · {d.created_by || "—"} · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
+                                {d.kind} · <PrincipalName value={d.created_by} /> · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
                                 {d.error && <span className="text-bad"> · {d.error}</span>}
                               </div>
                             </div>

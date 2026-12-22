@@ -135,6 +135,12 @@ if ($PublicUrl) {
 # cookie_secure only for a pinned https:// address; otherwise Secure follows
 # the request (HTTPS reported by a trusted proxy).
 $secure = if ($PublicUrl.StartsWith("https://")) { "true" } else { "false" }
+# An https:// address in front of Forge's plain-HTTP port means a TLS proxy:
+# trust one on this machine, as install.sh does, so client addresses and
+# HTTPS are seen. Remote edges go in [security] trusted_proxies by hand.
+$securityLines = if ($secure -eq "true") {
+  "`n[security]`n# A TLS proxy on this machine fronts the https:// address; its X-Forwarded-For/-Proto are trusted.`ntrusted_proxies = [`"127.0.0.1`"]`n"
+} else { "" }
 $data = Join-Path $DataRoot "data"
 $conf = Join-Path $DataRoot "forge.toml"
 $dot = [char]0x00B7
@@ -181,6 +187,7 @@ agent_dist_dir = "$distToml"
 
 [update]
 enabled = true
+${securityLines}
 "@ | Set-Content -Encoding UTF8 -Path $conf
   foreach ($u in @($DbUrl, $AnalyticsUrl)) {
     if ($u -match '://[^/@]*:[^/@]*@') { Fail "Put database passwords in FORGE_DATABASE_PASSWORD or FORGE_ANALYTICS_PASSWORD, not in the URL." }
