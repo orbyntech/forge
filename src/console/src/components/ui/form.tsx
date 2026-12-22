@@ -1,4 +1,4 @@
-import { type InputHTMLAttributes, type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 
 import { SearchSelect } from "../SearchSelect";
 
@@ -13,7 +13,8 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 }
 
 const control = "w-full rounded-md border border-line bg-panel px-2.5 py-1.5 text-sm-dense transition-[border-color,box-shadow] hover:border-faint/60 placeholder:text-faint disabled:opacity-60";
-export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={`${control} ${p.className ?? ""}`} />;
+/** A text field; takes every `<input>` prop, `ref` included. */
+export const Input = (p: ComponentProps<"input">) => <input {...p} className={`${control} ${p.className ?? ""}`} />;
 /** Searchable, compact dropdown; same props as `<select>`. */
 export const Select = SearchSelect;
 export const TextArea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (

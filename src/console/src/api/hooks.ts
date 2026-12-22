@@ -1213,7 +1213,10 @@ export interface ForgeUpdateStatus {
   message: string | null;
   enabled: boolean;
   can_update: boolean;
+  /** Target triple the running server was built for (`x86_64-unknown-linux-gnu`). */
   target: string;
+  /** Release platform updates are downloaded for; older servers report only `target`, which was this. */
+  asset_target: string;
   feed_url: string | null;
   /** HTTP status when the request failed (403: no permission, 404: older server). */
   error_status: number | null;
@@ -1251,6 +1254,7 @@ export function normForgeUpdate(raw: unknown, err?: unknown): ForgeUpdateStatus 
     enabled: r.enabled === true,
     can_update: r.can_update === true,
     target: asStr(r.target),
+    asset_target: asStr(r.asset_target) || asStr(r.target),
     feed_url: asOptStr(r.feed_url),
     error_status: err instanceof ApiError ? err.status : err ? 0 : null,
     error: err ? errorText(err) : null,

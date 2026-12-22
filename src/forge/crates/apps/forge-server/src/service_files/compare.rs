@@ -1,11 +1,13 @@
 //! How a service file entry maps onto a stored service, and which fields
 //! differ between the stored service and the one a file asks for.
 
-use forge_catalog::compose_native::FileService;
+use forge_catalog::compose_native::{self, FileService};
 use forge_core::model::Service;
+use forge_secrets::Envelope;
 use serde_json::Value;
 
-use crate::service_spec::{AppInput, EnvInput};
+use super::{DEFAULT_SOURCE, Scene, file_entry};
+use crate::service_spec::{AppInput, EnvInput, apply_input};
 
 /// The service's editable fields from a file entry. Secret variables the
 /// service already has stay (a file never carries secret values, only
@@ -105,7 +107,9 @@ pub(super) fn changed_fields(old: &Service, new: &Service) -> Vec<String> {
         out.push("environment variables".to_owned());
     }
 
-    if old.source != new.source {
+    // A console-made service (no source) taken up by an unnamed file is not
+    // a change people act on; moving between named files is.
+    if old.source != new.source && !(old.source.is_empty() && new.source == DEFAULT_SOURCE) {
         out.push("source".to_owned());
     }
 
@@ -121,5 +125,29 @@ fn is_blank(v: &Value) -> bool {
         Value::String(s) => s.is_empty(),
         Value::Bool(b) => !b,
         Value::Number(n) => n.as_u64() == Some(0),
+    }
+}
+
+/// `existing` as applying its own exported file would store it: the
+/// service is written as a file, read back and applied, the same path
+/// the edited file takes. A console-made spec leaves defaults out or
+/// spells them differently (no orchestration, `restart: false` where a
+/// file reads `restart: no` as a policy), so the plan compares like with
+/// like and lists only real changes. When the service does not read back
+/// as a file, the stored one is compared as before: the plan then
+/// over-reports, it never hides a change.
+pub(super) fn as_a_file_stores(envelope: &Envelope, scene: &Scene, existing: &Service) -> Service {
+    let read_back = file_entry(existing).ok().and_then(|fs| {
+        let text = compose_native::export(None, &[fs]);
+        let tree = forge_catalog::yaml::parse_document(&text).ok()?;
+
+        compose_native::parse(&tree).ok()?.services.into_iter().next()
+    });
+    let Some(fs) = read_back else { return existing.clone() };
+    let mut base = existing.clone();
+
+    match apply_input(envelope, existing.updated_at, &mut base, &scene.slug, input_from(&fs, Some(existing))) {
+        Ok(()) => base,
+        Err(_) => existing.clone(),
     }
 }

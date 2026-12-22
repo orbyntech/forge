@@ -51,7 +51,7 @@
   },
   "forge-cli": {
     "allow_attributes": 6,
-    "json_macro": 294,
+    "json_macro": 292,
     "result_string": 3,
     "system_clock": 20,
     "unwrap_or_default": 202
@@ -160,7 +160,7 @@
     "map_err_to_string": 29,
     "result_string": 35,
     "services_pub_fields": 42,
-    "state_store_in_api": 191,
+    "state_store_in_api": 190,
     "system_clock": 46,
     "too_many_arguments": 3,
     "unwrap_or_default": 123

@@ -274,11 +274,14 @@ function RegistryDrawer({ existing, onClose }: { existing?: Registry; onClose: (
                 key={k}
                 type="button"
                 className={`pick ${form.kind === k ? "on" : ""}`}
-                style={{ padding: 10, font: "inherit" }}
+                // Room on the right for the selected check mark, so a long label wraps instead of running under it.
+                style={{ padding: "10px 34px 10px 10px", font: "inherit", textAlign: "left" }}
                 aria-pressed={form.kind === k}
                 onClick={() => set({ kind: k, host: KIND[k].host || (form.kind === k ? form.host : "") })}
               >
-                <b style={{ fontSize: 12.5 }}>{KIND[k].label}</b>
+                <b className="min-w-0 break-words" style={{ fontSize: 12.5 }}>
+                  {KIND[k].label}
+                </b>
               </button>
             ))}
           </div>

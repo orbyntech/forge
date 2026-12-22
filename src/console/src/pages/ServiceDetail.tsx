@@ -43,6 +43,7 @@ import { isStackService } from "../components/stacks/StackBadge";
 import { TagEditor } from "../components/TagEditor";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
 import { Confirm, Drawer, ErrorNote, Skeleton, ago, time } from "../components/ui";
+import { replicaProblems } from "../lib/explorerTree";
 import { PrincipalName } from "../components/PrincipalName";
 import { Card, FEmpty, Hint, StatusBadge, TabBar } from "../components/ui/forge";
 import { KindBadge, ModeBadge, ProjectTile, schedulerOf, svcStatus } from "../components/workloads/bits";
@@ -201,7 +202,8 @@ function ServicePage({ appId }: { appId: string }) {
   const deployed = instances.filter((i) => i.status !== "pending");
   const allStopped = deployed.length > 0 && deployed.every((i) => i.desired === "stopped");
   const failedInst = instances.find((i) => i.status === "failed" || i.status === "stranded");
-  const missing = row ? row.s.placements.filter((p) => p.instance.role === "active" && p.instance.desired !== "stopped" && p.instance.status !== "pending" && p.health !== "ok") : [];
+  const problems = replicaProblems(row?.s.placements ?? []);
+  const missing = problems.down;
   const nodeNames = deployed.map((i) => hostOf(i.server_id)).join(", ");
 
   return (
@@ -282,9 +284,19 @@ function ServicePage({ appId }: { appId: string }) {
       {!failedInst && missing.length > 0 && (
         <div className="mb">
           <Hint tone="warn" icon={<Scale className="i" />}>
-            {missing.length} of {replicas} replica{replicas === 1 ? "" : "s"} not running: {missing.map((p) => `${p.nodeName} (${p.live.label})`).join(", ")}.{" "}
+            {missing.length} of {replicas} replica{replicas === 1 ? "" : "s"} not running: {missing.map((p) => `${p.node} (${p.label})`).join(", ")}.{" "}
             <button type="button" className="linkbtn" onClick={() => setTab("placement")}>
               Check placement
+            </button>
+          </Hint>
+        </div>
+      )}
+      {!failedInst && problems.failing.length > 0 && (
+        <div className="mb">
+          <Hint tone="warn" icon={<AlertTriangle className="i" />}>
+            Running but failing its health check on {problems.failing.map((p) => `${p.node} (${p.check})`).join(", ")}.{" "}
+            <button type="button" className="linkbtn" onClick={() => setTab("health")}>
+              Check health
             </button>
           </Hint>
         </div>

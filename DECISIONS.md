@@ -2023,3 +2023,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Status.** In force.
 **Decision.** `GET /me/capabilities` sets `audit_view` for `audit.read` on the platform or on a workspace's audit log, and adds `audit_platform`. Without platform access the console sends `?workspace=` on the audit list, histogram, actions and export, and disables chain verification.
 **Why.** Workspace Auditors and Admins hold `audit.read` but could not open the page. The hash chain links entries from every workspace, so verifying it stays platform-only.
+
+## D-291 An access-profile assignment counts as reaching the workspace
+
+**Status.** In force.
+**Decision.** A user reaches a workspace through a role binding or an unexpired access-profile assignment (direct or through a group) on the platform, the workspace or anything inside it. `forge_identity::console_access::WorkspaceReach` is the one check; the names, clusters, sites, certificates and service-ports lists use it, and console capabilities count the actions of the latest revision of each active assigned profile. The CLI names users by login and the server looks them up, so a workspace Admin can run `forge access grant` and `effective` without `GET /users`.
+**Why.** Profile-only users were treated as strangers, and workspace Admins got 403 from platform-only lookups.
+**Notes.** Each list still filters rows by `view`. `/access/effective` checks permission before revealing whether a login exists.

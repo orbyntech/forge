@@ -47,7 +47,7 @@ use crate::service_spec::apply_input;
 
 mod compare;
 
-use compare::{changed_fields, input_from};
+use compare::{as_a_file_stores, changed_fields, input_from};
 
 /// The source of services from a file without a top-level `name`.
 pub const DEFAULT_SOURCE: &str = "default";
@@ -277,7 +277,10 @@ impl ServiceFiles {
         }
 
         orch.replicas = replicas;
-        let mut desired = existing.clone();
+
+        // Compared the way `add` reads the stored service, so only the
+        // orchestration shows as changed.
+        let mut desired = as_a_file_stores(&self.envelope, &scene, existing);
         desired.spec[SPEC_KEY] = serde_json::to_value(&orch).map_err(DomainError::internal)?;
         desired.updated_at = self.clock.now();
         let mut plan = empty_plan(&scene, &existing.source);
@@ -388,7 +391,8 @@ impl ServiceFiles {
         let removed: Vec<ServiceInstance> =
             current.iter().filter(|i| !nodes.contains(&i.server_id)).map(|i| (*i).clone()).collect();
 
-        let fields = existing.map(|e| changed_fields(e, &app)).unwrap_or_default();
+        let fields =
+            existing.map(|e| changed_fields(&as_a_file_stores(&self.envelope, scene, e), &app)).unwrap_or_default();
         let runtime_changed = fields.iter().any(|f| f != SPEC_KEY && f != "source");
         let save = existing.is_none() || !fields.is_empty();
         let deploy_on: Vec<ServerId> =

@@ -1103,6 +1103,8 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 .chip:focus-visible { outline: none; box-shadow: var(--f-ring); border-color: var(--color-accent); }
 .chip.on { background: var(--color-accent-soft); border-color: color-mix(in srgb, var(--color-accent) 40%, transparent); color: var(--color-accent); padding-left: 9px; }
 .chip.on svg { display: block; }
+.chip:disabled { opacity: .5; cursor: not-allowed; }
+.chip:disabled:hover { border-color: var(--color-line); color: var(--color-muted); }
 
 /* ---------- Route drawer: path rule card ---------- */
 .pathcard { padding: 0; overflow: hidden; background: var(--color-panel); }

@@ -5,7 +5,7 @@ use forge_api_types::access::{Duplicate, NewProfile, Publish};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::{group_id, profile_id, scope, show};
+use super::{group_id, profile_id, scope, show, user_key};
 use crate::Global;
 use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
@@ -201,10 +201,8 @@ pub async fn assignments(g: &Global, api: &mut Api, cmd: AssignmentsCmd) -> Resu
 
             if group {
                 body["group_id"] = json!(group_id(api, &user).await?);
-            } else if crate::support::lookup::looks_like_id(&user) {
-                body["user_id"] = json!(user);
             } else {
-                body["login"] = json!(user);
+                body[user_key(&user)] = json!(user);
             }
 
             let v = api.post("/api/v1/access/assignments", &body).await?;

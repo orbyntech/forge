@@ -87,13 +87,14 @@ edge.
    controller.
 
    :::note
-   **Single nodes** lists only nodes that already serve a route. For the
-   first route on a node that is not an edge of a cluster's ingress,
-   create it from the CLI (step 4). After that, the node appears under
-   **Single nodes** and you can edit the route in the console. Likewise, a
-   cluster's header shows a **<node> only** filter for an edge once that
-   edge has a route of its own; with the filter on, **+ Route** places the
-   new route on that edge only.
+   **Single nodes** lists every node with Nginx installed from the
+   [App Store](/docs/guides/app-store/) that is not an edge of a cluster's
+   ingress. A node with no route yet shows **no routes yet** and `0`
+   routes; select it and use **+ Route** to add its first route. A node
+   without Nginx is not listed: install Nginx on it first. A cluster's
+   header shows a **<node> only** filter for an edge once that edge has a
+   route of its own; with the filter on, **+ Route** places the new route
+   on that edge only.
    :::
 
 3. **Fill in the new route.** Select **+ Route** in the page header. The
@@ -239,7 +240,7 @@ edge.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The node is not listed under **Single nodes** on **Ingress** | The rail lists a node only once it serves a route | Create the first route from the CLI (step 4); later routes and edits work in the console |
+| The node is not listed under **Single nodes** on **Ingress** | Nginx is not installed on it, or the node is an edge of a cluster's ingress | Install **Nginx** from the App Store, or pick the cluster under **Clusters** |
 | **+ Route** is disabled | The selected cluster has no ingress yet | Set it up on the cluster's **Settings** tab, or pick another controller |
 | `502 Bad Gateway` on the domain | The edge cannot reach the target | On the Forge server itself, target `127.0.0.1:3880`. On another edge, target `<forge-ip>:3880`, check `api_listen` is not `127.0.0.1`, and that a firewall allows the edge |
 | Terminal or live updates fail on the domain with `origin not allowed` | The edge is not in `trusted_proxies`, so Forge sees `http` while the browser uses `https` | Add the edge to `trusted_proxies` and restart, or pin the public address to exactly the origin you open |

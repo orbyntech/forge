@@ -57,7 +57,10 @@ updates leave it alone, so they never downgrade an agent.
 :::
 
 To update several nodes from the console, use **Update agents**, which
-starts a [rollout](#roll-out-in-batches-canary).
+starts a [rollout](#roll-out-in-batches-canary). Its count is the number of
+outdated nodes that can update now; it is the main action only when that
+count is above zero. With outdated nodes that cannot update, it opens the
+rollout dialog to show why; with none outdated, it is turned off.
 
 <!-- screenshot: the Agents panel on Admin → Updates with one node marked outdated and its Update button -->
 

@@ -95,7 +95,7 @@ export function AddPopover({
 }
 
 /** How a tag reads: applied, inherited, staged add or removal, or narrowed (time-limited). */
-export type TagState = "held" | "inherited" | "adding" | "removing" | "narrow";
+export type TagState = "held" | "inherited" | "adding" | "removing" | "narrow" | "builtin";
 
 /** Pill colours per state, from the grant tokens in styles.css. Shared with the legend. */
 export const TAG_CLASS: Record<TagState, string> = {
@@ -104,6 +104,7 @@ export const TAG_CLASS: Record<TagState, string> = {
   inherited: "border-line bg-panel-2/60 text-faint",
   adding: "border-dashed border-grant-add bg-grant-add-soft text-grant-add",
   removing: "border-dashed border-grant-remove bg-grant-remove-soft text-grant-remove",
+  builtin: "border-accent/40 bg-accent-soft text-accent",
 };
 
 /** A capability tag: a role or member chip with an optional × (stage removal) and its state. */
@@ -115,7 +116,7 @@ export function Tag({
   removeLabel,
 }: {
   children: ReactNode;
-  /** held: applied and editable; narrow: applied with an expiry; inherited: comes from elsewhere (read-only); adding / removing: staged. */
+  /** held: applied and editable; narrow: applied with an expiry; inherited: comes from elsewhere (read-only); adding / removing: staged; builtin: a built-in role binding (read-only here). */
   state?: TagState;
   title?: string;
   onRemove?: () => void;

@@ -44,7 +44,10 @@ it. That way you can change limits without shell access or a restart.
 
 1. Open **Admin → Settings** and select the **Analytics** tab. The top
    panel names the engine and shows its current CPU, memory, free disk and
-   ingest queue, so you can see the effect of a change.
+   ingest queue, so you can see the effect of a change. For DuckDB, which
+   runs inside the analytics worker, CPU and **Process memory** are the
+   worker's own, and CPU shows the DuckDB thread count after the slash.
+   CPU reads `—` until the second sample, about 10 seconds after start.
 2. Find the setting in its group: **Retention**, **CPU and memory**, and
    **Search, ingestion and disk protection**. Each row shows the
    `forge.toml` value, your override and the value in effect.

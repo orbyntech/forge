@@ -2,7 +2,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Activity, CircleDashed, FileCode2, Globe, Lock, Network, Plus, RefreshCw, Route, Scale, Server, Settings2, Sparkles, Tag, Waypoints, X } from "lucide-react";
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 
-import { useClusters, useServers } from "../api/hooks";
+import { useClusters, useInstallations, useServers } from "../api/hooks";
 import { MODES, type Site, useCertificates, useClusterLive, useClusterProfiles, useSitePreview, useSites } from "../api/ingress";
 import { useTraffic } from "../api/traffic";
 import { type Cluster, nodeName } from "../api/types";
@@ -42,6 +42,7 @@ function ctlStatus(c: Controller): { status: string; label: string } {
     return edges.length && edges.every((e) => e.status === "applied") ? { status: "running", label: "running" } : { status: "pending", label: "not applied" };
   }
 
+  if (!c.sites.length) return { status: "draft", label: "no routes yet" };
   const st = c.sites.map((s) => s.edge_status[c.nodeId]?.status);
   if (st.some((s) => s === "failed")) return { status: "failed", label: "route failed" };
 
@@ -63,6 +64,7 @@ export function Ingress() {
   const sitesQ = useSites();
   const nodes = useServers().data ?? [];
   const certsQ = useCertificates();
+  const installs = useInstallations().data;
   const traffic = useTraffic().data;
   const clusters = useMemo(() => clustersQ.data ?? [], [clustersQ.data]);
   const profiles = useClusterProfiles(clusters.map((c) => c.id));
@@ -86,9 +88,11 @@ export function Ingress() {
   };
 
   // Controllers: one entry per Nginx installation. A cluster's edge nodes are part of its entry (their
-  // node-placed routes listed there, pinned); other nodes with routes are single nodes; clusters
-  // without an ingress are listed apart so they can be set up.
-  const ctls = buildControllers(clusters, profiles, sites, host);
+  // node-placed routes listed there, pinned); other nodes with routes or with Nginx installed are
+  // single nodes (an empty one takes its first route here); clusters without an ingress are listed
+  // apart so they can be set up.
+  const nginxNodes = (Array.isArray(installs) ? installs : []).filter((i) => i?.package === "nginx" && i.status === "installed").map((i) => i.server_id);
+  const ctls = buildControllers(clusters, profiles, sites, host, nginxNodes);
   const controllers = ctls.all;
   const sel = resolveSelection(controllers, search.cluster) ?? resolveSelection(controllers, readPref(SEL_KEY));
   const cur = sel?.ctl ?? ctls.clusters.find((c) => c.profile?.profile?.ingress) ?? controllers[0];

@@ -503,7 +503,8 @@
       "limit": "--limit"
     },
     "GET /api/v1/access/effective": {
-      "user_id": "the <user> argument",
+      "user_id": "the <user> argument (an id)",
+      "login": "the <user> argument (a username or email)",
       "scope": "the <scope> argument"
     },
     "GET /api/v1/services": {
