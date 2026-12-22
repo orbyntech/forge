@@ -391,12 +391,14 @@ A scoped connection:
 
 | | |
 | --- | --- |
-| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`, `forge_get_service`, and with `lifecycle_tools` `forge_service_instance_action`, `forge_deploy_release`, `forge_rollback_release`) and `forge_approval_status` |
+| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`, `forge_get_service`, and with `lifecycle_tools` `forge_service_instance_action`, `forge_deploy_release`, `forge_rollback_release`), `forge_approval_status`, and the lists `forge_list_environments`, `forge_list_stacks`, `forge_list_services` and (with `preview_tools`) `forge_list_projects` |
+| List results | Cut to the scope after the person's permissions: environments, stacks and services in a covered environment; projects named by the scope or holding a named environment |
 | Calls another tool | Tool error `<tool>: this tool is outside this connection's scope`; audited as `mcp.tool.denied` |
-| Calls a stack outside its scope, or one Forge has no record of | Tool error `<tool>: the target is outside this connection's scope`; nothing is queued |
+| Calls a stack or service outside its scope, or one Forge has no record of | Tool error `<tool>: the target is outside this connection's scope`; nothing is queued |
+| Changes a stack or service its person may not see (its read route answers `403`) | Tool error `<tool>: you may not see the target`, before Forge looks up its environment; nothing is queued (any connection, scoped or not) |
 | Approval | Approving checks the scope again; outside it, `409` and nothing runs |
 
-Fleet-wide tools (nodes, jobs, files, the audit log, preview tools) cannot be
+Fleet-wide tools (nodes, jobs, files, the audit log, the other preview tools) cannot be
 limited to a project, so a scoped connection does not get them. To widen
 or narrow a scope, revoke the connection and connect again. Connections
 approved before scopes existed have no scope and reach everything their
@@ -546,8 +548,11 @@ over 64 KiB are cut and end with
 | Approval lifetime | 15 minutes | Status `expired`; approving gives `409` |
 | Approved request's result | 1 MiB | Status `failed`, `error`: `the result is too large` |
 
-Rate and concurrency limits count calls that run; a call queued for
-approval counts toward the pending cap instead. They are kept in memory per
+Every `tools/call` takes a rate and concurrency slot before Forge looks
+anything up, records anything or writes audit, and holds it until the
+call's bookkeeping is done; a call queued for approval also counts toward
+the pending cap. A call refused by these limits is logged, not audited, so
+a flood cannot turn into audit writes. The limits are kept in memory per
 server process.
 Approvals are stored in the database.
 
@@ -606,6 +611,8 @@ item, so the agent can read and act on them:
 | `the server is busy; try again shortly` | 256 tool calls already running on this server, or 10,000 recently active connections tracked |
 | `<tool>: this tool is outside this connection's scope` | A [scoped](#scopes) connection called a fleet-wide tool |
 | `<tool>: the target is outside this connection's scope` | A scoped connection named a stack or service outside its scope, or one Forge has no record of |
+| `<tool>: you may not see the target` | A change named a stack or service its person may not read; nothing was queued |
+| `the target's environment, protection or scope changed; call again to have it reviewed` | In `auto` mode the target became protected, moved or left the scope between the decision and the dispatch; nothing ran and the record is `failed`. Calling again queues it for approval |
 | `` `operation_key` must be 1-128 letters, digits, '.', '_', ':' or '-' `` | A bad [operation key](#operation-keys) |
 | `` `operation_key` was already used for a different change; use a new key `` | The key names another change |
 | `this connection was disconnected` | The connection was revoked while a direct change was being recorded |
@@ -800,7 +807,7 @@ send `resource`; it gets `400 invalid_target`.
 | `mcp.approval.decide` (denied) | The person who decided | `reason: "<tool> denied: <approval id>"` | **Deny** |
 | `mcp.approval.decide` (denied) | The person who tried | `reason: "<approval id> (<tool>): <why>"` | An approve or deny was refused: wrong person or session, `step_up_required`, connection or connector revoked, MCP turned off, mode no longer allows it, target moved or became protected, target outside the connection's scope, or already decided or expired |
 | `mcp.approval.cancel` | The person who revoked | `approval`, `connection`, `client_name`, `reason: "connection revoked"` | A pending approval is cancelled because its connection or connector was revoked |
-| `mcp.tool.denied` (denied) | The person who owns the connection | `tool`, `reason`, `via` | Forge refused a call before it reached a handler: a read-only connection, a scope, the rate or concurrency limit, or too many pending approvals |
+| `mcp.tool.denied` (denied) | The person who owns the connection | `tool`, `reason`, `via` | Forge refused a call before it reached a handler: a read-only connection, a scope, a target its person cannot see, or too many pending approvals (rate and concurrency refusals are logged, not audited) |
 | `mcp.tool.read` | The person who owns the connection | `tool`, `node`, `http_status`, `bytes`, `via` | An agent read file contents, logs or the audit log, with `[mcp] audit_reads` on |
 
 Every event the API records during a connector's tool call, including

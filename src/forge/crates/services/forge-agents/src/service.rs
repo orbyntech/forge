@@ -3,7 +3,7 @@
 use std::str::FromStr;
 use std::sync::Arc;
 
-use forge_core::ids::{ServiceId, StackId};
+use forge_core::ids::{EnvironmentId, ProjectId, ServiceId, StackId};
 use forge_core::model::{AgentConnection, Approval, ApprovalStatus, ConnectionScope};
 use forge_core::ports::{
     ApprovalRepository, ApprovalSweep, ProjectRepository, Queued, ServiceRepository, TenancyRepository,
@@ -147,10 +147,15 @@ impl AgentPolicy {
     /// Whether a connection limited to `scope` may act on `target`. A target
     /// Forge cannot name is outside every scope (D-288).
     pub async fn in_scope(&self, scope: &ConnectionScope, target: &Target) -> DomainResult<bool> {
-        let Some(id) = target.environment() else {
-            return Ok(false);
-        };
+        match target.environment() {
+            Some(id) => self.environment_in_scope(scope, id).await,
+            None => Ok(false),
+        }
+    }
 
+    /// Whether environment `id` is inside `scope`: named by it, or in one of
+    /// its projects. A missing environment is outside (D-288).
+    pub async fn environment_in_scope(&self, scope: &ConnectionScope, id: EnvironmentId) -> DomainResult<bool> {
         if scope.environments.contains(&id) {
             return Ok(true);
         }
@@ -161,6 +166,25 @@ impl AgentPolicy {
             Err(DomainError::NotFound(_)) => Ok(false),
             Err(e) => Err(e),
         }
+    }
+
+    /// Whether project `id` is one a scoped agent may see listed: named by
+    /// the scope, or holding one of its environments. Bounded by the scope's
+    /// own size limit.
+    pub async fn project_in_scope(&self, scope: &ConnectionScope, id: ProjectId) -> DomainResult<bool> {
+        if scope.projects.contains(&id) {
+            return Ok(true);
+        }
+
+        for env in &scope.environments {
+            match self.ports.tenancy.get_environment(*env).await {
+                Ok(e) if e.project_id == Some(id) => return Ok(true),
+                Ok(_) | Err(DomainError::NotFound(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+
+        Ok(false)
     }
 
     /// Checks a scope a person chose on the consent page: not empty,

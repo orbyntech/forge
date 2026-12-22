@@ -96,6 +96,18 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
         return Err((protocol::INVALID_PARAMS, format!("unknown tool `{name}`")));
     };
 
+    // The slot is taken before any lookup, record or audit write, and held
+    // until the call's bookkeeping is done, so the per-connection and server
+    // limits bound all the work a call causes. A refusal here writes no
+    // audit row (that would itself be unbounded); it is logged instead.
+    let _slot = match state.mcp_limits.acquire(&c.id) {
+        Ok(s) => s,
+        Err(m) => {
+            tracing::info!(connection = %c.id, tool = name, reason = m, "MCP call refused by rate limit");
+            return Ok(tool_error(m));
+        }
+    };
+
     let mut args = params.get("arguments").cloned().unwrap_or_else(empty);
 
     // Modern schemas say what they mean: a null is not "left out". Legacy
@@ -118,6 +130,18 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
 
     let mut verdict = call_decision(t, c.mode, &args);
 
+    // The owner must be able to see the target before Forge looks up its
+    // environment or queues anything for it.
+    if t.effect != Effect::Read
+        && verdict != Decision::Refuse
+        && !guard::owner_sees_target(router, token, c, t, &args).await
+    {
+        let why = "you may not see the target";
+        denied(state, c, name, why).await;
+
+        return Ok(tool_error(format!("{name}: {why}")));
+    }
+
     let target = match changes::gate(state, c, t, &args, verdict).await? {
         changes::Gate::Go(target) => target,
         changes::Gate::Refused(answer) => return Ok(answer),
@@ -136,15 +160,6 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
             return Ok(tool_error(format!("{name}: {why}")));
         }
         Decision::Approve => {
-            // Queuing counts against the same per-connection limits as running.
-            let _slot = match state.mcp_limits.acquire(&c.id) {
-                Ok(s) => s,
-                Err(m) => {
-                    denied(state, c, name, m).await;
-                    return Ok(tool_error(m));
-                }
-            };
-
             let target = target.unwrap_or(forge_agents::Target::Unknown);
             let ask = changes::Ask { tool: t, args: &args, target: &target, key: key.as_deref() };
 
@@ -158,20 +173,12 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
         Err(m) => return Ok(tool_error(m)),
     };
 
-    let slot = match state.mcp_limits.acquire(&c.id) {
-        Ok(s) => s,
-        Err(m) => {
-            denied(state, c, name, m).await;
-            return Ok(tool_error(m));
-        }
-    };
-
     // A change that runs directly is recorded first, so its operation key
     // holds and a stop mid-run is settled as unknown, never replayed (D-291).
     let record = if t.effect == Effect::Read {
         None
     } else {
-        let target = target.unwrap_or(forge_agents::Target::Unknown);
+        let target = target.clone().unwrap_or(forge_agents::Target::Unknown);
         let ask = changes::Ask { tool: t, args: &args, target: &target, key: key.as_deref() };
 
         match changes::claim_direct(state, c, ask, console).await? {
@@ -179,6 +186,22 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
             changes::Claimed::Answer(v) => return Ok(v),
         }
     };
+
+    // Protection or scope may have changed since the call was decided: look
+    // again right before dispatch, after the record exists.
+    if let Some(decided) = target.as_ref().filter(|_| record.is_some()) {
+        let same = guard::still_direct(state, c, t, &args, decided).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, tool = name, "MCP target re-check failed");
+            false
+        });
+
+        if !same {
+            let m = "the target's environment, protection or scope changed; call again to have it reviewed";
+            changes::finish_direct(state, record.as_deref(), Finish::Failed(m)).await;
+
+            return Ok(tool_error(m));
+        }
+    }
 
     let resp = router.0.clone().oneshot(req).await;
     let resp = match resp {
@@ -188,7 +211,6 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
 
     let status = resp.status();
     let bytes = axum::body::to_bytes(resp.into_body(), MAX_RESPONSE_BYTES).await;
-    drop(slot);
 
     let Ok(bytes) = bytes else {
         let m = "the result is too large: narrow the request (limit, path, offset)";
@@ -210,6 +232,15 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
         changes::finish_direct(state, record.as_deref(), Finish::Failed(&m)).await;
 
         return Ok(tool_error(m));
+    }
+
+    let mut value = value;
+
+    if let Some(scope) = c.scope.as_ref().filter(|_| SCOPED_LISTS.contains(&t.name)) {
+        scoped::keep_in_scope(state, scope, t.name, &mut value).await.map_err(|e| {
+            tracing::warn!(error = %e, tool = name, "MCP scope filter failed");
+            (protocol::INTERNAL_ERROR, "try again".to_owned())
+        })?;
     }
 
     let value = agent_view(t.name, value);

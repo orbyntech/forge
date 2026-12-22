@@ -859,6 +859,9 @@ async fn legacy_and_modern_clients_share_the_endpoint_and_the_tools() {
     assert!(r["result"]["tools"].is_array());
 }
 
+/// One header-check case: name, headers, body, expected status and JSON-RPC code.
+type HeaderCase = (&'static str, Vec<(&'static str, &'static str)>, String, StatusCode, Option<i64>);
+
 #[tokio::test]
 async fn malformed_or_mismatched_requests_never_dispatch() {
     let h = start_mcp("auto").await;
@@ -871,7 +874,7 @@ async fn malformed_or_mismatched_requests_never_dispatch() {
     let no_version = vec![("mcp-method", "tools/call"), ("mcp-name", "forge_refresh_stack")];
     let code = |v: &Value| v["error"]["code"].as_i64();
 
-    let cases: Vec<(&str, Vec<(&str, &str)>, String, StatusCode, Option<i64>)> = vec![
+    let cases: Vec<HeaderCase> = vec![
         (
             "no metadata",
             modern_headers("tools/call", Some("forge_refresh_stack")),
@@ -1483,6 +1486,16 @@ async fn scoped_connections_reach_only_their_projects_and_environments() {
         list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
     assert!(names.contains(&"forge_refresh_stack") && names.contains(&"forge_approval_status"), "{names:?}");
     assert!(!names.contains(&"forge_list_nodes") && !names.contains(&"forge_read_file"), "{names:?}");
+    assert!(names.contains(&"forge_list_stacks") && names.contains(&"forge_list_environments"), "{names:?}");
+
+    // Lists are cut to the scope: stack A and environment A only.
+    let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_stacks", "arguments": {} })).await;
+    let text = r["result"]["content"][0]["text"].as_str().unwrap().to_owned();
+    assert!(text.contains(&a) && !text.contains(&b), "{r}");
+    let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_environments", "arguments": {} })).await;
+    let envs: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let ids: Vec<&str> = envs.as_array().unwrap().iter().filter_map(|e| e["id"].as_str()).collect();
+    assert_eq!(ids, vec![env_a.as_str()], "{r}");
 
     let r = rpc_ok(&h, &access, "tools/call", json!({ "name": "forge_list_nodes", "arguments": {} })).await;
     assert!(outside(&r), "{r}");
@@ -1490,6 +1503,7 @@ async fn scoped_connections_reach_only_their_projects_and_environments() {
     assert!(outside(&r), "another environment's stack: {r}");
     let r = rpc_ok(&h, &access, "tools/call", call("forge_refresh_stack", &b)).await;
     assert!(outside(&r), "{r}");
+
     let r = rpc_ok(&h, &access, "tools/call", call("forge_refresh_stack", STACK)).await;
     assert!(outside(&r), "a stack Forge does not know is in no scope: {r}");
     let r = rpc_ok(&h, &access, "tools/call", call("forge_get_stack", &a)).await;
@@ -1631,7 +1645,7 @@ async fn a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice() {
     let (staging, ..) = seeded_stack(&h, &web, "staging", false).await;
     let call = json!({ "name": "forge_refresh_stack", "arguments": { "stack": staging, "operation_key": "auto-1" } });
     let direct = || async {
-        let all = h.app.state.store.list_approvals(None, 200).await.unwrap();
+        let all = h.app.state.store.list_approvals(None, None, 200).await.unwrap();
         all.into_iter().filter(|a| a.kind == "mcp.auto").collect::<Vec<_>>()
     };
 
