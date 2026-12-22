@@ -34,9 +34,9 @@ pub fn take(args: &mut Value) -> DomainResult<Option<String>> {
 
     match v.as_str() {
         Some(k) if valid(k) => Ok(Some(k.to_owned())),
-        _ => Err(DomainError::Invalid(format!(
-            "`{ARGUMENT}` must be 1-{MAX_LEN} letters, digits, '.', '_', ':' or '-'"
-        ))),
+        _ => {
+            Err(DomainError::Invalid(format!("`{ARGUMENT}` must be 1-{MAX_LEN} letters, digits, '.', '_', ':' or '-'")))
+        }
     }
 }
 

@@ -22,8 +22,8 @@ mod policy;
 mod project;
 pub mod protocol;
 mod reads;
-mod results;
 mod requests;
+mod results;
 mod rpc;
 mod transport;
 
@@ -31,15 +31,15 @@ mod transport;
 mod tests;
 
 pub(crate) use approvals::*;
-pub(crate) use changes::message;
-pub(crate) use reads::agent_view;
-pub(crate) use results::*;
 pub use catalog::*;
+pub(crate) use changes::message;
 pub use limits::*;
 pub use optional::*;
-pub(crate) use project::project;
 pub use policy::*;
+pub(crate) use project::project;
+pub(crate) use reads::agent_view;
 pub(crate) use requests::*;
+pub(crate) use results::*;
 pub(crate) use rpc::*;
 pub use transport::*;
 

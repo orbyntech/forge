@@ -202,8 +202,8 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
         reads::read_audited(state, c, t, &args, reads::ReadOutcome { status, bytes: bytes.len() }).await;
     }
 
-    let value: Value = serde_json::from_slice(&bytes)
-        .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
+    let value: Value =
+        serde_json::from_slice(&bytes).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
 
     if !status.is_success() {
         let m = forge_agents::redact::redact_text(&explain(status, &value));
