@@ -279,6 +279,8 @@ pub trait ServerRepository: Send + Sync + std::fmt::Debug {
     async fn get_server(&self, id: ServerId) -> DomainResult<Server>;
     /// Sets (or clears) the console display name.
     async fn rename_server(&self, id: ServerId, display_name: Option<&str>) -> DomainResult<()>;
+    /// Replaces the machine hostname Forge holds (D-293).
+    async fn set_hostname(&self, id: ServerId, hostname: &str) -> DomainResult<()>;
     async fn list_servers(&self, workspace: Option<WorkspaceId>) -> DomainResult<Vec<Server>>;
     async fn find_server_by_hostname(&self, workspace: WorkspaceId, hostname: &str) -> DomainResult<Option<Server>>;
     async fn record_heartbeat(&self, id: ServerId, at: Timestamp, agent_version: &str) -> DomainResult<()>;

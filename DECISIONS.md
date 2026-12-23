@@ -247,6 +247,8 @@ many of them read:
 | D-280 | The console's linter runs from its own package, `src/console/lint` | In force |
 | D-281 | Console unit tests run with Vitest in Node | In force |
 | D-292 | A Swarm service cannot publish a port on one address | In force |
+| D-293 | A changed machine hostname is shown, and a person accepts it | In force |
+| D-294 | Applying a site warns about outside certificates it can stop from renewing | In force |
 
 ## Entries
 
@@ -417,7 +419,7 @@ many of them read:
 
 ## D-025 Step-up MFA, confirmed revocation, display names
 
-**Status.** In force.
+**Status.** In force. Extended later by D-293.
 **Decision.** Denials caused only by the MFA guardrail are reported as `step_up_required`. `POST /auth/step-up` verifies a TOTP code and replaces the session with an MFA-verified one (throttled and audited), and the console retries the request. Revoking a node requires the exact machine hostname and, for users with an authenticator, a fresh code; the server checks both. Nodes get an optional `display_name` (migration 0010).
 **Why.** The hostname stays the identity used for probes and SSH, so a display name is kept separate from it.
 
@@ -2038,3 +2040,17 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Saving or deploying a container service in a Swarm cluster refuses a port entry with a host address (`127.0.0.1:8080:80`). `0.0.0.0` is accepted, as it means every address. On other nodes one container port may be published on several addresses and host ports; entries that share a host port share a deployment slot port.
 **Why.** Swarm has no per-address publishing. The address was dropped silently, so a port meant for loopback opened on every address of the nodes.
 **Notes.** Existing services keep running; their next save or deploy is refused until the address is removed. Compose stacks on Swarm are not checked.
+
+## D-293 A changed machine hostname is shown, and a person accepts it
+
+**Status.** In force. Extends D-025.
+**Decision.** When a node's facts report another hostname than the stored one, node reads carry `reported_hostname`, and the console and `forge nodes list` say so. `PUT /servers/{id}/hostname` (`server.manage`, audited as `server.hostname.accept`) stores it, only when it equals the reported name and no other node of the workspace has it.
+**Why.** The hostname confirms a revoke, and stacks and tunnels find a node by it. Following a node's own claim would let a node take another one's name.
+**Notes.** The display name and the DNS label stay (D-084). Nodes enrolled with `--hostname` show the notice too.
+
+## D-294 Applying a site warns about outside certificates it can stop from renewing
+
+**Status.** In force. Extends D-022.
+**Decision.** On apply, the node helper reads certbot's `webroot_map` entries in `/etc/letsencrypt/renewal` and returns a warning for each certificate that renews one of the site's domains through a webroot other than Forge's. The server keeps the warnings in `edge_status`; the console and CLI show them. The apply still succeeds.
+**Why.** The site's port 80 block takes over those challenges, and the failure would show only weeks later.
+**Notes.** Only the webroot method is checked, and only for sites on port 80.

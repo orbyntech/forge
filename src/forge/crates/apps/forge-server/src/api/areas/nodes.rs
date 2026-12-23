@@ -76,6 +76,8 @@ pub struct NodesArea {
     pub enrolment: Arc<forge_nodes::enrolment::Enrolment>,
     /// Revoke, remove and rename, and the confirmation they need.
     pub revocation: Arc<forge_nodes::revocation::Revocation>,
+    /// Accepting the hostname a node reports after a rename (D-293).
+    pub hostnames: Arc<forge_nodes::hostname::Hostnames>,
     /// Assisted onboarding (probe, then bootstrap over SSH).
     pub onboarding: Arc<forge_nodes::onboarding::Onboarding>,
     /// App Store installs and package actions.

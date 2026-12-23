@@ -282,6 +282,22 @@ Select **Rename node** (the pencil next to the node's name). Only the console
 name changes; the machine hostname, SSH endpoint and agent identity stay the
 same. To cut a node off, see [Revoke a node](/docs/guides/add-nodes/#revoke-a-node).
 
+### After a machine is renamed
+
+When the machine's own hostname changes, for example with
+`hostnamectl set-hostname`, Forge keeps the hostname it had and the node page
+says which one the machine reports now. Forge reads it with the node's
+facts, once a day or when you select **Collect facts**.
+
+Select **Use the new hostname** to accept it, or run
+`forge nodes accept-hostname <node>`. You need `server.manage` on the node.
+From then on you type the new hostname to revoke or remove the node, and
+stack files that place services by hostname need the new one. The display
+name and the local DNS name stay as they are.
+
+A node enrolled with a chosen name (`--hostname`) shows the same notice,
+because its machine reports its own name. You can leave it.
+
 ## Verify
 
 - The **System** panel shows when the facts were collected, and the time

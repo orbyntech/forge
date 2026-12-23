@@ -25,6 +25,7 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes tags`](#forge-nodes-tags) | Prints a node's tags, or changes them |
 | [`forge nodes command`](#forge-nodes-command) | Sends a read-only command to a node as a job |
 | [`forge nodes rename`](#forge-nodes-rename) | Sets the display name shown in the console |
+| [`forge nodes accept-hostname`](#forge-nodes-accept-hostname) | Uses the hostname a node reports after its machine was renamed |
 | [`forge nodes dns-name`](#forge-nodes-dns-name) | Sets the node's local DNS name (`<label>.local`) |
 | [`forge nodes drain`](#forge-nodes-drain) | Drains a node: placement skips it and its movable services move |
 | [`forge nodes undrain`](#forge-nodes-undrain) | Undrains a node: it takes new placements again |
@@ -464,6 +465,53 @@ Exit codes:
 
 **See also**: [Monitor nodes](/docs/guides/node-monitoring/#rename-a-node),
 [`forge nodes dns-name`](#forge-nodes-dns-name).
+
+### forge nodes accept-hostname
+
+Makes the hostname a machine reports the one Forge uses, after someone
+renamed the machine. Forge never changes it by itself, because the hostname
+confirms a revoke and stacks and tunnels find the node by it. The display
+name and the local DNS name stay. Needs `server.manage` on the node; audited
+as `server.hostname.accept`.
+
+**Synopsis**
+
+```sh
+forge nodes accept-hostname <NODE> [--yes]
+```
+
+**Arguments and flags**
+
+| Name | Type or values | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<node>` | node id, host name or display name | — | yes | The node whose reported hostname to accept | `web-01` |
+| `--yes` | flag | off | no | Skips the confirmation prompt | `--yes` |
+
+**Example**
+
+```sh
+# Read the new hostname now instead of waiting for the daily collection
+forge nodes command <node> collect_facts
+forge nodes accept-hostname <node>
+```
+
+`forge nodes list` prints a note for every node that reports another
+hostname, and `forge nodes get` shows it as `reported_hostname`.
+
+**Output**
+
+The node after the change, with the new `hostname`. Not captured on a live
+system.
+
+Exit codes:
+
+- `0`: success.
+- `2`: the node reports no other hostname, or `<node>` is ambiguous.
+- `3`: not signed in.
+- `4`: you lack `server.manage` on the node.
+- `6`: no such node.
+
+**See also**: [After a machine is renamed](/docs/guides/node-monitoring/#after-a-machine-is-renamed).
 
 ### forge nodes dns-name
 

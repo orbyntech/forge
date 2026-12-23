@@ -493,6 +493,10 @@ export const useDrainServer = () =>
 export const useRenameServer = () =>
   useAction((b: { id: string; name: string }) => api<Server>("PUT", `/api/v1/servers/${b.id}/name`, { name: b.name }), [keys.servers, keys.serverAll]);
 
+/** Makes the hostname a node reports the one Forge uses (D-293). `409` when it changed again. */
+export const useAcceptHostname = () =>
+  useAction((b: { id: string; hostname: string }) => api<Server>("PUT", `/api/v1/servers/${b.id}/hostname`, { hostname: b.hostname }), [keys.servers, keys.serverAll]);
+
 /** Local names of nodes and services (D-084). */
 export const useLocalNames = (enabled = true) =>
   useQuery({ queryKey: keys.names, enabled, queryFn: () => get<LocalNames>(`/api/v1/names`), refetchInterval: enabled ? 15_000 : false });

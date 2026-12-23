@@ -16,6 +16,7 @@ pub mod error;
 pub mod fabric;
 pub mod facts;
 pub mod fleet_containers;
+pub mod hostname;
 pub mod install;
 pub mod jobs;
 pub mod mesh;

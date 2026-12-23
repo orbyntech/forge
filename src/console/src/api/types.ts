@@ -133,6 +133,8 @@ export interface Server {
   /** Console name set by users; falls back to `hostname`. */
   display_name?: string | null;
   hostname: string;
+  /** The hostname the machine reports, only when it differs from `hostname` (D-293). */
+  reported_hostname?: string | null;
   os: string;
   arch: string;
   agent_version: string;
