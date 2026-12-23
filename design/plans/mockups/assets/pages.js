@@ -321,7 +321,7 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
     document.getElementById("conlog").onclick = () => U.dock.open({ kind: "logs", title: s.name, targets: [{ id: "all", label: "All replicas" }, ...conTargets] });
     tabs("#svt", [
       { id: "overview", label: "Overview", icon: "eye", render: (b) => { b.innerHTML = `<div class="split"><div class="col"><div class="grid g3">${kpi("CPU", s.cpu + "%", "limit 2 vCPU", "activity")}${kpi("Memory", mb(s.mem), "limit 4 GB", "db")}${kpi("Replicas", `${s.replicas[0]}/${s.replicas[1]}`, scheduler(c), "layers")}</div>
-          ${card("Replicas", `<div class="topo">${s.nodes.map((n, i) => { const nd = nodeOf(n); return `<a class="nodebox" href="node.html?id=${n}"><div class="row">${osIcon(nd)}<b>${nd.name}</b>${grpChip(nd.group)}<span class="grow"></span>${badge(nd.status)}</div><span class="task">${ic(KIND[s.kind].icon)}<span class="mono grow trunc">${native ? esc(s.image.split(": ")[1] || s.image) : `${s.name}.${i + 1}`}</span>${badge(i === 0 && s.replicas[0] < s.replicas[1] ? "pending" : s.status === "failed" ? "failed" : s.status === "stopped" ? "stopped" : "running")}</span></a>`; }).join("") || empty("layers", "No replicas", "This service runs once before each deploy.")}</div>`, { icon: "server", right: `<a class="btn sm" href="#placement">${ic("scale")}Placement & scale</a>` })}
+          ${card("Replicas", `<div class="topo">${s.nodes.map((n, i) => { const nd = nodeOf(n); return `<div class="nodebox"><div class="row">${osIcon(nd)}<a href="node.html?id=${n}"><b>${nd.name}</b></a>${grpChip(nd.group)}<span class="grow"></span>${badge(nd.status)}</div><a class="task" href="${native ? `node.html?id=${n}#services` : `container.html?id=${s.id}.${i + 1}`}">${ic(KIND[s.kind].icon)}<span class="mono grow trunc">${native ? esc(s.image.split(": ")[1] || s.image) : `${s.name}.${i + 1}`}</span><span class="xs faint">started 5d ago</span>${badge(i === 0 && s.replicas[0] < s.replicas[1] ? "pending" : s.status === "failed" ? "failed" : s.status === "stopped" ? "stopped" : "running")}</a></div>`; }).join("") || empty("layers", "No replicas", "This service runs once before each deploy.")}</div>`, { icon: "server", right: `<a class="btn sm" href="#placement">${ic("scale")}Placement & scale</a>` })}
           ${card("CPU (last hour)", chart(series(60, s.cpu || 2, Math.max(8, s.cpu / 2), s.cpu)), { icon: "activity" })}</div>
         <div class="col">${card("Details", `<dl class="dl"><dt>Project</dt><dd><a href="project.html?id=${pr.id}">${pr.name}</a></dd><dt>Environment</dt><dd><a href="environment.html?id=${e.id}">${e.name}</a></dd><dt>Cluster</dt><dd><a href="cluster.html?id=${c.id}">${c.name}</a> ${modeBadge(c.mode)}</dd><dt>Placement</dt><dd>${placeText(s)}</dd><dt>Source</dt><dd>${s.source === "git" ? `${ic("git")} github.com/acme/${pr.name.toLowerCase()}@main` : esc(s.source)}</dd><dt>Version</dt><dd class="mono">${s.version}</dd>${s.port ? `<dt>Port</dt><dd class="mono">${s.port}/tcp</dd>` : ""}${s.user ? `<dt>Runs as</dt><dd class="mono">${esc(s.user)}</dd>` : ""}<dt>Health</dt><dd>${badge(s.health)}</dd><dt>Managed with</dt><dd class="sm muted">${s.kind === "winsvc" ? "Windows service manager via the agent" : s.kind === "daemon" ? "systemctl via the agent" : c.mode === "swarm" ? "docker service (CLI) on a manager" : "docker run (CLI) on each node, scheduled by Forge"}</dd></dl>`, { icon: "info" })}
           ${card("Recent deploys", deps.length ? `<div class="timeline">${deployRows(deps)}</div>` : '<span class="muted">None in the last 7 days</span>', { icon: "rocket" })}</div></div>`; } },
@@ -827,28 +827,30 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
       <div class="ct-hist-f"><span>${from}</span><span>peak ${max(Math.max(...lines.flatMap((l) => l.vals)))}</span><span>now</span></div></div>`;
   };
 
-  /* Output read straight from the node, for a container whose logs Forge does not keep. */
+  /* A container's output as a console: oldest first, on the newest line until you scroll up. `note` says why it is not stored. */
   const LIVE_LINES = [["INF", "lv-inf", "worker.control: sync with worker@lab-l"], ["INF", "lv-inf", "worker.consumer: heartbeat received from worker@lab-m"], ["INF", "lv-inf", "Task parse_document succeeded in 1.84 s"], ["WRN", "lv-wrn", "worker.consumer: missed heartbeat from worker@lab-m"], ["DBG", "lv-dbg", "Prefetch count set to 4"], ["ERR", "lv-err", "Task parse_document failed: file is not a valid PDF"]];
   function liveLog(b, k, { note, running }) {
     const pick = [0, 1, 2, 0, 3, 2, 0, 4, 2, 1, 0, 5, 2];
-    const lines = Array.from({ length: 80 }, (_, i) => ({ ts: Date.now() - (running ? 0 : 26 * 60000) - i * 47000, l: LIVE_LINES[pick[i % pick.length]] }));
+    const lines = Array.from({ length: 80 }, (_, i) => ({ ts: Date.now() - (running ? 0 : 26 * 60000) - i * 47000, l: LIVE_LINES[pick[i % pick.length]] })).reverse();
     let q = "", follow = running, n = 0;
-    b.innerHTML = `<div class="mb ct-env">${hint(note, "", "info")}</div><section class="card seq"><div class="seq-top">
+    b.innerHTML = `${note ? `<div class="mb ct-env">${hint(note, "", "info")}</div>` : ""}<section class="card seq"><div class="seq-top">
         <label class="fsearch seq-q">${ic("search")}<input data-lq placeholder="Filter lines" aria-label="Filter lines"></label>
-        <div class="seq-ctl"><select class="input" aria-label="Lines"><option>Last 500 lines</option><option>Last 100 lines</option><option>Last 2000 lines</option><option>Last 5000 lines</option></select><button type="button" class="fbtn live" data-follow ${running ? "" : 'disabled title="The container is not running"'}><span class="ldot"></span><span>Live</span></button><button type="button" class="fbtn" data-toast="Copied the lines shown">${ic("copy")}<span>Copy</span></button></div></div>
-      <ul class="seq-list" data-ll role="list"></ul><div class="pager"><span class="muted sm" data-lc></span></div></section>`;
+        <div class="seq-ctl">${note ? "" : `<a class="fbtn" href="logs.html">${ic("ext")}<span>Open in Logs</span></a>`}<select class="input" aria-label="Lines"><option>Last 500 lines</option><option>Last 100 lines</option><option>Last 2000 lines</option><option>Last 5000 lines</option></select><button type="button" class="fbtn live" data-follow ${running ? "" : 'disabled title="The container is not running"'}><span class="ldot"></span><span>Live</span></button><button type="button" class="fbtn" data-toast="Copied the lines shown">${ic("copy")}<span>Copy</span></button></div></div>
+      <div class="ct-out" data-ll role="log" tabindex="0" aria-label="Output"></div><div class="pager"><span class="muted sm" data-lc></span></div></section>`;
     const draw = () => {
       const shown = lines.filter((x) => x.l[2].toLowerCase().includes(q));
       b.querySelector("[data-follow]").classList.toggle("on", follow);
-      b.querySelector("[data-ll]").innerHTML = shown.map((x, i) => `<li class="ev ${x.l[1]} ${follow && i === 0 && n ? "fresh" : ""}"><div class="ev-row ct-live"><time class="mono">${new Date(x.ts).toLocaleTimeString([], { hour12: false })}</time><span class="lchip ${x.l[1]}">${x.l[0]}</span><span class="msg">${esc(x.l[2])}</span></div></li>`).join("") || `<li>${empty("search", "No lines match", "Clear the filter to see every line.")}</li>`;
-      b.querySelector("[data-lc]").innerHTML = `Showing <b>${shown.length}</b> of ${lines.length} lines, read from the node${follow ? " · live" : ""}`;
+      const out = b.querySelector("[data-ll]"), end = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+      out.innerHTML = shown.map((x) => `<div class="ct-row ${x.l[1]}"><time>${new Date(x.ts).toLocaleTimeString([], { hour12: false })}</time><b>${x.l[0]}</b><span>${esc(x.l[2])}</span></div>`).join("") || `<div class="ct-row"><span>No lines match.</span></div>`;
+      if (end) out.scrollTop = out.scrollHeight;
+      b.querySelector("[data-lc]").innerHTML = `Showing <b>${shown.length}</b> of ${lines.length} lines${note ? ", read from the node" : ""}${follow ? " · live" : ""}`;
     };
     b.querySelector("[data-lq]").addEventListener("input", (e) => { q = e.target.value.trim().toLowerCase(); draw(); });
     b.querySelector("[data-follow]").addEventListener("click", () => { follow = !follow; draw(); });
     const iv = setInterval(() => {
       if (!document.body.contains(b)) return clearInterval(iv);
       if (!follow) return;
-      lines.unshift({ ts: Date.now(), l: LIVE_LINES[pick[n++ % pick.length]] });
+      lines.push({ ts: Date.now(), l: LIVE_LINES[pick[n++ % pick.length]] });
       draw();
     }, 2500);
     draw();
@@ -878,7 +880,7 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
 
     const off = offline ? `disabled title="${n.name} is offline"` : "";
     p.innerHTML = `<div class="phead ct-head"><div class="ph-t"><h1>${tile(s ? s.name[0].toUpperCase() : "", pr ? pr.color : "var(--muted)", s ? "" : "box")}<span class="ct-name">${esc(k.full)}</span> ${offline ? badge("offline", "node offline") : badge(ctrTone[state], state)}</h1>
-        <p class="row wrap">${s ? (stack ? kind("stack") : kind("container")) : `<span class="badge b-line">${ic("box")}Unmanaged</span>`}<span class="mono sm ct-img">${esc(k.image)}</span><span class="ct-id"><span class="mono sm">${cid}</span>${copyBtn("container ID")}</span></p></div>
+        <p class="row wrap">${s ? (stack ? kind("stack") : kind("container")) : `<span class="badge b-line">${ic("box")}Unmanaged</span>`}<span class="mono sm ct-img">${esc(k.image)}</span><span class="ct-id"><span class="mono sm">${cid}</span>${copyBtn("container ID")}</span><span class="sm faint">${exited ? "stopped 26m ago" : state === "restarting" ? "started 40s ago" : "started 5d ago"}</span></p></div>
       <div class="acts">${exited ? `<button class="btn" data-toast="docker start queued" ${off}>${ic("play")}Start</button>` : `<button class="btn" data-confirm="Stop ${esc(k.full)}?|Anything that connects to it loses this upstream until it is started again.|Stop" ${off}>${ic("stop")}Stop</button>`}<button class="btn" data-confirm="Restart ${esc(k.full)}?|Expect a short outage of this container.|Restart" ${off}>${ic("restart")}Restart</button><div class="btngroup"><button class="btn" id="cterm" ${off || (up ? 'title="Open a shell in the container (docked)"' : 'disabled title="The container is not running"')}>${ic("terminal")}Terminal</button><button class="btn" id="clogs" title="Tail logs (docked)" ${off}>${ic("logs")}Logs</button></div><button class="btn danger" data-confirm="Remove ${esc(k.full)}?|Stops and deletes the container on ${n.name}. Volumes and bind-mounted data are kept.${s ? ` Deploy ${esc(s.name)} again to recreate it.` : ""}|Remove|danger" ${off}>${ic("trash")}Remove</button></div></div>
       ${offline ? "" : exited ? `<div class="mb">${hint(`Exited with code <b>1</b> 26 minutes ago. Check the last lines of the log before starting it again.`, "bad", "alert")}</div>` : state === "restarting" ? `<div class="mb">${hint(`Restarted 6 times in the last 10 minutes. The last exit code was <b>137</b> (killed, usually out of memory).`, "warn", "alert")}</div>` : ""}
       ${s || offline ? "" : `<div class="mb">${hint(`Forge did not create this container. Adopt it to manage it as a service, with deploys, variables and alerts.<div class="row mt"><button class="btn sm" data-toast="Adopt: choose an environment">${ic("plus")}Adopt</button></div>`, "", "info")}</div>`}<div id="ctb"></div>`;
@@ -934,7 +936,7 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
 
     tabs("#ctb", [
       { id: "overview", label: "Overview", icon: "eye", render: overview },
-      { id: "logs", label: "Logs", icon: "logs", render: (b) => (stored ? U.logView(b, { services: [{ ...s, nodes: [k.node] }], fixed: true, nodeName: (id) => nodeOf(id).name }) : liveLog(b, k, { note: logNote, running: up })) },
+      { id: "logs", label: "Logs", icon: "logs", render: (b) => liveLog(b, k, { note: stored ? "" : logNote, running: up }) },
       { id: "environment", label: "Environment", icon: "key", count: env.length, render: environment },
       { id: "labels", label: "Labels", icon: "tag", count: labels.length, render: (b) => table(b, { rows: labels, noun: "labels", placeholder: "Search labels", text: (r) => `${r[0]} ${r[1]}`, quick: { get: (r) => r[2] }, cols: [{ h: "Label", r: (r) => `<span class="mono nm">${esc(r[0])}</span>`, sort: (r) => r[0] }, { h: "Value", r: (r) => `<span class="mono ct-wrap">${esc(r[1])}</span>` }, { h: "Set by", r: (r) => `<span class="badge ${r[2] === "Forge" ? "b-acc" : "b-line"}">${r[2]}</span>`, sort: (r) => r[2] }, { h: "", w: "48px", r: () => copyBtn("value") }] }) },
     ]);
