@@ -18,6 +18,7 @@ Portainer-style view of containers, images, volumes and networks on every Docker
 
 ## Interactions
 
+- A container row opens its [container](container.md) page.
 - Adopt turns an unmanaged container into a Forge service (drawer to pick an environment).
 
 ## States

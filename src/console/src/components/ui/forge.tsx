@@ -137,7 +137,7 @@ export function Hint({ tone, icon, children }: { tone?: "warn" | "bad"; icon?: R
   );
 }
 
-/** A popover in the redesign style (`.pop`), anchored to its trigger. */
+/** A popover in the redesign style (`.pop`), anchored to its trigger. Never taller than the room beside the trigger; `.pop-b` scrolls. */
 export function Pop({
   trigger,
   children,
@@ -159,7 +159,7 @@ export function Pop({
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>{trigger}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align={align} sideOffset={6} collisionPadding={8} className={`pop ${className}`} style={{ position: "relative", width: `min(${width}px, calc(100vw - 16px))` }}>
+        <Popover.Content align={align} sideOffset={6} collisionPadding={8} className={`pop ${className}`} style={{ position: "relative", width: `min(${width}px, calc(100vw - 16px))`, maxHeight: "min(70vh, var(--radix-popover-content-available-height))" }}>
           {children}
         </Popover.Content>
       </Popover.Portal>

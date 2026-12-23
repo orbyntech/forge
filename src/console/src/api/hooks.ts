@@ -717,6 +717,17 @@ const epoch = (v: unknown): number | undefined => {
   return Number.isFinite(ms) && ms > 0 ? ms : undefined;
 };
 
+/** One mount. Older agents send no type, name or `RW`: the source path and the mode still tell most of it. */
+function normMount(m: Record<string, unknown>): ContainerMount {
+  const source = txt(m.source ?? m.Source) || undefined;
+  const mode = txt(m.mode ?? m.Mode) || undefined;
+  const volume = /\/volumes\/([^/]+)\/_data$/.exec(source ?? "")?.[1];
+  const type = txt(m.type ?? m.Type) || (volume ? "volume" : source?.startsWith("/") ? "bind" : undefined);
+  const flags = mode?.split(",") ?? [];
+  const rw = typeof m.rw === "boolean" ? m.rw : typeof m.RW === "boolean" ? m.RW : flags.includes("ro") ? false : flags.includes("rw") ? true : undefined;
+  return { type, name: txt(m.name ?? m.Name) || (type === "volume" ? volume : undefined), source, destination: txt(m.destination ?? m.Destination) || undefined, mode, rw };
+}
+
 /** Normalizes an `inspect` result from any agent version; never throws. */
 export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
   const v = isObj(raw) ? raw : {};
@@ -743,15 +754,7 @@ export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
       } else if (isObj(p)) ports.push({ container: txt(p.container ?? p.target), host: txt(p.host ?? p.published) });
     }
   }
-  const mounts: ContainerMount[] = Array.isArray(v.mounts)
-    ? v.mounts.filter(isObj).map((m) => ({
-        type: txt(m.type ?? m.Type) || undefined,
-        source: txt(m.source ?? m.Source) || undefined,
-        destination: txt(m.destination ?? m.Destination) || undefined,
-        mode: txt(m.mode ?? m.Mode) || undefined,
-        rw: typeof m.rw === "boolean" ? m.rw : typeof m.RW === "boolean" ? m.RW : undefined,
-      }))
-    : [];
+  const mounts: ContainerMount[] = Array.isArray(v.mounts) ? v.mounts.filter(isObj).map(normMount) : [];
   const networks = Array.isArray(v.networks)
     ? v.networks.map((n) => (typeof n === "string" ? n : isObj(n) ? txt(n.name) : "")).filter(Boolean)
     : isObj(v.networks)
@@ -772,15 +775,13 @@ export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
     : undefined;
   const health = isObj(stObj.Health) ? txt(stObj.Health.Status) : txt(stObj.health ?? v.health);
   const rp = v.restart_policy;
-  const strs = (x: unknown): string[] | undefined =>
-    Array.isArray(x) ? x.filter((a): a is string => typeof a === "string") : typeof x === "string" && x ? [x] : undefined;
   const network_ips = isObj(v.networks)
     ? Object.entries(v.networks).flatMap(([name, n]) => {
         const ip = isObj(n) ? txt(n.IPAddress ?? n.ip ?? n.ip_address) : "";
         return ip ? [{ name, ip }] : [];
       })
-    : Array.isArray(v.networks)
-      ? v.networks.flatMap((n) => (isObj(n) && txt(n.name) && txt(n.ip) ? [{ name: txt(n.name), ip: txt(n.ip) }] : []))
+    : Array.isArray(v.network_ips)
+      ? v.network_ips.flatMap((n) => (isObj(n) && txt(n.name) && txt(n.ip) ? [{ name: txt(n.name), ip: txt(n.ip) }] : []))
       : [];
   return {
     id: txt(v.id) || fallbackId,
@@ -802,8 +803,6 @@ export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
     env_keys,
     env,
     image_id: txt(v.image_id ?? v.ImageId) || undefined,
-    entrypoint: strs(v.entrypoint ?? v.Entrypoint),
-    command: strs(v.command ?? v.cmd ?? v.Cmd),
     network_ips,
   };
 }

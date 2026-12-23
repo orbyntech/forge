@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 use crate::error::{AgentError, AgentResult};
 use crate::helper::ContainerOp;
 
-use super::{LOG_LIMIT, call, cpu_percent, demux, docker_error, env_values, inspect_view, json_call, short, summarize};
+use super::{
+    LOG_LIMIT, call, cpu_percent, demux, docker_error, env_values, inspect_view, json_call, network_ips, short,
+    summarize,
+};
 
 /// Stats calls in flight at once for a `runtime` operation: each waits about
 /// a second for Docker's second CPU sample.
@@ -37,18 +40,7 @@ pub(super) async fn runtime(ids: &[String]) -> AgentResult<Value> {
             continue;
         };
 
-        let networks: Vec<Value> = c
-            .pointer("/NetworkSettings/Networks")
-            .and_then(Value::as_object)
-            .map(|n| {
-                n.iter()
-                    .filter_map(|(name, v)| {
-                        let ip = v["IPAddress"].as_str().filter(|ip| !ip.is_empty())?;
-                        Some(json!({ "name": name, "ip": ip }))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let networks = network_ips(c.pointer("/NetworkSettings/Networks"));
         wanted.push((id.clone(), networks));
     }
 

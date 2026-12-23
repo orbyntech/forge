@@ -134,37 +134,48 @@ Select the container's name. The page has four tabs:
 
 | Tab | What you see |
 | --- | --- |
-| **Overview** | **Resource history** charts (CPU, Memory, Network ↓ in / ↑ out) for **1 h**, **6 h**, **24 h** or **7 d**: per minute up to two days, hourly beyond, with the restart count when it is not zero. A summary strip: state (uptime, or exit code and stop time), health, image and digest, node, the owning service or stack as a link, and restart policy. Below it: live CPU and memory, entrypoint and command (`image default` when not overridden), created and started times, ports (one row per mapping, with its IPv4 and IPv6 bind addresses and an **open** link for published TCP ports), networks with the container's IP, mounts (type, source → target, `ro`/`rw`) and labels (Forge's own `forge.*` labels first) |
-| **Logs** | The container's stored output, with a filter, **Open in Logs**, **Copy** and **Load older lines** |
-| **Shell** | **Open shell** starts a shell inside the running container |
+| **Overview** | Live CPU, memory and network use, and **Resource history** charts for **1 h**, **6 h**, **24 h** or **7 d** (per minute up to two days, hourly beyond, with the restart count when it is not zero). **Mounts**: type, source, target, and read-only or read-write. **Details**: the owning service or stack, its project and environment, node, health, restart policy, and start and creation times. **Ports**: one row per mapping, with where it listens and a link for published TCP ports. **Networks**, with the container's IP on each |
+| **Logs** | The container's output: stored lines, or live from the node |
 | **Environment** | The names of the container's environment variables, and **Reveal values** |
+| **Labels** | Every Docker label, filtered by who set it: Forge, Compose or something else |
+
+The entrypoint and command are not shown, because their arguments can hold
+passwords.
+
+A note above the tabs says why a container is not running (its exit code, or
+that Docker keeps restarting it). A container that Forge does not manage has
+an **Adopt** button there.
 
 Containers that Forge created for a service are named
 `forge-app-<environment>-<service>`. Their **Overview** tab links to that
 service, and the service's **Nodes** table links back to the container.
 
-![A container page's Overview tab with the summary strip, resources, runtime, ports, networks and mounts](../../../assets/screenshots/containers-container-overview.webp)
+![A container page's Overview tab with the live use, resource history, mounts, details, ports and networks](../../../assets/screenshots/containers-container-overview.webp)
 
 ### 4. Read its logs
 
-1. Select the **Logs** tab. It shows the output Forge stored in the
-   analytics database, so you can read lines from before the last restart.
-2. To follow the node's output as it is written, turn on **Live** and pick
-   how many lines to load first (100, 500, 2,000 or 5,000). New lines arrive
-   every two seconds, also while the container is stopped, started or
-   restarted.
-3. Select **Open in Logs** to search the same lines on the **Logs** page,
-   next to other containers' output.
+Select the **Logs** tab. Newest lines come first, and the filter box searches
+every line that is loaded.
 
-**No stored logs** means collection is off for this node or excludes this
-container. Change it on the node's **Details** tab, under **Container
-telemetry**; see [Container log collection](/docs/concepts/container-logs/).
+- **Stored** shows the output Forge keeps in the analytics database, so you
+  can read lines from before the last restart. Forge keeps output only for
+  container services with **Collect output in Forge** turned on in their
+  settings. **Open in Logs** searches the same lines on the **Logs** page,
+  next to other containers' output.
+- **Live** reads the output from the node. Pick how many lines to load first
+  (100, 500, 2,000 or 5,000). With **Follow** on, new lines arrive every two
+  seconds, also while the container is stopped, started or restarted.
+
+When nothing is stored, the tab opens on the live output and a note says why:
+collection is off for the service, or the container belongs to a stack or is
+not managed by Forge. See
+[Container log collection](/docs/concepts/container-logs/).
 
 ### 5. Open a shell inside it
 
 1. Make sure the container is running. A shell needs a running process to
    attach to.
-2. Select the **Shell** tab, then **Open shell**.
+2. Select **Terminal** at the top of the container page.
 
 Forge starts `bash` (or `sh` when the image has no bash) as the image's
 default user, in the terminal dock at the bottom of the page. Resizing the
