@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
-use crate::support::confirm;
 use crate::support::resolve::response_id;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::input::*;
@@ -30,7 +30,7 @@ pub enum PackagesCmd {
         /// Only this node's installations (id, hostname or display name).
         #[arg(long)]
         node: Option<String>,
-        /// Only this package (catalog id, such as `postgres`).
+        /// Only this package (catalog id, such as `postgresql`).
         #[arg(long)]
         package: Option<String>,
         #[command(flatten)]
@@ -79,9 +79,11 @@ pub enum PackagesCmd {
         yes: bool,
     },
     /// Run an action on an installation: start, stop, restart, uninstall, …
+    /// `uninstall` asks for the package's name, typed at the terminal.
     Action {
         installation: String,
         action: String,
+        /// Skips the question, except for `uninstall`, which always asks for the name.
         #[arg(long)]
         yes: bool,
     },
@@ -214,7 +216,16 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             )
         }
         PackagesCmd::Action { installation, action, yes } => {
-            confirm(g, yes, &format!("Run `{action}` on installation {installation}?"))?;
+            // Uninstalling removes the package and its data from the node,
+            // so it asks like a delete: the package's name, typed.
+            if action == UNINSTALL {
+                let package = installed_package(&mut api, &installation).await?;
+                let what = format!("Uninstall {package} (installation {installation}) on {}?", t.server);
+                confirm_delete(g, &DeletePrompt { what: &what, expected: &package, yes })?;
+            } else {
+                confirm(g, yes, &format!("Run `{action}` on installation {installation}?"))?;
+            }
+
             let v = api
                 .post(&format!("/api/v1/installations/{}/actions", enc(&installation)), &action_body(action)?)
                 .await?;
@@ -305,6 +316,19 @@ pub(super) fn policy_body(update_policy: String) -> Result<Value> {
 }
 
 /// The body of `POST /api/v1/installations/{id}/actions`.
+/// The action that removes an installation from its node.
+const UNINSTALL: &str = "uninstall";
+
+/// The package name of installation `id`, for the typed confirmation.
+async fn installed_package(api: &mut Api, id: &str) -> Result<String> {
+    let rows = crate::support::rows_of(api.get("/api/v1/installations").await?);
+    let row = rows.iter().find(|r| r["id"].as_str() == Some(id));
+
+    row.and_then(|r| r["package"].as_str()).map(str::to_owned).ok_or_else(|| {
+        CliError::new(Exit::NotFound, format!("installation {id} not found")).with_code("installation_not_found")
+    })
+}
+
 pub(super) fn action_body(action: String) -> Result<Value> {
     Ok(serde_json::to_value(ActionRequest { action })?)
 }

@@ -126,6 +126,7 @@ const rpsText = (v: number | undefined) => (v === undefined ? "—" : v >= 100 ?
  */
 export function IngressRoutes({
   sites,
+  pinned,
   certs,
   traffic,
   loading,
@@ -135,6 +136,8 @@ export function IngressRoutes({
   canAdd,
 }: {
   sites: Site[];
+  /** On a cluster: site id → the edges a node-placed route is assigned to; marked "<node> only". */
+  pinned?: Record<string, string[]>;
   certs: Certificate[];
   traffic: TrafficReport | undefined;
   loading: boolean;
@@ -368,6 +371,7 @@ export function IngressRoutes({
         }}
         facets={[
           { label: "Answers with", get: (r) => ruleKindLabel(r.kind) },
+          { label: "Placement", get: (r) => (pinned ? (pinned[r.site.id]?.length ? `${pinned[r.site.id]?.map(host).join(", ")} only` : "Whole cluster") : null) },
           { label: "Target", get: (r) => (r.targets[0]?.kind === "app" ? "Forge service" : r.targets[0] ? "Node or raw endpoint" : null) },
           { label: "TLS", get: (r) => (r.site.config.spec.tls === "off" ? "HTTP only" : r.site.config.spec.tls === "acme" ? "Let's Encrypt" : "Uploaded") },
         ]}
@@ -400,9 +404,15 @@ export function IngressRoutes({
               const s = m[0]?.site;
 
               if (!s) return null;
+              const on = pinned?.[s.id];
 
               return (
                 <span className="row" style={{ gap: 6 }}>
+                  {on?.length ? (
+                    <span className="badge b-warn trunc" style={{ maxWidth: 180 }} title={`Placed on ${on.map(host).join(", ")} only, not on the cluster: it won't follow the cluster to other edges`}>
+                      {on.map(host).join(", ")} only
+                    </span>
+                  ) : null}
                   <CertChip site={s} certs={certs} />
                   <span className="xs muted" title="Requests per second over every edge, last minute">{rpsText(siteRps(s, traffic))} req/s</span>
                 </span>

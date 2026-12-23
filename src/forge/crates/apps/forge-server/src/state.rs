@@ -226,6 +226,12 @@ impl Services {
         let public_address =
             crate::public_address::load(&store, config.public_url.as_deref().unwrap_or_default()).await?;
         let allowed_hosts = crate::allowed_hosts::load(&store).await?;
+        let mfa_policy = forge_identity::mfa_policy::MfaPolicy::load(
+            Arc::new(store.clone()),
+            Arc::new(store.clone()),
+            config.configured_mfa_required(),
+        )
+        .await?;
 
         // Authorization: load every persisted role binding as a template link.
         let policy = Arc::new(PolicyEngine::with_clock(clock.clone())?);
@@ -452,6 +458,13 @@ impl Services {
             limits: crate::webhooks::Limits::default(),
             per_hook: crate::webhooks::Windows::default(),
             per_ip: crate::webhooks::Windows::default(),
+        });
+        let webhook_run_as = Arc::new(forge_identity::webhook_run_as::WebhookRunAs {
+            accounts: Arc::new(store.clone()),
+            users: Arc::new(store.clone()),
+            policy: policy.clone(),
+            liveness: policy.clone(),
+            clock: clock.clone(),
         });
         let swarm = Arc::new(forge_nodes::swarm::SwarmService {
             swarms: Arc::new(store.clone()),
@@ -798,6 +811,7 @@ impl Services {
             oidc,
             password_recovery,
             remote_sessions: remote_sessions.clone(),
+            mfa_policy,
         });
         let access = crate::api::areas::AccessState::new(crate::api::areas::AccessHandles {
             platform: platform.clone(),
@@ -934,6 +948,13 @@ impl Services {
                 configured: platform.config.names.suffix.clone(),
             },
         ));
+        let deploy_log = forge_deploy_log::DeployLog::new(Arc::new(platform.store.clone()), platform.clock.clone());
+        let reach = Arc::new(forge_identity::console_access::WorkspaceReach {
+            bindings: Arc::new(platform.store.clone()),
+            permissions: Arc::new(platform.store.clone()),
+            resolver: Arc::new(platform.store.clone()),
+            clock: platform.clock.clone(),
+        });
         let nodes = crate::api::areas::NodesState::new(crate::api::areas::NodesArea {
             platform: platform.clone(),
             servers: Arc::new(platform.store.clone()),
@@ -953,8 +974,7 @@ impl Services {
             stacks: Arc::new(platform.store.clone()),
             job_records: Arc::new(platform.store.clone()),
             swarm_members: Arc::new(platform.store.clone()),
-            bindings: Arc::new(platform.store.clone()),
-            resolver: Arc::new(platform.store.clone()),
+            reach: reach.clone(),
             cluster_service: Arc::new(forge_nodes::clusters::Clusters {
                 clusters: Arc::new(platform.store.clone()),
                 cluster_profiles: Arc::new(platform.store.clone()),
@@ -978,7 +998,7 @@ impl Services {
                 accounts: Arc::new(platform.store.clone()),
                 identity: identity.clone(),
                 throttle: sign_in.login_throttle.clone(),
-                mfa_required: platform.config.mfa_required(),
+                mfa_policy: sign_in.mfa_policy.clone(),
                 clock: platform.clock.clone(),
             }),
             onboarding: Arc::new(forge_nodes::onboarding::Onboarding {
@@ -1036,6 +1056,7 @@ impl Services {
             events: events.clone(),
             analytics_maps: analytics_maps.clone(),
             reconciler: reconciler.clone(),
+            deploy_log: deploy_log.clone(),
             sign_in: sign_in.clone(),
         });
         let ingress_profiles = Arc::new(forge_ingress::profiles::Profiles {
@@ -1084,8 +1105,7 @@ impl Services {
                 platform.clock.clone(),
                 envelope.clone(),
             )),
-            bindings: Arc::new(platform.store.clone()),
-            resolver: Arc::new(platform.store.clone()),
+            reach,
             telemetry: telemetry.clone(),
             profiles: ingress_profiles,
             routing: ingress_routing,
@@ -1114,6 +1134,7 @@ impl Services {
             swarm: swarm.clone(),
             registries: registries.clone(),
             ingress: ingress.clone(),
+            deploy_log: deploy_log.clone(),
         });
         let stack_plans: Arc<dyn forge_core::stacks::StackPlans> = Arc::new(forge_stacks::stack_plans::StackPlanner {
             stacks: Arc::new(platform.store.clone()),
@@ -1137,11 +1158,13 @@ impl Services {
             envelope: envelope.clone(),
             deploy,
             deploy_feed: Arc::new(platform.store.clone()),
+            deploy_log: deploy_log.clone(),
             environments: environments.clone(),
             service_files,
             service_adopt,
             docker_resources,
             webhooks,
+            webhook_run_as,
             registries: registries.clone(),
             stack_plans: stack_plans.clone(),
             tag_watch: crate::tag_watch::TagWatchPorts {
@@ -1156,6 +1179,7 @@ impl Services {
                 registries: registries.clone(),
                 swarm: swarm.clone(),
                 stack_plans: stack_plans.clone(),
+                deploy_log: deploy_log.clone(),
             },
             swarm: swarm.clone(),
             analytics_maps: analytics_maps.clone(),
@@ -1199,6 +1223,7 @@ impl Services {
                 bindings: Arc::new(platform.store.clone()),
                 api_keys: Arc::new(platform.store.clone()),
                 sessions: Arc::new(platform.store.clone()),
+                service_accounts: Arc::new(platform.store.clone()),
                 liveness: policy.clone(),
             },
             environments,

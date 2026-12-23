@@ -8,8 +8,8 @@ use serde_json::Value;
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self, Col};
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{Global, connect, target};
 
 const TOKENS_PATH: &str = "/api/v1/enrollment-tokens";
@@ -42,8 +42,8 @@ pub enum EnrollTokenCmd {
         // Not named `token`: that id is the global `--token` (FORGE_TOKEN),
         // which a positional of the same name would replace.
         id: String,
-        /// Skip the confirmation prompt.
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -62,7 +62,14 @@ pub async fn enroll_tokens(g: &Global, cmd: EnrollTokenCmd) -> Result<()> {
         }
         EnrollTokenCmd::Revoke { id: needle, yes } => {
             let id = token_id(&mut api, &needle).await?;
-            confirm(g, yes, &format!("Revoke enrollment token {id} on {}?", t.server))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Revoke enrollment token {id} on {}?", t.server),
+                    expected: &needle,
+                    yes,
+                },
+            )?;
             api.call(Method::DELETE, &format!("{TOKENS_PATH}/{}", enc(&id)), None).await?;
             out::result(g.output, &serde_json::to_value(Revoked { revoked: id })?, None);
             Ok(())

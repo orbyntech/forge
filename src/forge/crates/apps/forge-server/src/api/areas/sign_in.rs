@@ -19,6 +19,7 @@ use crate::rate_limit::Windows;
 use crate::state::AppState;
 use forge_identity::captcha::Captchas;
 use forge_identity::challenge::LoginChallenges;
+use forge_identity::mfa_policy::MfaPolicy;
 use forge_identity::password_recovery::PasswordRecovery;
 use forge_identity::throttle::LoginThrottle;
 use forge_remote::remote_sessions::RemoteSessions;
@@ -68,6 +69,9 @@ pub struct SignIn {
     pub password_reset_requests: Windows<String>,
     /// Browser terminal sessions, closed when a user's factors change.
     pub remote_sessions: RemoteSessions,
+    /// Whether MFA-guarded actions need a verified second factor now: the
+    /// one place every check reads it (D-285).
+    pub mfa_policy: MfaPolicy,
 }
 
 /// The handles the sign-in area shares with the rest of the server.
@@ -88,6 +92,7 @@ pub struct SignInHandles {
     pub oidc: Option<Arc<dyn OidcProvider>>,
     pub password_recovery: PasswordRecovery,
     pub remote_sessions: RemoteSessions,
+    pub mfa_policy: MfaPolicy,
 }
 
 impl SignInState {
@@ -115,6 +120,7 @@ impl SignInState {
             password_recovery: h.password_recovery,
             password_reset_requests: Windows::default(),
             remote_sessions: h.remote_sessions,
+            mfa_policy: h.mfa_policy,
         }))
     }
 }

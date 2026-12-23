@@ -1,6 +1,6 @@
 // The file explorer's bars: the root bar, the path bar and the selection bar.
 import { ArrowUp, ChevronRight, Eye, EyeOff, FilePlus, FolderPlus, FolderUp, HardDrive, KeyRound, RefreshCw, Search, Settings2, Trash2, Upload } from "lucide-react";
-import type { RefObject } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 import { type FileEntry, type FileRoot, parentPath } from "../../api/files";
 import type { Dialog } from "./EntryDialog";
@@ -126,6 +126,13 @@ export function PathBar({
   onUploadOpen: () => void;
 }) {
   const crumbs = path.split("/").filter(Boolean);
+  // A long path scrolls inside the box while it is edited; at rest it shows
+  // from its start, so the leading "/" never hides (the browser keeps the
+  // scroll on blur and on a new value).
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (box.current && document.activeElement !== box.current) box.current.scrollLeft = 0;
+  }, [path]);
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
       <IconButton label="Up one level" title={crumbs.length === 0 ? "Already at the top of this root" : "Up one level"} disabled={crumbs.length === 0} onClick={() => go(parentPath(path))}>
@@ -145,14 +152,23 @@ export function PathBar({
         ))}
       </nav>
       <form
-        className="ml-auto flex items-center gap-2"
+        className="ml-auto flex min-w-0 flex-1 basis-40 items-center gap-2 sm:max-w-sm"
         onSubmit={(e) => {
           e.preventDefault();
           const t = draft.trim();
           go(t.startsWith("/") ? t : `/${t}`);
         }}
       >
-        <Input className="!w-56 font-mono !text-xs" aria-label="Go to path" placeholder={windows ? "/C:/Users" : "/var/log"} value={draft} onChange={(e) => onDraft(e.target.value)} />
+        <Input
+          ref={box}
+          className="min-w-0 font-mono !text-xs"
+          aria-label="Go to path"
+          title={draft}
+          placeholder={windows ? "/C:/Users" : "/var/log"}
+          value={draft}
+          onChange={(e) => onDraft(e.target.value)}
+          onBlur={(e) => (e.currentTarget.scrollLeft = 0)}
+        />
       </form>
       <IconButton label={hidden ? "Hide hidden files" : "Show hidden files"} onClick={onToggleHidden}>
         {hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}

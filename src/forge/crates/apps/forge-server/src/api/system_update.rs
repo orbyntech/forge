@@ -34,7 +34,10 @@ pub struct View {
     pub status: update::Status,
     /// Whether this caller may install it.
     pub can_update: bool,
+    /// The target triple this server was built for.
     pub target: &'static str,
+    /// The release platform updates are downloaded for (asset names).
+    pub asset_target: &'static str,
     /// The release feed this server checks.
     pub feed_url: String,
 }
@@ -48,7 +51,13 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
     status.enabled = state.config.update.enabled;
     let can_update = caller.can(Action::SystemUpdate, EntityRef::platform()).await;
 
-    Ok(Json(View { status, can_update, target: update::target(), feed_url: state.config.update.feed_url.clone() }))
+    Ok(Json(View {
+        status,
+        can_update,
+        target: crate::BUILD_TARGET,
+        asset_target: update::target(),
+        feed_url: state.config.update.feed_url.clone(),
+    }))
 }
 
 pub async fn check(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<View>> {
@@ -60,7 +69,8 @@ pub async fn check(State(state): State<AdminState>, caller: Caller) -> ApiResult
     Ok(Json(View {
         status,
         can_update: true,
-        target: update::target(),
+        target: crate::BUILD_TARGET,
+        asset_target: update::target(),
         feed_url: state.config.update.feed_url.clone(),
     }))
 }
@@ -262,6 +272,17 @@ mod tests {
         assert!(upgrade_allowed("1.0.9", "1.1.0").unwrap_err().contains("only upgrades"), "never a downgrade");
         assert!(upgrade_allowed("1.0.0", "1.0.0-rc-01").is_ok(), "the final release replaces its candidate");
         assert!(upgrade_allowed("1.0.0-rc-01", "1.0.0").is_err(), "a candidate never replaces its final");
+    }
+
+    #[test]
+    fn the_running_target_is_the_build_triple() {
+        assert!(crate::BUILD_TARGET.starts_with(std::env::consts::ARCH), "{}", crate::BUILD_TARGET);
+        assert_eq!(
+            crate::BUILD_TARGET.ends_with("-gnu"),
+            cfg!(all(target_os = "linux", target_env = "gnu")),
+            "a glibc build is reported as gnu, not as the musl release: {}",
+            crate::BUILD_TARGET
+        );
     }
 
     #[test]

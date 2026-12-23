@@ -1290,3 +1290,35 @@ body.has-dock .page { padding-bottom: 340px; }
 .tiers td:nth-child(2) { overflow: hidden; } .tiers .vitem { display: block; max-width: 100%; }
 .gwnote { display: flex; gap: 6px; align-items: flex-start; margin: 10px 0 0; } .gwnote svg { width: 13px; height: 13px; flex: none; margin-top: 1px; color: var(--accent); }
 .oi-foot span { flex: 1; min-width: 0; }
+
+/* ---------- Container page ---------- */
+.ct-name { overflow-wrap: anywhere; min-width: 0; }
+.ct-head .ph-t { flex-basis: 420px; }
+.ct-id { display: inline-flex; align-items: center; gap: 2px; color: var(--faint); }
+.ct-img, .ct-wrap { overflow-wrap: anywhere; }
+.ct .kpi .v { white-space: nowrap; font-size: 22px; }
+.ct .kpi .k-art { width: 96px; }
+.ct-hists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 18px; }
+.ct-hist { min-width: 0; }
+.ct-hist svg { width: 100%; height: 110px; display: block; }
+.ct-hist-h { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.ct-hist-h b { color: var(--fg); font-weight: 620; margin-right: auto; }
+.ct-hist-h > span { display: inline-flex; align-items: center; gap: 5px; }
+.ct-hist-h i { width: 8px; height: 8px; border-radius: 50%; }
+.ct-hist-f { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--faint); }
+.ct-mount { display: grid; grid-template-columns: 86px minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 16px; border-bottom: 1px solid var(--line); }
+.ct-mount:last-child { border-bottom: 0; }
+.ct-mount > .badge { justify-self: start; }
+.ct-src, .ct-dst { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ct-line { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.ct-line:first-child { padding-top: 0; } .ct-line:last-child { border-bottom: 0; padding-bottom: 0; }
+.ct-line .grow { min-width: 0; }
+@media (max-width: 760px) {
+  .ct .grid.g3 { grid-template-columns: minmax(0, 1fr); }
+  .ct-mount { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; }
+  .ct-mount > .badge:first-child { grid-area: 1 / 1; } .ct-mount > .badge:last-child { grid-area: 1 / 2; }
+  .ct-src, .ct-dst { grid-column: 1 / -1; }
+}
+.ct-env .hint { align-items: center; } .ct-env .hint > .i { margin-top: 0; }
+.ct-env .hint > .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .ct-env .hint span.grow { flex: 1 1 220px; }
+.ct-live { cursor: default; }

@@ -387,6 +387,7 @@ pub fn router(state: AppState) -> Router {
             axum::routing::put(server_settings::put_system_email).delete(server_settings::delete_system_email),
         )
         .route("/server/system-email/test", post(server_settings::test_system_email))
+        .route("/server/mfa", axum::routing::put(server_settings::put_mfa))
         .route("/settings/{key}", axum::routing::put(settings::put).delete(settings::delete))
         .route("/access/catalog", get(access::catalog))
         .route("/access/profiles", get(access::list).post(access::create))

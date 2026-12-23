@@ -120,8 +120,8 @@ forge access grant [OPTIONS] <USER> <ROLE> <SCOPE>
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<user>` | username, email or id | — | yes | The user who gets the role. A name must match exactly one account | `alice` |
-| `<role>` | enum: `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor`, `customer` | — | yes | The role. See [Roles](/docs/concepts/authorization/#roles) for what each one can do | `operator` |
+| `<user>` | username, email or id | — | yes | The user who gets the role. The server looks a username or email up, so an **Admin** of the workspace can grant by name without reading the platform's user list | `alice` |
+| `<role>` | enum: `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor`, `viewer` (stored as `customer`, which is accepted too) | — | yes | The role. See [Roles](/docs/concepts/authorization/#roles) for what each one can do | `operator` |
 | `<scope>` | string | — | yes | Where the role applies: `platform:root`, `workspace:<id>`, `tenant:<id>`, `cluster:<id or name>` or `environment:<id>`. Only a cluster takes a name; the CLI looks up its id | `cluster:prod-eu` |
 | `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
@@ -187,7 +187,8 @@ Grant the narrowest scope and role that does the job.
 ### forge access revoke
 
 Removes a role binding by its id. Needs `user.manage` on the binding's scope.
-The command asks for confirmation first.
+Before it runs, it asks you to type the binding id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 Forge refuses to remove the last `platform_admin` binding, and refuses to let
 a platform administrator remove their own `platform_admin` binding: another
@@ -204,15 +205,12 @@ forge access revoke [OPTIONS] <BINDING>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<binding>` | id | — | yes | The binding's id, from `forge access list` | `<binding-id>` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-# Remove a binding after a prompt
+# Remove a binding; type the binding id when asked
 forge access revoke <binding-id>
-# Remove it without a prompt, in a script
-forge access revoke <binding-id> --yes --non-interactive
 ```
 
 **Output**
@@ -223,8 +221,8 @@ On success the command prints nothing. With `-o json` it prints
 Exit codes:
 
 - `0`: the binding was removed.
-- `1`: you answered anything but `yes` at the prompt.
-- `2`: `--yes` is missing without a terminal.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: you lack `user.manage` on the binding's scope.
 - `6`: no binding with that id.
@@ -260,10 +258,10 @@ forge -o json access catalog | jq -r '.result[] | select(.mfa) | .action'
 
 ```text
 $ forge access catalog
-ACTION          MFA    ROLES
-view            false  ["platform_admin","workspace_admin","operator","developer","dba","auditor","customer"]
-server.manage   false  ["platform_admin","workspace_admin","operator"]
-terminal.open   true   ["platform_admin","workspace_admin","operator"]
+ACTION         MFA  ROLES
+view           no   platform_admin, workspace_admin, operator, developer, dba, …
+server.manage  no   platform_admin, workspace_admin, operator
+terminal.open  yes  platform_admin, workspace_admin, operator
 …
 ```
 
@@ -300,9 +298,12 @@ forge -o json access profiles list | jq -r '.result[] | select(.builtin | not) |
 ```text
 $ forge access profiles list
 ID                                    NAME         BUILTIN  REV  ARCHIVED  ACTIONS
-01900000-0000-7000-8000-000000000101  Operator     true     1             ["container.manage","deploy",…]
-01900000-0000-7000-8000-000000000201  UAT support  false    2             ["server.manage","view"]
+01900000-0000-7000-8000-000000000101  Operator     yes      1    -         container.manage, deploy, job.create, server.command, serve…
+01900000-0000-7000-8000-000000000201  UAT support  no       2    -         server.manage, view
 ```
+
+Lists are comma-joined and cut at 60 characters with `…`; use `-o json`
+for the full list. An empty cell prints `-`.
 
 Exit codes:
 
@@ -335,17 +336,41 @@ forge access profiles show "UAT support"
 
 **Output**
 
+```text
+$ forge access profiles show "UAT support"
+actions   server.manage, view
+builtin   no
+id        01900000-0000-7000-8000-000000000201
+name      UAT support
+revision  2
+revisions:
+  - actions     view
+    created_at  2026-11-13 17:23:07 UTC
+    created_by  user:01900000-0000-7000-8000-000000000003
+    revision    1
+  - actions     server.manage, view
+    created_at  2026-11-13 18:23:07 UTC
+    created_by  user:01900000-0000-7000-8000-000000000003
+    revision    2
+```
+
+With `-o json`, the same object, with `created_at` in epoch milliseconds:
+
 ```json
+$ forge -o json access profiles show "UAT support"
 {
-  "id": "01900000-0000-7000-8000-000000000201",
-  "name": "UAT support",
-  "builtin": false,
-  "revision": 2,
-  "actions": ["server.manage", "view"],
-  "revisions": [
-    { "revision": 1, "actions": ["view"], "created_by": "user:01900000-0000-7000-8000-000000000003", "created_at": 1794590587469 },
-    { "revision": 2, "actions": ["server.manage", "view"], "created_by": "user:01900000-0000-7000-8000-000000000003", "created_at": 1794594187469 }
-  ]
+  "result": {
+    "id": "01900000-0000-7000-8000-000000000201",
+    "name": "UAT support",
+    "builtin": false,
+    "revision": 2,
+    "actions": ["server.manage", "view"],
+    "revisions": [
+      { "revision": 1, "actions": ["view"], "created_by": "user:01900000-0000-7000-8000-000000000003", "created_at": 1794590587469 },
+      { "revision": 2, "actions": ["server.manage", "view"], "created_by": "user:01900000-0000-7000-8000-000000000003", "created_at": 1794594187469 }
+    ]
+  },
+  "schema": "forge.cli/v1"
 }
 ```
 
@@ -554,8 +579,8 @@ forge access assignments list
 ```text
 $ forge access assignments list
 ID                                    USER                                  GROUP                                 PROFILE                               KIND         SCOPE                                 EXPIRES
-01900000-0000-7000-8000-000000000301  01900000-0000-7000-8000-000000000009                                        01900000-0000-7000-8000-000000000201  environment    01900000-0000-7000-8000-0000000000b1
-01900000-0000-7000-8000-000000000302                                        01900000-0000-7000-8000-000000000401  01900000-0000-7000-8000-000000000201  service      01900000-0000-7000-8000-0000000000c1
+01900000-0000-7000-8000-000000000301  01900000-0000-7000-8000-000000000009  -                                     01900000-0000-7000-8000-000000000201  environment  01900000-0000-7000-8000-0000000000b1  -
+01900000-0000-7000-8000-000000000302  -                                     01900000-0000-7000-8000-000000000401  01900000-0000-7000-8000-000000000201  service      01900000-0000-7000-8000-0000000000c1  -
 ```
 
 Exit codes:
@@ -617,6 +642,8 @@ Exit codes:
 ### forge access assignments remove
 
 Removes an assignment. Access ends at once. Needs `user.manage` on its scope; no MFA, so removing access is never held up.
+Before it runs, it asks you to type the assignment id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -629,12 +656,11 @@ forge access assignments remove [OPTIONS] <ASSIGNMENT>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<assignment>` | id | — | yes | From `forge access assignments list` | `<assignment-id>` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-forge access assignments remove <assignment-id> --yes
+forge access assignments remove <assignment-id>
 ```
 
 **Output**
@@ -644,6 +670,8 @@ Prints nothing on success; with `-o json`, `{"result": null, "schema": "forge.cl
 Exit codes:
 
 - `0`: success.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: not allowed (missing permission).
 - `5`: an MFA-verified session is needed; step up and try again.
@@ -677,8 +705,8 @@ forge -o json access groups list | jq -r --arg u <user-id> '.result[] | select(.
 
 ```text
 $ forge access groups list
-ID                                    NAME        MEMBERS                                                                         DESCRIPTION
-01900000-0000-7000-8000-000000000401  uat-oncall  ["01900000-0000-7000-8000-000000000009","01900000-0000-7000-8000-00000000000a"]  UAT on-call rota
+ID                                    NAME        MEMBERS                                                       DESCRIPTION
+01900000-0000-7000-8000-000000000401  uat-oncall  01900000-0000-7000-8000-000000000009, 01900000-0000-7000-80…  UAT on-call rota
 ```
 
 With `-o json` each group is `{id, name, description, created_by, created_at, members}`. Shape from the server's schema; not captured on a live system.
@@ -730,7 +758,8 @@ Exit codes:
 
 ### forge access groups delete
 
-Deletes a group with its memberships and its assignments. Every member loses access through it at once. Needs `access.manage` on the workspace and an MFA-verified session. The command asks for confirmation first.
+Deletes a group with its memberships and its assignments. Every member loses access through it at once. Needs `access.manage` on the workspace and an MFA-verified session. Before it runs, it asks you to type the group as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -743,12 +772,11 @@ forge access groups delete [OPTIONS] <GROUP>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<group>` | name or id | — | yes | The group | `uat-oncall` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-forge access groups delete uat-oncall --yes
+forge access groups delete uat-oncall
 ```
 
 **Output**
@@ -758,7 +786,8 @@ Prints nothing on success; with `-o json`, `{"result": null, "schema": "forge.cl
 Exit codes:
 
 - `0`: success.
-- `1`: you answered anything but `yes` at the prompt.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: not allowed (missing permission).
 - `5`: an MFA-verified session is needed; step up and try again.
@@ -810,7 +839,8 @@ A member holds everything the group holds, wherever it is assigned. Check the gr
 
 ### forge access groups remove-member
 
-Removes a user from a group. Their access through the group ends at once. Needs `user.manage` on the workspace; no MFA, so removing access is never held up. Removing a non-member changes nothing.
+Removes a user from a group. Their access through the group ends at once. Needs `user.manage` on the workspace; no MFA, so removing access is never held up. Removing a non-member changes nothing. Before it runs, it asks you to type the user as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -828,6 +858,7 @@ forge access groups remove-member <GROUP> <USER>
 **Examples**
 
 ```sh
+# Type `alice` when asked
 forge access groups remove-member uat-oncall alice
 ```
 
@@ -838,6 +869,8 @@ Prints nothing on success; with `-o json`, `{"result": null, "schema": "forge.cl
 Exit codes:
 
 - `0`: success.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: not allowed (missing permission).
 - `6`: no such group or user.
@@ -858,7 +891,7 @@ forge access effective [OPTIONS] <USER> <SCOPE>
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<user>` | username, email or id | — | yes | The user to check | `alice` |
+| `<user>` | username, email or id | — | yes | The user to check. The server looks a username or email up, so an **Admin** of the workspace can name the user | `alice` |
 | `<scope>` | `<kind>:<id>` | — | yes | `workspace:<id>`, `cluster:<id or name>`, `project:<id>`, `environment:<id>`, `server:<id>` or `service:<id>` | `service:<service-id>` |
 | `--allowed` | flag | off | no | List only the allowed actions | `--allowed` |
 

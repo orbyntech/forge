@@ -21,6 +21,8 @@ export interface User {
   created_at: number;
   /** Last sign-in or request (epoch ms); absent or null when never seen or on older servers. */
   last_active?: number | null;
+  /** `GET /users` only: a person, or a service account (signs in with API tokens). Absent on older servers and in `/me`. */
+  kind?: "person" | "service";
 }
 
 export interface RoleBinding {
@@ -982,10 +984,14 @@ export interface ServicePort {
 
 /** One bind mount or volume of a container. */
 export interface ContainerMount {
+  /** `volume`, `bind`, `tmpfs`…; unset when it cannot be told. */
   type?: string;
+  /** Volume name, for a named volume. */
+  name?: string;
   source?: string;
   destination?: string;
   mode?: string;
+  /** Unset when an older agent does not say. */
   rw?: boolean;
 }
 
@@ -1037,10 +1043,7 @@ export interface ContainerInspect {
   env_keys: string[];
   /** Image content id (`sha256:…`), when the agent sends it. */
   image_id?: string;
-  /** `Config.Entrypoint` and `Config.Cmd`, when the agent sends them. */
-  entrypoint?: string[];
-  command?: string[];
-  /** IPv4 per network, when the agent sends `networks` as an object. */
+  /** IPv4 per network, when the agent sends it. */
   network_ips?: { name: string; ip: string }[];
   /** Only with `reveal_env: true`. */
   env?: ContainerEnv[];

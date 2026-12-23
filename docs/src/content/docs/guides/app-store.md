@@ -1,47 +1,217 @@
 ---
 title: App Store
-description: Install runtimes, databases, web servers and platform plugins on one or many nodes.
+description: Install runtimes, databases, web servers and platform plugins on one or many nodes, manage them and keep them updated, from the console or the forge CLI.
 sidebar:
   order: 4
 ---
 
 This guide shows you how to install a package from the App Store on one or
-many nodes, manage it and keep it updated. Forge installs from the operating
-system's package manager and starts one durable job per node. In the
-console the App Store catalogue is the **Catalogue** section of
+many nodes, start, stop and remove it, and keep it updated. Forge installs
+from the operating system's package manager and runs one durable job per
+node, so an install on ten nodes is ten jobs you can follow side by side. In
+the console the catalogue is the **Catalogue** section of
 **Workloads → Templates**.
 
 ## Before you begin
 
-- Installing, removing, starting, stopping and updating packages is
-  `package.manage` on the node (**Operator**, **Admin** or
-  **Platform admin**), with an MFA-verified session. Every action is audited.
-- Browsing the catalog and the installed packages needs `view`.
-- Check that your nodes run a supported OS (see
-  [Where packages come from](#where-packages-come-from)).
+- **Permissions:**
 
-## Install a package
+  | Task | Cedar action | Roles |
+  | --- | --- | --- |
+  | Browse the catalogue and the installed packages | `view` | Every role |
+  | Install, remove, start, stop, restart and update packages | `package.manage` on the node, with an MFA-verified session when MFA is required | **Operator**, **Admin**, **Platform admin** |
 
-1. Open **Workloads → Templates** and scroll to **Catalogue**. Narrow the
-   list with **Search templates**, a category, or **Any type**
-   (**Container**, **Native install**, **Plugin**).
-2. Select a package's name to read what it does and what it needs, then
-   select **Install**. Or select **Deploy** on its card to go straight to
-   the installer.
-3. Set the version and options, choose the nodes, review, and start the
-   install. Licences that need acceptance (the SQL Server EULA) must be
-   ticked explicitly.
-4. Follow the install: each node gets a tab with its live install log.
+  Every action is audited.
+- **A supported OS** on each node. See
+  [Where packages come from](#where-packages-come-from); Windows nodes take
+  only a few packages.
+- **Docker Engine first** for container packages (SQL Server, RustFS).
 
-**Installed packages** (`/apps-installed`, a tile on **Applications**) and
-the **Packages** tab of each node show what runs where, with start, stop,
-restart, status and uninstall.
+## Steps
 
-:::tip
-The command palette action **Install a package** (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
-**Add package** on a node's **Packages** tab and the **Install** links on
-its **Docker** tab open the full catalogue at `/app-store`.
+### 1. Find the package
+
+**In the console**
+
+1. Open **Workloads → Templates** and scroll to **Catalogue**.
+2. Narrow the list with **Search templates**, a category, or **Any type**
+   (**Container**, **Native install**, **Plugin**). Cards show the default
+   version, how many nodes have the package, and **Windows too** when it
+   installs on Windows.
+3. Select a package's name to read its page: what Forge uses it for, its
+   settings, the variables it gives services and where it is installed.
+
+The full App Store page is at `/app-store`. The command palette action
+**Install a package** (<kbd>Ctrl</kbd>+<kbd>K</kbd>), **Add package** on a
+node's **Packages** tab and the **Install** links on its **Docker** tab open
+it too.
+
+![The Templates page with the Catalogue section filtered to Databases, showing database templates as cards](../../../assets/screenshots/app-store-catalogue-databases.webp)
+
+**With the CLI**
+
+```sh
+forge packages catalog
+```
+
+```text
+ID          NAME           CATEGORY    KIND       OS              SUMMARY
+postgresql  PostgreSQL     databases   native     linux, windows  The PostgreSQL server from the official PGDG repository.
+docker      Docker Engine  containers  native     linux           Container runtime. Forge manages containers on nodes that h…
+sqlserver   SQL Server     databases   container  linux           Microsoft SQL Server for Linux, run as a container.
+```
+
+Cells longer than 60 characters are cut with `…`.
+
+The `ID` column is what you pass to `--package`. Use `-o json` to see each
+package's `versions` and `params` (setting keys, defaults and choices).
+
+### 2. Install it
+
+**In the console**
+
+1. Select **Install** on the package's page, or **Deploy** on its card. The
+   installer has three steps: **Configure**, **Choose nodes** and **Review**.
+2. **Configure:** choose the **Version** and fill in the settings. Packages
+   with a **Listen on** setting default it to `localhost`, so a database is
+   not reachable from the network until you choose `all`. Licences that need
+   acceptance, such as the SQL Server EULA, must be ticked.
+3. **Choose nodes:** tick one or more nodes. A node is greyed out with
+   **OS not supported**, or **needs … first** when a required package (such
+   as Docker Engine) is missing; a node that already has the package says
+   **installed — reinstall**.
+4. **Review:** check the package, version, settings and nodes, then select
+   **Install on <n> nodes**.
+5. Follow the install: each node gets a tab with its live install log. You
+   can close the window; the installs continue and the output stays in
+   **Observe → Jobs**.
+
+Forge checks every node before it starts, so an install starts everywhere
+or nowhere. Before a first install, it also checks that the package's port is
+free on the node, and stops with the name of the program using it.
+
+![The install wizard's Review step listing the template, the environment and two selected nodes](../../../assets/screenshots/app-store-install-review.webp)
+
+**With the CLI**
+
+```sh
+# Docker Engine on two nodes, default version
+forge packages install --package docker --node lab-b --node lab-c
+
+# PostgreSQL 16 on one node, listening on every interface
+forge packages install --package postgresql --version 16 --node lab-c \
+  --param port=5432 --param bind=all
+```
+
+Without `--version`, the CLI takes the package's first catalog version (the
+default). Missing `--param` keys take their defaults. The command returns once
+the `package.action` jobs are queued, one per node; with `-o json` each
+element holds the `installation` and its `job`. Wait for a job with
+`forge jobs wait <job-id>`.
+
+### 3. Check what is installed
+
+**In the console:** **Installed packages** (`/apps-installed`, a tile on
+**Applications**) and the **Packages** tab of each node show what runs
+where. Expand a row for its variables, error and last job.
+
+**With the CLI:**
+
+```sh
+forge packages installed
+forge packages installed --node lab-c
+```
+
+```text
+ID                                    PACKAGE     NODE   VERSION  STATUS      STATE    POLICY
+01900000-0000-7000-8000-000000000041  docker      lab-c  stable   installed   running  notify
+01900000-0000-7000-8000-000000000045  postgresql  lab-c  16       installing  -        notify
+```
+
+`STATUS` is the installation's lifecycle in Forge (`installed`, `failed`, or
+a busy state such as `installing`). `STATE` is the service state the last job
+reported (`running`, `stopped`, or `-` until one has).
+
+### 4. Start, stop, restart or uninstall it
+
+**In the console:** open an installation's row menu on **Installed
+packages** or the node's **Packages** tab and select **Start** or **Stop**,
+**Restart** or **Uninstall**.
+
+**With the CLI:** use the installation id from `forge packages installed`:
+
+```sh
+forge packages action <installation-id> restart
+forge packages action <installation-id> status --yes     # refresh STATE
+forge packages action <installation-id> uninstall
+```
+
+The command asks ``Run `restart` on installation <id>?``; type `yes`, or pass
+`--yes`. `uninstall` asks you to type the package's name instead, and `--yes`
+cannot skip that. `status` and `versions` only read state; `install` runs the
+install again to repair it.
+
+:::caution
+`stop`, `restart` and `uninstall` interrupt the service and every service on
+the node that uses it. Uninstalling a database package does not keep a
+backup.
 :::
+
+### 5. Use what it gives your services
+
+Each package writes its connection details to `/etc/forge/pkgs/<package>.env`
+(mode `0600`), as `FORGE_PKG_<PACKAGE>_*` variables. For example PostgreSQL
+writes `FORGE_PKG_POSTGRESQL_HOST`, `_PORT`, `_USER`, `_PASSWORD` and
+`_URL`. Generated passwords and keys are created on the node and stay there;
+the console shows the variable names with secret values redacted. Services
+on the node can load the file as an `EnvironmentFile`; see
+[Services](/docs/guides/services/).
+
+### 6. Keep it updated
+
+**In the console**
+
+1. Open **Package updates** at `/apps-updates` (the sidebar has no entry; use
+   the address or the command palette).
+2. Read each row:
+   - the installed build (for example `17.6-1.pgdg24.04+1`) and the version
+     the running service reports;
+   - the available build that the node's own repositories offer, and the
+     size of the update: security / packaging (same version, new package
+     revision), patch, minor or major;
+   - the vendor's release line: LTS, latest, and how long until end of life.
+     When the vendor has a newer build than your node's repositories, the
+     row says **released upstream · not on this node yet**.
+3. Select **Check now** to ask the nodes straight away. Forge also asks every
+   node every six hours.
+4. Select **Update**. The dialog lists the services on that node that use the
+   package, because the service restarts and there is a short outage.
+5. Optional: set the row's update policy to **Notify me** (the default) or
+   **Auto-apply patches**. With auto-apply, security, packaging and patch
+   updates are applied on the next six-hourly check; minor and major updates
+   still wait for you.
+
+Forge installs exactly the build shown, keeps your configuration files, and
+checks that the service reports the new version. If it does not, the update
+is marked failed and tells you to restart the service.
+
+**With the CLI**
+
+```sh
+forge packages check                                     # ask the nodes now
+forge packages updates                                   # INSTALLATION, PACKAGE, INSTALLED, CANDIDATE, STATE
+forge packages update <installation-id>                  # install the candidate build
+forge packages policy <installation-id> auto_patch --yes # or notify
+forge packages releases                                  # vendor release lines and end-of-life dates
+```
+
+Packages that move together (for example `postgresql-17` and
+`postgresql-client-17`, or every `php8.3-*` package) update to the same
+build in one step. Because packages come from the distribution's package
+manager, you can still update by hand on the node (`apt-get upgrade`); Forge
+picks up the new build on its next check. Packages installed from a vendor
+tarball or script (Go, RustFS) and container packages (SQL Server) are not
+tracked; reinstall a newer version to update them.
 
 ## Catalog
 
@@ -74,6 +244,7 @@ as the distribution's services and can still be updated by hand on the node:
 Vendor repositories are added with their signing keys (for example PGDG for
 PostgreSQL, NodeSource, Adoptium, MongoDB, Docker, Grafana, Elastic,
 OpenSearch, ClickHouse, InfluxData, Team RabbitMQ, Jenkins, GitLab, Zabbix).
+
 When a package's port is bound to all interfaces, Forge opens it in the
 first host firewall that applies, and closes it again when you remove the
 package:
@@ -89,15 +260,12 @@ package:
 On RHEL, Forge also sets the SELinux port label or boolean a package needs
 (for example `httpd_can_network_connect` for Nginx).
 
-Before a first install, Forge checks that the package's port is free and stops
-with the name of the program using it.
-
-Go and RustFS have no package repository: reinstall a newer version to update.
-SQL Server and RustFS run as containers and need *Docker Engine* on the same
-node; Forge refuses to start them otherwise. Deploying a container service
-is different: it installs Docker Engine on a node that has none (see
-[`forge services deploy`](/docs/reference/cli/services/#forge-services-deploy)). Docker is a package too: nothing
-is installed by default.
+Go and RustFS have no package repository: reinstall a newer version to
+update. SQL Server and RustFS run as containers and need **Docker Engine** on
+the same node; Forge refuses to start them otherwise. Deploying a container
+service is different: it installs Docker Engine on a node that has none (see
+[`forge services deploy`](/docs/reference/cli/services/#forge-services-deploy)).
+Docker is a package too: nothing is installed by default.
 
 On Windows, winget must be present (it ships with Windows 11 and Windows
 Server 2025; install App Installer on Server 2022). The agent service runs the
@@ -105,16 +273,9 @@ install itself, keeps generated secrets in `C:\ProgramData\OrbynForge\pkgs`
 (readable by SYSTEM and Administrators only) and installs exactly the build
 shown, like on Linux.
 
-## Example: a three-node layout
+### Where things go
 
-1. *node-1* — install **PostgreSQL** (or SQL Server after Docker) and **Redis**.
-2. *node-2* and *node-3* — install **Docker Engine**, or a runtime such as
-   **Python** / **.NET** for apps run as system services.
-3. Two edge nodes — **Nginx** plus **Keepalived** (one MASTER, one BACKUP).
-
-## Where things go
-
-Every node uses the same layout:
+Every Linux node uses the same layout:
 
 | Path | Contents |
 | --- | --- |
@@ -123,87 +284,49 @@ Every node uses the same layout:
 | `/etc/forge/pkgs/<package>.env` | `FORGE_PKG_<PACKAGE>_*` variables (mode 0600) |
 | `/srv/forge/apps/<environment>/<app>/` | Your services (see [Services](/docs/guides/services/)) |
 
-For example PostgreSQL writes `FORGE_PKG_POSTGRESQL_HOST`, `_PORT`, `_USER`,
-`_PASSWORD` and `_URL`. Services can load the file as an `EnvironmentFile`.
+### Example: a three-node layout
 
-## Security
+1. *lab-a*: install **PostgreSQL** (or SQL Server after Docker) and **Redis**.
+2. *lab-b* and *lab-c*: install **Docker Engine**, or a runtime such as
+   **Python** or **.NET** for apps run as system services.
+3. Two edge nodes: **Nginx** plus **Keepalived** (one MASTER, one BACKUP).
+
+### Security
 
 - No scripts over the wire. Recipes are compiled into the node's
   `forge-agent-helper`. Forge sends only *package, version, action* and typed
   parameters (ports, fixed choices, identifier lists, addresses), which the
   helper validates again before running anything.
 - Root only through the helper. The agent stays unprivileged; the helper
-  runs as root and serves a socket only root and the `forge-agent` user can use.
-- Passwords stay on the node. Database passwords, API keys and tokens are
-  generated on the node and kept in its env file. The console shows the
-  variable names, with secret values redacted.
-- Installing, removing, starting and stopping is `package.manage` and needs
-  an MFA-verified session; every action is audited.
-
-## Package pages
-
-Select a package's name, or **Details**, for its own page:
-
-- **How Forge uses it:** its role, and the Forge features built on it (for example Nginx → Ingress, PowerDNS → the DNS page, runtimes → service dependencies).
-- **Using it:** the steps from install to use in a service.
-- **Configuration:** every install setting, with its type, default and effect, plus the packages it needs first.
-- **What it gives services:** the `FORGE_PKG_*` variables in `/etc/forge/pkgs/<id>.env`. Generated passwords and keys are marked *secret*: they are created on the node and stay there.
-- **On the node:** services and paths.
-- **Installed on:** every node that has it, with status and actions (refresh, start or stop, restart, uninstall).
-
-**Install** opens the installer. Each node gets a tab with its live install log.
-
-## Update a package
-
-Packages installed from a package repository (apt, dnf or winget) are
-tracked on **Package updates** (`/apps-updates`; the sidebar has no entry
-for it, so open the address). Packages that move together (for example
-`postgresql-17` and `postgresql-client-17`, or every `php8.3-*` package) are
-updated to the same build in one step. Each row shows:
-
-- the installed build (for example `17.6-1.pgdg24.04+1`) and the version
-  the running service reports;
-- the available build that the node's own repositories offer, and the
-  size of the update: *security / packaging* (same version, new package
-  revision), *patch*, *minor* or *major*;
-- the vendor's release line: LTS, latest, and how long until end of
-  life. When the vendor has released a newer build that your node's
-  repositories do not have yet, the row says *released upstream · not on
-  this node yet*.
-
-Forge asks every node every six hours. Use **Check now** to ask straight away.
-Vendor release data comes from [endoflife.date](https://endoflife.date) and
-is refreshed daily.
-
-**Update** shows what will happen first. The service restarts, so expect a
-short outage, and the dialog lists the services on that node that use the
-package. Forge then installs exactly the build shown, keeps your
-configuration files, and checks that the service reports the new version. If
-it does not, the update is marked failed and tells you to restart the service.
-
-Because packages come from the distribution's package manager, you can still
-update by hand on the node (`apt-get upgrade`). Forge picks up the new build
-on its next check.
-
-**Update policy** per installation:
-
-| Policy | What happens |
-| --- | --- |
-| **Notify me** (default) | Updates are listed; you apply them. |
-| **Auto-apply patches** | Security, packaging and patch updates are applied on the next six-hourly check. Minor and major updates still wait for you. |
-
-Packages installed from a vendor tarball or script (Go, RustFS) are not
-tracked; update them by reinstalling a newer version.
+  runs as root and serves a socket only root and the `forge-agent` user can
+  use.
+- Passwords stay on the node, in its env file.
 
 ## Verify
 
 - **Installed packages** lists the package on each node with status
-  `running` (or installed, for packages without a service).
-- The node's **Packages** tab shows the same.
+  `installed` and state `running` (packages without a service have no
+  state).
+- `forge packages installed --node <node-name>` shows the same.
 - For packages that give services variables,
   `/etc/forge/pkgs/<package>.env` exists on the node.
+- **Observe → Audit log** lists `package.install` with the nodes.
 
 ## Troubleshooting
+
+### Common mistakes
+
+- **Expecting a database to be reachable from other nodes.** **Listen on**
+  defaults to `localhost`. Reinstall with `all` (`--param bind=all`), and
+  check the firewall messages in the install log.
+- **Installing SQL Server or RustFS before Docker.** Install **Docker
+  Engine** on the node first.
+- **Using a package id that does not exist.** IDs are the catalog's, for
+  example `postgresql`, not `postgres`. Check `forge packages catalog`.
+- **Updating during business hours.** An update restarts the service; plan a
+  short outage.
+
+### Error messages
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
@@ -211,10 +334,12 @@ tracked; update them by reinstalling a newer version.
 | SQL Server or RustFS refuses to start | **Docker Engine** is not on the node | Install **Docker Engine** first |
 | A package is not offered for a Windows node | Only PostgreSQL, Node.js, Java and .NET install through winget | Use a Linux node |
 | winget is missing on Windows Server 2022 | winget does not ship with it | Install App Installer |
-| The package runs but other machines cannot reach its port | An nftables `input` chain blocks it, or an iptables rule was not saved and the node rebooted | Read the install log for a firewall warning. Open the port in nftables yourself, or install `netfilter-persistent` (Debian, Ubuntu) and reinstall the package |
+| The package runs but other machines cannot reach its port | It listens on `localhost`, an nftables `input` chain blocks it, or an iptables rule was not saved and the node rebooted | Read the install log for a firewall warning. Choose `all` for **Listen on**, open the port in nftables yourself, or install `netfilter-persistent` (Debian, Ubuntu) and reinstall |
 | An update is marked failed | The service did not report the new version | Restart the service on the node, then **Check now** |
+| ``no update candidate for installation …: run `forge packages check` first`` | Forge has no candidate build yet | Run `forge packages check`, then try again |
 | A Prometheus install fails on RHEL | It depends on EPEL | Enable EPEL on the node |
 | Go or RustFS shows no updates | They have no package repository | Reinstall a newer version |
+| CLI exit `7` | A required package is missing on a node, or the installation is busy | Install the requirement first, or wait for the running action |
 
 ## Next steps
 
@@ -222,3 +347,4 @@ tracked; update them by reinstalling a newer version.
   variables.
 - [Run RustFS as a service](/docs/guides/run-rustfs-service/).
 - [Containers](/docs/guides/containers/)
+- [`forge packages` reference](/docs/reference/cli/packages/)

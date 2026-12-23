@@ -22,7 +22,8 @@ takes the [global flags](/docs/reference/cli/#global-flags).
 `audit.read` is in the `platform_admin`, `workspace_admin` and `auditor`
 roles. Without `--workspace`, `list` reads the whole log and needs a grant
 at platform scope; `verify` always does. An auditor granted on one workspace
-only passes `--workspace` with that workspace's id. See the [Cedar schema](/docs/reference/cedar-schema/).
+only passes `--workspace` with that workspace's id. The console's
+**Audit log** page does the same for such a user. See the [Cedar schema](/docs/reference/cedar-schema/).
 
 ## Commands
 

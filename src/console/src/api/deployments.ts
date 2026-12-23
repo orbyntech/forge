@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
 import { keys } from "./keys";
+import { principalRef } from "./principals";
 
 const enc = encodeURIComponent;
 
@@ -153,7 +154,7 @@ function normDeployment(d: Partial<Deployment> | null | undefined): Deployment {
     job_id: o.job_id ?? null,
     step: num(o.step),
     error: o.error ?? null,
-    created_by: str(o.created_by),
+    created_by: principalRef(o.created_by),
     created_at: num(o.created_at),
     updated_at: num(o.updated_at),
     finished_at: typeof o.finished_at === "number" ? o.finished_at : null,
@@ -181,7 +182,7 @@ function normRelease(r: Partial<Release> | null | undefined): Release {
     policy: o.policy && typeof o.policy === "object" ? o.policy : null,
     source_sha256: o.source_sha256 ?? null,
     description: str(o.description),
-    created_by: str(o.created_by),
+    created_by: principalRef(o.created_by),
     created_at: num(o.created_at),
     source: typeof o.source === "string" ? o.source : null,
   };

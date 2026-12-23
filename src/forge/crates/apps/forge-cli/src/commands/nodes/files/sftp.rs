@@ -9,7 +9,7 @@ use crate::api::Api;
 use crate::encode::enc;
 use crate::error::{CliError, Result};
 use crate::out::{self, Format};
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 
 use super::*;
 
@@ -106,7 +106,8 @@ pub enum SftpCmd {
     Revoke {
         node: String,
         grant: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -271,7 +272,14 @@ pub(super) async fn sftp(g: &Global, mut api: Api, cmd: SftpCmd) -> Result<()> {
         }
         SftpCmd::Revoke { node, grant, yes } => {
             let id = node_id(&mut api, &node).await?;
-            confirm(g, yes, &format!("Revoke SFTP access {grant} on {node}? Open sessions close."))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Revoke SFTP access {grant} on {node}? Open sessions close."),
+                    expected: &grant,
+                    yes,
+                },
+            )?;
             let v = api.post(&format!("{}/grants/{}/revoke", base(&id), enc(&grant)), &json!({})).await?;
             out::result(g.output, &v, None);
         }

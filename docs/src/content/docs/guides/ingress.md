@@ -10,9 +10,27 @@ hostnames with its path rules is a *route*; the full editor, the API and the
 CLI call it an *endpoint* or a *site*. You serve it from one node with
 Nginx, or from a cluster's edge group, which an ingress profile defines.
 
-**Traffic → Ingress** lists the Nginx *controllers* in a rail on the left:
-every cluster under **Clusters**, and every node that serves routes of its
-own under **Single nodes**. Each entry shows a status dot, its edges, its
+**Traffic → Ingress** lists the Nginx *controllers* in a rail on the left,
+one entry for each Nginx installation:
+
+- **Clusters** lists every cluster with an ingress. A route placed directly
+  on one of its edge nodes is listed under the cluster too, marked
+  **<node> only**. That route stays on that edge and doesn't follow the
+  cluster to its other edges. The note in the header filters the routes to
+  one edge.
+- **Single nodes** lists nodes with Nginx installed, or serving routes of
+  their own, that aren't an edge of any cluster's ingress. A node with Nginx
+  and no route yet shows **no routes yet**; select it and use **+ Route** to
+  add its first route. If the node belongs to a cluster that has no ingress,
+  the entry names that cluster. Nginx on an edge counts once, as part of its
+  cluster.
+- **No ingress yet** lists clusters without an ingress profile, so you can
+  set one up. They don't count as ingresses.
+
+![The Ingress page with the controllers rail listing cluster lab-a with an ingress and lab-b under No ingress yet; lab-a's header notes one route placed on a single edge, and the status.example.com route is marked lab-c only](../../../assets/screenshots/ingress-controllers-rail.webp)
+
+The **Ingresses** figure, the rail's count and the **Routes per ingress**
+bars count the same entries. Each entry shows a status dot, its edges, its
 route count and its requests per second. Pick one to see its tabs:
 
 | Tab | Shown for | What it holds |
@@ -109,8 +127,9 @@ Skip this section when you serve endpoints from single nodes.
 6. Select **Save & apply** in the bar at the bottom, or **Save** to keep
    the profile without touching the edges and **Apply** later. Forge writes
    the profile to every edge, runs `nginx -t` (and puts the previous file
-   back if it fails), and publishes DNS. Applying needs an MFA session.
-   Saves and applies are audited.
+   back if it fails), and publishes DNS. When the server requires MFA,
+   applying needs an MFA session, and the editor says so until your
+   session is verified. Saves and applies are audited.
 
 From the command line:
 
@@ -141,7 +160,9 @@ edge.
 ## Add a route
 
 1. Open **Ingress** and pick the controller that serves the route: a
-   cluster with an ingress, or a single node.
+   cluster with an ingress, or a single node. For a node's first route,
+   install **Nginx** on it from the App Store; it then appears under
+   **Single nodes**.
 2. Select **+ Route**. The route drawer opens on the right.
 3. Enter the **Hostnames**, separated by commas. The first is the primary;
    the route is saved under a name made from it, used for file names. A
@@ -164,7 +185,9 @@ edge.
    **Upstream read timeout** and the chips **strip prefix**, **websockets**,
    **keep Host header** and **buffering**.
 7. Under **Site options**, set **compress**, **HSTS**, **Max request body**
-   and **Rate limit per client IP** if you need them.
+   and **Rate limit per client IP** if you need them. **HSTS** needs TLS:
+   with **Off (HTTP only)** it is off and disabled, and your choice comes
+   back when you turn TLS on.
 8. Select **Save & reload**. Forge saves the route and applies it to the
    controller's edges: Nginx checks the configuration with `nginx -t`, then
    reloads without dropping connections. If applying fails on an edge, the

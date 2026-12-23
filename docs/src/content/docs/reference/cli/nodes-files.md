@@ -214,7 +214,8 @@ folder. Approve only folders that belong to one service.
 ### forge nodes files roots remove
 
 Removes an approved root. The files stay; only access through the root ends.
-The whole-node root cannot be removed. Asks first unless you pass `--yes`.
+The whole-node root cannot be removed. Before it runs, it asks you to type the root id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 Needs `file.admin` on the node.
 
 **Synopsis**
@@ -229,20 +230,20 @@ forge nodes files roots remove [OPTIONS] <NODE> <ROOT>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node | `node-01` |
 | `<root>` | root id (`fr_…`) | — | yes | The root, from `forge nodes files roots` | `fr_3f9a1c2b4d5e6f708192a3b4` |
-| `--yes` | flag | off | no | Skip the confirmation prompt (needed without a terminal) | `--yes` |
 
 **Examples**
 
 ```sh
-forge nodes files roots remove node-01 fr_3f9a1c2b4d5e6f708192a3b4 --yes
+# Type the root id when asked
+forge nodes files roots remove node-01 fr_3f9a1c2b4d5e6f708192a3b4
 ```
 
 **Output**
 
 Nothing on success. With `-o json`, `result` is `null`.
 
-Exit codes: `0` success; `1` you did not answer `yes`; `2` no `--yes` without
-a terminal; `3` not signed in; `4` no `file.admin`; `6` no such node or root.
+Exit codes: `0` success; `1` the text you typed did not match (`cancelled`);
+`2` no terminal to confirm on (`confirmation_needs_terminal`); `3` not signed in; `4` no `file.admin`; `6` no such node or root.
 
 ### forge nodes files ls
 
@@ -389,23 +390,20 @@ forge -o json nodes files stat node-01 /etc/hostname | jq -r '.result.version'
 
 ```text
 $ forge nodes files stat node-01 /etc/hostname
-{
-  "entry": {
-    "group": "root",
-    "hidden": false,
-    "kind": "file",
-    "mode": 420,
-    "modified_ms": 1794441119793,
-    "mount": false,
-    "name": "hostname",
-    "owner": "root",
-    "protected": false,
-    "readonly": false,
-    "size": 6
-  },
-  "path": "/etc/hostname",
-  "version": "802-40d27-6-6af4ff9f.2f516076-6af4ff9f.2f516076"
-}
+entry:
+  group        root
+  hidden       no
+  kind         file
+  mode         420
+  modified_ms  2026-11-11 23:51:59 UTC
+  mount        no
+  name         hostname
+  owner        root
+  protected    no
+  readonly     no
+  size         6
+path     /etc/hostname
+version  802-40d27-6-6af4ff9f.2f516076-6af4ff9f.2f516076
 ```
 
 ```json
@@ -477,12 +475,10 @@ sha256sum ./hostname
 
 ```text
 $ forge nodes files hash node-01 /etc/hostname
-{
-  "path": "/etc/hostname",
-  "sha256": "d959ea7e0e1264565b8a3bd4505bfcc9cb49eb37b2e8cdd9fff942c4b9c0cad0",
-  "size": 6,
-  "version": "802-40d27-6-6af4ff9f.2f516076-6af4ff9f.2f516076"
-}
+path     /etc/hostname
+sha256   d959ea7e0e1264565b8a3bd4505bfcc9cb49eb37b2e8cdd9fff942c4b9c0cad0
+size     6
+version  802-40d27-6-6af4ff9f.2f516076-6af4ff9f.2f516076
 ```
 
 ```json
@@ -559,27 +555,19 @@ each file.
 
 ```text
 $ forge nodes files search node-01 /etc --name 'host*'
-{
-  "files": [
-    {
-      "modified_ms": 1744297585000,
-      "path": "apparmor.d/abstractions/hosts_access",
-      "size": 511
-    },
-    {
-      "modified_ms": 1784307900000,
-      "path": "host.conf",
-      "size": 9
-    },
-    …
-  ],
-  "matches": 6,
-  "next": null,
-  "path": "/etc",
-  "scanned_bytes": 0,
-  "scanned_files": 6,
-  "status": "complete"
-}
+files:
+  MODIFIED_MS              PATH                                  SIZE
+  2025-04-10 15:06:25 UTC  apparmor.d/abstractions/hosts_access  511
+  2026-07-17 17:05:00 UTC  host.conf                             9
+  2026-11-11 23:51:59 UTC  hostname                              6
+  2026-11-13 09:10:43 UTC  hosts                                 423
+  2026-11-11 23:58:40 UTC  hosts.allow                           411
+  2026-11-11 23:58:40 UTC  hosts.deny                            711
+matches        6
+path           /etc
+scanned_bytes  0
+scanned_files  6
+status         complete
 ```
 
 ```json
@@ -717,15 +705,22 @@ forge nodes files download node-01 /etc/nginx/nginx.conf ./nginx.conf --force
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "bytes": 1447,
-  "file": "./nginx.conf"
-}
+```text
+$ forge nodes files download node-01 /etc/nginx/nginx.conf ./nginx.conf
+bytes  1447
+file   ./nginx.conf
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files download node-01 /etc/nginx/nginx.conf ./nginx.conf
+{
+  "result": {
+    "bytes": 1447,
+    "file": "./nginx.conf"
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -790,17 +785,26 @@ In table mode the CLI shows progress on stderr. Then it prints the result.
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "path": "/srv/app/site.tar.gz",
-  "replaced": false,
-  "size": 52428800,
-  "version": "<version>"
-}
+```text
+$ forge nodes files upload node-01 ./site.tar.gz /srv/app/site.tar.gz
+path      /srv/app/site.tar.gz
+replaced  no
+size      52428800
+version   <version>
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files upload node-01 ./site.tar.gz /srv/app/site.tar.gz
+{
+  "result": {
+    "path": "/srv/app/site.tar.gz",
+    "replaced": false,
+    "size": 52428800,
+    "version": "<version>"
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -861,17 +865,26 @@ forge nodes files save node-01 /srv/app/app.env --from ./app.env --if-version "$
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "path": "/srv/app/app.env",
-  "replaced": true,
-  "size": 214,
-  "version": "<version>"
-}
+```text
+$ forge nodes files save node-01 /srv/app/app.env --from ./app.env --if-version "$v"
+path      /srv/app/app.env
+replaced  yes
+size      214
+version   <version>
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files save node-01 /srv/app/app.env --from ./app.env --if-version "$v"
+{
+  "result": {
+    "path": "/srv/app/app.env",
+    "replaced": true,
+    "size": 214,
+    "version": "<version>"
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -921,17 +934,29 @@ forge -o json nodes files revisions node-01 /srv/app/app.env | jq '.result.revis
 
 Shape from the server's schema; not captured on a live system.
 
+```text
+$ forge nodes files revisions node-01 /srv/app/app.env
+path  /srv/app/app.env
+revisions:
+  ID             SAVED_AT                 SIZE
+  <revision-id>  2026-11-13 07:35:23 UTC  214
+```
+
 ```json
+$ forge -o json nodes files revisions node-01 /srv/app/app.env
 {
-  "path": "/srv/app/app.env",
-  "revisions": [
-    { "id": "<revision-id>", "saved_at": 1794555323109, "size": 214 }
-  ]
+  "result": {
+    "path": "/srv/app/app.env",
+    "revisions": [
+      { "id": "<revision-id>", "saved_at": 1794555323109, "size": 214 }
+    ]
+  },
+  "schema": "forge.cli/v1"
 }
 ```
 
-`saved_at` is in epoch milliseconds. With `-o json` the same object is under
-`result`, next to `"schema": "forge.cli/v1"`.
+`saved_at` is in epoch milliseconds in the JSON; the default output shows it
+as a date in your local zone.
 
 Exit codes:
 
@@ -977,17 +1002,26 @@ forge nodes files touch node-01 /maintenance.flag --root <root-id>
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "path": "/srv/app/maintenance.flag",
-  "replaced": false,
-  "size": 0,
-  "version": "<version>"
-}
+```text
+$ forge nodes files touch node-01 /srv/app/maintenance.flag
+path      /srv/app/maintenance.flag
+replaced  no
+size      0
+version   <version>
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files touch node-01 /srv/app/maintenance.flag
+{
+  "result": {
+    "path": "/srv/app/maintenance.flag",
+    "replaced": false,
+    "size": 0,
+    "version": "<version>"
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1042,14 +1076,20 @@ forge nodes files mkdir node-01 /srv/forge/apps/lab-test/xcweb/site -p
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "path": "/srv/app/uploads"
-}
+```text
+$ forge nodes files mkdir node-01 /srv/app/uploads
+path  /srv/app/uploads
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files mkdir node-01 /srv/app/uploads
+{
+  "result": {
+    "path": "/srv/app/uploads"
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1104,16 +1144,24 @@ forge nodes files rename node-01 /srv/app/app.conf app.conf.old --overwrite
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "from": "/srv/app/app.conf",
-  "kind": "file",
-  "to": "/srv/app/app.conf.old"
-}
+```text
+$ forge nodes files rename node-01 /srv/app/app.conf app.conf.old
+from  /srv/app/app.conf
+kind  file
+to    /srv/app/app.conf.old
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files rename node-01 /srv/app/app.conf app.conf.old
+{
+  "result": {
+    "from": "/srv/app/app.conf",
+    "kind": "file",
+    "to": "/srv/app/app.conf.old"
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1165,16 +1213,24 @@ forge nodes files mv node-01 /srv/app/new.conf /srv/app/app.conf --overwrite
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "from": "/srv/app/build",
-  "kind": "dir",
-  "to": "/srv/archive/build"
-}
+```text
+$ forge nodes files mv node-01 /srv/app/build /srv/archive/build
+from  /srv/app/build
+kind  dir
+to    /srv/archive/build
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files mv node-01 /srv/app/build /srv/archive/build
+{
+  "result": {
+    "from": "/srv/app/build",
+    "kind": "dir",
+    "to": "/srv/archive/build"
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1226,17 +1282,26 @@ forge nodes files cp node-01 /srv/app/public /srv/app/public.bak --overwrite
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "bytes": 2048,
-  "entries": 1,
-  "from": "/srv/app/app.conf",
-  "to": "/srv/app/app.conf.bak"
-}
+```text
+$ forge nodes files cp node-01 /srv/app/app.conf /srv/app/app.conf.bak
+bytes    2048
+entries  1
+from     /srv/app/app.conf
+to       /srv/app/app.conf.bak
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files cp node-01 /srv/app/app.conf /srv/app/app.conf.bak
+{
+  "result": {
+    "bytes": 2048,
+    "entries": 1,
+    "from": "/srv/app/app.conf",
+    "to": "/srv/app/app.conf.bak"
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1256,8 +1321,8 @@ Exit codes:
 
 Moves an entry to the node's trash, or deletes it for good with
 `--permanent`. Needs `file.read` and `file.delete` on the root, with an
-MFA-verified session. The command asks before it deletes unless you pass
-`--yes`.
+MFA-verified session. Before it runs, it asks you to type the path as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 Container roots have no trash: use `--permanent` there. Entries too large to
 move to the trash from another filesystem must also be deleted permanently.
@@ -1281,19 +1346,15 @@ forge nodes files rm [OPTIONS] <NODE> <PATH>
 | `<path>` | path | — | yes | The entry to delete | `/srv/app/old` |
 | `--root` | string (root id) | `node` | no | The root the path is in | `--root <root-id>` |
 | `--permanent` | flag | off | no | Delete permanently instead of moving to the trash | `--permanent` |
-| `--yes` | flag | off | no | Do not ask first. Required with `--non-interactive` or without a terminal | `--yes` |
 
 **Examples**
 
 ```sh
-# Move a directory to the trash (asks first)
+# Move a directory to the trash; type `/srv/app/old` when asked
 forge nodes files rm node-01 /srv/app/old
 
-# Move it to the trash without asking, in a script
-forge nodes files rm node-01 /srv/app/old --yes
-
 # Delete a file in a container root for good
-forge nodes files rm node-01 /tmp/cache.bin --root <root-id> --permanent --yes
+forge nodes files rm node-01 /tmp/cache.bin --root <root-id> --permanent
 ```
 
 **Output**
@@ -1302,32 +1363,51 @@ Shape from the server's schema; not captured on a live system.
 
 Moved to the trash (keep `trash_id` for [`trash restore`](#forge-nodes-files-trash-restore)):
 
+```text
+$ forge nodes files rm node-01 /srv/app/old
+path      /srv/app/old
+size      40960
+trash_id  <trash-id>
+```
+
 ```json
+$ forge -o json nodes files rm node-01 /srv/app/old
 {
-  "path": "/srv/app/old",
-  "size": 40960,
-  "trash_id": "<trash-id>"
+  "result": {
+    "path": "/srv/app/old",
+    "size": 40960,
+    "trash_id": "<trash-id>"
+  },
+  "schema": "forge.cli/v1"
 }
 ```
 
 Deleted with `--permanent` (`entries` is the number of removed entries):
 
-```json
-{
-  "entries": 12,
-  "path": "/srv/app/old",
-  "permanent": true
-}
+```text
+$ forge nodes files rm node-01 /srv/app/old --permanent
+entries    12
+path       /srv/app/old
+permanent  yes
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files rm node-01 /srv/app/old --permanent
+{
+  "result": {
+    "entries": 12,
+    "path": "/srv/app/old",
+    "permanent": true
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
 - `0`: success.
-- `1`: you did not answer `yes` at the prompt.
-- `2`: no `--yes` where no prompt is possible, an invalid path, a container root without `--permanent`, or ambiguous node name.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`), an invalid path, a container root without `--permanent`, or ambiguous node name.
 - `3`: not signed in.
 - `4`: permission denied, a read-only root, or a protected path.
 - `5`: MFA needed.
@@ -1349,8 +1429,9 @@ session:
 | `trash` | Moves each path to the trash | `file.read`, `file.delete` |
 | `delete` | Deletes each path permanently | `file.read`, `file.delete` |
 
-`copy` and `move` need `--to`; `trash` and `delete` take no `--to`. `trash`
-and `delete` ask first unless you pass `--yes`. A failed path does not stop
+`copy` and `move` need `--to`; `trash` and `delete` take no `--to`. Before `trash`
+and `delete` run, the command asks you to type the node as you gave it;
+`--yes` cannot skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). A failed path does not stop
 the others, but a missing MFA step-up stops the whole batch.
 
 **Synopsis**
@@ -1369,7 +1450,6 @@ forge nodes files bulk [OPTIONS] <NODE> <ACTION> <PATHS>...
 | `--to` | path | — | for `copy`, `move` | The destination folder; each entry keeps its name | `--to /srv/archive` |
 | `--root` | string (root id) | `node` | no | The root all paths are in | `--root <root-id>` |
 | `--overwrite` | flag | off | no | Replace existing entries in `--to` | `--overwrite` |
-| `--yes` | flag | off | no | Do not ask first (`trash`, `delete`) | `--yes` |
 
 **Examples**
 
@@ -1380,8 +1460,8 @@ forge nodes files bulk node-01 move /srv/app/a.log /srv/app/b.log --to /srv/arch
 # Copy files, replacing older copies
 forge nodes files bulk node-01 copy /srv/app/a.conf /srv/app/b.conf --to /srv/backup --overwrite
 
-# Move several entries to the trash without asking
-forge nodes files bulk node-01 trash /srv/app/tmp1 /srv/app/tmp2 --yes
+# Move several entries to the trash; type `node-01` when asked
+forge nodes files bulk node-01 trash /srv/app/tmp1 /srv/app/tmp2
 ```
 
 **Output**
@@ -1391,14 +1471,16 @@ Shape from the server's schema; not captured on a live system.
 The table shows `OK`, `PATH` and `ERROR` for each path:
 
 ```text
-OK     PATH             ERROR
-true   /srv/app/a.log
-false  /srv/app/b.log   the destination already exists
+$ forge nodes files bulk node-01 move /srv/app/a.log /srv/app/b.log --to /srv/archive
+OK   PATH            ERROR
+yes  /srv/app/a.log  -
+no   /srv/app/b.log  the destination already exists
 ```
 
 With `-o json`:
 
 ```json
+$ forge -o json nodes files bulk node-01 move /srv/app/a.log /srv/app/b.log --to /srv/archive
 {
   "result": {
     "failed": 1,
@@ -1415,8 +1497,8 @@ With `-o json`:
 Exit codes:
 
 - `0`: every path succeeded.
-- `1`: at least one path failed (the results show which), or you did not answer `yes` at the prompt.
-- `2`: `--to` missing for `copy` or `move`, or given for `trash` or `delete`; an unknown action; no `--yes` where no prompt is possible; more than 500 paths; or ambiguous node name.
+- `1`: at least one path failed (the results show which), or the text you typed did not match (`cancelled`).
+- `2`: `--to` missing for `copy` or `move`, or given for `trash` or `delete`; an unknown action; `trash` or `delete` with no terminal to confirm on (`confirmation_needs_terminal`); more than 500 paths; or ambiguous node name.
 - `3`: not signed in.
 - `5`: MFA needed; the batch stopped.
 - `6`: the node or root does not exist.
@@ -1476,22 +1558,36 @@ Shape from the server's schema; not captured on a live system.
 
 `sample` holds up to 50 changed entries with their mode before and after.
 
-```json
-{
-  "changed": 2,
-  "dry_run": true,
-  "path": "/srv/app",
-  "sample": [
-    { "after": "0750", "before": "0755", "path": "/srv/app" },
-    { "after": "0750", "before": "0755", "path": "/srv/app/bin" }
-  ],
-  "skipped": 0,
-  "unchanged": 14
-}
+```text
+$ forge nodes files chmod node-01 0750 /srv/app -R --dry-run
+changed    2
+dry_run    yes
+path       /srv/app
+sample:
+  AFTER  BEFORE  PATH
+  0750   0755    /srv/app
+  0750   0755    /srv/app/bin
+skipped    0
+unchanged  14
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files chmod node-01 0750 /srv/app -R --dry-run
+{
+  "result": {
+    "changed": 2,
+    "dry_run": true,
+    "path": "/srv/app",
+    "sample": [
+      { "after": "0750", "before": "0755", "path": "/srv/app" },
+      { "after": "0750", "before": "0755", "path": "/srv/app/bin" }
+    ],
+    "skipped": 0,
+    "unchanged": 14
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1556,21 +1652,34 @@ Shape from the server's schema; not captured on a live system.
 
 `before` and `after` are `owner:group`.
 
-```json
-{
-  "changed": 1,
-  "dry_run": false,
-  "path": "/srv/app/uploads",
-  "sample": [
-    { "after": "www-data:www-data", "before": "root:root", "path": "/srv/app/uploads" }
-  ],
-  "skipped": 0,
-  "unchanged": 0
-}
+```text
+$ forge nodes files chown node-01 www-data:www-data /srv/app/uploads
+changed    1
+dry_run    no
+path       /srv/app/uploads
+sample:
+  AFTER              BEFORE     PATH
+  www-data:www-data  root:root  /srv/app/uploads
+skipped    0
+unchanged  0
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files chown node-01 www-data:www-data /srv/app/uploads
+{
+  "result": {
+    "changed": 1,
+    "dry_run": false,
+    "path": "/srv/app/uploads",
+    "sample": [
+      { "after": "www-data:www-data", "before": "root:root", "path": "/srv/app/uploads" }
+    ],
+    "skipped": 0,
+    "unchanged": 0
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1685,20 +1794,32 @@ Shape from the server's schema; not captured on a live system.
 
 `size` is the archive's size; `bytes` is the content packed.
 
-```json
-{
-  "bytes": 1048576,
-  "dest": "/srv/backup/app.tar.gz",
-  "entries": 42,
-  "size": 312480,
-  "skipped": [
-    { "path": "/srv/app/public/current", "reason": "link" }
-  ]
-}
+```text
+$ forge nodes files compress node-01 /srv/backup/app.tar.gz /srv/app/config /srv/app/public
+bytes    1048576
+dest     /srv/backup/app.tar.gz
+entries  42
+size     312480
+skipped:
+  PATH                     REASON
+  /srv/app/public/current  link
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files compress node-01 /srv/backup/app.tar.gz /srv/app/config /srv/app/public
+{
+  "result": {
+    "bytes": 1048576,
+    "dest": "/srv/backup/app.tar.gz",
+    "entries": 42,
+    "size": 312480,
+    "skipped": [
+      { "path": "/srv/app/public/current", "reason": "link" }
+    ]
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1756,19 +1877,30 @@ forge nodes files extract node-01 /release.tgz /release --root <root-id>
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "bytes": 5242880,
-  "dest": "/srv/app/site",
-  "entries": 120,
-  "skipped": [
-    { "entry": "site/latest", "reason": "link" }
-  ]
-}
+```text
+$ forge nodes files extract node-01 /srv/uploads/site.zip /srv/app/site
+bytes    5242880
+dest     /srv/app/site
+entries  120
+skipped:
+  ENTRY        REASON
+  site/latest  link
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files extract node-01 /srv/uploads/site.zip /srv/app/site
+{
+  "result": {
+    "bytes": 5242880,
+    "dest": "/srv/app/site",
+    "entries": 120,
+    "skipped": [
+      { "entry": "site/latest", "reason": "link" }
+    ]
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1823,16 +1955,26 @@ forge nodes files archive node-01 ./app.tar.gz /srv/app --format tar_gz --force
 
 Shape from the server's schema; not captured on a live system.
 
+```text
+$ forge nodes files archive node-01 ./logs.zip /var/log/nginx /var/log/dpkg.log
+bytes    524288
+entries  18
+file     ./logs.zip
+```
+
 ```json
+$ forge -o json nodes files archive node-01 ./logs.zip /var/log/nginx /var/log/dpkg.log
 {
-  "bytes": 524288,
-  "entries": 18,
-  "file": "./logs.zip"
+  "result": {
+    "bytes": 524288,
+    "entries": 18,
+    "file": "./logs.zip"
+  },
+  "schema": "forge.cli/v1"
 }
 ```
 
-`bytes` is the size of the downloaded archive. With `-o json` the same
-object is under `result`, next to `"schema": "forge.cli/v1"`.
+`bytes` is the size of the downloaded archive.
 
 Exit codes:
 
@@ -1943,15 +2085,22 @@ forge nodes files trash restore node-01 <trash-id> --overwrite
 
 Shape from the server's schema; not captured on a live system.
 
-```json
-{
-  "path": "/srv/app/old",
-  "restored": true
-}
+```text
+$ forge nodes files trash restore node-01 <trash-id>
+path      /srv/app/old
+restored  yes
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files trash restore node-01 <trash-id>
+{
+  "result": {
+    "path": "/srv/app/old",
+    "restored": true
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -1970,7 +2119,9 @@ Exit codes:
 
 Deletes one trash entry for good with `--id`, or every entry of the root's
 trash without it. Needs `file.read` and `file.delete` on the root, with an
-MFA-verified session. The command asks first unless you pass `--yes`.
+MFA-verified session. Before it runs, it asks you to type the trash id you gave in `--id`, or the node as you gave it
+when you empty the whole trash; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 :::caution
 Without `--id` the command empties the whole trash of the root. Purged
@@ -1990,16 +2141,15 @@ forge nodes files trash purge [OPTIONS] <NODE>
 | `<node>` | node id, host name or display name | — | yes | The node | `node-01` |
 | `--id` | string (trash id) | — (all entries) | no | The one entry to purge | `--id <trash-id>` |
 | `--root` | string (root id) | `node` | no | The root whose trash to purge | `--root <root-id>` |
-| `--yes` | flag | off | no | Do not ask first. Required with `--non-interactive` or without a terminal | `--yes` |
 
 **Examples**
 
 ```sh
-# Purge one entry
+# Purge one entry; type the trash id when asked
 forge nodes files trash purge node-01 --id <trash-id>
 
-# Empty the trash of an approved root without asking
-forge nodes files trash purge node-01 --root <root-id> --yes
+# Empty the trash of an approved root; type `node-01` when asked
+forge nodes files trash purge node-01 --root <root-id>
 ```
 
 **Output**
@@ -2008,20 +2158,26 @@ Shape from the server's schema; not captured on a live system.
 
 `purged` is the number of entries removed.
 
-```json
-{
-  "purged": 3
-}
+```text
+$ forge nodes files trash purge node-01 --root <root-id>
+purged  3
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files trash purge node-01 --root <root-id>
+{
+  "result": {
+    "purged": 3
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
 - `0`: success.
-- `1`: you did not answer `yes` at the prompt.
-- `2`: no `--yes` where no prompt is possible, or ambiguous node name.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`), or ambiguous node name.
 - `3`: not signed in.
 - `4`: permission denied, or a read-only root.
 - `5`: MFA needed.
@@ -2063,14 +2219,12 @@ forge -o json nodes files sftp info node-01 | jq -r '.result.fingerprint'
 
 ```text
 $ forge nodes files sftp info node-01
-{
-  "enabled": true,
-  "fingerprint": "SHA256:<host-key-fingerprint>",
-  "host": "192.0.2.10",
-  "max_hours": 168,
-  "port": 2022,
-  "protocol": "SFTP"
-}
+enabled      yes
+fingerprint  SHA256:<host-key-fingerprint>
+host         192.0.2.10
+max_hours    168
+port         2022
+protocol     SFTP
 ```
 
 ```json
@@ -2141,8 +2295,8 @@ The table shows `ID`, `NAME`, `NODE`, `STATUS`, `WRITE`, `DELETE`, `NEVER`
 
 ```text
 $ forge nodes files sftp list --status active
-ID                  NAME           NODE     STATUS  WRITE  DELETE  NEVER  ROOTS
-fg<16-hex-digits>   Vendor upload  node-01  active  true   false   false  ["<root-id>"]
+ID                 NAME           NODE     STATUS  WRITE  DELETE  NEVER  ROOTS
+fg<16-hex-digits>  Vendor upload  node-01  active  yes    no      no     <root-id>, <root-id-2>
 ```
 
 ```json
@@ -2224,34 +2378,54 @@ forge -o json nodes files sftp get node-01 <grant-id> | jq '.result.expires_at'
 
 Shape from the server's schema; not captured on a live system.
 
-```json
+```text
 $ forge nodes files sftp get node-01 fg<16-hex-digits>
-{
-  "active": true,
-  "allowed_ips": [],
-  "bandwidth_kbps": null,
-  "bytes_transferred": 1048576,
-  "created_at": 1794556400000,
-  "created_by": "user:<user-id>",
-  "delete": false,
-  "expires_at": 1794563600000,
-  "id": "fg<16-hex-digits>",
-  "last_used_at": 1794557000000,
-  "max_sessions": 1,
-  "name": "Vendor upload",
-  "never_expires": false,
-  "revoked_at": null,
-  "roots": ["<root-id>"],
-  "server_id": "<server-id>",
-  "status": "active",
-  "transfer_limit": null,
-  "workspace_id": "<workspace-id>",
-  "write": false
-}
+active             yes
+bytes_transferred  1048576
+created_at         2026-11-13 07:53:20 UTC
+created_by         user:<user-id>
+delete             no
+expires_at         2026-11-13 09:53:20 UTC
+id                 fg<16-hex-digits>
+last_used_at       2026-11-13 08:03:20 UTC
+max_sessions       1
+name               Vendor upload
+never_expires      no
+roots              <root-id>
+server_id          <server-id>
+status             active
+workspace_id       <workspace-id>
+write              no
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files sftp get node-01 fg<16-hex-digits>
+{
+  "result": {
+    "active": true,
+    "allowed_ips": [],
+    "bandwidth_kbps": null,
+    "bytes_transferred": 1048576,
+    "created_at": 1794556400000,
+    "created_by": "user:<user-id>",
+    "delete": false,
+    "expires_at": 1794563600000,
+    "id": "fg<16-hex-digits>",
+    "last_used_at": 1794557000000,
+    "max_sessions": 1,
+    "name": "Vendor upload",
+    "never_expires": false,
+    "revoked_at": null,
+    "roots": ["<root-id>"],
+    "server_id": "<server-id>",
+    "status": "active",
+    "transfer_limit": null,
+    "workspace_id": "<workspace-id>",
+    "write": false
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
@@ -2324,6 +2498,7 @@ The table output prints the connection details. A note on stderr says the
 password is shown only once.
 
 ```text
+$ forge nodes files sftp grant node-01 --name "Vendor upload" --root <root-id> --write --minutes 30
 host        192.0.2.10
 port        2022
 username    fg<16-hex-digits>
@@ -2334,6 +2509,7 @@ fingerprint SHA256:<host-key-fingerprint>
 With `-o json` you get the grant and the connection:
 
 ```json
+$ forge -o json nodes files sftp grant node-01 --name "Vendor upload" --root <root-id> --write --minutes 30
 {
   "result": {
     "connection": {
@@ -2387,7 +2563,8 @@ Exit codes:
 
 Revokes a grant. Open sessions close within seconds. The issuer can revoke
 their own grant; anyone else needs `file.admin` on the node, with an
-MFA-verified session. The command asks first unless you pass `--yes`.
+MFA-verified session. Before it runs, it asks you to type the grant id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 Revoking a grant that is already revoked changes nothing.
 
 **Synopsis**
@@ -2402,16 +2579,12 @@ forge nodes files sftp revoke [OPTIONS] <NODE> <GRANT>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node | `node-01` |
 | `<grant>` | string (grant id) | — | yes | The grant, from [`sftp list`](#forge-nodes-files-sftp-list) | `fg<16-hex-digits>` |
-| `--yes` | flag | off | no | Do not ask first. Required with `--non-interactive` or without a terminal | `--yes` |
 
 **Examples**
 
 ```sh
-# Revoke a grant (asks first)
+# Revoke a grant; type the grant id when asked
 forge nodes files sftp revoke node-01 <grant-id>
-
-# Revoke it from a script
-forge nodes files sftp revoke node-01 <grant-id> --yes
 ```
 
 **Output**
@@ -2420,36 +2593,55 @@ Shape from the server's schema; not captured on a live system.
 
 The revoked grant, with `revoked_at` set:
 
-```json
-{
-  "allowed_ips": [],
-  "bandwidth_kbps": null,
-  "bytes_transferred": 1048576,
-  "created_at": 1794556400000,
-  "created_by": "user:<user-id>",
-  "delete": false,
-  "expires_at": 1794560000000,
-  "id": "fg<16-hex-digits>",
-  "last_used_at": 1794557000000,
-  "max_sessions": 1,
-  "name": "Vendor upload",
-  "revoked_at": 1794558000000,
-  "roots": ["<root-id>"],
-  "server_id": "<server-id>",
-  "transfer_limit": null,
-  "workspace_id": "<workspace-id>",
-  "write": true
-}
+```text
+$ forge nodes files sftp revoke node-01 fg<16-hex-digits>
+bytes_transferred  1048576
+created_at         2026-11-13 07:53:20 UTC
+created_by         user:<user-id>
+delete             no
+expires_at         2026-11-13 08:53:20 UTC
+id                 fg<16-hex-digits>
+last_used_at       2026-11-13 08:03:20 UTC
+max_sessions       1
+name               Vendor upload
+revoked_at         2026-11-13 08:20:00 UTC
+roots              <root-id>
+server_id          <server-id>
+workspace_id       <workspace-id>
+write              yes
 ```
 
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
+```json
+$ forge -o json nodes files sftp revoke node-01 fg<16-hex-digits>
+{
+  "result": {
+    "allowed_ips": [],
+    "bandwidth_kbps": null,
+    "bytes_transferred": 1048576,
+    "created_at": 1794556400000,
+    "created_by": "user:<user-id>",
+    "delete": false,
+    "expires_at": 1794560000000,
+    "id": "fg<16-hex-digits>",
+    "last_used_at": 1794557000000,
+    "max_sessions": 1,
+    "name": "Vendor upload",
+    "revoked_at": 1794558000000,
+    "roots": ["<root-id>"],
+    "server_id": "<server-id>",
+    "transfer_limit": null,
+    "workspace_id": "<workspace-id>",
+    "write": true
+  },
+  "schema": "forge.cli/v1"
+}
+```
 
 Exit codes:
 
 - `0`: success.
-- `1`: you did not answer `yes` at the prompt.
-- `2`: no `--yes` where no prompt is possible, or ambiguous node name.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`), or ambiguous node name.
 - `3`: not signed in.
 - `4`: the grant is someone else's and you lack `file.admin`.
 - `5`: MFA needed.
@@ -2516,34 +2708,25 @@ Shape from the server's schema; not captured on a live system.
 
 The changed grant:
 
-```json
+```text
 $ forge nodes files sftp update node-01 fg<16-hex-digits> --write false --minutes 120
-{
-  "active": true,
-  "allowed_ips": [],
-  "bandwidth_kbps": null,
-  "bytes_transferred": 1048576,
-  "created_at": 1794556400000,
-  "created_by": "user:<user-id>",
-  "delete": false,
-  "expires_at": 1794563600000,
-  "id": "fg<16-hex-digits>",
-  "last_used_at": 1794557000000,
-  "max_sessions": 1,
-  "name": "Vendor upload",
-  "never_expires": false,
-  "revoked_at": null,
-  "roots": ["<root-id>"],
-  "server_id": "<server-id>",
-  "status": "active",
-  "transfer_limit": null,
-  "workspace_id": "<workspace-id>",
-  "write": false
-}
+active             yes
+bytes_transferred  1048576
+created_at         2026-11-13 07:53:20 UTC
+created_by         user:<user-id>
+delete             no
+expires_at         2026-11-13 09:53:20 UTC
+id                 fg<16-hex-digits>
+last_used_at       2026-11-13 08:03:20 UTC
+max_sessions       1
+name               Vendor upload
+never_expires      no
+roots              <root-id>
+server_id          <server-id>
+status             active
+workspace_id       <workspace-id>
+write              no
 ```
-
-With `-o json` the same object is under `result`, next to
-`"schema": "forge.cli/v1"`.
 
 Exit codes:
 

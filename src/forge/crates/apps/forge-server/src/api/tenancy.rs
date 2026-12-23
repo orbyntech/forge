@@ -38,11 +38,11 @@ pub async fn current_workspace(
     caller: Caller,
     Ws(ws): Ws,
 ) -> ApiResult<Json<Workspace>> {
-    // `Action::View` on the workspace, or any role inside it: a person with
-    // a role on one cluster or environment must be able to load the console.
-    // The record holds only the workspace's id and name.
-    let member =
-        forge_identity::console_access::is_member(&state.store, &state.store, caller.session.user.id, ws).await?;
+    // `Action::View` on the workspace, or any role or profile inside it: the
+    // console and the CLI's deployment check (a CI token on one service) need
+    // it. The record holds only the workspace's id and name.
+    let (user, now) = (caller.session.user.id, state.clock.now());
+    let member = forge_identity::console_access::reads_workspace(&state.store, user, ws, now).await?;
 
     if !member {
         caller.authorize(Action::View, workspace_ref(ws)).await?;
@@ -246,8 +246,8 @@ pub async fn rename_environment(
     Ok(Json(e))
 }
 
-/// `DELETE /environments/{id}`: remove an empty environment (409 while
-/// services or stacks are still in it).
+/// `DELETE /environments/{id}`: remove an empty environment (409 while it is
+/// protected, or while services or stacks are still in it).
 pub async fn delete_environment(
     State(state): State<TenancyState>,
     caller: Caller,
@@ -256,6 +256,13 @@ pub async fn delete_environment(
     let target = EntityRef::new(EntityKind::Environment, id);
     caller.authorize(Action::WorkspaceManage, target.clone()).await?;
     let e = state.store.get_environment(id).await?;
+
+    // Lifting the protection needs MFA (`PATCH /environments/{id}`), so a
+    // protected environment is never deleted directly.
+    if e.protected {
+        return Err(ApiError::conflict("this environment is protected: lift the protection first"));
+    }
+
     let apps = state.store.list_services(Some(id)).await?.len();
     let stacks = state.store.list_stacks(Some(id)).await?.len();
     if apps + stacks > 0 {
@@ -436,16 +443,9 @@ pub async fn create_binding(
 
     let user = match (req.user_id, req.email.as_deref()) {
         (Some(id), _) => state.store.get_user(id).await?,
-        (None, Some(login)) => {
-            let login = login.trim();
-            let found = if login.contains('@') {
-                state.store.find_user_by_email(login).await?
-            } else {
-                state.store.find_user_by_username(login).await?
-            };
-
-            found.ok_or_else(|| ApiError::not_found("no user with that username or email"))?
-        }
+        (None, Some(login)) => forge_identity::accounts::find_by_login(&state.store, login)
+            .await?
+            .ok_or_else(|| ApiError::not_found("no user with that username or email"))?,
         _ => return Err(ApiError::bad_request("user_id, username or email required")),
     };
 

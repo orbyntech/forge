@@ -1,13 +1,20 @@
 ---
 title: Configure health checks
-description: Add startup, readiness and liveness checks to a service in the console, as a form or as YAML.
+description: Add startup, readiness and liveness checks to a service in the console, as a form or as YAML, and read or change them with the forge CLI.
 sidebar:
   order: 30
 ---
 
 This guide shows you how to add health checks to a service, test them,
-and save them. For what the three kinds of check mean, see
+and save them, and how to read and change them from the command line. For
+what the three kinds of check mean, see
 [Health checks](/docs/concepts/health-checks/).
+
+Forge's default checks only know that a process or container runs. Your own
+checks tell Forge whether the service actually answers: a **startup** check
+gives a slow service time to boot, **readiness** decides whether it should
+get traffic, and **liveness** reports a service that hangs. The service's
+status on every page, the alerts and the rollouts all read these results.
 
 ## Before you begin
 
@@ -48,8 +55,9 @@ and save them. For what the three kinds of check mean, see
 
 ## Steps
 
-1. Open **Services**, select the service, and open the
-   **Health Checks** tab.
+1. Go to **Workloads → Services**, select the service, and open the
+   **Health** tab. Checks belong to the service, not to a node: every node
+   the service runs on gets the same checks.
 2. The **Checks** panel draws the lifecycle as three stages, **Startup**,
    **Readiness** and **Liveness**, side by side (stacked on a narrow
    window). Each stage says what it does, lists its checks and ends with
@@ -60,12 +68,18 @@ and save them. For what the three kinds of check mean, see
    opens under the stages. Forge's built-in checks appear in dashed outline,
    tagged **Built-in** (**Replaced** once your readiness checks replace it);
    the **Default checks** switch under the panel header turns them off.
+   Keep them on unless your own checks cover the same ground.
+
+   ![The Health tab's Checks panel with the Startup, Readiness and Liveness stages, the built-in default check and an HTTP readiness check open for editing](../../../assets/screenshots/health-checks-checks-panel.webp)
 3. Fill in the check:
    - Give it a **Name** (lowercase letters, digits and dashes).
    - For HTTP, set the **Port** and **Path**. Leave **Host** empty to probe
-     the service itself.
+     the service itself. Point it at an endpoint that checks what the
+     service needs, such as its database, not only that the web server
+     answers.
    - Set the timing: **Period**, **Timeout** (shorter than the period),
-     **Failure threshold** and, for readiness, **Success threshold**.
+     **Failure threshold** and, for readiness, **Success threshold**. A
+     threshold above `1` keeps one slow answer from flapping the status.
    - For a command, give the program and its arguments. On a native
      service a relative path such as `./check.sh` starts from the
      service's folder. For a shell script, choose `sh` or `bash`; in a
@@ -90,6 +104,8 @@ and save them. For what the three kinds of check mean, see
    **Review and save**, check the list of changes, and confirm. Forge sends
    the saved checks to the service's nodes at once. You don't need to
    deploy again.
+
+   ![The Review and save dialog listing the changed checks before they are saved](../../../assets/screenshots/health-checks-review-save.webp)
 
 :::caution
 A host other than the service needs **Allow probing this host**. Cloud
@@ -127,6 +143,54 @@ timeout, because Docker allows a timeout as long as the interval and Forge
 doesn't.
 :::
 
+## Read and change checks with the CLI
+
+1. **List the checks.** `forge services health` prints one line per check,
+   your own first, then Forge's default checks (named `default`). The
+   summary is cut at 60 characters in the table:
+
+   ```sh
+   forge services health web --environment shop-prod
+   ```
+
+   ```text
+   PURPOSE    NAME     ENABLED  SUMMARY
+   readiness  ready    yes      Check GET http://the workload:8080/healthz every 10 s (time…
+   liveness   beat     yes      Run a sh script as the app's account every 15 s (timeout 3 …
+   liveness   default  yes      container running, plus its image HEALTHCHECK if it has one…
+   ```
+
+2. **Read the full summaries.**
+
+   ```sh
+   forge -o json services health web --environment shop-prod \
+     | jq -r '.result.summaries[] | "\(.purpose) \(.name): \(.summary)"'
+   ```
+
+   ```text
+   readiness ready: Check GET http://the workload:8080/healthz every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 1 success.
+   ```
+
+   With `-o json`, `.result.policy` is the saved policy and
+   `.result.instances` the latest result per node.
+
+3. **Change the policy from a script.** There is no typed command; use
+   [`forge api request`](/docs/reference/cli/api/#forge-api-request) with
+   the policy as JSON. Send `expected_updated_at` from the version you read,
+   so you never overwrite someone else's change:
+
+   ```sh
+   SVC=$(forge -o json services show web --environment shop-prod | jq -r .result.id)
+   forge -o json api request GET "/api/v1/services/$SVC/health" \
+     | jq '{policy: .result.policy, expected_updated_at: .result.updated_at}' > health.json
+   # edit health.json; the fields are in the health policy reference
+   forge api request PUT "/api/v1/services/$SVC/health" --body @health.json --yes
+   ```
+
+   The fields are the same as the YAML view; see the
+   [Health policy reference](/docs/reference/health-policy/). Command and
+   shell checks need `health.command` and an MFA-verified session.
+
 ## Verify
 
 - The status line at the top of the tab shows the overall state, how many
@@ -148,10 +212,28 @@ doesn't.
 - The footer of the **Checks** panel reads **Saved** with the time of the
   last change.
 - `forge services health <service>` lists the same checks with their summaries.
-- **Audit** shows an `service.health.update` entry with each check's
-  name, type and target. For a check with a vault header, it also shows an
+- **Observe → Audit log** shows a `service.health.update` entry with each check's
+  name, type and target. For a check with a vault header, it also shows a
   `service.health.secret_use` entry per node, with the node as the
   actor and the person who saved the policy as `on_behalf_of`.
+
+## Common mistakes
+
+- **A timeout as long as the period.** **Timeout** must be shorter than
+  **Period**; Forge refuses to save otherwise.
+- **Probing a path that redirects.** Checks do not follow redirects, so a
+  `301` to `/login` fails. Probe the final path.
+- **Readiness that checks too much.** If readiness fails whenever a shared
+  dependency blinks, every instance leaves traffic at once. Check what this
+  instance needs.
+- **A startup budget that is too short.** Period × failure threshold is the
+  time a slow service has to boot. Raise **Failure threshold** on the
+  startup check rather than the period.
+- **Command checks on a node that cannot run them.** Native command checks
+  need Landlock ABI 3 and cgroup v2; check the node first (see
+  [Before you begin](#before-you-begin)), or use an HTTP or TCP check.
+- **A secret in a shell script.** Put credentials in a vault header, never
+  in the script.
 
 ## Troubleshooting
 
@@ -161,7 +243,7 @@ doesn't.
 | --- | --- | --- |
 | **Review and save** is disabled with "You can view these checks but not change them" | You lack `health.configure` | Ask for a role that can deploy in the environment |
 | "Command and shell checks need the health.command permission" | You lack `health.command`, or your session isn't MFA-verified | Verify with your code or passkey, or ask for the role |
-| "the service changed since you opened it" | Someone saved the service after you opened the tab | Choose **Reload latest**, or keep your draft and save again |
+| "the service changed since you opened it" | Someone saved the service after you opened the tab, or `expected_updated_at` is out of date | Choose **Reload latest**, or keep your draft and save again. From the CLI, read the policy again and resend |
 | "another node of the fleet can't be probed from here" | The host is a node's name, `.local` name or fabric address | Probe the service on that node instead |
 | "credentials must be a vault secret" | A credential header has a plain value | Store it in the **Vault** and use `vault:<id>` |
 | "a vault secret is sent to another host only over HTTPS with certificate verification", on the scheme or on certificate verification | The check has a vault header and a **Host** other than the service, and it uses plain HTTP or has certificate verification off | Choose HTTPS and turn certificate verification on, or probe the service itself |

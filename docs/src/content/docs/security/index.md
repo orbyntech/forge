@@ -56,8 +56,20 @@ it is off by default. Different installations have different risks:
 
 You choose at install time with `install.sh --mfa required` or
 `--mfa off` (the default on a new install; an upgrade keeps the current
-setting). Later, `forge-server mfa on` or `forge-server mfa off` changes
-`[security] require_mfa` in `forge.toml`, and a restart applies it. See
+setting). Later, change it in either of two ways:
+
+- **In the console:** a platform admin turns **MFA on this server** on or off
+  in **Settings** → **Sign-in & MFA policy**. It applies at once, without a
+  restart, and overrides `forge.toml` while it is set. Turning it on is
+  refused until you have an authenticator app or passkey of your own, so you
+  cannot lock yourself out. Each change is audited as
+  `server.mfa_required.update`.
+- **On the server host:** `forge-server mfa on` or `forge-server mfa off`
+  changes `[security] require_mfa` in `forge.toml` and clears the console
+  setting; a restart applies both. This is the way back in when nobody can
+  pass the MFA check in the console.
+
+See
 [Run Forge in production](/docs/guides/production-setup/#2-require-mfa-for-guarded-actions)
 and the [CLI reference](/docs/reference/cli/).
 
@@ -75,8 +87,8 @@ When MFA is not required:
   "each user's choice: protects their sign-in, not required for actions".
 - The server logs an `MFA policy` info line at every start.
 
-Each start that runs with a different setting than the last one writes
-`config.mfa` to the audit log, with `old` and `new` (`required` or `off`) and
+Each start that runs with a different `forge.toml` or environment setting
+than the last one writes `config.mfa` to the audit log, with `old` and `new` (`required` or `off`) and
 actor `system:forge`. You can see who could act without MFA, and since when.
 
 ## Sign-in protection
@@ -126,6 +138,7 @@ characters), login throttling, the login challenge and the image CAPTCHA.
 :::caution
 Sensitive actions run as root on your nodes. Without MFA, one stolen password
 gives an attacker root on every node that user can reach. Leave MFA to
-each user only where you accept that risk, and run `forge-server mfa on` on
-any Forge that clients or production systems depend on.
+each user only where you accept that risk, and require MFA (in the console or
+with `forge-server mfa on`) on any Forge that clients or production systems
+depend on.
 :::

@@ -7,10 +7,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::Api;
-use crate::error::{CliError, Result};
+use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Format};
-use crate::support::confirm;
 use crate::support::resolve::response_id;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::lookup::*;
@@ -77,6 +77,12 @@ pub enum EnvironmentsCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Delete an empty environment. The server refuses while services or
+    /// stacks are still in it. Asks you to type the environment's name.
+    Delete {
+        /// The environment (id or name).
+        environment: String,
+    },
     /// Move an environment to another cluster.
     Move {
         environment: String,
@@ -94,6 +100,20 @@ fn update_body(change: UpdateEnvironment) -> Result<Value> {
     }
 
     Ok(serde_json::to_value(change)?)
+}
+
+/// A `409` from deleting an environment, with what to do about it.
+fn still_in_use(err: CliError, name: &str) -> CliError {
+    if err.exit != Exit::Conflict {
+        return err;
+    }
+
+    let message = format!(
+        "{}; see them with `forge services list --environment {name}` and `forge stacks list --environment {name}`",
+        err.message
+    );
+
+    CliError { message, ..err }
 }
 
 /// The environment `needle` names (id or name).
@@ -250,6 +270,18 @@ pub async fn environments(g: &Global, cmd: EnvironmentsCmd) -> Result<()> {
             let v = api.call(Method::POST, &path, None).await?;
             print_jobs(g.output, &v)
         }
+        EnvironmentsCmd::Delete { environment: env } => {
+            let e = environment(&mut api, &env).await?;
+            let id = id_of(&e);
+            let name = e["name"].as_str().unwrap_or(&env);
+            let what = format!("Delete environment {name} on {}?", t.server);
+            confirm_delete(g, &DeletePrompt { what: &what, expected: name, yes: false })?;
+            api.call(Method::DELETE, &format!("/api/v1/environments/{}", enc(&id)), None)
+                .await
+                .map_err(|err| still_in_use(err, name))?;
+            out::result(g.output, &json!({ "deleted": id, "name": name }), None);
+            Ok(())
+        }
         EnvironmentsCmd::Move { environment, cluster, yes } => {
             let ns =
                 id_of(&resolve(&mut api, "/api/v1/environments", "", &["name"], "environment", &environment).await?);
@@ -296,6 +328,27 @@ mod tests {
 
         assert_eq!(update_body(body).ok(), Some(json!({ "protected": true })));
         assert_eq!(update_body(UpdateEnvironment::default()).map_err(|e| e.exit).err(), Some(Exit::Usage));
+    }
+
+    #[test]
+    fn delete_takes_the_environment_and_no_yes() {
+        let EnvironmentsCmd::Delete { environment } = parse(&["forge", "environments", "delete", "shop-prod"]) else {
+            panic!("delete")
+        };
+
+        assert_eq!(environment, "shop-prod");
+        assert!(Cli::try_parse_from(["forge", "environments", "delete", "shop-prod", "--yes"]).is_err());
+    }
+
+    #[test]
+    fn a_conflict_on_delete_says_where_to_look() {
+        let err = still_in_use(CliError::new(Exit::Conflict, "remove this environment's 2 service(s) first"), "uat");
+
+        assert_eq!(err.exit, Exit::Conflict);
+        assert!(err.message.contains("forge services list --environment uat"), "{}", err.message);
+
+        let other = still_in_use(CliError::new(Exit::Denied, "no"), "uat");
+        assert_eq!(other.message, "no");
     }
 
     #[test]

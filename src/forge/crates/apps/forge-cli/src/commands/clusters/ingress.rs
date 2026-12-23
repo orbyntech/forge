@@ -10,9 +10,9 @@ use serde_json::{Map, Value, json};
 
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
-use crate::support::confirm;
 use crate::support::input::{check_body, read_json};
 use crate::support::lookup::{cluster_id, node_id};
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 /// How the edges of a cluster share the traffic.
@@ -82,8 +82,8 @@ pub enum IngressCmd {
     Remove {
         /// The cluster (id, name or abbreviation).
         cluster: String,
-        /// Do not ask first (required with --non-interactive).
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -401,15 +401,12 @@ pub async fn run(g: &Global, cmd: IngressCmd) -> Result<()> {
             let id = cluster_id(&mut api, &cluster).await?;
             let profile = api.get(&format!("/api/v1/clusters/{id}/profile")).await?;
             let names = member_names(&profile);
-            confirm(
-                g,
-                yes,
-                &format!(
-                    "Remove the ingress configuration of cluster {cluster} from {} ({})? Sites served there stop answering.",
-                    edge_list(&profile, &names),
-                    t.server
-                ),
-            )?;
+            let what = format!(
+                "Remove the ingress configuration of cluster {cluster} from {} ({})? Sites served there stop answering.",
+                edge_list(&profile, &names),
+                t.server
+            );
+            confirm_delete(g, &DeletePrompt { what: &what, expected: &cluster, yes })?;
             let v = api.post(&format!("/api/v1/clusters/{id}/profile/remove"), &json!({})).await?;
             edges_result(g, "removal", &cluster, &v, &names)
         }

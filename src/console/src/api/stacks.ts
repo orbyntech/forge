@@ -7,6 +7,7 @@ import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
 import type { Job } from "./types";
 import { keys } from "./keys";
+import { principalRef } from "./principals";
 
 const enc = encodeURIComponent;
 
@@ -50,9 +51,12 @@ export interface ServiceState {
   status: string;
   image: string;
   exit_code: number | null;
+  /** Readable ports from the last `compose ps`: `0.0.0.0:8080→80/tcp, 9000/tcp (not published)`. */
   ports: string;
   /** Address on the cluster container network; absent when not attached or on older servers. */
   mesh_ip?: string;
+  /** When the running container started (epoch ms); absent on older agents or when it is not running. */
+  started_at?: number;
 }
 
 export interface StackNode {
@@ -207,6 +211,38 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const strs = (v: unknown): string[] =>
   arr(v).filter((x): x is string => typeof x === "string");
 
+/**
+ * Compose's `Publishers` (`[{URL, TargetPort, PublishedPort, Protocol}]`) as
+ * one readable line: `0.0.0.0:8080→80/tcp`, and `80/tcp (not published)` for
+ * a port that is only exposed. The IPv6 twin of an IPv4 binding is folded in.
+ * A string is kept; anything else falls back to [`flat`].
+ */
+export function portsText(v: unknown): string {
+  if (!Array.isArray(v)) return flat(v);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const p of v) {
+    if (typeof p === "string") {
+      if (!seen.has(p)) out.push(p);
+      seen.add(p);
+      continue;
+    }
+    if (!isObj(p)) continue;
+    const target = n(p.TargetPort);
+    const published = n(p.PublishedPort);
+    const proto = typeof p.Protocol === "string" && p.Protocol ? p.Protocol : "tcp";
+    if (!target && !published) continue;
+    const url = typeof p.URL === "string" ? p.URL : "";
+    const any = url === "::" || url === "0.0.0.0";
+    const host = !url ? "" : any ? "0.0.0.0:" : `${url.includes(":") ? `[${url}]` : url}:`;
+    const line = published ? `${host}${published}→${target}/${proto}` : `${target}/${proto} (not published)`;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    out.push(line);
+  }
+  return out.join(", ");
+}
+
 /** A compose value (string, list or map) as one readable line. */
 export function flat(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -218,14 +254,6 @@ export function flat(v: unknown): string {
   } catch {
     return "";
   }
-}
-
-/** A principal (`{type, id}`, a string, or missing) as a short label. */
-function principal(v: unknown): string {
-  if (typeof v === "string") return v;
-  if (isObj(v))
-    return [s(v.type), s(v.id).slice(0, 8)].filter(Boolean).join(":");
-  return "";
 }
 
 export function normStack(v: unknown): Stack | null {
@@ -241,7 +269,7 @@ export function normStack(v: unknown): Stack | null {
     revision: n(v.revision),
     deployed_revision: n(v.deployed_revision),
     env_keys: strs(v.env_keys),
-    created_by: principal(v.created_by),
+    created_by: principalRef(v.created_by),
     created_at: n(v.created_at),
     updated_at: n(v.updated_at),
   };
@@ -259,8 +287,9 @@ function normState(v: unknown): ServiceState[] {
         status: s(x.status),
         image: s(x.image),
         exit_code: typeof x.exit_code === "number" ? x.exit_code : null,
-        ports: flat(x.ports),
+        ports: portsText(x.ports),
         mesh_ip: typeof x.mesh_ip === "string" && x.mesh_ip ? x.mesh_ip : undefined,
+        started_at: typeof x.started_at === "number" && x.started_at > 0 ? x.started_at : undefined,
       },
     ];
   });
@@ -393,7 +422,7 @@ function normRevision(v: unknown): StackRevision | null {
     revision: v.revision,
     sha256: s(v.sha256),
     note: typeof v.note === "string" && v.note ? v.note : null,
-    author: principal(v.author),
+    author: principalRef(v.author),
     created_at: n(v.created_at),
     content: typeof v.content === "string" ? v.content : undefined,
   };

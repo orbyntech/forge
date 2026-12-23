@@ -9,8 +9,8 @@ use serde_json::Value;
 use crate::Global;
 use crate::error::{CliError, Exit, Result};
 use crate::out::Col;
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{connect, target};
 
 use crate::support::container::{by_name, read_secret, show};
@@ -48,8 +48,40 @@ pub struct RegistryFlags {
     /// Read the password or token from stdin (never from a flag).
     #[arg(long)]
     pub secret_stdin: bool,
-    /// Images may be pushed to it.
+    /// Images may be pushed to it; `--allow-push` alone means true, left out means false.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
+    pub allow_push: Option<bool>,
+}
+
+/// What `forge registries update` changes. A flag left out keeps the
+/// registry's current value (the API replaces every field, so the CLI fills
+/// them in from the registry first).
+#[derive(Args, Debug)]
+pub struct RegistryChanges {
+    #[arg(long, value_enum)]
+    pub kind: Option<RegistryKind>,
+    /// `host[:port]`, e.g. `ghcr.io`.
     #[arg(long)]
+    pub host: Option<String>,
+    #[arg(long)]
+    pub username: Option<String>,
+    /// Read a new password or token from stdin (never from a flag).
+    #[arg(long)]
+    pub secret_stdin: bool,
+    /// Images may be pushed to it; `--allow-push` alone means true,
+    /// `--allow-push false` turns pushing off.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
+    pub allow_push: Option<bool>,
+}
+
+/// The fields of a registry `forge registries update` keeps when their flag
+/// is left out (from `GET /api/v1/registries`).
+#[derive(Debug, Deserialize)]
+pub(super) struct CurrentRegistry {
+    pub name: String,
+    pub kind: forge_core::registries::RegistryKind,
+    pub host: String,
+    pub username: String,
     pub allow_push: bool,
 }
 
@@ -63,13 +95,15 @@ pub enum RegistriesCmd {
         #[command(flatten)]
         flags: RegistryFlags,
     },
-    /// Replace a registry's settings; without `--secret-stdin` the stored
-    /// secret stays (only while host, kind and user name stay the same).
+    /// Change a registry's settings; a flag left out keeps its current value,
+    /// and without `--secret-stdin` the stored secret stays (only while host,
+    /// kind and user name stay the same).
     Update {
         registry: String,
-        name: String,
+        /// A new name; left out keeps the current one.
+        name: Option<String>,
         #[command(flatten)]
-        flags: RegistryFlags,
+        changes: RegistryChanges,
     },
     /// Sign in to a registry from the server with its stored credentials (the secret never leaves the server).
     Test {
@@ -79,7 +113,8 @@ pub enum RegistriesCmd {
     /// Remove a registry and its stored credentials.
     Remove {
         registry: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -99,8 +134,39 @@ const REGISTRY_COLS: &[Col] = &[
 /// `secret` is what `--secret-stdin` read.
 pub(super) fn registry_body(name: String, f: RegistryFlags, secret: Option<String>) -> Result<Value> {
     let RegistryFlags { kind, host, username, secret_stdin: _, allow_push } = f;
+    let allow_push = allow_push.unwrap_or(false);
 
     Ok(serde_json::to_value(RegistryBody { name, kind: kind.into(), host, username, secret, allow_push })?)
+}
+
+/// The body of `PUT /api/v1/registries/{id}`: `current` with the changes
+/// the caller asked for; `secret` is what `--secret-stdin` read.
+pub(super) fn update_body(
+    current: CurrentRegistry,
+    name: Option<String>,
+    c: RegistryChanges,
+    secret: Option<String>,
+) -> Result<Value> {
+    let RegistryChanges { kind, host, username, secret_stdin: _, allow_push } = c;
+    let body = RegistryBody {
+        name: name.unwrap_or(current.name),
+        kind: kind.map_or(current.kind, Into::into),
+        host: host.unwrap_or(current.host),
+        username: username.unwrap_or(current.username),
+        secret,
+        allow_push: allow_push.unwrap_or(current.allow_push),
+    };
+
+    Ok(serde_json::to_value(body)?)
+}
+
+/// The registry `id` as `GET /api/v1/registries` lists it.
+pub(super) fn find_current(all: &Value, id: &str) -> Result<CurrentRegistry> {
+    let Some(found) = all.as_array().into_iter().flatten().find(|r| r["id"] == id) else {
+        return Err(CliError::usage(format!("no registry with id `{id}`")).with_code("not_found"));
+    };
+
+    Ok(CurrentRegistry::deserialize(found)?)
 }
 
 /// What [`check_outcome`] reads of `POST /api/v1/registries/{id}/test`.
@@ -144,9 +210,11 @@ pub async fn registries(g: &Global, cmd: RegistriesCmd) -> Result<()> {
             let b = body(name, flags)?;
             show(g, &api.post(PATH, &b).await?, None)
         }
-        RegistriesCmd::Update { registry, name, flags } => {
+        RegistriesCmd::Update { registry, name, changes } => {
             let id = by_name(&mut api, PATH, "registry", &registry).await?;
-            let b = body(name, flags)?;
+            let current = find_current(&api.get(PATH).await?, &id)?;
+            let secret = read_secret(changes.secret_stdin)?;
+            let b = update_body(current, name, changes, secret)?;
             show(g, &api.call(Method::PUT, &format!("{PATH}/{}", enc(&id)), Some(&b)).await?, None)
         }
         RegistriesCmd::Test { registry } => {
@@ -159,7 +227,14 @@ pub async fn registries(g: &Global, cmd: RegistriesCmd) -> Result<()> {
         }
         RegistriesCmd::Remove { registry, yes } => {
             let id = by_name(&mut api, PATH, "registry", &registry).await?;
-            confirm(g, yes, &format!("Remove registry {registry} and its stored credentials?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Remove registry {registry} and its stored credentials?"),
+                    expected: &registry,
+                    yes,
+                },
+            )?;
             api.call(Method::DELETE, &format!("{PATH}/{}", enc(&id)), None).await?;
             Ok(())
         }

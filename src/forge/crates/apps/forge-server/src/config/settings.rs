@@ -296,7 +296,7 @@ impl Default for RateLimitSettings {
 impl Default for SecuritySettings {
     fn default() -> Self {
         Self {
-            require_mfa: false,
+            require_mfa: forge_identity::mfa_config::DEFAULT_REQUIRED,
             login_challenge: true,
             captcha_after_failures: 2,
             refresh_token_days: 30,

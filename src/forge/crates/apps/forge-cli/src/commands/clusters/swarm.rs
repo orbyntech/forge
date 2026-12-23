@@ -14,7 +14,7 @@ use crate::Global;
 use crate::error::{CliError, Result};
 use crate::support::lookup::{cluster_id, enc, node_id};
 use crate::support::resolve::response_id;
-use crate::support::{confirm, wait_jobs};
+use crate::support::{DeletePrompt, confirm, confirm_delete, wait_jobs};
 use crate::{connect, target};
 
 use crate::support::container::{WaitFlags, job_or_wait, pairs, show};
@@ -68,7 +68,8 @@ pub enum ClusterSwarmCmd {
         /// Leave even when the node is unreachable or the last manager.
         #[arg(long)]
         force: bool,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
         #[command(flatten)]
         wait: WaitFlags,
@@ -131,7 +132,10 @@ pub async fn cluster_swarm(g: &Global, cmd: ClusterSwarmCmd) -> Result<()> {
         ClusterSwarmCmd::Leave { cluster, node, force, yes, wait } => {
             let id = cluster_id(&mut api, &cluster).await?;
             let server = node_id(&mut api, &node).await?;
-            confirm(g, yes, &format!("Remove {node} from the swarm of {cluster}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Remove {node} from the swarm of {cluster}?"), expected: &node, yes },
+            )?;
             let path = format!("{}/members/{}?force={force}", base(&id), enc(&server));
             let v = api.call(Method::DELETE, &path, None).await?;
             job_or_wait(g, &mut api, v, wait).await

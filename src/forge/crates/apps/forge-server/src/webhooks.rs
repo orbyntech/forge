@@ -1,13 +1,14 @@
 //! Deploy webhooks (D-159): creation, rotation, signature checks and rate
 //! limits. The URL token is shown once and stored as its SHA-256; the
 //! signing secret is shown once and stored sealed. A delivery runs as the
-//! webhook's creator (see `api::hooks`), never with more rights.
+//! webhook's creator, or as the service account it names (`run_as`; see
+//! `api::hooks`), never with more rights.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use forge_core::webhooks::{Signature, Webhook, WebhookRepository, WebhookTarget, tag_ok};
-use forge_core::{Clock, DomainError, DomainResult, Principal, WebhookId, WorkspaceId};
+use forge_core::{Clock, DomainError, DomainResult, Principal, UserId, WebhookId, WorkspaceId};
 use forge_secrets::Envelope;
 use forge_secrets::crypto::{constant_time_eq, random_token, sha256_hex};
 
@@ -40,6 +41,9 @@ pub struct WebhookInput {
     pub signature: Signature,
     pub tag_pattern: Option<String>,
     pub enabled: bool,
+    /// The service account deliveries run as (already checked by the
+    /// caller); `None`: the creator.
+    pub run_as: Option<UserId>,
 }
 
 /// What only the creator sees, once.
@@ -176,6 +180,7 @@ impl WebhookService {
             tag_pattern: input.tag_pattern,
             enabled: input.enabled,
             created_by: by.clone(),
+            run_as: input.run_as,
             created_at: now,
             updated_at: now,
             last_delivery_at: None,
@@ -201,8 +206,8 @@ impl WebhookService {
         Ok(Minted { webhook: w, token, secret })
     }
 
-    /// Changes name, tag pattern and enabled; the target and the signature
-    /// kind stay (create a new webhook for another).
+    /// Changes name, tag pattern, enabled and who deliveries run as; the
+    /// target and the signature kind stay (create a new webhook for another).
     /// The webhook then acts as `by`: whoever changes what it may deploy
     /// answers for it.
     pub async fn update(&self, id: WebhookId, by: &Principal, input: WebhookInput) -> DomainResult<Webhook> {
@@ -217,6 +222,7 @@ impl WebhookService {
         w.name = input.name.trim().to_owned();
         w.tag_pattern = input.tag_pattern;
         w.enabled = input.enabled;
+        w.run_as = input.run_as;
         w.updated_at = self.clock.now();
         self.repo.update_webhook(&w).await?;
 
@@ -503,6 +509,7 @@ mod tests {
                 signature,
                 tag_pattern: Some("v*".into()),
                 enabled: true,
+                run_as: None,
             };
             let minted = svc.create(ws.id, &Principal::User(UserId::new()), input).await.unwrap();
 

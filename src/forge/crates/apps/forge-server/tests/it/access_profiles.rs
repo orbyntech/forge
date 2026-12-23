@@ -178,6 +178,14 @@ async fn service_accounts_use_tokens_only_and_get_access_only_by_assignment() {
     let (_, again) = admin.post("/api/v1/service-accounts", json!({ "name": "ci-deploy" })).await;
     assert!(again.to_string().contains("exists"), "{again}");
 
+    // The account list marks it, so the console says it signs in with tokens.
+    let (_, users) = admin.get("/api/v1/users").await;
+    let kind = |field: &str, name: &str| {
+        users.as_array().unwrap().iter().find(|u| u[field] == name).map(|u| u["kind"].clone())
+    };
+    assert_eq!(kind("username", "svc-ci-deploy"), Some(json!("service")), "{users}");
+    assert_eq!(kind("email", ADMIN_EMAIL), Some(json!("person")), "{users}");
+
     // No interactive sign-in: no password, passkey or SSO.
     let (s, _) =
         Client::anonymous(&h.base).post("/api/v1/auth/login", login_body(&h.base, "svc-ci-deploy", "").await).await;

@@ -63,8 +63,12 @@ and everything inside it. A binding's scope is one of `platform:root`,
 | `operator` | Workspace / cluster / environment | Enroll and manage servers, run and cancel jobs, invoke plugins, approve waiting deployments |
 | `developer` | Environment | View, create jobs, deploy services, invoke plugins |
 | `dba` | Environment | View, create jobs, database administration (Phase 5) |
-| `auditor` | Platform / workspace | View and read the audit log |
-| `customer` | Tenant / environment | View only |
+| `auditor` | Platform / workspace | View and read the audit log. At workspace scope, only that workspace's entries |
+| `customer` (shown as **Viewer**) | Tenant / environment | View only |
+
+The console and these docs call the read-only role **Viewer**. Its id stays
+`customer` in role bindings, the API and Cedar; the CLI and the API also
+accept `viewer` wherever you name a role, and store it as `customer`.
 
 ## Access profiles
 
@@ -93,6 +97,12 @@ under it. That is an **assignment**. The console calls a profile a
 - **Several assignments add up.** Access is the union of a person's roles,
   their own assignments and the assignments of every group they are in; the
   guardrails (MFA) still apply on top. There are no "deny" profiles.
+- **An assignment counts like a role binding** for what you can open. A
+  person whose only access is a profile on one cluster may open the lists
+  any member of the workspace may open (clusters, sites, certificates, the
+  service port catalogue), each showing only the rows they may view. The
+  console shows the sections whose actions the profile holds (a profile with
+  `terminal.open` shows **Terminal**), and none it does not.
 - **Ending access.** Removing an assignment or archiving a profile ends
   access at once. An assignment with an expiry stops granting the moment it
   expires; Forge removes the record within 30 seconds.

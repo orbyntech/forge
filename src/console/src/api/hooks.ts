@@ -68,13 +68,16 @@ const enc = encodeURIComponent;
 // Polls only while signed in. Signed out, a refetch with no data puts the query
 // back into its loading state, which made the gate remount the login form
 // (losing what was typed) every 30 s and on every window focus.
-export const useMe = () =>
+// `poll: false` reads the shared answer without adding a timer of its own:
+// for components that render many times on a page (one per row).
+export const useMe = (poll = true) =>
   useQuery({
     queryKey: keys.me,
     queryFn: () => get<Me>("/api/v1/me"),
     retry: false,
-    refetchInterval: (q) => (q.state.data ? 30_000 : false),
-    refetchOnWindowFocus: (q) => q.state.data !== undefined,
+    refetchInterval: (q) => (poll && q.state.data ? 30_000 : false),
+    refetchOnWindowFocus: (q) => poll && q.state.data !== undefined,
+    refetchOnMount: poll,
   });
 export const useCapabilities = () =>
   useQuery({ queryKey: keys.caps, queryFn: () => get<Capabilities>("/api/capabilities") });
@@ -714,6 +717,17 @@ const epoch = (v: unknown): number | undefined => {
   return Number.isFinite(ms) && ms > 0 ? ms : undefined;
 };
 
+/** One mount. Older agents send no type, name or `RW`: the source path and the mode still tell most of it. */
+function normMount(m: Record<string, unknown>): ContainerMount {
+  const source = txt(m.source ?? m.Source) || undefined;
+  const mode = txt(m.mode ?? m.Mode) || undefined;
+  const volume = /\/volumes\/([^/]+)\/_data$/.exec(source ?? "")?.[1];
+  const type = txt(m.type ?? m.Type) || (volume ? "volume" : source?.startsWith("/") ? "bind" : undefined);
+  const flags = mode?.split(",") ?? [];
+  const rw = typeof m.rw === "boolean" ? m.rw : typeof m.RW === "boolean" ? m.RW : flags.includes("ro") ? false : flags.includes("rw") ? true : undefined;
+  return { type, name: txt(m.name ?? m.Name) || (type === "volume" ? volume : undefined), source, destination: txt(m.destination ?? m.Destination) || undefined, mode, rw };
+}
+
 /** Normalizes an `inspect` result from any agent version; never throws. */
 export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
   const v = isObj(raw) ? raw : {};
@@ -740,15 +754,7 @@ export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
       } else if (isObj(p)) ports.push({ container: txt(p.container ?? p.target), host: txt(p.host ?? p.published) });
     }
   }
-  const mounts: ContainerMount[] = Array.isArray(v.mounts)
-    ? v.mounts.filter(isObj).map((m) => ({
-        type: txt(m.type ?? m.Type) || undefined,
-        source: txt(m.source ?? m.Source) || undefined,
-        destination: txt(m.destination ?? m.Destination) || undefined,
-        mode: txt(m.mode ?? m.Mode) || undefined,
-        rw: typeof m.rw === "boolean" ? m.rw : typeof m.RW === "boolean" ? m.RW : undefined,
-      }))
-    : [];
+  const mounts: ContainerMount[] = Array.isArray(v.mounts) ? v.mounts.filter(isObj).map(normMount) : [];
   const networks = Array.isArray(v.networks)
     ? v.networks.map((n) => (typeof n === "string" ? n : isObj(n) ? txt(n.name) : "")).filter(Boolean)
     : isObj(v.networks)
@@ -769,15 +775,13 @@ export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
     : undefined;
   const health = isObj(stObj.Health) ? txt(stObj.Health.Status) : txt(stObj.health ?? v.health);
   const rp = v.restart_policy;
-  const strs = (x: unknown): string[] | undefined =>
-    Array.isArray(x) ? x.filter((a): a is string => typeof a === "string") : typeof x === "string" && x ? [x] : undefined;
   const network_ips = isObj(v.networks)
     ? Object.entries(v.networks).flatMap(([name, n]) => {
         const ip = isObj(n) ? txt(n.IPAddress ?? n.ip ?? n.ip_address) : "";
         return ip ? [{ name, ip }] : [];
       })
-    : Array.isArray(v.networks)
-      ? v.networks.flatMap((n) => (isObj(n) && txt(n.name) && txt(n.ip) ? [{ name: txt(n.name), ip: txt(n.ip) }] : []))
+    : Array.isArray(v.network_ips)
+      ? v.network_ips.flatMap((n) => (isObj(n) && txt(n.name) && txt(n.ip) ? [{ name: txt(n.name), ip: txt(n.ip) }] : []))
       : [];
   return {
     id: txt(v.id) || fallbackId,
@@ -799,8 +803,6 @@ export function normInspect(raw: unknown, fallbackId = ""): ContainerInspect {
     env_keys,
     env,
     image_id: txt(v.image_id ?? v.ImageId) || undefined,
-    entrypoint: strs(v.entrypoint ?? v.Entrypoint),
-    command: strs(v.command ?? v.cmd ?? v.Cmd),
     network_ips,
   };
 }
@@ -1210,7 +1212,10 @@ export interface ForgeUpdateStatus {
   message: string | null;
   enabled: boolean;
   can_update: boolean;
+  /** Target triple the running server was built for (`x86_64-unknown-linux-gnu`). */
   target: string;
+  /** Release platform updates are downloaded for; older servers report only `target`, which was this. */
+  asset_target: string;
   feed_url: string | null;
   /** HTTP status when the request failed (403: no permission, 404: older server). */
   error_status: number | null;
@@ -1248,6 +1253,7 @@ export function normForgeUpdate(raw: unknown, err?: unknown): ForgeUpdateStatus 
     enabled: r.enabled === true,
     can_update: r.can_update === true,
     target: asStr(r.target),
+    asset_target: asStr(r.asset_target) || asStr(r.target),
     feed_url: asOptStr(r.feed_url),
     error_status: err instanceof ApiError ? err.status : err ? 0 : null,
     error: err ? errorText(err) : null,

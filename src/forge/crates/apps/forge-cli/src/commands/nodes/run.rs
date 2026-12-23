@@ -113,7 +113,8 @@ pub enum NodesCmd {
         /// terminal when the server requires MFA and you have enrolled.
         #[arg(long)]
         code: Option<String>,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Remove a node for good: revokes its certificate and deletes the node
@@ -125,8 +126,8 @@ pub enum NodesCmd {
         /// terminal when the server requires MFA and you have enrolled.
         #[arg(long)]
         code: Option<String>,
-        /// Skip the confirmation prompt.
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     #[command(flatten)]
@@ -308,7 +309,7 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
                 format!("Revoke node {hostname} ({id}) on {}? It will disconnect and must be re-enrolled.", t.server)
             };
 
-            confirm(g, yes, &question)?;
+            confirm_delete(g, &DeletePrompt { what: &question, expected: &hostname, yes })?;
 
             // The server wants the host name typed as confirmation and, when it
             // requires MFA and you have enrolled, a fresh one-time code (a

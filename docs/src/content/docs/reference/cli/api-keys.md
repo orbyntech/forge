@@ -198,8 +198,8 @@ Exit codes:
 
 ### forge api-keys delete
 
-Deletes one of your API keys. Scripts that use it stop working at once. The
-command asks for confirmation first.
+Deletes one of your API keys. Scripts that use it stop working at once. Before it runs, it asks you to type the key id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -213,15 +213,12 @@ forge api-keys delete [OPTIONS] <ID>
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | id | — | yes | The key's id, from `forge api-keys list` | `<key-id>` |
 | `--user <USER>` | id | you | no | Delete another user's key (Platform admin) | `--user <user-id>` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete a key after a prompt
+# Delete a key; type the key id when asked
 forge api-keys delete <key-id>
-# Delete it without a prompt
-forge api-keys delete <key-id> --yes
 ```
 
 **Output**
@@ -230,7 +227,9 @@ Captured with the throwaway key from the example above. On success the
 command prints nothing:
 
 ```text
-$ forge api-keys delete 01900000-0000-7000-8000-000000000027 --yes
+$ forge api-keys delete 01900000-0000-7000-8000-000000000027
+Delete API key 01900000-0000-7000-8000-000000000027? Scripts using it stop working.
+Type `01900000-0000-7000-8000-000000000027` to confirm: 01900000-0000-7000-8000-000000000027
 
 ```
 
@@ -239,8 +238,8 @@ With `-o json` it prints `{"result": null, "schema": "forge.cli/v1"}`.
 Exit codes:
 
 - `0`: the key was deleted.
-- `1`: you answered anything but `yes` at the prompt.
-- `2`: `--yes` is missing without a terminal.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: `--user` without Platform admin.
 - `6`: no key with that id.
@@ -252,7 +251,8 @@ Exit codes:
 
 Revokes every API key of one user, for example when their laptop or a CI
 secret leaked. Their scripts stop working at once. Needs `user.manage` on the
-platform (**Platform admin**). The command asks for confirmation first.
+platform (**Platform admin**). Before it runs, it asks you to type the user as you gave it in `--user`; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -265,7 +265,6 @@ forge api-keys revoke-all [OPTIONS] --user <USER>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--user <USER>` | id | — | yes | The user whose keys to revoke | `--user <user-id>` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
@@ -277,7 +276,9 @@ forge api-keys revoke-all --user <user-id>
 **Output**
 
 ```text
-$ forge api-keys revoke-all --user 01900000-0000-7000-8000-000000000003 --yes
+$ forge api-keys revoke-all --user 01900000-0000-7000-8000-000000000003
+Revoke every API key of user 01900000-0000-7000-8000-000000000003? Their scripts stop working.
+Type `01900000-0000-7000-8000-000000000003` to confirm: 01900000-0000-7000-8000-000000000003
 {
   "revoked": 2
 }
@@ -289,8 +290,8 @@ a user's passkeys revoke their keys too.
 Exit codes:
 
 - `0`: the keys were revoked (also when there were none).
-- `1`: you answered anything but `yes` at the prompt.
-- `2`: `--yes` is missing without a terminal.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: not a Platform admin.
 

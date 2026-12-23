@@ -1,4 +1,5 @@
-//! Server settings: the runtime public address (D-120).
+//! Server settings: the runtime public address (D-120) and the MFA policy
+//! (D-285).
 
 use reqwest::StatusCode;
 use serde_json::json;
@@ -69,5 +70,76 @@ async fn the_public_address_is_a_validated_audited_platform_setting() {
     let (s, v) = admin.call(reqwest::Method::DELETE, "/api/v1/server/public-address", None).await;
     assert_eq!((s, v["source"].as_str()), (StatusCode::OK, Some("config")), "{v}");
     assert_eq!(v["effective"].as_str(), Some(configured.as_str()));
+    h.app.stop().await;
+}
+
+/// An MFA-guarded call: probing a node needs `server.enroll` with MFA.
+async fn guarded(h: &Harness, secret: &serde_json::Value) -> (StatusCode, serde_json::Value) {
+    let mut c = Client::anonymous(&h.base);
+    c.bearer = Some(secret.as_str().unwrap().to_owned());
+
+    c.post("/api/v1/nodes/probe", json!({ "host": "127.0.0.1", "port": 1 })).await
+}
+
+/// A platform admin switches "require MFA" at runtime (D-285): it applies
+/// to the next request without a restart, turning it on needs a factor of
+/// your own, others cannot change it, and every attempt is audited.
+#[tokio::test]
+async fn a_platform_admin_switches_the_mfa_policy_at_runtime() {
+    let h = start_configured(|c| c.security.require_mfa = false).await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+
+    let (s, v) = admin.get("/api/v1/server/settings").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["mfa"], json!({ "required": false, "source": "config", "configured": false, "setting": null }));
+
+    // A plain API key passes the guardrail while MFA is off.
+    let (s, key) = admin.post("/api/v1/api-keys", json!({ "name": "plain" })).await;
+    assert_eq!(s, StatusCode::CREATED, "{key}");
+    let (s, e) = guarded(&h, &key["secret"]).await;
+    assert_ne!(e["title"].as_str(), Some("step_up_required"), "{s} {e}");
+
+    // Turning it on without a factor of your own is refused and audited.
+    let (s, e) = admin.put("/api/v1/server/mfa", json!({ "required": true })).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::CONFLICT, Some("mfa_not_enrolled")), "{e}");
+    assert!(!h.app.state.sign_in.mfa_policy.required());
+
+    // The generic editor refuses the key.
+    let (s, _) = admin.put("/api/v1/settings/server.require_mfa", json!({ "value": "false" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // A workspace operator cannot change it.
+    let op = user_with_role(&h, &admin, "op@example.com", "operator", &format!("workspace:{}", h.default_org)).await;
+    let (s, _) = op.put("/api/v1/server/mfa", json!({ "required": false })).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // With an authenticator it turns on, at once: the same key now needs MFA.
+    step_up(&mut admin).await;
+    let (s, v) = admin.put("/api/v1/server/mfa", json!({ "required": true })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ "required": true, "source": "setting", "configured": false, "setting": true }));
+    let (s, e) = guarded(&h, &key["secret"]).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+    let (_, caps) = Client::anonymous(&h.base).get("/api/capabilities").await;
+    let cap = caps["capabilities"].as_array().unwrap().iter().find(|c| c["id"] == "security.mfa_required").cloned();
+    assert_eq!(cap.map(|c| c["enabled"].clone()), Some(json!(true)), "{caps}");
+    let (_, settings) = admin.get("/api/v1/settings").await;
+    assert_eq!(settings["auth"]["mfa_required"], true, "{settings}");
+
+    // The operator, without MFA, is now asked to step up first.
+    let (s, e) = op.put("/api/v1/server/mfa", json!({ "required": false })).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+
+    // Off again: the key passes once more.
+    let (s, v) = admin.put("/api/v1/server/mfa", json!({ "required": false })).await;
+    assert_eq!((s, v["required"].as_bool()), (StatusCode::OK, Some(false)), "{v}");
+    let (s, e) = guarded(&h, &key["secret"]).await;
+    assert_ne!(e["title"].as_str(), Some("step_up_required"), "{s} {e}");
+
+    let (_, log) = admin.get("/api/v1/audit?action=server.mfa_required.update").await;
+    let log = log.as_array().unwrap();
+    assert!(log.iter().any(|e| e["outcome"] == "denied"), "{log:?}");
+    let on = log.iter().find(|e| e["outcome"] == "success" && e["details"]["to"] == true).unwrap();
+    assert_eq!(on["details"]["from"], false, "{on}");
     h.app.stop().await;
 }
