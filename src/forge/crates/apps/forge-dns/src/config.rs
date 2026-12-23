@@ -12,9 +12,16 @@ const RESOLVED_STUB: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 53));
 /// Where the system's nameservers are listed.
 pub const RESOLV_CONF: &str = "/etc/resolv.conf";
 
+/// Version of this build, as the agent's: `FORGE_BUILD_VERSION` at compile
+/// time overrides the crate's. An agent update checks what `--version` prints.
+const VERSION: &str = match option_env!("FORGE_BUILD_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// `forge-dns` flags.
 #[derive(Debug, Parser)]
-#[command(name = "forge-dns", version, about = "Orbyn Forge cluster DNS")]
+#[command(name = "forge-dns", version = VERSION, about = "Orbyn Forge cluster DNS")]
 pub struct Args {
     /// The `names.json` record file.
     #[arg(long, env = "FORGE_DNS_FILE")]

@@ -12,6 +12,8 @@ use crate::updates::error::{UpdatesError, UpdatesResult};
 /// Installed binaries.
 pub const AGENT_BIN: &str = "/usr/local/bin/forge-agent";
 pub const HELPER_BIN: &str = "/usr/local/bin/forge-agent-helper";
+/// Cluster DNS (D-173); not on every node.
+pub const DNS_BIN: &str = "/usr/local/bin/forge-dns";
 /// The new agent must confirm within this time.
 pub const CONFIRM_WITHIN: Duration = Duration::from_secs(300);
 /// Helper starts allowed with the marker present before rolling back.
@@ -33,6 +35,9 @@ pub struct UpdateSpec {
     /// Install even when `version` is older than this helper's.
     #[serde(default)]
     pub allow_downgrade: bool,
+    /// The forge-dns on offer; `None` from a control plane without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

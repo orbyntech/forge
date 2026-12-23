@@ -127,8 +127,8 @@ rollout dialog to show why; with none outdated, it is turned off.
 The `agent.update` job has two steps:
 
 1. **send**: Forge sends the node a signed update command with the target
-   version and the SHA-256 of the agent and helper for the node's
-   architecture. The target version is the version of the agent binaries the
+   version and the SHA-256 of the agent, the helper and forge-dns for the
+   node's architecture. The target version is the version of the agent binaries the
    control plane hands out, from `MANIFEST.json` in its
    [`agent_dist_dir`](/docs/reference/configuration/), not the server's own
    version. The root helper then:
@@ -136,11 +136,11 @@ The `agent.update` job has two steps:
       second update while one runs is refused as busy and retried later;
    2. does nothing when the installed binaries already have these hashes,
       and refuses a version older than its own;
-   3. downloads both binaries into a new folder under
+   3. downloads the binaries into a new folder under
       `/var/lib/forge-agent-helper`, which only root can open, and checks
       the checksums;
-   4. runs `forge-agent --version` and `forge-agent-helper --version` on the
-      new binaries. Both must print the target version;
+   4. runs `--version` on each new binary. Each must print the target
+      version;
    5. writes the intent marker `/var/lib/forge-agent-helper/update-intent.json`,
       then for each binary writes `<binary>.new` next to it in
       `/usr/local/bin`, flushes it to disk, checks its hash again, keeps the
@@ -152,6 +152,13 @@ The `agent.update` job has two steps:
 2. **await**: Forge waits for the node to report the target version again,
    then for the node's facts to show the helper on that version too.
 
+**forge-dns** is part of the update when the node already has it and the
+control plane offers another build. It is swapped and rolled back with the
+agent, and restarted if it was running. A node without forge-dns does not get
+it this way: reinstall the agent on that node. The helper that is already on
+the node carries out the update, so this starts with the first update
+**after** the one that installs helper 0.0.8.
+
 After its first good heartbeat, the new agent asks the new helper to confirm
 the update. The helper confirms only for its own version, and not while an
 update runs. It then removes the marker (kept as `update-last.json`) and the
@@ -159,7 +166,7 @@ update runs. It then removes the marker (kept as `update-last.json`) and the
 one, is skipped.
 
 If the node crashes or loses power during the swap, the helper finds the
-intent marker when it starts. When both binaries are already the new ones,
+intent marker when it starts. When all binaries are already the new ones,
 it finishes the update. Otherwise it puts the `*.prev` binaries back. Either
 way it restarts both services, and you can run the update again.
 

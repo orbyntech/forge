@@ -28,8 +28,11 @@ PostgreSQL alike.
   sudo sh get-forge.sh --version <tag> -- --yes
   ```
 
-- **Nodes that already run forge-dns keep their version.** An agent update
-  does not replace it. Reinstall the agent on the node to get the new one.
+- **Nodes keep their forge-dns until the helper is 0.0.8.** From then on an
+  agent update replaces forge-dns too, on nodes that have it. The update that
+  installs 0.0.8 is still carried out by the older helper, so it leaves
+  forge-dns as it is. To get the new one at once, reinstall the agent on the
+  node.
 
 ## Ports on one address, and several addresses for one port
 
