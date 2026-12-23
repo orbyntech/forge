@@ -359,6 +359,8 @@ export interface SiteEdgeStatus {
   status: string;
   error: string | null;
   updated_at: number;
+  /** What the node warned about on the last apply, such as an outside certificate that may stop renewing. */
+  warnings?: string[];
   cert?: EdgeCert;
 }
 
@@ -469,7 +471,7 @@ export const normSite = (v: unknown): Site | undefined => {
   const status: Record<string, SiteEdgeStatus> = {};
   for (const [k, val] of Object.entries(obj(s.edge_status)))
     if (!k.startsWith("_") && val && typeof val === "object")
-      status[k] = val as SiteEdgeStatus;
+      status[k] = { ...(val as SiteEdgeStatus), warnings: arr<string>((val as SiteEdgeStatus).warnings) };
   return {
     id: s.id,
     name: typeof s.name === "string" ? s.name : s.id.slice(0, 8),

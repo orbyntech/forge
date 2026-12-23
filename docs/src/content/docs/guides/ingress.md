@@ -424,6 +424,12 @@ full editor's **SSL** section:
   `site.certificate.renew`. With several edges, each edge gets its own
   certificate: an edge that does not hold a challenge asks the other edges.
   Wildcard domains are not supported with Let's Encrypt.
+  If certbot on the edge already has a certificate made outside Forge for one
+  of the route's domains, its own renewal can fail once the route is applied,
+  because the route answers the challenges from `/var/www/forge-acme`. Applying
+  the route then shows a warning that names the certificate. Reissue it with
+  that folder as the webroot of those domains, or delete it when nothing uses
+  it.
 - **Upload** or **From certificate store:** for paid or company
   certificates. Forge checks that the key matches, the certificate has not
   expired and it covers every domain. The private key is encrypted at rest,

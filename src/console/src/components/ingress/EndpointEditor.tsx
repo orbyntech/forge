@@ -39,11 +39,10 @@ import {
   Input,
   Select,
   Skeleton,
-  Status,
   TextArea,
   ago,
-  time,
 } from "../ui";
+import { EdgeApplyStatus } from "./EdgeApplyStatus";
 import { AccessLogQuery, ConfigSection, LogsSection } from "./EditorConfig";
 import { RoutingSection } from "./EditorRouting";
 import { SslSection } from "./EditorSsl";
@@ -1052,45 +1051,7 @@ function PlacementSection({
           title="Apply status"
           hint="Per edge, from the last Apply or Remove."
         />
-        {site.config.edges.length === 0 ? (
-          <p className="text-xs text-muted">Not on any edge yet.</p>
-        ) : (
-          <ul className="space-y-1">
-            {site.config.edges.map((e) => {
-              const st = site.edge_status[e];
-              return (
-                <li key={e} className="flex min-w-0 items-center gap-2 text-xs">
-                  <Status
-                    value={
-                      st?.status === "applied"
-                        ? "online"
-                        : st?.status === "failed"
-                          ? "failed"
-                          : "pending"
-                    }
-                  />
-                  <span className="w-36 truncate font-medium" title={host(e)}>
-                    {host(e)}
-                  </span>
-                  <span
-                    className="text-faint"
-                    title={st?.updated_at ? time(st.updated_at) : undefined}
-                  >
-                    {st?.updated_at ? ago(st.updated_at) : "never applied"}
-                  </span>
-                  {st?.error && (
-                    <span
-                      className="min-w-0 flex-1 truncate text-bad"
-                      title={st.error}
-                    >
-                      {st.error}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <EdgeApplyStatus site={site} host={host} />
       </section>
       <section>
         <SectionHead title="DNS" />
