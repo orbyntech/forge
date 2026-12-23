@@ -96,6 +96,8 @@ export function Ingress() {
   const controllers = ctls.all;
   const sel = resolveSelection(controllers, search.cluster) ?? resolveSelection(controllers, readPref(SEL_KEY));
   const cur = sel?.ctl ?? ctls.clusters.find((c) => c.profile?.profile?.ingress) ?? controllers[0];
+  // The rail always shows the selection, also a cluster it would leave out.
+  const unsetRail = ctls.unset.filter((c) => ctls.unsetShown.includes(c) || c === cur);
   // A `node:<id>` key for an edge merged into its cluster: show only the routes pinned to that edge.
   const focus = cur?.kind === "cluster" && sel?.ctl === cur ? sel.node : undefined;
   const curSites = cur?.kind === "cluster" && focus ? pinnedTo(cur, focus) : (cur?.sites ?? []);
@@ -229,7 +231,7 @@ export function Ingress() {
               </div>
               <RailGroup title="Clusters" icon={<Network />} items={ctls.clusters} cur={cur} host={host} traffic={traffic} onPick={select} />
               <RailGroup title="Single nodes" icon={<Server />} items={ctls.nodes} cur={cur} host={host} traffic={traffic} onPick={select} />
-              <RailGroup title="No ingress yet" icon={<CircleDashed />} items={ctls.unset} cur={cur} host={host} traffic={traffic} onPick={select} />
+              <RailGroup title="No ingress yet" icon={<CircleDashed />} items={unsetRail} cur={cur} host={host} traffic={traffic} onPick={select} />
             </div>
           </aside>
 
