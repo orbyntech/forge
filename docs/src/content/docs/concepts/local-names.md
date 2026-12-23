@@ -252,8 +252,10 @@ A node's facts report `forge_dns` as `running`, `stopped` or `missing`.
 Windows nodes and nodes outside a cluster network use the hosts file only.
 
 :::note
-Agent self-update does not update the forge-dns binary yet. Reinstall with
-the package to get a newer forge-dns.
+Agent self-update does not update the forge-dns binary on a node yet.
+Reinstall the agent on the node to get a newer forge-dns. Updating Forge
+refreshes the forge-dns that the server hands out, but not the server's own
+copy: run the server installer for that.
 :::
 
 ## Ports

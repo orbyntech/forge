@@ -31,7 +31,8 @@ for arch in x86_64 aarch64; do
   [ -d "$d" ] || { err "$name.tar.gz does not unpack to $name/"; continue; }
   for f in install.sh forge-server forge-plugin-runner forge-analytics-worker forge.toml.example README.txt LICENSE.txt \
            dist/MANIFEST.json dist/SHA256SUMS dist/forge-agent-linux-x86_64 dist/forge-agent-linux-aarch64 \
-           dist/forge-agent-helper-linux-x86_64 dist/forge-agent-helper-linux-aarch64; do
+           dist/forge-agent-helper-linux-x86_64 dist/forge-agent-helper-linux-aarch64 \
+           dist/forge-dns-linux-x86_64 dist/forge-dns-linux-aarch64; do
     [ -f "$d/$f" ] || err "$name.tar.gz has no $f"
   done
   for f in install.sh forge-server forge-plugin-runner forge-analytics-worker; do
@@ -63,12 +64,12 @@ else
   have "forge-cli-$t.exe"
 fi
 
-# Every forge-agent-* asset is copied into agent folders by the updater:
-# nothing else may use that prefix.
-for f in "$A"/forge-agent-*; do
+# Every forge-agent-* and forge-dns-* asset is copied into agent folders by
+# the updater: nothing else may use those prefixes.
+for f in "$A"/forge-agent-* "$A"/forge-dns-*; do
   case "$(basename "$f")" in
-    forge-agent-linux-x86_64|forge-agent-linux-aarch64|forge-agent-helper-linux-x86_64|forge-agent-helper-linux-aarch64|forge-agent-windows-x86_64.exe) ;;
-    *) err "unexpected asset $(basename "$f"): the updater installs every forge-agent-* asset on nodes" ;;
+    forge-agent-linux-x86_64|forge-agent-linux-aarch64|forge-agent-helper-linux-x86_64|forge-agent-helper-linux-aarch64|forge-agent-windows-x86_64.exe|forge-dns-linux-x86_64|forge-dns-linux-aarch64) ;;
+    *) err "unexpected asset $(basename "$f"): the updater puts every forge-agent-* and forge-dns-* asset in the agent folder" ;;
   esac
 done
 

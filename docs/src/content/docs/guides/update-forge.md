@@ -67,7 +67,8 @@ packages you downloaded yourself.
 2. Runs the new version against your configuration and checks that it knows
    every database migration already applied (`forge-server check-migrations`).
 3. Backs up the SQLite database to `<data_dir>/backups/forge-<old>-<time>.db`.
-4. Installs the new binaries and agent binaries, keeping the current ones as
+4. Installs the new binaries and the agent folder's binaries (agent, helper
+   and forge-dns), keeping the current ones as
    `*.prev`. The agent folder's `MANIFEST.json` names the version nodes are
    offered.
 5. Restarts in place from the installed path (for example
@@ -86,6 +87,7 @@ packages you downloaded yourself.
 | The update status shows **failed**, and the server runs the old version | The new version failed to start three times, so Forge restored the `*.prev` binaries | Read the reason in the status and `journalctl -u forge-server`; fix it and update again |
 | **failed**: the server restarted into the old version | The service restarted the old binary | Restart the `forge-server` service to start the installed version |
 | **failed**: cannot determine where forge-server is installed | The server was started through a relative path | Restart it through the service; Forge never guesses a binary from `PATH` |
+| After an update the log warns `agent binary does not match MANIFEST.json; not handed out` for `forge-dns-linux-…` | Forge 0.0.6 and older do not update forge-dns in the agent folder | Run the installer of the version you now run. See [Upgrade notes](/docs/reference/upgrade-notes/#forge-dns-after-a-self-update) |
 | No update is offered | The newer release is a pre-release, or `[update] enabled = false`, or the server cannot reach GitHub | Install the pre-release with the installer; check `[update]` and outbound HTTPS |
 
 ## Turn updates off, or use a mirror

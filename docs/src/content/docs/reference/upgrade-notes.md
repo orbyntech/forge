@@ -11,6 +11,26 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## forge-dns after a self-update
+
+- **Updates started from 0.0.6 or older leave forge-dns behind.** The
+  update runs in the old version, which does not download the new
+  `forge-dns-linux-*` files or list them in the agent folder's
+  `MANIFEST.json`. The server then logs `agent binary does not match
+  MANIFEST.json; not handed out`, and nodes you install get no forge-dns.
+  This includes the first update from 0.0.6 to a later version.
+- **What to do.** Run the installer of the version you now run, once. It
+  replaces the whole agent folder and the server's own forge-dns, and keeps
+  the configuration and data:
+
+  ```sh
+  curl -fsSLO https://github.com/orbyntech/forge/releases/download/<tag>/get-forge.sh
+  sudo sh get-forge.sh --version <tag> -- --yes
+  ```
+
+- **Nodes that already run forge-dns keep their version.** An agent update
+  does not replace it. Reinstall the agent on the node to get the new one.
+
 ## Ports on one address, and several addresses for one port
 
 - **Update the agent, then redeploy.** A container service that lists
