@@ -350,7 +350,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
                   </Link>
                 </span>
               ) : cur.kind === "container" && cur.containerId ? (
-                <Link to="/nodes/$nodeId/containers/$containerId" params={{ nodeId: cur.serverId, containerId: cur.containerId }} search={{ tab: "shell" }} className="hover:text-accent">
+                <Link to="/nodes/$nodeId/containers/$containerId" params={{ nodeId: cur.serverId, containerId: cur.containerId }} className="hover:text-accent">
                   {sessionLabel(cur)}
                 </Link>
               ) : (

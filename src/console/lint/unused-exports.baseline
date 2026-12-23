@@ -64,7 +64,6 @@ src/api/connectors.ts OAUTH_CLIENTS_KEY
 src/api/containerRuntime.ts MAX_RUNTIME_IDS
 src/api/containerRuntime.ts normRuntime
 src/api/containerTelemetry.ts ContainerHistory
-src/api/containerTelemetry.ts ContainerPoint
 src/api/containerTelemetry.ts containerTelemetryKeys
 src/api/deployments.ts DeployStarted
 src/api/deployments.ts DeployYaml
@@ -122,7 +121,6 @@ src/api/hooks.ts TunnelGrantInput
 src/api/hooks.ts TunnelList
 src/api/hooks.ts normForgeUpdate
 src/api/hooks.ts normGrant
-src/api/hooks.ts normInspect
 src/api/hooks.ts normServicePort
 src/api/hooks.ts normTunnel
 src/api/hooks.ts useProject
@@ -278,9 +276,6 @@ src/components/alerts/parts.tsx PickItem
 src/components/charts/StackedHistogram.tsx HistogramBucket
 src/components/charts/StackedHistogram.tsx HistogramSeries
 src/components/containers/composeProjects.ts COMPOSE_PROJECT
-src/components/containers/owner.ts COMPOSE_PROJECT
-src/components/containers/owner.ts COMPOSE_SERVICE
-src/components/containers/owner.ts resolveOwner
 src/components/fabric/FabricForm.tsx FabricMode
 src/components/fabric/FabricForm.tsx Layout
 src/components/files/GrantList.tsx EXPIRY

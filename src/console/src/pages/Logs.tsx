@@ -16,19 +16,10 @@ import { type Service, nodeName, type Server } from "../api/types";
 import { useCrumbs } from "../app/crumbs";
 import { type TreeGroup, type TreeSelection, TreeMultiSelect } from "../components/TreeMultiSelect";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
+import { LEVEL } from "../components/logs/levels";
 import { LogSignals } from "../components/logs/LogSignals";
 import { CopyIcon, ErrorNote, Select, Skeleton, time } from "../components/ui";
 import { FEmpty, PageHead, Pop } from "../components/ui/forge";
-
-/** Level styling: the short tag and the mockup class (`lv-inf` …) that colours the stripe, chip and bar. */
-const LEVEL: Record<LogLevel, { short: string; cls: string; bar: string }> = {
-  Verbose: { short: "VRB", cls: "lv-vrb", bar: "bg-faint/50" },
-  Debug: { short: "DBG", cls: "lv-dbg", bar: "bg-faint" },
-  Information: { short: "INF", cls: "lv-inf", bar: "bg-accent" },
-  Warning: { short: "WRN", cls: "lv-wrn", bar: "bg-warn" },
-  Error: { short: "ERR", cls: "lv-err", bar: "bg-bad" },
-  Fatal: { short: "FTL", cls: "lv-ftl", bar: "bg-fatal" },
-};
 
 const nf = new Intl.NumberFormat();
 
@@ -284,7 +275,7 @@ function SeqQuery({ value, loading, onRun }: { value: string; loading: boolean; 
       }}
     >
       {loading ? <Loader2 className="i animate-spin" /> : <Search className="i" />}
-      <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder='Text, or Property="value"   (Enter to run)' aria-label="Search events" spellCheck={false} />
+      <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder='Text, or Property="value"   (Enter to run)' aria-label="Search events" spellCheck={false} data-bare />
       {draft && (
         <button
           type="button"
