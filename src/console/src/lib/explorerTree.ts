@@ -15,7 +15,7 @@ export type HealthMap = ReadonlyMap<string, ReadonlyMap<string, CheckStatus>>;
 /** Rollout state: whether a deploy is in flight or failed. Never merged into `RunHealth`. */
 type Rollout = "idle" | "deploying" | "failed";
 
-interface TreePlacement {
+export interface TreePlacement {
   key: string;
   serverId: string;
   nodeName: string;

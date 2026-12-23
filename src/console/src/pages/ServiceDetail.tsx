@@ -32,6 +32,7 @@ import { WebhooksTab } from "../components/deploy/WebhooksTab";
 import { EditBasics } from "../components/service-editor/BasicsSection";
 import { ServicesFilePanel } from "../components/service-editor/ServicesFilePanel";
 import { cleanInput, forSwarm, sectionDomId, serviceFacts, toInput } from "../components/service-editor/sections";
+import { ReplicaNodes } from "../components/service/ReplicaNodes";
 import { ServiceConfig, type SaveProblem } from "../components/service/ServiceConfig";
 import { ServiceNodes } from "../components/service/ServiceNodes";
 import { ServiceOpen } from "../components/service/ServiceOpen";
@@ -344,21 +345,7 @@ function ServicePage({ appId }: { appId: string }) {
                   <div className="col" style={{ gap: 14 }}>
                     <Card title={swarm ? "Swarm tasks" : `Replicas · ${instances.length}`} aside={<button type="button" className="btn sm" onClick={() => setTab("placement")}><Scale className="i" />{swarm ? "Swarm" : "Placement"}</button>}>
                       {instances.length ? (
-                        <div className="topo">
-                          {(row?.s.placements ?? []).map((p) => (
-                            <Link key={p.key} to="/nodes/$nodeId" params={{ nodeId: p.serverId }} className="nodebox">
-                              <div className="row">
-                                <b className="trunc">{p.nodeName}</b>
-                                <span className="grow" />
-                                <span className="xs faint">{p.instance.role}</span>
-                              </div>
-                              <span className="task">
-                                <span className="mono grow trunc">{a.runtime === "container" ? containerName(a) : facts.unit}</span>
-                                <StatusBadge status={p.health === "ok" ? "running" : p.health === "bad" ? "failed" : p.health === "warn" ? "degraded" : p.live.kind === "not-deployed" ? "pending" : p.health} label={p.live.label} />
-                              </span>
-                            </Link>
-                          ))}
-                        </div>
+                        <ReplicaNodes placements={row?.s.placements ?? []} container={a.runtime === "container" ? containerName(a) : undefined} unit={facts.unit} />
                       ) : swarm ? (
                         <p className="sm muted" style={{ margin: 0 }}>Docker Swarm places the tasks; see the Swarm tab for where they run.</p>
                       ) : (

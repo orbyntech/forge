@@ -148,17 +148,22 @@ an **Adopt** button there.
 
 Containers that Forge created for a service are named
 `forge-app-<environment>-<service>`. Their **Overview** tab links to that
-service, and the service's **Nodes** table links back to the container.
+service, and the service's **Replicas** card links back to the container.
 
 ![A container page's Overview tab with the live use, resource history, mounts, details, ports and networks](../../../assets/screenshots/containers-container-overview.webp)
 
 ### 4. Read its logs
 
-Select the **Logs** tab. Newest lines come first, and the filter box searches
-every line that is loaded.
+Select the **Logs** tab. The output shows as a console, with the newest line at
+the bottom. It stays on the newest line until you scroll up; **Newest** takes
+you back. Warnings and errors are coloured, and so are lines that carry
+terminal colours. The filter box searches every line that is loaded, **Copy**
+and **Download** take the lines that match, and the sun or moon button switches
+the console between light and dark.
 
 - **Stored** shows the output Forge keeps in the analytics database, so you
-  can read lines from before the last restart. Forge keeps output only for
+  can read lines from before the last restart. **Load older lines** is at the
+  top of the console. Forge keeps output only for
   container services with **Collect output in Forge** turned on in their
   settings. **Open in Logs** searches the same lines on the **Logs** page,
   next to other containers' output.

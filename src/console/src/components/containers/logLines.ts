@@ -7,7 +7,10 @@ export interface OutputLine {
   ts?: number;
   /** Only when the line itself names one. */
   level?: LogLevel;
+  /** Without terminal colour codes. */
   text: string;
+  /** The line as written, only when it has colour codes. */
+  ansi?: string;
 }
 
 const LEVELS: Record<string, LogLevel> = {
@@ -48,9 +51,18 @@ export function lineTime(line: string): string | undefined {
   return `${secs}.${(m[2] ?? "").padEnd(9, "0")}`;
 }
 
+/** A line's plain text, its level, and its coloured form when it has one. */
+function content(line: string): Pick<OutputLine, "text" | "level" | "ansi"> {
+  const text = line.replace(ANSI, "");
+  return { text, level: levelOf(text), ansi: text === line ? undefined : line };
+}
+
+/** A stored line; its level is already known. */
+export const toLine = (key: string, ts: number, level: LogLevel, message: string): OutputLine => ({ key, ts, ...content(message), level });
+
 /** Splits Docker's timestamp off a raw line and reads its level. */
 export function parseLine(raw: string, key: string): OutputLine {
   const at = lineTime(raw);
-  const text = (at ? raw.replace(STAMP, "") : raw).replace(ANSI, "");
-  return { key, ts: at ? Number(at) * 1000 : undefined, level: levelOf(text), text };
+  const line = at ? raw.replace(STAMP, "") : raw;
+  return { key, ts: at ? Number(at) * 1000 : undefined, ...content(line) };
 }

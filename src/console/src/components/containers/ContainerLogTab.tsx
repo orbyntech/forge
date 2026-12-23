@@ -1,18 +1,19 @@
 import { Link } from "@tanstack/react-router";
-import { ExternalLink, Loader2, Search, SearchX } from "lucide-react";
+import { Download, ExternalLink, Loader2, Moon, Search, SearchX, Sun } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { analyticsUnavailable } from "../../api/analytics";
 import { type LogFilter, useLogEvents } from "../../api/logs";
-import { LEVEL } from "../logs/levels";
-import { CopyButton, ErrorNote, Segmented, Select, Skeleton, time } from "../ui";
+import { usePrefs } from "../../app/prefs";
+import { CopyButton, ErrorNote, IconButton, Segmented, Select, Skeleton } from "../ui";
 import { FEmpty, Hint } from "../ui/forge";
-import type { OutputLine } from "./logLines";
+import { LogConsole } from "./LogConsole";
+import { type OutputLine, toLine } from "./logLines";
 import { useContainerOwner, type ContainerOwner } from "./owner";
 import { useLiveLines } from "./useLiveLines";
 
 /** Most rows drawn at once; the filter searches every loaded line. */
-const SHOWN = 1000;
+const SHOWN = 5000;
 const nf = new Intl.NumberFormat();
 const VIEWS = [
   { id: "stored", label: "Stored" },
@@ -44,7 +45,7 @@ export function ContainerLogTab({ server, name, containerId, labels }: Props) {
   // Oldest first, like the live lines.
   const stored: OutputLine[] = (events.data?.pages ?? [])
     .flatMap((p) => p.events)
-    .map((e) => ({ key: e.id, ts: e.ts, level: e.level, text: e.message }))
+    .map((e) => toLine(e.id, e.ts, e.level, e.message))
     .reverse();
   const view: View = stored.length ? (picked ?? "stored") : "live";
   const tools = stored.length > 0 && <Segmented label="Source" value={view} options={VIEWS} onChange={setPicked} />;
@@ -57,13 +58,14 @@ export function ContainerLogTab({ server, name, containerId, labels }: Props) {
             {events.isError && !off ? <ErrorNote error={events.error} /> : <Hint>{off ? <><b>Read from the node, not stored.</b> {off}</> : <WhyNotStored owner={owner} ready={ready} />}</Hint>}
           </div>
         )}
-        <Live server={server} containerId={containerId} tools={tools} />
+        <Live server={server} name={name} containerId={containerId} tools={tools} />
       </>
     );
   }
 
   return (
     <Lines
+      name={name}
       lines={stored}
       tools={
         <>
@@ -74,16 +76,16 @@ export function ContainerLogTab({ server, name, containerId, labels }: Props) {
           </Link>
         </>
       }
-      foot={
-        <>
-          {events.isFetchNextPageError && <span className="sm text-bad">Could not load older lines.</span>}
-          {events.hasNextPage && (
+      older={
+        events.hasNextPage && (
+          <div className="ct-older">
             <button type="button" className="btn sm" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
               {events.isFetchingNextPage && <Loader2 className="i animate-spin" />}
               Load older lines
             </button>
-          )}
-        </>
+            {events.isFetchNextPageError && <span className="sm text-term-bad">Could not load older lines.</span>}
+          </div>
+        )
       }
     />
   );
@@ -104,7 +106,7 @@ function WhyNotStored({ owner, ready }: { owner: ContainerOwner; ready: boolean 
   return ready ? <>{lead} Forge keeps output only for its own services. Adopt this container to collect it.</> : lead;
 }
 
-function Live({ server, containerId, tools }: { server: string; containerId: string; tools: ReactNode }) {
+function Live({ server, name, containerId, tools }: { server: string; name: string; containerId: string; tools: ReactNode }) {
   const [tail, setTail] = useState(500);
   const [follow, setFollow] = useState(true);
   const { lines, error, loading } = useLiveLines(server, containerId, tail, follow);
@@ -117,6 +119,7 @@ function Live({ server, containerId, tools }: { server: string; containerId: str
         </div>
       )}
       <Lines
+        name={name}
         lines={lines}
         loading={loading}
         live={follow}
@@ -141,12 +144,14 @@ function Live({ server, containerId, tools }: { server: string; containerId: str
   );
 }
 
-/** The lines, newest first, with a filter and a copy button. */
-function Lines({ lines, tools, foot, loading, live }: { lines: OutputLine[]; tools: ReactNode; foot?: ReactNode; loading?: boolean; live?: boolean }) {
+/** The lines in a console, with a filter, copy, download and the console's theme. */
+function Lines({ name, lines, tools, older, loading, live }: { name: string; lines: OutputLine[]; tools: ReactNode; older?: ReactNode; loading?: boolean; live?: boolean }) {
   const [find, setFind] = useState("");
+  const { consoleTheme, setConsoleTheme } = usePrefs();
   const needle = find.trim().toLowerCase();
   const hits = needle ? lines.filter((l) => l.text.toLowerCase().includes(needle)) : lines;
-  const shown = hits.slice(-SHOWN).reverse();
+  const shown = hits.slice(-SHOWN);
+  const dark = consoleTheme === "dark";
 
   return (
     <section className="card seq">
@@ -157,34 +162,23 @@ function Lines({ lines, tools, foot, loading, live }: { lines: OutputLine[]; too
         </label>
         <div className="seq-ctl">
           {tools}
-          {hits.length > 0 && <CopyButton text={hits.map((l) => (l.ts ? `${new Date(l.ts).toISOString()} ${l.text}` : l.text)).join("\n")} />}
+          {hits.length > 0 && <CopyButton text={plain(hits)} />}
+          <IconButton label="Download" disabled={!hits.length} onClick={() => download(name, hits)}>
+            <Download className="size-4" />
+          </IconButton>
+          <IconButton label={dark ? "Light console" : "Dark console"} onClick={() => setConsoleTheme(dark ? "light" : "dark")}>
+            {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </IconButton>
         </div>
       </div>
       {shown.length ? (
-        <ul className="seq-list ct-lines">
-          {shown.map((l) => {
-            const lv = l.level && LEVEL[l.level];
-            return (
-              <li key={l.key} className={`ev ${lv?.cls ?? "lv-vrb"}`}>
-                <div className="ev-row ct-live">
-                  {l.ts && (
-                    <time className="mono" title={time(l.ts)}>
-                      {stamp(l.ts)}
-                    </time>
-                  )}
-                  {lv && <span className={`lchip ${lv.cls}`}>{lv.short}</span>}
-                  <span className="msg mono">{l.text}</span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <LogConsole lines={shown} label={`Output of ${name}`} head={older} />
       ) : loading ? (
         <div className="bd">
           <Skeleton rows={8} />
         </div>
       ) : (
-        <FEmpty icon={<SearchX className="i" />} title={needle ? "No lines match" : "No output"}>
+        <FEmpty icon={<SearchX className="i" />} title={needle ? "No lines match" : "No output"} action={older}>
           {needle ? "Clear the filter to see every line." : "The container has not written anything yet."}
         </FEmpty>
       )}
@@ -192,16 +186,18 @@ function Lines({ lines, tools, foot, loading, live }: { lines: OutputLine[]; too
         <span className="muted sm">
           Showing <b>{nf.format(shown.length)}</b> of {nf.format(lines.length)} lines{live ? ", read from the node every 2 s" : ""}
         </span>
-        <span className="grow" />
-        {foot}
       </div>
     </section>
   );
 }
 
-/** Time of day today, with the date on any other day. */
-function stamp(ts: number): string {
-  const d = new Date(ts);
-  const clock = d.toLocaleTimeString([], { hour12: false });
-  return d.toDateString() === new Date().toDateString() ? clock : `${d.toLocaleDateString([], { month: "short", day: "2-digit" })} ${clock}`;
+const plain = (lines: OutputLine[]) => lines.map((l) => (l.ts ? `${new Date(l.ts).toISOString()} ${l.text}` : l.text)).join("\n");
+
+function download(name: string, lines: OutputLine[]) {
+  const url = URL.createObjectURL(new Blob([plain(lines)], { type: "text/plain" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name}-${new Date().toISOString().replace(/[:.]/g, "-")}.log`;
+  a.click();
+  URL.revokeObjectURL(url);
 }

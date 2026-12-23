@@ -256,8 +256,10 @@ a compose stack (act on the stack instead).
 
 The node's **Overview** tab shows **Containers** charts below the node
 charts: CPU, Memory and Network (in + out), one line per container for the
-8 busiest ("Showing the N busiest of M containers"). Each container's own
-history is on its page (see [Containers](/docs/guides/containers/)).
+8 busiest ("Showing the N busiest of M containers"). The table under the charts
+gives each container's colour and latest figures, or when its last sample
+arrived if it no longer runs. Point at a row to bring out its lines, or select
+the name to open the container. Each container's own history is on its page (see [Containers](/docs/guides/containers/)).
 
 To change what the node collects:
 

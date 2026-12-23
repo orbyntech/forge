@@ -31,6 +31,7 @@ export function TimeSeries({
   from,
   to,
   height = H,
+  focus,
 }: {
   times: number[];
   series: Series[];
@@ -41,6 +42,8 @@ export function TimeSeries({
   from: number;
   to: number;
   height?: number;
+  /** Index of the series to bring out; the others fade. */
+  focus?: number;
 }) {
   const gid = useId();
   const ref = useRef<SVGSVGElement>(null);
@@ -87,6 +90,8 @@ export function TimeSeries({
     return { d, area };
   });
 
+  // Filled areas of many lines cover each other.
+  const filled = series.length <= 2;
   const ticks = [0, 0.5, 1].map((f) => f * yMax);
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => from + f * span);
 
@@ -135,8 +140,8 @@ export function TimeSeries({
           </text>
         ))}
         {paths.map((p, i) => (
-          <g key={series[i]?.label}>
-            <path d={p.area} fill={`url(#${gid}-${i})`} />
+          <g key={series[i]?.label} opacity={focus === undefined || focus === i ? 1 : 0.15}>
+            {filled && <path d={p.area} fill={`url(#${gid}-${i})`} />}
             <path d={p.d} fill="none" stroke={series[i]?.color} strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           </g>
         ))}
