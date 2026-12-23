@@ -190,7 +190,7 @@ jobs:
     timeout-minutes: 60
     runs-on: ubuntu-latest
     # A disposable database for the store tests that need PostgreSQL
-    # (the MCP approval cap and operation keys under races, D-287, D-289).
+    # (the MCP approval cap and operation keys under races, D-294, D-296).
     services:
       postgres:
         image: postgres:16

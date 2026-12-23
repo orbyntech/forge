@@ -1,5 +1,5 @@
 //! `GET /api/v1/mcp/status`: what the console's AI integrations page shows
-//! (D-294). Every check runs inside Forge: Forge never calls out to learn
+//! (D-301). Every check runs inside Forge: Forge never calls out to learn
 //! whether an AI provider can reach it.
 
 use std::collections::BTreeMap;

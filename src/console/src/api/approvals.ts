@@ -13,7 +13,7 @@ import { errorText } from "../lib/errors";
 
 const enc = encodeURIComponent;
 
-/** `unknown`: approved, but Forge stopped before it recorded the outcome (D-289). Never run again. */
+/** `unknown`: approved, but Forge stopped before it recorded the outcome (D-296). Never run again. */
 export type ApprovalStatus = "pending" | "approved" | "executed" | "failed" | "denied" | "expired" | "cancelled" | "unknown";
 
 export interface ApprovalRequest {
@@ -21,7 +21,7 @@ export interface ApprovalRequest {
   uri: string;
   body: unknown;
   arguments: unknown;
-  /** Where Forge placed the change, from its own records (D-287). */
+  /** Where Forge placed the change, from its own records (D-294). */
   target: ApprovalTarget | null;
 }
 
@@ -51,7 +51,7 @@ export interface Approval {
   result: unknown;
   error: string | null;
   user_id: string;
-  /** The agent's name for this change; a retry with it never runs it twice (D-289). */
+  /** The agent's name for this change; a retry with it never runs it twice (D-296). */
   operation_key: string | null;
 }
 

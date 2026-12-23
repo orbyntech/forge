@@ -253,7 +253,7 @@ pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
     /// Creates an approval for its connection only while that connection has
     /// fewer than `cap` unexpired pending ones, unless it already has an
     /// approval with the same `operation_key` (any status). The lookup, the
-    /// check and the insert are atomic (D-287, D-289).
+    /// check and the insert are atomic (D-294, D-296).
     async fn create_approval_capped(&self, approval: &Approval, cap: u64) -> DomainResult<Queued>;
     async fn get_approval(&self, id: &str) -> DomainResult<Option<Approval>>;
     /// One person's approvals, or everyone's with `None`, filtered by stored

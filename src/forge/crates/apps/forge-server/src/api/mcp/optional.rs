@@ -1,6 +1,6 @@
 //! Tool sets a Forge offers only when an administrator turns them on:
-//! the preview read tools (`[mcp] preview_tools`, D-292) and the release
-//! and service tools (`[mcp] lifecycle_tools`, D-293).
+//! the preview read tools (`[mcp] preview_tools`, D-299) and the release
+//! and service tools (`[mcp] lifecycle_tools`, D-300).
 
 use super::*;
 

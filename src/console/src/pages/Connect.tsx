@@ -236,7 +236,7 @@ function ConsentForm({ req }: { req: ConsentRequest }) {
 const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
 /**
- * Where the app may act (D-288): everything you can reach, or only chosen
+ * Where the app may act (D-295): everything you can reach, or only chosen
  * projects (with their future environments) and environments. Your own
  * permissions still apply either way.
  */

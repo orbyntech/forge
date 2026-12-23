@@ -1,5 +1,5 @@
 //! Reads OAuth Client ID Metadata Documents (CIMD) for MCP connectors
-//! (D-286). A connector such as ChatGPT names itself by a URL; Forge reads
+//! (D-293). A connector such as ChatGPT names itself by a URL; Forge reads
 //! the JSON document there to learn its name and redirect URIs.
 //!
 //! The URL comes from an untrusted authorization request, so the fetch is

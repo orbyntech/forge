@@ -34,7 +34,7 @@ const MAX_BUCKETS: usize = 10_000;
 const IDLE_SECS: u64 = 300;
 /// Tool calls running at once in this process, all connections together.
 /// Each connection may run [`MAX_IN_FLIGHT`]; this stops many connections
-/// from tying up every worker (D-287). Limits are per process, not shared
+/// from tying up every worker (D-294). Limits are per process, not shared
 /// between Forge servers.
 pub(crate) const MAX_TOTAL_IN_FLIGHT: usize = 256;
 

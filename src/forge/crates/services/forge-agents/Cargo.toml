@@ -1,6 +1,6 @@
 [package]
 name = "forge-agents"
-description = "Orbyn Forge AI agent policy: where a connector's change lands, connection scopes, approval records and what an agent may read (D-287 to D-291)."
+description = "Orbyn Forge AI agent policy: where a connector's change lands, connection scopes, approval records and what an agent may read (D-294 to D-298)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -33,7 +33,7 @@ used only as a reference while porting.
   approval lifecycle and redaction. Handlers in `api/mcp/*` parse, authorize,
   call one service method, audit and respond. Wire parsing (the protocol) is
   HTTP-layer code and stays in `api/mcp`.
-- **New migrations start at 0021.** New decisions start at the next free
+- **New migrations start at 0023 (develop took 0021 and 0022).** New decisions start at the next free
   number in `DECISIONS.md`.
 - **One branch, `feat/mcp`, and one PR into `develop`.** Each step is one or
   more commits there, with its tests and docs.
@@ -44,10 +44,10 @@ used only as a reference while porting.
 | --- | --- | --- | --- |
 | 1 | Done | The 2026-07-28 stateless protocol next to the legacy handshake. Strict JSON-RPC parsing (one object, no duplicate keys). Header mirrors checked against the body. `server/discover`. Legacy clients prefer 2025-11-25. A body limit on `/mcp` before it is read. A bounded rate-limit table. | Both protocol versions work end to end. Malformed or mismatched requests never dispatch. The tool list is unchanged |
 | 2 | Done | Connectors named by a client metadata document (CIMD), fetched only for a signed-in person and never from local addresses. Refresh tokens spent atomically | A refresh token is spent once under concurrency. No fetch to internal addresses |
-| 3 | Done (crate `forge-agents`, D-287 to D-291) | New service crate for agent policy: <ul><li>auto mode never changes a protected or unknown environment directly;</li><li>connection scopes (projects and environments);</li><li>an atomic pending cap;</li><li>operation keys;</li><li>an `unknown` status for runs that never finished;</li><li>direct auto runs recorded as approvals;</li><li>approving checks mode, scope and target again;</li><li>redaction and `agent_view`, with sensitive reads audited.</li></ul> Migrations 0021 and 0022 | Protected changes always wait for a person. A key never runs twice. Scope and target changes refuse with `409`. Store races hold on SQLite and PostgreSQL |
-| 4 | Done (D-292, D-293) | Preview read tools behind `[mcp] preview_tools`. Release and service tools behind `[mcp] lifecycle_tools`, where rollouts always wait for a person with MFA | Off by default. Field allowlists apply |
-| 5 | Done (D-294) | The AI integrations panel and `GET /api/v1/mcp/status`. Scope and waiting counts per connection, and the target and operation key on approvals, with Vitest tests. The CLI shows the new states and still cannot approve | Console tests pass. The CLI never escalates |
-| 6 | Done (D-295) | The threat model, a qualification record (provider matrix, E2E map), the operator runbook, distribution readiness, and the README claims | Claims match the evidence. The docs build is green |
+| 3 | Done (crate `forge-agents`, D-294 to D-298) | New service crate for agent policy: <ul><li>auto mode never changes a protected or unknown environment directly;</li><li>connection scopes (projects and environments);</li><li>an atomic pending cap;</li><li>operation keys;</li><li>an `unknown` status for runs that never finished;</li><li>direct auto runs recorded as approvals;</li><li>approving checks mode, scope and target again;</li><li>redaction and `agent_view`, with sensitive reads audited.</li></ul> Migrations 0023 and 0024 | Protected changes always wait for a person. A key never runs twice. Scope and target changes refuse with `409`. Store races hold on SQLite and PostgreSQL |
+| 4 | Done (D-299, D-300) | Preview read tools behind `[mcp] preview_tools`. Release and service tools behind `[mcp] lifecycle_tools`, where rollouts always wait for a person with MFA | Off by default. Field allowlists apply |
+| 5 | Done (D-301) | The AI integrations panel and `GET /api/v1/mcp/status`. Scope and waiting counts per connection, and the target and operation key on approvals, with Vitest tests. The CLI shows the new states and still cannot approve | Console tests pass. The CLI never escalates |
+| 6 | Done (D-302) | The threat model, a qualification record (provider matrix, E2E map), the operator runbook, distribution readiness, and the README claims | Claims match the evidence. The docs build is green |
 
 Live provider tests (Claude, ChatGPT, Gemini CLI and others) need vendor
 accounts and an authorised lab Forge on a trusted `https` name. They are

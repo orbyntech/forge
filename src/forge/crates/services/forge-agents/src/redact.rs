@@ -1,4 +1,4 @@
-//! Secret redaction for what reaches an AI agent (D-290).
+//! Secret redaction for what reaches an AI agent (D-297).
 //!
 //! Every result an agent can read passes this after the tool's own field
 //! handling: values under names that usually hold secrets are replaced, and

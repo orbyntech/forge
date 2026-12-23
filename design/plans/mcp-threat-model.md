@@ -7,7 +7,7 @@
 
 Scope: the MCP endpoint (`/mcp`), connector OAuth (registration, consent,
 tokens), approvals, and the paths an agent's request takes through
-`/api/v1`. Decisions referenced: D-073, D-292 to D-291. This document gates
+`/api/v1`. Decisions referenced: D-073, D-299 to D-298. This document gates
 MCP-04: **no new write or destructive MCP tool is enabled until a security
 reviewer signs it off (section 6).**
 
@@ -39,17 +39,17 @@ reviewer signs it off (section 6).**
 
 | # | Threat | Controls | Tests | Residual risk |
 | --- | --- | --- | --- | --- |
-| T1 | **Malicious connector** asks for changes beyond what the person meant | Mode per connection, capped by `[mcp] max_mode`; Ask by default; read-only refuses changes; destructive tools always need approval; scope (D-288) limits tools and environments | `auto_mode_runs_changes_directly_only_outside_protected_environments`, `scoped_connections_reach_only_their_projects_and_environments`, decision-matrix unit tests in `api/mcp/tests.rs` | Within its mode and scope, a connector acts with the person's full Cedar rights |
+| T1 | **Malicious connector** asks for changes beyond what the person meant | Mode per connection, capped by `[mcp] max_mode`; Ask by default; read-only refuses changes; destructive tools always need approval; scope (D-295) limits tools and environments | `auto_mode_runs_changes_directly_only_outside_protected_environments`, `scoped_connections_reach_only_their_projects_and_environments`, decision-matrix unit tests in `api/mcp/tests.rs` | Within its mode and scope, a connector acts with the person's full Cedar rights |
 | T2 | **Compromised client token** | Tokens stored hashed; short-lived access tokens; revoking a connection or client ends tokens and cancels pending approvals; approvals need the person's web session with CSRF, never a connector token | OAuth/refresh tests (MCP-02), approval tests (`connector tokens cannot decide`) | A stolen token acts until revoked, within mode and scope |
 | T3 | **Prompt injection** via file, log or app content the agent reads | Tool results are data; changes from untrusted content still pass mode, protected guard and approval; approval page shows arguments as data, escaped | Console escaping (MCP-05 AC-05.3 pending) | An injected agent in Auto mode can still change unprotected environments in scope. Mitigation is Ask mode or a narrow scope |
-| T4 | **Privileged but over-scoped human session**: an admin connects an agent and the agent inherits admin rights | Scope picker on consent; `max_mode`; protected environments never run directly; approval re-checks mode, scope and target at approve time (D-287, D-288) | scope tests; approve-time checks in `still_permitted` | Unscoped connections keep the person's full rights; that is the documented default |
+| T4 | **Privileged but over-scoped human session**: an admin connects an agent and the agent inherits admin rights | Scope picker on consent; `max_mode`; protected environments never run directly; approval re-checks mode, scope and target at approve time (D-294, D-295) | scope tests; approve-time checks in `still_permitted` | Unscoped connections keep the person's full rights; that is the documented default |
 | T5 | **Cross-tenant / cross-resource access** | Cedar in every REST handler; before a change is resolved or queued, the target's own read route is called with the agent's token, so a target the person cannot see is refused without revealing its environment; scope IDs must belong to the person's workspace (`check_scope`); targets resolved from Forge's records, never from arguments; scoped list results cut to the scope | scope validation test; `scoped_connections_reach_only_their_projects_and_environments` | The pre-check is read access; the change's own permission is checked by its handler when it runs |
 | T6 | **Registration abuse** (DCR floods, hostile metadata) | `registrations_per_hour`; global and per-user pending-consent caps (1000 / 10); CIMD fetch blocks local addresses unless `metadata_allow_local` | MCP-02 tests | Rate limits are per process, not distributed |
 | T7 | **Approval floods** and **load from one agent** | At most 10 pending per connection, checked and inserted in one transaction; 15-minute expiry; per-connection rate (60/min, burst 20) and 4 in flight; global 256 in flight; bounded bucket table (10,000). The slot is taken before any lookup, record or audit write and held until the call is done; limit refusals are logged, not audited; a revoked connection cannot insert approvals | `concurrent_requests_never_pass_the_pending_approval_cap` | PostgreSQL path tested in CI's PostgreSQL job once it runs |
 | T8 | **Stale state**: target moves to production, mode lowered, scope shrunk after queuing | Approve re-reads connection, client, mode, scope and the target's environment; any change → `409`, nothing runs | Mode/revocation tests; `approving_refuses_a_target_that_left_the_scope_or_became_protected` (records changed directly: no API moves a stack) | See section 5 |
 | T9 | **Revocation races**: approve while the connection is revoked | Revocation cancels pending rows with a guarded update; approve claims with a guarded `pending → approved` update; only one wins | cancel/approve tests | Narrow window where approve passed `still_permitted` just before revocation; the claim still wins once |
-| T10 | **Restart / crash mid-run**, and retries running a change twice | Claim before run; sweep marks claims older than 10 minutes `unknown`, never replayed; operation keys deduplicate queued **and** direct runs (D-289, D-291) | `a_run_forge_never_finished_is_unknown_and_never_runs_again`, `a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice`, `an_operation_key_names_one_change_however_often_it_is_asked` | A change Forge started but never recorded must be checked by a person |
-| T11 | **Secret leakage** in results, errors, approvals, audit | Per-tool field allowlists; name-based redaction; URL password masking in values and errors; approved results stored redacted; sensitive reads audited without contents; request logs record paths only | `redact.rs` unit tests, `sensitive_reads_are_audited_without_their_contents` | Secrets in free text or under ordinary names are not found (D-290) |
+| T10 | **Restart / crash mid-run**, and retries running a change twice | Claim before run; sweep marks claims older than 10 minutes `unknown`, never replayed; operation keys deduplicate queued **and** direct runs (D-296, D-298) | `a_run_forge_never_finished_is_unknown_and_never_runs_again`, `a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice`, `an_operation_key_names_one_change_however_often_it_is_asked` | A change Forge started but never recorded must be checked by a person |
+| T11 | **Secret leakage** in results, errors, approvals, audit | Per-tool field allowlists; name-based redaction; URL password masking in values and errors; approved results stored redacted; sensitive reads audited without contents; request logs record paths only | `redact.rs` unit tests, `sensitive_reads_are_audited_without_their_contents` | Secrets in free text or under ordinary names are not found (D-297) |
 | T13 | **Agent-driven rollouts** (MCP-06): an agent deploys or rolls back a release, or stops a service | Off unless `[mcp] lifecycle_tools`; rollouts and rollbacks always need approval with MFA; explicit release number bound in the approval; instance actions limited to start, stop and restart; no manifest, spec, env or mount arguments; results keep only the deployment record; Forge's release gates still apply | `lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_person`, unit tests in `api/mcp/tests.rs` | Auto mode can stop an instance in an unprotected environment |
 | T12 | **Whole-node content** reaching an agent | `forge_read_file`/`search_files` with a whole-node root always need approval; field allowlists | `call_decision` unit tests | A person who approves it lets the content through |
 
@@ -65,7 +65,7 @@ That matches the existing outage policy for console actions.
 ## 5. Known gaps (accepted for review, not hidden)
 
 - Nothing in this branch has been compiled locally; CI is the first build.
-- Migrations 0021 and 0022 only add nullable columns and an index; an
+- Migrations 0023 and 0024 only add nullable columns and an index; an
   older server ignores them (upgrade tested on SQLite in
   `connections_and_approvals_survive_the_upgrade_unchanged`).
 - Bounded-state stress (AC-04.5) has unit-level bounds but no recorded
@@ -83,7 +83,7 @@ That matches the existing outage policy for console actions.
 - Expired-approval sweeps run inside ordinary requests; moving them to a
   background task is a follow-up.
 - Secrets in compose YAML or free-text files are not reliably redacted
-  (D-290); safe projections exist only for the tools listed in
+  (D-297); safe projections exist only for the tools listed in
   `api/mcp/project.rs`.
 
 ## 6. Sign-off

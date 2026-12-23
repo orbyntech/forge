@@ -1,4 +1,4 @@
--- An agent's own key for a change it asked for (D-289): asking again with
+-- An agent's own key for a change it asked for (D-296): asking again with
 -- the same key on the same connection returns the first request instead of
 -- running or queuing a second one. NULL (no key, and every existing row)
 -- never conflicts: SQLite and PostgreSQL both treat NULLs as distinct here.

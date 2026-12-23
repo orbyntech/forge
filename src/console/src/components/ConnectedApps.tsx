@@ -34,7 +34,7 @@ const StateBadge = ({ revoked }: { revoked: number | null }) =>
     <Badge tone="ok">Active</Badge>
   );
 
-/** "Everything" or what the connection was limited to (D-288). */
+/** "Everything" or what the connection was limited to (D-295). */
 function ScopeText({ scope }: { scope: Connection["scope"] }) {
   if (!scope) return <span className="text-muted">Everything you can reach</span>;
   const parts = [

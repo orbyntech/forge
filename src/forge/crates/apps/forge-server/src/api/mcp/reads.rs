@@ -1,4 +1,4 @@
-//! What an agent reads back, and the record of its sensitive reads (D-290).
+//! What an agent reads back, and the record of its sensitive reads (D-297).
 
 use axum::http::StatusCode;
 use forge_core::EntityRef;
@@ -11,7 +11,7 @@ use super::changes::via;
 use super::*;
 
 /// A REST result as an agent may see it: text decoded, cut to the tool's
-/// allowed fields, secrets redacted (D-290, D-292). Direct calls and
+/// allowed fields, secrets redacted (D-297, D-299). Direct calls and
 /// approved requests' stored results both pass here.
 pub(crate) fn agent_view(tool: &str, mut v: Value) -> Value {
     decode_text(&mut v);

@@ -160,8 +160,8 @@ async fn the_baseline_and_later_migrations_apply_on_a_fresh_database() {
     // D-203); 0017 and 0018 add columns only; 0019 adds 3 indexes (jobs by
     // time and resource, deployments by workspace and time); 0020 adds
     // columns only (console fields); 0021 adds a column only (connection
-    // scopes, D-288); 0022 adds 1 index (one operation key per connection,
-    // D-289).
+    // scopes, D-295); 0022 adds 1 index (one operation key per connection,
+    // D-296).
     assert_eq!(objects, 165, "tables and indexes after all migrations");
 }
 
