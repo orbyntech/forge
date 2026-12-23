@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use clap::Subcommand;
 use forge_api_types::name::DnsNameRequest;
-use forge_api_types::node::{RenameRequest, RevokeRequest};
+use forge_api_types::node::{AcceptHostnameRequest, RenameRequest, RevokeRequest};
 use forge_api_types::tag::SetTags;
 use serde_json::{Value, json};
 
@@ -89,6 +89,14 @@ pub enum NodesCmd {
     },
     /// Rename a node in the console (display name).
     Rename { node: String, name: String },
+    /// Use the hostname a node reports after its machine was renamed. The
+    /// display name and the DNS label stay.
+    AcceptHostname {
+        node: String,
+        /// Skip the confirmation prompt.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Set a node's DNS label (`web-1` → `web-1.local`); an empty label
     /// goes back to the one derived from its name. Every node's hosts file
     /// follows.
@@ -179,7 +187,15 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
 
             let mut rows = rows_of(v);
             crate::support::lookup::add_cluster_names(&mut api, &mut rows).await;
+            let renamed: Vec<String> = rows.iter().filter_map(renamed_note).collect();
             out::list(g.output, rows, Some(NODE_COLS), paging.into(), out::Total::Rows);
+
+            if !g.output.is_machine() {
+                for note in renamed {
+                    crate::errln!("{note}");
+                }
+            }
+
             Ok(())
         }
         NodesCmd::Get { node } => {
@@ -267,6 +283,20 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
                 .await?;
             show(g, &v, None)
         }
+        NodesCmd::AcceptHostname { node, yes } => {
+            let s = resolve_node(&mut api, &node).await?;
+
+            let (Some(id), Some(hostname), Some(reported)) =
+                (s["id"].as_str(), s["hostname"].as_str(), s["reported_hostname"].as_str())
+            else {
+                return Err(CliError::usage(format!("{node} reports no other hostname; nothing to accept")));
+            };
+
+            confirm(g, yes, &format!("Use `{reported}` as the hostname of node {hostname} ({id})?"))?;
+            let body = serde_json::to_value(AcceptHostnameRequest { hostname: reported.to_owned() })?;
+            let v = api.call(reqwest::Method::PUT, &format!("/api/v1/servers/{id}/hostname"), Some(&body)).await?;
+            show(g, &v, None)
+        }
         NodesCmd::DnsName { node, label } => {
             let id = resolve_node(&mut api, &node).await?["id"].as_str().unwrap_or_default().to_owned();
             let v = api
@@ -349,6 +379,15 @@ pub async fn nodes(g: &Global, cmd: NodesCmd) -> Result<()> {
 /// The body of `PUT /api/v1/tags/server/{id}`.
 pub(super) fn tags_body(tags: Vec<String>) -> Result<Value> {
     Ok(serde_json::to_value(SetTags { tags })?)
+}
+
+/// What to say about a node whose machine reports another hostname.
+pub(super) fn renamed_note(node: &Value) -> Option<String> {
+    let (hostname, reported) = (node["hostname"].as_str()?, node["reported_hostname"].as_str()?);
+
+    Some(format!(
+        "note: {hostname} now reports the hostname {reported}; accept it with `forge nodes accept-hostname {hostname}`"
+    ))
 }
 
 /// The body of `PUT /api/v1/servers/{id}/name`.

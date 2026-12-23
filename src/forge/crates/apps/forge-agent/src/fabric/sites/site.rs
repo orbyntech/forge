@@ -7,6 +7,7 @@ use forge_catalog::sites::{ACME_ROOT, Tls};
 use serde_json::{Value, json};
 
 use super::nginx::*;
+use super::outside_certs::{RENEWAL_DIR, outside_certificates};
 use crate::error::AgentResult;
 use crate::fabric::error::{FabricError, FabricResult};
 
@@ -132,6 +133,7 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> FabricResult<Value> {
 
     match action {
         "apply" => {
+            let warnings = outside_certificates(Path::new(RENEWAL_DIR), spec).await;
             std::fs::create_dir_all(format!("{ACME_ROOT}/.well-known/acme-challenge"))?;
             let custom = (spec.custom_path(), Some(spec.render_custom()));
             let htpasswd = (spec.htpasswd_path(), spec.access.htpasswd());
@@ -148,7 +150,7 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> FabricResult<Value> {
                 ])
                 .await?;
 
-                return Ok(json!({ "state": "applied", "https": true, "log": log }));
+                return Ok(json!({ "state": "applied", "https": true, "log": log, "warnings": warnings }));
             }
 
             let has_cert = Path::new(&format!("{}/fullchain.pem", spec.cert_dir())).exists();
@@ -167,7 +169,7 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> FabricResult<Value> {
                 log.push_str(&format!("\n{}", swap(&[(spec.site_path(), Some(spec.render(true))), custom]).await?));
             }
 
-            Ok(json!({ "state": "applied", "https": tls, "log": log }))
+            Ok(json!({ "state": "applied", "https": tls, "log": log, "warnings": warnings }))
         }
         "remove" => {
             let (crt, key) = spec.cert_files();

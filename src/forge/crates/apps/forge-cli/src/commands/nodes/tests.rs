@@ -41,7 +41,7 @@ mod body_tests {
     use serde_json::json;
 
     use super::super::node_extra::{priority_body, signal_body};
-    use super::super::run::{dns_name_body, rename_body, revoke_body, tags_body};
+    use super::super::run::{dns_name_body, rename_body, renamed_note, revoke_body, tags_body};
 
     #[test]
     fn node_bodies_keep_their_wire_form() {
@@ -51,6 +51,13 @@ mod body_tests {
         assert_eq!(rename_body(String::new()).ok(), Some(json!({ "name": "" })));
         assert_eq!(dns_name_body("web-1".into()).ok(), Some(json!({ "label": "web-1" })));
         assert_eq!(dns_name_body(String::new()).ok(), Some(json!({ "label": "" })));
+    }
+
+    #[test]
+    fn a_renamed_machine_is_noted() {
+        let note = renamed_note(&json!({ "hostname": "lab-a", "reported_hostname": "lab-z" })).unwrap();
+        assert!(note.contains("lab-z") && note.ends_with("accept-hostname lab-a`"), "{note}");
+        assert_eq!(renamed_note(&json!({ "hostname": "lab-a" })), None);
     }
 
     #[test]

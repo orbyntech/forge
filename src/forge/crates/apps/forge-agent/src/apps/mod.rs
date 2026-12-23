@@ -29,6 +29,8 @@ mod logs;
 #[cfg(unix)]
 mod native;
 #[cfg(unix)]
+mod ports;
+#[cfg(unix)]
 mod pull;
 #[cfg(unix)]
 mod ready;

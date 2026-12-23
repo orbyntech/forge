@@ -265,6 +265,7 @@ pub fn router(state: AppState) -> Router {
         .route("/clusters/{id}/routing", get(routing::get))
         .route("/servers/{id}/revoke", post(servers::revoke))
         .route("/servers/{id}/name", axum::routing::put(servers::rename))
+        .route("/servers/{id}/hostname", axum::routing::put(servers::accept_hostname))
         .route("/servers/{id}/dns-name", axum::routing::put(names::set_dns_name))
         .route("/names", get(names::list))
         .route("/tunnels", get(tunnels::list).post(tunnels::open))

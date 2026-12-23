@@ -160,6 +160,7 @@
     "GET /api/v1/servers/{id}/report": "forge nodes report <node>",
     "GET /api/v1/analytics/status": "forge nodes analytics",
     "PUT /api/v1/servers/{id}/name": "forge nodes rename",
+    "PUT /api/v1/servers/{id}/hostname": "forge nodes accept-hostname",
     "POST /api/v1/servers/{id}/drain": "forge nodes drain",
     "POST /api/v1/servers/{id}/undrain": "forge nodes undrain",
     "PUT /api/v1/servers/{id}/dns-name": "forge nodes dns-name",

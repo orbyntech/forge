@@ -2,6 +2,7 @@
 
 mod dns;
 mod nginx;
+mod outside_certs;
 mod site;
 
 pub use dns::*;

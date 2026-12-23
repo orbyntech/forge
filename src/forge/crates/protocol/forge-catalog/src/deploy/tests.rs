@@ -156,6 +156,15 @@ fn a_slot_has_its_own_names_and_ports() {
     assert!(bad.validate().is_err());
 }
 
+#[test]
+fn entries_on_one_host_port_share_a_slot_port() {
+    let mut s = spec("container");
+    s.ports = ["127.0.0.1:8080:80", "192.0.2.10:8080:80", "53:53", "53:53/udp"].map(str::to_owned).to_vec();
+    let map = into_slot(&mut s, Slot::A, &[21_000, 21_001, 21_002, 21_003]).unwrap();
+    assert_eq!(s.ports, ["127.0.0.1:21001:80", "192.0.2.10:21001:80", "21003:53", "21003:53/udp"]);
+    assert_eq!(map, BTreeMap::from([(53, 21_003), (8080, 21_001)]), "the ports recorded slots already hold");
+}
+
 fn node(id: &str, serving: Option<Option<Slot>>) -> PlanNode {
     PlanNode { server_id: id.into(), name: id.into(), online: true, serving }
 }

@@ -17,6 +17,30 @@ use crate::profiles::Actor;
 /// How long one edge has to apply or remove a site.
 const EDGE_WAIT: Duration = Duration::from_secs(150);
 
+/// Most warnings kept for one edge, and the longest one kept.
+const MAX_WARNINGS: usize = 20;
+const MAX_WARNING_CHARS: usize = 1000;
+
+/// What an edge's entry in `edge_status` keeps of the answer `r`: the status,
+/// the error, and the warnings the node gave with a successful apply.
+fn edge_entry(status: &str, r: &Value, now: i64) -> Value {
+    let mut entry = json!({ "status": status, "error": r["error"], "job_id": r["job_id"], "updated_at": now });
+    let warnings: Vec<String> = r["result"]["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .take(MAX_WARNINGS)
+        .map(|w| w.chars().take(MAX_WARNING_CHARS).collect())
+        .collect();
+
+    if !warnings.is_empty() {
+        entry["warnings"] = json!(warnings);
+    }
+
+    entry
+}
+
 impl Sites {
     /// Runs `action` for `site` on each of `edges` as `actor`, records each
     /// edge's status on the site and saves it. The caller has authorized
@@ -44,7 +68,7 @@ impl Sites {
                 _ => "pending",
             };
 
-            site.edge_status[e.to_string()] = json!({ "status": status, "error": r["error"], "job_id": r["job_id"], "updated_at": self.clock.now().0 });
+            site.edge_status[e.to_string()] = edge_entry(status, &r, self.clock.now().0);
             results.push(json!({ "server_id": e, "result": r }));
         }
 
@@ -105,7 +129,7 @@ impl Sites {
                     failed.push(format!("{e}: {}", r["error"].as_str().unwrap_or(status)));
                 }
 
-                site.edge_status[e.to_string()] = json!({ "status": status, "error": r["error"], "job_id": r["job_id"], "updated_at": self.clock.now().0 });
+                site.edge_status[e.to_string()] = edge_entry(status, &r, self.clock.now().0);
             }
 
             site.updated_at = self.clock.now();
@@ -123,5 +147,23 @@ impl Sites {
         }
 
         Ok(done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edge_keeps_the_nodes_warnings() {
+        let r = json!({ "job_id": "j", "status": "succeeded", "result": { "state": "applied", "warnings": ["a", 1, "b"] } });
+        let e = edge_entry("applied", &r, 5);
+        assert_eq!(e["warnings"], json!(["a", "b"]));
+        assert_eq!((e["status"].as_str(), e["updated_at"].as_i64()), (Some("applied"), Some(5)));
+
+        // Older agents send none, and a failed apply has no result.
+        let failed = edge_entry("failed", &json!({ "job_id": "j", "status": "failed", "error": "nginx -t" }), 5);
+        assert!(failed.get("warnings").is_none());
+        assert_eq!(failed["error"], "nginx -t");
     }
 }

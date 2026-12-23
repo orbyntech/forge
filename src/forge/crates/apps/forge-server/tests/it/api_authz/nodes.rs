@@ -187,6 +187,52 @@ async fn node_metrics_and_connectivity() {
 }
 
 #[tokio::test]
+async fn a_reported_hostname_is_shown_and_accepted_by_a_node_manager() {
+    use forge_core::model::{AgentStatus, NodeRole};
+    use forge_core::ports::ServerRepository;
+    use forge_core::tags::FactsRepository;
+
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let store = &h.app.state.store;
+    let (n, other) = (
+        test_node(&h, "lab-a", NodeRole::Worker, AgentStatus::Online),
+        test_node(&h, "lab-b", NodeRole::Worker, AgentStatus::Online),
+    );
+    store.create_server(&n).await.unwrap();
+    store.create_server(&other).await.unwrap();
+    let ws = n.workspace_id;
+    let viewer = user_with_role(&h, &admin, "v@example.com", "customer", &format!("workspace:{ws}")).await;
+    let (node, path) = (format!("/api/v1/servers/{}", n.id), format!("/api/v1/servers/{}/hostname", n.id));
+    let report = async |name: &str| {
+        store.put_facts(n.id, &json!({ "hostname": name }), h.app.state.clock.now()).await.unwrap();
+    };
+
+    // The same name is no news, and there is nothing to accept.
+    report("lab-a").await;
+    assert!(admin.get(&node).await.1.get("reported_hostname").is_none());
+    assert_eq!(admin.put(&path, json!({ "hostname": "lab-a" })).await.0, StatusCode::BAD_REQUEST);
+
+    // Another node's name is shown but never taken over.
+    report("lab-b").await;
+    assert_eq!(admin.put(&path, json!({ "hostname": "lab-b" })).await.0, StatusCode::CONFLICT);
+
+    report("lab-z").await;
+    let (_, v) = admin.get(&node).await;
+    assert_eq!((v["hostname"].as_str(), v["reported_hostname"].as_str()), (Some("lab-a"), Some("lab-z")));
+    assert_eq!(viewer.put(&path, json!({ "hostname": "lab-z" })).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(admin.put(&path, json!({ "hostname": "made-up" })).await.0, StatusCode::CONFLICT);
+
+    let (s, v) = admin.put(&path, json!({ "hostname": "lab-z" })).await;
+    assert_eq!((s, v["hostname"].as_str()), (StatusCode::OK, Some("lab-z")), "{v}");
+    let (_, v) = admin.get(&node).await;
+    assert!(v.get("reported_hostname").is_none(), "{v}");
+
+    let (_, audit) = admin.get("/api/v1/audit?action=server.hostname.accept").await;
+    assert!(audit.to_string().contains("lab-z"), "{audit}");
+}
+
+#[tokio::test]
 async fn revoking_needs_the_hostname_and_renaming_keeps_it() {
     use forge_core::model::{AgentStatus, NodeRole};
     let h = start().await;

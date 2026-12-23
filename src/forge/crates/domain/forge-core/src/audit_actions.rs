@@ -282,6 +282,8 @@ pub const SERVER_DNS_RENAME: &str = "server.dns_rename";
 pub const SERVER_ENROLLMENT_TOKEN_CREATE: &str = "server.enrollment_token.create";
 /// `server.enrollment_token.revoke`.
 pub const SERVER_ENROLLMENT_TOKEN_REVOKE: &str = "server.enrollment_token.revoke";
+/// `server.hostname.accept`.
+pub const SERVER_HOSTNAME_ACCEPT: &str = "server.hostname.accept";
 /// `server.logins.update`.
 pub const SERVER_LOGINS_UPDATE: &str = "server.logins.update";
 /// `server.remove`.

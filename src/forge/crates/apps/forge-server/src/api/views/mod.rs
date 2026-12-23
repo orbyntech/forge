@@ -14,6 +14,9 @@ use forge_nodes::names::NameRow;
 pub struct ServerView {
     #[serde(flatten)]
     pub server: Server,
+    /// The hostname the machine reports, when it is not `hostname` (D-293).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported_hostname: Option<String>,
     pub facts: Value,
     pub tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

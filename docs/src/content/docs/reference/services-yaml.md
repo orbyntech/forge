@@ -37,7 +37,7 @@ fields and are ignored.
 | `working_dir` | string | image default | `working_dir: /srv` | `working_dir` |
 | `environment` | mapping or `KEY=value` list | — | `environment: {MODE: prod}` | Plain variables. Every key needs a value. Secret variables already set on the service stay |
 | `env_file` | path or list | — | `env_file: app.env` | Read by the CLI relative to the file and merged into `environment` (`environment` wins). The API refuses it |
-| `ports` | list | — | `ports: ["8080:80", "53:53/udp"]` | `[ip:]host:container[/udp]`. Long form: `target`, `published`, `protocol`, `host_ip`, `mode: host`. A port without a host port and ranges are refused |
+| `ports` | list | — | `ports: ["8080:80", "53:53/udp"]` | `[ip:]host:container[/udp]`; no `ip` in a Swarm cluster. Long form: `target`, `published`, `protocol`, `host_ip`, `mode: host`. A port without a host port and ranges are refused |
 | `volumes` | list | — | `volumes: ["data:/var/lib/data", "/srv/conf:/etc/conf:ro"]` | `source:/target[:ro]`. Long form: `type: bind\|volume\|tmpfs`, `source`, `target`, `read_only`, `tmpfs.size`. Anonymous and relative sources are refused |
 | `healthcheck` | mapping | none | `healthcheck: {test: curl -f localhost, interval: 10s}` | `test` (string, `CMD`, `CMD-SHELL` or `NONE`), `interval` (`30s`), `timeout` (`5s`), `retries` (`3`), `start_period` (`0s`), `disable` |
 | `user` | string | image default | `user: "1000:1000"` | `user` |

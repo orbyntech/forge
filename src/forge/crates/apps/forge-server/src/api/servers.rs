@@ -52,7 +52,8 @@ pub async fn list(
         }
 
         let facts = forge_nodes::facts::with_live(&state.telemetry, s.id, facts.get(&s.id));
-        out.push(ServerView { server: s, facts, tags: t, dns: None });
+        let reported_hostname = forge_nodes::hostname::reported(&s, &facts);
+        out.push(ServerView { server: s, reported_hostname, facts, tags: t, dns: None });
     }
 
     Ok(Json(out))
@@ -72,7 +73,9 @@ pub async fn get(
     let tags = state.tags.tags_of(TagKind::Server, &id.to_string()).await?;
     let dns = Some(super::names::of_node(&state, &s).await);
 
-    Ok(Json(ServerView { server: s, facts, tags, dns }))
+    let reported_hostname = forge_nodes::hostname::reported(&s, &facts);
+
+    Ok(Json(ServerView { server: s, reported_hostname, facts, tags, dns }))
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -314,6 +317,29 @@ pub async fn rename(
     state.names.poke();
 
     Ok(Json(state.servers.get_server(id).await?))
+}
+
+/// `PUT /api/v1/servers/{id}/hostname`: makes the hostname the node reports
+/// the one Forge uses (D-293). The console name and DNS label stay.
+pub async fn accept_hostname(
+    State(state): State<NodesState>,
+    caller: Caller,
+    Path(id): Path<ServerId>,
+    Json(req): Json<forge_api_types::node::AcceptHostnameRequest>,
+) -> ApiResult<Json<Server>> {
+    caller.authorize(Action::ServerManage, EntityRef::server(id)).await?;
+    let change = state.hostnames.accept(id, &req.hostname).await?;
+    let server = state.servers.get_server(id).await?;
+    caller
+        .audit(
+            forge_core::audit_actions::SERVER_HOSTNAME_ACCEPT,
+            &EntityRef::server(id),
+            Some(server.workspace_id),
+            serde_json::to_value(change).map_err(DomainError::internal)?,
+        )
+        .await;
+
+    Ok(Json(server))
 }
 
 /// Audit name of draining a node.

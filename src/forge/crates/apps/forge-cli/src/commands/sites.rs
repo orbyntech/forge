@@ -89,6 +89,20 @@ pub enum SitesCmd {
     },
 }
 
+/// What the edges warned about, one line each.
+fn site_warnings(v: &Value) -> Vec<String> {
+    v["edges"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|e| {
+            let edge = e["server_id"].as_str().unwrap_or("?");
+            let list = e["result"]["result"]["warnings"].as_array();
+            list.into_iter().flatten().filter_map(Value::as_str).map(move |w| format!("warning: {edge}: {w}"))
+        })
+        .collect()
+}
+
 /// Shows a site operation's per-edge result; exit 10 when an edge failed.
 pub(crate) fn site_result(g: &Global, what: &str, site: &str, v: &Value) -> Result<()> {
     let failed: Vec<String> = v["edges"]
@@ -106,6 +120,11 @@ pub(crate) fn site_result(g: &Global, what: &str, site: &str, v: &Value) -> Resu
         })
         .collect();
     let not_ok = v["ok"] == false;
+
+    for warning in site_warnings(v) {
+        crate::errln!("{warning}");
+    }
+
     if failed.is_empty() && !not_ok {
         return show(g, v, None);
     }
