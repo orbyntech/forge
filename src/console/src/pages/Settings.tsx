@@ -539,7 +539,7 @@ export function Settings() {
             <div className="setrow">
               <div className="grow">
                 <b>Theme</b>
-                <p>Ocean light or dark, for this browser.</p>
+                <p>Light or dark, for this browser.</p>
               </div>
               <div className="seg" role="group" aria-label="Theme">
                 <button type="button" className={theme === "light" ? "on" : ""} onClick={() => theme !== "light" && toggleTheme()}>

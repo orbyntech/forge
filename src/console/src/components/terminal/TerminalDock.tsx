@@ -33,7 +33,7 @@ import LogPane from "../LogPane";
 import { Badge, Button, Field, IconButton, Input, Modal, Select } from "../ui";
 import { TerminalPane, relayName, type PaneStatus, type TerminalHandle } from "./TerminalPane";
 import { recentLogins } from "./LoginPicker";
-import { TERM_THEMES } from "./themes";
+import { TERM_THEMES, termColors } from "./themes";
 
 export const stateDot: Record<string, string> = {
   connecting: "bg-warn animate-pulse",
@@ -533,7 +533,7 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
 
 function TerminalSettings({ open, onOpenChange }: { open: boolean; onOpenChange(o: boolean): void }) {
   const { prefs, setPrefs } = useTerminals();
-  const { consoleTheme, setConsoleTheme } = usePrefs();
+  const { theme, consoleTheme, setConsoleTheme } = usePrefs();
   return (
     <Modal open={open} onOpenChange={onOpenChange} title="Terminal settings" description="Saved in this browser.">
       <div className="space-y-4">
@@ -553,7 +553,7 @@ function TerminalSettings({ open, onOpenChange }: { open: boolean; onOpenChange(
                 onClick={() => setConsoleTheme(id)}
                 className={`flex items-center gap-2 rounded-lg border p-2 text-left text-xs ${consoleTheme === id ? "border-accent ring-1 ring-accent/40" : "border-line hover:border-accent/50"}`}
               >
-                <span className={`grid h-7 w-10 shrink-0 place-items-center rounded font-mono text-[10px] ${id === "dark" ? "bg-[#06121f] text-[#d6e6f2]" : "border border-line bg-white text-[#0f172a]"}`}>abc</span>
+                <span className={`grid h-7 w-10 shrink-0 place-items-center rounded font-mono text-[10px] ${id === "dark" ? "bg-term text-term-fg" : "border border-line bg-white text-[#0f172a]"}`}>abc</span>
                 <span className="min-w-0">
                   <span className="block font-medium">{label}</span>
                   <span className="block text-faint">{body}</span>
@@ -570,7 +570,7 @@ function TerminalSettings({ open, onOpenChange }: { open: boolean; onOpenChange(
                 onClick={() => setPrefs({ themeId: th.id })}
                 className={`rounded-lg border p-2 text-left text-xs ${prefs.themeId === th.id ? "border-accent ring-1 ring-accent/40" : "border-line hover:border-accent/50"}`}
               >
-                <div className="mb-1.5 rounded px-2 py-1.5 font-mono" style={{ background: th.theme.background, color: th.theme.foreground }}>
+                <div className="mb-1.5 rounded px-2 py-1.5 font-mono" style={{ background: termColors(th.id, theme).background, color: termColors(th.id, theme).foreground }}>
                   <span style={{ color: th.theme.green }}>forgeops</span>@node:~$ <span style={{ color: th.theme.cyan }}>ls</span>
                 </div>
                 {th.label}

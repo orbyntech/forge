@@ -98,4 +98,12 @@ export const TERM_THEMES: TermTheme[] = [
   },
 ];
 
-export const themeById = (id: string) => TERM_THEMES.find((t) => t.id === id) ?? TERM_THEMES[0]!;
+/** Ocean follows the console: neutral black in the dark theme, navy beside the light one. */
+const OCEAN_DARK: ITheme = { ...TERM_THEMES[0]!.theme, background: "#0b0b0c", foreground: "#dfdfe3", cursorAccent: "#0b0b0c", black: "#1b1b1e", white: "#cfcfd4", brightBlack: "#6f6f78", brightWhite: "#f5f5f7" };
+
+/** The colours of a scheme for the console theme in use. */
+export function termColors(id: string, consoleTheme: "light" | "dark"): ITheme {
+  const { id: known, theme } = TERM_THEMES.find((t) => t.id === id) ?? TERM_THEMES[0]!;
+
+  return known === "ocean" && consoleTheme === "dark" ? OCEAN_DARK : theme;
+}
