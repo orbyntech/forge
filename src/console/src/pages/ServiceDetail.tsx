@@ -7,12 +7,12 @@ import { AlertTriangle, Eye, FileCode, Globe, HeartPulse, Layers, Loader2, Play,
 import { useEffect, useState } from "react";
 
 import { ApiError } from "../api/client";
-import { deploymentActive, useAppDeployments } from "../api/deployments";
 import { useWorkloads } from "../api/explorer";
 import { useDeleteService, useDeployService, usePlaceService, useService, useServiceAction, useServiceExport, useServiceHealth, useSaveService, type ServiceAction } from "../api/hooks";
 import { useClusterProfile } from "../api/ingress";
 import { useServiceSwarmAction } from "../api/swarm";
 import type { Server, Service, ServiceInput } from "../api/types";
+import { useDeploymentFeed } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
 import type { AppTab } from "../app/router";
 import { useTerminals } from "../app/terminals";
@@ -45,9 +45,8 @@ import { TagEditor } from "../components/TagEditor";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
 import { Confirm, Drawer, ErrorNote, Skeleton, ago, time } from "../components/ui";
 import { replicaProblems } from "../lib/explorerTree";
-import { PrincipalName } from "../components/PrincipalName";
 import { Card, FEmpty, Hint, StatusBadge, TabBar } from "../components/ui/forge";
-import { KindBadge, ModeBadge, ProjectTile, schedulerOf, svcStatus } from "../components/workloads/bits";
+import { DeployTimeline, KindBadge, ModeBadge, ProjectTile, schedulerOf, svcStatus } from "../components/workloads/bits";
 
 /**
  * The port an ingress endpoint should forward to: `listen_port` for native
@@ -118,7 +117,7 @@ function ServicePage({ appId }: { appId: string }) {
   // Per-node health; hidden entirely when the server has no health endpoint (404) or denies it.
   const health = useServiceHealth(a && !isStackService(a) ? a.id : undefined, { live: true });
   const profile = useClusterProfile(env?.cluster_id ?? undefined, { retry: false });
-  const deploys = useAppDeployments(appId);
+  const deploys = useDeploymentFeed({ service: appId, limit: 5 });
   const swarm = cluster?.mode === "swarm";
   const swarmAct = useServiceSwarmAction(appId);
   const saved = a && !isStackService(a) ? forSwarm(toInput(a), swarm) : undefined;
@@ -377,22 +376,10 @@ function ServicePage({ appId }: { appId: string }) {
                     <Card title="Recent deploys" aside={<button type="button" className="linkbtn" onClick={() => setTab("deployments")}>All</button>}>
                       {deploys.isError ? (
                         <span className="sm muted">Deploy history unavailable: {errorText(deploys.error)}</span>
-                      ) : (deploys.data ?? []).length ? (
-                        <div className="timeline">
-                          {(deploys.data ?? []).slice(0, 5).map((d) => (
-                            <div key={d.id} className={`ev2 ${d.state === "succeeded" ? "ok" : d.state === "failed" || d.state === "aborted" ? "bad" : d.state === "rolled_back" ? "warn" : ""}`}>
-                              <div className="row wrap">
-                                <b className="mono">release {d.release_number}</b>
-                                <span className="grow" />
-                                <StatusBadge status={deploymentActive(d) ? "deploying" : d.state} label={d.state.replace(/_/g, " ")} />
-                              </div>
-                              <div className="sm muted">
-                                {d.kind} · <PrincipalName value={d.created_by} /> · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
-                                {d.error && <span className="text-bad"> · {d.error}</span>}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                      ) : deploys.isPending ? (
+                        <Skeleton rows={2} />
+                      ) : deploys.data.length ? (
+                        <DeployTimeline rows={deploys.data} single />
                       ) : (
                         <span className="sm muted">No deploys yet.</span>
                       )}

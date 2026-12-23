@@ -11,7 +11,7 @@ import { NodeJobTabs } from "../JobLog";
 import { jobAction, useJobNames } from "../jobMeta";
 import { PrincipalName } from "../PrincipalName";
 import { Drawer, Skeleton, Status, ago, time } from "../ui";
-import { DeploymentDrawer } from "./ReleasesTab";
+import { DeploymentDrawer } from "./DeploymentDrawer";
 
 /** Opens the live view of `row`; `onClose` drops it. */
 export function FeedDeploymentDrawer({ row, onClose }: { row: FeedDeployment; onClose: () => void }) {
