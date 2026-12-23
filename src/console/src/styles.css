@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "./styles/forge.css";
 
-/* Orbyn Forge design tokens. Light is the default; dark ("ocean") applies
+/* Orbyn Forge design tokens. Light is the default; dark (neutral black) applies
    only when the user picks it (html[data-theme="dark"]). */
 @theme {
   --color-bg: #eef5f9;
@@ -85,18 +85,18 @@
 }
 
 :root[data-theme="dark"] {
-  --color-bg: #061220;
-  --color-sidebar: #0b1425;
-  --color-panel: #0c1d33;
-  --color-panel-2: #11263f;
-  --color-line: #21334b;
-  --color-line-strong: #2c4361;
-  --color-fg: #e3ecf8;
-  --color-muted: #8a9db8;
-  --color-faint: #6c819f;
+  --color-bg: #09090a;
+  --color-sidebar: #0d0d0f;
+  --color-panel: #131315;
+  --color-panel-2: #1b1b1e;
+  --color-line: #29292d;
+  --color-line-strong: #3b3b41;
+  --color-fg: #ededf0;
+  --color-muted: #a3a3ab;
+  --color-faint: #83838c;
   --color-accent: #5fb6ef;
   --color-accent-2: #7fe0f0;
-  --color-accent-soft: #15325233;
+  --color-accent-soft: #5fb6ef1f;
   --color-ok: #52d6b1;
   --color-ok-soft: #39b8981a;
   --color-warn: #edbc6c;
@@ -139,7 +139,12 @@
   --color-fatal: #ff6fb5;
   --color-fatal-soft: #ff4fa52b;
   --shadow-card: 0 3px 10px rgb(0 0 0 / 0.25);
-  --shadow-pop: 0 24px 80px rgb(2 8 19 / 0.6);
+  --color-term: #0b0b0c;
+  --color-term-2: #161618;
+  --color-term-fg: #dfdfe3;
+  --color-term-muted: #8f8f98;
+  --color-term-line: #29292d;
+  --shadow-pop: 0 24px 80px rgb(0 0 0 / 0.7);
   color-scheme: dark;
 }
 
@@ -153,10 +158,6 @@ body {
   font-family: var(--font-sans);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
-}
-
-:root[data-theme="dark"] body {
-  background: radial-gradient(ellipse at 70% 0, #0f3a5e66, transparent 55%), radial-gradient(ellipse at 0% 100%, #0d4a5a40, transparent 50%), var(--color-bg);
 }
 
 :focus-visible {
@@ -333,7 +334,7 @@ a.press:active {
   --head-grad: linear-gradient(100deg, color-mix(in srgb, var(--color-accent) 10%, var(--color-panel)) 0%, color-mix(in srgb, var(--color-accent-2) 6%, var(--color-panel)) 55%, var(--color-panel) 100%);
 }
 :root[data-theme="dark"] {
-  --head-grad: linear-gradient(100deg, color-mix(in srgb, var(--color-accent) 16%, var(--color-panel)) 0%, color-mix(in srgb, var(--color-accent-2) 7%, var(--color-panel)) 55%, var(--color-panel) 100%);
+  --head-grad: linear-gradient(100deg, var(--color-panel-2) 0%, var(--color-panel) 100%);
 }
 .card-head {
   background: var(--head-grad);

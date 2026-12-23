@@ -189,6 +189,29 @@ fn job_target<'a>(payload: &Value, dist: &'a AgentDist) -> Result<&'a str, StepE
     }
 }
 
+/// The command that moves a node of `arch` to `target`, with the hashes of
+/// the binaries on offer.
+fn update_command(dist: &AgentDist, arch: &str, target: &str, base: String) -> Result<AgentUpdate, StepError> {
+    let sum = |bin: &str| dist.binary("linux", arch, bin).map(|(_, s)| s.to_owned());
+
+    let (Some(agent_sha256), Some(helper_sha256)) = (sum("forge-agent"), sum("forge-agent-helper")) else {
+        return Err(StepError::Fatal(format!("this control plane has no agent binaries for linux/{arch}")));
+    };
+
+    Ok(AgentUpdate {
+        version: target.to_owned(),
+        download_base: base,
+        arch: arch.to_owned(),
+        agent_sha256,
+        helper_sha256,
+        // Rollouts never move a node backwards (`ahead` nodes are
+        // skipped); the node refuses an older version anyway.
+        allow_downgrade: false,
+        // Empty without a build: the node then keeps its forge-dns.
+        dns_sha256: dist.sum(arch, "forge-dns").to_owned(),
+    })
+}
+
 /// Records a skip in the job state.
 fn skip(ctx: &mut StepContext, reason: SkipReason, why: &str) {
     ctx.state["skipped"] = json!(why);
@@ -314,26 +337,13 @@ impl AgentUpdateJob {
             return Err(StepError::Retryable("the node is offline".into()));
         }
 
-        let arch = node.arch.clone();
-        let sum = |bin: &str| self.dist.binary("linux", &arch, bin).map(|(_, s)| s.to_owned());
-
-        let (Some(agent_sha256), Some(helper_sha256)) = (sum("forge-agent"), sum("forge-agent-helper")) else {
-            return Err(StepError::Fatal(format!("this control plane has no agent binaries for linux/{arch}")));
-        };
+        let base = self.download.resolve().ok_or_else(|| StepError::Fatal(NO_DOWNLOAD_ADDRESS.into()))?;
+        let update = update_command(&self.dist, &node.arch, target, base)?;
 
         let (body, signed) = self.signer.issue(
             &id.to_string(),
             &ctx.job.principal.to_string(),
-            Command::AgentUpdate(AgentUpdate {
-                version: target.to_owned(),
-                download_base: self.download.resolve().ok_or_else(|| StepError::Fatal(NO_DOWNLOAD_ADDRESS.into()))?,
-                arch,
-                agent_sha256,
-                helper_sha256,
-                // Rollouts never move a node backwards (`ahead` nodes are
-                // skipped); the node refuses an older version anyway.
-                allow_downgrade: false,
-            }),
+            Command::AgentUpdate(update),
             self.clock.now(),
             Duration::from_secs(240),
         );
@@ -438,6 +448,21 @@ mod tests {
     use forge_core::{Timestamp, WorkspaceId};
 
     use super::*;
+
+    #[test]
+    fn the_command_names_forge_dns_when_it_is_on_offer() {
+        let build = |bin: &str| (format!("{bin}-linux-x86_64"), format!("sha of {bin}"));
+        let command = |bins: &[&str]| {
+            let dist = AgentDist::from_sums(bins.iter().map(|b| build(b)).collect());
+            update_command(&dist, "x86_64", "2.0.0", "https://f".into()).ok()
+        };
+
+        let all = command(&["forge-agent", "forge-agent-helper", "forge-dns"]);
+        assert_eq!(all.map(|c| c.dns_sha256).as_deref(), Some("sha of forge-dns"));
+        let none = command(&["forge-agent", "forge-agent-helper"]);
+        assert_eq!(none.map(|c| c.dns_sha256).as_deref(), Some(""));
+        assert!(command(&["forge-agent", "forge-dns"]).is_none(), "an update needs the helper");
+    }
 
     #[test]
     fn the_helper_must_reach_the_target_after_the_update() {

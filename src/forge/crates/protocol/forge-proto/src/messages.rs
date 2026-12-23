@@ -958,6 +958,10 @@ pub struct AgentUpdate {
     /// helpers ignore it (and never refuse a downgrade).
     #[prost(bool, tag = "6")]
     pub allow_downgrade: bool,
+    /// The SHA-256 of `forge-dns`, or empty when none is offered. A node that
+    /// has forge-dns replaces it too (D-295); older helpers ignore it.
+    #[prost(string, tag = "7")]
+    pub dns_sha256: String,
 }
 
 /// An htop-like snapshot of the node's processes (read-only).

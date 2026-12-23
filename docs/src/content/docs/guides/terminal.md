@@ -190,7 +190,7 @@ connected while you move between pages.
 | Find | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> searches the 10,000-line scrollback |
 | Rendering | WebGL (falls back to DOM), 256 colours and true colour, Unicode 11 widths, clickable links |
 | Full-screen programs | `vim`, `htop`, `tmux`, `mc` and others, with live resize |
-| Themes | Ocean, Frost (light), Classic, Midnight; font size 10–24 px in **Terminal settings** |
+| Themes | Ocean (black in the dark theme, navy in the light one), Frost (light), Classic, Midnight; font size 10–24 px in **Terminal settings** |
 | Log consoles | Log tabs and job, container and stack output match the console's light or dark theme when the page opens. **Log consoles** in **Terminal settings**, or the sun/moon button in a log tab, switches only the log consoles until you reload the page or change the console theme. Lines are coloured by the app's ANSI colours, or by level: errors red, warnings amber, debug dimmed |
 | Transcript | **Save transcript** saves the scrollback as a `.log` file |
 | Status bar | Connection state, login@node, size, round-trip latency |

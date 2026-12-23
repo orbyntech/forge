@@ -23,7 +23,8 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { PointerMenu, type PointerMenuState } from "../ui";
 
 import { ApiError, csrfToken, get } from "../../api/client";
-import { SEARCH_DECORATIONS, themeById } from "./themes";
+import { usePrefs } from "../../app/prefs";
+import { SEARCH_DECORATIONS, termColors } from "./themes";
 
 export type ConnState = "connecting" | "ready" | "closed" | "error";
 
@@ -105,6 +106,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
   { serverId, login, container, themeId, fontSize, copyOnSelect, visible, onStatus, relay, mirrorOf, onRelayRequest },
   ref,
 ) {
+  const colors = termColors(themeId, usePrefs().theme);
   // Same handshake and frames for both; only the endpoint differs.
   const endpoint = container ? `/api/v1/servers/${serverId}/containers/${encodeURIComponent(container)}/shell` : `/api/v1/servers/${serverId}/terminal`;
   const host = useRef<HTMLDivElement>(null);
@@ -264,7 +266,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       scrollback: 10_000,
       macOptionIsMeta: true,
       rightClickSelectsWord: false,
-      theme: themeById(themeId).theme,
+      theme: colors,
     });
     const f = new FitAddon();
     const s = new SearchAddon();
@@ -419,10 +421,10 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
   useEffect(() => {
     const t = term.current;
     if (!t) return;
-    t.options.theme = themeById(themeId).theme;
+    t.options.theme = colors;
     t.options.fontSize = fontSize;
     if (host.current?.offsetParent !== null) fit.current?.fit();
-  }, [themeId, fontSize]);
+  }, [colors, fontSize]);
 
   useEffect(() => {
     const t = term.current;
@@ -477,7 +479,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
 
   return (
     <>
-      <div ref={host} className="h-full w-full overflow-hidden px-2 py-1.5" style={{ background: themeById(themeId).theme.background }} />
+      <div ref={host} className="h-full w-full overflow-hidden px-2 py-1.5" style={{ background: colors.background }} />
       <PointerMenu menu={menu} onClose={() => setMenu(null)} />
     </>
   );

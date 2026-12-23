@@ -91,7 +91,7 @@ pub fn probe_host() -> HostProbe {
         curl: curl_installed(),
         bin_dir_writable: !read_only && rustix::fs::access(dir, Access::WRITE_OK).is_ok(),
         free_bytes: vfs.map(|v| v.f_bavail.saturating_mul(v.f_frsize)),
-        binaries_bytes: size(AGENT_BIN) + size(HELPER_BIN),
+        binaries_bytes: size(AGENT_BIN) + size(HELPER_BIN) + size(DNS_BIN),
         image_layer: container && overlay,
     }
 }

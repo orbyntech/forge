@@ -191,9 +191,9 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
             {members.map((m) => {
               const edge = ingress.edges.find((e) => e.server_id === m.id);
               return (
-                <div key={m.id} className={`flex items-center gap-2.5 px-2.5 py-1.5 text-sm-dense ${edge ? "bg-accent-soft/40" : ""}`}>
+                <div key={m.id} className={`flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-2.5 py-1.5 text-sm-dense ${edge ? "bg-accent-soft/40" : ""}`}>
                   <input type="checkbox" checked={!!edge} onChange={() => toggleEdge(m)} aria-label={`Use ${m.name} as an edge`} />
-                  <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
+                  <span className="min-w-28 flex-1 truncate font-medium" title={m.name}>{m.name}</span>
                   {edge ? (
                     <Input
                       className="h-7 w-36 py-0 font-mono text-xs"

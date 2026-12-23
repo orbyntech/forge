@@ -220,9 +220,11 @@ The agent answers each command with a `CommandResult`:
 | 5 | `error_code` | string | A refusal the control plane acts on, or empty. Older agents leave it empty |
 
 `AgentUpdate` carries `version`, `download_base`, `arch`, `agent_sha256`,
-`helper_sha256` and `allow_downgrade` (tag 6, default `false`). The helper
+`helper_sha256`, `allow_downgrade` (tag 6, default `false`) and `dns_sha256`
+(tag 7, empty when the control plane has no forge-dns build). The helper
 refuses a version older than its own unless `allow_downgrade` is set; the
-control plane never sets it today. Older helpers ignore the field.
+control plane never sets it today. A node that has another forge-dns installed
+replaces it too. Older helpers ignore both fields.
 
 `error_code` values, today sent for `AgentUpdate` only:
 

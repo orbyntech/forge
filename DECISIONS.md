@@ -249,6 +249,7 @@ many of them read:
 | D-292 | A Swarm service cannot publish a port on one address | In force |
 | D-293 | A changed machine hostname is shown, and a person accepts it | In force |
 | D-294 | Applying a site warns about outside certificates it can stop from renewing | In force |
+| D-295 | An agent update refreshes forge-dns where it is installed | In force |
 
 ## Entries
 
@@ -2054,3 +2055,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** On apply, the node helper reads certbot's `webroot_map` entries in `/etc/letsencrypt/renewal` and returns a warning for each certificate that renews one of the site's domains through a webroot other than Forge's. The server keeps the warnings in `edge_status`; the console and CLI show them. The apply still succeeds.
 **Why.** The site's port 80 block takes over those challenges, and the failure would show only weeks later.
 **Notes.** Only the webroot method is checked, and only for sites on port 80.
+
+## D-295 An agent update refreshes forge-dns where it is installed
+
+**Status.** In force. Extends D-052, D-053 and D-173.
+**Decision.** The signed `AgentUpdate` command also carries the SHA-256 of `forge-dns` (`dns_sha256`). The node's helper puts it through the same download, check, dry run, swap and rollback as the agent and helper, and restarts the unit only if it runs. A node without forge-dns does not get it. The server's self-update takes every binary handed to nodes.
+**Why.** Nodes kept the forge-dns they were installed with, whatever version the agent reached.
+**Notes.** The helper already on the node carries out the update, so it first takes effect on the update after the one to 0.0.8. A bad forge-dns build stops the whole update.
