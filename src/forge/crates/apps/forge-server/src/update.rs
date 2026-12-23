@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use forge_nodes::agent_dist::is_agent_binary;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -270,8 +271,8 @@ fn plan(rel: &Release, exe: &Path, dist: &Path) -> Result<Vec<(String, PathBuf)>
         (format!("forge-analytics-worker-{t}{EXE}"), dir.join(format!("forge-analytics-worker{EXE}"))),
     ];
 
-    // Agent binaries handed to new and updated nodes.
-    for name in rel.assets.keys().filter(|n| n.starts_with("forge-agent-")) {
+    // Agent, helper and forge-dns binaries handed to new and updated nodes.
+    for name in rel.assets.keys().filter(|n| is_agent_binary(n)) {
         files.push((name.clone(), dist.join(name)));
     }
 
@@ -400,12 +401,9 @@ fn swap_in(src: &Path, dest: &Path) -> Result<(), String> {
 }
 
 /// Whether `name` is a file the self-updater may replace in the agent
-/// folder: an agent binary, `MANIFEST.json` or `SHA256SUMS`. A plain name,
-/// never a path.
+/// folder: an agent binary, `MANIFEST.json` or `SHA256SUMS`.
 fn dist_file_allowed(name: &str) -> bool {
-    !name.contains(['/', '\\'])
-        && !name.contains("..")
-        && (name.starts_with("forge-agent-") || name == forge_nodes::agent_dist::MANIFEST || name == "SHA256SUMS")
+    is_agent_binary(name) || name == forge_nodes::agent_dist::MANIFEST || name == "SHA256SUMS"
 }
 
 /// Puts back what an update replaced: the server binaries' `*.prev`, and
@@ -851,6 +849,35 @@ mod tests {
         startup_guard(dir.path(), &dir.path().join("dist"));
         let back: Applied = serde_json::from_slice(&std::fs::read(applied_path(dir.path())).unwrap()).unwrap();
         assert_eq!(back.attempts, 0);
+    }
+
+    /// An update left the old forge-dns in the agent folder and out of the
+    /// new manifest, so nodes were no longer offered it.
+    #[test]
+    fn an_update_takes_every_agent_folder_binary() {
+        let server = format!("forge-server-{}{EXE}", target());
+        let agent_files = [
+            "forge-agent-helper-linux-aarch64",
+            "forge-agent-helper-linux-x86_64",
+            "forge-agent-linux-aarch64",
+            "forge-agent-linux-x86_64",
+            "forge-agent-windows-x86_64.exe",
+            "forge-dns-linux-aarch64",
+            "forge-dns-linux-x86_64",
+        ];
+        let assets = agent_files
+            .into_iter()
+            .chain([server.as_str(), "SHA256SUMS", "SHA256SUMS.sig", "forge-cli-x86_64-unknown-linux-musl"])
+            .map(|n| (n.to_owned(), format!("https://x/{n}")))
+            .collect();
+        let rel =
+            Release { version: "9.9.9".into(), notes: String::new(), url: String::new(), published_at: None, assets };
+        let dist = Path::new("/opt/forge/dist");
+        let files = plan(&rel, Path::new("/opt/forge/forge-server"), dist).unwrap();
+        let in_dist: Vec<&str> =
+            files.iter().filter(|(_, dest)| dest.starts_with(dist)).map(|(name, _)| name.as_str()).collect();
+        assert_eq!(in_dist, agent_files);
+        assert!(in_dist.iter().all(|n| dist_file_allowed(n)), "a rollback restores what an update replaced");
     }
 
     #[test]

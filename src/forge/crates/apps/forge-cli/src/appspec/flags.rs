@@ -190,5 +190,8 @@ impl AppFlags {
             || self.console_port.is_some()
             || self.console_path.is_some()
             || self.console_scheme.is_some()
+            || self.inject_log_key.is_some()
+            || self.collect_logs.is_some()
+            || !self.log_files.is_empty()
     }
 }

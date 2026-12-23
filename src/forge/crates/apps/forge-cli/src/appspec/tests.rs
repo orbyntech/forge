@@ -303,3 +303,47 @@ fn placements_take_a_role_per_node() {
         json!([{ "server_id": "s1", "role": "active" }, { "server_id": "s2", "role": "standby" }])
     );
 }
+
+/// `services update <id> --collect-logs false` was refused as if no field
+/// was given: [`AppFlags::any`] must count every flag, and a `false` too.
+#[test]
+fn every_definition_flag_alone_counts_as_a_change() {
+    use clap::{Args as _, FromArgMatches as _};
+
+    let cmd = AppFlags::augment_args(clap::Command::new("flags").no_binary_name(true));
+    let longs: Vec<(String, Vec<String>)> = cmd
+        .get_arguments()
+        .filter_map(|a| {
+            let values = a.get_possible_values().iter().map(|v| v.get_name().to_owned()).collect();
+            Some((a.get_long()?.to_owned(), values))
+        })
+        .collect();
+    assert!(longs.iter().any(|(l, v)| l == "collect-logs" && v.contains(&"false".to_owned())), "{longs:?}");
+
+    for (long, values) in longs {
+        let values = if values.is_empty() { s(&["1"]) } else { values };
+
+        for value in values {
+            let given = [format!("--{long}"), value];
+            let flags = cmd.clone().try_get_matches_from(&given).and_then(|m| AppFlags::from_arg_matches(&m));
+            assert!(flags.is_ok_and(|f| f.any()), "{given:?} is not counted as a change");
+        }
+    }
+}
+
+#[test]
+fn a_false_flag_turns_the_stored_setting_off() {
+    let mut body = json!({ "init": true, "inject_log_key": true, "collect_logs": true, "restart": true });
+    let flags = AppFlags {
+        init: Some(false),
+        inject_log_key: Some(false),
+        collect_logs: Some(false),
+        restart: Some(false),
+        ..AppFlags::default()
+    };
+    assert!(apply(&mut body, Changes::of(&flags)).is_ok());
+
+    for key in ["init", "inject_log_key", "collect_logs", "restart"] {
+        assert_eq!(body[key], json!(false), "{key}");
+    }
+}

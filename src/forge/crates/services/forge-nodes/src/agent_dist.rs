@@ -89,6 +89,16 @@ fn windows_file(arch: &str) -> String {
     format!("forge-agent-windows-{arch}.exe")
 }
 
+/// Whether `name` is a release asset that belongs in the agent folder: a
+/// build of one of the [`BINARIES`], for any platform. A plain name, never
+/// a path.
+#[must_use]
+pub fn is_agent_binary(name: &str) -> bool {
+    !name.contains(['/', '\\'])
+        && !name.contains("..")
+        && BINARIES.iter().any(|b| name.strip_prefix(b).is_some_and(|rest| rest.starts_with('-')))
+}
+
 fn file_name(os: &str, arch: &str, bin: &str) -> String {
     format!("{bin}-{os}-{arch}")
 }
@@ -274,6 +284,21 @@ mod manifest_tests {
         assert_eq!(dist.version(), env!("CARGO_PKG_VERSION"));
         assert!(!dist.has_manifest());
         assert!(dist.binary("linux", "x86_64", "forge-agent").is_some());
+    }
+
+    #[test]
+    fn every_binary_handed_out_belongs_in_the_folder() {
+        for bin in BINARIES {
+            for arch in LINUX_ARCHES {
+                assert!(is_agent_binary(&file_name("linux", arch, bin)), "{bin} {arch}");
+            }
+        }
+
+        assert!(is_agent_binary(&windows_file("x86_64")));
+
+        for other in ["forge-server-x86_64-unknown-linux-musl", "forge-dns", "SHA256SUMS", "forge-dns-/../../x"] {
+            assert!(!is_agent_binary(other), "{other}");
+        }
     }
 
     #[test]
