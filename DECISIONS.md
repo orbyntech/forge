@@ -246,6 +246,7 @@ many of them read:
 | D-216 | REST bodies shared by the server and the CLI live in `forge-api-types` | In force |
 | D-280 | The console's linter runs from its own package, `src/console/lint` | In force |
 | D-281 | Console unit tests run with Vitest in Node | In force |
+| D-292 | A Swarm service cannot publish a port on one address | In force |
 
 ## Entries
 
@@ -2030,3 +2031,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** A user reaches a workspace through a role binding or an unexpired access-profile assignment (direct or through a group) on the platform, the workspace or anything inside it. `forge_identity::console_access::WorkspaceReach` is the one check; the names, clusters, sites, certificates and service-ports lists use it, and console capabilities count the actions of the latest revision of each active assigned profile. The CLI names users by login and the server looks them up, so a workspace Admin can run `forge access grant` and `effective` without `GET /users`.
 **Why.** Profile-only users were treated as strangers, and workspace Admins got 403 from platform-only lookups.
 **Notes.** Each list still filters rows by `view`. `/access/effective` checks permission before revealing whether a login exists.
+
+## D-292 A Swarm service cannot publish a port on one address
+
+**Status.** In force.
+**Decision.** Saving or deploying a container service in a Swarm cluster refuses a port entry with a host address (`127.0.0.1:8080:80`). `0.0.0.0` is accepted, as it means every address. On other nodes one container port may be published on several addresses and host ports; entries that share a host port share a deployment slot port.
+**Why.** Swarm has no per-address publishing. The address was dropped silently, so a port meant for loopback opened on every address of the nodes.
+**Notes.** Existing services keep running; their next save or deploy is refused until the address is removed. Compose stacks on Swarm are not checked.

@@ -68,6 +68,9 @@ pub fn published_host_ports(ports: &[String]) -> Vec<u16> {
 /// or one for a native service's `listen_port`). Returns service port →
 /// slot port, which the ingress uses to reach the slot. Probes of the
 /// service's own ports are moved with it.
+///
+/// Entries that share a host port (one per address, or TCP and UDP) share a
+/// slot port too, so each is reachable on the port the map gives.
 pub fn into_slot(spec: &mut crate::AppSpec, slot: Slot, slot_ports: &[u16]) -> Result<BTreeMap<u16, u16>, String> {
     let mut map = BTreeMap::new();
     spec.slot = slot.as_str().to_owned();
@@ -78,7 +81,7 @@ pub fn into_slot(spec: &mut crate::AppSpec, slot: Slot, slot_ports: &[u16]) -> R
                 return Err("not enough slot ports".into());
             }
 
-            let mut out = Vec::with_capacity(spec.ports.len());
+            let mut entries = Vec::with_capacity(spec.ports.len());
 
             for (p, slot_port) in spec.ports.iter().zip(slot_ports) {
                 let (body, proto) = p.split_once('/').map_or((p.as_str(), None), |(b, pr)| (b, Some(pr)));
@@ -90,7 +93,16 @@ pub fn into_slot(spec: &mut crate::AppSpec, slot: Slot, slot_ports: &[u16]) -> R
                 };
 
                 let host: u16 = host.parse().map_err(|_| format!("invalid port mapping `{p}`"))?;
+
+                // The last entry's port wins: recorded slots already hold it.
                 map.insert(host, *slot_port);
+                entries.push((ip, host, ctr, proto));
+            }
+
+            let mut out = Vec::with_capacity(entries.len());
+
+            for (ip, host, ctr, proto) in entries {
+                let slot_port = map[&host];
 
                 let mut m = match ip {
                     Some(ip) => format!("{ip}:{slot_port}:{ctr}"),

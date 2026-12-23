@@ -11,6 +11,21 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Ports on one address, and several addresses for one port
+
+- **Update the agent, then redeploy.** A container service that lists
+  several addresses or host ports for one container port, such as
+  `127.0.0.1:8080:80` and `192.0.2.10:8080:80`, was published only on the
+  last one. The fix is in the agent (0.0.6): update it on each node, then
+  redeploy the service. Check the result with `docker port <container>`.
+  Every port the service lists opens, so review the list first.
+- **Swarm services with an address in a port are refused.** Docker Swarm
+  cannot publish on one address: the address was ignored, and the port was
+  open on every address of the nodes. Saving or deploying such a service
+  now fails until you remove the address. Running services are not changed.
+  If the port must stay private, block it in the nodes' firewall or remove
+  the port.
+
 ## The CLI asks for a typed confirmation before every delete
 
 - **Scripts that delete through `forge` stop working.** Commands that

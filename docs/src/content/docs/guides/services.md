@@ -437,6 +437,19 @@ connect. Keep the database's own authentication on, and do not open the
 port to other addresses.
 :::
 
+## Publish a port on several addresses
+
+List one entry for each address or host port. The container port can repeat:
+
+```sh
+forge services update <service> --port 127.0.0.1:8080:80 --port 192.0.2.10:8080:80 --yes
+```
+
+An entry without an address opens the port on every address of the node and
+replaces entries for single addresses on the same host port. In a Docker
+Swarm cluster, an entry with an address is refused, because Swarm publishes
+on every address.
+
 ## Host ports Forge reserves
 
 The agent on every node listens on these host ports itself, on loopback and

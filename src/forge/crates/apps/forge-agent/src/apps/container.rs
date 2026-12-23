@@ -163,23 +163,7 @@ pub(crate) fn file_binds(dir: &str, files: &[forge_catalog::secret_files::Mounte
 pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> AppsResult<()> {
     let (_, _, image_ref) = pull_ref(&spec.image);
     let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await;
-    let mut bindings = serde_json::Map::new();
-    let mut exposed = serde_json::Map::new();
-
-    for p in &spec.ports {
-        let (body, proto) = p.split_once('/').unwrap_or((p, "tcp"));
-        let parts: Vec<&str> = body.split(':').collect();
-        let (ip, host, ctr) = match parts.as_slice() {
-            [h, c] => ("", *h, *c),
-            [ip, h, c] => (*ip, *h, *c),
-            _ => continue,
-        };
-
-        let key = format!("{ctr}/{proto}");
-        exposed.insert(key.clone(), json!({}));
-        bindings.insert(key, json!([{ "HostIp": ip, "HostPort": host }]));
-    }
-
+    let (exposed, bindings) = super::ports::port_bindings(&spec.ports);
     let mut owner: Option<Option<(u32, Option<u32>)>> = None;
 
     // Host folders: the policy again (Docker socket, system and
